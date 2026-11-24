@@ -13,6 +13,7 @@ import { is_classic } from '../utils/view_style';
 export default Component.extend({
   tagName: '',
   appState: service('app-state'),
+  router: service('router'),
 
   /* True when the user is in Classic. The tour trigger and the Display Style
      selector are BOTH Card-View concepts and are hidden in Classic:
@@ -23,6 +24,12 @@ export default Component.extend({
      Reads through utils/view_style so the preference key has one reader. */
   isClassic: computed('appState.effective_view_user.preferences.board_view_style', function() {
     return is_classic(this.get('appState.effective_view_user'));
+  }),
+
+  // The dashboard, at either of its addresses: an app start stays on '/' (index).
+  onHomePage: computed('appState.current_route', function() {
+    var route = this.get('appState.current_route');
+    return route === 'user.home' || route === 'index';
   }),
 
   /** When true, the mobile drawer (same structure as landing la-mobile-drawer) is open. */
@@ -97,7 +104,7 @@ export default Component.extend({
       if (event && event.preventDefault) { event.preventDefault(); }
       send('closeDrawerAndSend', 'invalidateSession');
     };
-    this.onCloseDrawerAndDisplayStyle = () => { send('closeDrawerAndDisplayStyle'); };
+    this.onCloseDrawerAndHomeTour = () => { send('closeDrawerAndHomeTour'); };
     this.onCloseCompanySidebar = () => { send('closeCompanySidebar'); };
   },
 
@@ -114,24 +121,17 @@ export default Component.extend({
     openLanguage() {
       this.get('application').send('language');
     },
-    // Open the Dashboard Design / Display Style flow from the mobile drawer —
-    // mirrors dashboard/authenticated-view's `editDashboard`: prefer the direct
-    // opener the (still-mounted) display-style component registers on appState,
-    // falling back to the appState signal it also observes. The disc itself is
-    // hidden in the inner header at <=640px; this is its drawer replacement.
-    openDisplayStyle() {
-      var opener = this.get('appState.dashboard_design_opener');
-      if (opener) {
-        // The style-chooser page was removed 2026-09-20 (components/display-style.js);
-        // this opener now lands on the customize page, which is the whole flow.
-        opener('display_style_layout');
-      } else {
-        this.get('appState').set('open_dashboard_design', 'display');
-      }
-    },
-    closeDrawerAndDisplayStyle() {
+    // The navbar's guided-tour component starts the tour for this signal (components/guided-tour.js
+    // #_manualStartWatcher), as it does for the Basic home page's own button. Modern's home tour is
+    // registered for user.home only (utils/tours/registry.js), so from '/' go to that page first.
+    closeDrawerAndHomeTour() {
       this.send('closeDrawer');
-      this.send('openDisplayStyle');
+      var app_state = this.get('appState');
+      var start = function() { app_state.set('start_home_tour', true); };
+      if(app_state.get('current_route') !== 'index') { start(); return; }
+      this.get('router').transitionTo('user.home', app_state.get('currentUser.user_name')).then(function() {
+        window.setTimeout(start, 0); // once the page has rendered
+      });
     },
     openCompanySidebar() {
       this.set('isCompanySidebarOpen', true);

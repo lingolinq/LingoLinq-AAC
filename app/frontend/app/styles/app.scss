@@ -24712,14 +24712,6 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   margin: 12px 0;
 }
 
-/* Display Style drawer link — the inner-header disc covers this above 640px, so
-   the drawer entry appears ONLY at <=640px (where the disc is hidden). The
-   two-class selector beats the single-class base link rules regardless of source
-   order. */
-.la-mobile-drawer__link.la-mobile-drawer__link--display-style { display: none; }
-@media (max-width: $aac-breakpoint-sm) {
-  .la-mobile-drawer__link.la-mobile-drawer__link--display-style { display: block; }
-}
 /* Modern divider — brand verdigris→navy gradient hairline (fades at both ends),
    matching the app's modern dividers. Used to separate the user's quick links from
    the rest of the drawer. */
@@ -25606,9 +25598,7 @@ body.md-ds-active .app-navbar__home-actions { display: none !important; }
     margin-left: 12px !important;
   }
 }
-/* <=640px: drop the Display Style disc from the inner header — it moves into the
-   mobile drawer (`.la-mobile-drawer__link--display-style`, shown only at this
-   width) instead. The guided-tour disc stays in the navbar. */
+/* <=640px: drop the Display Style disc from the inner header. */
 @media (max-width: $aac-breakpoint-sm) {
   .app-navbar__home-actions .md-display-style__trigger { display: none !important; }
 }
@@ -25653,6 +25643,10 @@ body.md-ds-active .app-navbar__home-actions { display: none !important; }
    800px tall or less the modal got `left: 0` from the media block below AND a
    translateX(-50%) on top — sliding it half its own width (50vw) off the LEFT
    edge. Going to (0,3,0) here settles it by specificity at every viewport size,
+  /* The home page's tour is in the menu button's drawer here ("Home Tour"), so no disc. */
+  .app-navbar__home-actions--home .md-tour__trigger {
+    display: none;
+  }
    and leaves the intro/outro ranking that rule's own comment documents intact.
    (The "Customize" step never showed the bug because its `:has()` rule below is
    already (0,3,0).) */

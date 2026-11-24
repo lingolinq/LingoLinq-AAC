@@ -15,7 +15,7 @@
          The `{{#unless @isDevicePage}}` wrapper went with it: it existed only to
          hide the search field on the device page and had nothing else inside. --}}
     {{#if this.appState.empty_header}}
-      <span class="app-navbar__home-actions">
+      <span class="app-navbar__home-actions {{if this.onHomePage "app-navbar__home-actions--home"}}">
         {{!-- MOUNTED IN CLASSIC TOO, with its button suppressed (fixed 2026-09-14).
              This was `{{#unless this.isClassic}}…<GuidedTour />…{{/unless}}`, which hid the
              navbar trigger in classic — correct, since the classic page offers the tour from
@@ -243,18 +243,14 @@
     {{#unless this.application.hide_beta_feedback_on_boards}}
     <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndOpenBetaFeedback}}>{{t "Beta feedback" key="beta_feedback_nav"}}</button>
     {{/unless}}
-    {{!-- Display Design in the phone drawer (named as the View menu's DISPLAY item, components/view-switcher.hbs,
-         2026-10-13; the navbar disc it once replaced is gone). Only relevant on the pages where the
-         display-style component is mounted (home + caseload -- keep this list in
-         sync with the <DisplayStyle /> gate above, since this button calls the
-         opener that mounting registers -- INCLUDING the Classic gate, or this
-         becomes a button whose opener was never registered); shown only <=640px via
-         `--display-style` CSS. --}}
-    {{#unless this.isClassic}}
-    {{#if (or (is-equal this.appState.current_route "user.home") (is-equal this.appState.current_route "caseload"))}}
-    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button la-mobile-drawer__link--display-style" {{on "click" this.onCloseDrawerAndDisplayStyle}}>{{t "Display Design" key="display_design"}}</button>
-    {{/if}}
+    {{!-- Home Tour (2026-11-23, requested): the navbar's tour button is hidden where this drawer's menu
+         button shows. Same gates as that button: the flag, Modern view, and not a supporter
+         (components/guided-tour.js#showTrigger). Basic keeps the offer on its home page. --}}
+    {{#if (and this.appState.feature_flags.home_tour this.onHomePage)}}
+    {{#unless (or this.isClassic this.appState.currentUser.supporter_role)}}
+    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndHomeTour}}>{{t "Home Tour" key="home_tour_drawer_link"}}</button>
     {{/unless}}
+    {{/if}}
     {{!-- Language picker — mirrors the desktop dropdown's
          `openLanguage` link (which sends `language` to the
          application controller). Surfaces the user's current
