@@ -427,3 +427,8 @@ Kept out of the public repo; in the private notes. Adversarially reviewed 2026-1
   invisible to the generator; lifted out. i18n specs 18/18; targeted frontend suites 327 pass, 1 pre-existing skip.
   Known wording gap: when a sync saves sounds, the size shown after the pictures includes the sounds' bytes; and the
   picture count includes the app's own pictures (2,111 against the shape's 2,104).
+- 2026-11-24, Traci: the Sync Details wording: "Synced in ..."; no board count beside pictures; counts in the language's
+  own format; the size is the pictures' alone; "board icon couldn't be saved"; storage line stays out. Kept: a sync that
+  downloaded boards but no pictures names the boards, or it would read "Nothing new". Fixed on the way: a sounds-only
+  sync said "Nothing new to download". 113 targeted tests pass; `en.json` regenerated from develop's (33 keys).
+  Compression (1.4) dropped from this branch.

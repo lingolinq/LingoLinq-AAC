@@ -582,7 +582,7 @@ infra or deploy config.
   check on iOS.
 - 1.3 Android picture concurrency: measure the bridge first (0.2 on the emulator, then a low-end phone), then raise
   `max_watchers` for Android to the measured value.
-- 1.4 Compression **(dual review: infra)**: gzip only when the request carries a header new clients send, an ENV off
+- 1.4 Compression **(DROPPED 2026-11-24, Traci; see 12.6)** **(dual review: infra)**: gzip only when the request carries a header new clients send, an ENV off
   switch, the proxy route decided, CPU measured, both native apps checked. Needs Scot's yes before merge.
 - 1.5 Storage: request `persist()` only on a trusted device (the existing gate). On the `requestQuota` path gate only
   the `persist()` call and leave `root_dir`'s result unchanged, so no device switches between file and no-file storage
@@ -723,7 +723,8 @@ PR (Traci's instruction); review is sized to it: `/review-pr` plus `/adversary-r
   setting each, on by default, as a rollback tool (not a user-facing flag).
 
 **Building without waiting on Scot (PROPOSED 2026-11-24, for Traci to decide; supersedes the list below if accepted):**
-- 1.4 compression: ships behind an ENV switch, off by default; measured locally; Traci decides when to try it on dev.
+- 1.4 compression: **DROPPED from this branch (Traci, 2026-11-24).** Text is about 3% of a production-sized first sync and 6%
+  of a 12-communicator one (local runs, 2026-11-22). Revisit with phase 3.
 - 2.1 smaller copies: a capped, self-pacing job, off by default; it checks for WebP support at run time and does nothing
   without it, so no production count or image check is needed first.
 - 2.3: first delete only pictures no other person's board uses, with their derived files; shared pictures stay as today

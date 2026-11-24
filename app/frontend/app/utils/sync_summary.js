@@ -16,22 +16,28 @@ export function size_label(bytes) {
   return i18n.t('size_kb', "%{n} KB", { n: Math.max(1, Math.round(n / 1000)).toString() });
 }
 
+// A count as the chosen language writes it (2,111 in English, 2.111 in German).
+export function number_label(n, locale) {
+  var lang = String(locale || (i18n.langs && i18n.langs.preferred) || 'en').replace(/_/g, '-');
+  try { return new Intl.NumberFormat(lang).format(n); } catch(e) { return new Intl.NumberFormat('en').format(n); }
+}
+
 function duration(seconds, stopped) {
   var minutes = Math.round(seconds / 60);
   if(seconds < 60) {
-    return stopped ? i18n.t('sync_stopped_under_minute', "Stopped after less than a minute") : i18n.t('sync_took_under_minute', "Took less than a minute");
+    return stopped ? i18n.t('sync_stopped_under_minute', "Stopped after less than a minute") : i18n.t('sync_synced_in_under_minute', "Synced in less than a minute");
   }
   if(minutes < 60) {
-    if(minutes === 1) { return stopped ? i18n.t('sync_stopped_one_minute', "Stopped after 1 minute") : i18n.t('sync_took_one_minute', "Took 1 minute"); }
-    return stopped ? i18n.t('sync_stopped_n_minutes', "Stopped after %{n} minutes", { n: minutes }) : i18n.t('sync_took_n_minutes', "Took %{n} minutes", { n: minutes });
+    if(minutes === 1) { return stopped ? i18n.t('sync_stopped_one_minute', "Stopped after 1 minute") : i18n.t('sync_synced_in_one_minute', "Synced in 1 minute"); }
+    return stopped ? i18n.t('sync_stopped_n_minutes', "Stopped after %{n} minutes", { n: minutes }) : i18n.t('sync_synced_in_n_minutes', "Synced in %{n} minutes", { n: minutes });
   }
   var hours = Math.floor(minutes / 60);
   var rest = minutes % 60;
-  return stopped ? i18n.t('sync_stopped_hours_minutes', "Stopped after %{h} h %{m} min", { h: hours, m: rest }) : i18n.t('sync_took_hours_minutes', "Took %{h} h %{m} min", { h: hours, m: rest });
+  return stopped ? i18n.t('sync_stopped_hours_minutes', "Stopped after %{h} h %{m} min", { h: hours, m: rest }) : i18n.t('sync_synced_in_hours_minutes', "Synced in %{h} h %{m} min", { h: hours, m: rest });
 }
 
-function boards_phrase(n) { return n === 1 ? i18n.t('sync_one_board_lower', "1 board") : i18n.t('sync_n_boards_lower', "%{n} boards", { n: n }); }
-function pictures_phrase(n) { return n === 1 ? i18n.t('sync_one_picture_lower', "1 picture") : i18n.t('sync_n_pictures_lower', "%{n} pictures", { n: n }); }
+function boards_phrase(n) { return n === 1 ? i18n.t('sync_one_board_lower', "1 board") : i18n.t('sync_n_boards_lower', "%{n} boards", { n: number_label(n) }); }
+function pictures_phrase(n) { return n === 1 ? i18n.t('sync_one_picture_lower', "1 picture") : i18n.t('sync_n_pictures_lower', "%{n} pictures", { n: number_label(n) }); }
 
 // The parts of the line, in order, or [] when there is nothing to say. `summary` is summary_for's result; its
 // `entry` is the log entry the cards come from (none while a sync runs).
@@ -44,22 +50,20 @@ export function summary_parts(summary) {
   var boards = (c && c.boards && c.boards.fetched) || 0;
   var pictures = (c && c.pictures && c.pictures.saved) || 0;
   var sounds = (c && c.sounds && c.sounds.saved) || 0;
-  var bytes = ((c && c.pictures && c.pictures.bytes) || 0) + ((c && c.sounds && c.sounds.bytes) || 0);
-  if(boards > 0 && pictures > 0) {
-    parts.push(i18n.t('sync_boards_and_pictures_downloaded', "%{boards} and %{pictures} downloaded (%{size})", { boards: boards_phrase(boards), pictures: pictures_phrase(pictures), size: size_label(bytes) }));
-  } else if(pictures > 0) {
+  var bytes = (c && c.pictures && c.pictures.bytes) || 0; // the size follows the pictures, so it is theirs alone
+  if(pictures > 0) { // the board count is left out: the page may have loaded some boards before the sync (Traci, 2026-11-24)
     parts.push(i18n.t('sync_pictures_downloaded', "%{pictures} downloaded (%{size})", { pictures: pictures_phrase(pictures), size: size_label(bytes) }));
   } else if(boards > 0) {
     parts.push(i18n.t('sync_boards_downloaded', "%{boards} downloaded", { boards: boards_phrase(boards) }));
-  } else if(c && !summary.stopped) {
+  } else if(c && !summary.stopped && sounds === 0) {
     parts.push(i18n.t('sync_nothing_new', "Nothing new to download"));
   }
   if(sounds > 0) {
-    parts.push(sounds === 1 ? i18n.t('sync_one_sound_downloaded', "1 sound downloaded") : i18n.t('sync_n_sounds_downloaded', "%{n} sounds downloaded", { n: sounds }));
+    parts.push(sounds === 1 ? i18n.t('sync_one_sound_downloaded', "1 sound downloaded") : i18n.t('sync_n_sounds_downloaded', "%{n} sounds downloaded", { n: number_label(sounds) }));
   }
   var missing = (summary.overall && summary.overall.pictures_missing) ? summary.overall.pictures_missing.length : 0;
   if(missing > 0) {
-    parts.push(missing === 1 ? i18n.t('sync_one_picture_not_saved', "1 picture couldn't be saved") : i18n.t('sync_n_pictures_not_saved', "%{n} pictures couldn't be saved", { n: missing }));
+    parts.push(missing === 1 ? i18n.t('sync_one_icon_not_saved', "1 board icon couldn't be saved") : i18n.t('sync_n_icons_not_saved', "%{n} board icons couldn't be saved", { n: number_label(missing) }));
   }
   var supervisees = (c && c.failures && c.failures.supervisee) || 0;
   if(supervisees > 0) {
