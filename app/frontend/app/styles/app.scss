@@ -47630,15 +47630,9 @@ body.ll-layout-focused .ub-boards-page__layout-toggle {
    rules (~l.47334) so the sub-text colour override wins the equal-specificity
    source-order tie. See "Focused View — DARK action buttons" there. */
 /* Focused View: drop the extra TOP PADDING so the nav/hero sit tight under the
-   navbar. Two 3rem paddings stack above the workspace — the shell's own
-   padding-top and #content's `+ 3rem`. Remove both here (scoped to focused via
-   :has), keeping the `--topbar-height` clearance so content stays below the
-   fixed navbar and the workspace's 40px top margin as the only breathing room. */
+   navbar: the shell's own padding-top. In the app shell, where the page starts is
+   "WHERE EVERY MODERN PAGE STARTS" (near the end of this file). */
 .md-shell--layout-focused { padding-top: 0 !important; }
-#within_ember:has(.page-footer) #content.index.with_user:has(.md-shell--layout-focused) {
-  padding-top: var(--topbar-height) !important;
-  --ll-content-pad-extra: 0px !important; /* see the Gentle `#content:has(.ll-appshell)` rule */
-}
 /* Speak Mode card-as-button — rendered at ≤1024px (see
    components/dashboard/authenticated-view.js#is_narrow_dashboard).
    The whole card becomes a <button> firing the same `go "speak"`
@@ -95871,14 +95865,14 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__org-label {
   display: flex;
   flex-direction: column;
-/* Tabs, not buttons (2026-11-24, requested): the app's underline tabs
-   (`.ub-boards-page__tabs--underline`), here for links and for the email editor's own tabs. */
   gap: 2px;
   max-width: 420px;
 }
 .la-system-settings__org-select {
   width: 100%;
 }
+/* Tabs, not buttons (2026-11-24, requested): the app's underline tabs
+   (`.ub-boards-page__tabs--underline`), here for links and for the email editor's own tabs. */
 .la-system-settings__tabs {
   display: flex;
   flex-wrap: wrap;
@@ -95895,20 +95889,20 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__search-label,
 .la-system-settings__filter {
   display: flex;
-  margin-bottom: 0;
   flex-direction: column;
   gap: 2px;
   min-width: 180px;
-  min-height: 44px; // as the dropdown beside it
 }
 .la-system-settings__search-label {
-  margin-bottom: 2px;
   flex: 1 1 220px;
+  margin-bottom: 0;
 }
 .la-system-settings__search-input {
   width: 100%;
+  min-height: 44px; // as the dropdown beside it
 }
 .la-system-settings__label-text {
+  margin-bottom: 2px;
   font-size: 14px;
   font-weight: 600;
   color: var(--md-muted, $la-navy);
@@ -96006,21 +96000,21 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__feature-label {
   display: flex;
   flex-wrap: wrap;
-
   align-items: center;
   gap: 4px 0;
   font-size: 16px;
   font-weight: 600;
   margin-bottom: 2px;
-/* 8px from the name; the checkbox's own margin is the space before it. */
 }
-  margin-left: 8px;
+
 /* An env-locked feature cannot be toggled here: say so in the box itself. */
 .la-system-settings__feature-label input[type="checkbox"]:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* 8px from the name; the checkbox's own margin is the space before it. */
 .la-system-settings__feature-key {
+  margin-left: 8px;
   font-size: 14px;
   font-weight: 400;
   color: var(--md-muted, $la-navy);
@@ -98112,82 +98106,7 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
 .ll-appshell .md-shell {
   padding-top: var(--ll-nav-clearance) !important;
 }
-/* CASELOAD TAKES NO NAV CLEARANCE (requested 2026-09-21, for Gentle: "on gentle view, the
-   caseload page, this top padding needs to be removed" -- the inspector showed
-   `.md-shell--caseload` at `112px 0 0`).
-   FOCUSED ALREADY DID THIS, at _focused-view.scss:1072, which is why the two views disagreed:
-   that page's own top spacing comes from `.md-shell--caseload > .md-workspace`, so the
-   shell's clearance was a second helping on top of it. Written here, unscoped, both views now
-   agree and the focused rule becomes a no-op rather than the only thing holding the layout.
-   THREE CLASSES on purpose: the rule it answers is `.ll-appshell .md-shell` (0,2,0) and
-   carries `!important`, so `.md-shell--caseload` alone (0,1,0) could not reach it. */
-.ll-appshell .md-shell.md-shell--caseload {
-  padding-top: 0 !important;
-}
-
-/* ── GENTLE: EVERY HOME-SECTION PAGE STARTS WHERE CASELOAD DOES (2026-09-21) ────────────
-   Requested: "on gentle view modern view the dashboard, boards, extras, and updates content
-   all needs to begin in the same place it does on the caseload page: make it consistent".
-   Measured at 1280 before this, as the y of the first thing actually visible inside the
-   workspace: caseload 106, dashboard / boards / extras 218, updates 238. Two separate causes,
-   so it takes two rules:
-     - the shell's 112px nav clearance, which caseload alone does not take (above); and
-     - `#content`'s own top padding, which is `calc(--topbar-height + 1rem)` = 26px on the
-       pages that carry a page class and the bare `+ 3rem` = 46px default on Updates, which
-       has none. That 20px is the whole of Updates' extra offset.
-
-   `:has(.ll-appshell)` IS THE SCOPE AS OF 2026-09-23 -- it was `:has(.ll-appshell__navbar)`,
-   which reached only the pages that render the pill nav. Requested: "make all of the page
-   content for account, goals, logs, profile, recordings, reports, settings, subscriptions, and
-   supervision move up on the page to the same place it begins on the home page", plus Rooms.
-   That is every page in the app shell, so the scope is now the shell itself rather than the nav
-   inside it -- one rule for "a page in this shell starts here" instead of two sets that have to
-   be kept level with each other.
-
-   MEASURED, at 1280, with scripts/account-pages-top-alignment-qa.mjs. The account pages sat at
-   y=156 and Reports at y=136 against the home section's y=106, and the whole of both gaps was
-   these two declarations: `#content` at the bare `calc(--topbar-height + 3rem)` = 46px because
-   those routes carry no page class (controllers/application.js `content_class` labels only
-   stats/home/boards/extras/caseload), and the shell's `--ll-nav-clearance`, which is 3rem =
-   30px on `.ll-appshell--no-nav`. 46+30+40+40 = 156, 26+30+40+40 = 136, 26+0+40+40 = 106 --
-   the chain reproduces all three, so setting the pair lands every one of them on 106.
-   (Reports already had 26px via `#content.stats-page`; only its 30px of clearance moves.)
-
-   GENTLE ONLY, as asked. Focused sets these per page in _focused-view.scss and is untouched. */
-body:not(.ll-layout-focused) #within_ember #content:has(.ll-appshell) {
-  padding-top: calc(var(--topbar-height) + 1rem) !important;
-  /* What this padding adds beyond `--topbar-height`, for the pill bar's sticky offset at 900px and
-     below (see `--ll-navbar-sticky-top` on `.ll-appshell__navbar`). `!important` like the padding,
-     so whichever rule wins the padding also wins this. */
-  --ll-content-pad-extra: 1rem !important;
-}
-/* Not the Updates arrival (2026-10-10): it takes Focused's positioning in both layouts — the
-   shell keeps its nav clearance (`.ll-appshell .md-shell`); see `md-main--updates-arrival` in
-   _focused-view.scss.
-   Not the Organizations directory either (2026-11-08): its first element is its title, so it keeps
-   its own clearance (`.md-shell--org-directory` below). This rule's `:has()` qualifiers made it
-   one class heavier than that one, so it zeroed the directory too and the title sat under the nav.
-   Nor an org page under the org tabs (`ll-appshell--org-tabs`, same reason; see beside the
-   directory rule).
-   BOTH EXCLUSIONS ARE IN `:where()`, WHICH ADDS NO WEIGHT. As plain `:not()`s they made this rule
-   two classes heavier, and the page rules that give clearance back on top of it (Goals and
-   Recordings 30px, Stats 52px at 900px and below) then lost to it: measured 2026-11-09 against
-   develop, those pages' content rose 30px and 52px. With `:where()` the rule skips the two shells
-   and keeps the weight those rules were written against. */
-body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updates-arrival)) .ll-appshell:where(:not(.ll-appshell--org-tabs)) .md-shell:where(:not(.md-shell--org-directory)) {
-  padding-top: 0 !important;
-}
-/* ...AND 52px OF IT BACK AT 1024 AND BELOW (requested 2026-09-21: "the main page content
-   needs to be pushed down 52px on each of the pages (dashboard, caseload, boards, extras, and
-   updates)"). A RELATIVE push, as asked, not a target: the five pages already agree at these
-   widths (all five measured at y=66 at 1024, where the workspace's own 40px padding drops to
-   0), so adding the same 52px to the shell keeps them agreeing and moves them together.
-   On the same `:has(.ll-appshell)` scope as the rule above (widened 2026-09-23), so the account
-   pages take the same push and the whole shell stays level at these widths too -- leaving them
-   on the old 30px clearance here would have aligned the pages at 1280 and split them again at
-   1024, which is the failure this block exists to prevent. */
 @media (max-width: 1024px) {
-  /* (The 52px moved to the <=900px block at the end of this one, 2026-10-01; see there.) */
   /* NO SIDE GUTTER ON THE WORKSPACE AT THESE WIDTHS (requested 2026-09-21: "the md-workspace
      l/r padding needs to be 0"). It was not one value to halve or zero -- measured at 1024 the
      five pages ran 40px (caseload, dashboard, extras), 14px (boards) and 16px (updates), and
@@ -98202,43 +98121,6 @@ body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updat
   body:not(.ll-layout-focused) #content:has(.ll-appshell__navbar) .md-workspace {
     padding-left: 0 !important;
     padding-right: 0 !important;
-  }
-  /* BOARDS SITS 24px LOWER THAN THE REST (requested 2026-09-21: "boards content needs to move
-     down by 24px"). 52px + 24px, written as the sum's result on the same property the rule
-     above sets, so there is one padding value per page rather than a base and a nudge.
-     `#content.boards-page` matches the general scope's specificity exactly -- both are
-     (1,2,1) once `body:not(...)` is counted -- so this has to come AFTER it to win, which is
-     why it is here rather than beside the other boards rules. */
-}
-/* ...AND BOTH PUSHES START AT 900, NOT 1024 (2026-10-01, requested: "hold the full-size spacing").
-   They made up for the workspace's 40px top margin, which used to go at 1024; that margin now holds
-   down to 901 (the <=900 block after the general <=1024 block), so above 900 these would push the
-   page 12px (36px on Boards) below where it sits at full size. Below 900 nothing changes.
-   NOT THE ORG PAGES UNDER THE ORG TABS OR THE ORGANIZATIONS DIRECTORY (2026-11-09, reported: "on
-   small screens, the org page header is pushed way down low"): their 900px-and-below clearance is
-   set beside their own rules further down. Excluded in `:where()`, so this rule's weight is
-   unchanged for every page it still covers. Nor an org page with no top menu at all (an org member
-   who cannot edit it: `ll-appshell--no-nav`; red-team review 2026-11-09), for the same reason. The
-   rooms-only supervisor's Rooms list keeps it: that page has the pill nav, and its label spacing
-   (_focused-view.scss `.md-compact-head--rooms`) was measured with it. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updates-arrival)) .ll-appshell:where(:not(.ll-appshell--org-tabs)) .md-shell:where(:not(.md-shell--org-directory, .ll-appshell--no-nav .md-shell--org)) {
-    padding-top: 52px !important;
-  }
-  body:not(.ll-layout-focused) #content.boards-page .ll-appshell .md-shell {
-    padding-top: 76px !important;
-  }
-  /* THE HOME PAGE HAS NONE (requested 2026-10-10: "on 900px and lower, modern view, the top
-     padding of the md-shell on the home page needs to be removed"). This clearance kept content
-     out from under a pill bar that floated over the shell; at these widths the bar and the
-     account-rail dropdown now sit above the shell in the flow, so on the dashboard it was only a
-     gap. Same two selectors as the Focused dashboard rule below (the dashboard answers to
-     `home-page` and to `index`, and Extras also carries `index`). `:has(.ll-appshell)` matches the
-     general rule's weight, (1,5,1): without it this lost to that rule, as the Boards line above
-     still does (Boards measures 52px, not 76). */
-  body:not(.ll-layout-focused) #content.home-page:has(.ll-appshell) .ll-appshell .md-shell,
-  body:not(.ll-layout-focused) #content.index:not(.extras-page):has(.ll-appshell) .ll-appshell .md-shell {
-    padding-top: 0 !important;
   }
 }
 /* NO TOP PADDING OR MARGIN ON THE WORKSPACE BELOW 901px (requested 2026-09-21, Gentle:
@@ -98262,165 +98144,6 @@ body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updat
   }
 }
 
-/* ── THE ORGANIZATIONS DIRECTORY CLEARS THE NAV, IN BOTH LAYOUTS (2026-09-24) ───────────
-   Requested as two moves in opposite directions: "gentle organizations - move the content down
-   on the page" and "focused organizations - move the content up on the page (significantly)".
-   They meet in the middle, and the measurement says why.
-
-   MEASURED AT 1280, Modern `/organizations`, as the y of the page hero:
-     gentle  #content 26 + shell   0 + workspace 20/40 -> hero at  86
-     focused #content 46 + shell 112 + workspace 20/40 -> hero at 218
-   The floating pill nav occupies 70-146. So in Gentle the hero was UNDER the nav -- this page's
-   first element is its title, with none of the leading whitespace the dashboard's cards have, so
-   it was the one page where the shell's deliberate nav overlap actually collided with content.
-   In Focused the full 112px clearance plus this page's own insets pushed it 72px past where it
-   needed to be.
-
-   ONE TARGET FOR BOTH: 156, which is 10px under the nav's underside. That is why the two
-   requests resolve to one rule with two values rather than to two independent nudges -- the
-   page wants to sit just below the nav, and each layout was missing it from a different side.
-   The values are the arithmetic, not a taste: gentle needs 156 - 86 = 70, focused needs
-   156 - 106 = 50 (focused's `#content` already carries 20px more than gentle's).
-
-   ON THE SHELL, not the workspace: the workspace's 20/40 is this page's own inner rhythm and is
-   shared with the org DETAIL pages, which were not asked about and do not have this problem.
-   `!important` matched, not added -- the rules being overridden
-   (`.ll-appshell .md-shell`, and the gentle `:has(.ll-appshell)` block above) both carry one.
-   GENTLE RE-MEASURED 2026-11-08 (reported: the title was under the nav). This rule had stopped
-   applying -- the gentle zeroing block above outweighed it and now skips this shell -- and its 70px
-   was worked out when gentle `#content` padded 26px; it now pads `--topbar-height + 1rem`, which
-   puts the hero at 114 with no shell padding. 156 - 114 = 42, the same target as Focused. */
-body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--org-directory {
-  padding-top: 42px !important;
-}
-/* Focused 50 -> 80 (2026-11-09): the directory now takes the home page's `#content` padding (the
-   Focused rule at the end of this group, requested: "fix the organizations focused at 900px to
-   match the home page menu position"), 30px less, and the 30px moves here so the title stays. */
-body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory {
-  padding-top: 80px !important;
-}
-/* THE ORG PAGES UNDER THE ORG TABS CLEAR THEM THE SAME WAY (2026-11-08). In Modern an org editor's
-   org pages now carry the org tabs in the app shell's nav slot (requested: in the same place as
-   the home pill nav), so, like this directory, their first element (the switcher or the title)
-   needs clearance under it. Same target as above: the title at 156 at desktop widths.
-   Measured without it: Gentle `#content` 26 + shell 0 + workspace 40/40 + hero 20 -> title at 126,
-   under the tabs (86-128). Focused first kept its usual `#content` 46 for these pages and so took
-   10 here; since the rule just below gives these pages the home page's `#content` (30px less), the
-   30px moved into this value: 40. Gentle stays 30.
-   At 900px and below neither applies: see the <=900px block after the Focused `#content` rule. */
-body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--org-tabs .md-shell {
-  padding-top: 30px !important;
-}
-body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell {
-  padding-top: 40px !important;
-}
-/* FOCUSED: THE TABS AT THE HOME PILL NAV'S HEIGHT AT 900px AND BELOW TOO (reported 2026-11-08:
-   "still positioned down from where it should be"). The rule applies at every width; above 900px
-   the nav slot is out of the flow, so only the title would move, and the shell's +30 above keeps
-   it still. At 900px and below the nav slot is in the flow, so
-   `#content`'s top padding places it: the home page takes `var(--topbar-height)` (the Focused home
-   rule, `#content.index.with_user:has(.md-shell--layout-focused)`), every other page the base
-   `+ 3rem`, which put the tabs 30px under the home pill nav. The same value here; the 30px it
-   removes moves into the shell's padding just above (10 -> 40), so the title does not move.
-   THE ORGANIZATIONS DIRECTORY TOO (2026-11-09, requested: "fix the organizations focused at 900px
-   to match the home page menu position"): its pill nav sat 30px under the home page's for the same
-   reason; its shell clearance above took the 30px (50 -> 80). MODERN ONLY: Basic's directory carries
-   `.md-shell--org-directory` too (templates/organizations.hbs) but never sits in the app shell, and
-   matching it moved Basic's rail up 10px (red-team review 2026-11-09), so the directory counts only
-   inside `.ll-appshell`. That ancestor is in `:where()`, so each `:has()` argument weighs one class
-   and the rule's weight is unchanged. */
-body.ll-layout-focused #within_ember #content:has(.ll-appshell--org-tabs, :where(.ll-appshell) .md-shell--org-directory) {
-  padding-top: var(--topbar-height) !important;
-}
-/* ...AND NONE OF THAT CLEARANCE AT 900px AND BELOW (2026-11-09, reported: "on small screens, the org
-   page header is pushed way down low"). The shell values above (30/40 under the tabs, 42/80 on the
-   directory) clear a nav that sits OUT of the flow above 900px. At 900px and below the nav and the
-   rail's dropdown are both in the flow above the content, so that clearance, Focused's general 52px
-   workspace padding (`.md-workspace` in the <=900px block) and Gentle's shared 52px shell push
-   (excluded from these pages above) only stacked empty space: the title sat 112px (Gentle) and 152px
-   (Focused) under the dropdown, against 20px on the home page. Same selectors as the rules above, so
-   these win on source order alone.
-   ALSO AN ORG PAGE WITH NO TOP MENU (red-team review 2026-11-09): an org member who cannot edit the
-   org gets the app shell but no tabs (`ll-appshell--no-nav`), and kept Gentle's 52px push and
-   Focused's 52px workspace padding, 166-216px under the dropdown. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--org-directory,
-  body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory,
-  body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--org-tabs .md-shell,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell,
-  body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org {
-    padding-top: 0 !important;
-  }
-  body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory .md-workspace,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell .md-workspace,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org .md-workspace {
-    padding-top: 0 !important;
-  }
-}
-
-/* FOCUSED DASHBOARD: 32px OFF THE TOP BELOW 901px (requested 2026-09-21: "reduce the top
-   padding on the dashboard content by 32px"). 112px -> 80px.
-   THE SHELL'S CLEARANCE IS THE ONLY TOP PADDING LEFT AT THESE WIDTHS, which is why it is the
-   one reduced: measured on the focused dashboard at 900 and 820, `.md-workspace` is already
-   `padding-top: 0; margin-top: 0` and `.md-main` is 0, so the 112px nav clearance is the whole
-   gap. Taking the 32px off anything else would have had no effect.
-   TWO SELECTORS, because the dashboard answers to two routes and `content_class`
-   (controllers/application.js) labels them differently: `user.home` gets `home-page`, while
-   the top-level `index` route gets `index`. The `:not(.extras-page)` is load-bearing -- the
-   extras page ALSO carries `index` (its live class list is "index modern-dashboard
-   extras-page"), so a bare `#content.index` would have moved Extras too. */
-/* THEN TO 0 (requested 2026-10-10: "the top padding of the md-shell on the home page needs to be
-   removed"). The pill bar and the account-rail dropdown now sit above the shell in the flow at
-   these widths, so there is nothing left for this clearance to clear. Gentle's home is set to
-   match beside its 52px general rule. */
-@media (max-width: 900px) {
-  body.ll-layout-focused #content.home-page .ll-appshell .md-shell,
-  body.ll-layout-focused #content.index:not(.extras-page) .ll-appshell .md-shell {
-    padding-top: 0 !important;
-  }
-}
-
-/* BOARDS, EXTRAS AND UPDATES START WHERE THE DASHBOARD DOES, BELOW 901px (requested
-   2026-09-21, Focused: "the boards, extras, and updates content all need to move up to the
-   same level as the dashboard content").
-   THREE INDEPENDENT OFFSETS STACK HERE, which is why one declaration could not do it.
-   Measured at 900, the content y was dashboard 361, extras 425, updates 443, boards 473, and
-   the gap is made of three different things:
-     - `#content`'s own top padding: 16px on the dashboard and extras, 46px on updates, 52px
-       on boards -- which moves the whole appshell, rail band included;
-     - the shell's nav clearance: 80px on the dashboard (reduced earlier today), 112px on the
-       other three;
-     - `.md-workspace`'s top padding: 0 on the dashboard, 20px updates, 32px extras, 44px
-       boards.
-   All three are set to the dashboard's values, so the four pages compute the same sum rather
-   than being nudged to look equal at one width: 16 + rail + nav + 80 + 0.
-
-   CASELOAD IS DELIBERATELY NOT INCLUDED. It was not named, and it sits 16px ABOVE the
-   dashboard (345 at 900), so folding it in would have MOVED it to satisfy a request about
-   three other pages.
-   UPDATES HAS NO PAGE CLASS to select, unlike boards and extras, so it is identified by what
-   is true of it alone: it is the only `.md-shell--user` page that renders the pill nav -- the
-   account pages share the shell class but have no nav.
-   `#within_ember` for the two-id weight: the `#content` padding these override is itself set
-   by `#within_ember #content...` rules at (2,1,0), which a one-id selector cannot reach. */
-@media (max-width: 900px) {
-  body.ll-layout-focused #within_ember #content.boards-page,
-  body.ll-layout-focused #within_ember #content.extras-page,
-  // UPDATES IN BOTH MODERN LAYOUTS (2026-10-10, requested: Gentle's logs page positioned as Focused's).
-  body.ll-view-modern #within_ember #content:has(.ll-appshell__navbar):has(.md-shell--user) {
-    padding-top: var(--topbar-height) !important;
-    --ll-content-pad-extra: 0px !important; /* see the Gentle `#content:has(.ll-appshell)` rule */
-
-    .ll-appshell .md-shell {
-      padding-top: 80px !important;
-    }
-
-    .md-workspace {
-      padding-top: 0 !important;
-    }
-  }
-}
 /* THE NAV FITS ITS CONTENT. `.md-pillnav` is a block-level flex container with no width of
    its own, so it stretched to the shell's full 1232px (capped by its own 1120px max-width)
    once mounted here instead of inside each page's narrower column. `fit-content` restores
@@ -98614,180 +98337,63 @@ body.ll-layout-focused .md-stats-compare-filter-group__badge {
   text-align: center;
 }
 
-/* ── GENTLE ACCOUNT SECTION: THE CONTENT STARTS WITH THE RAIL (2026-09-24) ───────────────
-   Requested: "modern gentle My Account page, move the page content up considerably".
-   MEASURED at 1280 before this, as the chain down to the first thing on the page:
-     #content 26 + shell 0 + workspace 40 margin + 40 padding = main at 106
-     + main's own 35 padding = hero at 141, + the hero's 28 = the title near 169.
-   Meanwhile the ACCOUNT RAIL beside it starts at y=70, so the page read as though its content
-   had been pushed a third of the way down the panel next to it.
-   THE WORKSPACE'S 80px IS WHAT GOES -- its 40px margin and 40px padding are the two largest
-   terms and the only ones that are pure gap. `.md-main--user`'s 35px and the hero's 28px are the
-   CARD's own inset and the header's own rhythm; cutting those would have tightened the content
-   against its container rather than moving the block up.
-   16px of padding is kept so the card does not start flush against the shell's edge. Result:
-   main at 42, hero at 77 -- level with the rail's 70, which is the alignment the page was
-   missing.
-   GENTLE ONLY, as asked; Focused sets these per page in _focused-view.scss and is untouched.
-   BOUNDED AT 901 for the same reason the 1024 step below it is (read that note): under 901 the
-   rail drops in flow above the content and the shell-wide `@media (max-width: 900px)` rule at
-   the foot of the gentle block takes this box to 0. Leaving the 16px unbounded outweighed that
-   rule and held 16px of the 64 this section was asked to give up at those widths. */
-@media (min-width: 901px) {
-  body:not(.ll-layout-focused) #content:has(.md-hero--dashboard-user) .ll-appshell .md-shell--user > .md-workspace {
-    margin-top: 0 !important;
-    padding-top: 16px !important;
+/* ── WHERE EVERY MODERN PAGE STARTS (2026-11-24) ─────────────────────────────────────────────
+   Requested: "in modern view, we need to make sure all of the pages start at the same height",
+   "the stats page is the only page that looks right -> make the others match that height".
+   One line for the first thing on every page in the app shell, Gentle and Focused. Measured before,
+   1440 wide, from the header to the page's first line of text: Reports 28, others -8 (under the
+   header) to 135. Each page's `#content`, shell, workspace, main and hero had its own top space;
+   here `--ll-page-start`, on the shell, is all of it. It replaces the per-page steps that stood
+   here (2026-09-24 and 09-25: the account page, its inner pages and Reports, at 901, 1024 and 900).
+   A hero's title sits 8px lower than other titles: its line box is 8px shorter than its letters,
+   so this lines the letters up.
+   --ll-page-start: from the top of `#content`'s padding box, so the fixed header's 72px of cover and,
+   with the floating pill nav, that too. At 900 and below the menu is in the flow above the page. */
+body.ll-view-modern .ll-appshell {
+  --ll-page-start: 72px;
+  &:has(.ll-appshell__navbar) { --ll-page-start: 118px; }
+  @media (max-width: 900px) {
+    --ll-page-start: 11px;
+    &:has(.ll-appshell__navbar) { --ll-page-start: 3px; }
   }
 }
+body.ll-view-modern #within_ember #content:has(> .ll-appshell):has(.ll-appshell__content) {
+  padding-top: calc(var(--topbar-height) + 1rem) !important;
+  /* What this padding adds beyond `--topbar-height`, for the pill bar's sticky offset at 900px and
+     below (see `--ll-navbar-sticky-top` on `.ll-appshell__navbar`). */
+  --ll-content-pad-extra: 1rem !important;
 
-/* ...AND 64px FURTHER UP AT 1024 AND BELOW (requested 2026-09-24: "move it up another 64px" /
-   "on 1024px and smaller").
-   THE 64 IS NOT ONE NUMBER, it is two, and measuring is what showed that. At 1280 the account
-   page's title sits at y=105; at 1024 it sits at 149 -- 44px lower for the same page, because
-   the gentle alignment block above gives `.ll-appshell .md-shell` 52px of top padding at this
-   breakpoint that desktop does not have. So the move is that 52px, plus 12 of the workspace's
-   own 16px inset:
-     shell    52 -> 0   (the breakpoint's clearance, which this section does not need: it has no
-                         floating pill nav to clear -- that is what the 52px was reserving)
-     workspace 16 -> 20
-   THEN 16px BACK DOWN, asked for straight after seeing it (net 48 up from 149, title at 101).
-   The two steps are folded into the single workspace value rather than left as a 4px rule plus a
-   16px correction -- one declaration per box, so the next person reads a position rather than an
-   argument. The shell's 52 -> 0 is untouched by that second step.
-   The title clears the fixed header either way; its bottom edge is y=70. */
-@media (max-width: 1024px) {
-  body:not(.ll-layout-focused) #content:not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell.md-shell--user {
-    padding-top: 0 !important;
-  }
-}
-/* THE WORKSPACE'S 20px STOPS AT 901. Below that the rail is no longer a side column: it drops
-   in flow as a full-width grid ABOVE the content, and the shell-wide rule at the foot of the
-   gentle block (`@media (max-width: 900px) ... .md-workspace { padding-top: 0; margin-top: 0 }`)
-   already says every page in this shell starts flush there. This rule outweighs it (0,4,1 against
-   0,3,1) and was quietly reinstating a gap those six pages had been told to drop, so it is bounded
-   rather than repeated -- one statement per range instead of one rule undoing another.
-   The shell's `padding-top: 0` above is NOT bounded: it stays 0 all the way down, or the narrow
-   widths would take back the 52px push the account section is exempt from. */
-@media (min-width: 901px) and (max-width: 1024px) {
-  body:not(.ll-layout-focused) #content:has(.md-hero--dashboard-user) .ll-appshell .md-shell--user > .md-workspace {
-    padding-top: 20px !important;
-  }
-}
-
-/* ── 64px UP AT 900 AND BELOW, ACCOUNT SECTION AND REPORTS (2026-09-24) ─────────────────
-   Requested as two lines: "modern gentle on 900px and smaller: move account page content up
-   64px / move stats page content up 64px".
-
-   WHY THIS IS A SEPARATE BREAKPOINT FROM THE 1024 WORK ABOVE. At 901 and up the account rail is
-   a fixed side column and the content begins at the top of the page. Below 901 the rail is in
-   flow: a full-width grid of nine links, 202px tall at 900, sitting ABOVE the content. So what
-   the eye reads as "the page content" starts under the rail, and the gap complained of is the
-   band between the rail's bottom edge and the page title -- measured 95px on the account page
-   and 112px on Reports.
-
-   NOTHING IN THAT BAND PAINTS. Checked before cutting, on both pages at 900:
-   `.ll-appshell__main`, `.md-shell`, `.md-workspace`, `.md-main--user` and `.md-hero` all report
-   a transparent background, no border and no shadow. The band is empty space in four or five
-   stacked boxes, so removing it moves the content up without tightening it against any edge --
-   the reason the cuts below are safe and the rail's own 20px margin-bottom is left alone.
-   THE RAIL IS DELIBERATELY UNTOUCHED, and not only for that: it renders on BOTH pages, so any
-   cut to it would count toward both budgets at once and the two moves could not be sized
-   independently. Each page's 64 comes out of boxes only that page has.
-     account (95 available): workspace 20 -> 0, `.md-main--user` 35 -> 0, title lead 20 -> 11
-     Reports (112 available): shell 52 -> 0, hero 24 -> 12
-   Each cut lives at the rule that owns the box (see `.md-shell--user > .md-workspace >
-   .md-main--user`, `.md-hero.md-hero--dashboard .md-hero__title`, and
-   `.md-shell--reports-view .md-hero--reports-dashboard`); only Reports' shell exception is here,
-   beside the account one it copies.
-
-   REPORTS' 52px IS THE SAME EXEMPTION THE ACCOUNT PAGES ALREADY HAVE. The gentle block's 1024
-   rule pushes every shell page down 52px; the account section was exempted from it above. Reports
-   is one of the nine pages of that section (it is the rail's "Reports" row), so zeroing it here
-   brings Reports back in line with its own section rather than making it an exception. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--stats {
-    padding-top: 0 !important;
-  }
-}
-
-
-/* ── ABOVE 900: THE SEVEN INNER SECTION PAGES SIT WHERE FOCUSED PUTS THEM (2026-09-25) ──
-   Requested: "modern view gentle: on >900px width move the Goals, Logs, Profile, Recordings,
-   Preferences, Subscription, & Supervision page contents down ... position them down the same
-   level they are on focused view".
-
-   WHICH PAGES, AND HOW THEY ARE TOLD APART. All nine account-section pages share
-   `.md-shell--user`, so the class alone cannot separate them. The account page is the one that
-   renders `.md-hero--dashboard-user` (templates/user/index.hbs), so `:has()` on it names the
-   account page and `:not(:has())` names the other seven. Reports is not in either set: it is a
-   bare route with its own `.md-shell--stats` (see the block below).
-   The account page keeps the position it was given on 2026-09-24 ("move the page content up
-   considerably", then another 64px), which is why the two rules that do that now carry the same
-   `:has(.md-hero--dashboard-user)` scope. They were written when the section moved as one; it
-   does not any more, and scoping them is the honest way to say so.
-
-   MEASURED IN THE BROWSER, Modern, `/goals` as the representative (all seven agree to the
-   pixel), as the y of the page title:
-                gentle before   focused   delta
-     1280            77           171      +94
-     1024            81           131      +50
-      950            81           131      +50
-   Focused reaches 171/131 as #content 46 + shell 30 + workspace 40/0 margin + 20 padding +
-   `.md-main--user` 35. Three of those four are simply the values these pages have when the
-   gentle alignment block leaves them alone, so this block restores them rather than inventing
-   numbers: #content to the bare `+ 3rem` those routes get without a page class, and the shell
-   to its own `--ll-nav-clearance`. THE WORKSPACE MARGIN IS DELIBERATELY NOT DECLARED -- the base
-   is already 40 at 1280 and 0 at 1024 and below, which is exactly what Focused has at each
-   width, and writing it out would freeze one width's value across both.
-   Only the padding needs stating, and 20px is the number Focused itself uses.
-
-   GENTLE ONLY and >900 ONLY, as asked. The 900-and-below work of 2026-09-24 (the section moving
-   up 64px when the rail drops in flow) is a different range and is untouched. */
-@media (min-width: 901px) {
-  /* Not Basic (2026-10-01): its rail pages take the home page's `#content` padding so the rail
-     starts at one height on every page (_classic-home.scss, "ONE MENU HEIGHT"). */
-  /* THE UPDATES ARRIVAL IS EXCLUDED FROM THE SHELL AND WORKSPACE RULES BELOW (2026-10-10). The
-     logs page opened from the home pill-nav's Updates (`md-main--updates-arrival`,
-     templates/user.hbs) shares `.md-shell--user` with the account pages but, unlike them, HAS the
-     floating pill-nav. Cutting the shell's nav clearance lifted its title into the nav's blur band
-     (measured 131 against the band's 146 at 1280). It takes Focused's positioning instead (shell
-     clearance kept; workspace and main zeroed by the arrival rules in _focused-view.scss). The
-     `#content` rule just below is NOT excluded: its 46px is exactly Focused's value. */
-  body:not(.ll-layout-focused):not(.ll-view-basic) #within_ember #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)) {
-    padding-top: calc(var(--topbar-height) + 3rem) !important;
-  }
-  body:not(.ll-layout-focused) #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)):not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell {
-    padding-top: 3rem !important;
-  }
-  body:not(.ll-layout-focused) #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)):not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell--user > .md-workspace {
-    padding-top: 20px !important;
-  }
-}
-
-/* ── ABOVE 900: REPORTS COMES UP TO THE SECTION'S LANDING LINE (2026-09-25) ─────────────
-   Requested: "modern view gentle: On >900px width move the stats page content up on the page".
-
-   IT WAS THE LOWEST PAGE IN THE SECTION, measured as the y of "Activity for <user>": 146 at
-   1280, 158 at 1024, 170 at 950, against the account page's 105/101/101. Two boxes held it
-   there and both are doubled-up gaps rather than anything of the page's own:
-     shell     52 -> 0   the 1024-step push, which the rest of this section is already exempt
-                         from; Reports is in the section and was not
-     workspace 40 margin -> 0, and its padding pinned at 40 rather than the base's 40/40/52
-   That leaves the workspace's own 40px inset, the hero's 24 and the title's 16, and lands the
-   title on y=106 at every width above 900 -- the line the gentle alignment block names as this
-   section's landing line, and within a pixel of the account page's 105.
-
-   SCOPED TO `.md-shell--stats`, not `--reports-view`: the latter is also on user.hbs,
-   user/boards.hbs and the dashboard's authenticated view, none of which were asked to move.
-   >900 ONLY: below 901 Reports has its own 2026-09-24 rules (52 -> 0 and the hero's 24 -> 12),
-   which this must not reach past. */
-@media (min-width: 901px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--stats {
-    padding-top: 0 !important;
-  }
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell--stats > .md-workspace {
-    margin-top: 0 !important;
-    padding-top: 40px !important;
+  .ll-appshell__content {
+    .md-shell,
+    .ub-find-board-page {
+      padding-top: var(--ll-page-start) !important;
+    }
+    .md-shell > .md-workspace,
+    .md-shell > div > .md-workspace {
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+    }
+    .md-workspace > .md-main,
+    .md-workspace .md-hero--dashboard,
+    .ub-boards-page:not(.ub-find-board-page),
+    .ub-search-page__header {
+      padding-top: 0 !important;
+      margin-top: 0 !important;
+    }
+    .md-workspace .md-hero--dashboard .md-hero__title,
+    .ub-boards-page__page-header .la-hero-title {
+      padding-top: 0 !important;
+      margin-top: 8px !important;
+      @media (max-width: 640px) { margin-top: 0 !important; } // the smaller title's line box holds its letters
+    }
+    .md-workspace > .md-pillnav,
+    .md-extras-page,
+    .ub-boards-page__getting-started {
+      margin-top: 0 !important;
+    }
+    .md-shell--caseload .md-card--sup {
+      padding-top: 0 !important;
+    }
   }
 }
 

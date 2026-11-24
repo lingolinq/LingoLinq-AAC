@@ -60,7 +60,8 @@
 .ub-find-board__page-header .la-hero-title {
   margin-bottom: 0;
   line-height: 1.05;
-  padding-top: 20px; /* breathing room above the hero title */
+  height: 40px; /* the bare h1's 60px, less the 20px of padding that was above the title; where the
+                   page starts is the app shell's (app.scss, "WHERE EVERY MODERN PAGE STARTS") */
 }
 .ub-find-board__page-header .ub-find-board__subtitle {
   margin: 0;
