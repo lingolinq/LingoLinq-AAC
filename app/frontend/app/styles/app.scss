@@ -58758,6 +58758,19 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     background: transparent !important;
   }
 
+  // Empty cells in speak mode, where they show at all: gray with a dot texture, so they read as places
+  // with nothing in them rather than as blank white buttons (2026-11-24, requested).
+  &:not(.color_black) .board.speak.grid_hidden_buttons:not(.edit):not(.show_all_buttons) .button.empty {
+    background-color: #98a3b1;
+    background-image: radial-gradient(rgba($brand-charcoal-blue, 0.5) 1.4px, transparent 1.6px);
+    background-size: 14px 14px;
+    background-repeat: space; // whole dots only, spread evenly, so the texture is centered in any cell
+    background-position: center;
+    --btn-ring-color: #7d8998; // the rim (.button's inset ring)
+    border-color: #7d8998;
+    outline-color: #7d8998;
+  }
+
   .board .button .button-label {
     font-weight: 700 !important;
     // Same variable as `.board .button` above: white on a dark fill, navy otherwise.
@@ -58821,8 +58834,9 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   }
 
   // Home marker: reset chrome, flex-center the button
+  // 4px on the right: with the bar's own 2px, the 6px there is between the bar and the buttons on its right.
   #inner_header:has(#speak) .speak-header__home-marker {
-    padding: 0 8px 0 4px !important;
+    padding: 0 4px 0 4px !important;
     margin: 0 !important;
     background: transparent !important;
     border: none !important;
@@ -58871,6 +58885,21 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &.dim { opacity: 0.5; }
   }
 
+  // ONE HEIGHT for the speak bar and the buttons beside it, at every screen size (2026-11-24, requested): a row of words and the bar's 4px padding above and below it, and at least
+  // 90px: two 44px buttons stacked.
+  --bav-bar-h: max(90px, calc(var(--bav-chip-h, 72px) + 8px));
+  --bav-tab-w: 60px;
+  @media (max-width: 767px) { --bav-tab-w: 44px; }
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-bar__button-list-wrap,
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-header__home-marker #home_button.btn,
+  #inner_header:has(#speak:not(.md-eval-header)) #back_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #backspace_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #clear_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+    height: var(--bav-bar-h) !important;
+    min-height: var(--bav-bar-h) !important;
+  }
+
   // Back button: Dusty Denim
   #inner_header:has(#speak) #back_button {
     background: $brand-dusty-denim !important;
@@ -58886,6 +58915,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     height: 60px !important;
     min-height: 60px !important;
     padding: 0 !important;
+    margin-right: 4px; // the 6px either side of the speak bar, with its own 2px
     .glyphicon-arrow-left { display: none; }
     &::after {
       content: '';
@@ -58971,6 +59001,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &:hover { filter: brightness(1.1); }
   }
 
+  // 6px from Backspace, as the other gaps in this row (2px of it is the row's own gap).
+  #inner_header:has(#speak:not(.md-eval-header)) #speak > span:has(#clear_button) {
+    margin-left: 4px;
+  }
   // Clear button: Stormy Teal
   #inner_header:has(#speak) #clear_button {
     background: cf-srgb(cf-oklch-mix($brand-charcoal-blue, white, 75%)) !important; // sRGB fallback (_color-fallbacks.scss)
@@ -58999,54 +59033,69 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &:hover { filter: brightness(1.12); }
   }
 
-  // User avatar holder: match the SURROUNDING #inner_header bg, which
-  // on board-alt + speak is `$brand-charcoal-blue` (#46505F) per the
-  // override at ~line 1668 (`#within_ember.board-alt-view header.speaking
-  // :has(#speak) #inner_header`, specificity 3 IDs + 2 classes + 1
-  // element — beats the simpler rule below at 4 IDs + 1 class).
-  // Earlier this used `$brand-charcoal-dark` (#374151) which was a
-  // visibly darker tile sitting on the lighter charcoal-blue bar.
-  //
-  // IMPORTANT — use `background-color`, NOT the `background` shorthand.
-  // See docs/task-management/2026-05-28-identity-avatar-board-alt.md.
-  #inner_header:has(#speak) #identity .user_holder {
-    background-color: $brand-charcoal-blue !important;
+  // ONE ROW OF WORDS, as the Modern sentence bar has (2026-11-23, requested;
+  // `.md-board-detail-sentence-bar__text--with-symbols`): more words wrap to a new row and the earlier
+  // rows move up out of view, still scrollable. The bar used to grow a row at a time, until on a narrow
+  // screen it covered half the board. services/app-state.js#align_button_list scrolls to the newest word.
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-bar__button-list-wrap #button_list {
+    align-items: flex-start !important;
+    height: var(--bav-chip-h, 72px) !important;
+    max-height: var(--bav-chip-h, 72px) !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.10);
+  }
+  #inner_header:has(#speak:not(.md-eval-header)) #button_list > * {
+    align-content: flex-start !important;
+  }
+  // On a narrow screen the buttons are 44px (WCAG 2.5.5), the identity button with them, and stack, to
+  // leave the sentence the width: Back under Home, Clear under Backspace.
+  @media (max-width: 767px) {
+    #inner_header:has(#speak) #speak:not(.md-eval-header) {
+      display: grid !important;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: repeat(2, minmax(44px, 1fr));
+      height: calc(var(--bav-bar-h) + 4px);
+      row-gap: 2px;
+      align-content: center;
+      align-items: center !important;
+      // .speak-header__home-col is display: contents
+      .speak-header__home-marker { grid-area: 1 / 1 / span 2 / auto; }
+      &:has(> #back_button) .speak-header__home-marker { grid-row: 1; }
+      > #back_button { grid-area: 2 / 1; justify-self: start; margin-left: 4px !important; }
+      > .speak-bar__button-list-wrap { grid-area: 1 / 2 / span 2 / auto; min-width: 0; }
+      > #backspace_button { grid-area: 1 / 3; }
+      > span:has(#clear_button) { grid-area: 2 / 3; margin-left: 4px !important; } // under Backspace, which has the same margin
+    }
+    #inner_header:has(#speak) #speak:not(.md-eval-header) .speak-header__home-marker #home_button.btn,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #back_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #backspace_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #clear_button,
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+      width: 44px !important;
+      min-width: 44px !important;
+    }
+    // Half of the bar's height each, when stacked; Home with Back makes one such stack.
+    #inner_header:has(#speak) #speak:not(.md-eval-header):has(> #back_button) .speak-header__home-marker #home_button.btn,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #back_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #backspace_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #clear_button {
+      height: calc((var(--bav-bar-h) - 2px) / 2) !important;
+      min-height: 44px !important;
+    }
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+      margin-top: 2px !important;
+      margin-bottom: 2px !important;
+      gap: 2px !important;
+    }
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button .user_holder,
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button img.user {
+      width: 28px !important;
+      height: 28px !important;
+    }
   }
 
-  // Dark-themed default-avatar silhouette for board-alt's dark header.
-  // Outer ring fill is the SURROUNDING bar color (`#46505F` =
-  // $brand-charcoal-blue) so the avatar disk blends into the header
-  // rather than reading as a darker tile.
-  //
-  // PALETTE TUNED FOR CONTRAST IN TWO ZONES:
-  //
-  // Zone 1 — outer disk + outline against the dark charcoal-blue bar
-  //   needs LIGHT colors to read against the dark page bg:
-  //     - outer disk fill #46505F (matches bar, blends in)
-  //     - white outline stroke alpha 0.59 (clearly visible ring)
-  //     - inner highlight ring #ABB1BA / #B3B8C1 (light gray)
-  //
-  // Zone 2 — head + body silhouette against the LIGHT inner highlight
-  //   ring. Because the inner is now light, the head + body need to
-  //   stay DARK to read against it — same approach the home-page
-  //   silhouette uses (light outer + light inner + dark figure).
-  //   Reverting these to the original brand palette:
-  //     - head #8585E6 (brand periwinkle — same as home page)
-  //     - body #1B1F4A (dark navy — same as home page)
-  //
-  // Earlier passes brightened the head/body too (#C2C2F3 + #E2E8F0)
-  // which made them blend into the light inner highlight — the
-  // figure disappeared. The full-50%-brighten was correct for the
-  // outer/outline (which sits on the dark bar) but wrong for the
-  // inner figure (which sits on the light inner highlight).
-  //
-  // No `url(#…)` gradient refs anywhere — all solid colors — so the
-  // Sprockets URL normalizer can't mangle them (same constraint that
-  // the original light data URI lives under, see the deployment
-  // gradient-ref task log from 2026-05-24).
-  .user_holder--default {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Ccircle cx='48' cy='48' r='42' fill='%2346505F'/%3E%3Ccircle cx='48' cy='48' r='40.75' fill='none' stroke='%23FFFFFF' stroke-opacity='0.59' stroke-width='2'/%3E%3Ccircle cx='48' cy='48' r='25' fill='%23ABB1BA' stroke='%23B3B8C1' stroke-width='1' stroke-opacity='0.45'/%3E%3Ccircle cx='48' cy='38.5' r='8.5' fill='%238585E6'/%3E%3Cpath d='M31.8 62.5C34.6 53.8 40.7 49.7 48 49.7C55.3 49.7 61.4 53.8 64.2 62.5C60.5 65.8 55 67.7 48 67.7C41 67.7 35.5 65.8 31.8 62.5Z' fill='%231B1F4A'/%3E%3C/svg%3E") !important;
-  }
+  // The default avatar is the app's light one (`.user_holder--default`, above), as on every other page
+  // (2026-11-24, requested; a dark drawing replaced it here).
 
   // Dropdown chevron next to the avatar — same 50%-brighter treatment.
   // Base rule (~line 2357) sets `border-top-color: $brand-slate-gray`
@@ -59067,6 +59116,38 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     background-image: none !important;
     border-color: $brand-charcoal-blue !important;
     color: #fff !important;
+    // The home button's tile exactly, at every screen size (2026-11-23, requested; was the shared
+    // speak bar's 90px): its width here, its height with the bar's (--bav-bar-h, above).
+    width: 60px !important;
+    min-width: 60px !important;
+    padding: 0 !important;
+    gap: 4px !important;
+    border-radius: 12px !important;
+    // 2px as the speak bar has; the home button's 6px from the edge.
+    margin: 2px 6px 2px 0 !important;
+  }
+  // THE SIDEBAR TAB takes its place under the identity button, as one stack the bar's height, at every
+  // screen size (2026-11-24, requested). Hanging below the bar it covered a communication button.
+  &:has(> #sidebar_tease) #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+    height: calc((var(--bav-bar-h) - 2px) / 2) !important;
+    min-height: 44px !important;
+    margin-bottom: calc(4px + (var(--bav-bar-h) - 2px) / 2) !important;
+  }
+  > header:has(#speak:not(.md-eval-header)) ~ #sidebar_tease {
+    top: calc(var(--safe-top) + 4px + (var(--bav-bar-h) - 2px) / 2);
+    right: calc(6px + var(--safe-right));
+    margin-top: 0 !important;
+    width: var(--bav-tab-w);
+    height: calc((var(--bav-bar-h) - 2px) / 2);
+    padding: 0;
+    border: 1px solid $brand-cool-steel;
+    border-radius: 12px;
+    z-index: 101; // over the header (100)
+  }
+  #inner_header:has(#speak) #identity #identity_button .user_holder,
+  #inner_header:has(#speak) #identity #identity_button img.user {
+    width: 36px !important;
+    height: 36px !important;
   }
 
   // Logging badge: transparent bg so icon floats on dark identity button
