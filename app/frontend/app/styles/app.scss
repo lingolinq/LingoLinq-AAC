@@ -95871,14 +95871,19 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__org-label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+/* Tabs, not buttons (2026-11-24, requested): the app's underline tabs
+   (`.ub-boards-page__tabs--underline`), here for links and for the email editor's own tabs. */
+  gap: 2px;
   max-width: 420px;
 }
 .la-system-settings__org-select {
   width: 100%;
 }
 .la-system-settings__tabs {
-  margin-bottom: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4px 0 16px;
+  border-bottom: 1px solid rgba($la-navy, 0.10);
 }
 .la-system-settings__toolbar {
   display: flex;
@@ -95890,11 +95895,14 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__search-label,
 .la-system-settings__filter {
   display: flex;
+  margin-bottom: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-width: 180px;
+  min-height: 44px; // as the dropdown beside it
 }
 .la-system-settings__search-label {
+  margin-bottom: 2px;
   flex: 1 1 220px;
 }
 .la-system-settings__search-input {
@@ -95924,10 +95932,31 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
   max-width: 640px;
 }
 .la-system-settings__tab {
-  margin-right: 8px;
-  margin-bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  margin-bottom: -1px; // over the row's line, so the active underline replaces it
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: $brand-slate-blue;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease;
+  &:hover,
+  &:focus {
+    color: $la-navy;
+    border-bottom-color: rgba($la-navy, 0.25);
+    text-decoration: none;
+  }
 }
-.la-system-settings__tab--active {
+.la-system-settings__tab--active,
+.la-system-settings__tab--active:hover,
+.la-system-settings__tab--active:focus {
+  color: $la-navy;
+  border-bottom-color: $brand-verdigris-aa;
   font-weight: 700;
 }
 .la-system-settings__actions {
@@ -95977,12 +96006,15 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__feature-label {
   display: flex;
   flex-wrap: wrap;
+
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px 0;
   font-size: 16px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+/* 8px from the name; the checkbox's own margin is the space before it. */
 }
+  margin-left: 8px;
 /* An env-locked feature cannot be toggled here: say so in the box itself. */
 .la-system-settings__feature-label input[type="checkbox"]:disabled {
   opacity: 0.5;
@@ -95995,7 +96027,7 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 }
 .la-system-settings__feature-desc {
   font-size: 14px;
-  margin: 4px 0 8px;
+  margin: 0 0 8px;
   color: var(--md-muted, $la-navy);
 }
 .la-system-settings__preview {
