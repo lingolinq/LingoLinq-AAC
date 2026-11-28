@@ -1555,24 +1555,14 @@
 </header>
 {{/unless}}
 {{#if (or this.app_state.currentUser this.app_state.sessionUser)}}
-  {{!-- TEMPORARY (2026-07-27): the beta-feedback drawer + its bottom-center tab are
-       suppressed on board-detail SPEAK mode only (route user.board-detail.index).
-       Every other surface — board-detail EDIT mode, classic board speak/edit, the
-       home dashboard, all other authenticated pages — still renders it.
-       TO RESTORE: remove this {{#unless}} wrapper (and its {{/unless}} below), and
-       delete `hide_beta_feedback_temporarily` from controllers/application.js. --}}
-  {{#unless this.hide_beta_feedback_temporarily}}
-  {{#if this.showBetaFeedbackDrawer}}
-  {{!-- NOT IN BOARD-ALT SPEAK MODE (requested 2026-09-22). Speak mode on board-alt is the
-       communicator's actual talking surface: a floating "Beta feedback" tab sits over the
-       board there, and it is the one screen where an accidental tap costs the user their
-       sentence. The header's beta buttons were already gated off board-alt entirely; this is
-       the bottom-centre drawer tab, which reaches this point through `speak_mode` in the
-       condition below.
+  {{!-- NOT ON THE BOARD PAGES: the bottom-centre tab and its drawer never render on the
+       Modern (board-detail) or Basic (board-alt) board pages, in speak or edit mode. See
+       `hide_beta_feedback_on_boards` in controllers/application.js.
        THE DRAWER IS WRAPPED TOO, not just the tab. Leaving the panel mounted would let a
-       drawer opened on another page follow the user into speak mode with its trigger gone,
+       drawer opened on another page follow the user onto a board with its trigger gone,
        so the only way to shut it would be the panel's own buttons. --}}
-  {{#unless (and this.on_board_alt this.app_state.speak_mode)}}
+  {{#unless this.hide_beta_feedback_on_boards}}
+  {{#if this.showBetaFeedbackDrawer}}
     {{#if (or this.app_state.speak_mode this.app_state.edit_mode this.on_board_detail)}}
       <button type="button" class="beta-feedback-drawer-tab beta-feedback-drawer-tab--speak {{if this.betaFeedbackDrawerOpen "beta-feedback-drawer-tab--open"}}" {{on "click" this.onToggleBetaFeedbackDrawer}} aria-expanded={{if this.betaFeedbackDrawerOpen "true" "false"}} aria-controls="beta-feedback-top-drawer">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -1585,9 +1575,8 @@
         <BetaFeedbackPanel @isDrawer={{true}} @onSubmitSuccess={{this.onCloseBetaFeedbackDrawer}} @onCancel={{this.onCloseBetaFeedbackDrawer}} @onClose={{this.onCloseBetaFeedbackDrawer}} />
       </aside>
     </div>
-  {{/unless}}
   {{/if}}
-  {{/unless}}{{!-- TEMPORARY (2026-07-27) — remove with the {{#unless}} above --}}
+  {{/unless}}
 {{/if}}
 <div id="content" class="{{this.content_class}} {{if this.hide_header "content--no-top-padding"}}">
   {{!-- Supervising context pill. It lives INSIDE #content on purpose: #content is
