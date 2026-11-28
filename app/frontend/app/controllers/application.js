@@ -189,21 +189,21 @@ export default Controller.extend({
     var route = this.appState.get('current_route') || '';
     return route === 'user.board-detail.index' || route === 'user.board-detail.edit';
   }),
-  // ─── TEMPORARY (2026-07-27) — beta-feedback drawer hidden on board-detail SPEAK mode ───
-  // Suppresses the bottom-center "Beta feedback" tab AND its drawer on
-  // `user.board-detail.index` only. Everywhere else is untouched: board-detail EDIT
-  // mode, classic board speak/edit, the home dashboard and every other authenticated
-  // page still render it.
-  //
-  // Deliberately NOT keyed on `on_board_detail`, which is true for BOTH
-  // `user.board-detail.index` and `user.board-detail.edit` — that would have taken
-  // out edit mode too.
-  //
-  // TO RESTORE: delete this computed, and delete the matching
-  // `{{#unless this.hide_beta_feedback_temporarily}}` wrapper in
-  // templates/application.hbs (search for "TEMPORARY (2026-07-27)").
-  hide_beta_feedback_temporarily: computed('appState.current_route', function() {
-    return (this.appState.get('current_route') || '') === 'user.board-detail.index';
+  /** True on the Modern (board-detail) and Basic (board-alt) board pages, in every
+   *  mode (speak and edit). The bottom-centre "Beta feedback" tab and its drawer never
+   *  render there: a floating pill over a communication board covers buttons, and an
+   *  accidental tap can cost the user their sentence (Traci, 2026-11-28). This one rule
+   *  replaces the two earlier exceptions (board-detail speak mode, 2026-07-27; board-alt
+   *  speak mode, 2026-09-22).
+   *
+   *  Keyed on the route, not on speak_mode / edit_mode: board-alt speak and edit share
+   *  one route (`user.board-alt.index`), and board-detail has two (`index` for speak,
+   *  `edit` for edit), so `on_board_detail` and `on_board_alt` between them cover every
+   *  mode of both pages. The template wraps the drawer as well as its tab.
+   *
+   *  Test: tests/unit/controllers/application-beta-feedback-off-boards-test.js */
+  hide_beta_feedback_on_boards: computed('on_board_detail', 'on_board_alt', function() {
+    return !!(this.get('on_board_detail') || this.get('on_board_alt'));
   }),
   /** True when the current page is the regular board view (not board-alt)
    *  AND a board is actually loaded. When a board route fails to resolve

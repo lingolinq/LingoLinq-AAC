@@ -104,18 +104,13 @@ const OVERLAP_FN = ([sel, targetSel]) => {
 async function checkA(page) {
   console.log('\n=== A. beta-feedback tab does not cover a communication button ===');
 
-  /* NOT board-detail SPEAK mode (`user.board-detail.index`). The tab is
-     deliberately suppressed there by `hide_beta_feedback_temporarily`
-     (controllers/application.js, TEMPORARY 2026-07-27) — the first version of
-     this check pointed at exactly that route and skipped twice, which looked
-     like a clean result and verified nothing. Edit mode is where the --speak
-     variant actually renders on board-detail, and it is the surface the H7
-     analysis named: the foot of the right edit rail. If the temporary
-     suppression is ever removed, add the index route back here. */
+  /* NOT the Modern (board-detail) or Basic (board-alt) board pages: the tab never
+     renders there, in speak or edit mode (`hide_beta_feedback_on_boards`,
+     controllers/application.js, 2026-11-28). The older board page is the board
+     surface that still renders the --speak variant. */
   const [owner, ...rest] = BOARD.split('/');
   const key = rest.join('/');
   for (const [label, url] of [
-    ['board-detail edit', `${BASE}/${owner}/board-detail/${key}/edit`],
     ['classic board', `${BASE}/${BOARD}`],
   ]) {
     await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
@@ -128,7 +123,7 @@ async function checkA(page) {
     if (speakTab.missing) {
       const route = await page.evaluate(() => location.pathname);
       record(`A-${label}-tab-present`, null,
-        `no --speak tab rendered (landed on ${route}) — NOT a pass; check hide_beta_feedback_temporarily and showBetaFeedbackDrawer before reading this as safe`);
+        `no --speak tab rendered (landed on ${route}) — NOT a pass; check hide_beta_feedback_on_boards and showBetaFeedbackDrawer before reading this as safe`);
       continue;
     }
     if (speakTab.zero) { record(`A-${label}-tab-present`, null, 'tab has zero size (hidden); nothing to cover'); continue; }
