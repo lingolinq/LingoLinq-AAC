@@ -99,7 +99,7 @@ wanted.
 - A caller that relied on the unconfirmed token being saved. None found: the code screen uses
   `prompt_2fa.token`; nothing else runs while the code screen is up.
 - Leaving `capabilities.access_token` untouched in A: `handle_auth` still sets it in memory, as
-  today, so `confirm_2fa`'s request headers do not change.
+  today. The query token decides the code check (see (c)).
 - Masquerade and override use `persist` directly, not `confirm_authentication`: unaffected.
 
 - A browser already stuck before the fix stays stuck: the fix stops new saves but does not clear
@@ -122,8 +122,10 @@ separately.
 
 **Questions not resolved**
 - Whether the signed-in header shown on the code screen BEFORE any reload came from the saved
-  session (`restore` setting `isAuthenticated`) or from the in-memory token. Will check in the real
-  browser after the fix; if it remains, it is in-memory only and ends on reload.
+  session or from the in-memory token. Answered by the browser check below: it remains with the
+  fix, so it comes from the in-memory token (`handle_auth`, `login-form.js:297-303`). Nothing is
+  saved, and a reload ends it. Left as is: removing it would change the token the code check's
+  header carries, which this fix does not need to touch.
 
 **Tests:**
 1. `tests/utils/session-test.js` "authenticate with 2FA": a `/token` response carrying
@@ -145,7 +147,20 @@ make `JsonApi::Token` always send `missing_2fa` (4 red at its new line).
 
 - Red first (2026-11-29, before the fix): tests 1 and 2 failed, `persisted` was the saved object,
   expected null. `ember test --filter "waiting for its 2FA code"`: 2 tests, 0 pass, 2 fail.
-- After the fix: `--filter "2FA code"` 4 of 4 pass; `--filter "session: session"` 47 of 47 pass.
+- After the fix: `--filter "2FA code"` 4 of 4 pass; `--filter "session: session"` 47 of 47 pass;
+  `--filter "login-form"` 28 of 28 pass.
+- Mutations (separate test builds, `session.js` restored from a copy after each): guard removed,
+  both session tests fail and the two login-form tests pass; guard only in `authenticate`, the
+  `confirm_authentication` test fails and the rest pass.
+- Browser check (Playwright, production build of this branch, fresh profile per scenario, fake
+  admin, `Passwords.mandatory_admin_2fa_environment?` stubbed on for the 2FA scenario):
+  - No 2FA (control): signs in, session saved, stays signed in after a reload; no failed requests.
+  - 2FA, code screen: no session saved; the header still shows the signed-in menu (in-memory token,
+    see above); 2 requests refused with the unconfirmed token.
+  - Reload on the code screen: plain signed-out sign-in page, "Sign In" in the header, no sidebar,
+    no sync toast, no failed requests, nothing saved. A new tab opens the public home page.
+  - Sign in again and enter the right code: session saved, device step, and after a reload the
+    home page opens signed in with no failed requests.
 - Server: the 2FA URI example passes; with `missing_2fa` forced on in `lib/json_api/token.rb`
   (`set_2fa` logic unchanged) it fails at the new `missing_2fa` nil line, then the file was
   restored from a copy.
