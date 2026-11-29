@@ -1,0 +1,154 @@
+# 2FA code screen: an unconfirmed sign-in is saved as the session (#1403 part 1)
+
+Branch `traci/fix/2fa-code-screen-session`, from `develop` at `0972b3b4c`. Auth and sessions, so
+`/fix-proposal` and dual review apply.
+
+Learnings consulted: grepped `LEARNINGS.md` and `learnings-archive/` for `2fa`, `two-factor`,
+`confirm_authentication`, `auth_settings`, `missing_2fa`, `session.authenticate`, `token_validated`.
+No entry covers the sign-in or 2FA flow; the `auth_settings` hits are about sync and test setup.
+
+## Symptom (reproduced 2026-11-29, Playwright, production build)
+
+An account that must use 2FA signs in, reaches "Confirm Login", then reloads (or opens a new tab)
+before entering a code. The code prompt is gone, `/login` shows the plain form under the signed-in
+header, and the app opens as signed in: sidebar, account page, sync toast, every data request 400.
+Nothing ends that state; signing in again brings the prompt back. Details in #1403.
+
+## Fact sheet
+
+Line numbers are for `develop` at `0972b3b4c`, before the fix (the guard adds 8 lines near the
+top of `services/session.js`).
+
+**(a) Where is the session value read?**
+- `auth_settings` (local storage stash) is the persisted session. Read by `session.restore`
+  (`app/frontend/app/services/session.js:509`), which sets `isAuthenticated`, `access_token`,
+  `user_name`, `user_id` (`:539-544`); by `session.check_token` (`:233`); by
+  `capabilities.access_token`'s initial sync (`app/frontend/app/utils/capabilities.js:195,221`);
+  and by many sync and offline readers (`services/persistence.js`, `offline-shell.js:28`). CONFIRMED.
+- It is written for a sign-in through `session.confirm_authentication` (`services/session.js:98`,
+  via `persist` at `:51-52`), and also through `session.override` (`session.js:613-625`), which
+  saves the token of a newly registered account (`routes/index.js:370-372`,
+  `routes/register.js:115-116`). A new account cannot be pending 2FA (`device.rb:196-204`,
+  `passwords.rb:113-126`), so `override` never sees the unconfirmed shape. The remaining `persist`
+  callers re-save what `restore()` returned, for masquerade (`components/masquerade.js:60-64`,
+  `controllers/organization.js:248-252`, `controllers/modals/masquerade.js:29-33`,
+  `controllers/application.js:1128-1132`); `eval-quick-screen.js:99` uses a different session
+  object. CONFIRMED (corrected after the adversary review: the first draft said only
+  `confirm_authentication` saved a sign-in).
+
+**(b) All shapes the sign-in response can hold, and their writers**
+- Confirmed sign-in: `access_token`, no `missing_2fa`. Server `JsonApi::Token.as_json`
+  (`lib/json_api/token.rb`) when the device is not pending. CONFIRMED.
+- Unconfirmed 2FA sign-in: `missing_2fa: true` (device `2fa.pending`), optionally `set_2fa` (setup
+  URI, when 2FA is required but never verified) and `cooldown_2fa` (`lib/json_api/token.rb:13-21`).
+  The token is valid on the server with scopes `['none']`. CONFIRMED.
+- Callers of `confirm_authentication` that can receive the unconfirmed shape:
+  1. password sign-in, `session.authenticate` (`services/session.js:176`), `/token`;
+  2. Google pop-out, `session.wait_for_token` (`services/session.js:491`), `/wait/token`;
+  3. Google one-time token, `login-form.check_tmp_token` (`components/login-form.js:203`),
+     `token_check?include_token=1` returns `JsonApi::Token.as_json` (`session_controller.rb:677-678`);
+  4. Google account link, `components/login-form.js:1089` (`res.token`).
+  Callers that cannot: the code confirmation itself (`login-form.js:1166`, only after
+  `valid_2fa`), the device step (`:318,331,345`, after the `missing_2fa` branch), and registration
+  (`controllers/register.js:639`, Google sign-up for a new account, which has no 2FA). All
+  CONFIRMED; item 4 by `finish_google_link_json` calling `generate_token!`, which can mark the
+  device pending (`session_controller.rb:1268-1276`, `:1336`). Every `handle_auth` call runs after
+  `confirm_authentication` (`login-form.js:126,204,277,1091,1168,1200`).
+- After a correct code, `Device#confirm_2fa!` deletes `pending` (`app/models/device.rb`
+  `confirm_2fa!`), so `token_check`'s `include_token` returns a token without `missing_2fa`, and
+  `login-form.js:1166` saves it normally. CONFIRMED.
+
+**(c) Cross-file claims**
+- `handle_auth` checks `missing_2fa` only after `authenticate` has resolved, which is after
+  `confirm_authentication` saved the session (`session.js:176-178`, `login-form.js:306`). CONFIRMED.
+- The code screen does not need the saved session: `confirm_2fa` sends the token it kept in
+  `prompt_2fa.token` in the query (`login-form.js:1158-1159`), and a query `access_token` wins over
+  the Authorization header (`application_controller.rb:155-165`, pinned by
+  `spec/controllers/session_controller_spec.rb:1243`). CONFIRMED. `handle_auth` puts the token in
+  `capabilities.access_token` in memory (`login-form.js:297-303`), but `sync_access_token` puts
+  back any different token already in the stash (`capabilities.js:225-251`). With the fix the
+  stash is no longer the pending token, so the header can differ from the query token; the query
+  token still decides the code check. CONFIRMED (corrected after the adversary review: the first
+  draft said the headers would not change).
+- #1344 did not change the frontend (its file list). CONFIRMED.
+
+## Proposal
+
+**Diagnosis:** `confirm_authentication` saves every sign-in response as the session, including an
+unconfirmed 2FA one. After a reload, `restore` reads it back and the app treats a `['none']`-scope
+token as a signed-in session, while the in-memory `prompt_2fa` that held the code screen is gone.
+
+**Candidate A (chosen): `confirm_authentication` does not save an unconfirmed sign-in.** If
+`response.missing_2fa`, return a resolved promise without persisting `auth_settings`, without
+`selfUserId`, `prior_login` or `just_logged_in`, and without changing `capabilities.access_token`
+or `invalid_token`. One guard at the one function every sign-in path goes through, so all four
+callers in (b) are covered. The code screen keeps working from `prompt_2fa.token` and
+`handle_auth`'s in-memory token; once the code is confirmed, `login-form.js:1166` calls
+`confirm_authentication` with the confirmed token, which saves as today.
+
+**Candidate B (rejected): check `missing_2fa` in each caller before calling
+`confirm_authentication`.** Four call sites in two files with the same condition; a future sign-in
+path would have to remember it. Rule 0.6 (one idea in one place) favours A.
+
+**Candidate C (rejected for now): keep the unconfirmed token in its own stash so a reload returns to
+the code prompt.** Nicer, but it adds a new persisted credential and restore logic to the login
+form. A clean signed-out page after a reload meets the issue's expected behaviour; C can follow if
+wanted.
+
+**Risks**
+- A caller that relied on the unconfirmed token being saved. None found: the code screen uses
+  `prompt_2fa.token`; nothing else runs while the code screen is up.
+- Leaving `capabilities.access_token` untouched in A: `handle_auth` still sets it in memory, as
+  today, so `confirm_2fa`'s request headers do not change.
+- Masquerade and override use `persist` directly, not `confirm_authentication`: unaffected.
+
+- A browser already stuck before the fix stays stuck: the fix stops new saves but does not clear
+  an older saved token, and the 2FA `pending` flag is per device, so the older key restores as
+  signed in. Clearing the stash inside `confirm_authentication` would also sign out another tab's
+  good login in the "Please Log Back In" case (`session.js:731-736`), so the fix does not do it.
+  Production has never required admin 2FA, so only dev and staging testers can be stuck; signing
+  out clears it. Verification uses a fresh browser profile.
+
+## Adversary review (2026-11-29, before code)
+
+Verdict: ship candidate A with conditions; nothing High or Critical. Taken: correct the fact sheet
+(done above); outcome assertions that catch a direct `auth_settings` write; a login-form test for
+the code screen; a server assertion that the confirmed token has no `missing_2fa`; verify in a fresh
+profile and record that A does not heal a stuck stash (done above). Not taken here: a 2FA sign-in in
+the "Please Log Back In" dialog after a masquerade session dies fails because the teardown leaves
+`session.as_user_id` set and the code check is sent with `X-As-User-Id` (`session.js:716-736`,
+`extras.js:262`, `application_controller.rb:195-199,346-347`). It predates this fix and is raised
+separately.
+
+**Questions not resolved**
+- Whether the signed-in header shown on the code screen BEFORE any reload came from the saved
+  session (`restore` setting `isAuthenticated`) or from the in-memory token. Will check in the real
+  browser after the fix; if it remains, it is in-memory only and ends on reload.
+
+**Tests:**
+1. `tests/utils/session-test.js` "authenticate with 2FA": a `/token` response carrying
+   `missing_2fa` resolves with that response, with no `persist`, no direct `auth_settings` stash
+   write and no `persistence.store`. (Placed at the end of the file so `.eslint-todo` rows keep
+   their lines.)
+2. Same file, `confirm_authentication`: with `missing_2fa`, no `persist`, no stash write of any
+   key, no `persistence.store`, `capabilities.access_token` unchanged.
+3. `tests/unit/components/login-form-2fa-code-test.js`: an unconfirmed sign-in opens the code
+   prompt with its own token; confirming sends that token and the code, and installs only the
+   confirmed token. Pins what the fix relies on; green before and after the fix.
+4. `spec/controllers/session_controller_spec.rb` (2FA URI example): the pending token says
+   `missing_2fa`, and the confirmed token does not.
+The existing "should resolve on proper request" test keeps covering the confirmed shape.
+**Mutations:** remove the guard (1 and 2 red); move the guard into `authenticate` only (2 red);
+make `JsonApi::Token` always send `missing_2fa` (4 red at its new line).
+
+## Results
+
+- Red first (2026-11-29, before the fix): tests 1 and 2 failed, `persisted` was the saved object,
+  expected null. `ember test --filter "waiting for its 2FA code"`: 2 tests, 0 pass, 2 fail.
+- After the fix: `--filter "2FA code"` 4 of 4 pass; `--filter "session: session"` 47 of 47 pass.
+- Server: the 2FA URI example passes; with `missing_2fa` forced on in `lib/json_api/token.rb`
+  (`set_2fa` logic unchanged) it fails at the new `missing_2fa` nil line, then the file was
+  restored from a copy.
+- ESLint gate: the guard in `confirm_authentication` shifts two baselined `ember/no-runloop` rows
+  in `services/session.js` (210, 326 to 218, 334). No placement avoids it; decision needed (see
+  PR). The test-file shift was avoided by moving the new test below the row.
