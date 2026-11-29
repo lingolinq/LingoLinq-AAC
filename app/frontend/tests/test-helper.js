@@ -178,6 +178,7 @@ import 'frontend/tests/unit/utils/dashboard-sections-test';
 import 'frontend/tests/unit/utils/session-user-wait-test';
 import 'frontend/tests/unit/routes/setup-retired-test';
 import 'frontend/tests/unit/routes/board-cold-boot-view-test';
+import 'frontend/tests/unit/controllers/application-beta-feedback-off-boards-test';
 /* eslint-enable ember/no-test-import-export */
 
 // loadTests: false — we already pre-loaded all test modules above
