@@ -2,6 +2,7 @@ import { module, test } from 'qunit';
 import RSVP from 'rsvp';
 import { setupTest } from 'frontend/tests/helpers';
 import { queryLog } from 'frontend/tests/helpers/ember_helper';
+import { offline_row_by_board_id } from 'frontend/utils/persistence';
 
 /* #1399 section 1: the Basic page showed "Failed to save board" after a save that worked.
  *
@@ -43,6 +44,8 @@ module('Unit | Serializer | board saved by its address', function(hooks) {
 
     assert.strictEqual(error, null, 'the save resolves: ' + (error && (error.message || error)));
     assert.strictEqual(by_key.get('name'), 'Winter 2', 'the saved values are on the record the page holds');
+    assert.strictEqual(by_key.id, 'example/winter', 'the record keeps its address');
+    assert.strictEqual(by_key.get('_actual_id'), '1_10', 'and keeps the numeric id for the API');
   });
 
   test('a second save in the same visit also resolves', async function(assert) {
@@ -68,5 +71,30 @@ module('Unit | Serializer | board saved by its address', function(hooks) {
     try { await by_key.save(); } catch(e) { error = e; }
     assert.strictEqual(error, null, 'the save resolves');
     assert.strictEqual(by_key.get('name'), 'Summer 2');
+    assert.strictEqual(by_key.id, 'example/summer');
+  });
+
+  test('a board saved by its address is sent to its numeric id; other records are not', function(assert) {
+    var adapter = this.owner.lookup('adapter:application');
+    var snap = function(actual) { return { attr: function(k) { return k === '_actual_id' ? actual : null; } }; };
+    assert.true(/\/api\/v1\/boards\/1_10$/.test(adapter.urlForUpdateRecord('example/winter', 'board', snap('1_10'))), 'board by address goes to /boards/1_10');
+    assert.true(/\/api\/v1\/boards\/1_10$/.test(adapter.urlForUpdateRecord('1_10', 'board', snap('1_10'))), 'board by id unchanged');
+    assert.false(/1_10/.test(adapter.urlForUpdateRecord('example/winter', 'buttonset', snap('1_10'))), 'a button set keeps its own id');
+    assert.true(/example%2Fwinter$/.test(adapter.urlForUpdateRecord('example/winter', 'board', snap(null))), 'no numeric id: the address is used');
+  });
+
+  test('an offline save of a board loaded by its address is stored under its numeric id', function(assert) {
+    var row = { board: { id: 'example/winter', _actual_id: '1_10', key: 'example/winter', changed: true } };
+    offline_row_by_board_id('board', row);
+    assert.strictEqual(row.board.id, '1_10');
+    var tmp = { board: { id: 'tmp_5', _actual_id: '1_10' } };
+    offline_row_by_board_id('board', tmp);
+    assert.strictEqual(tmp.board.id, 'tmp_5', 'a temporary id is left alone');
+    var plain = { board: { id: 'example/winter' } };
+    offline_row_by_board_id('board', plain);
+    assert.strictEqual(plain.board.id, 'example/winter', 'no numeric id: left alone');
+    var other = { buttonset: { id: 'example/winter', _actual_id: '1_10' } };
+    offline_row_by_board_id('buttonset', other);
+    assert.strictEqual(other.buttonset.id, 'example/winter', 'only boards');
   });
 });

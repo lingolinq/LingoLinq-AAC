@@ -4511,7 +4511,7 @@ persistence.DSExtend = {
         }  
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
-        record[type.modelName].changed = true;
+        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record);
         keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }).then(function() {
           update_resolve(record);
         }, function() {
@@ -4640,3 +4640,16 @@ import { is_permanent_upload_url } from './permanent_upload';
 import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';
 import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
+
+/* An offline save of a board loaded by its address (record id '<user>/<key>', numeric id in
+   _actual_id; serializers/application.js keeps the address on saves, #1399) is stored under the
+   numeric id. The sync replays it by that id and the response overwrites the same row, so the
+   change is not left marked `changed` under the address and replayed on every later sync.
+   Lookups by address still find it through the board store's `key` index (utils/dbman.js). */
+function offline_row_by_board_id(model_name, record) {
+  var row = model_name === 'board' && record && record.board;
+  if(row && row._actual_id && /\//.test(String(row.id)) && !/^tmp/.test(String(row.id))) {
+    row.id = row._actual_id;
+  }
+}
+export { offline_row_by_board_id }; // for tests/unit/serializers/board-key-save-test.js
