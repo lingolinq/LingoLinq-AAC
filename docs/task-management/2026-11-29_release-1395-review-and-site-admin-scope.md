@@ -13,11 +13,11 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
    (`lib/feature_flags.rb:322`); admin 2FA fails closed (`app/models/concerns/passwords.rb:14-18`,
    production deploy requires `SENTRY_ENVIRONMENT=production`). Product decisions: `eval_single_library`
    off in production is fine; `updates_pill` and `supervising_context_banner` stay on.
-2. **Production flags.** From 1395, signed-in users get the stored System Settings list
+2. **Production flags.** From #1395, signed-in users get the stored System Settings list
    (`SystemFeatureSettings.effective_enabled_for`), and an organization's own list replaces the
    default rather than adding to it. Saving the default scope needs `settings['admin']`
-   (`require_site_admin!`); `lingolinq_admin` is an admin-organization manager only, so production
-   returned `{"error":"Site admin required"}`. The default list is being set from the audited
+   (`require_site_admin!`); the shared production admin account is an admin-organization manager
+   only, so production returned `{"error":"Site admin required"}`. The default list is being set from the audited
    console by Scot. The three organizations were reset to the site default.
 3. **PR #1401.** The System Settings picker never showed "Default (LingoLinq)" because
    `canEditSiteWide` read `settings.admin` and the user JSON never sends `settings`. The user JSON
@@ -25,9 +25,7 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
    preferring the user its route loaded. Flag comments corrected; the TEMPORARY inventory spec
    updated with Traci's approval (Rule #14) and an inverted tripwire added.
 4. **Red-team review (round 1)** returned request changes; all confirmed findings fixed in
-   `53d297223`. A pre-existing finding (signed-out callers can list admin accounts) is in the
-   private draft advisory GHSA-mp98-5vjq-c6j3.
-
+   `53d297223`. A pre-existing security finding it raised is tracked privately.
 5. **#1401 merged** as `6c18160eb` (head `53d297223`) before the Codex connector review posted and
    before this log was pushed, so this log follows in its own docs PR. A `/review-pr` pass was run
    after the merge (`REVIEWED=PR lingolinq/LingoLinq-AAC#1401 at
@@ -40,8 +38,8 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
 ## Left open
 
 - After #1395 deploys: check the two flags, the admin 2FA prompt and AI consent behaviour.
-- Whether `lingolinq_admin` gets `settings['admin']` (Scot).
-- The advisory's fix, in its own PR with dual review.
+- Whether the shared production admin account gets `settings['admin']` (Scot).
+- The privately tracked security finding, in its own PR with dual review.
 
 ## Lessons
 
