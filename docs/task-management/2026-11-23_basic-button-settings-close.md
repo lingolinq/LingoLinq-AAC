@@ -60,4 +60,5 @@ baseline edit).
 - QUnit, targeted: `npx ember test --filter "button-settings"` with no dev server running: 10 tests, 10 pass, 0 fail.
   (A first attempt while `ember serve` was running reported one global failure and ran no tests: the contention
   `app/frontend/CLAUDE.md` warns about, not a result.)
+- Run 3 (2026-11-29, after merging current develop, merge 1de8fc827): 12 passed, 0 skipped.
 - Not run: the full Ember suite (CI runs it).
