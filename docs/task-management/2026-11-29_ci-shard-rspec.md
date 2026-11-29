@@ -44,9 +44,43 @@ minutes reliably. Runs: 46310131587, 46297657665, 46290741640, 46289000828, 4623
   or load error. The required check keeps its name: `rspec` is now the gate job (`always()`), like
   `build-and-test`.
 
+## Adversarial review (2026-11-29, adversary agent on 80e951c7b): 6 findings, no Critical/High
+
+1. Medium, retarget gap: a develop PR retargeted to staging/main starts no new run (`edited` is not a
+   default pull_request type), so the sharded green `rspec` carries over. Same gap exists today for
+   `ember-full-serial` (PR #1402: skipped). Proposed fix is a branch-protection change (require
+   `rspec-full` on staging and main): owner decision, not made in this branch.
+2. Medium, FIXED: `check` proved files were assigned, not run; an `exit 0` inside an example ends
+   RSpec green. Now every given file must report examples, except `NO_EXAMPLES`
+   (`spec/features/jasmine_spec.rb`, fully commented out).
+3. Medium, FIXED: no CLI tests, hand-copied pattern. The file list now comes from rspec-core
+   (`ConfigurationOptions` + `files_to_run`, reads `.rspec`); default path set explicitly because
+   rspec-core adds it only when the program is `rspec`. CONFIRMED same 326 files in the same order.
+   CLI tests added; the reviewer's four surviving mutants (exit(0), shard % count, args[1], pattern)
+   now each fail the tests, as does removing the silent-file check.
+4. Low, shards vs full run: checked locally by running each shard alone (below). No alert on a red
+   develop `rspec-full` yet: follow-up.
+5. Low, FIXED: stale comment above `ember-full-serial`; this log.
+6. Low, FIXED: the uploaded shard JSON is slimmed to counts, ids, statuses and run times (`slim`).
+
+Own errors this stretch (Rule 13 watch): two attempts at the rspec-core file list returned 0 files
+(default path is only added when `$0` is `rspec`); read the source before the third.
+
 ## Status
 
-- Script and 16 unit tests: passing locally.
-- Timings: from a local full run (in progress).
-- Not yet run in CI. Order-dependent failures (a spec that relied on an earlier file) can only
-  show up in the shard run itself.
+- Script tests: 23 runs, 0 failures.
+- Not yet run in CI.
+
+## Local shard runs vs the full run (CONFIRMED, 2026-11-29)
+
+Each shard run alone through the CI commands (select, rspec JSON, slim, check), same worktree and DB.
+
+- Times: 156 s, 182 s, 169 s (full run 461 s). Example ids: the three shards together ran exactly
+  the full run's 9,267 ids.
+- No example failed only in a shard. The full local run had 60 failures (local environment: no
+  built frontend assets; CI is green on develop); the shards had 42 of those 60 and nothing else.
+- 18 examples failed in the full local run but passed in their shard (spanish_library_boards,
+  system_board_sources, system_sidebar_boards, vocal_flair_keyboard_folder_relinker,
+  board_downstream_button_set, board_spec, weekly_stats_summary): a local order dependency the
+  other way round (they fail only after earlier files). Not investigated; CI's full run is green.
+- `check` flagged shards 1 and 2 for those local failures, as it should.

@@ -5,15 +5,21 @@
 # Used by the rspec-shard and rspec-coverage jobs in .github/workflows/ci.yml, on PRs to develop only;
 # every other event runs the full suite in one process.
 #
-#   ruby scripts/rspec-shard.rb list
+# Run through the bundle (`bundle exec ruby scripts/rspec-shard.rb ...`): the file list comes from
+# rspec-core itself.
+#
+#   list
 #     Every spec file, in the order a plain `bundle exec rspec` loads them.
-#   ruby scripts/rspec-shard.rb select --shard I --of N
+#   select --shard I --of N
 #     The files shard I of N runs, one per line, in that same order.
-#   ruby scripts/rspec-shard.rb check --of N DIR
-#     Exit 0 only if DIR/shard-<i>.files and DIR/shard-<i>.json (the shard's RSpec JSON output) for
-#     i in 1..N show the shards ran every spec file exactly once, in order, with no failure and no
-#     error outside an example.
-#   ruby scripts/rspec-shard.rb timings JSON [JSON ...]
+#   slim JSON OUT
+#     Writes OUT: the RSpec JSON output JSON with only what `check` reads (the summary counts and
+#     each example's id and status), so no failure message or backtrace is uploaded.
+#   check --of N DIR
+#     Exit 0 only if DIR/shard-<i>.files and DIR/shard-<i>.json for i in 1..N show the shards were
+#     given every spec file exactly once, in order, that every file a shard was given produced
+#     examples (except NO_EXAMPLES), and that no shard had a failure or an error outside an example.
+#   timings JSON [JSON ...]
 #     Prints a new scripts/rspec-timings.json from RSpec JSON output (seconds per spec file).
 #
 # A shard is a CONTIGUOUS slice of the full run's file order, so each shard loads its files in
@@ -22,19 +28,30 @@
 # Timings only move the cut points: a stale or missing timings file makes the shards uneven, never
 # incomplete, because every file is assigned whatever its weight.
 require 'json'
+require 'rspec/core'
 
 module RspecShard
   ROOT = File.expand_path('..', __dir__)
-  # RSpec's default --pattern, applied under spec/ (rspec-core Configuration#get_matching_files).
-  PATTERN = 'spec/**{,/*/**}/*_spec.rb'
   TIMINGS = File.join(ROOT, 'scripts', 'rspec-timings.json')
+  # Spec files that define no examples, so `check` does not expect results from them. Keep this to
+  # files that are deliberately empty: a file listed here can stop running unnoticed.
+  NO_EXAMPLES = ['spec/features/jasmine_spec.rb'].freeze
 
   module_function
 
-  # rspec-core sorts the files it finds by expanded path (get_matching_files); relative paths under
-  # one root sort the same way.
+  # The files a plain `bundle exec rspec` in `root` loads, in its load order, asked of rspec-core
+  # itself: it reads .rspec and SPEC_OPTS (so a --pattern or --exclude-pattern there is honoured) and
+  # sorts what it finds by expanded path (Configuration#get_matching_files). Loads no spec file.
+  # The default path is set explicitly: rspec-core only adds it itself when the program is `rspec`
+  # (Configuration#files_or_directories_to_run=).
   def spec_files(root = ROOT)
-    Dir.chdir(root) { Dir[PATTERN].uniq.sort_by { |f| File.expand_path(f) } }
+    Dir.chdir(root) do
+      config = RSpec::Core::Configuration.new
+      RSpec::Core::ConfigurationOptions.new([]).configure(config)
+      config.files_or_directories_to_run = [config.default_path]
+      prefix = "#{File.expand_path(Dir.pwd)}/"
+      config.files_to_run.map { |f| f.delete_prefix(prefix) }
+    end
   end
 
   def load_timings(path = TIMINGS)
@@ -88,8 +105,13 @@ module RspecShard
       problems << "shard #{shard}: #{summary['failure_count']} failure(s)" unless summary.fetch('failure_count').zero?
       outside = summary.fetch('errors_outside_of_examples_count')
       problems << "shard #{shard}: #{outside} error(s) outside examples (a file failed to load)" unless outside.zero?
-      foreign = result.fetch('examples').map { |e| example_file(e) }.uniq - assigned
+      reported = result.fetch('examples').map { |e| example_file(e) }.uniq
+      foreign = reported - assigned
       problems << "shard #{shard}: ran examples from files it was not given: #{foreign.first(5).join(', ')}" unless foreign.empty?
+      # A run that stops early (code under test calling `exit 0`) still exits 0 with a clean summary,
+      # so check every given file actually reported examples.
+      silent = assigned - reported - NO_EXAMPLES
+      problems << "shard #{shard}: no examples ran from #{silent.length} file(s) it was given: #{silent.first(5).join(', ')}" unless silent.empty?
       examples += summary.fetch('example_count')
     end
     if ran != files
@@ -103,6 +125,14 @@ module RspecShard
     end
     puts "#{count} shards ran #{ran.length} of #{files.length} spec files, #{examples} examples" if problems.empty?
     problems
+  end
+
+  def slim(result)
+    {
+      'summary' => result.fetch('summary').slice('example_count', 'failure_count', 'pending_count',
+                                                 'errors_outside_of_examples_count'),
+      'examples' => result.fetch('examples').map { |e| e.slice('id', 'status', 'run_time') }
+    }
   end
 
   def timings_from(json_paths)
@@ -136,6 +166,9 @@ module RspecShard
       count = option(args, '--of')
       abort "--shard must be between 1 and #{count}" unless shard.between?(1, count)
       puts split(spec_files, count, load_timings)[shard - 1]
+    when 'slim'
+      abort 'slim needs the RSpec JSON file and the file to write' unless args.length == 3
+      File.write(args[2], JSON.generate(slim(JSON.parse(File.read(args[1])))))
     when 'check'
       count = option(args, '--of')
       dir = args.last
@@ -146,7 +179,7 @@ module RspecShard
       abort 'timings needs at least one RSpec JSON file' if args.length < 2
       puts JSON.pretty_generate(timings_from(args.drop(1)))
     else
-      abort 'usage: rspec-shard.rb list | select --shard I --of N | check --of N DIR | timings JSON...'
+      abort 'usage: rspec-shard.rb list | select --shard I --of N | slim JSON OUT | check --of N DIR | timings JSON...'
     end
   end
 end

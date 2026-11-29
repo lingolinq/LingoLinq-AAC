@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-# Tests for scripts/rspec-shard.rb. Run: ruby scripts/rspec-shard.test.rb (stdlib only, no bundle).
+# Tests for scripts/rspec-shard.rb. Run: bundle exec ruby scripts/rspec-shard.test.rb
 require 'minitest/autorun'
 require 'json'
+require 'open3'
 require 'tmpdir'
 require 'fileutils'
 require_relative 'rspec-shard'
@@ -49,6 +50,17 @@ class RspecShardTest < Minitest::Test
       end
       assert_equal %w[spec/lib/a_spec.rb spec/lib/deep/b_spec.rb spec/models/user_spec.rb spec/z_spec.rb],
                    RspecShard.spec_files(root)
+    end
+  end
+
+  def test_spec_files_honour_a_pattern_in_dot_rspec
+    Dir.mktmpdir do |root|
+      %w[spec/a_spec.rb spec/b_check.rb].each do |f|
+        FileUtils.mkdir_p(File.join(root, File.dirname(f)))
+        File.write(File.join(root, f), '')
+      end
+      File.write(File.join(root, '.rspec'), "--pattern spec/**/*_check.rb\n")
+      assert_equal %w[spec/b_check.rb], RspecShard.spec_files(root)
     end
   end
 
@@ -109,6 +121,57 @@ class RspecShardTest < Minitest::Test
     end
   end
 
+  def test_check_fails_on_a_given_file_that_reported_no_examples
+    with_shards([FILES.first(3), FILES.last(3)], ran: [FILES.first(2), FILES.last(3)]) do |dir|
+      assert_match(/shard 1: no examples ran from 1 file\(s\) it was given: spec\/c_spec.rb/, RspecShard.check(FILES, 2, dir).join("\n"))
+    end
+  end
+
+  def test_check_allows_a_listed_empty_file_to_report_nothing
+    files = FILES + RspecShard::NO_EXAMPLES
+    with_shards([files], ran: [FILES]) do |dir|
+      assert_equal [], quietly { RspecShard.check(files, 1, dir) }
+    end
+  end
+
+  def test_slim_keeps_only_what_check_reads
+    result = { 'version' => '3.13', 'messages' => ['secret'], 'summary_line' => 'x',
+               'summary' => { 'example_count' => 1, 'failure_count' => 1, 'pending_count' => 0,
+                              'errors_outside_of_examples_count' => 0, 'duration' => 2.0 },
+               'examples' => [{ 'id' => './spec/a_spec.rb[1:1]', 'status' => 'failed', 'run_time' => 0.1,
+                                'full_description' => 'd', 'exception' => { 'message' => 'secret' } }] }
+    slim = RspecShard.slim(result)
+    assert_equal %w[examples summary], slim.keys.sort
+    assert_equal [{ 'id' => './spec/a_spec.rb[1:1]', 'status' => 'failed', 'run_time' => 0.1 }], slim['examples']
+    refute_includes JSON.generate(slim), 'secret'
+  end
+
+  # The command line, as CI calls it, against this repository's real spec files.
+  def test_cli_selected_shards_add_up_to_the_list
+    list = cli('list').lines(chomp: true)
+    assert_operator list.length, :>, 100
+    selected = (1..3).flat_map { |i| cli('select', '--shard', i.to_s, '--of', '3').lines(chomp: true) }
+    assert_equal list, selected
+  end
+
+  def test_cli_select_rejects_a_shard_out_of_range
+    _out, _err, status = Open3.capture3(RbConfig.ruby, SCRIPT, 'select', '--shard', '4', '--of', '3')
+    refute status.success?
+  end
+
+  def test_cli_check_exits_0_for_a_complete_run_and_1_for_a_missing_file
+    lists = (1..3).map { |i| cli('select', '--shard', i.to_s, '--of', '3').lines(chomp: true) }
+    with_shards(lists) do |dir|
+      out, status = Open3.capture2(RbConfig.ruby, SCRIPT, 'check', '--of', '3', dir)
+      assert status.success?, out
+    end
+    with_shards([lists[0].drop(1), lists[1], lists[2]]) do |dir|
+      out, status = Open3.capture2(RbConfig.ruby, SCRIPT, 'check', '--of', '3', dir)
+      refute status.success?
+      assert_match(/::error::rspec shards: not run by any shard/, out)
+    end
+  end
+
   def test_timings_sum_run_time_per_top_level_file
     Dir.mktmpdir do |dir|
       path = File.join(dir, 'r.json')
@@ -122,6 +185,14 @@ class RspecShardTest < Minitest::Test
   end
 
   private
+
+  SCRIPT = File.expand_path('rspec-shard.rb', __dir__)
+
+  def cli(*args)
+    out, status = Open3.capture2(RbConfig.ruby, SCRIPT, *args)
+    assert status.success?, "rspec-shard.rb #{args.join(' ')} failed"
+    out
+  end
 
   # Writes shard-<i>.files (what each shard was given) and shard-<i>.json (what it ran: one example per
   # file unless `ran` says otherwise).
