@@ -189,21 +189,21 @@ export default Controller.extend({
     var route = this.appState.get('current_route') || '';
     return route === 'user.board-detail.index' || route === 'user.board-detail.edit';
   }),
-  /** True on the Modern (board-detail) and Basic (board-alt) board pages, in every
-   *  mode (speak and edit). The bottom-centre "Beta feedback" tab and its drawer never
-   *  render there: a floating pill over a communication board covers buttons, and an
-   *  accidental tap can cost the user their sentence (Traci, 2026-11-28). This one rule
-   *  replaces the two earlier exceptions (board-detail speak mode, 2026-07-27; board-alt
-   *  speak mode, 2026-09-22).
+  /** True on every board page, in every mode (speak and edit): Modern (board-detail),
+   *  Basic (board-alt) and the older board page (`board.index`, `/<user>/<key>`). The
+   *  bottom-centre "Beta feedback" tab and its drawer never render on a board: a floating
+   *  pill covers buttons, and an accidental tap can cost the user their sentence. To give
+   *  feedback, people exit the board first (Traci, 2026-11-28). This one rule replaces the
+   *  two earlier exceptions (board-detail speak 2026-07-27, board-alt speak 2026-09-22).
    *
-   *  Keyed on the route, not on speak_mode / edit_mode: board-alt speak and edit share
-   *  one route (`user.board-alt.index`), and board-detail has two (`index` for speak,
-   *  `edit` for edit), so `on_board_detail` and `on_board_alt` between them cover every
-   *  mode of both pages. The template wraps the drawer as well as its tab.
+   *  Keyed on the route, not on speak_mode / edit_mode: board-alt and the older board
+   *  page each use one route for both modes, and board-detail has two (`index`, `edit`).
+   *  The template wraps the drawer as well as its tab.
    *
    *  Test: tests/unit/controllers/application-beta-feedback-off-boards-test.js */
-  hide_beta_feedback_on_boards: computed('on_board_detail', 'on_board_alt', function() {
-    return !!(this.get('on_board_detail') || this.get('on_board_alt'));
+  hide_beta_feedback_on_boards: computed('on_board_detail', 'on_board_alt', 'appState.current_route', function() {
+    var route = this.appState.get('current_route') || '';
+    return !!(this.get('on_board_detail') || this.get('on_board_alt') || route === 'board.index');
   }),
   /** True when the current page is the regular board view (not board-alt)
    *  AND a board is actually loaded. When a board route fails to resolve
