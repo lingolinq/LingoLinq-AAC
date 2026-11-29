@@ -1730,7 +1730,8 @@ describe LogSession, :type => :model do
       d = Device.create(user: supervisor)
       note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
       note.update_columns(author_id: nil) # what Flusher does when the author is erased
-      res = LogSession.find_reply(note.global_id, communicator, supervisor)
+      # The log's owner may see who wrote it, so only the missing author leaves the contact out.
+      res = LogSession.find_reply(note.global_id, communicator, communicator)
       expect(res[:message]).to eq('time for lunch')
       expect(res[:contact]).to eq(nil)
     end

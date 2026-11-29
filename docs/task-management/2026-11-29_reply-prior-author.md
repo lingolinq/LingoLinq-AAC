@@ -33,7 +33,9 @@ attribution. Nothing applies.
        prior record is a supervisor's note. Red: mailer example, email read "in reply to test-student".
 - Utterances never carry `author_contact` (`git grep author_contact` finds none in utterance.rb,
   utterances_controller.rb or json_api/utterance.rb). CONFIRMED, so case 2 always applies to them.
-- A note always has an author: `log_session.rb:364` aborts the save without `author_id`. CONFIRMED.
+- A note does NOT always have an author. `log_session.rb:364` aborts a save without `author_id`, but erasing a
+  user runs `update_columns(author_id: nil)` on their notes (`lib/flusher.rb:493-494`). CONFIRMED (corrected after the
+  proposal review; the first version of this sheet said the opposite).
 - Client-sent `note.prior_contact` (`controllers/record-note.js:146`, `components/record-note.js:182`) is saved as
   sent (`log_session.rb:1869-1871` maps only the avatar). Its source `prior.contact` was not traced (log JSON puts
   the contact under `author.contact`, `json_api/log.rb:40-41`). Not load-bearing for this fix; out of scope.
@@ -82,3 +84,46 @@ Kept out of scope (a change in what every reply shows). Old saved replies keep t
 **Mutation that must turn the tests red:** restore `sender` in the fallback. For the coverage tests: drop
 `DefaultAvatar.contact` at `json_api/utterance.rb:32`; replace `DefaultAvatar.url(0)` at
 `json_api/board_version.rb:94` with `DefaultAvatar.path(0)`.
+
+## Proposal review (adversary, a85fdfb33): proceed with changes. Each finding checked here.
+
+- Medium, CONFIRMED (`lib/flusher.rb:493-494`): erased authors leave `author_id` nil, so Option A as written would
+  raise on `nil.global_id`. Fixed: no contact when the author is gone. Spec "leaves the earlier author out when that
+  account was erased". Fact sheet corrected above.
+- Medium, CONFIRMED (`app/models/webhook.rb:205-207`): `find_record` returns any class from a client-sent record code.
+  Fixed: only a LogSession note or an Utterance can be replied to. Spec with a UserBadge record code.
+- Medium, CONFIRMED: every red spec had the earlier author as the recipient, so naming `recipient` passed. Added a
+  three-person spec (note on C's log by A, C replies to C's other supervisor S2: expects A).
+- Low, CONFIRMED path: naming the earlier author could show a third party's identity to someone who could not see
+  the earlier note (a note on S's own log by T, quoted to C). Rule added (`reply_author_visible?`): name the author
+  only when they are the sender or the recipient, or the recipient may read the earlier note's log (`'supervise'`,
+  the permission `logs_controller.rb:51` uses; it includes the log owner, `user.rb:56`). Spec "leaves the earlier
+  author out when the recipient could not see the earlier note". The quoted text itself is unchanged (pre-existing).
+- Low, CONFIRMED, pre-existing: `utterances#reply` passes a bare utterance id (`utterances_controller.rb:102`);
+  Utterance ids are protected (`utterance.rb:9`), LogSession ids are not, so `find_by_global_id` on LogSession ignored
+  the nonce and could find a note with the same database id first. Fixed inside `find_reply` (skip the note lookup
+  when the id has a nonce part) rather than in the controller, whose two specs pin the bare id
+  (`utterances_controller_spec.rb:122,141`; changing them needs approval). Spec "finds the shared sentence, not a
+  note with the same database id".
+
+## Runs (8f7acb982)
+
+- log_session, user_mailer, json_api utterance / board_version / alert / log, utterances controller, utterance
+  model: 368 examples, 0 failures, 8 pending (all pre-existing `pending`).
+- user_spec "default avatar on the app's own host" and "reply": 14 examples, 0 failures.
+
+## Falsified (each mutation applied alone, restored from the commit)
+
+| Mutation | New tests that fail |
+|---|---|
+| M1 fallback names `sender` (develop's behaviour) | 6 (both find_reply author specs, three-person, `.message`, hidden-third-party, mailer) |
+| M2 fallback names `recipient` | 4 (three-person among them) |
+| M3 no visibility rule | 1 (hidden third party) |
+| M4 no erased-author guard | 0 at first: the erased-author spec's recipient could not see the log, so the visibility rule hid the author anyway. Spec changed to reply as the log's owner; then 1 (NoMethodError) |
+| M5 no note/sentence restriction | 1 (UserBadge record code) |
+| M6 no nonce skip | 1 (same-id note) |
+| M7 reply page without `DefaultAvatar.contact` (`json_api/utterance.rb:32`) | 1 |
+| M8 board version `DefaultAvatar.path(0)` (`json_api/board_version.rb:94`) | 1 |
+
+Review tier: the visibility rule decides whether one user's identity is shown to another, which is on the
+dual-review list ("access to another user's ... data"), so this PR gets `/review-pr` and `/adversary-review`.
