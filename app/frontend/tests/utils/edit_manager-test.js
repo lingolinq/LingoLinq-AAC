@@ -2185,6 +2185,75 @@ describe('editManager', function() {
       });
     });
 
+    // #1399 section 2A. Scot's trace: kite looked up (503, 503, then 200 and the picture landed),
+    // the tile renamed to drum, and no request for drum was ever sent, because the lookup only runs
+    // for a button with no picture. Reproduced on the Modern page with scripted responses
+    // (docs/task-management/2026-11-29_1399-board-editing-followups.md).
+    var symbolResult = function(word) {
+      return [{license: 'private', image_url: 'https://example.com/test-' + word + '.png', id: 'test_' + word}];
+    };
+    var savedImage = function(word) {
+      return EmberObject.create({id: 'img-' + word, url: 'https://example.com/test-' + word + '.png'});
+    };
+    var pause = function(ms) {
+      var done = false;
+      runs(function() { later(function() { done = true; }, ms); });
+      waitsFor(function() { return done; });
+    };
+
+    it("should look up the new word when a tile with an automatic picture is renamed", function() {
+      editManager.setup(board);
+      setEditMode(true);
+      var button = Button.create({id: 1, label: "kite"});
+      board.set('ordered_buttons', [[button]]);
+      var searched = [];
+      stubPictureSearch(function(library, label) {
+        searched.push(label);
+        return RSVP.resolve(symbolResult(label));
+      });
+      stubPictureGrabber('save_image_preview', function(preview) {
+        return RSVP.resolve(savedImage(preview.suggestion));
+      });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('image_id') === 'img-kite'; });
+      runs(function() {
+        editManager.change_button(1, {label: 'drum'});
+        editManager.lucky_symbol(1);
+      });
+      pause(100);
+      runs(function() {
+        expect(searched).toEqual(['kite', 'drum']);
+        expect(button.get('label')).toEqual('drum');
+        expect(button.get('image_id')).toEqual('img-drum');
+      });
+    });
+
+    it("should remove the old word's automatic picture when the new word has no symbol", function() {
+      editManager.setup(board);
+      setEditMode(true);
+      var button = Button.create({id: 1, label: "kite"});
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function(library, label) {
+        return RSVP.resolve(label === 'kite' ? symbolResult('kite') : []);
+      });
+      stubPictureGrabber('save_image_preview', function(preview) {
+        return RSVP.resolve(savedImage(preview.suggestion));
+      });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('image_id') === 'img-kite'; });
+      runs(function() {
+        editManager.change_button(1, {label: 'zzqx'});
+        editManager.lucky_symbol(1);
+      });
+      pause(100);
+      runs(function() {
+        expect(button.get('label')).toEqual('zzqx');
+        expect(button.get('image_id')).toEqual(null);
+        expect(button.get('image')).toEqual(null);
+        expect(button.get('pending_image')).toEqual(false);
+      });
+    });
+
     it("should search the last library selected by the user", function() {
       stashesForTests().set('last_image_library', 'lessonpix');
       stashesForTests().set('last_image_library_at', String((new Date()).getTime()));
