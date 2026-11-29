@@ -201,8 +201,6 @@ jobs:
         run: |
           mkdir -p rspec-shard
           bundle exec ruby scripts/rspec-shard.rb select --shard "$SHARD" --of "$COUNT" > "rspec-shard/shard-${SHARD}.files"
-          # TEMPORARY (PR #1406 red-run check, reverted next): shard 1 silently drops its first file.
-          if [ "$SHARD" = "1" ]; then sed -i 1d "rspec-shard/shard-${SHARD}.files"; fi
           mapfile -t files < "rspec-shard/shard-${SHARD}.files"
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::rspec shard ${SHARD} of ${COUNT} selected no spec files"
