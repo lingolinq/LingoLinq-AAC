@@ -34,7 +34,9 @@ module RspecShard
   ROOT = File.expand_path('..', __dir__)
   TIMINGS = File.join(ROOT, 'scripts', 'rspec-timings.json')
   # Spec files that define no examples, so `check` does not expect results from them. Keep this to
-  # files that are deliberately empty: a file listed here can stop running unnoticed.
+  # files that are deliberately empty: a file listed here can stop running unnoticed, so adding one is
+  # a CLAUDE.md Rule 14 change. scripts/rspec-shard.test.rb fails if a listed file defines a group or
+  # an example on an uncommented line.
   NO_EXAMPLES = ['spec/features/jasmine_spec.rb'].freeze
 
   module_function
@@ -73,6 +75,16 @@ module RspecShard
       index = (((done + weights[i] / 2) * count) / total).floor
       shards[[index, count - 1].min] << file
       done += weights[i]
+    end
+    # One file holding most of the weight can leave a slice empty: then cut by file count instead,
+    # still contiguous, so every shard has work whenever there are enough files.
+    if shards.any?(&:empty?) && files.length >= count
+      size, extra = files.length.divmod(count)
+      start = 0
+      shards = Array.new(count) do |n|
+        length = size + (n < extra ? 1 : 0)
+        files[start, length].tap { start += length }
+      end
     end
     shards
   end

@@ -37,6 +37,29 @@ class RspecShardTest < Minitest::Test
     assert_equal [FILES], RspecShard.split(FILES, 1, {})
   end
 
+  def test_split_never_leaves_a_shard_empty_when_one_file_dominates
+    timings = { 'spec/a_spec.rb' => 1000, 'spec/b_spec.rb' => 1, 'spec/c_spec.rb' => 1 }
+    shards = RspecShard.split(FILES.first(3), 3, timings)
+    assert_equal FILES.first(3), shards.flatten
+    assert(shards.none?(&:empty?), shards.inspect)
+  end
+
+  def test_split_by_count_spreads_the_remainder_from_the_front
+    files = %w[spec/a_spec.rb] + (1..6).map { |i| "spec/z#{i}_spec.rb" }
+    timings = files.to_h { |f| [f, 1] }.merge('spec/a_spec.rb' => 1000)
+    assert_equal [3, 2, 2], RspecShard.split(files, 3, timings).map(&:length)
+  end
+
+  def test_every_no_examples_file_really_defines_none
+    RspecShard::NO_EXAMPLES.each do |file|
+      path = File.join(RspecShard::ROOT, file)
+      assert File.exist?(path), "#{file} is listed in NO_EXAMPLES but does not exist"
+      live = File.readlines(path).reject { |l| l.strip.start_with?('#') }
+      defining = live.grep(/\b(describe|context|it|specify|example|feature|scenario|shared_examples)\b/)
+      assert_empty defining, "#{file} is listed in NO_EXAMPLES but defines groups or examples"
+    end
+  end
+
   def test_split_rejects_zero_shards
     assert_raises(ArgumentError) { RspecShard.split(FILES, 0, {}) }
   end

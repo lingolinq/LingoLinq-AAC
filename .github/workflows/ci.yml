@@ -40,6 +40,7 @@ jobs:
   # ---------------------------------------------------------------------------------------
   rspec-plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: {}
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -236,6 +237,7 @@ jobs:
     needs: [rspec-plan, rspec-shard]
     if: ${{ !cancelled() && needs.rspec-plan.result == 'success' && needs.rspec-plan.outputs.mode == 'shards' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -272,35 +274,21 @@ jobs:
     needs: [rspec-plan, rspec-shard, rspec-coverage]
     if: always()
     runs-on: ubuntu-latest
-    permissions: {}
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # The decision lives in a script so scripts/tests/ci-rspec-gate-test.sh can pin every case.
       - name: The RSpec suite passed
         env:
           PLAN: ${{ needs.rspec-plan.result }}
           MODE: ${{ needs.rspec-plan.outputs.mode }}
           RUN: ${{ needs.rspec-shard.result }}
           COVERAGE: ${{ needs.rspec-coverage.result }}
-        run: |
-          echo "plan=${PLAN} (mode=${MODE}) rspec=${RUN} coverage=${COVERAGE}"
-          if [ "$PLAN" != "success" ]; then
-            echo "::error::rspec-plan did not succeed (${PLAN})"
-            exit 1
-          fi
-          if [ "$RUN" != "success" ]; then
-            echo "::error::RSpec did not pass (${RUN})"
-            exit 1
-          fi
-          case "$MODE" in
-            full) ;;
-            shards)
-              if [ "$COVERAGE" != "success" ]; then
-                echo "::error::the RSpec shards did not cover the suite (${COVERAGE})"
-                exit 1
-              fi ;;
-            *)
-              echo "::error::unknown RSpec mode '${MODE}'"
-              exit 1 ;;
-          esac
+        run: bash scripts/ci-rspec-gate.sh
 
   # Lint gates and the Ember build. The required check is `build-and-test` (the gate job at the end of
   # this workflow), which waits for this job AND the Ember shards.
@@ -969,6 +957,10 @@ jobs:
       # YAML parser and runs the classifier in Node; no PyYAML.
       - name: Run frontend-scope classifier tests
         run: python3 scripts/frontend-scope-classifier.test.py
+
+      # Pins the decision of the required `rspec` gate job (scripts/ci-rspec-gate.sh).
+      - name: Run rspec gate tests
+        run: bash scripts/tests/ci-rspec-gate-test.sh
 
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)

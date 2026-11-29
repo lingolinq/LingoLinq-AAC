@@ -84,3 +84,24 @@ Each shard run alone through the CI commands (select, rspec JSON, slim, check), 
   board_downstream_button_set, board_spec, weekly_stats_summary): a local order dependency the
   other way round (they fail only after earlier files). Not investigated; CI's full run is green.
 - `check` flagged shards 1 and 2 for those local failures, as it should.
+
+## Senior-dev review (/review-pr, fresh subagent on the pre-flighted diff only)
+
+REVIEWED=PR lingolinq/LingoLinq-AAC#1406 at 028a8fe7530474b8529818ae0ff556976a592302
+Verdict: Approve with comments. No Critical or High.
+
+- M1 retarget gap: already open (above); in the PR body under "Not covered".
+- M2 order leaks show up only after merge: by design; the shards prove coverage, not equivalence to
+  the full run. The push run on develop is the full run. GitHub notifies the person who triggered a
+  failed workflow run (the merger); a dedicated alert is a follow-up.
+- M3 `.rspec` might `--require spec_helper` in the DB-less coverage job: NOT APPLICABLE. CONFIRMED
+  `.rspec` is `--color` and `--order defined` only.
+- M4 FIXED: the gate decision moved to `scripts/ci-rspec-gate.sh`, pinned by
+  `scripts/tests/ci-rspec-gate-test.sh` (run in `codex-review-tests`, required on every branch).
+  Mutants (coverage requirement dropped; unknown mode passing) each fail 4 cases.
+- L1 FIXED: a slice left empty by one dominant file falls back to an even split by file count; two
+  tests; the real 3-way split is unchanged.
+- L2 FIXED: a test fails if a NO_EXAMPLES file defines a group or example on an uncommented line;
+  the header names adding one as a Rule 14 change.
+- L3 FIXED: timeouts on rspec-plan (5), rspec-coverage (15), rspec (5).
+- L4 runner minutes, L5 re-runs: accepted; the re-run is exercised by the red-run test below.
