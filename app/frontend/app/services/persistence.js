@@ -2535,7 +2535,7 @@ var persistence = Service.extend({
     });
   },
   sync_logs: function(user) { // Known defect, left unfixed on purpose (reviewed 2026-11-24); see the notes on the lines below.
-    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // Nothing outside this function writes 'settings'/'bigLogs' (the old writer is commented out at services/stashes.js:921 and utils/_stashes.js:807).
+    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // Nothing outside this function writes 'settings'/'bigLogs' (the old writer was commented out in 2017: services/stashes.js:921, utils/_stashes.js:807). No device holds an older row: the device database was renamed to lingolinqStorage in 2026 without copying data (utils/capabilities.js setup_database), so every LingoLinq database is newer than that writer.
       res = res || {};
       var fails = [];
       var log_promises = [];
@@ -2554,7 +2554,7 @@ var persistence = Service.extend({
       }, function(err) {
         return this.store('settings', {logs: fails}, 'bigLogs'); // Same defect, same reason it never runs.
       });
-    }, function(err) { // With no 'bigLogs' record, find rejects with "no record found" (utils/dbman.js:89), so this step always ends here with [].
+    }, function(err) { // With no 'bigLogs' record, find_one rejects with "no record found" (utils/dbman.js:247 for IndexedDB, :275 for SQLite), so this step ends here with [].
       return RSVP.resolve([]);
     }), "syncing logs"); // A fix would change no behaviour and removing the step is a product decision; if anything writes 'bigLogs' again, fix the two calls above first.
   },
