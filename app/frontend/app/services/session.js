@@ -721,6 +721,7 @@ export default Service.extend({
     this.set('isAuthenticated', false);
     this.set('access_token', null);
     this.set('auth_settings_fallback_data', null);
+    this._end_masquerade();
     if(capabilities) {
       capabilities.access_token = null;
     }
@@ -734,6 +735,16 @@ export default Service.extend({
         this.persist({});
       } catch(e) { /* persist is best-effort; in-memory flags already dropped */ }
     }
+  },
+
+  // A session's masquerade ends with it. While `as_user_id` is set every request is sent as that user
+  // (X-As-User-Id, utils/extras.js), so a leftover value made the next sign-in act as the other user, and
+  // a 2FA code check under it was refused as an "Invalid masquerade attempt" (found with #1403). Clears this tab's
+  // copy only: restore() reads it again from the saved login, which the teardown above keeps when it is
+  // another tab's.
+  _end_masquerade: function() {
+    this.set('as_user_id', null);
+    this.set('original_user_name', null);
   },
 
   // Is the token a check_token request was sent with still one this tab is using? If not, its answer
@@ -872,7 +883,7 @@ export default Service.extend({
         _this.set('access_token', null);
         _this.set('user_name', null);
         _this.set('user_id', null);
-        _this.set('as_user_id', null);
+        _this._end_masquerade();
         if(capabilities) {
           capabilities.access_token = null;
         }

@@ -167,3 +167,88 @@ make `JsonApi::Token` always send `missing_2fa` (4 red at its new line).
 - ESLint gate: the guard in `confirm_authentication` shifts two baselined `ember/no-runloop` rows
   in `services/session.js` (210, 326 to 218, 334). No placement avoids it; decision needed (see
   PR). The test-file shift was avoided by moving the new test below the row.
+
+# Part 2: a dead masquerade session keeps acting as the other user (found by the adversary review)
+
+Traci asked (2026-11-29) to investigate it thoroughly and fix it in this PR.
+
+## Reproduction (2026-11-29, Playwright, production build of this branch, fake admin
+`twofa-test-admin` as full manager of a fake org with fake user `twofa-test-target`)
+
+The admin signs in, masquerades exactly as `components/masquerade.js:60-64` does (saved
+`as_user_id`, reload), the admin's tokens are revoked, and one request ends the session so the
+"Please Log Back In" dialog opens.
+- **With 2FA** (`Passwords.mandatory_admin_2fa_environment?` stubbed on): the dialog asks for the
+  code; the correct code is refused. `GET /api/v1/token_check` returns 400
+  `{"error":"Invalid masquerade attempt","user_id":"twofa-test-target"}` and the request carried
+  `X-As-User-Id: twofa-test-target`. The admin cannot sign back in from the dialog.
+- **Without 2FA**: the dialog sign-in succeeds, but `session.as_user_id` is still
+  `twofa-test-target` in memory (the saved login has none), so the next request
+  (`GET /api/v1/users/self`, 200) is made as the target user: the new sign-in silently carries on
+  the old masquerade until a reload drops it.
+
+## Fact sheet
+
+Line numbers are for this branch after part 1 (`aba173266`).
+
+**(a) Where is `as_user_id` read?**
+- `utils/extras.js:261-262`: every relative request carries `X-As-User-Id` while
+  `session.as_user_id` is set, with or without a token. CONFIRMED.
+- Server: `application_controller.rb:194-199` reads `params['as_user_id'] ||
+  X-As-User-Id` for any request with a token and refuses it with 400 "Invalid masquerade attempt"
+  unless `full_sign_in?`, which is false for a sign-in waiting for its 2FA code
+  (`application_controller.rb:346-347`). CONFIRMED by the reproduction.
+- Also read by `services/app-state.js:498-505` (find_user), `utils/request_identity.js:30`,
+  `utils/board_revocation.js:661`, `controllers/application.js:85-118` (the masquerade banner,
+  which falls back to the saved login when the session fields are null), `controllers/user/edit.js:121`,
+  `controllers/user/preferences.js:1067-1069`. CONFIRMED (grep).
+
+**(b) Writers of `session.as_user_id` / `original_user_name`**
+- Set: `session.restore` from the saved login (`services/session.js:561-562`), after a masquerade
+  saved it (`components/masquerade.js:60-64`, `controllers/modals/masquerade.js:29-33`,
+  `controllers/organization.js:248-252`) and reloaded.
+- Cleared: `invalidate` (`session.js:875`, `as_user_id` only) and `sign_out` (`session.js:975`,
+  `as_user_id` only). CONFIRMED.
+- NOT cleared: `_tear_down_dead_session` (`session.js:716-736`). `force_logout` with the dialog
+  available (`session.js:775-778`) runs only the teardown; without it (`:762-774`) the teardown is
+  followed by `invalidate`, which clears `as_user_id`. So the gap is exactly the dialog path.
+  CONFIRMED.
+
+**(c) Cross-file claims**
+- The dialog's sign-in is the ordinary login form (`components/force-logout.hbs:7`,
+  `@force_logout={{true}}`), so it goes through `session.authenticate` and, with 2FA, `confirm_2fa`.
+  CONFIRMED.
+- The teardown already keeps another tab's saved login (`session.js:731-736`); the in-memory
+  `as_user_id` is this tab's alone. CONFIRMED.
+
+## Proposal
+
+**Diagnosis:** the dialog path ends a session without ending its masquerade. The leftover
+in-memory `as_user_id` rides on every later request: it blocks a 2FA code check, and without 2FA it
+makes the new sign-in act as the other user until a reload.
+
+**Candidate A (chosen): `_tear_down_dead_session` clears `as_user_id` and `original_user_name`.**
+The dead session's masquerade ends with it, as `invalidate` and `sign_out` already do for
+`as_user_id`. One place, covering both reproductions. The masquerade banner then reads the saved
+login, which the teardown has emptied when it was this tab's.
+
+**Candidate B (rejected): clear them when a new sign-in is installed (`confirm_authentication`).**
+The 2FA code check runs before the confirmed sign-in is installed, so B would also need a second
+clear on the code path, and with part 1 `confirm_authentication` deliberately does nothing for an
+unconfirmed sign-in. It also leaves the dead session's masquerade in memory while the dialog is up.
+
+**Candidate C (rejected): leave `X-As-User-Id` off the sign-in and code-check requests.** Fixes the
+2FA symptom only; the non-2FA sign-in would still carry on the masquerade.
+
+**Risks**
+- While the dialog is open, the page behind it (the target's pages) loses `as_user_id`. Its token is
+  already gone (the teardown clears it), so those requests were already failing or anonymous.
+- Another tab that is masquerading: its saved login is kept by the teardown, and `restore` reads
+  `as_user_id` back from it, so that tab is unaffected.
+
+**Questions not resolved:** none that the fix depends on.
+
+**Test (red first):** `tests/unit/utils/extras-dead-session-test.js` (no `.eslint-todo` rows): while
+masquerading, a request carries `X-As-User-Id`; after the real `_tear_down_dead_session` and a new
+sign-in, the next request does not, and `original_user_name` is cleared.
+**Mutation:** remove the two lines from the teardown (red).
