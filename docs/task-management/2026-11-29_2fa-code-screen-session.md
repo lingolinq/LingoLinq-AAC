@@ -317,3 +317,23 @@ red. M4 (cleared only inside the branch that clears the saved login): the other-
 - Cleanup: the fake accounts, their org, devices, links, purchase token, API-call rows, versions and
   Redis keys deleted; the test server stopped; `config/initializers/zz_2fa_test.rb` deleted (never
   staged).
+
+## PR #1407 reviews
+
+**Senior-dev pass (`/review-pr`, a fresh reviewer given only the diff),
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1407 at b97a552e5daa6dc641dae0492823d2570cf58c54`:
+Approve with comments.** Each finding checked against the code:
+- QUESTION, other callers might pass the guard's `undefined` to `handle_auth`: no. Every caller
+  hands `handle_auth` its own response (`session.js` `wait_for_token` resolves `response`;
+  `login-form.js` `check_tmp_token` and the Google link call `handle_auth(data.token)` /
+  `handle_auth(res.token)` inside their own `.then`; `register.js:639` likewise). The resolved value
+  is unused.
+- QUESTION, `svc.persist` assignment leaking: no. `svc` is looked up per test from that test's
+  owner, and the module's `afterEach` restores `capabilities.access_token`.
+- The first login-form test's last assertion could not fail for the reason its message gave: fixed,
+  the message now says it pins only that `handle_auth` installs nothing itself.
+- Low, URL assertion depended on parameter order: fixed, parses the query string.
+- Low, `restore` could ignore a saved `missing_2fa` login: not applicable, `persist` saves only the
+  token, type, user name, id and modeling flag.
+- Low, the banner can fall back to another tab's saved masquerade: existed before (shared saved
+  login); added to the two-tab note in the PR.

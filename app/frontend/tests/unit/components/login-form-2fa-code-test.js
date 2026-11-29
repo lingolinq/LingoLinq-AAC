@@ -36,7 +36,9 @@ module('Unit | Component | login-form 2FA code', function(hooks) {
     comp.handle_auth({ access_token: 'pending-token', user_name: 'judy', missing_2fa: true, set_2fa: 'otpauth://totp/LingoLinq:judy:?secret=ABC' });
     assert.strictEqual(comp.get('prompt_2fa.token'), 'pending-token');
     assert.strictEqual(comp.get('prompt_2fa.uri'), 'otpauth://totp/LingoLinq:judy:?secret=ABC');
-    assert.deepEqual(confirmed, [], 'the code prompt does not install the unconfirmed sign-in');
+    // Pins only that handle_auth itself installs nothing; the guard against saving the unconfirmed
+    // sign-in is services/session.js confirm_authentication, tested in tests/utils/session-test.js.
+    assert.deepEqual(confirmed, [], 'handle_auth does not install the sign-in itself');
   });
 
   test('confirming the code sends the kept token and saves the confirmed one', async function(assert) {
@@ -58,8 +60,9 @@ module('Unit | Component | login-form 2FA code', function(hooks) {
     comp.send('confirm_2fa');
     await settled();
     assert.strictEqual(urls.length, 1);
-    assert.ok(urls[0].indexOf('access_token=pending-token&') > 0, 'the code check carries the kept token');
-    assert.ok(urls[0].indexOf('2fa_code=123456') > 0, 'and the code');
+    var query = new URL(urls[0], 'http://localhost').searchParams;
+    assert.strictEqual(query.get('access_token'), 'pending-token', 'the code check carries the kept token');
+    assert.strictEqual(query.get('2fa_code'), '123456', 'and the code');
     assert.deepEqual(confirmed.map(function(t) { return t.access_token; }), ['confirmed-token'], 'only the confirmed token is installed');
     assert.strictEqual(confirmed[0].missing_2fa, undefined);
     assert.deepEqual(handled.map(function(t) { return t.access_token; }), ['confirmed-token']);
