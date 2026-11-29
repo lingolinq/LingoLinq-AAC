@@ -1381,12 +1381,13 @@
       {{/unless}}
     {{/if}}
     {{#if this.app_state.currentUser}}
-    {{!-- NOT ON BOARD-ALT (requested 2026-09-22), for both Focused and Gentle. Gated here
+    {{!-- NOT ON ANY BOARD PAGE (board-alt 2026-09-22; every board page, Traci 2026-11-28:
+         people exit the board to give feedback), for both Focused and Gentle. Gated here
          rather than hidden in SCSS so it leaves the DOM entirely: a `display: none` link
          is still in the tab order's source and still reachable by a screen reader on a
          page it is not meant to be on. The circular variant below carries the same guard --
          they are one control at two breakpoints, so they have to agree. --}}
-    {{#unless this.on_board_alt}}
+    {{#unless this.hide_beta_feedback_on_boards}}
     <a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}} class="app-navbar__beta-feedback-link app-navbar__beta-feedback-link--full app-navbar__large-only" aria-label={{t "Beta feedback" key="beta_feedback_nav"}} title={{t "Beta feedback" key="beta_feedback_nav"}}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       {{t "Beta feedback" key="beta_feedback_nav"}}
@@ -1407,8 +1408,8 @@
          elements up) already renders before the settings gear, while the circular β that
          replaces it below 1200px used to render after it, so the pair visibly traded places
          as the window crossed that threshold. --}}
-    {{!-- Same board-alt guard as the full pill above; see its note. --}}
-    {{#unless this.on_board_alt}}
+    {{!-- Same board-page guard as the full pill above; see its note. --}}
+    {{#unless this.hide_beta_feedback_on_boards}}
     <a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}} class="app-navbar__beta-feedback-link app-navbar__beta-feedback-link--circular app-navbar__small-only" aria-label={{t "Beta feedback" key="beta_feedback_nav"}} title={{t "Beta feedback" key="beta_feedback_nav"}}>
       <span class="app-navbar__beta-feedback-symbol" aria-hidden="true">&#946;</span>
     </a>
@@ -1479,7 +1480,9 @@
           {{t "Messages" key="messages"}}
         </LinkTo></li>
         <li><a href="#" {{on "click" (this.ctrlAction "support")}}>{{t "Help" key="help"}}</a></li>
+        {{#unless this.hide_beta_feedback_on_boards}}
         <li class="app-navbar__beta-feedback-menu-item"><a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}}>{{t "Beta feedback" key="beta_feedback_nav"}}</a></li>
+        {{/unless}}
         {{#if this.showBetaFeedbackAdminLink}}
         <li class="app-navbar__beta-feedback-admin-menu-item"><LinkTo @route="beta-feedback-admin">{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo></li>
         {{/if}}
