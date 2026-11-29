@@ -54,9 +54,8 @@ class RspecShardTest < Minitest::Test
     RspecShard::NO_EXAMPLES.each do |file|
       path = File.join(RspecShard::ROOT, file)
       assert File.exist?(path), "#{file} is listed in NO_EXAMPLES but does not exist"
-      live = File.readlines(path).reject { |l| l.strip.start_with?('#') }
-      defining = live.grep(/\b(describe|context|it|specify|example|feature|scenario|shared_examples)\b/)
-      assert_empty defining, "#{file} is listed in NO_EXAMPLES but defines groups or examples"
+      code = File.readlines(path, chomp: true).reject { |l| l.strip.empty? || l.strip.start_with?('#') }
+      assert_empty code, "#{file} is listed in NO_EXAMPLES but has code (only blank and comment lines are allowed)"
     end
   end
 
@@ -167,6 +166,8 @@ class RspecShardTest < Minitest::Test
     assert_equal %w[examples summary], slim.keys.sort
     assert_equal [{ 'id' => './spec/a_spec.rb[1:1]', 'status' => 'failed', 'run_time' => 0.1 }], slim['examples']
     refute_includes JSON.generate(slim), 'secret'
+    assert_equal({ 'example_count' => 1, 'failure_count' => 1, 'pending_count' => 0,
+                   'errors_outside_of_examples_count' => 0 }, slim['summary'])
   end
 
   # The command line, as CI calls it, against this repository's real spec files.
@@ -192,6 +193,16 @@ class RspecShardTest < Minitest::Test
       out, status = Open3.capture2(RbConfig.ruby, SCRIPT, 'check', '--of', '3', dir)
       refute status.success?
       assert_match(/::error::rspec shards: not run by any shard/, out)
+    end
+  end
+
+  def test_check_fails_on_an_example_the_run_stopped_inside
+    with_shards([FILES.first(3), FILES.last(3)]) do |dir|
+      path = File.join(dir, 'shard-2.json')
+      result = JSON.parse(File.read(path))
+      result['examples'].last['status'] = ''
+      File.write(path, JSON.dump(result))
+      assert_match(/shard 2: 1 example\(s\) did not finish: \.\/spec\/f_spec.rb\[1:1\]/, RspecShard.check(FILES, 2, dir).join("\n"))
     end
   end
 
@@ -223,7 +234,7 @@ class RspecShardTest < Minitest::Test
     Dir.mktmpdir do |dir|
       lists.each_with_index do |files, i|
         File.write(File.join(dir, "shard-#{i + 1}.files"), files.map { |f| "#{f}\n" }.join)
-        examples = ran[i].map { |f| { 'id' => "./#{f}[1:1]", 'run_time' => 0.1 } }
+        examples = ran[i].map { |f| { 'id' => "./#{f}[1:1]", 'status' => 'passed', 'run_time' => 0.1 } }
         File.write(File.join(dir, "shard-#{i + 1}.json"), JSON.dump(
           'examples' => examples,
           'summary' => { 'example_count' => examples.length, 'failure_count' => failures,

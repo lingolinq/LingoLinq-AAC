@@ -35,9 +35,11 @@ module RspecShard
   TIMINGS = File.join(ROOT, 'scripts', 'rspec-timings.json')
   # Spec files that define no examples, so `check` does not expect results from them. Keep this to
   # files that are deliberately empty: a file listed here can stop running unnoticed, so adding one is
-  # a CLAUDE.md Rule 14 change. scripts/rspec-shard.test.rb fails if a listed file defines a group or
-  # an example on an uncommented line.
+  # a CLAUDE.md Rule 14 change. scripts/rspec-shard.test.rb fails if a listed file has any line that
+  # is not blank or a comment.
   NO_EXAMPLES = ['spec/features/jasmine_spec.rb'].freeze
+  # The statuses RSpec's JSON formatter gives an example that ran to the end.
+  FINISHED = %w[passed failed pending].freeze
 
   module_function
 
@@ -124,6 +126,10 @@ module RspecShard
       # so check every given file actually reported examples.
       silent = assigned - reported - NO_EXAMPLES
       problems << "shard #{shard}: no examples ran from #{silent.length} file(s) it was given: #{silent.first(5).join(', ')}" unless silent.empty?
+      # An example the run stopped inside (an `exit` in the shard's last file) is listed with an empty
+      # status, and nothing after it ran.
+      unfinished = result.fetch('examples').reject { |e| FINISHED.include?(e['status']) }.map { |e| e['id'] }
+      problems << "shard #{shard}: #{unfinished.length} example(s) did not finish: #{unfinished.first(5).join(', ')}" unless unfinished.empty?
       examples += summary.fetch('example_count')
     end
     if ran != files

@@ -52,7 +52,9 @@ minutes reliably. Runs: 46310131587, 46297657665, 46290741640, 46289000828, 4623
    `rspec-full` on staging and main): owner decision, not made in this branch.
 2. Medium, FIXED: `check` proved files were assigned, not run; an `exit 0` inside an example ends
    RSpec green. Now every given file must report examples, except `NO_EXAMPLES`
-   (`spec/features/jasmine_spec.rb`, fully commented out).
+   (`spec/features/jasmine_spec.rb`, fully commented out). Round 2 found the remaining case (an
+   `exit` inside the LAST file of a shard leaves its example with an empty status); closed by the
+   unfinished-example check below.
 3. Medium, FIXED: no CLI tests, hand-copied pattern. The file list now comes from rspec-core
    (`ConfigurationOptions` + `files_to_run`, reads `.rspec`); default path set explicitly because
    rspec-core adds it only when the program is `rspec`. CONFIRMED same 326 files in the same order.
@@ -68,8 +70,7 @@ Own errors this stretch (Rule 13 watch): two attempts at the rspec-core file lis
 
 ## Status
 
-- Script tests: 23 runs, 0 failures.
-- Not yet run in CI.
+See "CI evidence" at the end; the earlier status lines here were superseded.
 
 ## Local shard runs vs the full run (CONFIRMED, 2026-11-29)
 
@@ -105,3 +106,25 @@ Verdict: Approve with comments. No Critical or High.
   the header names adding one as a Rule 14 change.
 - L3 FIXED: timeouts on rspec-plan (5), rspec-coverage (15), rspec (5).
 - L4 runner minutes, L5 re-runs: accepted; the re-run is exercised by the red-run test below.
+
+## CI evidence (PR #1406)
+
+- Run 46319634589 at 028a8fe75: all green. rspec jobs 22:46:28 to 22:53:08 (6.7 min, was 9 to 16);
+  shards 5.2, 4.9, 6.1 min; coverage "3 shards ran 326 of 326 spec files, 9267 examples".
+- Red run 1, 46321080955 at 3a65e144f (2a1f79bc8 plus a failing spec in the last file): rspec-shard-3
+  failure, rspec-coverage failure ("shard 3: 1 failure(s)"), rspec failure
+  ("plan=success (mode=shards) rspec=failure coverage=failure"). Reverted in b7189d68a.
+- Red run 2, 46321962498 at 66ca127cc (shard 1 drops its first file): all three shards success,
+  rspec-coverage failure ("not run by any shard: spec/config/deploy_cloudrun_migrate_env_spec.rb"),
+  rspec failure. Reverted in 3ac5704a3 (tree equal to 2a1f79bc8).
+- No `rspec-full` check is reported in shard mode (gh pr checks on every run above).
+
+## Round 2 adversarial review (on 80e951c7b..2a1f79bc8): 4 Low, no new hole
+
+1. FIXED: `check` flags any example whose status is not passed, failed or pending (an example the
+   run stopped inside). Real local shard output: statuses only passed 9,174, failed 42, pending 51,
+   so no false alarm. Mutant (check removed) fails a test.
+2. FIXED: the NO_EXAMPLES test now requires every non-blank line to be a comment (the keyword list
+   missed `xdescribe`, `example_group`, `fit`).
+3. FIXED: the slim test asserts the summary counts. Mutant (slim zeroes failure_count) fails it.
+4. FIXED: this log. The gate's pass path on the final head: see the final run below.
