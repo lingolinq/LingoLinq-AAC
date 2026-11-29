@@ -1332,6 +1332,58 @@ describe Board, :type => :model do
       apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
       expect(apple['image_id']).to be_present
     end
+
+    # #1399 section 10. The new-board wizard sends the pictures it found as image_url and marks
+    # the words it could not picture with suggest_symbol. Those used to stay blank whenever any
+    # other button had a picture.
+    def symbol_for(word)
+      {
+        'image_url' => "https://opensymbols.s3.amazonaws.com/libraries/arasaac/#{word}.png",
+        'id' => "#{word}-1",
+        'license' => 'CC BY-NC-SA',
+        'license_url' => 'http://example.com/license',
+        'source_url' => 'http://example.com/source',
+        'author' => 'ARASAAC',
+        'author_url' => 'http://example.com/author'
+      }
+    end
+
+    it "fills the words the wizard could not picture when it sent pictures for the others" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      board = Board.process_new({
+        'name' => 'Partly pictured',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'suggest_symbol' => true, 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      expect(board).to be_persisted
+      apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(apple['image_id']).to be_present
+      expect(banana['image_id']).to be_present
+      expect(OpenSymbols).to have_received(:defaults).with(anything, ['banana'], anything)
+    end
+
+    it "leaves a blank button blank on a new board that arrives with existing pictures (a copy or import)" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      bi = ButtonImage.create(:user => u, :settings => {'url' => 'https://example.com/apple.png'})
+      board = Board.process_new({
+        'name' => 'Copied',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_id' => bi.global_id, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      expect(board).to be_persisted
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(banana['image_id']).to be_blank
+      expect(OpenSymbols).not_to have_received(:defaults)
+    end
   end
   
   describe "private boards" do

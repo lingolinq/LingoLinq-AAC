@@ -509,6 +509,46 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
     });
   }
 
+  // #1399 section 10. A symbol lookup that FAILED (503, timeout, blocked) used to be cached
+  // exactly like a word with no symbol, so it was skipped on every later pass, including the
+  // one Save runs, and the saved button had no picture. A failure must be tried again at Save;
+  // a word that genuinely has no symbol must not be searched again.
+  describe('failed symbol lookups', function() {
+    function symbolStub(answers) {
+      var calls = [];
+      stub(persistence, 'ajax', function(url) {
+        if(String(url).indexOf('/search/symbols') !== -1) {
+          calls.push(String(url));
+          var answer = answers[Math.min(calls.length, answers.length) - 1];
+          return answer === 'fail' ? RSVP.reject({ status: 503 }) : RSVP.resolve(answer);
+        }
+        return RSVP.resolve({});
+      });
+      return calls;
+    }
+
+    itAsync('tries a failed lookup again at Save and keeps the picture it finds', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+      await c._ensure_label_images_before_save();
+      expect(calls.length).toEqual(2);
+      expect(c.get('_label_images.hat.image_url')).toEqual('https://example.com/hat.png');
+    });
+
+    itAsync('does not search again for a word that has no symbol', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub([[]]);
+      await c._lookup_label_images();
+      await c._ensure_label_images_before_save();
+      expect(calls.length).toEqual(1);
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+    });
+  });
+
   describe('bilingual English lookup on create', function() {
     itAsync('previews legacy symbol URLs before saving', async function() {
       var c = makeComponent();
