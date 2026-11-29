@@ -1555,8 +1555,8 @@
 </header>
 {{/unless}}
 {{#if (or this.app_state.currentUser this.app_state.sessionUser)}}
-  {{!-- NOT ON THE BOARD PAGES: the bottom-centre tab and its drawer never render on the
-       Modern (board-detail) or Basic (board-alt) board pages, in speak or edit mode. See
+  {{!-- NOT ON ANY BOARD PAGE: the bottom-centre tab and its drawer never render on the
+       Modern, Basic or older board pages, in speak or edit mode. See
        `hide_beta_feedback_on_boards` in controllers/application.js.
        THE DRAWER IS WRAPPED TOO, not just the tab. Leaving the panel mounted would let a
        drawer opened on another page follow the user onto a board with its trigger gone,

@@ -4,9 +4,9 @@ import { setupTest } from '../../helpers';
 
 /* The bottom-centre "Beta feedback" tab and its drawer (templates/application.hbs) are
  * wrapped in `{{#unless this.hide_beta_feedback_on_boards}}`. A floating pill over a
- * communication board covers buttons, so it must never render on the Modern
- * (board-detail) or Basic (board-alt) board pages, in speak OR edit mode. Edit and speak
- * mode on board-alt share one route, so the route alone has to decide it.
+ * communication board covers buttons, so it must never render on any board page: Modern
+ * (board-detail), Basic (board-alt) or the older board page (board.index), in speak OR
+ * edit mode. Speak and edit share one route on the last two, so the route decides it.
  */
 module('Unit | Controller | application beta feedback off the board pages', function(hooks) {
   setupTest(hooks);
@@ -27,7 +27,9 @@ module('Unit | Controller | application beta feedback off the board pages', func
     ['Modern board, edit mode', 'user.board-detail.edit', { edit_mode: true }],
     ['Basic board, speak mode', 'user.board-alt.index', { speak_mode: true }],
     ['Basic board, edit mode', 'user.board-alt.index', { edit_mode: true }],
-    ['Basic board, neither mode', 'user.board-alt.index', {}]
+    ['Basic board, neither mode', 'user.board-alt.index', {}],
+    ['older board page, speak mode', 'board.index', { speak_mode: true }],
+    ['older board page, edit mode', 'board.index', { edit_mode: true }]
   ].forEach(function([label, route, state]) {
     test(`hidden on the ${label}`, function(assert) {
       assert.true(controllerOn(this, route, state).get('hide_beta_feedback_on_boards'));
