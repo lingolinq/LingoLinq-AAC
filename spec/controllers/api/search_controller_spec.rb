@@ -44,6 +44,32 @@ describe Api::SearchController, :type => :controller do
       expect(hash['hats']).to eq(nil)
     end
 
+    # #1399 section 2C: an upstream symbol-service failure used to reach the browser as 200 [],
+    # which Button Settings shows as "No results found" and the automatic symbol treats as no symbol.
+    def stub_opensymbols_v1(code, body)
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('OPENSYMBOLS_SECRET').and_return(nil)
+      allow(ENV).to receive(:[]).with('OPENSYMBOLS_TOKEN').and_return('test_token')
+      res = OpenStruct.new(code: code, body: body, timed_out?: false, success?: code < 400)
+      expect(Typhoeus).to receive(:get).and_return(res)
+    end
+
+    it "should answer with an error when the symbol service fails, not an empty list" do
+      token_user
+      stub_opensymbols_v1(503, 'busy')
+      get :symbols, params: {:q => 'kite'}
+      expect(response.status).to eq(503)
+      expect(JSON.parse(response.body)['error']).to eq('symbol search failed')
+    end
+
+    it "should still answer 200 with an empty list when the symbol service finds nothing" do
+      token_user
+      stub_opensymbols_v1(200, '[]')
+      get :symbols, params: {:q => 'zzqx'}
+      expect(response).to be_successful
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
     it 'should not allow searching for pcs symbols if not allowed' do
       token_user
       @user.settings['extras_disabled'] = true

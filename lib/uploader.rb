@@ -1102,7 +1102,20 @@ module Uploader
     {}
   end
   
+  # Why the last find_images call on this thread came back empty: :throttled, :timeout, :http or
+  # :auth when the symbol service failed, nil otherwise. find_images still returns a plain list, so
+  # its many callers are unchanged; Api::SearchController#symbols reads this to tell an outage from
+  # a word with no symbol (#1399 section 2C).
+  def self.last_find_images_error
+    Thread.current[:uploader_find_images_error]
+  end
+
+  def self.clear_find_images_error
+    Thread.current[:uploader_find_images_error] = nil
+  end
+
   def self.find_images(keyword, library, locale, user, alt_user=nil, batch=false, cache_forever=false)
+    clear_find_images_error
     return false if (keyword || '').strip.blank? || (library || '').strip.blank?
     list = nil
     transport_error = nil
@@ -1317,6 +1330,7 @@ module Uploader
         end
       end
     end
+    Thread.current[:uploader_find_images_error] = transport_error if transport_error && !(list && list[0])
     cache = library.instance_variable_get('@library_cache')
     # puts " GETTING NEW CACHE find" if !cache
     cache ||= LibraryCache.find_or_create_by(library: library, locale: locale)
