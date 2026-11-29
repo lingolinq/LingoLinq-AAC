@@ -1034,6 +1034,36 @@ describe JsonApi::User do
       end
     end
 
+    describe "site_admin" do
+      it "should be true for a site admin viewing their own record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['site_admin']).to eq(true)
+      end
+
+      it "should be absent for an admin organization manager without the site admin setting" do
+        u = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(u.user_name, true)
+        u.reload
+        expect(u.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['admin']).to eq(true)
+        expect(hash['site_admin']).to eq(nil)
+      end
+
+      it "should be absent when someone else views a site admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        other = User.create
+        hash = JsonApi::User.build_json(u, permissions: other)
+        expect(hash['site_admin']).to eq(nil)
+      end
+    end
+
     describe "supervisee limited_identity locale" do
       def supervisee_json(prefs)
         sup = User.create

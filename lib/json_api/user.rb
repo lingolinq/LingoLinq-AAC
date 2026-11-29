@@ -31,6 +31,13 @@ module JsonApi::User
     if args.key?(:permissions)
       json['permissions'] = user.permissions_for(args[:permissions])
       json['admin'] = true if user.admin?
+      # Site admin (settings['admin']) is narrower than admin? (which also counts admin-organization
+      # managers). System Settings shows its site-wide scopes only for this; the server still
+      # enforces it (Api::SystemSettingsAccess#require_site_admin!). Sent only on the user's own record.
+      viewer = args[:permissions]
+      if user.settings['admin'] == true && viewer && viewer.global_id == user.global_id
+        json['site_admin'] = true
+      end
     end
         
     if json['permissions'] && json['permissions']['model']
