@@ -481,7 +481,7 @@ describe User, :type => :model do
     # added to the `any_user` preference_defaults bucket on purpose: that bucket loop
     # (`generate_defaults`, no new_record? guard) backfills EVERY existing user on their next
     # routine save, which would silently restyle accounts that have been on Gentle for months.
-    # Same trap, and the same remedy, as word_suggestions directly below.
+    # Same trap, and the same remedy, as word_suggestion_position directly below.
     it "should default dashboard_layout to focused for new users only, never backfilling existing users" do
       u = User.new
       u.generate_defaults
@@ -519,12 +519,20 @@ describe User, :type => :model do
       expect(User.preference_defaults['any_user']['dashboard_layout']).to eq('gentle')
     end
 
-    it "should default word_suggestions ON for new users only, never backfilling existing users" do
-      # New users (new_record?) get word prediction ON by default at registration.
+    it "should default word_suggestions OFF for new users, never backfilling existing users" do
+      # New users (new_record?) are NOT given word prediction at registration: the key is
+      # left unset, which the client reads as off (it gates on `word_suggestions === true`).
+      # The rail position is still seeded so the preference form has a value to render.
       u = User.new
       u.generate_defaults
-      expect(u.settings['preferences']['word_suggestions']).to eq(true)
+      expect(u.settings['preferences']['word_suggestions']).to eq(nil)
       expect(u.settings['preferences']['word_suggestion_position']).to eq('side_rail')
+
+      # An explicit choice made before the first save always wins, on a new record included.
+      u3 = User.new
+      u3.settings = {'preferences' => {'word_suggestions' => true}}
+      u3.generate_defaults
+      expect(u3.settings['preferences']['word_suggestions']).to eq(true)
 
       # Existing (already-persisted) users with no stored value are NOT backfilled
       # — word prediction is never silently enabled for them (it stays nil/off).

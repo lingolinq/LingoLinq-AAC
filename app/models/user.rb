@@ -2265,11 +2265,12 @@ class User < ApplicationRecord
     if !FeatureFlags.user_created_after?(self, 'symbol_background')
       self.settings['preferences']['symbol_background'] = 'white' if self.settings['preferences']['symbol_background'] == nil
     end
-    # Word prediction defaults ON for NEW users only (set once at registration,
-    # never backfilled) so existing users who never set it stay OFF. The client
-    # gates display on `word_suggestions === true`, so a nil value reads as off.
+    # Word prediction defaults OFF for every account, new ones included: nothing
+    # here seeds `word_suggestions`, and the client gates display on
+    # `word_suggestions === true`, so a nil value reads as off. A user turns it on
+    # in Preferences or with the Speak Mode "Predict" toggle. Accounts created
+    # while new users were seeded ON keep their stored `true`; this is not a backfill.
     if self.new_record?
-      self.settings['preferences']['word_suggestions'] = true if self.settings['preferences']['word_suggestions'] == nil
       self.settings['preferences']['word_suggestion_position'] = 'side_rail' if self.settings['preferences']['word_suggestion_position'] == nil
       # Focused is the home style NEW accounts land on — the stronger-contrast, bolder-cue
       # arrangement, which is what the View menu now presents first and badges "Default".
