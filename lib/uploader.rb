@@ -84,7 +84,7 @@ module Uploader
       return nil
     end
     if action == 'delete_retry'
-      # Uploadable#schedule_remote_removal_if_unique (uploadable.rb:150) checked the URL was unused
+      # Uploadable#schedule_remote_removal_if_unique (uploadable.rb:148) checked the URL was unused
       # at destroy time; a retry can run months later, after a record reuses the URL.
       in_use = remote_path_in_use?(path)
       Rails.logger.warn("Uploader.retry_remote_delete: object in use again; deferred delete dropped") if in_use
@@ -619,11 +619,11 @@ module Uploader
     remote_path.sub(/^\//, '')
   end
 
-  # Whether a picture, sound or video row still uses the file an address names, in any form a row stores
-  # (remote_path_in_use?). A row can name another row's file (any uploads-bucket address is accepted,
-  # Uploadable#process_url), so a file is in use if ANY of the three kinds still names it.
+  # Whether a picture, sound or video row still names the file an address names: in any form a row stores for that key
+  # (remote_path_in_use?), or by exactly this address. A row can name another row's file (any uploads-bucket address is
+  # accepted, Uploadable#process_url), so a file is in use if ANY of the three kinds still names it.
   def self.remote_url_in_use?(url)
-    remote_path_in_use?(remote_key_for(url))
+    remote_path_in_use?(remote_key_for(url)) || [ButtonImage, ButtonSound, UserVideo].any? { |klass| klass.where(url: url).exists? }
   end
 
   # An upload key a picture, sound or video row was uploaded under (Uploadable#full_filename: the kind's folder, the
@@ -639,29 +639,21 @@ module Uploader
     [MEDIA_KEY_CLASSES[m[1]], m[3].to_i]
   end
 
-  # Whether destroying a row (class name and database id) may delete the file its address names:
-  # - only a key in a media folder (images/, sounds/, videos/), without dot segments, escapes or control characters:
+  # Whether destroying a row may delete the file its address names. Called inside the destroy's transaction
+  # (Uploadable#schedule_remote_removal_if_unique), where the destroyed row is already gone:
+  # - only a key in a media folder (images/, sounds/, videos/), with no dot segments, escapes or control characters:
   #   anything else in the bucket (button sets and logs under extras/) is never deleted this way;
-  # - for a key in the upload shape (media_key_owner), only the row's own upload or one whose uploading row no longer
-  #   exists; a media-folder key in another shape (older rows) gets the in-use check alone;
-  # - and only when no picture, sound or video row still names it.
-  def self.removable_by_destroyed_row?(url, class_name, id)
+  # - never a derived `.raster.png` (made from an uploaded SVG, uploadable.rb raster_url): it goes with its own upload;
+  # - for an upload key (media_key_owner), only when the row that uploaded it no longer exists;
+  # - and only when no picture, sound or video row still names it (remote_url_in_use?).
+  def self.removable_by_destroyed_row?(url)
     key = remote_key_for(url)
     return false unless key.match?(/\A(images|sounds|videos)\//)
     return false if key.split('/').any? { |seg| seg == '.' || seg == '..' } || key.match?(/[%[:cntrl:]]/) # no key the app writes has these
+    return false if key.match?(/\.raster\.png\z/i)
     owner = media_key_owner(key)
-    return false if owner && owner != [class_name, id] && owner[0].constantize.where(id: owner[1]).exists?
+    return false if owner && owner[0].constantize.where(id: owner[1]).exists?
     !remote_url_in_use?(url)
-  end
-
-  # Worker entry for a destroyed row's file (Uploadable#schedule_remote_removal_if_unique, after the destroy commits):
-  # checked again when the job runs, since a row can take the address in between, then deleted.
-  def self.remote_remove_if_unused(url, class_name, id)
-    unless removable_by_destroyed_row?(url, class_name, id)
-      Rails.logger.warn("Uploader.remote_remove_if_unused: not this row's file to delete, or in use; delete dropped")
-      return false
-    end
-    remote_remove(url)
   end
 
   def self.remote_remove(url, checksum=nil)

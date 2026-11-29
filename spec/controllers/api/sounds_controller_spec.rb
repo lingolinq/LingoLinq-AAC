@@ -330,6 +330,8 @@ describe Api::SoundsController, :type => :controller do
         sound = ButtonSound.find_by_global_id(JSON.parse(response.body)['sound']['id'])
         expect(sound.url).to eq(url)
         expect(sound.removable).to eq(true)
+        allow(Worker).to receive(:schedule).and_call_original
+        expect(Worker).not_to receive(:schedule).with(Uploader, :remote_remove, url) # decided at destroy, not only seen in the job
         expect(Uploader).not_to receive(:remote_remove)
         delete :destroy, params: {id: sound.global_id}
         expect(response).to be_successful

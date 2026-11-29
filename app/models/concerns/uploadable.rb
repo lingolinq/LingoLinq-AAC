@@ -141,22 +141,18 @@ module Uploadable
     true
   end
   
-  # Runs after the destroy commits, so the job never sees this row as still using the file. The file is deleted only
-  # when it is this row's own media upload (or its uploading row is gone) and no picture, sound or video row still
-  # names it (Uploader.removable_by_destroyed_row?), checked now and again when the job runs.
-  # A failure here (Redis or the database unavailable) is logged, not raised: the row is already gone, and raising
-  # would skip the after-commit callbacks after this one (MediaObject#remove_derivative_remote_data) and fail an
-  # erasure sweep. The file then stays; the log line names it.
+  # Runs inside the destroy's transaction, where the destroyed row is already gone. If the job cannot be queued, the
+  # error rolls the destroy back. A job already queued is not withdrawn if a later step rolls the destroy back (as
+  # before this check existed). The file is deleted only when this row may delete it
+  # (Uploader.removable_by_destroyed_row?); a kept file is logged by the row's class and id, never by its key.
   def schedule_remote_removal_if_unique
     if self.url && self.removable
-      if Uploader.removable_by_destroyed_row?(self.url, self.class.name, self.id)
-        Worker.schedule(Uploader, :remote_remove_if_unused, self.url, self.class.name, self.id)
-        true
+      if Uploader.removable_by_destroyed_row?(self.url)
+        Worker.schedule(Uploader, :remote_remove, self.url)
+        return true
       end
+      Rails.logger.info("Remote removal not scheduled for #{self.class.name} #{self.global_id}: not this record's unused media upload")
     end
-    false
-  rescue StandardError => e
-    Rails.logger.error("Remote removal scheduling failed for #{self.class.name} #{self.global_id}, key=#{Uploader.remote_key_for(self.url.to_s)}: #{e.class}: #{e.message}")
     false
   end
 
@@ -823,6 +819,6 @@ module Uploadable
     before_save :check_for_removable
     before_save :check_for_cached_copy
     after_save :upload_after_save
-    after_destroy_commit :schedule_remote_removal_if_unique
+    after_destroy :schedule_remote_removal_if_unique
   end
 end

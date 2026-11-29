@@ -129,18 +129,20 @@ describe ButtonSound, :type => :model do
     expect(b.settings['a']).to eq(1)
   end
   
-  it "should remove from remote storage if no longer in use" do
-    u = User.create
-    i = ButtonSound.create(:user => u)
-    # The row's own upload address (a destroyed row deletes only media-folder files, Uploader.removable_by_destroyed_row?;
-    # was "asdf", changed with Traci's approval 2026-11-23).
-    url = "https://#{ENV['UPLOADS_S3_BUCKET'].presence || 'lingolinq-dev-uploads'}.s3.amazonaws.com/sounds/#{i.id.to_s.split(//).join('/')}/#{i.global_id}-#{'a' * 128}.png"
-    i.removable = true
-    i.url = url
-    i.settings['full_filename'] = url
-    expect(Uploader).to receive(:remote_remove).with(url)
-    i.destroy
-    Worker.process_queues
+  env_wrap('UPLOADS_S3_BUCKET' => 'lingolinq-dev-uploads') do
+    it "should remove from remote storage if no longer in use" do
+      u = User.create
+      i = ButtonSound.create(:user => u)
+      # The row's own upload address (a destroyed row deletes only media-folder files, Uploader.removable_by_destroyed_row?;
+      # was "asdf", changed with Traci's approval 2026-11-23).
+      url = "https://lingolinq-dev-uploads.s3.amazonaws.com/sounds/#{i.id.to_s.split(//).join('/')}/#{i.global_id}-#{'a' * 128}.png"
+      i.removable = true
+      i.url = url
+      i.settings['full_filename'] = url
+      expect(Uploader).to receive(:remote_remove).with(url)
+      i.destroy
+      Worker.process_queues
+    end
   end
   
   describe "remove_connections" do
