@@ -90,6 +90,31 @@ mark; the fallback is today's behaviour (no re-lookup), never a lost hand-picked
 3. 2B: tile message plus Try again on a failed automatic lookup (both failure shapes now reach the reject path).
 4. 2C browser check of the Button Settings message for a 503.
 
+### Adversarial review of 3c6750a66 and a2fd77601 (2026-11-29, adversary agent; Medium items re-checked by hand)
+
+Verdict: ship with conditions. 0 Critical, 0 High.
+- **Medium, CONFIRMED:** the new-board wizard searches a failed word again on every lookup pass, 700 ms after
+  each label edit, with no cap (`create-board-new.js` ~1561-1565, ~1603, ~1641; section 10 made failures
+  retryable; develop cached them "so we do not retry forever"). With 2C, an OpenSymbols outage now lands in
+  that path, so typing n words costs about n(n+1)/2 lookups against the one shared OpenSymbols token. Fix
+  before pushing 2C: retry each failed word once, or back off after a 503, with a test.
+- **Medium, CONFIRMED:** the two 2A red tests also pass for a fix that clears ANY picture before the lookup,
+  which would wipe a hand-picked picture on every focus-out (label-field calls lucky_symbol on each focus-out,
+  Escape included). Guard tests must land before the 2A fix: a hand-picked picture survives a rename; a
+  focus-out with no label change sends no search; a failed lookup for the new word does not clear the picture.
+- Low: the 2C specs cover only the v1 path (deployed environments use v2, `OpenSymbols.find_images_result`);
+  add a v2 spec and an "outage is not tallied in missing_symbols" spec.
+- Low: an upstream hang outlasts the client's first 8 s attempt (server upstream timeout 10 s), so the first
+  503 is never seen and a second upstream call is made; with a token refresh it passes Rack::Timeout (16 s)
+  and the browser gets a 500.
+- Low: register `:uploader_find_images_error` in `lib/worker.rb` `clear_request_thread_caches` (that file asks
+  for one central list of request-scoped thread keys).
+- Low, pre-existing: a blank `q` makes find_images return false and the endpoint 500s (unchanged by 2C).
+- Low: **correction.** Scot's 503s cannot have come from the upstream-failure path: before 2C the endpoint
+  turned upstream failures into 200 []. His 503s came from somewhere else (infrastructure, or another 503 in
+  ApplicationController). The 2A cause (no lookup once a picture landed) does not depend on where they came
+  from, but 2C does not explain them. Check the staging logs for those requests.
+
 ### Lessons
 
 - `ember serve` started under `flock ~/.cache/lingolinq-locks/ember.lock` holds the lock for its whole life, so
