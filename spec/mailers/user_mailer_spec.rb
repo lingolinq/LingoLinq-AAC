@@ -887,6 +887,19 @@ describe UserMailer, :type => :mailer do
       text = message_body(m, :text)
       expect(text).to match(/bygones/)
     end
+
+    it "names the earlier message's author when the sharer replies to someone else's note" do
+      communicator = User.create(:settings => {'name' => 'Test Student', 'email' => 'student@example.com'})
+      supervisor = User.create(:settings => {'name' => 'Test Supervisor', 'email' => 'supervisor@example.com'})
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => supervisor.global_id, 'message' => 'ok', 'to' => 'supervisor@example.com', 'subject' => 'something', 'reply_url' => 'http://www.example.com/share', 'reply_id' => note.global_id})
+      text = message_body(m, :text)
+      expect(text).to match(/time for lunch/)
+      expect(text).to include("in reply to #{supervisor.user_name}:")
+      html = message_body(m, :html)
+      expect(html).to include("in reply to #{supervisor.user_name}:")
+    end
   end
   
   describe "badge_awarded" do

@@ -8,6 +8,21 @@ describe JsonApi::Utterance do
   end
 
   describe "build_json" do
+    it "shows the earlier author's default avatar on the app's own host on the reply page" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [supervisor.global_id], 'reply_ids' => {'0' => note.global_id}})
+      json = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA')
+      expect(json['prior']['text']).to eq('time for lunch')
+      expect(json['prior']['author']).to eq({
+        'id' => supervisor.global_id,
+        'name' => supervisor.user_name,
+        'image_url' => "#{JsonApi::Json.absolute_host}/avatars/avatar-#{supervisor.id % 10}.png"
+      })
+    end
+
     it "should not include unlisted settings" do
       user = User.create
       u = Utterance.create(:user => user, :data => {'asdf' => '1234'})

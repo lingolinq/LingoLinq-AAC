@@ -1677,6 +1677,93 @@ describe LogSession, :type => :model do
         :record_code => Webhook.get_record_code(contact_note)
       })
     end
+
+    # The fallback contact names whoever wrote the earlier message. The reply's sender is
+    # a different person whenever someone answers a shared sentence or a note.
+    it "names the earlier message's author, not the person replying" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      res = LogSession.find_reply(utterance.global_id, supervisor, communicator)
+      expect(res[:contact]).to eq({
+        'id' => communicator.global_id,
+        'name' => communicator.user_name,
+        'image_url' => "/avatars/avatar-#{communicator.id % 10}.png"
+      })
+
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      res = LogSession.find_reply(note.global_id, communicator, supervisor)
+      expect(res[:contact]).to eq({
+        'id' => supervisor.global_id,
+        'name' => supervisor.user_name,
+        'image_url' => "/avatars/avatar-#{supervisor.id % 10}.png"
+      })
+    end
+
+    it "names the earlier author to a third person who supervises the log it is on" do
+      communicator = User.create
+      author = User.create
+      other_supervisor = User.create
+      User.link_supervisor_to_user(other_supervisor, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      res = LogSession.find_reply(note.global_id, communicator, other_supervisor.reload)
+      expect(res[:contact]['id']).to eq(author.global_id)
+      expect(res[:contact]['name']).to eq(author.user_name)
+    end
+
+    it "leaves the earlier author out when the recipient could not see the earlier note" do
+      sender = User.create
+      third_party = User.create
+      recipient = User.create
+      d = Device.create(user: third_party)
+      note = LogSession.create(log_type: 'note', user: sender, author: third_party, device: d, data: {'note' => {'text' => 'private'}})
+      res = LogSession.find_reply(note.global_id, sender, recipient)
+      expect(res[:message]).to eq('private')
+      expect(res[:contact]).to eq(nil)
+    end
+
+    it "leaves the earlier author out when that account was erased" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      note.update_columns(author_id: nil) # what Flusher does when the author is erased
+      res = LogSession.find_reply(note.global_id, communicator, supervisor)
+      expect(res[:message]).to eq('time for lunch')
+      expect(res[:contact]).to eq(nil)
+    end
+
+    it "does not reply to a record that is not a note or a shared sentence" do
+      u = User.create
+      badge = UserBadge.create(user: u)
+      expect(LogSession.find_reply(Webhook.get_record_code(badge), u, u)).to eq(nil)
+    end
+
+    it "finds the shared sentence, not a note with the same database id" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      LogSession.where(id: utterance.id).delete_all
+      LogSession.create(id: utterance.id, log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'not this one'}})
+      res = LogSession.find_reply(utterance.global_id, supervisor, communicator)
+      expect(res[:message]).to eq('want juice')
+      expect(res[:record_code]).to eq(Webhook.get_record_code(utterance))
+    end
+
+    it "saves the earlier author on a reply to a shared sentence" do
+      communicator = User.create
+      supervisor = User.create
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      session = LogSession.message({recipient: communicator, sender: supervisor, sender_id: supervisor.global_id, notify: 'user_only', message: 'here you go', reply_id: utterance.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
+      expect(session.data['note']['prior_contact']['name']).to eq(communicator.user_name)
+    end
   end
 
   describe "process_as_follow_on" do

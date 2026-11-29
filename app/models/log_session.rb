@@ -1207,8 +1207,13 @@ class LogSession < ApplicationRecord
   def self.find_reply(reply_id, sender=nil, recipient=nil)
     prior_note = Webhook.find_record(reply_id) rescue nil
     prior_note = nil if prior_note.is_a?(LogSession) && prior_note.log_type != 'note'
-    prior_note ||= LogSession.where(log_type: 'note').find_by_global_id(reply_id)
+    # A shared sentence's id carries a nonce ("1_123_abc"); a note's id does not. LogSession ids
+    # are unprotected, so the nonce would be ignored and an unrelated note with the same database
+    # id found first (utterances#reply passes a bare utterance id).
+    prior_note ||= LogSession.where(log_type: 'note').find_by_global_id(reply_id) unless reply_id.to_s.split('_').length > 2
     prior_note ||= Utterance.find_by_global_id(reply_id)
+    # Only a note or a shared sentence can be replied to (find_record takes any class).
+    prior_note = nil unless prior_note.is_a?(Utterance) || prior_note.is_a?(LogSession)
     sender ||= prior_note.author if prior_note.is_a?(LogSession)
     sender ||= prior_note.user if prior_note.is_a?(Utterance)
     recipient ||= prior_note.user if prior_note.is_a?(LogSession)
@@ -1217,16 +1222,28 @@ class LogSession < ApplicationRecord
     prior_message = prior_note.data['note']['text'] if prior_note.is_a?(LogSession)
     prior_message = prior_note.data['sentence'] if prior_note.is_a?(Utterance)
     prior_contact = DefaultAvatar.stored_contact(prior_note.data['author_contact'])
-    prior_contact ||= {
-      'id' => sender.global_id,
-      'name' => sender.user_name,
-      'image_url' => DefaultAvatar.stored(sender.generated_avatar_url)
-    }
+    # Name whoever wrote the earlier message, never the person replying (sender). Left out when
+    # that account was erased (Flusher clears author_id) or when the recipient could not already
+    # see the earlier note: only its author, the sender, the recipient, or someone who may read
+    # its log ('supervise', as logs_controller checks) learns who wrote it.
+    prior_author = prior_note.is_a?(Utterance) ? prior_note.user : prior_note.author
+    if !prior_contact && prior_author && reply_author_visible?(prior_note, prior_author, sender, recipient)
+      prior_contact = {
+        'id' => prior_author.global_id,
+        'name' => prior_author.user_name,
+        'image_url' => DefaultAvatar.stored(prior_author.generated_avatar_url)
+      }
+    end
     {
       :message => prior_message,
       :contact => prior_contact,
       :record_code => Webhook.get_record_code(prior_note)
     }
+  end
+
+  def self.reply_author_visible?(prior_note, prior_author, sender, recipient)
+    return true if prior_author == sender || prior_author == recipient
+    !!(recipient && prior_note.user && prior_note.user.allows?(recipient, 'supervise'))
   end
 
   def self.handle_alert(args)
