@@ -2535,7 +2535,7 @@ var persistence = Service.extend({
     });
   },
   sync_logs: function(user) { // Known defect, left unfixed on purpose (reviewed 2026-11-24); see the notes on the lines below.
-    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // Nothing outside this function writes 'settings'/'bigLogs' (the old writer was commented out in 2017: services/stashes.js:921, utils/_stashes.js:807). No device holds an older row: the device database was renamed to lingolinqStorage in 2026 without copying data (utils/capabilities.js setup_database), so every LingoLinq database is newer than that writer.
+    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // No device can hold a 'settings'/'bigLogs' row. Its only creator, a stashes 'big_logs' observer removed in #490 (2026-07), never ran: nothing sets 'big_logs' (those setters were committed already commented out in 2017: services/stashes.js:921, utils/_stashes.js:807), and its first-row path called the misspelled RSVP.resvole, which throws. The copy of this function in utils/persistence.js also writes 'bigLogs', but only after finding a row.
       res = res || {};
       var fails = [];
       var log_promises = [];
