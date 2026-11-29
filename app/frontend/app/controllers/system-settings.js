@@ -71,9 +71,12 @@ export default Controller.extend({
 
   /** Site-wide settings (default org, feature groups, app defaults) require settings.admin on the
       server. The user JSON never carries `settings`, so this reads `site_admin`, which the server
-      sends on the user's own record only for a site admin (lib/json_api/user.rb). */
-  canEditSiteWide: computed('app_state.sessionUser.site_admin', 'app_state.currentUser.site_admin', function() {
-    var u = this.get('app_state.sessionUser') || this.get('app_state.currentUser');
+      sends on the user's own record (true only for a site admin; lib/json_api/user.rb). It prefers
+      `loadedUser`, the record routes/system-settings.js beforeModel loaded, because on a direct load
+      app_state.sessionUser may still be unset when the child routes ask. */
+  loadedUser: null,
+  canEditSiteWide: computed('loadedUser.site_admin', 'app_state.sessionUser.site_admin', 'app_state.currentUser.site_admin', function() {
+    var u = this.get('loadedUser') || this.get('app_state.sessionUser') || this.get('app_state.currentUser');
     return !!(u && u.get('site_admin') === true);
   }),
 
