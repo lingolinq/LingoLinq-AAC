@@ -105,11 +105,14 @@ Verdict: Approve with comments. No Critical or High.
 - L2 FIXED: a test fails if a NO_EXAMPLES file defines a group or example on an uncommented line;
   the header names adding one as a Rule 14 change.
 - L3 FIXED: timeouts on rspec-plan (5), rspec-coverage (15), rspec (5).
-- L4 runner minutes, L5 re-runs: accepted; the re-run is exercised by the red-run test below.
+- L4 runner minutes: accepted. L5 re-runs: NOT tested. Both red runs below were new pushes, not
+  "Re-run failed jobs". A partial re-run that cannot see the earlier attempt's artifacts would make
+  rspec-coverage report a missing shard: a false red, never a false green.
 
 ## CI evidence (PR #1406)
 
-- Run 46319634589 at 028a8fe75: all green. rspec jobs 22:46:28 to 22:53:08 (6.7 min, was 9 to 16);
+- Run 46319634589 at 028a8fe75: every rspec job green (build-and-test did not finish: its Ember
+  shard was cancelled by the next push). rspec jobs 22:46:28 to 22:53:08 (6.7 min, was 9 to 16);
   shards 5.2, 4.9, 6.1 min; coverage "3 shards ran 326 of 326 spec files, 9267 examples".
 - Red run 1, 46321080955 at 3a65e144f (2a1f79bc8 plus a failing spec in the last file): rspec-shard-3
   failure, rspec-coverage failure ("shard 3: 1 failure(s)"), rspec failure
@@ -127,4 +130,34 @@ Verdict: Approve with comments. No Critical or High.
 2. FIXED: the NO_EXAMPLES test now requires every non-blank line to be a comment (the keyword list
    missed `xdescribe`, `example_group`, `fit`).
 3. FIXED: the slim test asserts the summary counts. Mutant (slim zeroes failure_count) fails it.
-4. FIXED: this log. The gate's pass path on the final head: see the final run below.
+4. FIXED: this log. The gate's pass path on the final head: see "Final head" below.
+
+## Final head (20b01b72e)
+
+- Run 46323151596: rspec jobs 7.0 min end to end (shards 5.0, 5.4, 6.5 min); gate log
+  "plan=success (mode=shards) rspec=success coverage=success"; coverage "3 shards ran 326 of 326
+  spec files, 9267 examples".
+
+## Final whole-PR review (Traci asked for it; the number of rounds is the developer's call)
+
+Senior-dev pass (fresh subagent, pre-flighted diff only):
+REVIEWED=PR lingolinq/LingoLinq-AAC#1406 at 20b01b72eda4c0c594f40843ab9464f671b31c90
+Approve with comments, Low only. Fixed: L1 (this section), L2 (re-run claim corrected above),
+L5 (header comment). L4 (exit in a context hook) fixed by the sentinel below. Not taken: L3 (run the
+script tests in codex-review-tests; would add Ruby setup to a job required on every branch for a case
+shard mode never hits), L6 (more CLI tests; all those paths fail red), L7 (runner minutes, accepted).
+
+Adversarial pass on the whole PR at 20b01b72e: 5 Low, no Critical/High/Medium.
+1. FIXED: an exit in a before/after(:context) hook of a shard's last file passed `check`. A sentinel
+   spec outside spec/ (`scripts/rspec-shard-sentinel.rb`) now runs last in every shard and `check`
+   requires it to be the last example and passed. CONFIRMED with real rspec-core: a two-file suite
+   whose last file exits from `before(:all)` in its second group exits 0 with 2 of 4 examples and no
+   sentinel, and the check fails; without the exit the sentinel runs last and passes. Full mode is
+   unchanged and keeps the wider pre-existing hole (any exit ends the run green): follow-up.
+2. Full mode never ran in CI: checked by a temporary forced full-mode run (below), then reverted.
+3. NOT FIXED (PLAUSIBLE): two open PRs with one head SHA (a develop PR and a main PR) post competing
+   `rspec` check runs; which one protection reads is undocumented. The documented hotfix flow opens
+   the develop merge-back after the main merge, and requiring `rspec-full` on staging/main closes it.
+4. FIXED: the "re-run" claim (corrected above) and the ci.yml artifact comment ("use Re-run all jobs").
+5. FIXED: checklist rows, the "release PR never relies on the split" comment (qualified for the
+   retarget gap), the stale "all green" above, this final section, a learnings entry.

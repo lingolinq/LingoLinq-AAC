@@ -31,10 +31,14 @@ jobs:
   # THE BACKEND SUITE. On a PR to develop it runs as RSPEC_SHARDS parallel shards; on every other
   # event (PRs to staging and main, and every push to develop, staging and main) it runs whole, in
   # one process, exactly as before. So develop gets the full suite after every merge, and a
-  # release PR never relies on the split.
+  # release PR opened against staging or main runs it whole. (A PR opened against develop and later
+  # retargeted keeps its sharded result until a new run: requiring `rspec-full` on staging and main
+  # closes that; see docs/task-management/2026-11-29_ci-shard-rspec.md.)
   # A shard is a contiguous slice of the full run's file order, cut by measured time
   # (scripts/rspec-shard.rb, scripts/rspec-timings.json), so it loads its files in the order the
-  # full run does. rspec-coverage proves the shards ran every spec file exactly once, in order.
+  # full run does. rspec-coverage checks the shards were given every spec file exactly once, in
+  # order, that each file reported examples, and that each run reached its end (a sentinel spec,
+  # scripts/rspec-shard-sentinel.rb, runs last).
   # The required check is `rspec`, the gate job below; the shard checks themselves are not required.
   # Reproduce a shard locally: bundle exec rspec $(bundle exec ruby scripts/rspec-shard.rb select --shard 2 --of 3)
   # ---------------------------------------------------------------------------------------
@@ -210,7 +214,8 @@ jobs:
           start=$(date +%s)
           status=0
           raw="$RUNNER_TEMP/rspec-shard-${SHARD}.json"
-          bundle exec rspec --format progress --format json --out "$raw" "${files[@]}" || status=$?
+          # The sentinel runs last: rspec-coverage requires it, so a run that stopped early cannot pass.
+          bundle exec rspec --format progress --format json --out "$raw" "${files[@]}" scripts/rspec-shard-sentinel.rb || status=$?
           # Upload only what rspec-coverage reads (counts, example ids and statuses): artifacts are not
           # secret-masked, and failure messages can quote environment values.
           if [ -f "$raw" ]; then
@@ -227,7 +232,9 @@ jobs:
           path: rspec-shard/
           if-no-files-found: error
           retention-days: 7
-          # A re-run of a failed shard uploads again under the same name.
+          # A re-run uploads again under the same name. After a red shard use "Re-run all jobs": a
+          # partial re-run is untested, and if rspec-coverage cannot see the earlier attempt's
+          # artifacts it fails red (never green).
           overwrite: true
 
   # What the shards can prove without a full run: together they were given every spec file of

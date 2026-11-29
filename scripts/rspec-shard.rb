@@ -13,12 +13,16 @@
 #   select --shard I --of N
 #     The files shard I of N runs, one per line, in that same order.
 #   slim JSON OUT
-#     Writes OUT: the RSpec JSON output JSON with only what `check` reads (the summary counts and
-#     each example's id and status), so no failure message or backtrace is uploaded.
+#     Writes OUT: the RSpec JSON output in JSON with only the summary counts and each example's id,
+#     status and run time (what `check` and `timings` read), so no failure message or backtrace is
+#     uploaded.
 #   check --of N DIR
 #     Exit 0 only if DIR/shard-<i>.files and DIR/shard-<i>.json for i in 1..N show the shards were
 #     given every spec file exactly once, in order, that every file a shard was given produced
-#     examples (except NO_EXAMPLES), and that no shard had a failure or an error outside an example.
+#     examples (except NO_EXAMPLES), that every example finished (passed, failed or pending), that
+#     the run reached its end (SENTINEL, run last, passed as the last example), and that no shard had
+#     a failure or an error outside an example. The sentinel is what catches a process exit in a
+#     before/after(:context) hook of the shard's last file, which leaves no unfinished example.
 #   timings JSON [JSON ...]
 #     Prints a new scripts/rspec-timings.json from RSpec JSON output (seconds per spec file).
 #
@@ -38,6 +42,8 @@ module RspecShard
   # a CLAUDE.md Rule 14 change. scripts/rspec-shard.test.rb fails if a listed file has any line that
   # is not blank or a comment.
   NO_EXAMPLES = ['spec/features/jasmine_spec.rb'].freeze
+  # Run last in every shard; `check` requires its example last and passed (scripts/rspec-shard-sentinel.rb).
+  SENTINEL = 'scripts/rspec-shard-sentinel.rb'
   # The statuses RSpec's JSON formatter gives an example that ran to the end.
   FINISHED = %w[passed failed pending].freeze
 
@@ -115,11 +121,17 @@ module RspecShard
       ran.concat(assigned)
       result = JSON.parse(File.read(json_path))
       summary = result.fetch('summary')
-      problems << "shard #{shard}: ran no examples" if summary.fetch('example_count').zero?
+      own = result.fetch('examples').reject { |e| example_file(e) == SENTINEL }
+      problems << "shard #{shard}: ran no examples" if own.empty?
       problems << "shard #{shard}: #{summary['failure_count']} failure(s)" unless summary.fetch('failure_count').zero?
       outside = summary.fetch('errors_outside_of_examples_count')
       problems << "shard #{shard}: #{outside} error(s) outside examples (a file failed to load)" unless outside.zero?
       reported = result.fetch('examples').map { |e| example_file(e) }.uniq
+      last = result.fetch('examples').last
+      unless last && example_file(last) == SENTINEL && last['status'] == 'passed'
+        problems << "shard #{shard}: the run did not reach its end (#{SENTINEL} is not its last passed example)"
+      end
+      reported -= [SENTINEL]
       foreign = reported - assigned
       problems << "shard #{shard}: ran examples from files it was not given: #{foreign.first(5).join(', ')}" unless foreign.empty?
       # A run that stops early (code under test calling `exit 0`) still exits 0 with a clean summary,
@@ -130,7 +142,7 @@ module RspecShard
       # status, and nothing after it ran.
       unfinished = result.fetch('examples').reject { |e| FINISHED.include?(e['status']) }.map { |e| e['id'] }
       problems << "shard #{shard}: #{unfinished.length} example(s) did not finish: #{unfinished.first(5).join(', ')}" unless unfinished.empty?
-      examples += summary.fetch('example_count')
+      examples += own.length
     end
     if ran != files
       missing = files - ran

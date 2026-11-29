@@ -200,10 +200,37 @@ class RspecShardTest < Minitest::Test
     with_shards([FILES.first(3), FILES.last(3)]) do |dir|
       path = File.join(dir, 'shard-2.json')
       result = JSON.parse(File.read(path))
-      result['examples'].last['status'] = ''
+      result['examples'][-2]['status'] = '' # the shard's last own example; the sentinel is after it
       File.write(path, JSON.dump(result))
       assert_match(/shard 2: 1 example\(s\) did not finish: \.\/spec\/f_spec.rb\[1:1\]/, RspecShard.check(FILES, 2, dir).join("\n"))
     end
+  end
+
+  def test_check_fails_when_the_sentinel_did_not_run
+    with_shards([FILES.first(3), FILES.last(3)], sentinel: nil) do |dir|
+      assert_match(/shard 1: the run did not reach its end/, RspecShard.check(FILES, 2, dir).join("\n"))
+    end
+  end
+
+  def test_check_fails_when_the_sentinel_failed
+    with_shards([FILES.first(3), FILES.last(3)], sentinel: 'failed') do |dir|
+      assert_match(/shard 2: the run did not reach its end/, RspecShard.check(FILES, 2, dir).join("\n"))
+    end
+  end
+
+  def test_check_fails_when_the_sentinel_is_not_the_last_example
+    with_shards([FILES.first(3), FILES.last(3)]) do |dir|
+      path = File.join(dir, 'shard-1.json')
+      result = JSON.parse(File.read(path))
+      result['examples'].rotate!(-1) # sentinel first, the shard's own examples after it
+      File.write(path, JSON.dump(result))
+      assert_match(/shard 1: the run did not reach its end/, RspecShard.check(FILES, 2, dir).join("\n"))
+    end
+  end
+
+  def test_the_sentinel_is_not_a_suite_file
+    refute_includes RspecShard.spec_files, RspecShard::SENTINEL
+    assert File.exist?(File.join(RspecShard::ROOT, RspecShard::SENTINEL))
   end
 
   def test_timings_sum_run_time_per_top_level_file
@@ -230,11 +257,12 @@ class RspecShardTest < Minitest::Test
 
   # Writes shard-<i>.files (what each shard was given) and shard-<i>.json (what it ran: one example per
   # file unless `ran` says otherwise).
-  def with_shards(lists, failures: 0, outside: 0, ran: lists)
+  def with_shards(lists, failures: 0, outside: 0, ran: lists, sentinel: 'passed')
     Dir.mktmpdir do |dir|
       lists.each_with_index do |files, i|
         File.write(File.join(dir, "shard-#{i + 1}.files"), files.map { |f| "#{f}\n" }.join)
         examples = ran[i].map { |f| { 'id' => "./#{f}[1:1]", 'status' => 'passed', 'run_time' => 0.1 } }
+        examples << { 'id' => "./#{RspecShard::SENTINEL}[1:1]", 'status' => sentinel, 'run_time' => 0.0 } if sentinel
         File.write(File.join(dir, "shard-#{i + 1}.json"), JSON.dump(
           'examples' => examples,
           'summary' => { 'example_count' => examples.length, 'failure_count' => failures,
