@@ -73,3 +73,21 @@ Each finding checked against the code before adopting it:
 ## Open
 
 - Rule 14: changing the expectation at `uploadable_spec.rb:1407` needs Traci's explicit approval.
+
+## Result (2026-11-29)
+
+- Fix: `MediaObject#stored_at_full_filename?` (url ends with full_filename), shared with
+  `remove_derivative_remote_data`; `schedule_transcoding` returns before queueing until it is true, forced
+  retries included. Stale comment above the legacy reset in `uploadable.rb` corrected.
+- New tests (red on develop's code, green with the fix): `media_object_spec` "until the file is at its own
+  S3 key" and "even when forced, while url points somewhere other than full_filename";
+  `videos_controller_spec` "when the upload is confirmed, not when the record is created";
+  `uploadable_spec` "left marked as attempted by an earlier failed upload" (keeps the legacy reset covered).
+- Rule 14, approved by Traci 2026-11-29: `uploadable_spec` "transcodes a sound once a retried upload
+  succeeds" now expects nothing queued after the failed post (was `transcoding_attempted == true`); seven
+  tests that created a record with a file name but no address got an address ending in that file name
+  (`media_object_spec` :131, :179 and the `transcoded_sound` helper used by four tombstone tests;
+  `callbacks_controller_spec` "should handle transcoding"). Assertions unchanged. All seven passed on
+  develop's code and failed with the fix before the setup change (baseline run).
+- Runs: the 8 directly affected spec files, 335 examples, 0 failures, 1 pending (pending before); the 6
+  other specs that mention transcoding or full_filename, 375 examples, 0 failures, 4 pending (files untouched).
