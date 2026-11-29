@@ -143,6 +143,39 @@ describe MediaObject, :type => :model do
       bs.schedule_transcoding
     end
     
+    def transcode_jobs_for(record)
+      Worker.scheduled_actions.select { |a| a['args'][0] == 'Transcoder' && a['args'][2] == record.global_id }
+    end
+
+    # MediaConvert reads the file from S3, so a job queued before the upload lands fails with
+    # error 1404 (staging, 2026-11-29: #1242). The file is at its own key once url ends with full_filename.
+    it "should not queue transcoding until the file is at its own S3 key, then queue it once" do
+      v = UserVideo.create(:user => u, :settings => {'content_type' => 'video/webm'})
+      v.full_filename
+      expect(transcode_jobs_for(v)).to eq([])
+      expect(v.reload.settings['transcoding_attempted']).to eq(nil)
+
+      v.url = Uploader.remote_upload_config[:upload_url] + v.full_filename
+      v.settings['pending'] = false
+      v.save
+      expect(transcode_jobs_for(v).length).to eq(1)
+      v.save
+      expect(transcode_jobs_for(v).length).to eq(1)
+    end
+
+    # A sound fetched from a web address whose S3 post failed keeps the source url with pending
+    # false (Uploadable#store_downloaded_file_fallback!); nothing is at full_filename to convert.
+    it "should not queue transcoding, even when forced, while url points somewhere other than full_filename" do
+      bs = ButtonSound.create(:user => u, :settings => {'content_type' => 'audio/mp3'})
+      bs.full_filename
+      Worker.flush_queues
+      bs.url = 'https://www.example.com/source.mp3'
+      bs.settings['pending'] = false
+      bs.save
+      bs.schedule_transcoding(true)
+      expect(transcode_jobs_for(bs)).to eq([])
+    end
+
     it "should re-transcode if already attempted but force=true" do
       expect(GoSecure).to receive(:nonce).and_return('chicken').at_least(1).times
       bs = ButtonSound.create(:user => u, :settings => {'full_filename' => 'a/b/c'})
