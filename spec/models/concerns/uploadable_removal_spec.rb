@@ -124,6 +124,28 @@ describe Uploadable, "removal of a destroyed row's file" do
       Worker.process_queues
     end
 
+    it "keeps a file a picture names by exactly the same unusual address" do
+      sound = row(ButtonSound)
+      odd = "https://lingolinq-dev-uploads.s3.amazonaws.com//" + key_for(sound, 'sounds', 'mp3')
+      sound.update_columns(url: odd)
+      row(ButtonImage, odd, User.create)
+      expect(Worker).not_to receive(:schedule).with(*removal_of(odd))
+      expect(Uploader).not_to receive(:remote_remove).with(odd)
+      sound.reload.destroy
+      Worker.process_queues
+    end
+
+    it "keeps a file a video names by exactly the same unusual address" do
+      picture = row(ButtonImage)
+      odd = "https://lingolinq-dev-uploads.s3.amazonaws.com//" + key_for(picture, 'images')
+      picture.update_columns(url: odd)
+      row(UserVideo, odd, User.create)
+      expect(Worker).not_to receive(:schedule).with(*removal_of(odd))
+      expect(Uploader).not_to receive(:remote_remove).with(odd)
+      picture.reload.destroy
+      Worker.process_queues
+    end
+
     it "never deletes a file outside the media folders, such as a button set" do
       url = bucket + "extras/1/1_5-#{'b' * 64}/button_set.json"
       sound = row(ButtonSound, url)

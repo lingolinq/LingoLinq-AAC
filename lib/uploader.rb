@@ -643,7 +643,8 @@ module Uploader
   # (Uploadable#schedule_remote_removal_if_unique), where the destroyed row is already gone:
   # - only a key in a media folder (images/, sounds/, videos/), with no dot segments, escapes or control characters:
   #   anything else in the bucket (button sets and logs under extras/) is never deleted this way;
-  # - never a derived `.raster.png` (made from an uploaded SVG, uploadable.rb raster_url): it goes with its own upload;
+  # - never a derived `.raster.png` (made from an uploaded SVG, uploadable.rb raster_url). Nothing deletes rasters
+  #   today; deleting a raster with its own upload is follow-up work, not this check;
   # - for an upload key (media_key_owner), only when the row that uploaded it no longer exists;
   # - and only when no picture, sound or video row still names it (remote_url_in_use?).
   def self.removable_by_destroyed_row?(url)

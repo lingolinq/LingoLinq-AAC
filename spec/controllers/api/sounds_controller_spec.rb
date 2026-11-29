@@ -316,8 +316,7 @@ describe Api::SoundsController, :type => :controller do
       expect(json['sound']['id']).to eq(s.global_id)
     end
 
-    # A file in the uploads bucket is deleted only when no picture, sound or video still uses it. Deleting a sound
-    # that names another person's uploaded picture must leave that picture's file alone.
+    # Uploader.removable_by_destroyed_row? decides; see spec/models/concerns/uploadable_removal_spec.rb.
     env_wrap('UPLOADS_S3_BUCKET' => 'lingolinq-dev-uploads') do
       it "should not delete another record's file when a sound with the same address is deleted" do
         owner = User.create
