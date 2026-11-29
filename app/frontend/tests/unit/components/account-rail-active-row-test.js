@@ -219,8 +219,8 @@ module('Unit | Component | account-rail activeRow', function(hooks) {
       'no nav=home means the rail is where the user came from');
   });
 
-  /* THE GATE, NOT JUST THE PARAM. `updates_pill` is documented as temporary and due off before
-     production (lib/feature_flags.rb:140). With it off there is no Updates pill to have
+  /* THE GATE, NOT JUST THE PARAM. `updates_pill` is ON by default but can be turned off in
+     System Settings (lib/feature_flags.rb). With it off there is no Updates pill to have
      arrived from, so a stale `?nav=home` link must fall back to the Logs row rather than
      lighting Home for a nav that renders nothing. Sharing one rule with the pill is what makes
      this true without a second check. */
