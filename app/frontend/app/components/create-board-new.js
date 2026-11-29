@@ -1490,10 +1490,10 @@ export default Component.extend({
     return translations;
   },
 
-  /** Whenever the parsed labels change, schedule a Fitzgerald color
+  /** Whenever model.grid.labels changes, schedule a Fitzgerald color
    *  lookup for any unseen labels. Debounced so we don't hit the API on
-   *  every keystroke as the user is typing. */
-  _request_label_colors: observer('parsed_labels.[]', function() {
+   *  every keystroke as the user is typing. Observes the source string for the reason on `_request_label_images`. */
+  _request_label_colors: observer('model.grid.labels', function() {
     debounce(this, this._lookup_label_colors, 450);
   }),
 
@@ -1553,12 +1553,12 @@ export default Component.extend({
     });
   },
 
-  /** Whenever the parsed labels change, schedule a symbol-image lookup
+  /** Whenever model.grid.labels changes, schedule a symbol-image lookup
    *  for any unseen labels. Debounced longer than the color lookup
    *  (700ms vs 450ms) since image search is more expensive on the
    *  server side and the user typically pauses for at least that long
-   *  between adding labels. */
-  _request_label_images: observer('parsed_labels.[]', function() {
+   *  between adding labels. Observes the source string, not `parsed_labels`: an observer on a computed nothing has read yet never fires, which left AI words unlooked-up (#1399). */
+  _request_label_images: observer('model.grid.labels', function() {
     if(this._label_images_debounce) {
       cancel(this._label_images_debounce);
     }
@@ -1572,7 +1572,7 @@ export default Component.extend({
    *  Cached results stay across re-renders so re-typing the same word
    *  is instant; cache also caches no-match (image_url: null) so we
    *  don't re-query labels that don't have a match. */
-  _lookup_label_images() {
+  _lookup_label_images(opts) {
     var _this = this;
     if(this.isDestroyed || this.isDestroying) {
       return RSVP.resolve();
@@ -1581,7 +1581,7 @@ export default Component.extend({
       if(_this.isDestroyed || _this.isDestroying) {
         return RSVP.resolve();
       }
-      return _this._lookup_label_images_with_english();
+      return _this._lookup_label_images_with_english(opts);
     });
   },
 
@@ -1589,7 +1589,7 @@ export default Component.extend({
    *  OpenSymbols with the English word and locale=en, then caches
    *  under the authoring-language label key so the preview stays
    *  in the user's language. */
-  _lookup_label_images_with_english() {
+  _lookup_label_images_with_english(opts) {
     var _this = this;
     if(this.isDestroyed || this.isDestroying) {
       return RSVP.resolve();
@@ -1600,7 +1600,7 @@ export default Component.extend({
     var to_lookup = [];
     labels.forEach(function(l) {
       var key = (l || '').toLowerCase();
-      if(!key || seen[key] || Object.prototype.hasOwnProperty.call(cached, key)) { return; }
+      if(!key || seen[key] || (Object.prototype.hasOwnProperty.call(cached, key) && !(cached[key] && cached[key].failed && !(opts && opts.skip_failed)))) { return; }
       seen[key] = true;
       to_lookup.push(key);
     });
@@ -1636,9 +1636,9 @@ export default Component.extend({
             var pick = (results && results.length) ? results[0] : null;
             return { word: word, image_url: (pick && (pick.image_url || pick.url)) || null, preview_only: !!(pick && !pick.image_url && pick.url) };
           }, function() {
-            // Network/permission errors → cache as null so we don't retry
-            // forever. Same pattern as `_lookup_label_colors`.
-            return { word: word, image_url: null };
+            // Network/server errors are marked failed: searched again on the next lookup
+            // pass, but not by the Save pass, which leaves them to the server (#1399).
+            return { word: word, image_url: null, failed: true };
           });
         });
         RSVP.allSettled(promises).then(function(states) {
@@ -1653,7 +1653,7 @@ export default Component.extend({
           var next_map = Object.assign({}, _this.get('_label_images') || {});
           states.forEach(function(state) {
             if(state.state === 'fulfilled' && state.value && state.value.word) {
-              next_map[state.value.word] = { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
+              next_map[state.value.word] = state.value.failed ? { image_url: null, failed: true } : { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
             }
           });
           _this.set('_label_images', next_map);
@@ -1694,9 +1694,9 @@ export default Component.extend({
     return this._ensure_label_english().then(function() {
       return RSVP.allSettled([wait_uploads, wait, _this._ensure_board_name_english()]);
     }).then(function() {
-      return _this._lookup_label_images();
+      return _this._lookup_label_images({ skip_failed: true });
     }, function() {
-      return _this._lookup_label_images();
+      return _this._lookup_label_images({ skip_failed: true });
     });
   },
 

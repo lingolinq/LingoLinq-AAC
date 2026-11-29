@@ -1367,6 +1367,41 @@ describe Board, :type => :model do
       expect(OpenSymbols).to have_received(:defaults).with(anything, ['banana'], anything)
     end
 
+    it "leaves a button the wizard did not mark blank, even when it sent pictures for the others" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      board = Board.process_new({
+        'name' => 'Deliberately blank',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(banana['image_id']).to be_blank
+      expect(OpenSymbols).not_to have_received(:defaults)
+    end
+
+    it "fills a button whose picture from the wizard could not be saved" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'apple' => symbol_for('apple')})
+      allow(ButtonImage).to receive(:process_new).and_wrap_original do |original, params, *rest|
+        params['url'].to_s.include?('broken-apple') ? nil : original.call(params, *rest)
+      end
+      board = Board.process_new({
+        'name' => 'One picture failed',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://example.com/broken-apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/banana.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
+      expect(apple['image_id']).to be_present
+      expect(OpenSymbols).to have_received(:defaults).with(anything, ['apple'], anything)
+    end
+
     it "leaves a blank button blank on a new board that arrives with existing pictures (a copy or import)" do
       u = User.create
       allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})

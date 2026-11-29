@@ -215,6 +215,26 @@ QUnit.module('Integration | Component | create-board-new AI generate', function(
     assert.strictEqual(seen.component.get('_label_images.slide.image_url'), 'https://example.com/pic.png');
   });
 
+  // Same cause, same symptom for the word-type colours: on dev the AI tiles stayed white.
+  QUnit.test('the AI words get their word-type colours looked up as soon as they arrive', async function(assert) {
+    var colourCalls = 0;
+    var labelsAjax = service.ajax;
+    service.ajax = function(url) {
+      if (String(url).indexOf('/api/v1/search/batch_parts_of_speech') !== -1) {
+        colourCalls++;
+        return RSVP.resolve({ results: {} });
+      }
+      return labelsAjax.apply(this, arguments);
+    };
+    await openLastAiStep();
+    await click('.nb-ai-generate__btn');
+    await waitUntil(() => seen.component.get('ai_generating'));
+    pending.resolve({ labels: 'slide, swing' });
+    await settled();
+    await waitUntil(() => colourCalls > 0, { timeout: 3000 }).catch(() => {});
+    assert.true(colourCalls > 0, 'the colour lookup ran');
+  });
+
   QUnit.test('the labels page opens once the labels arrive', async function(assert) {
     await openLastAiStep();
     await click('.nb-ai-generate__btn');

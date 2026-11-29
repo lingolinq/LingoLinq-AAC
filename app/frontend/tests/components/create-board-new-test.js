@@ -510,9 +510,10 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
   }
 
   // #1399 section 10. A symbol lookup that FAILED (503, timeout, blocked) used to be cached
-  // exactly like a word with no symbol, so it was skipped on every later pass, including the
-  // one Save runs, and the saved button had no picture. A failure must be tried again at Save;
-  // a word that genuinely has no symbol must not be searched again.
+  // exactly like a word with no symbol, so it was never searched again and the preview kept a
+  // placeholder. A failure is now searched again on the next lookup pass. Save does not wait on
+  // it a second time: the word goes out with suggest_symbol and the server fills it
+  // (Board#process_suggested_symbols). A word that genuinely has no symbol is not searched again.
   describe('failed symbol lookups', function() {
     function symbolStub(answers) {
       var calls = [];
@@ -527,21 +528,31 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       return calls;
     }
 
-    itAsync('tries a failed lookup again at Save and keeps the picture it finds', async function() {
+    itAsync('searches a failed word again on the next lookup pass and keeps the picture it finds', async function() {
       var c = makeComponent();
       c.set('model.grid.labels', 'hat');
       var calls = symbolStub(['fail', [{ image_url: 'https://example.com/hat.png' }]]);
       await c._lookup_label_images();
       expect(c.get('_label_images.hat.image_url')).toEqual(null);
-      await c._ensure_label_images_before_save();
+      await c._lookup_label_images();
       expect(calls.length).toEqual(2);
       expect(c.get('_label_images.hat.image_url')).toEqual('https://example.com/hat.png');
+    });
+
+    itAsync('does not hold Save on a word whose lookup failed', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      await c._ensure_label_images_before_save();
+      expect(calls.length).toEqual(1);
     });
 
     itAsync('does not search again for a word that has no symbol', async function() {
       var c = makeComponent();
       c.set('model.grid.labels', 'hat');
       var calls = symbolStub([[]]);
+      await c._lookup_label_images();
       await c._lookup_label_images();
       await c._ensure_label_images_before_save();
       expect(calls.length).toEqual(1);
