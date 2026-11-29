@@ -106,8 +106,10 @@ wanted.
   an older saved token, and the 2FA `pending` flag is per device, so the older key restores as
   signed in. Clearing the stash inside `confirm_authentication` would also sign out another tab's
   good login in the "Please Log Back In" case (`session.js:731-736`), so the fix does not do it.
-  Production has never required admin 2FA, so only dev and staging testers can be stuck; signing
-  out clears it. Verification uses a fresh browser profile.
+  Signing out clears it. Verification uses a fresh browser profile. (Corrected after the PR
+  adversary review: the first draft said only dev and staging testers could be stuck. On `main`
+  any user can already turn 2FA on themselves, and release PR #1395 ships mandatory admin 2FA
+  (#1344, #1373) without this fix, so production users can be stuck too.)
 
 ## Adversary review (2026-11-29, before code)
 
@@ -337,3 +339,15 @@ Approve with comments.** Each finding checked against the code:
   token, type, user name, id and modeling flag.
 - Low, the banner can fall back to another tab's saved masquerade: existed before (shared saved
   login); added to the two-tab note in the PR.
+
+**Adversary review of the PR (`/adversary-review`), head `85039fd85`: ship with conditions, no
+Critical or High.**
+- [Medium, CONFIRMED by me] The "only dev and staging testers can be stuck" claim was wrong;
+  corrected above and in the PR body. Release PR #1395 (approved, open) contains #1344 and #1373
+  but not this fix (`git merge-base --is-ancestor` and no `missing_2fa` in its `session.js`). Merge
+  order is a release decision, raised with Traci.
+- [Medium, PLAUSIBLE, pre-existing] A sign-in that does not follow a teardown can still carry a
+  leftover masquerade: a masquerading operator who loads `/login` (or is sent there by a failed
+  `findRecord('self')`, `routes/system-settings.js`, `routes/database.js`) and signs in again sends
+  `X-As-User-Id` on `/token` and the code check. Not reproduced. Raised with Traci: fold in (clear
+  the masquerade when a sign-in attempt starts) or follow up.
