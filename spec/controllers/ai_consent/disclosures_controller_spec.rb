@@ -30,6 +30,21 @@ describe AiConsent::DisclosuresController, :type => :controller do
       expect(body).to include('/privacy')
     end
 
+    # An old link to version 1 must not read as current: the published text stays, under a
+    # notice that points to the current version (#1282).
+    it "shows version 1 under a notice that it was replaced, linking to the current version" do
+      get :show, params: {version: '1'}
+      body = response.body
+      expect(body).to include('This is version 1 of this disclosure, kept as it was published.')
+      expect(body).to include('no longer apply')
+      expect(body).to include('href="/ai_consent/disclosures/current"')
+    end
+
+    it "shows no replaced-version notice on version 2" do
+      get :show, params: {version: '2'}
+      expect(response.body).not_to include('ai-consent-superseded')
+    end
+
     # Version 1 above is the published record and keeps its tiers. Version 2 states
     # one 12-month window for every account (#1282).
     it "renders version 2 with one 12-month window and no tier windows" do

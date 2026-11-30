@@ -173,6 +173,7 @@ en:
     home_link: "%{app_name} Home"
   ai_consent_disclosures:
     v1:
+      superseded_html: "This is version 1 of this disclosure, kept as it was published. Version 2 replaced it on November 19, 2026, and the record-keeping periods described below no longer apply. <a href=\"%{current_url}\">Read the current disclosure</a>."
       page_title: "AI data-sharing disclosure"
       heading: "What happens when LingoLinq uses AI"
       intro: "This page explains, in plain language, what LingoLinq sends to an outside AI company when your child or the person you support uses an AI-assisted feature, who that AI company is, how long the information is kept, and how to say yes or no. This is separate from the general LingoLinq Privacy Policy, and separate from the consent you give when you sign up."
