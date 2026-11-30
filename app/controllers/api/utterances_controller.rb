@@ -11,7 +11,7 @@ class Api::UtterancesController < ApplicationController
       return allowed?(utterance, 'never_allow')
     end
 
-    render json: JsonApi::Utterance.as_json(utterance, :wrapper => true, :permissions => @api_user, :reply_code => reply_code).to_json
+    render json: JsonApi::Utterance.as_json(utterance, :wrapper => true, :permissions => @api_user, :true_user => @true_user, :reply_code => reply_code).to_json
   end
   
   def create

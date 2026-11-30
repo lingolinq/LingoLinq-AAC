@@ -1213,9 +1213,10 @@ class LogSession < ApplicationRecord
     true
   end
 
-  # reader: who will read the quote. A User, an outside contact's id ("<user id>x<hash>"), or nil
-  # for an address that is neither. Omitted, it is the recipient, else the sender.
-  def self.find_reply(reply_id, sender=nil, recipient=nil, reader=:default)
+  # reader: who will read the quote. A User, an outside contact's id ("<user id>x<hash>"), nil for
+  # an address that is neither, or an Array when several people will read it (all must pass).
+  # Omitted, it is the recipient, else the sender. true_reader: the person behind an act-as session.
+  def self.find_reply(reply_id, sender=nil, recipient=nil, reader=:default, true_reader: nil)
     prior_note = Webhook.find_record(reply_id) rescue nil
     prior_note = nil if prior_note.is_a?(LogSession) && prior_note.log_type != 'note'
     # A shared sentence's id carries a nonce ("1_123_abc"); a note's id does not. LogSession ids
@@ -1234,7 +1235,8 @@ class LogSession < ApplicationRecord
     prior_author = prior_note.is_a?(Utterance) ? prior_note.user : prior_note.author
     # The quote (text and author) goes only to a reader who could read the earlier record anyway.
     # Otherwise the reply is still threaded (record_code) but quotes nothing.
-    unless reply_quote_readable?(prior_note, prior_author, reader)
+    readers = reader.is_a?(Array) ? reader.uniq : [reader]
+    unless readers.all? { |r| reply_quote_readable?(prior_note, prior_author, r, true_reader: (true_reader || r)) }
       return {:message => nil, :contact => nil, :record_code => Webhook.get_record_code(prior_note)}
     end
     prior_message = prior_note.data['note']['text'] if prior_note.is_a?(LogSession)
@@ -1259,17 +1261,21 @@ class LogSession < ApplicationRecord
   # A reader may see the earlier message if they wrote it, or if they may read the log it is on
   # (for a shared sentence, its owner's logs). An outside contact sees only a message that contact
   # wrote: the note's author_contact id, written by the server (LogSession.message), must match.
-  def self.reply_quote_readable?(prior_note, prior_author, reader)
+  # A shared sentence is also readable by a user it was shared with, or one of whose contacts it
+  # was shared with ("<user id>x<hash>").
+  def self.reply_quote_readable?(prior_note, prior_author, reader, true_reader: reader)
     return false unless reader
     if reader.is_a?(String)
       contact = prior_note.data['author_contact']
       return contact.is_a?(Hash) && contact['id'].present? && contact['id'] == reader
     end
-    return true if prior_author && prior_author == reader
+    return true if prior_author && prior_author == reader && true_reader == reader
     if prior_note.is_a?(LogSession)
-      prior_note.readable_by?(reader)
+      prior_note.readable_by?(reader, true_reader: true_reader)
     else
-      !!(prior_note.user && prior_note.user.logs_readable_by?(reader))
+      shared_with = (prior_note.data['share_user_ids'] || []).any? { |id| id == reader.global_id || id.to_s.start_with?("#{reader.global_id}x") }
+      return true if true_reader == reader && shared_with
+      !!(prior_note.user && prior_note.user.logs_readable_by?(reader, true_reader: true_reader))
     end
   end
 
@@ -1310,7 +1316,12 @@ class LogSession < ApplicationRecord
     prior_contact = nil
     prior_note =  nil
     if opts[:reply_id]
-      prior = LogSession.find_reply(opts[:reply_id], sender, recipient)
+      # The saved reply shows in the recipient's inbox, which their supervisors can read
+      # (users#alerts). A sender who supervises the recipient chose what to quote, so they must be
+      # able to read it too.
+      readers = [recipient]
+      readers << sender if sender != recipient && recipient.allows?(sender, 'supervise')
+      prior = LogSession.find_reply(opts[:reply_id], sender, recipient, readers)
       return false unless prior && prior[:record_code]
     end
     prior ||= {}

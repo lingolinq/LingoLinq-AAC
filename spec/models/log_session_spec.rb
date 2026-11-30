@@ -1739,6 +1739,50 @@ describe LogSession, :type => :model do
       expect(session.data['note']['prior_contact']).to eq(nil)
     end
 
+    it "does not copy a private note into the recipient's inbox when the sender may not read it" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      author = User.create
+      Device.create(user: supervisor)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'private'}})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: supervisor.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+      expect(session.data['note']['prior_contact']).to eq(nil)
+    end
+
+    it "keeps the quote of a sentence shared with the supervisor who replies, even when the communicator logs privately" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [supervisor.global_id]})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: supervisor.global_id, notify: 'user_only', message: 'here you go', reply_id: utterance.global_id})
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
+    end
+
+    it "keeps the quote when a supervisor's contact replies to a sentence shared with that contact" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      supervisor.process({'offline_actions' => [{'action' => 'add_contact', 'value' => {'name' => 'Test Mom', 'contact' => 'mom@example.com'}}]})
+      contact_id = "#{supervisor.global_id}x#{supervisor.settings['contacts'][0]['hash']}"
+      User.link_supervisor_to_user(supervisor, communicator)
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [contact_id]})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: contact_id, notify: 'user_only', message: 'on my way', reply_id: utterance.global_id})
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['author_contact']['name']).to eq('Test Mom')
+    end
+
     it "leaves the earlier author out when that account was erased" do
       communicator = User.create
       supervisor = User.create

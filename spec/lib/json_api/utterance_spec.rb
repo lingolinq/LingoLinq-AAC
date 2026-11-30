@@ -48,6 +48,43 @@ describe JsonApi::Utterance do
       expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator.reload)['prior']['text']).to eq('time for lunch')
     end
 
+    it "quotes a note someone else wrote to a full supervisor viewing the reply page" do
+      communicator = User.create
+      author = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [supervisor.global_id], 'reply_ids' => {'0' => note.global_id}})
+      prior = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: supervisor.reload)['prior']
+      expect(prior['text']).to eq('time for lunch')
+      expect(prior['author']['id']).to eq(author.global_id)
+    end
+
+    it "does not quote a private note to someone acting as its owner on the reply page" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      admin = User.create
+      author = User.create
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'private'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [communicator.global_id], 'reply_ids' => {'0' => note.global_id}})
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator.reload, true_user: admin)['prior']).to eq(nil)
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator)['prior']['text']).to eq('private')
+    end
+
+    it "keeps the earlier author on the reply page when the earlier note has no text" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [supervisor.global_id], 'reply_ids' => {'0' => note.global_id}})
+      prior = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: supervisor)['prior']
+      expect(prior['text']).to eq(nil)
+      expect(prior['author']['id']).to eq(supervisor.global_id)
+    end
+
     it "should not include unlisted settings" do
       user = User.create
       u = Utterance.create(:user => user, :data => {'asdf' => '1234'})
