@@ -156,6 +156,8 @@ A legal hold suspends deletion for the specific data in scope. Legal holds are a
 
 **Note added 2026-11-29 (#1282):** the per-record hold described above is not built: no `legal_hold_until` field or tenant hold flag exists in the code or the database schema, so no retention job checks one. What exists is a pause for each of the two daily purges as a whole, the AI request log purge and the location cluster purge. It is a stored setting (`RetentionPurgePause`, `lib/retention_purge_pause.rb`), set from the audited console, and it survives deploys. While it is set, that purge deletes nothing and the scheduler records the run as paused.
 
+**Note added 2026-11-30 (#1282):** `docs/legal/AWS_BAA_ACCEPTED.md` cites the 2026-08-04T05:44:42Z `AiApiLog` row (the one internal verification call: `request_type: word_prediction`, no user attached, no user or student data) as evidence. The 12-month purge deletes that row on or after 2027-08-04. Every field that record relies on is written in the record itself, so the evidence does not depend on the row surviving.
+
 ## 6. Review Cadence
 
 - Annual review of this document every April, or sooner if a law, regulation, or material contract changes.

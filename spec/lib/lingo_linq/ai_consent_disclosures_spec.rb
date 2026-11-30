@@ -205,8 +205,10 @@ describe LingoLinq::AiConsentDisclosures do
       # replaces the three tier keys with one 12-month window for every account.
       tier_keys = %w[lingolinq_general lingolinq_children lingolinq_eu]
       window = v2['retention']['lingolinq_window']
-      expect(window).to include('window_months' => 12, 'enforced' => true,
-                                'basis' => 'Business need: debugging, safety review, usage and billing.')
+      expect(window).to include('window_months' => 12, 'enforced' => true)
+      # Only the window changes. The stated purpose is what families agreed to, so version 2
+      # carries no new basis or purpose (Traci, 2026-11-30).
+      expect(window).not_to have_key('basis')
       expect(v2['retention']).to eq(v1['retention'].except(*tier_keys).merge('lingolinq_window' => window))
       tier_keys.each { |key| expect(v2['retention']).not_to have_key(key) }
       expect(v2['scrubbing_note']).to eq(v1['scrubbing_note'])

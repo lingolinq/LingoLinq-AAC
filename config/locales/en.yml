@@ -236,7 +236,7 @@ en:
       who_we_send_to_intro: "LingoLinq's AI features are built on the following companies and models. This list is kept current. If it changes in a way that matters, AI features stop for every account until consent is given again for the new version."
       retention_heading: "How long this information is kept"
       retention_vendor_intro: "The AI company itself: covered above, next to each company's name."
-      retention_lingolinq_intro: "LingoLinq's own copy of a summary of each AI request, kept for debugging, safety review, usage and billing:"
+      retention_lingolinq_intro: "LingoLinq's own copy of a summary of each AI request, kept for auditing:"
       retention_window: "It is kept for 12 months and then deleted. This applies to every account and is already in effect today."
       retention_ip: "The IP address on any AI request record is removed after 90 days for every account. This is already in effect today."
       retention_account_deletion: "If the account itself is deleted, the AI request records tied to it are deleted at the same time. This is already in effect today."

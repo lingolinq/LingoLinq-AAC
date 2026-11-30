@@ -194,12 +194,12 @@ module LingoLinq
         'messaging) keeps working normally without AI features.',
       # One 12-month window for every account (#1282, 2026-11-29). Shorter than what
       # version 2 first said, so the version is not bumped (Scot, 2026-11-10); version 1
-      # stays exactly as it was published.
+      # stays exactly as it was published. Only the window changes: the stated purpose
+      # ("kept for auditing") is what families agreed to, so it stays until a new version.
       'retention' => V1['retention'].reject { |key, _| %w[lingolinq_general lingolinq_children lingolinq_eu].include?(key) }.merge(
         'lingolinq_window' => {
           'window_months' => 12,
           'enforced' => true,
-          'basis' => 'Business need: debugging, safety review, usage and billing.',
           'note' => "LingoLinq's own record of each AI request is deleted 12 months after it " \
             'is created, for every account, by a daily job (AiApiLog.purge_old_logs!).'
         }.freeze

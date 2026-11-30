@@ -171,6 +171,16 @@ describe 'AI disclosure rendered surfaces' do
       )
     end
 
+    # Version 2 was agreed to as "kept for auditing" (published 2026-11-19, in production
+    # 2026-11-30). This PR shortens its window without a version bump, so the purpose
+    # families agreed to must not change with it. Read from the parsed file: version 1 has
+    # the same sentence, so a plain text search would pass even if version 2 changed.
+    it 'keeps the purpose version 2 was agreed to ("kept for auditing")' do
+      v2_copy = YAML.load_file(Rails.root.join('config/locales/en.yml'))['en']['ai_consent_disclosures']['v2']
+      expect(v2_copy['retention_lingolinq_intro'])
+        .to eq("LingoLinq's own copy of a summary of each AI request, kept for auditing:")
+    end
+
     it 'keeps the 12-month every-account window in the English version 2 consent copy' do
       expect(rails_locale).to include(
         %(retention_window: "It is kept for 12 months and then deleted. This applies to every account and is already in effect today.")
