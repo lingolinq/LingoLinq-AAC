@@ -127,3 +127,16 @@ local server with the offline shell on.
   runs, never in Modern. Its source element is not identified and whether it predates this change was not
   checked. It does not affect what plays. Left as a known gap.
 - Not run: the installed (Capacitor) app, an iPad (the `data:` shape).
+
+## Review round 1 (Codex P1 on #1422): swipe and inflection presses
+
+`editManager.overlay_button_from` (`utils/edit_manager.js:227-236`) builds the clone used by a swipe
+(`controllers/application.js:2009`) and by the inflection grid (`utils/edit_manager.js:699`) from ids, label and
+part of speech only, so it dropped `local_sound_url`. With a file-storage device the playback helper still found
+the copy through `url_cache`; with a `data:` copy (no file storage) it could not, and the press played the remote
+address offline. CONFIRMED (code). Fix: `utils/playback_sound.js` `with_device_sound(clone, source)` copies the
+source's `local_sound_url` onto the clone after it is created (its init may set the field itself); the two
+`overlay_button_from` lines are wrapped in place (line-neutral) and the import is last.
+Test: `tests/unit/utils/playback-sound-test.js` "overlay_button_from keeps the device copy of the sound". The fix
+was written before this test, so red was shown by reverting the fix: the test then fails, and it passes with it.
+14 of 14 green; ESLint gate new=0. Not run on a device (swipe on an iPad).

@@ -50,6 +50,7 @@ module('Unit | Utility | playback_sound', function() {
   // _activateButtonWithOptions, utils/edit_manager.js inflection select). A data: copy (no file storage) is not in
   // persistence.url_cache, so the clone must carry it or the press plays the remote address offline.
   test('overlay_button_from keeps the device copy of the sound', function(assert) {
+    assert.expect(2);
     const saved = editManager.Button;
     editManager.Button = saved || Button;
     try {
