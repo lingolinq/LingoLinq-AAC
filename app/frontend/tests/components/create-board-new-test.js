@@ -548,6 +548,21 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(calls.length).toEqual(1);
     });
 
+    // Each label edit starts a lookup pass, so an uncapped retry searched every failed word again on
+    // every edit during an outage (n words cost about n(n+1)/2 searches against the one shared
+    // symbol-service token). A failed word is tried twice in all; Save leaves it to the server.
+    itAsync('searches a failed word at most twice, however many lookup passes run', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', 'fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      expect(calls.length).toEqual(2);
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+    });
+
     itAsync('does not search again for a word that has no symbol', async function() {
       var c = makeComponent();
       c.set('model.grid.labels', 'hat');
