@@ -1,0 +1,70 @@
+# Puma workers crash in libcurl on dev and staging
+
+Found while diagnosing the 503s Scot saw on dev during the #1399 click-test (PR #1404 section 2). Separate PR
+(Traci, 2026-11-29). Branch `traci/fix/libcurl-worker-crash`, worktree `~/LingoLinq-AAC-curl-crash`.
+
+## Status
+
+Diagnosis in progress. No code changed.
+
+## Evidence (CONFIRMED from logs, read-only)
+
+- Native crash in a Puma worker: `ethon-0.15.0/lib/ethon/easy/operations.rb:30: [BUG] Bus Error` or
+  `Segmentation fault`. C backtrace: `curl_easy_perform` -> `curl_multi_perform` -> three stripped libcurl
+  frames -> fault (`libcurl.so.4`). Every request in flight on the worker is dropped; Cloud Run answers 503
+  ("the HTTP response was malformed or connection to the instance had an error").
+- `lingolinq-nonprod`: 60+ crashes on `lingolinq-web-dev` and `lingolinq-web-staging`, 2026-11-15 to 2026-11-30.
+  None earlier in the ~30-day retention window.
+- Ruby frames above Typhoeus (count over the crash dumps since 11-15): `models/concerns/extra_data.rb:253` (29,
+  `Typhoeus.get` of a signed S3 URL), `models/board.rb:246`, `api/button_sets_controller.rb:23/53/57`,
+  `board_downstream_button_set.rb:32/77/95`, `open_symbols.rb:334` (6, token POST), `word_data.rb:1158`. Plain
+  `Typhoeus.get`/`post` calls, many call sites.
+- `lingolinq-prod`: no crashes since 2026-11-01, with at least 5000 buttonset/tree/symbol-search requests in the week
+  before 11-29. But production ran older code until release #1395 deployed it at 2026-11-30 00:13 UTC. Since then
+  (about 5 hours): no crashes, no 503s.
+- Revision config differences, staging-00048 vs prod-00048 (same-day releases): `maxScale` 1 (staging; dev also
+  runs one instance) vs 20 (prod); prod sets `UPLOADS_S3_CDN` (CloudFront), nonprod signs direct S3 URLs. Same
+  cpu (1), memory (2Gi), containerConcurrency (80), `WEB_CONCURRENCY` (2 on dev), threads 5.
+- Dev crashes began on `lingolinq-web-dev-00384` (2026-11-15 00:46 UTC), which differs from the previous
+  revision only by `OFFLINE_APP_SHELL=on` (same image). Staging revision 00048 crashed with the shell OFF
+  (11-20, 11-23), so the flag is not the cause; the shell's extra board traffic may raise the rate.
+
+## Ruled out
+
+- libcurl signal-based timeouts: Typhoeus sets `nosignal: true` by default (`typhoeus/easy_factory.rb:103`).
+- Easy handles shared between threads or across fork: `Typhoeus::Pool` is mutex-guarded and clears on a pid
+  change (`typhoeus/pool.rb`).
+- HTTP from the Puma master before fork: nothing in `config/puma.rb` or the initializers runs Typhoeus at boot.
+- Global `Typhoeus::Hydra` shared between threads: both Hydra users build a new one per call
+  (`lib/obf_lingolinq_patch.rb:349`, `lib/open_symbols.rb:194`).
+- Puma 7.2.2 (#1318): reached dev after the first crash. Sanitize 7.0.2 (#1315): lockfile changed only a
+  nokogiri constraint.
+- `write_freeze.rb:119` in the crash stack: it is the Rack middleware frame the request passed through.
+
+## Leads
+
+- Ethon 0.15.0 on Ruby 3.4: [Ruby bug #20976](https://bugs.ruby-lang.org/issues/20976) "ethon 0.15.0 began to
+  segfault" on Ruby 3.4.0dev, closed as a third-party issue (ethon's use of ffi; reproduced only under
+  `GC.stress`). Ethon 0.19.0 releases the GVL around `curl_multi_perform` and documents thread, callback, signal
+  and fork safety ([CHANGELOG](https://github.com/typhoeus/ethon/blob/master/CHANGELOG.md)). No changelog entry
+  names this crash. Upgrading needs Typhoeus 1.8.0 (`ethon >= 0.19.2, < 0.20`); Typhoeus 1.5.0 pins
+  `ethon < 0.16.0`.
+- `lib/safe_http.rb` `build_resolve_slist` hands a curl slist to `FFI::AutoPointer` (freed on GC). Not shown to be
+  involved: libcurl reads CURLOPT_RESOLVE at transfer start, and the slist is referenced by the request options
+  for the whole call.
+
+## Local reproduction attempt (2026-11-29): no crash
+
+Separate gem sets in the session scratchpad (not the app): Ruby 3.4.4, FFI 1.17.3, local libcurl 8.5.0, 10
+threads x 400 `Typhoeus.get` to a local WEBrick server, with a background thread running `GC.start` or
+`GC.compact` every millisecond. Typhoeus 1.5.0 / Ethon 0.15.0 and Typhoeus 1.8.0 / Ethon 0.19.2 both finished
+4000/4000 with no crash. `GC.stress = true` was too slow to finish. The deployed image's libcurl (Debian, from
+`ruby:3.4.4-slim`) differs from the local 8.5.0, so this does not rule the lead in or out.
+
+## Next steps (need decisions)
+
+1. Reproduce in the real image: build it locally (Docker is not installed here) or run the stress script as a
+   one-off Cloud Run job in `lingolinq-nonprod`.
+2. Or test the thread hypothesis on dev with a config change (for example one thread per worker, more workers)
+   and watch the crash rate for a day. Infra change: dual review.
+3. Only with evidence from 1 or 2: upgrade Typhoeus/Ethon, or another fix.
