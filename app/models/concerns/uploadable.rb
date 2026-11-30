@@ -603,14 +603,15 @@ module Uploadable
 
   def fetch_uploaded_object_range(s3_url)
     last_byte = SvgSanitizer::SNIFF_BYTES - 1
-    res = Typhoeus.get(s3_url, headers: { 'Range' => "bytes=0-#{last_byte}" })
+    # The uploads bucket blocks public reads: an unsigned GET 403s and the check reads nothing
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{last_byte}" })
     return nil unless res.code == 206 || res.code == 200
 
     res.body.to_s.b.byteslice(0, SvgSanitizer::SNIFF_BYTES)
   end
 
   def fetch_uploaded_object_body(s3_url)
-    res = Typhoeus.get(s3_url)
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url))
     return nil unless res.success?
 
     body = res.body.to_s

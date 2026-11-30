@@ -899,8 +899,9 @@ module Uploader
       OBF::Utils.build_zip(path) do |zipper|
         urls.each_with_index do |ref, idx|
           if ref['url']
-            # download the file
-            fetch = OBF::Utils.get_url(ref['url'])
+            # download the file; uploads-bucket URLs must be signed (the bucket
+            # blocks public reads). The cache key above stays on the raw URLs.
+            fetch = OBF::Utils.get_url(signed_internal_url(ref['url']))
             url_filename = ref['name']
             # add it to the zip
             zipper.add(url_filename, fetch['data'])
