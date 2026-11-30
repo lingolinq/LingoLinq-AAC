@@ -189,11 +189,11 @@ export default Controller.extend({
     var str = JSON.stringify(this.get('model.preferences'));
     this.set('pending_preferences', JSON.parse(str));
     this.set('original_preferences', JSON.parse(str));
-    // Word prediction is ON-by-default only for NEW users (assigned server-side
-    // at registration, user.rb generate_defaults / new_record?). Existing users
-    // with a null value are OFF — the speak page and the toggle treat null as off
-    // (=== true) — so DON'T seed word_suggestions here; let the checkbox render
-    // unchecked for them so the form matches the actual (off) behavior and isn't
+    // Word prediction is OFF by default for every account: the server does not
+    // seed word_suggestions at registration (user.rb generate_defaults), and a
+    // null value is OFF because the speak page and the toggle treat null as off
+    // (=== true). So DON'T seed word_suggestions here; let the checkbox render
+    // unchecked so the form matches the actual (off) behavior and isn't
     // falsely marked dirty. The position selector still needs a value to render,
     // so seed side_rail for it only.
     if(!this.get('pending_preferences.word_suggestion_position')) {
