@@ -19,11 +19,11 @@ decline landing-page entry applied. None covered a double submit.
 | Double-click shows "Link invalid" after success | CONFIRMED by red spec: the context is read outside the lock (`parental_consents_controller.rb` prepare_*_context), and the model no-ops under the lock (`user.rb` grant/revoke/decline methods) | Fixed |
 | Rendered form and revoke Referrer-Policy untested | CONFIRMED: Referrer-Policy asserted only on the complete GETs and decline; every POST spec hand-builds params | Fixed (new request spec) |
 | Expiry rule copied into both controllers | CONFIRMED | Fixed (one concern; `declinable?` uses it) |
-| Write-freeze comment says browser traffic is GET only | CONFIRMED | Comment fixed; HTML 503 for form POSTs left as follow-up (infra, PR #472 decision) |
+| Write-freeze comment says browser traffic is GET only | CONFIRMED | Comment fixed; then the HTML 503 for the five consent form POSTs was fixed too (browser POST with Accept text/html to those exact paths only; all other mutating requests stay JSON per PR #472) |
 | Scanners that click buttons | PLAUSIBLE, same risk as decline already carried | Follow-up |
-| `token` not in filter_parameters | CONFIRMED, pre-existing | Follow-up (shared config) |
-| Withdrawal leaves `settings['ai_consent']` granted | CONFIRMED, pre-existing, PR's own open question | Follow-up |
-| Attested legal docs describe one-click GET | CONFIRMED | Follow-up (governed doc update) |
+| `token` not in filter_parameters | CONFIRMED, pre-existing | Fixed with Traci's go-ahead: `:token` added; real dev log showed 0 raw tokens after |
+| Withdrawal leaves `settings['ai_consent']` granted | CONFIRMED, pre-existing, PR's own open question | Fixed, Traci decided 2026-11-29: both withdraw POSTs call `revoke_ai_consent!(source: 'parent')` |
+| Attested legal docs describe one-click GET | CONFIRMED | Follow-up: `PARENTAL_CONSENT_EMAIL.md` is attested (needs Scot's re-attestation); `COPPA_VERIFICATION_2026-04-26.md` is superseded and the 2026-09-17 doc is a dated snapshot, so neither is rewritten |
 
 ## Fact sheet for the double-submit fix
 
@@ -49,15 +49,46 @@ has none, and it does not close the server race). Chose A.
 - Mutations, each red then restored: settle helper reverted (5 failures), COPPA revoke back to
   no-referrer (1), EU revoke hidden token renamed (1), EU complete form pointed at the COPPA path (1).
 
+## Second round: follow-ups fixed in the PR
+
+Each change had a red spec first and a mutation check after:
+
+- Write-freeze HTML page: `spec/features/write_freeze_spec.rb` (red: JSON body; mutations: drop the
+  path anchor, drop the Accept check, each 1 failure).
+- AI consent revoke on withdrawal: `spec/requests/parental_consent_confirm_form_spec.rb` (red:
+  `ai_consent_granted?` still true; mutations: remove either call, 1 failure each). An account-only
+  approval still withdraws and writes no `ai_consent_revoke`.
+- `:token` filter: `spec/initializers/filter_parameter_logging_spec.rb` (mutation: remove it, 1 failure).
+- Related specs after all changes: 323 examples, 1 failure, `spec/features/throttling_spec.rb:87`.
+  It passes on develop in the main checkout; in the worktree it is a 500 from
+  `couldn't find file 'vendor.js'` (no compiled Ember assets), not this diff.
+
+## Real-browser double-click (2026-11-29)
+
+Rails from the worktree on 127.0.0.1:5369 in development (forgery protection on), fake accounts
+in the local dev database, Playwright Chromium, Firefox and WebKit.
+
+- Direct to Rails, 18 runs (Playwright `dblclick`, and two clicks 30 ms and 150 ms apart): every
+  run ended on "Thank you". No overlap happened: a native double-click is coalesced into one POST,
+  and Rails answered in about 30 ms, before a second click landed.
+- Through a local proxy that holds the first consent POST until the second arrives and forwards
+  both together, with raw mouse clicks 150 ms apart: Chromium and WebKit send two POSTs (the first
+  cancelled in the browser, still processed by the server); Firefox ignores the second click while
+  a submit is pending and sends one.
+  - With the fix: approve (COPPA, EU), withdraw (COPPA, EU) and decline all ended on a correct
+    page ("Thank you", "Consent already recorded", "Consent already withdrawn", "Decline already
+    recorded"). Each account had exactly one grant, one withdrawal and, after withdrawal, one
+    `ai_consent_revoke` AuditEvent.
+  - With the old behaviour restored in the running server: 5 of 6 approvals showed "Link invalid
+    or expired" with the consent saved. Restored from git afterwards.
+- The dev log showed 51 filtered URLs, 119 filtered parameter lines and 0 raw tokens.
+- Cleanup: the 80 mail jobs and 50 `track_boards` jobs these accounts queued were removed by exact
+  entry; all four dev queues returned to their starting lengths. The fake accounts (ids 1_1195 to
+  1_1244, `example.com` emails) remain in the local dev database.
+
 ## Follow-up issue drafts
 
-1. **Write-freeze 503 is raw JSON for parent consent form submits.** Return the HTML maintenance
-   page for the five consent POST paths (or when Accept prefers text/html on those paths).
-2. **Add `:token` to `filter_parameters`.** Consent link tokens are logged in clear from the
-   query string and the POST body. Check the substring match against other `*token*` params first.
-3. **Decide whether withdrawal clears `settings['ai_consent']`.** Today AI stays blocked only
-   through the COPPA and EU hard-gate flags.
-4. **Update the attested COPPA docs** that describe one-click GET consent, under the compliance
-   docs rules.
-5. **Consider a human-interaction signal** on the confirmation forms, and watch grant
+1. **Consider a human-interaction signal** on the confirmation forms, and watch grant
    AuditEvent user agents for scanner signatures.
+2. **Re-attest `docs/legal/PARENTAL_CONSENT_EMAIL.md`** (Scot): it describes the GET as the
+   completing click.
