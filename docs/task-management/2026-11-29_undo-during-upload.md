@@ -1,0 +1,42 @@
+# Undo or redo during a picture or sound upload (2026-11-29)
+
+A gap #1354 left open ("an undo/redo rebuild during an upload: the rebuilt button does not show its loading
+state"), plus the worse bug the trace found. Traci decided 2026-11-29: fix both in one PR.
+
+## Fact sheet (read on origin/develop at the branch point)
+
+- **Loading state:** `Button.pending` = `pending_image || pending_sound` (`utils/button.js:546-547`); Basic's edit
+  grid shows a spinner for it (`templates/board/index.hbs:125`, `button.js:442-443`). Set by `begin_pending_media`
+  on the button object; lowered by `lower_flag` on `token.button` only (`utils/pending_media.js:36-45,63-68`).
+  CONFIRMED.
+- **Undo/redo rebuild:** `undo`/`redo` set `ordered_buttons` to a stored copy built by `clone_state`, which makes new
+  `Button` objects and forces `pending_image`/`pending_sound` false (`utils/edit_manager.js:1281-1347`). So the
+  rebuilt button never shows the upload. Save still waits (the registry is not per object). CONFIRMED.
+- **Where a landing applies:** every apply site goes through `change_button(id)`, which finds the current button
+  by id (`services/content-grabbers.js:626,1722,1733,2850`). The picture lands on the rebuilt button. CONFIRMED.
+- **The worse bug:** `change_button` calls `save_state`, whose first line clears `future`
+  (`edit_manager.js:1271`). A pick makes no undo entry until it lands, so: edit A, pick a picture, undo (A goes to
+  the redo list), the picture lands, and the redo list is gone: A can no longer be redone. CONFIRMED.
+- Also: undo/redo copies taken while the upload ran do not contain the picture, so keeping the redo list alone
+  would make redo drop the picture again.
+
+## Design
+
+- `pending_media.js`:
+  - every token gets an order number;
+  - `rebind_pending_media(find)` raises the flag on the button undo/redo rebuilt (same id), and `lower_flag` lowers
+    it there too;
+  - `stamp_media_order(state)` marks each undo/redo copy with the order at the time it was taken;
+  - `land_media_in_snapshots(manager, id, options)` runs when a landing passes its token as
+    `options._media_landing`: it puts the landed media on that button in every redo copy and in every undo copy
+    taken after the upload began, and returns true so `save_state` keeps the redo list.
+- `edit_manager.js` and `content-grabbers.js` get one-line edits only (their `.eslint-todo` rows stay anchored).
+- The landing still makes its own undo step, so undo takes the picture back off.
+- Not changed: the automatic symbol lookup writes without `save_state` and makes no undo entry (pre-existing); the
+  drop's placeholder token (a plain `{id}`) is not rebound, since the drop shows its own spinner.
+
+## Tests
+
+Red first, `tests/utils/edit_manager-test.js` "undo/redo during an upload": keeps the loading state after
+undo/redo; keeps the redo list and redo keeps the picture; undo takes the landed picture back off (also with the
+afterRender re-apply); an ordinary edit still clears the redo list.
