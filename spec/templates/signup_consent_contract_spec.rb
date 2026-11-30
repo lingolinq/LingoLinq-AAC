@@ -43,7 +43,9 @@ describe 'signup consent contract' do
     # (not floored) so a pair the scan regex silently stops matching fails here
     # instead of shrinking coverage. Editing privacy.hbs's {{t}} helpers means
     # updating this number in the same change.
-    expect(pairs.length).to eq(102)
+    # 99 since #1282 (2026-11-29): the three AI-log retention tier keys were
+    # removed when one 12-month window replaced the tiers.
+    expect(pairs.length).to eq(99)
     mismatches = pairs.filter_map do |default, key|
       value = en_json[key]
       next if value.nil? || value.start_with?('*** ')

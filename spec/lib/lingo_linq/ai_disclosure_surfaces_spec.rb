@@ -157,34 +157,38 @@ describe 'AI disclosure rendered surfaces' do
       expect(rails_locale).to match(/what_we_send_item_eval:.*nothing is sent today/i)
     end
 
-    # POSITIVE presence guards for the #888 retraction sentences (adversary pass,
-    # 2026-08-31). The banned-claims rows are a denylist: a rewording, or a "no"
-    # landing near a re-assertion, can slip past them. These assertions cannot be
-    # defeated that way -- they pin the retraction wording itself (including its
-    # closing under-review sentence), so removing or replacing any part of the
-    # retraction fails the suite regardless of what is written in its place.
-    it 'keeps the Article 50 retraction sentences in the English notice copy' do
-      expect(rails_locale)
-        .to match(/That was wrong: Article 50 is a transparency rule and imposes no record-keeping period\. The basis for this window is under review with our lawyers\./)
+    # POSITIVE presence guards for the one-window retention wording (#1282). These
+    # replaced the #888 retraction-sentence pins on 2026-11-29: the retraction
+    # sentences were dropped when the tiers were (Scot, 2026-11-10). The banned-claims
+    # rows are a denylist that a rewording can slip past; these pin the new wording
+    # itself, so removing or replacing it fails the suite whatever is written instead.
+    it 'keeps the business-need intro and the 12-month every-account window in the English Article 50 notice copy' do
+      expect(rails_locale).to include(
+        %(retention_lingolinq_intro: "LingoLinq's own record of an AI request, kept separately for debugging, safety review, usage and billing:")
+      )
+      expect(rails_locale).to include(
+        %(retention_window: "It is kept for %{months} months and then deleted, for every account.")
+      )
     end
 
-    it 'keeps the healthcare hard-floor retraction sentences in the English notice copy' do
-      expect(rails_locale)
-        .to match(/We previously described this as a hard floor required by 45 CFR 164\.316\(b\)\(2\)\./)
-      expect(rails_locale)
-        .to match(/it is not a rule about how long AI request records must be kept\. We are reviewing this window with our lawyers and it may get shorter\./)
+    it 'keeps the 12-month every-account window in the English version 2 consent copy' do
+      expect(rails_locale).to include(
+        %(retention_window: "It is kept for 12 months and then deleted. This applies to every account and is already in effect today.")
+      )
     end
 
-    it 'keeps the Article 50 retraction sentences in the Spanish notice copy' do
-      expect(spanish_locale)
-        .to match(/Eso era incorrecto: el Artículo 50 es una regla de transparencia y no impone ningún período de conservación de registros\. La base de este período está en revisión con nuestros abogados\./)
+    # es.yml carries no Spanish retention-window copy now, so Spanish readers fall
+    # back to the English one-window sentences. A stale Spanish tier key would win
+    # over that fallback and put the retired tiers back on the ?locale=es notice.
+    it 'carries no stale tier or retention-intro keys in the Spanish notice copy' do
+      %w[retention_general retention_children retention_eu retention_hipaa retention_lingolinq_intro].each do |key|
+        expect(spanish_locale).not_to match(/^\s*#{key}\w*:/)
+      end
     end
 
-    it 'keeps the healthcare hard-floor retraction sentences in the Spanish notice copy' do
-      expect(spanish_locale)
-        .to match(/Anteriormente describimos esto como un límite mínimo obligatorio exigido por el 45 CFR 164\.316\(b\)\(2\)\./)
-      expect(spanish_locale)
-        .to match(/no es una regla sobre cuánto tiempo deben conservarse los registros de solicitudes de IA\. Estamos revisando este período con nuestros abogados y podría acortarse\./)
+    it 'keeps the IP-address and account-deletion retention sentences in the Spanish notice copy' do
+      expect(spanish_locale).to match(/^\s*retention_ip:/)
+      expect(spanish_locale).to match(/^\s*retention_account_deletion:/)
     end
   end
 
