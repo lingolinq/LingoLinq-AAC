@@ -9,7 +9,7 @@
     passed in as @metadata by the controller, so there is exactly one
     source of truth for those facts. %>
 <div class="ai-consent-disclosure" data-disclosure-version="<%= @metadata['version'] %>" data-content-hash="<%= @metadata['content_hash'] %>" lang="en">
-  <%# Version 1 stays exactly as published; this notice sits above it so an old link does
+  <%# Version 1 keeps the text it had when version 2 replaced it; this notice sits above it so an old link does
       not read as current (#1282). The content hash covers the registry, not this view. %>
   <p class="ai-consent-superseded" role="note"><%= t('ai_consent_disclosures.v1.superseded_html', current_url: '/ai_consent/disclosures/current') %></p>
   <header>

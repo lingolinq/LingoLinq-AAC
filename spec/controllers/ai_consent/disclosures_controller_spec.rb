@@ -35,14 +35,16 @@ describe AiConsent::DisclosuresController, :type => :controller do
     it "shows version 1 under a notice that it was replaced, linking to the current version" do
       get :show, params: {version: '1'}
       body = response.body
-      expect(body).to include('This is version 1 of this disclosure, kept as it was published.')
-      expect(body).to include('no longer apply')
+      expect(body).to include('This is version 1 of this disclosure, as it read when version 2 replaced it')
+      expect(body).to include('now kept for 12 months for every account')
+      expect(body).to include('The 90-day IP address removal and deletion with the account still apply.')
       expect(body).to include('href="/ai_consent/disclosures/current"')
     end
 
     it "shows no replaced-version notice on version 2" do
       get :show, params: {version: '2'}
       expect(response.body).not_to include('ai-consent-superseded')
+      expect(response.body).not_to include('This is version 1 of this disclosure')
     end
 
     # Version 1 above is the published record and keeps its tiers. Version 2 states

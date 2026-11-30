@@ -50,8 +50,8 @@ module LingoLinq
   #    this file so a mechanical grep for those names on this file stays
   #    meaningful as a truthfulness gate.
   # 2. Retention is one window for every account: LingoLinq's own AiApiLog record is
-  #    deleted 12 months after it is created (AiApiLog.purge_old_logs!, daily), on a basis
-  #    of business need (debugging, safety review, usage and billing). It replaced a
+  #    deleted 12 months after it is created (AiApiLog.purge_old_logs!, daily). The notice keeps
+  #    the purpose it was published with ("kept separately for auditing"); no new basis. It replaced a
   #    tiered rule on 2026-11-08. Two bases were RETRACTED 2026-08-30 (#888) and must not
   #    be reasserted: EU AI Act Article 50 is a transparency rule and imposes no
   #    record-keeping period, and 45 CFR 164.316(b)(2) governs a covered entity's written
