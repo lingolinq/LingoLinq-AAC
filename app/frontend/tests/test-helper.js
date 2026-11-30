@@ -9,6 +9,8 @@ import { isTesting } from '@ember/debug';
 import './helpers/apply-parallel-pool';
 // Fails a test that leaves state behind for later tests, or uses state an earlier test left behind.
 import './helpers/leak-check';
+// EXPERIMENT (#1413, do not merge): assertion counts per test, to compare pause settings on CI.
+QUnit.testDone(function(d) { console.log('[ASSERTS] ' + JSON.stringify({ n: d.module + ': ' + d.name, t: d.total, p: d.passed, f: d.failed, s: !!d.skipped })); }); // eslint-disable-line no-console
 import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
