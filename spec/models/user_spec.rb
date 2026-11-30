@@ -542,6 +542,13 @@ describe User, :type => :model do
       u2.generate_defaults
       expect(u2.settings['preferences']['word_suggestions']).to eq(nil)
       expect(u2.settings['preferences']['word_suggestion_position']).to eq(nil)
+
+      # Existing users who turned it on keep it: defaults never rewrite a stored value.
+      u4 = User.new
+      u4.settings = {'preferences' => {'word_suggestions' => true}}
+      allow(u4).to receive(:new_record?).and_return(false)
+      u4.generate_defaults
+      expect(u4.settings['preferences']['word_suggestions']).to eq(true)
     end
 
     it "should not carry word_suggestions in the unconditional preference_defaults bucket" do

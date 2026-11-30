@@ -3159,10 +3159,10 @@ const BoardDetailController = Controller.extend(prefClasses, {
     return ((this.get('model.key') || '').split('/')[1] || '') === 'yesno';
   }),
   show_word_suggestions: computed('edit_mode', 'is_yes_no_board', 'app_state.referenced_user.preferences.word_suggestions', function() {
-    // Global user preference gates word prediction in speak mode. NEW users get
-    // it ON at registration (user.rb generate_defaults, new_record? only); for
-    // everyone else only an explicit `true` shows it (null/undefined = off), so
-    // existing users are never silently enabled. Never shown in edit mode.
+    // Global user preference gates word prediction in speak mode. It is off by
+    // default for every account, new ones included (user.rb generate_defaults
+    // does not seed it): only an explicit `true` shows it (null/undefined = off),
+    // so no one is silently enabled. Never shown in edit mode.
     if(this.get('edit_mode')) { return false; }
     /* Board-level override. Deliberately NOT applied to `word_suggestions_enabled` below:
        that drives the Board Settings toggle and must keep reflecting the user's actual

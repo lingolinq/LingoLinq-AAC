@@ -2121,9 +2121,9 @@ class User < ApplicationRecord
         'preferred_symbols' => 'opensymbols',
         'word_suggestion_images' => true,
         # NOTE: word_suggestions / word_suggestion_position are intentionally NOT
-        # in this unconditional bucket — they default ON only for NEW users (set
-        # in generate_defaults under `new_record?`), so existing users who never
-        # set word prediction are never silently enabled.
+        # in this unconditional bucket. word_suggestions stays unset (off) until the
+        # person turns it on; generate_defaults seeds only word_suggestion_position,
+        # for NEW users (`new_record?`), so no one is silently enabled.
         'hidden_buttons' => 'grid',
         # Folder display style for sub-folder buttons: 'default' (plain folder
         # face), 'tab_labels', or 'colored_corner'. Assigned at registration so
