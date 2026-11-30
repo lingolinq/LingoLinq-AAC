@@ -110,3 +110,20 @@ helper's answer for `to_speak.sound`. `obj`, `button_to_speak` and the log are u
 - Picture device addresses (and `data:` URIs) in the usage log via `obj.image` (`application.js:1966`,
   `app-state.js:4513`): pre-existing, separate from playback.
 - Enforcing the content security policy.
+
+## End-to-end check (2026-11-29, branch at bc80c1cb4)
+
+Desktop Chromium (Pixel 7 profile) and Chrome 124 on the Android emulator, Basic and Modern, synthetic users,
+local server with the offline shell on.
+- Offline cold start: a tap plays the device copy (`filesystem:` address) and `play()` resolves; two taps 10 s
+  apart both play; sentence replay plays the device copy (Modern on the emulator through a direct
+  `vocalize_list` call, not a tap). CONFIRMED.
+- The usage-log entry keeps the remote address (`button.sound` is the CDN address, never `filesystem:` or
+  `data:`). CONFIRMED.
+- A sound not on the device: offline it still fails silently with no error page, as before; online it plays the
+  remote address. CONFIRMED. Unchanged behaviour, not made worse.
+- Online, the tap plays the device copy in both views. In Basic only, one request for the remote mp3 is still
+  made near the tap (type `media`, an `<audio>` element loading, not the `play()` call); seen in 2 of 3 Basic
+  runs, never in Modern. Its source element is not identified and whether it predates this change was not
+  checked. It does not affect what plays. Left as a known gap.
+- Not run: the installed (Capacitor) app, an iPad (the `data:` shape).
