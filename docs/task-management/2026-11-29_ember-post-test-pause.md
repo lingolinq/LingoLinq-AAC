@@ -511,3 +511,110 @@ Full-serial trial #1439 (87828e1ea into staging, DO NOT MERGE, closed): `ember-f
 5,132 passed, 37 skipped, 0 failed; 13 min 48 s, test time 12.3 min (#1434 at 83a8c50d7: 22.6 min, 21.0 min). 0 `not
 ok`, 0 `[RETRY]`, 0 LEAK-CHECK, 0 `[late-read]`, 0 "failed to flush"; `[owner-gone]` 13, redirect 3 and the two
 "Timing finding" matches (workflow text) all equal #1434's run. This closes both reviews' condition.
+
+## Integrity before merge (Traci, 2026-11-30): measure the costs #1420 itself carries
+
+Traci: the speed goal does not count if test integrity is compromised. Three of #1420's "Not covered" items are costs
+of the speed change itself: (1) leftover work's late `expect()` lands in the next test; (2) some leftover work never
+runs before the run ends; (3) leftover work after cleanup may take production delays (never verified). Merge held
+until they are measured and, where real, fixed at the source.
+
+Probe (`tests/helpers/late-work-probe.js`, trial branch `traci/test/late-work-probe`, never merged; draft #1440):
+- Ownership tagged at registration and carried across native timers, backburner (later, debounce, throttle,
+  schedule, scheduleOnce) and RSVP and native promise reactions. Reports: LATE-SCHED (delay >= 50 ms scheduled by
+  an earlier test's work while sync_testing is off), LATE-ASSERT, pending timers (>= 50 ms) never run.
+- Self-checking controls (`late-work-probe control`): timer -> native promise -> 500 ms timer; timer -> RSVP -> 300 ms
+  later; a late assertion. Test C fails if any is not charged to test A.
+- Three wrong turns, each found locally before CI: (a) a QUnit.done summary is dropped by testem (output after the
+  last test is lost): findings now print when first seen plus a cumulative summary every 200 tests; (b) the next
+  test's boot was charged to the previous test, because QUnit and @ember/test-helpers start the next test from a
+  continuation registered while the previous one ran: a late callback whose own frame (directly inside the probe's
+  wrapper) is in test-support.js or auto-import-tests.js (QUnit, via webpack eval) is harness, not leftover work;
+  (c) the probe's own wrappers sat between, so its bookkeeping moved into the tag wrapper (bind for target+method).
+- Local (controls, stashes, app_state; 215 tests, 0 failed): controls detected; harness noise gone; one genuine
+  finding: `app_state: speak_mode_handlers - should trigger an init vocalization if specified` leaves a 500 ms
+  `send` timer that runs with sync mode off during `app_state: global_transition ...`.
+
+CI, probe with #1420 (#1440 at b75684472) vs BASELINE develop eeb84453a with the same probe (#1442 at c1c58a6ec),
+summaries at 3,200 (main) and 1,800 (pool) tests; controls passed in both; both main shards fail only
+`videoGrabber ... should fail creating a video if the confirmation step fails` (global failure: an expected rejection
+seen as unhandled once the probe wraps promise reactions; passes in every run without the probe, including #1420's
+own CI at 4f4961c1f): a probe artifact.
+- Item 1 (late assertion in a later test): 0 in both, both shards. Not a problem.
+- Item 3 (leftover work schedules a delay >= 50 ms with sync mode off): baseline main 464 / pool 267; with #1420 572
+  / 259. Almost all is `sync.message` (utils/sync.js:307-317: re-sends a partner message 10 times at 500 ms),
+  started by `sync.end_follows` when speak mode ends (app-state.js:3311). PRE-EXISTING: identical per module in both
+  runs; #1420 moves some of it (+85 into jasmine `app_state`, +18 `frame_listener`). The pool's `create-board-new
+  steppers` 8,000 ms ajax (18 in baseline) is gone with #1420: the steppers fix confirmed in CI order.
+- Item 2 (leftover work never runs): NOT MEASURED. The probe's numbers are a mid-run snapshot (testem drops output
+  after the last test), so "pending" means not yet due. Pool identical; main 63 -> 184 is short boot timers in flight
+  at the snapshot (faster tests). A true end-of-run read needs a probe test that runs last.
+
+## sync.message re-sends leak into later tests (fixed here; Traci 2026-11-30: fold into #1420)
+
+Fact sheet:
+- (a) Where read: `sync.end_follows` (utils/sync.js) calls `sync.message`, which sends now and re-sends 9 times
+  through an untracked `setTimeout(send, 500)`; leaving speak mode calls `end_follows` (services/app-state.js:3311);
+  the remote-model component and controller call `sync.message` too. CONFIRMED.
+- (b) Shapes: each re-send calls `sync.send`, a no-op unless `sync.con` has a subscription for the user; when a later
+  test sets one up, the earlier test's re-send goes out on it. `sync.send` also reads the app state
+  (`sync.same_user`). CONFIRMED by reading.
+- (c) No test references `sync.message` or `end_follows` (grep), so none relies on the re-sends. Global
+  `QUnit.hooks.afterEach` already runs after every test (tests/test-helper.js, leak-check.js). CONFIRMED.
+Candidates: A (chosen) `sync.message` keeps its pending timer in `sync.pending_message_timers`;
+`sync.cancel_pending_messages()` clears them; a global afterEach in tests/test-helper.js runs it. Production never
+calls it. C (rejected): stop the loop when the app is destroyed; `sync.get_app_state()` returns whichever app is
+live, in the next test a new one, so it would not stop. sync.js edit is line-neutral above the 7 `.eslint-todo`
+rows (lines 549 to 1041); the new code is at the end of the file. CI lint gate: new=0.
+Test: `tests/unit/utils/sync-message-resend-test.js` (test 1 sends through a fake `sync.con`; test 2 waits 700 ms
+and asserts nothing more arrived). RED before the fix (2 sends). First version was a plain QUnit module and read the
+previous test's destroyed appState through `sync.same_user` (leak check, in a run with other modules); now uses
+setupTest. Green; falsified (afterEach call disabled, one build): test 2 red. Sample (modules that leave speak mode,
+`^sync`, `^app_state`, frame_listener, remote model): 282 passed, 1 skipped, 0 failed, timingStrict=1.
+
+Item 2 measured (#1440 at 826f5f355 vs baseline #1442 at 2614f6f96; timer callbacks that ran after their owner test
+ended, by owner module and the code that scheduled them; controls passed in both; only failure in both main shards the
+known videoGrabber probe artifact): nothing found that #1420 stops from running. What ran late in the baseline and less
+with #1420 is the boot timers (now run inside their own test), long intervals ticking fewer times in a shorter run (30
+s pollers, the 5 s `listen` interval), and the fullscreen and sync.message timers charged to different owner modules.
+Limit: the probe sees timers only.
+
+NEW, pre-existing and amplified by #1420: `capabilities.fullscreen`'s 500 ms native timer, started when a test leaves
+speak mode (`capabilities.fullscreen(false)`, services/app-state.js:3290), resolves its promise in a later test, and
+`doProcessButtons` then runs `processButtons()` on the controller captured then (app-state.js:3327-3345), guarded only
+by `isDestroyed` (a test's stub controller never sets it). Late runs from that timer: main 8,398 baseline -> 15,063
+with #1420; pool 2,172 -> 3,468. The 500 ms pause hid part of it; the 100 ms pause lets more through.
+
+## STOPPED (Rule #0.13, 2026-11-30): two self-inflicted errors close together
+
+1. The sync.message test's first version read the previous test's destroyed appState (fixed, verified, committed in
+   3e9b898e4).
+2. The fullscreen fix (UNCOMMITTED in this worktree: app/utils/capabilities.js, tests/test-helper.js,
+   tests/unit/utils/fullscreen-check-stops-test.js) put `pending_fullscreen_checks: new Set()` inside capabilities.js's
+   `functions` object, which is copied onto `capabilities` by function_maker (capabilities.js:2332-2338): a non-function
+   entry is treated as a nested object of functions, so the Set never arrives and the global afterEach threw in every
+   test (471 of 472 failed locally). The red test before the fix was correct (the check settled during the next test).
+Resume: define `capabilities.pending_fullscreen_checks = new Set()` outside `functions` (next to the top-level
+assignments near capabilities.js:100), keep `cancel_pending_fullscreen_checks` inside `functions`, rebuild, rerun the
+sample (it then has to pass), falsify (cancel call disabled), commit. Then: one probe run with both fixes in CI.
+
+Persistence (Traci asked, 2026-11-30): NOT covered by the probe. Persistence work continues mostly through IndexedDB
+request callbacks, which the probe does not tag, so a persistence chain resumed through IndexedDB is invisible to it.
+Seen only: persistence-sync's long timers (time_promise 30 s / 120 s, check_remote 15 s) pending at the snapshot.
+Original item 4 suspects (utils/persistence.js check_again 5 s, refresh_data_urls 2 s, behind promise callbacks) are
+not verified either way. Needed: tag IDBRequest/IDBTransaction callbacks and ajax callbacks in the probe, a control
+timer -> IndexedDB -> timer, then re-measure the persistence modules against the baseline.
+
+## Fullscreen check leak fixed (resumed 2026-11-30 after the stop)
+
+Fix as written under "STOPPED": `capabilities.pending_fullscreen_checks = new Set()` is now a top-level assignment
+next to `capabilities.queued_db_actions` (outside `functions`, so function_maker never sees it);
+`cancel_pending_fullscreen_checks` stays in `functions`; the global afterEach in tests/test-helper.js calls it after
+`sync.cancel_pending_messages()`. Production never calls it.
+- One build. Sample `--filter '/fullscreen|sync|app_state|frame_listener|remote/i'`: 789 tests, 785 passed, 4 skipped,
+  0 failed (the new module's two tests pass; the second waits 700 ms and sees no settle).
+- Falsified (mutant build, cancel call commented out in test-helper.js, restored after): test 2 of
+  `fullscreen-check-stops-test.js` red, test 1 green.
+- Lint: eslint on the three changed files clean; capabilities.js has no `.eslint-todo` rows, so the line shift moves
+  no baseline entry. (A full `lint:js:ci` run here was polluted by a leftover local `dist-test/` folder; CI has none.)
+Next: plan step 1, probe v2 on the trial branch with both fixes cherry-picked.

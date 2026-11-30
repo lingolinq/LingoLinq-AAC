@@ -306,12 +306,12 @@ var sync = EmberObject.extend({
   },
   message: function(user_id, message) {
     var message_id = (new Date()).getTime() + "." + Math.random();
-    var tally = 0;
+    var tally = 0, timer = null; // timer: this message's pending re-send (sync.cancel_pending_messages, end of file)
     var send = function() {
-      tally++;
+      tally++; sync.pending_message_timers.delete(timer);
       sync.send(user_id, {type: 'message', message: message, message_id: message_id});
       if(tally < 10) {
-        setTimeout(send, 500);
+        timer = setTimeout(send, 500); sync.pending_message_timers.add(timer);
       }
     };
     send();
@@ -1127,3 +1127,11 @@ sync.same_user = function(a, b) {
   return same_person(a, b, app_state && app_state.get && app_state.get('sessionUser'));
 };
 import backend_user_id, { same_person } from './backend_user_id';
+
+// Pending re-send timers of sync.message. cancel_pending_messages stops them all. Production never calls it: the test
+// harness runs it after each test (tests/test-helper.js), so one test's re-sends cannot go out during later tests.
+sync.pending_message_timers = new Set();
+sync.cancel_pending_messages = function() {
+  sync.pending_message_timers.forEach(function(timer) { clearTimeout(timer); });
+  sync.pending_message_timers.clear();
+};
