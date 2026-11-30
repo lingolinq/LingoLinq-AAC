@@ -373,8 +373,27 @@ reverted: assigning a stub to `persistence.ajax` in a beforeEach and assigning t
 (1) left an own property on the singleton, which the leak check reports as a stub left behind (the method is
 inherited; restoring must delete the own property, as tests/helpers/jasmine.js restoreStubs does), and (2) did not
 stop the leak: likely (NOT verified) the 700 ms debounced lookup fires during teardown's settled() wait, after the
-afterEach restore. Next: verify when the debounce fires relative to teardown, then stub so the stub outlives it (or
-cancel the debounce on the component in the test) and restore by deleting the own property. Stopped here (Rule #0.13,
+afterEach restore. Stopped there (Rule #0.13,
 two self-inflicted errors close together: the first version of the boot-timers test timed earlier tests' leftovers).
 Left on main: 192 tests at 1.4 s or more, 7.6 min (largest modules: tours tour offer 12, tours communicator welcome 12,
 adapter board find 10, persistence sync startup check_for_needs_sync guards 10, set-home modes 10).
+
+Steppers leak, second attempt (fresh look, 2026-11-30). Fact sheet:
+- (a) Where the request starts: typing labels fires the `parsed_labels.[]` observers, which debounce
+  `_lookup_label_colors` (450 ms, create-board-new.js:1497) and `_lookup_label_images` (700 ms, :1565). Both return at
+  once on a destroyed component (:1506, :1577). CONFIRMED.
+- (b) When it fires: `teardownContext` destroys the owner first and only then awaits `settled()`
+  (@ember/test-helpers teardown-context.js:19-31), so a debounce still pending at test end runs after the app is gone.
+  The steppers test builds its component with `factoryFor().create()` and never destroys it, so the guard passes and
+  the lookup sends real requests. CONFIRMED by reading; the run below is the check.
+- (c) Why the first attempt failed: its afterEach restored `persistence.ajax` BEFORE teardown, so the debounce that
+  fired during teardown's settled() used the real ajax; and assigning the inherited method back left an own property.
+  Consistent with (b).
+Fix: destroy the components the test created in an afterEach registered after `setupTest` (QUnit runs module
+afterEach hooks in reverse, so it runs before teardown), as create-board-new-image-drop-test.js:32 does. No stub, no
+assertion change. Falsification: the same order without the fix is the reproduction above.
+Result (local, timingStrict=1): `create-board-new steppers|boot timers run early` 4/4 pass, and
+`create-board-new|boot timers run early` 26/26 pass, with no leak-check finding; the same orders without the fix
+failed (3/4 and 25/26 pass). Open lead, not investigated: the first test after these unit tests still waits about
+1.5 s in its own leading `settled()` (excluded from the timing check by design; also present with the hook dropped).
+If that is a per-module leftover it may be worth time on main; check it in 2b.
