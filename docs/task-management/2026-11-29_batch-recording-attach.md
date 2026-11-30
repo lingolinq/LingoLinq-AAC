@@ -94,3 +94,6 @@ the baselined `no-runloop` rows (unmoved, all above the change) and the two know
 notations` (expected `cans`, got `cas`). This PR does not touch `utterance`; the same test at the same position
 passed on #1424's run with the same develop merge and on develop's own run (81894cdd1). Not re-run to turn it green;
 the next push gives a fresh run, and the result is recorded below.
+Result: on 92e9cbfae (the P1 fix plus a develop merge) CI passed, and the same `utterance` test passed at the same
+position (ok 1780), as it did on #1424's run (45c2ba12f). So the 349d16252 failure was intermittent and not caused
+by this PR. Not investigated further here (out of scope); worth a look if it recurs.
