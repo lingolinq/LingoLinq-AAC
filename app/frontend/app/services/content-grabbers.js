@@ -1564,8 +1564,8 @@ var pictureGrabber = EmberObject.extend({
       };
 
       // Check if an image with this URL already exists (saved or in-flight), preferring one the
-      // user can edit, then one of unknown ownership, then one they cannot edit, and last a
-      // placeholder made to show a button's picture before its record loads (utils/button.js)
+      // user can edit, then one of unknown ownership, then one they cannot edit. Never a placeholder
+      // (utils/button.js: an incomplete record with a server id and no content_type; saving it is a 400)
       var matching_images = forceNewRecord ? [] : LingoLinq.store.peekAll('image').filter(function(img) {
         if(img.get('isDeleted')) { return false; }
         var img_url = img.get('url');
@@ -1574,8 +1574,8 @@ var pictureGrabber = EmberObject.extend({
       });
       var existing_image = matching_images.find(function(img) { return image_edit_state(img) === 'editable'; }) ||
         matching_images.find(function(img) { return image_edit_state(img) === 'unknown' && !img.get('incomplete'); }) ||
-        matching_images.find(function(img) { return image_edit_state(img) === 'not_editable'; }) ||
-        matching_images[0];
+        matching_images.find(function(img) { return image_edit_state(img) === 'not_editable'; });
+      // a placeholder-only match falls through to save_new_image below
 
       // The server ignores changes from someone who cannot edit an image (a library picture, or
       // another user's; images_controller#update), so their "keep my chosen picture" goes on a record
