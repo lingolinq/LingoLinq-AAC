@@ -557,6 +557,49 @@ describe Uploadable, :type => :model do
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
     end
 
+    it "should reject a declared SVG too large to sanitize, as the link and data-URI path does" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+      expect(Typhoeus).not_to receive(:post)
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject an upload whose first bytes look like SVG when the whole file is too large to sanitize" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: big_svg.byteslice(0, SvgSanitizer::SNIFF_BYTES)))
+      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject a declared SVG that cannot be read back, rather than pass it unchecked" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should still accept a non-SVG upload when the stored object cannot be read back" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 503, body: ''))
+      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
+      expect(s.reload.settings['errored_pending_url']).to eq(nil)
+    end
+
     it "should reject blank upload sources without fetching" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
       expect(SafeHttp).not_to receive(:get)
