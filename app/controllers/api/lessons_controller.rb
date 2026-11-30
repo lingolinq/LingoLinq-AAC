@@ -176,11 +176,4 @@ class Api::LessonsController < ApplicationController
     end
     render json: JsonApi::Lesson.as_json(lesson, {wrapper: true, permissions: @api_user})
   end
-
-  def destroy
-    lesson = Lesson.find_by_path(params['lesson_id'])
-    return unless exists?(lesson, params['lesson_id'])
-    return unless authorized?(lesson, 'delete')
-    render json: JsonApi::Lesson.as_json(lesson, {wrapper: true, permissions: @api_user})
-  end
 end
