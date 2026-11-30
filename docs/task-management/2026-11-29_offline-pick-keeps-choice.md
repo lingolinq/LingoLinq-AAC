@@ -37,3 +37,23 @@ board images (board JSON is shared across viewers, permissions are per viewer).
 
 Red first: `tests/utils/picture_grabber-test.js` "offline, a picture loaded with a board gets a copy the person
 owns" (mutation: drop the offline clause); `tests/unit/utils/refused-preserve-test.js` for the helper.
+
+## Result
+
+- **Fix:** `services/content-grabbers.js:1584` (comment `:1580-1583` reworded in place); `services/persistence.js:3557`
+  (the replay's save now passes through `forget_refused_preserve`, imported at the end of the file, below every
+  `.eslint-todo` row); new `utils/refused_preserve.js`. Line counts unchanged in both services.
+- **Red first:** "offline, a picture loaded with a board gets a copy the person owns" failed on develop with 1 PUT
+  to the shared record, expected 0 (with a fixture answering like the offline store; without it the same run
+  errored on the missing PUT fixture, the same cause). "online ... is still updated in place" passes before and
+  after (guard).
+- **Mutations:** the offline clause removed is the develop state above (red). The helper with its store push removed
+  turns "clears the flag a refused replay sent" red. Restored from a copy.
+- **Green:** `--filter "/pending media|pending image|save after media|save-waiting|Save waits for uploads|
+  soundGrabber|pictureGrabber|editManager|contentGrabbers|refused preserve|^persistence/i"`: 624 tests, 614 pass,
+  10 skip (none added), 0 fail.
+- **Lint:** `lint:js:ci` new=0.
+- **Not covered:** the one-line call in `sync_changed` has no test of its own (the replay loop has almost no unit
+  coverage); the helper is tested directly. Not run: an offline device sync (needs the app on a device or an
+  offline e2e run); the full Ember suite (CI runs it). If the picture loaded with a board was the person's own, an
+  offline pick now makes an extra copy (harmless).
