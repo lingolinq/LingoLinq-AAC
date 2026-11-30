@@ -584,3 +584,23 @@ speak mode (`capabilities.fullscreen(false)`, services/app-state.js:3290), resol
 `doProcessButtons` then runs `processButtons()` on the controller captured then (app-state.js:3327-3345), guarded only
 by `isDestroyed` (a test's stub controller never sets it). Late runs from that timer: main 8,398 baseline -> 15,063
 with #1420; pool 2,172 -> 3,468. The 500 ms pause hid part of it; the 100 ms pause lets more through.
+
+## STOPPED (Rule #0.13, 2026-11-30): two self-inflicted errors close together
+
+1. The sync.message test's first version read the previous test's destroyed appState (fixed, verified, committed in
+   3e9b898e4).
+2. The fullscreen fix (UNCOMMITTED in this worktree: app/utils/capabilities.js, tests/test-helper.js,
+   tests/unit/utils/fullscreen-check-stops-test.js) put `pending_fullscreen_checks: new Set()` inside capabilities.js's
+   `functions` object, which is copied onto `capabilities` by function_maker (capabilities.js:2332-2338): a non-function
+   entry is treated as a nested object of functions, so the Set never arrives and the global afterEach threw in every
+   test (471 of 472 failed locally). The red test before the fix was correct (the check settled during the next test).
+Resume: define `capabilities.pending_fullscreen_checks = new Set()` outside `functions` (next to the top-level
+assignments near capabilities.js:100), keep `cancel_pending_fullscreen_checks` inside `functions`, rebuild, rerun the
+sample (it then has to pass), falsify (cancel call disabled), commit. Then: one probe run with both fixes in CI.
+
+Persistence (Traci asked, 2026-11-30): NOT covered by the probe. Persistence work continues mostly through IndexedDB
+request callbacks, which the probe does not tag, so a persistence chain resumed through IndexedDB is invisible to it.
+Seen only: persistence-sync's long timers (time_promise 30 s / 120 s, check_remote 15 s) pending at the snapshot.
+Original item 4 suspects (utils/persistence.js check_again 5 s, refresh_data_urls 2 s, behind promise callbacks) are
+not verified either way. Needed: tag IDBRequest/IDBTransaction callbacks and ajax callbacks in the probe, a control
+timer -> IndexedDB -> timer, then re-measure the persistence modules against the baseline.
