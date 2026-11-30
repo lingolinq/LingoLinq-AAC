@@ -215,7 +215,7 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   - Low, FIXED: nothing checked the gate's wiring. `scripts/tests/ci-retry-gate-test.sh` now reads ci.yml:
     two calls, each `|| status=1`, each reaching `exit "$status"` in its step. Mutants (`|| true` at the
     shard call; the full-serial call removed) fail it.
-  - Low, NOT FIXED: no frontend test pins the `[RETRY]` message format in tests/helpers/jasmine.js; a change
+  - Low, NOT FIXED at the time (fixed in the final review below): no frontend test pins the `[RETRY]` message format in tests/helpers/jasmine.js; a change
     to it could stop the gate matching. The QUnit prefix itself was confirmed (qunit.js: lowercase
     "global failure: ").
   - Low, WATCH ITEM: the 100 ms pause and the gate have not run in full-serial order (PRs to develop never
@@ -234,9 +234,51 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   `global failure: ` prefix). A late expect() from an earlier test counts as the current test's assertion
   (`jasmine.js` expect checks only `!assert`), so a retry absorbs it with a warning: the documented gap.
 - FIXED: the shard comment said only a hang stays a warning.
-- FIXED (existed before this PR): the "Timing finding" banner's regex matched three passing leak-check helper
+- FIXED, BUT THE FIX WAS BROKEN (see the final review below): the "Timing finding" banner's regex matched three passing leak-check helper
   test names printed in every main-shard and full-serial run, so any ordinary failure raised it. It now
   matches only non-result lines. Simulated on real full-serial result lines: passing quiet, an ordinary
   failure quiet (was a banner), a queued-fetch failure still a banner.
 - Numbers I had copied from reviewers without checking are replaced by what I verified (39 jobs; the
   boundary count is definition-dependent).
+
+## Final complete review of #1420 at 83a8c50d7 (Traci asked for it): senior-dev and adversarial passes
+
+Senior-dev: REVIEWED=PR lingolinq/LingoLinq-AAC#1420 at 83a8c50d7cb1ef876d4aa6bfae36772b68ac8e80
+Earlier senior-dev passes, verbatim: REVIEWED=PR lingolinq/LingoLinq-AAC#1420 at 13b2d3ec2be47fb441cad181a4a017ddb64d24a8
+and REVIEWED=range 0e55269caa5cbbe33c79cb40f7374aaa751effaf (0e55269caa5cbbe33c79cb40f7374aaa751effaf) ... d7b8769e8 (d7b8769e813f13e51e36b9ef50f3f44555d58ac8) in /home/tracid/LingoLinq-AAC-settle
+
+Every finding below was checked by me before acting (file:line, a log, or a reproduction).
+
+- REAL, my regression, FIXED: the banner condition I wrote in 83a8c50d7 (`grep -v ... | grep -q ...`) runs under
+  `shell: bash`, which GitHub runs as `bash -eo pipefail`. `grep -q` stops at the first match, the first grep
+  dies writing to the closed pipe, the pipeline fails, and the banner is suppressed exactly when it should fire.
+  Reproduced on a 13 MB log with the finding at the start. My earlier simulation put the finding at the last
+  test, the one position where the bug cannot show, so the earlier "FIXED" was wrong. Now one `awk` process reads
+  the whole log (`ci.yml`, both blocks).
+- REAL, FIXED: the structural wiring check missed realistic edits (gate moved above the test run, another log
+  name, `; status=$?`, a bare `exit`, an `if false` wrap, a subshell). New `scripts/tests/ci-ember-run-blocks-test.sh`
+  runs the REAL shard and full serial run blocks from ci.yml under `bash -eo pipefail` against canned logs, with
+  only `npx ember test` replaced. Ten mutants (those six, commented out, `|| true`, `status=0` after, and the old
+  pipe banner) each fail it. The pipe banner was caught only once the canned log carried about 13 MB of console
+  lines after the finding (with result lines only, the first grep wrote almost nothing and the pipe never broke);
+  then 5 of 5 runs failed. The YAML check in ci-retry-gate-test.sh now covers only continue-on-error, which no
+  run-block test can see.
+- REAL, FIXED: no test pinned the `[RETRY]` format the gate parses. `retryMessage` in jasmine.js builds both lines
+  (call sites keep their line counts); post-test-settle-test.js pins exact strings; ci-retry-gate-test.sh uses the
+  same strings as fixtures.
+- REAL (low), FIXED: backticks in log text could close the summary's code block. Both scripts replace them; tests
+  with a four-backtick run and a Markdown link; the mutant without the replacement fails both.
+- REAL (low), FIXED: the gate had no 50-line cap test.
+- TRUE, BEING CHECKED: the 100 ms pause had never run in full serial order (staging's required ember-full-serial).
+  Traci chose a throwaway trial: draft PR #1434 (branch traci/test/full-serial-pause-trial at 83a8c50d7) into
+  staging.
+- NOT REAL: "no senior-dev review has seen the gate" (the final senior pass above covered 83a8c50d7).
+- NOT REAL: hung attempts carry stale or missing failures (`attempt(n)` resets `buffered`; QUnit's global
+  failures go to the same overridden `pushResult`, qunit.js:4387-4391).
+- NOT REAL (the reviewers disagreed; resolved by reading the code): "RSVP rejections skip the gate". Our
+  `start()` installs ember-qunit's adapter (ember-qunit/dist/index.js:107, :180), which does not override
+  `exception`, so the base `exception(error) { throw error; }` (ember-testing/lib/adapters/adapter.js:44) throws
+  out of the run loop and QUnit records it as a global failure. The QUnit adapter that records a plain assertion
+  is not the one installed. Not verified by a run.
+- security-scan red on every PR to develop: websocket-driver 0.8.2, GHSA-pf93-24xc-xgxc, not this PR's defect;
+  PR #1432 bumps it. #1420 cannot merge until security-scan passes; never with `--admin`.

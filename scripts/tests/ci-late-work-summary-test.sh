@@ -56,6 +56,14 @@ for i in $(seq 1 55); do echo '            {"type":"warn","text":"[RETRY] persis
 run "$tmp/many.log"
 printf '%s' "$summary" | grep -qF '(first 50 of 55 shown; the rest are in the raw log)' ; check "over 50 retries: the summary says so" "$?"
 
+# Backticks in log text could close the summary's code block and render the rest as Markdown: they are
+# replaced, so the only backtick runs left in the summary are its own fence lines.
+cat > "$tmp/ticks.log" <<'EOF3'
+            {"type":"warn","text":"[RETRY] persistence-sync - x :: attempt 1 failed: global failure: Error: ```` [link](http://example.com)"}
+EOF3
+run "$tmp/ticks.log"
+check "backticks in log text are replaced in the summary" "$([ "$(printf '%s\n' "$summary" | grep -v '^````$' | grep -c '`')" -eq 0 ]; echo $?)"
+
 run "$tmp/missing.log"
 check "missing log: exits 0" "$status"
 printf '%s' "$summary" | grep -q 'no test log' ; check "missing log: says so" "$?"

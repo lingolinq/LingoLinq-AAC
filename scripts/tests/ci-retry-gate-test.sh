@@ -44,13 +44,38 @@ check "the summary lists the discarded global failures" "$(printf '%s' "$summary
 check "an escaped quote does not cut the line short" "$(printf '%s' "$summary" | grep -qF 'should keep \"quoted\" boards :: attempt 1 hung, discarding: global failure: Error: store destroyed'; echo $?)"
 check "a plain hang is not listed as a global failure" "$(printf '%s' "$summary" | grep -qF 'should back off'; [ $? -ne 0 ]; echo $?)"
 
+# The exact [RETRY] strings tests/helpers/jasmine.js retryMessage produces, pinned by
+# app/frontend/tests/unit/helpers/post-test-settle-test.js ("jasmine retry message"). If the emitter's format
+# changes, that test fails; these keep the gate matched to what it pins.
+cat > "$tmp/pinned.log" <<'EOF2'
+            {"type":"warn","text":"[RETRY] persistence-sync - should sync :: attempt 1 failed: global failure: TypeError: boom | expected 1 to equal 2"}
+            {"type":"warn","text":"[RETRY] persistence-sync - should back off :: attempt 2 hung, discarding: global failure: Error: store destroyed"}
+            {"type":"warn","text":"[RETRY] persistence-sync - should back off :: attempt 1 hung"}
+EOF2
+run "$tmp/pinned.log"
+check "the pinned retryMessage strings: two discarded global failures fail the job" "$(( status == 1 ? 0 : 1 ))"
+check "the pinned retryMessage strings: the count is 2" "$(printf '%s' "$out" | grep -qF '::2 persistence-sync retry attempt(s)'; echo $?)"
+
+# More than 50 discarded global failures: the summary says how many were left out.
+for i in $(seq 1 55); do echo '            {"type":"warn","text":"[RETRY] persistence-sync - case '"$i"' :: attempt 1 failed: global failure: Error: x"}'; done > "$tmp/many.log"
+run "$tmp/many.log"
+check "over 50: the summary says so" "$(printf '%s' "$summary" | grep -qF '(first 50 of 55 shown; the rest are in the raw log)'; echo $?)"
+
+# Backticks in log text could close the summary's code block and render the rest as Markdown: they are
+# replaced, so the only backtick runs left in the summary are its own fence lines.
+cat > "$tmp/ticks.log" <<'EOF3'
+            {"type":"warn","text":"[RETRY] persistence-sync - x :: attempt 1 failed: global failure: Error: ```` [link](http://example.com)"}
+EOF3
+run "$tmp/ticks.log"
+check "backticks in log text are replaced in the summary" "$([ "$(printf '%s\n' "$summary" | grep -v '^````$' | grep -c '`')" -eq 0 ]; echo $?)"
+
 run "$tmp/missing.log"
 check "missing log: exits 0" "$status"
 
-# The wiring in .github/workflows/ci.yml, read as YAML (Ruby's standard library, present on the runner): in
-# each Ember job (ember-shard, ember-full-serial) exactly one step calls the gate, on an uncommented line that
-# starts with the call and ends with `|| status=1`; after it, nothing resets status or exits early, and the step
-# still ends with `exit "$status"`; neither the job nor any of its steps has continue-on-error.
+# The wiring in .github/workflows/ci.yml, read as YAML (Ruby's standard library, present on the runner): a
+# structural check that each Ember job has one gate call ending `|| status=1`, and that neither the job nor any
+# step sets continue-on-error (which no run-block test can see). Whether the gate actually fails the job is
+# proven by running the real run blocks: scripts/tests/ci-ember-run-blocks-test.sh.
 wiring=$(ruby -ryaml -e '
   wf = YAML.load_file(".github/workflows/ci.yml")
   problems = []

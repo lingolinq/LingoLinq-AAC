@@ -179,11 +179,11 @@ function test_wrap(name, instance, befores, afters, lookup) {
         runOnce(function onIdle() {
           cleanupAttempt();
           var failed = buffered.some(function(r) { return r && r.result === false; });
-          if (failed && n < MAX_ATTEMPTS) { console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' failed: ' + buffered.filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | ')); attempt(n + 1); return; }
+          if (failed && n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'failed', buffered)); attempt(n + 1); return; }
           finalize(false);
         }, function onHung() {
           cleanupAttempt();
-          if (n < MAX_ATTEMPTS) { var heldFailures = buffered.filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | '); console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' hung' + (heldFailures ? ', discarding: ' + heldFailures : '')); attempt(n + 1); return; }
+          if (n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'hung', buffered)); attempt(n + 1); return; }
           finalize(true);
         }, 110); // ~10s/attempt, under the raised QUnit timeout
       });
@@ -690,7 +690,7 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
@@ -718,6 +718,15 @@ function isRetryPath(name) {
 function postTestSettleMs(options) {
   if (!options.syncTesting) { return 0; }
   return options.retryPath ? 500 : 100;
+}
+// The [RETRY] line the retry path logs when it discards an attempt's results. scripts/ci-retry-gate.sh and
+// scripts/ci-late-work-summary.sh parse it (the gate fails the job when a discarded failure is QUnit's
+// "global failure: "), so its format is pinned by tests/unit/helpers/post-test-settle-test.js, whose exact
+// strings scripts/tests/ci-retry-gate-test.sh also uses.
+function retryMessage(name, n, kind, results) {
+  var failures = (results || []).filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | ');
+  if (kind === 'hung') { return '[RETRY] ' + name + ' :: attempt ' + n + ' hung' + (failures ? ', discarding: ' + failures : ''); }
+  return '[RETRY] ' + name + ' :: attempt ' + n + ' failed: ' + failures;
 }
 // Decides, records and schedules the pause in one place, so what is recorded is what is scheduled.
 // `timer` defaults to setTimeout; a test passes its own to see the delay without waiting.

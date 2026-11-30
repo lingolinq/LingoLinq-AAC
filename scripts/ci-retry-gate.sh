@@ -21,7 +21,8 @@
 #
 # The annotation carries fixed text only: log text never goes into a workflow command, because a test name
 # or error message could otherwise inject one. The lines themselves go in the job summary. The label must
-# not contain "," or ":" (annotation properties). Tests: scripts/tests/ci-retry-gate-test.sh.
+# not contain "," or ":" (annotation properties). Backticks in log text are replaced in the job summary, so a
+# test name or message cannot close the code block and render as Markdown. Tests: scripts/tests/ci-retry-gate-test.sh.
 
 log="$1"
 label="${2:-Ember tests}"
@@ -37,7 +38,7 @@ echo "::error title=Retry discarded a global failure ($label)::${count} persiste
 {
   echo "### Retries that discarded a global failure ($label): ${count}, failing this job"
   echo '````'
-  printf '%s\n' "$discarded" | sed -n '1,50p'
+  printf '%s\n' "$discarded" | sed -n '1,50p' | tr '`' "'"
   [ "$count" -gt 50 ] && echo "(first 50 of ${count} shown; the rest are in the raw log)"
   echo '````'
 } >> "$out"

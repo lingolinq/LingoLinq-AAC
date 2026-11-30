@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath } from 'frontend/tests/helpers/jasmine';
+import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage } from 'frontend/tests/helpers/jasmine';
 
 /*
  * The pause tests/helpers/jasmine.js test_wrap holds after a sync-mode test before its cleanup.
@@ -57,5 +57,25 @@ module('Unit | Helper | jasmine post-test settle', function() {
     assert.false(isRetryPath('persistence - should store a record'));
     assert.false(isRetryPath('app_state - should set the board'));
     assert.false(isRetryPath('post-test settle wiring, general path - turns sync mode on so the harness pauses after this spec'));
+  });
+});
+
+// The [RETRY] line the retry path logs. scripts/ci-retry-gate.sh fails the Ember job when a discarded failure is
+// QUnit's "global failure: ", so the exact strings below are pinned here and used verbatim as fixtures by
+// scripts/tests/ci-retry-gate-test.sh: changing the format fails this test, not the gate silently.
+module('Unit | Helper | jasmine retry message', function() {
+  test('a failed attempt lists every failure it discards', function(assert) {
+    assert.strictEqual(
+      retryMessage('persistence-sync - should sync', 1, 'failed', [{ result: true, message: 'fine' }, { result: false, message: 'global failure: TypeError: boom' }, { result: false, message: 'expected 1 to equal 2' }]),
+      '[RETRY] persistence-sync - should sync :: attempt 1 failed: global failure: TypeError: boom | expected 1 to equal 2'
+    );
+  });
+
+  test('a hung attempt lists the failures it discards, if any', function(assert) {
+    assert.strictEqual(
+      retryMessage('persistence-sync - should back off', 2, 'hung', [{ result: false, message: 'global failure: Error: store destroyed' }]),
+      '[RETRY] persistence-sync - should back off :: attempt 2 hung, discarding: global failure: Error: store destroyed'
+    );
+    assert.strictEqual(retryMessage('persistence-sync - should back off', 1, 'hung', []), '[RETRY] persistence-sync - should back off :: attempt 1 hung');
   });
 });

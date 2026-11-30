@@ -572,7 +572,7 @@ jobs:
           # A queued fetch or a read on a destroyed service fails this required shard (timing-strict, owner
           # decision when the shards became required). It may be an earlier test's late work, so make the
           # cause hard to miss: an annotation on the PR's checks and a banner in the job summary.
-          if [ "$status" -ne 0 ] && grep -q '^not ok' ember-test.log && grep -vE '^(not )?ok [0-9]+ ' ember-test.log | grep -qE 'leak check: .*on a destroyed service|an Ember Data fetch was still queued when this test ended'; then
+          if [ "$status" -ne 0 ] && grep -q '^not ok' ember-test.log && awk '!/^(not )?ok [0-9]+ / && /leak check: .*on a destroyed service|an Ember Data fetch was still queued when this test ended/ { found = 1 } END { exit !found }' ember-test.log; then
             echo "::error title=Timing finding in Ember shard ${SHARD}::A test left late work behind (a queued Ember Data fetch or a read on a destroyed service). It may be an earlier test's: fix the leak, do not re-run until green. Reproduce one test: npx ember test --query timingStrict=1 --filter \"<test>\" (a pool= query would replace the filter)"
             {
               echo '> [!WARNING]'
@@ -735,7 +735,7 @@ jobs:
           fi
           # A queued fetch or a read on a destroyed service fails this run (timing-strict). Make the cause
           # hard to miss with an annotation and a job-summary banner, as the shards do.
-          if [ "$status" -ne 0 ] && grep -q '^not ok' ember-test.log && grep -vE '^(not )?ok [0-9]+ ' ember-test.log | grep -qE 'leak check: .*on a destroyed service|an Ember Data fetch was still queued when this test ended'; then
+          if [ "$status" -ne 0 ] && grep -q '^not ok' ember-test.log && awk '!/^(not )?ok [0-9]+ / && /leak check: .*on a destroyed service|an Ember Data fetch was still queued when this test ended/ { found = 1 } END { exit !found }' ember-test.log; then
             echo "::error title=Timing finding in full serial Ember run::A test left late work behind (a queued Ember Data fetch or a read on a destroyed service). Fix the leak, do not re-run until green. Reproduce one test: npx ember test --query timingStrict=1 --filter \"<test>\""
             {
               echo '> [!WARNING]'
@@ -984,6 +984,12 @@ jobs:
       # both Ember run blocks call it with `|| status=1` before `exit "$status"`.
       - name: Run Ember retry gate tests
         run: bash scripts/tests/ci-retry-gate-test.sh
+
+      # Runs the real Ember shard and full serial run blocks above against canned logs (bash -eo pipefail):
+      # a discarded global failure fails the job, a hang does not, and the timing banner fires only for a
+      # real timing finding, even near the start of a long log.
+      - name: Run Ember run-block tests
+        run: bash scripts/tests/ci-ember-run-blocks-test.sh
 
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)
