@@ -168,6 +168,30 @@ describe BoardDownstreamButtonSet, :type => :model do
       })
     end
     
+    env_wrap('UPLOADS_S3_BUCKET' => 'uploads-bucket', 'UPLOADS_S3_CDN' => 'https://cdn.example.test', 'OPENSYMBOLS_S3_BUCKET' => nil, 'OPENSYMBOLS_S3_CDN' => nil) do
+      it "should store the CDN address for a button image kept in the uploads bucket" do
+        u = User.create
+        b = Board.create(:user => u)
+        bi = ButtonImage.create(:user => u, :url => 'https://uploads-bucket.s3.amazonaws.com/images/1_1/pic.png')
+        bi2 = ButtonImage.create(:user => u, :url => 'https://s3.amazonaws.com/uploads-bucket/images/1_1/pic2.png')
+        bi3 = ButtonImage.create(:user => u, :url => 'https://images.example.test/pic3.png')
+        b.process({'buttons' => [
+          {'id' => 1, 'label' => 'hat', 'image_id' => bi.global_id},
+          {'id' => 2, 'label' => 'car', 'image_id' => bi2.global_id},
+          {'id' => 3, 'label' => 'cat', 'image_id' => bi3.global_id},
+          {'id' => 4, 'label' => 'dog'}
+        ]})
+        bs = BoardDownstreamButtonSet.update_for(b.global_id)
+        expect(bs).not_to eq(nil)
+        images = bs.data['buttons'].map{|btn| [btn['label'], btn['image']] }.to_h
+        expect(images['hat']).to eq('https://cdn.example.test/images/1_1/pic.png')
+        expect(images['car']).to eq('https://cdn.example.test/images/1_1/pic2.png')
+        expect(images['cat']).to eq('https://images.example.test/pic3.png')
+        expect(images.key?('dog')).to eq(true)
+        expect(images['dog']).to eq(nil)
+      end
+    end
+
     it "should include buttons from downstream boards" do
       u = User.create
       b = Board.create(:user => u)
