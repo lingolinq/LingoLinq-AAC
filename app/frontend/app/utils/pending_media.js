@@ -145,8 +145,11 @@ export function land_media_in_snapshots(manager, id, options) {
     if(options._picked_display_url) { changes.image_url = options._picked_display_url; }
   }
   if(changes.sound !== undefined || changes.sound_id !== undefined) { changes.local_sound_url = null; }
+  // empty is recomputed as editManager.check_button does for the current button: a picture landing
+  // on an empty cell must not come back through redo still marked empty (styles hide .button.empty).
   var apply = function(button) {
     Object.keys(changes).forEach(function(key) { emberSet(button, key, changes[key]); });
+    emberSet(button, 'empty', !emberGet(button, 'label') && !emberGet(button, 'image_id'));
   };
   if(token.landed_on) {
     token.landed_on.forEach(apply);

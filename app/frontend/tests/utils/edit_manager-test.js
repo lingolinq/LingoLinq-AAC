@@ -1521,6 +1521,23 @@ describe('editManager', function() {
         expect(current(9306).get('image_id')).toEqual('img_b_new');
       });
 
+      it("a picture landing on an empty cell is not empty when redo brings it back", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9307, empty: true});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9307, {background_color: 'rgb(255, 255, 0)'});
+        expect(current(9307).get('empty')).toEqual(true);
+        var token = begin_pending_media(current(9307), 'pending_image', 'user');
+        editManager.undo();
+        editManager.change_button(9307, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9307).get('empty')).toEqual(false);
+        editManager.redo();
+        expect(current(9307).get('background_color')).toEqual('rgb(255, 255, 0)');
+        expect(current(9307).get('image_id')).toEqual('img_new');
+        expect(current(9307).get('empty')).toEqual(false);
+      });
+
       it("still clears the redo list for an ordinary edit", function() {
         editManager.setup(board);
         var b = Button.create({id: 9304, label: 'cat'});

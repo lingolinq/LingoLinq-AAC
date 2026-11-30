@@ -70,3 +70,16 @@ copy predates the landing. Fix: a landing patches only the redo copies, never an
 (`stamp_media_order`, `token.order`) were only used for undo copies and are gone. Green: the targeted groups, 336
 tests, 333 pass, 3 skip (existing), 0 fail. The earlier mutation "patch every undo copy" is now the same as the
 bug, and that test plus the new one cover it.
+
+## Codex re-review (2026-11-30): a redo copy stays empty
+
+Codex (P1, `pending_media.js:149`): `land_media_in_snapshots` set the landed `image_id` on each redo copy but never
+recomputed `empty`, which `change_button` does for the current button (`check_button`, `edit_manager.js:1578-1581`:
+`empty = !label && !image_id`). A picture landing on an empty cell after an undo came back through redo still marked
+`empty`, and the styles hide `.button.empty` (`app.scss:8788`, `:8824`). Valid.
+Test first: "a picture landing on an empty cell is not empty when redo brings it back" (empty cell, an edit, upload
+begins, undo, landing, redo). Red on the PR code (redo restored `empty: true`). Fix: `apply` recomputes `empty` the
+same way after the media keys. Green: `--filter "editManager"` 134 tests, 133 pass, 1 skip (existing,
+`copy_board ... swap_library`), 0 fail. Lint: eslint clean on both files. The lesson in
+`learnings-archive/2026-11.md` was also corrected: it still described patching undo copies, which the 11-29 fix
+removed. Not run: a browser run (unit tests drive the same objects); the full Ember suite (CI runs it).
