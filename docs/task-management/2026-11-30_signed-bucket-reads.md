@@ -1,0 +1,64 @@
+# Signed reads of the private uploads bucket (2026-11-30)
+
+**Status:** in progress on `traci/fix/transcription-signed-download`.
+
+## Why
+
+The #1242 production smoke test on 2026-11-30 (synthetic `example` account) converted a sound and a
+video, but the sound was never transcribed. The same `apple.wav` transcribed on staging on 11-29.
+
+## Evidence (production, read-only)
+
+- The worker ran `ButtonSound.schedule_transcription` three times within two seconds of the callback.
+- Google's `serviceruntime.googleapis.com/api/request_count` for `lingolinq-prod` shows two
+  `Speech.Recognize` calls at 14:35 UTC, both answered 200.
+- An anonymous GET of the recording's `.wav` and `.mp3` at
+  `https://lingolinq-prod-uploads.s3.amazonaws.com/<key>` returns 403 (243-byte XML). The same keys
+  through the prod CloudFront host return 200 (`RIFF`, 109,794 bytes).
+- The nonprod uploads bucket answers anonymous reads, which is why staging transcribes.
+- Not observed: Google's response body (not logged). That it was empty is inferred from the two
+  calls plus the stop after two attempts.
+
+## Fact sheet
+
+- CONFIRMED `app/models/button_sound.rb:141-145`: `secondary_url` is
+  `remote_upload_params[:upload_url] + filename`, the bucket's S3 address.
+- CONFIRMED `app/models/button_sound.rb:84`: `schedule_transcription(true)` downloads it with an
+  unsigned `Typhoeus.get` and never checks the status, then base64-encodes whatever came back and
+  posts it to Google (`:85`, `:99`).
+- CONFIRMED `app/models/button_sound.rb:112-136`: no `results` in Google's answer counts as an error;
+  after two errors the gate at `:45` stops scheduling.
+- CONFIRMED `app/models/button_sound.rb:14`: `after_save :schedule_transcription`, so any later save
+  re-enters the gate.
+- CONFIRMED `lib/uploader.rb:710-740`: `Uploader.signed_internal_url` presigns uploads-bucket URLs
+  (both address styles), passes CDN, external and `data:` URLs through, and never raises. Its comment
+  states the bucket blocks all public access. Already used by `extra_data.rb:253`,
+  `converters/utils.rb:117`, `converters/api_json_bundle.rb:47`, `Uploader.remote_zip` and
+  `config/initializers/obf_save_image_hardening.rb:78`.
+
+### Same root cause, other readers (CONFIRMED by grep of every `Typhoeus.get` and
+`upload_url] +` in `app/` and `lib/`)
+
+- `app/controllers/concerns/remote_uploader.rb:21-25` passes the unsigned bucket URL to
+  `ButtonImage#verify_stored_s3_upload!`, whose `fetch_uploaded_object_range` and
+  `fetch_uploaded_object_body` (`app/models/concerns/uploadable.rb:604-619`) GET it unsigned. On a 403
+  both return nil and `verify_stored_s3_upload!` returns true (`uploadable.rb:587-588`), so on
+  production a client-uploaded SVG is never sniffed or sanitized. Static trace; not reproduced on
+  production.
+- `Uploader.generate_zip` (`lib/uploader.rb:900-906`, the recordings zip from
+  `ButtonSound.generate_zip_for`, `button_sound.rb:236`) fetches each `ref['url']` with
+  `OBF::Utils.get_url`, unsigned (gem `obf-0.9.9.3/lib/obf/utils.rb:3-28`). Sound URLs and
+  `secondary_url` are bucket addresses (`media_object.rb:63`, `button_sound.rb:144`). Static trace.
+- The other `upload_url] +` sites only store a URL; they do not fetch it.
+
+## Fix
+
+- Download through `Uploader.signed_internal_url` at all three readers.
+- Transcription: when the download does not succeed, do not call Google; take the existing error
+  path (`transcription_errors += 1`, one more scheduled attempt). Not counting it would leave a
+  persistent failure either never retried or retried on every save with no cap.
+
+## Not in this PR
+
+- Recordings that already used both attempts on production need `transcription_errors` reset: part of
+  the backfill decision already listed on #1242.
