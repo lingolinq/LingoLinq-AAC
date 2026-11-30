@@ -263,7 +263,7 @@ en:
       marking_body: "Output produced by these AI features is marked in a machine-readable way, as required by Article 50(2) of the EU AI Act. This marking always happens for successful AI-generated output. It does not depend on whether you are shown this notice, on your account's jurisdiction, or on any feature setting."
       retention_heading: "How long records are kept"
       retention_vendor_intro: "The AI company itself:"
-      retention_lingolinq_intro: "LingoLinq's own record of an AI request, kept separately for debugging, safety review, usage and billing:"
+      retention_lingolinq_intro: "LingoLinq's own record of an AI request, kept separately for auditing:"
       retention_window: "It is kept for %{months} months and then deleted, for every account."
       retention_ip: "The IP address on any AI request record is removed after %{days} days, for every account."
       retention_account_deletion: "The AI request log tied to an account is deleted when the account itself is deleted."

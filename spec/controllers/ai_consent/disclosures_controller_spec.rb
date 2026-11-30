@@ -40,6 +40,9 @@ describe AiConsent::DisclosuresController, :type => :controller do
       expect(body).to match(/90 days/)
       expect(body).not_to match(/24 months/)
       expect(body).not_to match(/5 years/)
+      # The purpose families agreed to stays; only the window changed (Traci, 2026-11-30).
+      expect(body).to include('kept for auditing')
+      expect(body).not_to match(/debugging|safety review|billing/)
     end
 
     # RENDERED-SURFACE guards. The registry was corrected on 2026-08-02 while this

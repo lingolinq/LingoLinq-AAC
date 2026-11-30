@@ -162,9 +162,12 @@ describe 'AI disclosure rendered surfaces' do
     # sentences were dropped when the tiers were (Scot, 2026-11-10). The banned-claims
     # rows are a denylist that a rewording can slip past; these pin the new wording
     # itself, so removing or replacing it fails the suite whatever is written instead.
-    it 'keeps the business-need intro and the 12-month every-account window in the English Article 50 notice copy' do
+    # The Article 50 notice is versioned (art50_v1) and EU users are recorded as shown it, so,
+    # as with consent version 2, it keeps the purpose it was published with ("kept separately
+    # for auditing"); only its window changes (Traci, 2026-11-30).
+    it 'keeps the published purpose and the 12-month every-account window in the English Article 50 notice copy' do
       expect(rails_locale).to include(
-        %(retention_lingolinq_intro: "LingoLinq's own record of an AI request, kept separately for debugging, safety review, usage and billing:")
+        %(retention_lingolinq_intro: "LingoLinq's own record of an AI request, kept separately for auditing:")
       )
       expect(rails_locale).to include(
         %(retention_window: "It is kept for %{months} months and then deleted, for every account.")
