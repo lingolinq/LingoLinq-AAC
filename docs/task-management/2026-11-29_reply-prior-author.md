@@ -323,5 +323,35 @@ a note into the inbox" (red before the fix: got the note's text). Runs: related 
   act-as, reply page, SMS-in, `utterances#reply`, logs#show equivalence, scope normalisation (`device.rb:406`).
 - Trade-off, recorded at the reviewer's request: a supervisor signed in by modeling password (valet mode) now never
   gets the earlier message quoted when replying to a supervisee's note. Safe direction (valet sessions cannot read
-  logs either), but a loss for that person.
+  a supervisee's logs either), but a loss for that person. (Corrected 2026-11-30: an earlier wording said valet
+  sessions cannot read logs at all; they can read their own account's logs, `user.rb:57`, see below.)
 - Suites at d1e996c4d: 954 examples, 0 failures, 10 pending; user_spec subset 14, 0.
+
+### Codex re-review of c1dee329b (2026-11-30): one P1, CONFIRMED. Fixed in 7f2ebcbeb.
+
+A session signed in by modeling password (valet mode) passed the "reader wrote it" and "shared with you" shortcuts in
+`reply_quote_readable?`, which return before any permission check. Red tests (32ec8c64b), each got the text before the
+fix: a valet sender quoting a note its own account wrote into the inbox (`log_session_spec` "does not let a valet
+session quote a note its own account wrote into the inbox"); a valet viewer on the reply page seeing the account's own
+note, or a sentence shared with the account (`json_api/utterance_spec`).
+
+Proposal (adversarially reviewed before editing): B, one refusal for any valet reader at the top of
+`reply_quote_readable?`, over A, a valet condition on each shortcut. A is not equivalent: a valet session may read its
+OWN account's logs (`user.rb:57` grants `view_detailed` under the 'full' scope, `permissable.rb:152`; logs#show serves
+them), so A would still quote the account's own note on the reply page. The review also found a route around B:
+`utterances#share` with `sharer_id` set to the account's own user name passes the `!= global_id` check and swaps in a
+fresh copy of the account without the valet flag (`utterances_controller.rb:39-43`). CONFIRMED over HTTP by a
+`valet_token_user` controller spec (a2f18ad54, red: got the note's text). Fixed: `share` keeps `@api_user` when
+`sharer_id` resolves to the same account id. The logs#show comment now names the valet exception.
+
+Runs at 7f2ebcbeb: related suites 958 examples, 0 failures, 10 pending; user_spec reply/avatar/logging 31, 0.
+
+Mutations (each alone, restored from the commit): drop the valet line, 4 fail (`log_session_spec:1808`,
+`json_api/utterance_spec:51`, `:62`, `utterances_controller_spec:359`); let share swap in the copy, 1 fails
+(`utterances_controller_spec:359`).
+
+Checked, no defect: the mailer's `@recipient` and act-as's linked user are fresh loads and never valet; act-as needs a
+full sign-in, so `true_reader` is never valet; nothing in `LogSession.message` or `find_reply` re-finds the reader.
+
+Follow-up, pre-existing (not this PR): logs#show lets a valet session read its own account's PRIVATE logs (the
+private-logging check compares identity, and the valet is the owner), and LogSession ids are unprotected.
