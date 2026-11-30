@@ -40,3 +40,21 @@ state"), plus the worse bug the trace found. Traci decided 2026-11-29: fix both 
 Red first, `tests/utils/edit_manager-test.js` "undo/redo during an upload": keeps the loading state after
 undo/redo; keeps the redo list and redo keeps the picture; undo takes the landed picture back off (also with the
 afterRender re-apply); an ordinary edit still clears the redo list.
+
+## Result
+
+- **Red first:** on develop, "keeps the loading state..." failed (the rebuilt button's `pending` was false) and
+  "keeps the redo list..." failed (redo list 0 after the landing, expected 1). The two guard tests passed, as they
+  should.
+- **One existing test caught a first draft:** "change_button should update attributes on the button when found"
+  checks the exact shape of `lastChange`; putting `keep_future` in the details object changed it. The test was
+  left alone: `keep_future` became a second argument to `save_state` instead.
+- **Mutations** (one at a time, restored from a copy): no rebind after undo, lowering only the original button,
+  a landing that clears redo, and patching every undo copy each turned exactly the intended test red.
+- **Green:** `npx ember test --filter "/pending media|pending image|save after media|save-waiting|Save waits for
+  uploads|soundGrabber|pictureGrabber|editManager|contentGrabbers|undo/i"`: 335 tests, 332 pass, 3 skip
+  (existing), 0 fail. After extending the third test: `--filter "/during an upload|change_button|undo\/redo/i"`
+  19 of 19.
+- **Lint:** `lint:js:ci` new=0. `edit_manager.js` and `content-grabbers.js` keep their line counts.
+- **Not run:** a browser run of undo during a held upload (unit tests drive `undo`, `redo` and `change_button`
+  with the same objects); the full Ember suite (CI runs it).
