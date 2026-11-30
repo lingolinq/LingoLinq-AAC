@@ -511,3 +511,26 @@ Full-serial trial #1439 (87828e1ea into staging, DO NOT MERGE, closed): `ember-f
 5,132 passed, 37 skipped, 0 failed; 13 min 48 s, test time 12.3 min (#1434 at 83a8c50d7: 22.6 min, 21.0 min). 0 `not
 ok`, 0 `[RETRY]`, 0 LEAK-CHECK, 0 `[late-read]`, 0 "failed to flush"; `[owner-gone]` 13, redirect 3 and the two
 "Timing finding" matches (workflow text) all equal #1434's run. This closes both reviews' condition.
+
+## Integrity before merge (Traci, 2026-11-30): measure the costs #1420 itself carries
+
+Traci: the speed goal does not count if test integrity is compromised. Three of #1420's "Not covered" items are costs
+of the speed change itself: (1) leftover work's late `expect()` lands in the next test; (2) some leftover work never
+runs before the run ends; (3) leftover work after cleanup may take production delays (never verified). Merge held
+until they are measured and, where real, fixed at the source.
+
+Probe (`tests/helpers/late-work-probe.js`, trial branch `traci/test/late-work-probe`, never merged; draft #1440):
+- Ownership tagged at registration and carried across native timers, backburner (later, debounce, throttle,
+  schedule, scheduleOnce) and RSVP and native promise reactions. Reports: LATE-SCHED (delay >= 50 ms scheduled by
+  an earlier test's work while sync_testing is off), LATE-ASSERT, pending timers (>= 50 ms) never run.
+- Self-checking controls (`late-work-probe control`): timer -> native promise -> 500 ms timer; timer -> RSVP -> 300 ms
+  later; a late assertion. Test C fails if any is not charged to test A.
+- Three wrong turns, each found locally before CI: (a) a QUnit.done summary is dropped by testem (output after the
+  last test is lost): findings now print when first seen plus a cumulative summary every 200 tests; (b) the next
+  test's boot was charged to the previous test, because QUnit and @ember/test-helpers start the next test from a
+  continuation registered while the previous one ran: a late callback whose own frame (directly inside the probe's
+  wrapper) is in test-support.js or auto-import-tests.js (QUnit, via webpack eval) is harness, not leftover work;
+  (c) the probe's own wrappers sat between, so its bookkeeping moved into the tag wrapper (bind for target+method).
+- Local (controls, stashes, app_state; 215 tests, 0 failed): controls detected; harness noise gone; one genuine
+  finding: `app_state: speak_mode_handlers - should trigger an init vocalization if specified` leaves a 500 ms
+  `send` timer that runs with sync mode off during `app_state: global_transition ...`.
