@@ -356,6 +356,21 @@ describe Api::UtterancesController, :type => :controller do
       expect(json['details']['to']).to eq(sup.global_id)
     end
 
+    it "does not let a modeling-password (valet) session quote a note by naming its own account as the sharer" do
+      valet_token_user
+      com = User.create
+      Device.create(user: com)
+      User.link_supervisor_to_user(@user, com)
+      note = LogSession.create(log_type: 'note', user: com, author: @user, device: @device, data: {'note' => {'text' => 'written before'}})
+      utterance = Utterance.create(:user => @user, :data => {'sentence' => 'hello'})
+      post :share, params: {:utterance_id => utterance.global_id, :user_id => com.global_id, :sharer_id => @user.user_name, :reply_id => note.global_id}
+      json = assert_success_json
+      expect(json['shared']).to eq(true)
+      reply = LogSession.where(log_type: 'note', user_id: com.id).order('id DESC').detect { |s| s.id != note.id && s.data['note'] && s.data['note']['text'] == 'hello' }
+      expect(reply).to_not eq(nil)
+      expect(reply.data['note']['prior']).to eq(nil)
+    end
+
     it "should add a notification to the supervisor's feed" do
       token_user
       sup = User.create
