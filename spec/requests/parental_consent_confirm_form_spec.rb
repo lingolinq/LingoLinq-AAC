@@ -162,4 +162,46 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
       expect(response.body).not_to include(I18n.t('eu_ai_parental_consent.revoke_invalid_title'))
     end
   end
+
+  # Withdrawing consent also withdraws the AI data-sharing consent recorded with
+  # the parent's approval. Approval goes through the POST so ai_consent is set
+  # exactly as production sets it (record_parent_ai_consent!).
+  describe 'withdrawal also revokes the AI data-sharing consent' do
+    it 'COPPA withdraw' do
+      u = pending_coppa!('ai_revoke')
+      post '/parental_consent/complete', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_token'] }
+      expect(u.reload.ai_consent_granted?).to eq(true)
+      post '/parental_consent/revoke', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_revoke_token'] }
+      u.reload
+      expect(u.coppa_parental_consent_revoked?).to eq(true)
+      expect(u.ai_consent_granted?).to eq(false)
+      expect(u.settings['ai_consent']['revoked_at']).to be_present
+      ae = AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').to_a
+      expect(ae.length).to eq(1)
+      expect(ae[0].data['source']).to eq('parent')
+    end
+
+    it 'EU AI withdraw' do
+      u = pending_eu!('ai_revoke')
+      post '/eu_ai_parental_consent/complete', params: { user_id: u.global_id, token: u.settings['eu_ai_parental_consent']['parent_consent_token'] }
+      expect(u.reload.ai_consent_granted?).to eq(true)
+      post '/eu_ai_parental_consent/revoke', params: { user_id: u.global_id, token: u.settings['eu_ai_parental_consent']['parent_consent_revoke_token'] }
+      u.reload
+      expect(u.eu_ai_parental_consent_revoked?).to eq(true)
+      expect(u.ai_consent_granted?).to eq(false)
+      expect(AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').count).to eq(1)
+    end
+
+    it 'an account-only approval has no AI consent to revoke and still withdraws' do
+      u = pending_coppa!('ai_revoke_none')
+      u.settings['coppa'].delete('ai_disclosures_version')
+      u.save!
+      post '/parental_consent/complete', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_token'] }
+      expect(u.reload.settings['ai_consent']).to be_blank
+      post '/parental_consent/revoke', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_revoke_token'] }
+      expect(response).to be_successful
+      expect(u.reload.coppa_parental_consent_revoked?).to eq(true)
+      expect(AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').count).to eq(0)
+    end
+  end
 end

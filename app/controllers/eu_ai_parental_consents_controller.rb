@@ -31,14 +31,15 @@ class EuAiParentalConsentsController < ApplicationController
     render 'revoke', layout: 'parental_consent'
   end
 
-  # Does not call revoke_ai_consent!. Whether withdrawal should also clear the
-  # AI data-sharing grant is an open question for reviewers (#1338).
+  # Withdraws EU AI consent, and with it the AI data-sharing consent recorded
+  # at approval.
   def revoke_submit
     prepare_revoke_context
     if @state == :confirm
       if @revoke_user.revoke_eu_ai_parental_consent!(@revoke_token, ip: request.remote_ip, user_agent: request.headers['User-Agent'])
         @success = true
         @state = :revoked
+        revoke_parent_ai_consent!(@revoke_user, 'eu_ai_parental_consent_withdrawn')
         UserMailer.schedule_parent_consent_delivery(:eu_ai_parental_consent_revoked, @revoke_user.global_id)
       else
         settle_refused_write(:prepare_revoke_context)

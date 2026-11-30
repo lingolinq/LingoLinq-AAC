@@ -58,14 +58,15 @@ class ParentalConsentsController < ApplicationController
     render 'revoke', layout: 'parental_consent'
   end
 
-  # POST /parental_consent/revoke. Withdraws consent. Does not call
-  # revoke_ai_consent!; that question is left open for reviewers (#1338).
+  # POST /parental_consent/revoke. Withdraws consent, and with it the AI
+  # data-sharing consent recorded at approval.
   def revoke_submit
     prepare_revoke_context
     if @state == :confirm
       if @revoke_user.revoke_parental_consent!(@revoke_token, ip: request.remote_ip, user_agent: request.headers['User-Agent'])
         @success = true
         @state = :revoked
+        revoke_parent_ai_consent!(@revoke_user, 'parental_consent_withdrawn')
         UserMailer.schedule_parent_consent_delivery(:parental_consent_revoked, @revoke_user.global_id)
       else
         settle_refused_write(:prepare_revoke_context)
