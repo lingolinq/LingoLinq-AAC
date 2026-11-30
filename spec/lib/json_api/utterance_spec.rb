@@ -48,6 +48,28 @@ describe JsonApi::Utterance do
       expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator.reload)['prior']['text']).to eq('time for lunch')
     end
 
+    it "does not quote the account's own note to a valet session viewing the reply page" do
+      communicator = User.create
+      d = Device.create(user: communicator)
+      note = LogSession.create(log_type: 'note', user: communicator, author: communicator, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [communicator.global_id], 'reply_ids' => {'0' => note.global_id}})
+      valet = User.find(communicator.id)
+      valet.assert_valet_mode!
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: valet)['prior']).to eq(nil)
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: User.find(communicator.id))['prior']['text']).to eq('time for lunch')
+    end
+
+    it "does not quote a sentence shared with the account to a valet session viewing the reply page" do
+      speaker = User.create
+      viewer = User.create
+      earlier = Utterance.create(user: speaker, data: {'sentence' => 'want juice', 'share_user_ids' => [viewer.global_id]})
+      utterance = Utterance.create(user: speaker, data: {'sentence' => 'ok', 'share_user_ids' => [viewer.global_id], 'reply_ids' => {'0' => earlier.global_id}})
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: User.find(viewer.id))['prior']['text']).to eq('want juice')
+      valet = User.find(viewer.id)
+      valet.assert_valet_mode!
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: valet)['prior']).to eq(nil)
+    end
+
     it "quotes a note someone else wrote to a full supervisor viewing the reply page" do
       communicator = User.create
       author = User.create

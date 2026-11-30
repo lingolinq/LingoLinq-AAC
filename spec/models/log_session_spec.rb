@@ -1805,6 +1805,23 @@ describe LogSession, :type => :model do
       expect(session.data['note']['prior']).to eq(nil)
     end
 
+    it "does not let a valet session quote a note its own account wrote into the inbox" do
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'written before'}})
+      valet = supervisor.reload
+      valet.assert_valet_mode!
+      session = LogSession.message({recipient: communicator, sender: valet, sender_id: valet.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+      # The same account signed in normally keeps the quote.
+      normal = User.find(supervisor.id)
+      session = LogSession.message({recipient: communicator, sender: normal, sender_id: normal.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session.data['note']['prior']).to eq('written before')
+    end
+
     it "does not let a modeling-only supporter copy a private note into the inbox full supervisors read" do
       communicator = User.create
       communicator.settings['preferences']['private_logging'] = true
