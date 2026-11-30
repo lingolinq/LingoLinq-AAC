@@ -604,3 +604,17 @@ Seen only: persistence-sync's long timers (time_promise 30 s / 120 s, check_remo
 Original item 4 suspects (utils/persistence.js check_again 5 s, refresh_data_urls 2 s, behind promise callbacks) are
 not verified either way. Needed: tag IDBRequest/IDBTransaction callbacks and ajax callbacks in the probe, a control
 timer -> IndexedDB -> timer, then re-measure the persistence modules against the baseline.
+
+## Fullscreen check leak fixed (resumed 2026-11-30 after the stop)
+
+Fix as written under "STOPPED": `capabilities.pending_fullscreen_checks = new Set()` is now a top-level assignment
+next to `capabilities.queued_db_actions` (outside `functions`, so function_maker never sees it);
+`cancel_pending_fullscreen_checks` stays in `functions`; the global afterEach in tests/test-helper.js calls it after
+`sync.cancel_pending_messages()`. Production never calls it.
+- One build. Sample `--filter '/fullscreen|sync|app_state|frame_listener|remote/i'`: 789 tests, 785 passed, 4 skipped,
+  0 failed (the new module's two tests pass; the second waits 700 ms and sees no settle).
+- Falsified (mutant build, cancel call commented out in test-helper.js, restored after): test 2 of
+  `fullscreen-check-stops-test.js` red, test 1 green.
+- Lint: eslint on the three changed files clean; capabilities.js has no `.eslint-todo` rows, so the line shift moves
+  no baseline entry. (A full `lint:js:ci` run here was polluted by a leftover local `dist-test/` folder; CI has none.)
+Next: plan step 1, probe v2 on the trial branch with both fixes cherry-picked.

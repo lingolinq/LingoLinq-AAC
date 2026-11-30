@@ -14,6 +14,7 @@ import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
 import { install_symbol_filters } from 'frontend/utils/symbol_filters';
 import sync from 'frontend/utils/sync';
+import capabilities from 'frontend/utils/capabilities';
 
 QUnit.config.testTimeout = 15000;
 
@@ -55,10 +56,13 @@ QUnit.hooks.afterEach(function(assert) {
     assert.pushResult({ result: false, actual: 'another listener', expected: 'the harness [owner-gone] listener', message: 'this test left the owner-gone listener swapped out (restore its recorder in a finally block or afterEach); the harness listener is now back' });
   }
 });
-// sync.message re-sends a partner message 9 times, 500 ms apart (utils/sync.js); leaving speak mode starts it. Stop a
-// test's pending re-sends when it ends, so they cannot go out during later tests on a later test's connection.
+// Leftover work a test starts when it leaves speak mode, stopped when the test ends so it cannot run during later
+// tests: sync.message re-sends a partner message 9 times, 500 ms apart (utils/sync.js), and capabilities.fullscreen's
+// 500 ms check re-processes the captured controller's buttons when it settles (utils/capabilities.js,
+// services/app-state.js doProcessButtons). Measured with the late-work probe: task log 2026-11-29_ember-post-test-pause.
 QUnit.hooks.afterEach(function() {
   sync.cancel_pending_messages();
+  capabilities.cancel_pending_fullscreen_checks();
 });
 QUnit.done(function() {
   // eslint-disable-next-line no-console
