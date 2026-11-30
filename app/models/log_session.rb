@@ -1317,10 +1317,13 @@ class LogSession < ApplicationRecord
     prior_note =  nil
     if opts[:reply_id]
       # The saved reply shows in the recipient's inbox, which their supervisors can read
-      # (users#alerts). A sender who supervises the recipient chose what to quote, so they must be
-      # able to read it too.
+      # (users#alerts). A sender who supervises the recipient, including a modeling-only supporter
+      # ('model' without 'supervise', user.rb:69), chose what to quote, so they must be able to read
+      # it too.
       readers = [recipient]
-      readers << sender if sender != recipient && recipient.allows?(sender, 'supervise')
+      if sender != recipient && (recipient.allows?(sender, 'supervise') || recipient.allows?(sender, 'model'))
+        readers << sender
+      end
       prior = LogSession.find_reply(opts[:reply_id], sender, recipient, readers)
       return false unless prior && prior[:record_code]
     end

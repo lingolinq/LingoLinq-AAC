@@ -74,6 +74,35 @@ describe JsonApi::Utterance do
       expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator)['prior']['text']).to eq('private')
     end
 
+    it "does not quote the owner's own private note to someone acting as the owner" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      admin = User.create
+      d = Device.create(user: communicator)
+      note = LogSession.create(log_type: 'note', user: communicator, author: communicator, device: d, data: {'note' => {'text' => 'my own'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [communicator.global_id], 'reply_ids' => {'0' => note.global_id}})
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator.reload, true_user: admin)['prior']).to eq(nil)
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator)['prior']['text']).to eq('my own')
+    end
+
+    it "judges a shared sentence by the person acting, and only an exact user id or that user's contacts" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      admin = User.create
+      earlier = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [supervisor.global_id]})
+      reply = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [supervisor.global_id], 'reply_ids' => {'0' => earlier.global_id}})
+      expect(JsonApi::Utterance.build_json(reply, reply_code: 'abcA', permissions: supervisor.reload)['prior']['text']).to eq('want juice')
+      expect(JsonApi::Utterance.build_json(reply, reply_code: 'abcA', permissions: supervisor, true_user: admin)['prior']).to eq(nil)
+      # "<id>0x..." is another user's contact, not this user's.
+      earlier.data['share_user_ids'] = ["#{supervisor.global_id}0xabc"]
+      earlier.save
+      expect(JsonApi::Utterance.build_json(reply.reload, reply_code: 'abcA', permissions: supervisor)['prior']).to eq(nil)
+    end
+
     it "keeps the earlier author on the reply page when the earlier note has no text" do
       communicator = User.create
       supervisor = User.create

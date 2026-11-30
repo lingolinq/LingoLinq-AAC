@@ -1740,6 +1740,7 @@ describe LogSession, :type => :model do
     end
 
     it "does not copy a private note into the recipient's inbox when the sender may not read it" do
+      # (see also the modeling-only supporter case below)
       communicator = User.create
       communicator.settings['preferences']['private_logging'] = true
       communicator.save
@@ -1766,6 +1767,22 @@ describe LogSession, :type => :model do
       session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: supervisor.global_id, notify: 'user_only', message: 'here you go', reply_id: utterance.global_id})
       expect(session.data['note']['prior']).to eq('want juice')
       expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
+    end
+
+    it "does not let a modeling-only supporter copy a private note into the inbox full supervisors read" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      modeler = User.create
+      User.link_supervisor_to_user(modeler, communicator, nil, 'modeling_only')
+      author = User.create
+      Device.create(user: modeler)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'private'}})
+      expect(communicator.reload.allows?(modeler.reload, 'supervise')).to eq(false)
+      session = LogSession.message({recipient: communicator, sender: modeler, sender_id: modeler.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
     end
 
     it "keeps the quote when a supervisor's contact replies to a sentence shared with that contact" do
