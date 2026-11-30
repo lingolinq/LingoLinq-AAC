@@ -105,7 +105,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
         var pollAttempts = 0;
         var pollUntilIdle = function() {
           if ((waiting[current_test_id] || 0) === 0) {
-            var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0; // the general post-test settle, unchanged from develop (kept per Traci, commit c57256633)
+            var settleMs = postTestSettleMs({ syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: false });
             var runCleanup = function() {
               emberRun(function() {
                 cancelHarnessAsyncWork();
@@ -148,7 +148,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
       var pollAttempts = 0;
       var pollUntilIdle = function() {
         if ((waiting[current_test_id] || 0) === 0) {
-          var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0;
+          var settleMs = postTestSettleMs({ syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: true });
           if (settleMs > 0) { setTimeout(onIdle, settleMs); } else { onIdle(); }
         } else if (pollAttempts < maxPoll) {
           pollAttempts++;
@@ -690,10 +690,18 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs};
 
-// The 500 ms pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
-// scheduled runs inside it instead of inside the next test. It is the general settle develop has,
-// kept per Traci's instruction (commit c57256633: removing it is a follow-up, not part of this PR).
-// Leftover work each module scheduled was also traced (task log 2026-10-05_ci-test-stalls.md,
-// session 5) and fixed at its source; the leak check and late-assertion reporting still run.
+// The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
+// scheduled runs inside it instead of inside the next test.
+// - General path: 100 ms (was 500 ms; Traci's decision 2026-11-30). CI trial PR #1413 ran the whole
+//   suite at 100 ms three times, green, with every test making the same number of assertions as at
+//   500 ms; ember-shard-main went from about 20 to about 15 minutes.
+// - persistence-sync's retry path: 500 ms, for its cross-test race (issue #589). With no pause, six of
+//   its tests fail with a global "reading 'settings'" error left by an earlier test's sync.
+// The leak check and late-assertion reporting still run, so a pause too short for some test's leftover
+// work shows up as a failure, not a silent pass. Task log: docs/task-management/2026-11-30_ember-post-test-pause.md.
+function postTestSettleMs(options) {
+  if (!options.syncTesting) { return 0; }
+  return options.retryPath ? 500 : 100;
+}

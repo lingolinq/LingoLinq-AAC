@@ -91,8 +91,9 @@ teardown) and FAILS the test that:
 - leaves a **node under `<body>`**.
 
 The harness also fails late assertions, waits for queued Ember Data fetches before teardown, and
-stops the app's wall-clock pollers before every test. It keeps develop's general 500 ms settle after
-sync-mode tests (per Traci; removing it is a separate, approved change), but a test must not rely on
+stops the app's wall-clock pollers before every test. It keeps a general 100 ms settle after
+sync-mode tests (`postTestSettleMs` in `tests/helpers/jasmine.js`; 500 ms until 2026-11-30, cut per
+Traci after CI trial #1413; removing it is a separate, approved change), but a test must not rely on
 it: a test that needs more time than its own work takes has a leak. `--query leakcheck=report` (log only) is for surveying locally and must never
 be set in CI; `--query leakfields=1` additionally logs singleton data fields a test left changed
 (a survey aid only: much of that is legitimate app state, so it never fails a test).
@@ -218,8 +219,9 @@ or globally, to make a test pass or to let an earlier test's leftover work finis
 (section 7) and fix it where it is scheduled: the test that scheduled the work waits for it or
 cancels it. Exemptions:
 
-- develop's general 500 ms settle after sync-mode tests (kept as is).
-- persistence-sync's retry-path pause for a known race (issue #589).
+- the general 100 ms settle after sync-mode tests (`postTestSettleMs`, `tests/helpers/jasmine.js`).
+- persistence-sync's 500 ms retry-path pause for a known race (issue #589); with no pause, six of its
+  tests fail.
 - `setupTest`'s bounded wait for queued Ember Data fetches (`waitForQueuedStoreFetches`,
   `tests/helpers/index.js`), so a late flush does not hit a destroyed store in the next test. It is
   not a pass either: a test that ends with a fetch still queued is never silently passed. It is
