@@ -637,7 +637,7 @@ module Uploadable
   alias_method :reject_svg_upload, :record_upload_rejection
 
   module ClassMethods
-    # Retries server-side uploads that failed and were kept embedded (url nil, data present).
+    # Retries server-side uploads that failed and kept a stored copy in data: url nil, or an outside address.
     # Runs on a worker (scheduler:dispatch only enqueues it): a candidate row holds the picture
     # in data and again in settings, so records are loaded one at a time. The attempt is counted
     # when it is scheduled, so a backed-up queue does not schedule a record twice and a raise
@@ -645,11 +645,11 @@ module Uploadable
     # minutes of slack keep an hourly run from skipping a whole hour.
     def retry_failed_uploads(limit: 500)
       scheduled = 0
-      ids = self.where(url: nil).where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
+      ids = self.where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
-        next unless record && record.url.nil? && record.settings && record.settings['upload_failed_at']
+        next unless record && record.settings && record.settings['upload_failed_at'] && record.resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
         failures = record.settings['upload_failures'].to_i
         next if failures >= UPLOAD_RETRY_LIMIT
         last = [record.settings['upload_failed_at'].to_i, record.settings['upload_retry_at'].to_i].max

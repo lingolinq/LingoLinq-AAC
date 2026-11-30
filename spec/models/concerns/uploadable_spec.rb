@@ -1333,6 +1333,52 @@ describe Uploadable, :type => :model do
       expect(upload_jobs(bi).length).to eq(1)
     end
 
+    # An outside picture keeps its address in url (check_for_pending, uploadable.rb:110-114); when the
+    # S3 post fails, the downloaded copy is kept in data (store_downloaded_file_fallback!).
+    def failed_outside_image(outside_url)
+      bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'pending_url' => outside_url})
+      Worker.flush_queues
+      bytes = Base64.decode64(png.split(',', 2)[1])
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, headers: {'Content-Type' => 'image/png'}, body: bytes))
+      allow(ImageMagickRunner).to receive(:capture).and_return('1 1')
+      fail_post
+      bi.reload.upload_to_remote(bi.url)
+      Worker.flush_queues
+      bi.reload
+    end
+
+    it "retries a failed outside picture from its stored copy" do
+      bi = failed_outside_image('https://pic.example.com/outside-1.png')
+      expect(bi.url).to eq('https://pic.example.com/outside-1.png')
+      expect(bi.data).to be_present
+      expect(bi.settings['upload_failed_at']).to be_present
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi).length).to eq(1)
+      expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq([Uploadable::UPLOAD_FROM_STORED_DATA_URI])
+      expect(bi.reload.settings['upload_failures']).to eq(1)
+    end
+
+    it "uploads a retried outside picture to S3 and clears the stored copy" do
+      bi = age(failed_outside_image('https://pic.example.com/outside-2.png'), 2)
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      expect(Typhoeus).not_to receive(:get)
+      ButtonImage.retry_failed_uploads
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).not_to eq('https://pic.example.com/outside-2.png')
+      expect(bi.data).to eq(nil)
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+    end
+
+    it "never schedules a library link, which was never uploaded" do
+      bi = ButtonImage.create(user: u, url: 'https://pic.example.com/library-1.png', data: png, settings: {'content_type' => 'image/png'})
+      Worker.flush_queues
+      bi.update_column(:updated_at, 1.hour.ago)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+    end
+
     it "retries a failed SVG through the sweep" do
       bi = failed_image(svg, {'content_type' => 'image/svg+xml', 'data_uri' => svg})
       bi = age(bi, 2)
