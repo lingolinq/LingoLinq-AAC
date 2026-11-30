@@ -73,7 +73,7 @@ var editManager = EmberObject.extend({
 
   setup: function(board, appState, persistence, stashes) {
     editManager.Button = Button;
-    this.controller = board;
+    if(this.controller !== board) { this.auto_image_words = {}; } this.controller = board;
     this.appState = appState;
     this.persistence = persistence;
     this.stashes = stashes;
@@ -2468,7 +2468,7 @@ var editManager = EmberObject.extend({
       var board_id = _this.controller.get('model.id');
       var button = _this.find_button(id);
       var force_refresh = button && button.label && button.image && (button.image.url || '').match(/empty_22_g/i) && !button.text_only;
-      var needs_check = force_refresh || (button && button.label && !button.image && !button.local_image_url && !button.text_only);
+      var needs_check = force_refresh || (button && button.label && !button.text_only && (editManager.clear_stale_auto_image(id, button) || (!button.image && !button.local_image_url)));
       // Batch part-of-speech lookups below — per-button GETs hit Rack::Attack (429) on large boards.
       if(button && button.label && !button.get('background_color') && !button.get('border_color')) {
         var posText = (button.get('vocalization') || button.get('label') || '').trim();
@@ -2482,13 +2482,13 @@ var editManager = EmberObject.extend({
         // silent and never blocks a board save (utils/pending_media.js).
         var pendingButton = button;
         var pendingToken = begin_pending_image(button, 'auto');
-        var startImageId = button.get('image_id');
+        var startImageId = button.get('image_id'), searchedLabel = button.label;
         var outcome = 'superseded';
         var locale = _this.controller.get('model.locale') || 'en';
         // A manual image picked while the lookup or save runs changes image_id;
         // the automatic symbol must not replace it.
         var still_wanted = function(btn) {
-          return !!(btn && btn.label && (!btn.image || force_refresh) && btn.get('image_id') == startImageId);
+          return !!(btn && btn.label && (!btn.image || force_refresh) && btn.get('image_id') == startImageId && editManager.auto_word(btn.label) === editManager.auto_word(searchedLabel));
         };
         var search;
         try {
@@ -2538,7 +2538,7 @@ var editManager = EmberObject.extend({
                   button = _this.find_button(id);
                   if(!button || is_cancelled(pendingToken) || _this.controller.get('model.id') !== board_id || !still_wanted(button)) { return; }
                   var serverId = (image.get && image.get('id')) || image.id;
-                  emberSet(button, 'image_id', serverId);
+                  emberSet(button, 'image_id', serverId); editManager.mark_auto_image(serverId, searchedLabel);
                   emberSet(button, 'image', image);
                   if(imgUrl) {
                     button.set('image_url', imgUrl);
@@ -3017,6 +3017,35 @@ editManager.register_services = function(appStateService, persistenceService, st
   }
   if(persistenceService) { editManager._services.persistence = persistenceService; }
   if(stashesService) { editManager._services.stashes = stashesService; }
+};
+
+// #1399 section 2A: a picture the automatic symbol lookup chose belongs to the word it searched.
+// Keyed by image id, not stored on the Button: undo (clone_state), swaps (raw()) and the Modern
+// page's rebuilds replace Button objects, but keep image_id. A picture picked by hand is a new
+// image record with its own id, so it is never in this map and a rename never touches it.
+// Reset in setup() when the board controller changes.
+editManager.auto_image_words = {};
+
+editManager.auto_word = function(label) {
+  return String(label || '').trim().toLowerCase();
+};
+
+editManager.mark_auto_image = function(image_id, searched_label) {
+  if(image_id) { editManager.auto_image_words[image_id] = editManager.auto_word(searched_label); }
+};
+
+// Called by lucky_symbols before it decides whether to look a word up. A tile renamed after its
+// automatic picture landed must not keep the old word's picture: clear it (through change_button,
+// so it can be undone) and report true so the new word is looked up. Only for a label the person
+// changed (user_modified): find_button rewrites the label of an untouched button to its
+// translation, which is not a rename.
+editManager.clear_stale_auto_image = function(id, button) {
+  var image_id = button && button.get('image_id');
+  if(!image_id || !Object.prototype.hasOwnProperty.call(editManager.auto_image_words, image_id)) { return false; }
+  if(!button.get('user_modified') || editManager.auto_image_words[image_id] === editManager.auto_word(button.get('label'))) { return false; }
+  delete editManager.auto_image_words[image_id];
+  editManager.change_button(id, {image: null, image_id: null});
+  return true;
 };
 
 export default editManager;

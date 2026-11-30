@@ -1600,7 +1600,7 @@ export default Component.extend({
     var to_lookup = [];
     labels.forEach(function(l) {
       var key = (l || '').toLowerCase();
-      if(!key || seen[key] || (Object.prototype.hasOwnProperty.call(cached, key) && !(cached[key] && cached[key].failed && !(opts && opts.skip_failed)))) { return; }
+      if(!key || seen[key] || (Object.prototype.hasOwnProperty.call(cached, key) && !(cached[key] && cached[key].failed && (cached[key].tries || 1) < 2 && !(opts && opts.skip_failed)))) { return; }
       seen[key] = true;
       to_lookup.push(key);
     });
@@ -1653,7 +1653,7 @@ export default Component.extend({
           var next_map = Object.assign({}, _this.get('_label_images') || {});
           states.forEach(function(state) {
             if(state.state === 'fulfilled' && state.value && state.value.word) {
-              next_map[state.value.word] = state.value.failed ? { image_url: null, failed: true } : { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
+              next_map[state.value.word] = state.value.failed ? { image_url: null, failed: true, tries: ((next_map[state.value.word] || {}).failed ? (next_map[state.value.word].tries || 1) : 0) + 1 } : { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
             }
           });
           _this.set('_label_images', next_map);
