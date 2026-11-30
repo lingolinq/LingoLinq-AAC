@@ -29,6 +29,10 @@ let runningLate = null; // { checked, harness } while a tagged callback runs aft
 const lateSched = new Map();
 const lateAssert = new Map();
 const lateRunCounts = { syncOff: 0, syncOn: 0 };
+// Timer callbacks that ran after their owner test ended, by owner module and the code that scheduled them
+// (registration frames, timers only: a stack per promise reaction would be too slow). Compared with a baseline run,
+// a source that ran late there and not here is work that no longer runs after its test (item 2).
+const lateSources = new Map();
 const pending = new Map(); // key -> { owner, what }, for timers of THRESHOLD_MS or more not yet run
 export const controlHits = [];
 
@@ -77,7 +81,7 @@ function bump(map, key, sample, category) {
 
 // onRun (pending-timer bookkeeping) runs inside the wrapper, so the frame directly inside `tagged` is always the
 // callback itself (lateHarness relies on that).
-function tag(fn, owner, onRun) {
+function tag(fn, owner, onRun, src) {
   if (typeof fn !== 'function' || fn[OWNER]) { return fn; }
   const tagged = function() {
     if (onRun) { onRun(); }
@@ -90,6 +94,9 @@ function tag(fn, owner, onRun) {
     try { return fn.apply(this, arguments); } finally {
       if (runningLate && !runningLate.harness) {
         if (syncOff()) { lateRunCounts.syncOff++; } else { lateRunCounts.syncOn++; }
+        if (src !== undefined && !/test-support\.js|auto-import-tests\.js/.test(src)) {
+          bump(lateSources, `${moduleName(owner)} | ${src}`, {});
+        }
       }
       runningOwner = previous; runningBeganDuring = previousBegan; runningLate = previousLate;
     }
@@ -117,7 +124,7 @@ const nativeIds = new Map();
     noteSchedule(fnName, delay);
     const owner = currentOwner();
     const seq = ++nativeSeq;
-    const wrapped = tag(fn, owner, () => pending.delete(`n${seq}`));
+    const wrapped = tag(fn, owner, () => pending.delete(`n${seq}`), `${fnName} ${delay} ms | ${frames()}`);
     const id = original.call(window, wrapped, delay, ...rest);
     if (fnName === 'setTimeout' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`n${seq}`, { owner, what: `${fnName} ${delay} ms | ${frames()}` }); }
     nativeIds.set(id, seq);
@@ -135,12 +142,12 @@ window.requestAnimationFrame = function(fn) { return originalRaf.call(window, ta
 
 // Backburner. The method is a function argument, or a (target, 'methodName') pair.
 // Returns the index of the (now tagged) callback, or -1.
-function tagBackburnerArgs(args, owner, startAt, onRun) {
+function tagBackburnerArgs(args, owner, startAt, onRun, src) {
   for (let i = startAt; i < args.length && i < startAt + 2; i++) {
-    if (typeof args[i] === 'function') { args[i] = tag(args[i], owner, onRun); return i; }
+    if (typeof args[i] === 'function') { args[i] = tag(args[i], owner, onRun, src); return i; }
     if (typeof args[i] === 'string' && args[i - 1] && typeof args[i - 1][args[i]] === 'function') {
       // bind adds no stack frame, so the method itself sits directly inside `tagged`.
-      args[i] = tag(args[i - 1][args[i]].bind(args[i - 1]), owner, onRun);
+      args[i] = tag(args[i - 1][args[i]].bind(args[i - 1]), owner, onRun, src);
       return i;
     }
   }
@@ -154,7 +161,7 @@ function tagBackburnerArgs(args, owner, startAt, onRun) {
     noteSchedule(`backburner.${fnName}`, delay);
     const owner = currentOwner();
     const ref = {};
-    tagBackburnerArgs(args, owner, 0, fnName === 'later' ? () => pending.delete(`b${ref.id}`) : null);
+    tagBackburnerArgs(args, owner, 0, fnName === 'later' ? () => pending.delete(`b${ref.id}`) : null, `backburner.${fnName} ${delay} ms | ${frames()}`);
     const id = original.apply(this, args);
     ref.id = id;
     if (fnName === 'later' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`b${id}`, { owner, what: `backburner.${fnName} ${delay} ms | ${frames()}` }); }
@@ -204,6 +211,7 @@ function summary() {
     console.warn('[LATE-WORK-SUMMARY] ' + JSON.stringify({ category, ...data }));
   };
   out('late-run', { testsDone, counts: lateRunCounts });
+  out('late-run-sources', { distinct: lateSources.size, top: top(lateSources, 250) });
   out('late-sched', { distinct: lateSched.size, total: [...lateSched.values()].reduce((s, v) => s + v.count, 0), top: top(lateSched, 150) });
   out('late-assert', { distinct: lateAssert.size, total: [...lateAssert.values()].reduce((s, v) => s + v.count, 0), top: top(lateAssert, 150) });
   out('pending', { total: pending.size, top: top(pendingByModule, 100) });
