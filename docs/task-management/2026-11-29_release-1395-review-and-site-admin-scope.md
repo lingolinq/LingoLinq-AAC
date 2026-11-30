@@ -16,8 +16,8 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
 2. **Production flags.** From #1395, signed-in users get the stored System Settings list
    (`SystemFeatureSettings.effective_enabled_for`), and an organization's own list replaces the
    default rather than adding to it. Saving the default scope needs `settings['admin']`
-   (`require_site_admin!`); the shared production admin account is an admin-organization manager
-   only, so production returned `{"error":"Site admin required"}`. The default list is being set from the audited
+   (`require_site_admin!`); the account used was then an admin-organization manager only, so
+   production returned `{"error":"Site admin required"}`. The default list is being set from the audited
    console by Scot. The three organizations were reset to the site default.
 3. **PR #1401.** The System Settings picker never showed "Default (LingoLinq)" because
    `canEditSiteWide` read `settings.admin` and the user JSON never sends `settings`. The user JSON
