@@ -2121,9 +2121,9 @@ class User < ApplicationRecord
         'preferred_symbols' => 'opensymbols',
         'word_suggestion_images' => true,
         # NOTE: word_suggestions / word_suggestion_position are intentionally NOT
-        # in this unconditional bucket — they default ON only for NEW users (set
-        # in generate_defaults under `new_record?`), so existing users who never
-        # set word prediction are never silently enabled.
+        # in this unconditional bucket. word_suggestions stays unset (off) until the
+        # person turns it on; generate_defaults seeds only word_suggestion_position,
+        # for NEW users (`new_record?`), so no one is silently enabled.
         'hidden_buttons' => 'grid',
         # Folder display style for sub-folder buttons: 'default' (plain folder
         # face), 'tab_labels', or 'colored_corner'. Assigned at registration so
@@ -2265,11 +2265,12 @@ class User < ApplicationRecord
     if !FeatureFlags.user_created_after?(self, 'symbol_background')
       self.settings['preferences']['symbol_background'] = 'white' if self.settings['preferences']['symbol_background'] == nil
     end
-    # Word prediction defaults ON for NEW users only (set once at registration,
-    # never backfilled) so existing users who never set it stay OFF. The client
-    # gates display on `word_suggestions === true`, so a nil value reads as off.
+    # Word prediction defaults OFF for every account, new ones included: nothing
+    # here seeds `word_suggestions`, and the client gates display on
+    # `word_suggestions === true`, so a nil value reads as off. A user turns it on
+    # in Preferences or with the Speak Mode "Predict" toggle. Accounts created
+    # while new users were seeded ON keep their stored `true`; this is not a backfill.
     if self.new_record?
-      self.settings['preferences']['word_suggestions'] = true if self.settings['preferences']['word_suggestions'] == nil
       self.settings['preferences']['word_suggestion_position'] = 'side_rail' if self.settings['preferences']['word_suggestion_position'] == nil
       # Focused is the home style NEW accounts land on — the stronger-contrast, bolder-cue
       # arrangement, which is what the View menu now presents first and badges "Default".
