@@ -340,6 +340,7 @@ module Uploadable
         self.settings['pending'] = false
         self.settings['data_uri'] = nil
         self.settings['pending_url'] = nil
+        self.settings['errored_pending_url'] = nil
         self.data = nil if self.respond_to?(:data=)
         # Records whose upload failed before transcoding waited for S3 (MediaObject#schedule_transcoding,
         # #1242) can still carry transcoding_attempted from that attempt; let this save schedule it again.
@@ -375,12 +376,14 @@ module Uploadable
   end
 
   # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
-  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy (url nil,
-  # or an outside address with the downloaded copy in data, store_downloaded_file_fallback!), under the
-  # cap and past its back-off, is scheduled; the attempt is counted before the job is queued. Returns
-  # true when it scheduled the upload.
+  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy, and whose url
+  # is still nil or the outside address that copy came from (settings['source_url'], set by upload_to_remote),
+  # under the cap and past its back-off, is scheduled; the attempt is counted before the job is queued. A
+  # successful upload replaces url, so a picture changed in place since the failure, or a protected-library
+  # cache row keyed by its lingolinq:// url (assert_cached_copy), is never retried. Returns true when it
+  # scheduled the upload.
   def retry_upload!
-    return false unless self.settings && self.settings['upload_failed_at'] && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url']) && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
     failures = self.settings['upload_failures'].to_i
     return false if failures >= UPLOAD_RETRY_LIMIT
     last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max

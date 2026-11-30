@@ -78,3 +78,28 @@ this PR's wider candidate query. The repair task selects only `url IS NULL` reco
 `uploadable_spec`, `button_image_spec`, `button_sound_spec`, `scheduler_spec`: 240 examples, 0 failures, 4 pending
 (existing); `repair_embedded_images_spec`, `user_video_spec`: 26 examples, 0 failures. Mutation: restoring
 `self.url.nil?` in `retry_upload!` turns both outside-picture specs red.
+
+## Full review (2026-11-30): the merged rule took any url
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1419 at 6d5bf726a040588d931cc25952fd4bd32bc7e6fb` (senior-dev: approve with
+comments, one stale-state check; adversary: ship with conditions). Both found that the merge with #1426 left
+`retry_upload!` with no check on `url`, while a successful upload replaces `url` (`upload_to_remote` success branch).
+
+- Fact (a): the gate is read in `retry_upload!` (`uploadable.rb`), called by `retry_failed_uploads` and
+  `lib/embedded_image_repair.rb` `queue!`. CONFIRMED.
+- Fact (b): a marked record with a stored copy can have a url that is not the address the copy came from: a failed
+  embedded picture later given a library link (`ButtonImage#process_params` handles `url` only while it is nil, so an
+  outside-address picture cannot be changed in place; my first test assumed it could, and its setup failed in CI), and
+  a protected-library cache row whose url is its `lingolinq://` lookup key (`assert_cached_copy`). CONFIRMED.
+- Fact (c): `settings['source_url']` is set to the outside address by `upload_to_remote` before the download. The
+  repair task loads only url-nil rows (`stuck_scope`), so its behaviour is unchanged. CONFIRMED.
+- `errored_pending_url`: a failed post of a stored copy over 512 KB keeps the whole copy there, and the success branch
+  never cleared it. Every reader ignores it once url is set (`json_api/image.rb` fallback, the repair report, the
+  rejection path is client uploads only), and `assert_cached_copy` read a stale one after a successful upload as a
+  failure. Clearing it on success fixes both and breaks nothing that reads it.
+
+Fix: `retry_upload!` also requires `url.nil? || url == settings['source_url']`; the success branch clears
+`errored_pending_url`. Red first in CI at `7037204d2` (shard 3, 3048 examples, 3 failures): the embedded picture
+given a library link and the cache row were each scheduled, and the copy stayed in `errored_pending_url`. That run is
+the fix reverted. Not changed here (follow-ups): the hourly candidate query no longer uses the url index, so measure
+it on staging; the PR body's line references.
