@@ -1381,8 +1381,12 @@ describe Uploadable, :type => :model do
 
     # retry_upload! uploads the stored copy and then sets url (uploadable.rb upload_to_remote success branch), so it
     # must act only while url is still nil or the address the copy came from (settings['source_url']).
-    it "never retries the old copy of a picture that was changed in place after it failed" do
-      bi = failed_outside_image('https://pic.example.com/outside-3.png')
+    # An embedded picture whose post failed has no url, so an update may still give it one (button_image.rb
+    # process_params handles url only while url is nil); its failure marker and stored copy stay.
+    it "never retries the old copy of a failed embedded picture that was then given a library link" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      expect(bi.data).to be_present
       bi.process({'url' => 'https://pic.example.com/library-2.png'}, {user: u, download: false})
       expect(bi.url).to eq('https://pic.example.com/library-2.png')
       expect(bi.settings['upload_failed_at']).to be_present
