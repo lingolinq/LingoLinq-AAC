@@ -82,14 +82,18 @@ fi
 export PATH="$HOME/.rbenv/bin:$PATH"
 eval "$(rbenv init -)"
 
-# Install Ruby 3.4.4
-print_step "Installing Ruby 3.4.4..."
-if rbenv versions | grep -q "3.4.4"; then
-    echo "Ruby 3.4.4 already installed"
+# Install Ruby 3.4.13
+print_step "Installing Ruby 3.4.13..."
+if rbenv versions | grep -q "3.4.13"; then
+    echo "Ruby 3.4.13 already installed"
 else
-    rbenv install 3.4.4
+    # An existing ruby-build only knows the Ruby versions released before it was cloned.
+    if [ -d "$HOME/.rbenv/plugins/ruby-build/.git" ]; then
+        git -C "$HOME/.rbenv/plugins/ruby-build" pull --ff-only
+    fi
+    rbenv install 3.4.13
 fi
-rbenv global 3.4.4
+rbenv global 3.4.13
 
 # Install bundler
 print_step "Installing bundler..."
