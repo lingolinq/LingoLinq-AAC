@@ -5,13 +5,14 @@
 //
 // One rule set for the three tile surfaces that render the component: the Basic and older
 // board pages (`.button`, position set by app.scss `.button`) and the Modern page
-// (`.md-board-detail-symbol-card`, position: relative). It sits over the picture area, which is
-// empty whenever it shows. Light surface with dark text so it reads on any tile colour and in
-// the Modern dark theme. Text sizes follow the AAC rule (about 30% above web defaults).
+// (`.md-board-detail-symbol-card`, position: relative). It sits at the bottom, over the picture
+// area, which is empty whenever it shows; the label stays visible at the top. Light surface with
+// dark text so it reads on any tile colour and in the Modern dark theme. Text sizes follow the AAC
+// rule (about 30% above web defaults).
 
 .auto-symbol-status {
   position: absolute;
-  top: 4px;
+  bottom: 4px;
   left: 4px;
   right: 4px;
   z-index: 3;
