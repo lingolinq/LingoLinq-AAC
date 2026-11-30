@@ -3554,7 +3554,7 @@ var persistence = Service.extend({
                   return _this.time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object));
+                return record.save(replay_save_options(object)).then(function(saved) { return forget_refused_preserve(item.store, object, saved || record, LingoLinq.store); });
               }
             });
 
@@ -5169,3 +5169,4 @@ persistence.reopen({
 import { is_stale_item, drop_stale_head } from '../utils/url_store_queue';
 import { optional_picture, picture_ms_left } from '../utils/optional_picture';
 import { failure_cause, content_failure, settle_content, content_entry, retry_content, is_content_entry, judge_content, content_warning } from '../utils/board_content_retry';
+import { forget_refused_preserve } from '../utils/refused_preserve';
