@@ -1070,6 +1070,20 @@ describe JsonApi::User do
         hash = JsonApi::User.build_json(u, permissions: User.create)
         expect(hash.key?('admin')).to eq(false)
       end
+
+      it "should be absent when an admin who can model for the account views another admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        viewer = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(viewer.user_name, true)
+        viewer.reload
+        expect(viewer.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: viewer)
+        expect(hash['permissions']['model']).to eq(true)
+        expect(hash.key?('admin')).to eq(false)
+      end
     end
 
     describe "site_admin" do

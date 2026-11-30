@@ -15,9 +15,13 @@ Make the user JSON's `admin` flag follow the same rule as `site_admin`
 - (a) Read: `lib/json_api/user.rb` `build_json`, the `args.key?(:permissions)` block. Frontend
   readers of a user's `admin` all read the session user or the current user (`routes/database.js`,
   `routes/system-settings.js`, `routes/beta-feedback-admin.js`, `controllers/application.js`,
-  `controllers/organization/telemetry.js`, `services/telemetry.js`,
-  `components/dashboard/authenticated-view.js`). Every other `admin` reader in the frontend is the
-  organization's own field (`models/organization.js`).
+  `controllers/organization/telemetry.js`, `services/telemetry.js`, `utils/admin_nav.js`
+  `isSiteAdmin`, `components/dashboard/authenticated-view.js`). The session user is always the
+  viewer's own record. The current user is too, except in speak-as or modeling, where
+  `services/app-state.js` sets it to the person being spoken as, fetched with the supervisor as the
+  viewer. Every other `admin` reader in the frontend is the organization's own field
+  (`models/organization.js`). Correction after the proposal review: the first draft missed
+  `admin_nav.js` and the speak-as case.
 - (b) Shapes of the viewer passed as `:permissions`: the user itself (own record, sign-up, export),
   another signed-in user, or nil. Under masquerade the request's user is the person acted as, so
   their record is still their own.
@@ -46,6 +50,19 @@ show (3). Before the change: 5 failures, all the "absent" cases; the two own-rec
   this flag.
 - **Kept as is:** the value stays `true`-or-absent (not `false`) to keep this change to who
   receives it.
-- **Risks:** a client that cached another user's record keeps a stale `admin: true` for that record
-  until it is replaced; no frontend reader uses it (fact sheet a).
+- **Risks:** in speak-as, the admin nav slot, the "Admin" role label and forced-on telemetry used
+  to follow the person being spoken as; they no longer do, which is the intended subject (the
+  supervisor's own flag was never on that record). A client that cached another user's record keeps
+  a stale `admin: true` for it until the record is replaced.
 - **Mutation that must turn the tests red:** dropping the `own_record?` condition.
+
+## Proposal review (adversary, at `d49de55ba`)
+
+Verdict: proceed with A, with changes. Applied, each checked against the code:
+- Medium: the red tests could not tell A from B or from gating on `permissions['model']`, because
+  every "absent" viewer held only `view_existence`. Added an example whose viewer is an
+  admin-organization manager with `model` on the account (`app/models/user.rb:87`); red before the
+  change.
+- Low: fact sheet (a) corrected above.
+- Low: `own_record?` is checked before `user.admin?`, so reads of another account skip the
+  admin-organization lookup (`Organization.admin`, `app/models/organization.rb:568`).
