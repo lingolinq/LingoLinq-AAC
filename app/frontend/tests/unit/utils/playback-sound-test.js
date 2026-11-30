@@ -1,7 +1,7 @@
 import { module, test } from 'qunit';
 import { device_sound_for, with_device_sound } from 'frontend/utils/playback_sound';
 import editManager from 'frontend/utils/edit_manager';
-import Button from 'frontend/utils/button';
+import EmberObject from '@ember/object';
 
 module('Unit | Utility | playback_sound', function() {
   const remote = 'https://example.com/hello.mp3';
@@ -49,13 +49,15 @@ module('Unit | Utility | playback_sound', function() {
   // Swipe and inflection-grid presses speak through this clone (controllers/application.js
   // _activateButtonWithOptions, utils/edit_manager.js inflection select). A data: copy (no file storage) is not in
   // persistence.url_cache, so the clone must carry it or the press plays the remote address offline.
+  // A plain object stands in for utils/button.js: a real Button's init runs findContentLocally, whose sound lookup
+  // reads the data store after the test ends (caught by tests/helpers/leak-check.js).
   test('overlay_button_from keeps the device copy of the sound', function(assert) {
     assert.expect(2);
     const saved = editManager.Button;
-    editManager.Button = saved || Button;
+    editManager.Button = EmberObject;
     try {
       const data = 'data:audio/mpeg;base64,AAAA';
-      const source = Button.create({ id: '1_5', label: 'walk', sound_id: '1_9', local_sound_url: data });
+      const source = EmberObject.create({ id: '1_5', label: 'walk', sound_id: '1_9', local_sound_url: data });
       const overlay = editManager.overlay_button_from(source);
       assert.true(overlay.get('overlay'), 'it is the overlay clone');
       assert.strictEqual(overlay.get('local_sound_url'), data);
