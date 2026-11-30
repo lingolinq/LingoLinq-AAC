@@ -351,3 +351,22 @@ Critical or High.**
   `findRecord('self')`, `routes/system-settings.js`, `routes/database.js`) and signs in again sends
   `X-As-User-Id` on `/token` and the code check. Not reproduced. Raised with Traci: fold in (clear
   the masquerade when a sign-in attempt starts) or follow up.
+
+## Lessons (for learnings-archive/2026-11.md, to land in its own PR so this one does not conflict there)
+
+
+- **`session.confirm_authentication` is the one door every sign-in goes through** (password,
+  Google pop-out, Google one-time token, Google account link), and it saved whatever it was handed.
+  The server's `/token` answer for an account that must enter a 2FA code carries `missing_2fa` and a
+  token valid only for the code check (scopes `['none']`); saving it meant a reload on the code
+  screen restored a half signed-in app with no way back to the prompt (#1403). Guard the shape at
+  that one function, not at each caller. When a response can come back in a "not finished yet"
+  shape, list which callers can receive it before deciding where the check goes.
+- **An Ember dev build served by Rails also answers `/api/v1/*` from Mirage**, like `ember serve`
+  without `--proxy` (see the 2026-10-28 entry). For a Playwright check against a local Rails
+  server, build with `--environment production`, then rerun `rake extras:assert_js` so Rails serves
+  the new bundle and not the copy it made from the previous build.
+- **The ESLint baseline is line-anchored, so place new tests below the baselined rows** of a legacy
+  test file (a new `describe` at the end) rather than next to the related tests. A guard that has to
+  sit above baselined rows in app code cannot avoid shifting them; that needs an approved re-anchor.
+Source: docs/task-management/2026-11-29_2fa-code-screen-session.md.
