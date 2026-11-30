@@ -126,7 +126,8 @@ describe Api::CallbacksController, :type => :controller do
         u = User.create
         expect(GoSecure).to receive(:nonce).with("security_nonce").and_return("abcdefg")
         expect(GoSecure).to receive(:nonce).with("transcoding_key").and_return("abcdefg")
-        bs = ButtonSound.create(:user => u, :settings => {
+        # The url ends with full_filename (an uploaded file), so the save queues the transcode.
+        bs = ButtonSound.create(:user => u, :url => 'https://lingolinq-test-uploads.s3.amazonaws.com/sounds/4/3/0-something.wav', :settings => {
           'full_filename' => 'sounds/4/3/0-something.wav'
         })
         # The prefix embeds Time.now.to_i captured inside schedule_transcoding (media_object.rb).

@@ -587,7 +587,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
                 'hidden_link' => !!bv[:hidden],
                 'visible_level' => visible_level,
                 'linked_level' => linked_level,
-                'image' => image && image.url,
+                'image' => image && Uploader.fronted_url(image.url),
                 'hc' => image && image.settings['hc'],
                 'image_id' => button['image_id'],
                 'sound_id' => button['sound_id'],

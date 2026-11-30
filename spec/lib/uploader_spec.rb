@@ -2443,6 +2443,30 @@ describe Uploader do
     end
   end
 
+  describe "fronted_url_map" do
+    env_wrap('UPLOADS_S3_BUCKET' => 'uploads-bucket', 'UPLOADS_S3_CDN' => 'https://cdn.example.test', 'OPENSYMBOLS_S3_BUCKET' => 'symbols-bucket', 'OPENSYMBOLS_S3_CDN' => nil) do
+      it 'should list only buckets that have a CDN' do
+        expect(Uploader.fronted_url_map).to eq([
+          ['https://uploads-bucket.s3.amazonaws.com/', 'https://cdn.example.test/'],
+          ['https://s3.amazonaws.com/uploads-bucket/', 'https://cdn.example.test/']
+        ])
+      end
+
+      it 'should agree with fronted_url for every entry' do
+        Uploader.fronted_url_map.each do |from, to|
+          expect(Uploader.fronted_url(from + 'images/pic.png')).to eq(to + 'images/pic.png')
+        end
+        expect(Uploader.fronted_url('https://symbols-bucket.s3.amazonaws.com/pic.png')).to eq('https://symbols-bucket.s3.amazonaws.com/pic.png')
+      end
+    end
+
+    env_wrap('UPLOADS_S3_BUCKET' => nil, 'UPLOADS_S3_CDN' => 'https://cdn.example.test', 'OPENSYMBOLS_S3_BUCKET' => nil, 'OPENSYMBOLS_S3_CDN' => nil) do
+      it 'should be empty without a bucket' do
+        expect(Uploader.fronted_url_map).to eq([])
+      end
+    end
+  end
+
   describe "sanitize_url" do
     it 'should sanitize correctly' do
       expect(Uploader.sanitize_url("http://127.0.0.1:25/%0D%0AHELO")).to eq(nil)

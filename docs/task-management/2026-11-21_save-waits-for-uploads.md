@@ -197,6 +197,9 @@ board; the browser answers only the S3 POST (held until the test opens its gate,
   already been used previously in the same computation" (`editManager.update_color_key_id`,
   `utils/edit_manager.js:1248`). Same on develop, so pre-existing and outside this change; the
   assertion is stripped in production builds, where close may work. Separate follow-up.
+  Fixed 2026-11-23 on `traci/fix/basic-button-settings-close` (the write came from the settings
+  component's teardown, not from edit_manager itself), and the Basic recording test runs again: see
+  `2026-11-23_basic-button-settings-close.md`.
 - Seen on the drop path: a failed drop's own "Upload failed" error shares the single flash slot with
   this change's "did not upload, so the board was not saved" message, which replaces it.
 
