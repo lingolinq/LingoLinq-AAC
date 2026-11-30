@@ -1,8 +1,9 @@
 import {
   setupApplicationTest as upstreamSetupApplicationTest,
-  setupRenderingTest as upstreamSetupRenderingTest,
   setupTest as upstreamSetupTest,
 } from 'ember-qunit';
+import { setupRenderingContext } from '@ember/test-helpers';
+import { runBootTimersNow } from './boot-timers';
 import { primeAllServices } from './persistence-stub';
 import QUnit from 'qunit';
 import { fetchProbeDelay, timingStrict } from './fetch-probe';
@@ -31,10 +32,17 @@ function setupApplicationTest(hooks, options) {
   // setupMirage(hooks); // ember-cli-mirage
 }
 
+// ember-qunit's setupRenderingTest is setupTest followed by a beforeEach returning
+// setupRenderingContext(this) (node_modules/ember-qunit/dist/index.js). It is composed here so the
+// boot timers can run early between the two: see tests/helpers/boot-timers.js.
 function setupRenderingTest(hooks, options) {
-  upstreamSetupRenderingTest(hooks, options);
-
-  // Additional setup for rendering tests can be done here.
+  upstreamSetupTest(hooks, options);
+  hooks.beforeEach(function() {
+    return runBootTimersNow();
+  });
+  hooks.beforeEach(function() {
+    return setupRenderingContext(this);
+  });
 }
 
 // Ember Data queues a fetch and sends it a tick later (FetchManager.scheduleFetch flushes from a

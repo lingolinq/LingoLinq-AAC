@@ -311,3 +311,53 @@ Draft PR #1434 from traci/test/full-serial-pause-trial (83a8c50d7) into staging,
 `ember-full-serial` green, 5,163 tests, 5,121 passed, 37 skipped, 0 failed, 0 `[RETRY]` lines, 0 timing findings,
 22.6 min (log 1.08 MB). `ember-shard-main` 15.2 min, pool 7.7 min, `rspec-full` 16.7 min. The 100 ms pause now has one
 green run in full serial order.
+
+## Scope widened (Traci, 2026-11-30): #1420 merges only once ember-shard-main is about 10 min
+
+The PR's purpose is the 10-minute goal, so the remaining speed work lands on this branch.
+
+## 2a: rendering-test setup waits out app-boot timers
+
+Fact sheet:
+- (a) Where the wait is read: ember-qunit `setupRenderingTest` = `setupTest` then a `beforeEach` returning
+  `setupRenderingContext(this)` (node_modules/ember-qunit/dist/index.js:50-59), which renders and awaits `settled()`
+  (node_modules/@ember/test-helpers/.../setup-rendering-context.js:241-243). `settled()` waits until no run-loop timer
+  is pending. CONFIRMED.
+- (b) What is pending at setup (probe `?teardownprobe=1`, worktree LingoLinq-AAC-2s-probe, 3 two-factor-settings
+  tests, setup 2,029 to 2,090 ms, body 8 to 12 ms): app-state `setup` domain sync 500 ms (app/services/app-state.js:263);
+  `session.restore` -> `invalidate` -> `stashes.flush`: `flush_db_id` backstop 500 ms (stashes.js:338) and the flush
+  backstop 1,500 ms (stashes.js:245); `check_scanning` 1 s from the `monitor_scanning` observer (app-state.js:2040),
+  whose callback schedules `retry_images` 1 s (app-state.js:2085). The 2 s scanning chain is the critical path. CONFIRMED.
+- (c) Side effect a test may rely on: `check_scanning`'s delayed half resets the shared `buttonTracker` flags
+  (app-state.js:2077-2090), clearing what an earlier test left. Cancelling the timers would drop that. CONFIRMED by
+  reading; the tests that mention `check_scanning` (focus-words-article50, highlight) only describe it in comments.
+
+Options (Traci chose A, 2026-11-30): A, run the boot timers early in the test helper; B, cancel them and copy the
+buttonTracker reset by hand (every missed effect becomes a cross-test leak); C, app-side changes (rejected: production
+timing for scanning users must not change; cancelling only the stash backstop saves nothing here since the 2 s chain
+dominates).
+
+Fix: `tests/helpers/boot-timers.js` `runBootTimersNow`, between `setupTest` and `setupRenderingContext` in
+`tests/helpers/index.js`. It moves the earliest pending timer due within 2.5 s to now, lets backburner run it, yields a
+macrotask, and repeats (at most 25 steps), so the timers keep their order. It throws if backburner's private timer
+list changes shape.
+
+Test: `tests/unit/helpers/boot-timers-test.js`. Red before the fix (setup 2,079 ms against a 1,000 ms limit); the
+buttonTracker-reset test passes before and after. Mutations that must turn it red: drop the hook (setup slow); cancel
+instead of run (reset test fails).
+
+Local results (2026-11-30, filtered runs, timingStrict=1):
+- With the fix: two-factor-settings tests 2,029 to 2,090 ms -> 62 to 81 ms. In a 103-test sample
+  (boot timers, two-factor-settings, create-board-new, boards on this device, highlight, focus-words) tests over 1 s
+  went from 35 (hook dropped) to 5; the 5 left (create-board-new language picker about 3.1 s, boards on this device
+  offline heading about 2.1 s, and the new test below) are not setup waits.
+- Falsification 1 (hook dropped): the timing test fails, setup 2,036 ms. Falsification 2 (cancel instead of run): not run yet.
+- The test's first version timed leftovers from earlier tests too (2,041 ms after `user/board-detail prediction hold`,
+  82 ms alone); it now awaits `settled()` before starting the clock.
+- EXPOSED, pre-existing: `Unit | Component | create-board-new steppers: rows and columns stepped with +/- survive typing
+  labels` leaves a real `/api/v1/search/symbols` request in flight (create-board-new.js run_batch -> persistence.ajax,
+  no stub). Its callback reads a destroyed app's `persistence`/`stashes` (request_token). Reproduced with only the two
+  steppers tests before the new test: the leak check fails the new test. With the hook dropped, the same order shows no
+  leak: the next rendering test's 2 s boot wait let the request return after the new app replaced the globals. So the
+  fix can expose late reads that the 2 s wait used to hide, in any rendering test that follows a leaky one. The full
+  list needs a CI run (the full suite is never run locally).
