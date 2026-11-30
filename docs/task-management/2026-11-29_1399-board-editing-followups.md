@@ -10,7 +10,8 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | 1. False "Failed to save board" on Basic | Done (b36841b58). Dev check after deploy still open |
 | 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
 | 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
-| 4 to 8 | Not started |
+| 4. New-board wizard grid size | Done (8d3566aab test, cf49d83ca fix); dialogs checked in the running app |
+| 5 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
 
@@ -274,3 +275,39 @@ are not set up on dev or staging yet because they cost money; check as soon as S
 - `ember serve` started under `flock ~/.cache/lingolinq-locks/ember.lock` holds the lock for its whole life, so
   every `ember test` waits silently behind it. Stop the server (`fuser -k <port>/tcp`) before a test run, or
   start the server without the lock when you know no build will collide.
+
+## Section 4: the new-board wizard grid size (2026-11-30)
+
+- Decisions (Traci): typing never reshapes the grid (2026-11-28); at Create, "shrink" means the near-square
+  grid that holds the words, in the order typed (4 words: 2 x 2), and more words than spaces offers to grow
+  the grid rather than dropping words (2026-11-30).
+- Cause: `create-board-new.js` `autoFitGrid` observed `model.grid.labels` and set the near-square size on every
+  change unless `grid_size_chosen` was set; nothing set it when the default 5 x 6 was left alone. Create already
+  had a partial-board dialog, but its shrink option was "drop empty rows and columns" (4 words: 1 x 4). Words past
+  the grid were dropped on save (`_completeSaveBoard` places a button only when row < rows and col < cols).
+- Fix: the observer and `grid_size_chosen` are gone. `utils/board_grid.js` gains `fit_grid` (the old auto-fit
+  formula, gaps typed between words count, trailing blanks do not) and an `overflow` count in `analyze_grid`.
+  The gate (`_confirm_grid_completeness`): more words than spaces opens the new `confirm-grow-board` ("Grow to
+  R x C" or go back); fewer opens `confirm-partial-board` with "Keep" and "Shrink to" option cards, each with a
+  `GridSizePreview` (shaded cells); no smaller near-square grid: the plain "Save board" as before; full: no dialog.
+  Edits in `create-board-new.js` keep every `.eslint-todo` line in place (new helpers fill the observer's lines).
+- Not changed: `components/new-board.js` has the same observer, but nothing in the app opens that modal (only
+  its own file and the `modal-container` branch name it), and removing it would shift its lint-baseline lines.
+- Tests: 167/167 in the targeted run (board_grid, the dialogs, the preview, the steppers, CreateBoardNewComponent).
+  Falsified with three mutants in one build (the pre-fix wizard file, overflow forced to 0, a preview that never
+  shades): 12 red, each for its own reason. Old-rule tests rewritten under Traci's decision (listed in 8d3566aab).
+- Browser: the wizard page cannot render in a local development build, on develop too (see follow-ups), so the
+  three dialogs were opened in the running app with the options the gate builds from the real `analyze_grid` /
+  `fit_grid`: 4 words on 5 x 6 shows Keep 5 x 6 (30 cells, 4 shaded) and Shrink to 2 x 2 (4 of 4); 3 words on 2 x 2
+  shows only Save board; 33 words on 5 x 6 shows Grow to 6 x 6 (33 of 36). Each choice returns its result. The
+  full wizard flow needs a check on dev after deploy (deployed builds strip the assertion).
+
+### Follow-ups found in section 4 (not fixed here)
+
+- Local development builds cannot render `/create-board-new` (develop too): Ember Data asserts "You attempted to
+  update `<IdentifierArray:board>.length`, but it had already been used previously in the same computation". First
+  read by a `link-to` in `account-rail`, then updated when the wizard creates its new board record during the same
+  render. Deployed (production) builds strip the assertion.
+- The save drops gaps typed between words whenever the board has pictures, colours or a translation lookup
+  (`_completeSaveBoard` uses the filtered `parsed_labels`), while the preview and the completeness gate keep them.
+
