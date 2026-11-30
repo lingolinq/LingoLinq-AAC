@@ -5,8 +5,8 @@ import editManager from '../utils/edit_manager';
 // #1399 section 2B. The message on an edit-mode tile when its automatic symbol lookup left it
 // without a picture. Reads @button.auto_symbol_status, set by utils/edit_manager.js lucky_symbols:
 // 'failed' (the search failed; Try again looks the word up again) or 'none' (the word has no
-// symbol). Used on the Basic page (templates/user/board-alt/index.hbs), the older board page
-// (templates/board/index.hbs) and the Modern page (components/board-detail-grid.hbs).
+// symbol). Used by the Basic and older board pages, which both render templates/board/index.hbs
+// (routes/user/board-alt/index.js templateName), and the Modern page (components/board-detail-grid.hbs).
 export default class AutoSymbolStatusComponent extends Component {
   get status() {
     var button = this.args.button;

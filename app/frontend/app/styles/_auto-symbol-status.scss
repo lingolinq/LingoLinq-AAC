@@ -3,8 +3,8 @@
 // without a picture (#1399 section 2B; components/auto-symbol-status).
 // =============================================================================
 //
-// One rule set for the three tile surfaces that render the component: the Basic and older
-// board pages (`.button`, position set by app.scss `.button`) and the Modern page
+// One rule set for the two tile surfaces that render the component: the Basic and older board
+// pages, which share templates/board/index.hbs (`.button`, positioned by its inline style), and the Modern page
 // (`.md-board-detail-symbol-card`, position: relative). It sits at the bottom, over the picture
 // area, which is empty whenever it shows; the label stays visible at the top. Light surface with
 // dark text so it reads on any tile colour and in the Modern dark theme. Text sizes follow the AAC
