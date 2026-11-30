@@ -183,9 +183,10 @@ Commits: 0ee710294 (red tests), 81a072d03 (fix), 1dcf5beb6 (message at the botto
   on a failed search (only if `still_wanted`, so an old word's failure never marks a renamed tile), 'none'
   when the word has no symbol; cleared when a lookup starts, a picture lands, or change_button changes the
   label or picture. With 2C, an upstream outage now reaches the 'failed' path instead of looking like 'none'.
-- `components/auto-symbol-status` shows "Picture search failed" + Try Again, or "No picture found", on the Basic
-  (`templates/user/board-alt/index.hbs`), older (`templates/board/index.hbs`) and Modern
-  (`components/board-detail-grid.hbs`) tiles. Styles in `styles/_auto-symbol-status.scss` (`@use` from app.scss).
+- `components/auto-symbol-status` shows "Picture search failed" + Try Again, or "No picture found", on the Basic and
+  older pages (both render `templates/board/index.hbs`: `routes/user/board-alt/index.js` templateName) and the
+  Modern page (`components/board-detail-grid.hbs`). CORRECTION: an earlier version of this entry named
+  `templates/user/board-alt/index.hbs`, which no route renders; the line added there was taken back in 137bf7210. Styles in `styles/_auto-symbol-status.scss` (`@use` from app.scss).
 - Keeping Try Again off the tile (traced by a search agent, key lines re-checked): Basic and the older page
   select a tile on mouseup/touchend in `utils/raw_events.js`, before any click, so `.auto-symbol-status` was
   added to `ignored_region`; Modern selects on the card's click, stopped by the button's click handler;
@@ -201,8 +202,43 @@ Commits: 0ee710294 (red tests), 81a072d03 (fix), 1dcf5beb6 (message at the botto
   Try Again retries with no Button Settings; Enter on it retries and, with the service back, the picture lands
   and the message goes; a word with no symbol shows "No picture found". The first version covered the label, so
   it moved to the bottom.
-- Seen, not changed: on Basic a tile with no picture shows a broken-image icon with its label as alt text
-  (also on "Safe" in the local data); existing behaviour, not part of #1399 section 2.
+- Broken-image icon on a Basic tile with no picture: fixed in 137bf7210 (Traci: fix in this PR). Cause: the
+  edit-mode template drew `<img src={{button.local_image_url}}>` with no src; an `<img>` without src never fires
+  onerror, so `Button.broken_image` (utils/button.js) never swapped in `square.svg`. The picture is now drawn only
+  when there is one, as the Speak Mode render does (`utils/button.js` fast_html, `local_image_url` check).
+  Side effect: on a tile with no picture, a tap where the broken icon was opens Button Settings on the General
+  tab instead of the Picture tab (`utils/raw_events.js` `.symbol` branch); the icon was about 16 px.
+  Browser: the label-only tile and "Safe" show no broken icon.
+
+### Section 2C: a real outage, end to end (2026-11-29)
+
+Local Rails started with `https_proxy=http://127.0.0.1:9` (a dead port), so every OpenSymbols call failed for
+real; no scripted answers in the browser. Basic and Modern: `GET /api/v1/search/symbols` -> 503 from our
+controller (`Completed 503` in 12 ms in the Rails log), and the tile shows "Picture search failed / Try Again".
+
+### Where Scot's 503s came from (dev and staging logs, read-only, 2026-11-29)
+
+- The 503s on `/api/v1/search/symbols` are on `lingolinq-web-dev` (8 since 11-20), 67 bytes, about 0.5 s. Cloud
+  Run's own error: "the HTTP response was malformed or connection to the instance had an error".
+- Cause: the Puma worker CRASHED: `ethon-0.15.0/lib/ethon/easy/operations.rb:30: [BUG] Bus Error` (or
+  `Segmentation fault`) in libcurl `easy_perform`. Stack for the 16:57:31 one:
+  `search_controller.rb:44` -> `uploader.rb:1258` -> `open_symbols.rb:163/40/13` -> `generate_new_token`
+  (`open_symbols.rb:334`, the token POST) -> Typhoeus -> Ethon `easy_perform`. A crashed worker drops every
+  request in flight on it, so Cloud Run answers them 503.
+- NOT specific to the symbol search: 60+ such crashes on dev and staging since 11-15 (none earlier in the
+  ~30-day retention window). Most common Ruby frames above Typhoeus: `models/concerns/extra_data.rb:253`
+  (29, board extra-data fetch), `models/board.rb:246`, `api/button_sets_controller.rb:23/53/57`,
+  `board_downstream_button_set.rb`, `open_symbols.rb:334` (6), `word_data.rb:1158`.
+- Ruled out: libcurl signal timeouts (Typhoeus sets `nosignal: true` by default, easy_factory.rb:103); the Puma
+  7.2.2 upgrade #1318 (reached dev 11-16 01:13 UTC, after the first crash 11-15 05:26 UTC); the sanitize bump
+  #1315 (lockfile changed only the nokogiri constraint).
+- Open lead, NOT verified: `lib/safe_http.rb` `build_resolve_slist` hands a curl slist to `FFI::AutoPointer`
+  (freed on GC). If it is freed while a pooled easy handle still points at it, that is a use-after-free that
+  crashes later, unrelated requests. SafeHttp predates the crashes (July), but #1299 (11-12/13) routed more
+  fetches through it.
+- Production not checked: reading `lingolinq-prod` logs was refused by the session's permission check.
+- Not fixed in #1404: an app-wide native crash in all outbound HTTP needs its own diagnosis and PR (infra, dual
+  review). Pending Traci's decision.
 
 ### Lessons
 
