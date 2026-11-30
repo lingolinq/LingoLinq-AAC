@@ -100,8 +100,10 @@ helper's answer for `to_speak.sound`. `obj`, `button_to_speak` and the log are u
 - "with a recorded sound saved on the device plays the device copy and logs the remote address": red before the
   fix (plays the remote address).
 - "with a recorded sound not saved on the device plays the remote address": guard, green before and after.
-- Mutation that must turn the first red: remove the helper call in `doSpeak`. A second mutation, making the
-  helper write `obj.sound`, must fail the log assertion.
+- `tests/unit/utils/playback-sound-test.js`: one test per address shape in fact (b).
+- Mutation 1, must turn the device-copy test red: restore `var to_speak = button_to_speak;` in `doSpeak`.
+- Mutation 2, must fail its log assertion: keep the fix and also set `obj.sound = heard` in `doSpeak` (the device
+  address leaking into the logged press).
 
 ## Not in this change
 
