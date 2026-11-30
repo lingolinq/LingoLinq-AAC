@@ -11,10 +11,11 @@ import * as QUnit from 'qunit';
 // the earliest pending timer THIS test scheduled (its hooks included; see firstIdThisTest), moves its due
 // time to now, lets backburner run it through its own run loop, yields a macrotask so promise work it
 // started can settle, and repeats. A timer an earlier test left behind is not touched: it fires at its own
-// time, as before, where the detectors look. This test's pending timers run in their order, one per step. A timer that one of them schedules is due at (now + its wait) on this compressed
-// clock (backburner sets a due time when it schedules), so it can run ahead of an older timer it would
-// have followed: retry_images (1 s after check_scanning's callback) now runs before the 1.5 s flush
-// backstop, which it used to follow. Those two are independent. Their effects still happen; this
+// time, as before, where the detectors look. This test's pending timers run in their order, one per step.
+// A timer that one of them schedules is due at (now + its wait) on this compressed clock (backburner
+// sets a due time when it schedules), so it can run ahead of an older timer it would have followed:
+// retry_images (1 s after check_scanning's callback) now runs before the 1.5 s flush backstop, which it
+// used to follow. Those two are independent. Their effects still happen; this
 // matters because check_scanning's delayed half resets the shared buttonTracker flags each boot.
 //
 // Reads backburner's private timer list ([executeAt, id, target, method, args, stack] per timer, sorted
