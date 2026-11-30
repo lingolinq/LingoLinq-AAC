@@ -685,7 +685,7 @@ var persistence = Service.extend({
     try {
       var args = (_this.eventual_store || []).shift();
       if(args) {
-        _this.store.apply(_this, args);
+        track_eventual_write(_this, _this.store.apply(_this, args)); // in flight until it settles: a sync's result waits for it (utils/sync_write_drain.js)
         keepGoing = _this.eventual_store && _this.eventual_store.length > 0;
       } else if(_this.refresh_after_eventual_stores && _this.refresh_after_eventual_stores.waiting) {
         _this.refresh_after_eventual_stores.waiting = false;
@@ -2371,7 +2371,7 @@ var persistence = Service.extend({
       // sequence needed to get from A to B
       var track_buttons = _this_sync.sync_buttons(synced_boards);
 
-      var complete_sync = track_buttons.then(function() {
+      var complete_sync = track_buttons.then(function() { return _this_sync.await_sync_writes(user_id); }).then(function() { // the result waits for the boards' queued writes (await_sync_writes, last reopen below; #1341)
         var last_sync = (new Date()).getTime() / 1000;
         if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force, writes_before)) { // a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
           var sync_stamps = _this_sync.get('sync_progress.sync_stamps'); var board_roots = _this_sync.get('sync_progress.board_roots') || {}; var answered = answered_refs(_this_sync.get('sync_progress')); // answered: boards the server really answered for (utils/sync_board_fallback.js note_answered); // which board each one was reached from, for Sync Details (utils/sync_rollup.js)
@@ -5137,7 +5137,32 @@ persistence.reopen({
   cancel_sync: function() {
     this.drop_follow_up_syncs({error: "canceled"});
     if(this.get('sync_progress') && !this.get('sync_progress.canceled')) { this.pause_automatic_sync(); }
-    return this._super(...arguments);
+    var res = this._super(...arguments);
+    // A sync waiting for its queued writes stops waiting, after the cancel is recorded above, and ends as cancelled
+    // (end_canceled_sync). The writes go on in the background.
+    if(this._sync_write_drain) { this._sync_write_drain.stop(); }
+    return res;
+  },
+  // Before a root sync reports its result: wait until the records it queued for the device (the adapter's
+  // store_eventually, both persistence copies) are written, at most SYNC_WRITES_MS (`sync_write_limit_ms` in tests).
+  // The status stays 'syncing' meanwhile, so the drawer keeps saying it is saving. At the limit, each board the sync
+  // downloaded that is not yet on the device becomes an error, so the sync ends 'finished' and Sync Details lists the
+  // board as not saved. Supervisees' syncs run inside the root sync, so only the root waits; Cancel stops the wait
+  // (cancel_sync above). Issue #1341, docs/task-management/2026-11-29_sync-success-after-writes.md.
+  await_sync_writes: function(user_id) {
+    var _this = this;
+    if(this.get('sync_progress.root_user') != user_id) { return RSVP.resolve(); }
+    var owners = eventual_owners(this);
+    if(!writes_pending(owners)) { return RSVP.resolve(); }
+    var drain = drain_eventual_stores(owners, { limit_ms: this.sync_write_limit_ms || SYNC_WRITES_MS });
+    this._sync_write_drain = drain;
+    return drain.promise.then(function(res) {
+      if(_this._sync_write_drain === drain) { _this._sync_write_drain = null; }
+      var progress = _this.get('sync_progress');
+      if(res.result !== 'timed_out' || !progress || progress.canceled) { return; }
+      var unsaved = unsaved_board_errors(progress, i18n.t('sync_board_not_saved_yet', "Not saved on this device yet. Sync again to save it."));
+      if(unsaved.length > 0) { _this.set('sync_progress.errors', (progress.errors || []).concat(unsaved)); }
+    });
   },
   // The device's copy of a board, when it opens offline (utils/board_device_copy.js usable_copy), or a rejection. By
   // global id: a key lookup scans every board row (#1212). Used by board_lookup's reload branch above.
@@ -5169,3 +5194,4 @@ persistence.reopen({
 import { is_stale_item, drop_stale_head } from '../utils/url_store_queue';
 import { optional_picture, picture_ms_left } from '../utils/optional_picture';
 import { failure_cause, content_failure, settle_content, content_entry, retry_content, is_content_entry, judge_content, content_warning } from '../utils/board_content_retry';
+import { eventual_owners, track_eventual_write, writes_pending, drain_eventual_stores, unsaved_board_errors, SYNC_WRITES_MS } from '../utils/sync_write_drain'; // a sync's result waits for its queued writes (#1341)

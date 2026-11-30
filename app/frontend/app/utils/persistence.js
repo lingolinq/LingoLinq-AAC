@@ -676,7 +676,7 @@ var persistence = EmberObject.extend({
     try {
       var args = (persistence.eventual_store || []).shift();
       if(args) {
-        persistence.store.apply(persistence, args);
+        track_eventual_write(persistence, persistence.store.apply(persistence, args)); // in flight until it settles: a sync's result waits for it (utils/sync_write_drain.js)
         keepGoing = persistence.eventual_store && persistence.eventual_store.length > 0;
       } else if(persistence.refresh_after_eventual_stores.waiting) {
         persistence.refresh_after_eventual_stores.waiting = false;
@@ -4640,3 +4640,5 @@ import { is_permanent_upload_url } from './permanent_upload';
 import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';
 import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
+import { register_eventual_owner, track_eventual_write } from './sync_write_drain'; // a sync's result waits for this module's queued writes too (#1341)
+register_eventual_owner(persistence); // the module-local instance the Ember Data adapter's findRecord queues on (utils/sync_write_drain.js)

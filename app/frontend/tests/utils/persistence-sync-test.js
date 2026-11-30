@@ -5960,13 +5960,19 @@ describe("persistence-sync", function() {
   // record every 200 ms. The sync said "succeeded" while boards were still queued or being written, and closing the
   // app then lost them. LingoLinq.sync_testing writes at once, so these tests queue the board as the app does: with
   // sync_testing off for the call, which arms the module's 100 ms timer. `write` decides when the device write of that
-  // board answers. The status is recorded when it leaves 'syncing', the moment the drawer shows the result.
+  // board answers. `walk_ends` 'writing' ends the walk once that write has started (the timer took the board off the
+  // queue and it is in flight); 'queued' holds the timer, so the board is still queued when the walk ends. The status
+  // is recorded when it leaves 'syncing', the moment the drawer shows the result.
   function utilsModuleOwn(prop) {
     var saved = window.persistence;
     window.persistence = null; // the Proxy then hands back the utils module-local instance, the one the adapter calls
     try { return persistence[prop]; } finally { window.persistence = saved; }
   }
-  function syncWithQueuedBoardWrite(write) {
+  function releaseUtilsTimer() {
+    if(utilsModuleOwn('eventual_store_timer') === 'held by test') { persistence.eventual_store_timer = null; } // no set trap: lands on the module instance
+  }
+  function syncWithQueuedBoardWrite(write, walk_ends) {
+    releaseUtilsTimer();
     cancelSyncTailWork();
     unloadSyncStoreRecords();
     persistence.set('sync_progress', null);
@@ -5974,16 +5980,17 @@ describe("persistence-sync", function() {
     persistence.set('sync_status_error', null);
     persistence.set('sync_log', null);
     var state = {done: false, board_written: false, write_started: false, at_result: null};
-    var real_store_internal = capabilities.dbman.store_internal;
-    stub(capabilities.dbman, 'store_internal', function(store, record, success, error) {
-      if(store === 'board' && String(record && record.id).indexOf('1_78') !== -1) {
+    // The module's harness stubs storage.store to write settings only (primeSyncHarness); this board's write is
+    // answered here, as the device would.
+    var harness_store = lingoLinqExtras.storage.store;
+    stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+      if(store === 'board' && record && record.id === '1_78') {
         state.write_started = true;
-        write(function() {
-          real_store_internal.call(capabilities.dbman, store, record, function(res) { state.board_written = true; success(res); }, error);
+        return new RSVP.Promise(function(resolve) {
+          write(function() { state.board_written = true; resolve(record); });
         });
-      } else {
-        real_store_internal.call(capabilities.dbman, store, record, success, error);
       }
+      return harness_store.call(lingoLinqExtras.storage, store, record, key);
     });
     stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
     stubOnPersistence('sync_user', function() { return RSVP.resolve(); });
@@ -5993,8 +6000,13 @@ describe("persistence-sync", function() {
       var queue_it = utilsModuleOwn('store_eventually');
       var was_testing = LingoLinq.sync_testing;
       LingoLinq.sync_testing = false;
+      if(walk_ends === 'queued') { persistence.eventual_store_timer = 'held by test'; } // a timer already set: store_eventually only queues
       try { queue_it('board', {board: {id: '1_78', key: 'fred/queued', name: 'Queued'}}, null); } finally { LingoLinq.sync_testing = was_testing; }
-      return RSVP.resolve();
+      if(walk_ends === 'queued') { return RSVP.resolve(); }
+      return new RSVP.Promise(function(resolve) {
+        var check = function() { if(state.write_started) { resolve(); } else { setTimeout(check, 10); } };
+        check();
+      });
     });
     queryLog.defineFixture({
       method: 'GET',
@@ -6015,6 +6027,7 @@ describe("persistence-sync", function() {
   }
   function endQueuedWriteSync(state) {
     state.stop_observing();
+    releaseUtilsTimer();
     stashes.persist('last_sync_status', null);
     persistence.set('sync_status_error', null);
     cancelSyncTailWork();
@@ -6028,7 +6041,20 @@ describe("persistence-sync", function() {
 
   it("should not report a sync as succeeded while a board it downloaded is still being written to the device", function() {
     db_wait(function() {
-      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 1500); }); // a slow device write
+      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 1500); }, 'writing'); // a slow device write
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.board_written).toEqual(true);
+        expect(state.at_result.queued).toEqual(0);
+        expect(state.at_result.status).toEqual('succeeded');
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should not report a sync as succeeded while a board it downloaded is still queued for the device", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 0); }, 'queued');
       waitsFor(function() { return state.done && state.at_result; }, 10000);
       runs(function() {
         expect(state.at_result.board_written).toEqual(true);
@@ -6042,7 +6068,7 @@ describe("persistence-sync", function() {
   it("should end a sync whose board write never lands within the time limit, listing the board as not saved", function() {
     db_wait(function() {
       stub(persistenceTarget(), 'sync_write_limit_ms', 300);
-      var state = syncWithQueuedBoardWrite(function() { }); // the device never answers
+      var state = syncWithQueuedBoardWrite(function() { }, 'writing'); // the device never answers
       waitsFor(function() { return state.done && state.at_result; }, 10000);
       runs(function() {
         expect(state.at_result.status).toEqual('finished');
@@ -6060,7 +6086,7 @@ describe("persistence-sync", function() {
       stub(persistenceTarget(), 'sync_write_limit_ms', 60000);
       var state = syncWithQueuedBoardWrite(function() { // the device never answers; Cancel is pressed while it waits
         setTimeout(function() { persistence.cancel_sync(); }, 300);
-      });
+      }, 'writing');
       waitsFor(function() { return state.done; }, 10000);
       runs(function() {
         expect(persistence.get('sync_status')).toEqual(null);
