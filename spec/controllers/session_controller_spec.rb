@@ -1339,6 +1339,7 @@ describe SessionController, :type => :controller do
       expect(json['valid_2fa']).to eq(false)
       expect(json['token']).to_not eq(nil)
       expect(json['token']['set_2fa']).to eq("otpauth://totp/LingoLinq:#{@user.user_name}:?secret=#{@user.settings['2fa']['secret']}&issuer=LingoLinq")
+      expect(json['token']['missing_2fa']).to eq(true)
 
       totp = ROTP::TOTP.new(@user.settings['2fa']['secret'], issuer: 'LingoLinq')
       code = totp.at(Time.now)
@@ -1350,6 +1351,9 @@ describe SessionController, :type => :controller do
       expect(json['scopes']).to eq(['full'])
       expect(json['token']).to_not eq(nil)
       expect(json['token']['set_2fa']).to eq(nil)
+      # The frontend saves this token as the session only when it no longer says missing_2fa
+      # (app/frontend/app/services/session.js confirm_authentication, #1403).
+      expect(json['token']['missing_2fa']).to eq(nil)
     end
   end
 
