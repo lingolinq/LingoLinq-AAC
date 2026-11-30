@@ -87,7 +87,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
   // this bounded auto-retry absorbs that residual so it can't fail CI on good PRs.
   // A genuinely broken test still fails all attempts and is reported. All OTHER modules
   // take the general path below (no retry; it waits for returned promises).
-  var retryOn = name.indexOf('persistence-sync') !== -1;
+  var retryOn = isRetryPath(name);
   QUnit.test(name, function(current_assert) {
     var _this = this;
     assert = current_assert; reportLateAssertions(assert);
@@ -105,7 +105,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
         var pollAttempts = 0;
         var pollUntilIdle = function() {
           if ((waiting[current_test_id] || 0) === 0) {
-            var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: false, name: name };
+            var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: retryOn, name: name };
             var runCleanup = function() {
               emberRun(function() {
                 cancelHarnessAsyncWork();
@@ -148,7 +148,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
       var pollAttempts = 0;
       var pollUntilIdle = function() {
         if ((waiting[current_test_id] || 0) === 0) {
-          var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: true, name: name };
+          var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: retryOn, name: name };
           applyPostTestSettle(settleOptions, onIdle);
         } else if (pollAttempts < maxPoll) {
           pollAttempts++;
@@ -690,7 +690,7 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
@@ -709,6 +709,12 @@ export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afte
 // watched globals in timing-strict runs and leftover stubs or DOM (tests/helpers/leak-check.js), and
 // uncaught errors. The real guard for the change is the per-test comparison of results and assertion
 // counts in the trial. Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
+// Whether a test takes the retry path (persistence-sync only, issue #589), from its full name (describe
+// names + " - " + it text). The one place the path is decided: test_wrap's `retryOn`, which picks the
+// path and is passed as `retryPath` to applyPostTestSettle on both.
+function isRetryPath(name) {
+  return String(name).indexOf('persistence-sync') !== -1;
+}
 function postTestSettleMs(options) {
   if (!options.syncTesting) { return 0; }
   return options.retryPath ? 500 : 100;

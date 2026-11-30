@@ -969,6 +969,11 @@ jobs:
       - name: Run rspec gate tests
         run: bash scripts/tests/ci-rspec-gate-test.sh
 
+      # Pins scripts/ci-late-work-summary.sh (report only, called by the Ember shard and full serial jobs),
+      # including that every persistence-sync retry is raised as a warning with the failure it discarded.
+      - name: Run Ember late-work summary tests
+        run: bash scripts/tests/ci-late-work-summary-test.sh
+
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)
       # block, and an empty diff, a git-quoted path, or a

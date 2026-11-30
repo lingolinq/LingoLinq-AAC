@@ -11,6 +11,10 @@
 #   [late-read]     a read or write on a destroyed service, logged instead of failed outside a
 #                   timing-strict run (a local run without ?timingStrict=1)
 #   [owner-gone]    late work from an earlier test skipped by an owner guard
+#   [RETRY]         a persistence-sync test attempt failed or hung and was retried (tests/helpers/jasmine.js
+#                   retry path, issue #589). The retry DISCARDS that attempt's results, including a global
+#                   failure an earlier test's leftover work caused, so each one is raised as a warning
+#                   annotation and listed with its discarded failure, never left only in the raw log.
 # The harness self-tests in Unit | Helper | waitForQueuedStoreFetches leave fetches queued on purpose
 # and log [queued-fetch] every run; they are not late work and are left out.
 # A test name may hold an escaped quote, so a line runs to the first unescaped quote.
@@ -22,6 +26,20 @@ out="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 if [ ! -f "$log" ]; then
   echo "### Late work ($label): no test log (the test step did not run)" >> "$out"
   exit 0
+fi
+
+retries=$(grep -oE '\[RETRY\] ([^"\\]|\\.)*' "$log" 2>/dev/null || true)
+if [ -n "$retries" ]; then
+  count=$(printf '%s\n' "$retries" | grep -c .)
+  echo "::warning title=Retried Ember test attempts ($label)::${count} persistence-sync test attempt(s) failed or hung and were retried; a retry discards that attempt's results. See the job summary for each test and the failure it discarded."
+  {
+    echo "### Retried test attempts ($label): ${count}, each one's results discarded by the retry"
+    echo '```'
+    printf '%s\n' "$retries" | head -50
+    echo '```'
+  } >> "$out"
+else
+  echo "### Retried test attempts ($label): none" >> "$out"
 fi
 
 lines=$(grep -oE '\[(queued-fetch|owner-gone|late-read)\] ([^"\\]|\\.)*' "$log" 2>/dev/null \

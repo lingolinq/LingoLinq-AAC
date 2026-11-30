@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting } from 'frontend/tests/helpers/jasmine';
+import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath } from 'frontend/tests/helpers/jasmine';
 
 /*
  * The pause tests/helpers/jasmine.js test_wrap holds after a sync-mode test before its cleanup.
@@ -9,8 +9,9 @@ import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting } from 'fr
  * - persistence-sync's retry path keeps 500 ms for its known cross-test race (issue #589): with no
  *   pause, six of its tests fail with a global "reading 'settings'" error from a previous test's sync.
  * - No pause without sync mode. itAsync tests take no pause on either path.
- * This pins the table and that applyPostTestSettle schedules what it records; the general path's call
- * site is checked by "post-test settle wiring" in tests/utils/jasmine_waitsfor-test.js.
+ * This pins the table, which tests take the retry path (isRetryPath, the one value both call sites pass),
+ * and that applyPostTestSettle schedules what it records. The general path's applied value is also checked
+ * end to end by "post-test settle wiring" in tests/utils/jasmine_waitsfor-test.js.
  * Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
  */
 module('Unit | Helper | jasmine post-test settle', function() {
@@ -48,5 +49,13 @@ module('Unit | Helper | jasmine post-test settle', function() {
     assert.true(ran);
     assert.false(timerUsed);
     assert.deepEqual(postTestSettleTesting.last(), { name: 'not sync mode', retryPath: false, ms: 0 });
+  });
+
+  test('only tests whose full name contains persistence-sync take the retry path', function(assert) {
+    assert.true(isRetryPath('persistence-sync - should sync'));
+    assert.true(isRetryPath('persistence-sync boards - should keep a board'));
+    assert.false(isRetryPath('persistence - should store a record'));
+    assert.false(isRetryPath('app_state - should set the board'));
+    assert.false(isRetryPath('post-test settle wiring, general path - turns sync mode on so the harness pauses after this spec'));
   });
 });

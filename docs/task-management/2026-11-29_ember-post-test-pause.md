@@ -147,6 +147,25 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
 - Leftover work that quietly writes the next test's live state, or runs after restoreStubs(): no detector.
 - Leftover work that no longer runs at all before the run ends (about 5 percent of the probe's pairs): a
   regression that made one throw used to fail CI and now cannot.
-- Leftover work after cleanup takes production delays (sync_testing off); not observed, not verified.
-- The retry call site passing the general argument would go unnoticed by the self-tests.
-- CI does not count `[RETRY]` lines.
+- Leftover work that outlives the pause runs inside the next Jasmine-style test, where a late expect()
+  counts as that test's own (Traci chose option A, 2026-11-29: documented, detectors not built).
+
+## Option A follow-ups (Traci, 2026-11-29): items 4, 5 and 6 in this PR
+
+- Item 5, FIXED: the path is decided once. `isRetryPath(name)` (test_wrap's `retryOn`) is passed as
+  `retryPath` at both call sites, so no hand-written value can disagree with the path that runs. A plain
+  QUnit test pins `isRetryPath`; the mutant (always false) turns it red. Best practice applied: one source
+  of truth for the decision instead of a self-test per call site.
+- Item 6, FIXED (report, not fail): `scripts/ci-late-work-summary.sh`, which the Ember shard and full serial
+  jobs already call, raises every `[RETRY]` line as a warning annotation and lists each retried attempt with
+  the failure it discarded in the job summary. Still report-only (exit 0): the retry exists to absorb the
+  #589 race, so failing on it would defeat it; switching to fail is one line. Pinned by
+  `scripts/tests/ci-late-work-summary-test.sh` in codex-review-tests (removing the reporting fails 4 cases).
+- Item 4, CHECKED (local): a probe tagged every timer with the test that started its chain and logged any
+  timer of 1,000 ms or more scheduled by an earlier test's leftover work while sync mode was off. The paused
+  modules (1,267 tests) gave 0 records at 500 ms, 100 ms and 0 ms. A positive control (a test whose leftover
+  work schedules a 2 s timer during a following non-sync test) gave exactly that one record, so the probe
+  sees what it looks for. Leftover work that lands in the next sync-mode test runs with that test's short
+  delays, which is not the concern. Local only: CI is slower.
+- Verification of 5 and 6: unit and wiring tests 8 of 8; the paused set, 1,275 tests, 1,261 passed,
+  14 skipped, 0 failed; `npm run lint:js:ci` no new findings; both script tests pass.
