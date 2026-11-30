@@ -56,6 +56,11 @@ export function writes_pending(list) {
 // Drains the queues of `list`. `opts.limit_ms` is the time limit (SYNC_WRITES_MS when not given). Returns
 // { promise, stop }: the promise resolves (never rejects) with { result: 'drained' | 'timed_out' | 'stopped' };
 // stop() ends the wait at once ('stopped', for Cancel). Nothing queued or in flight resolves 'drained' with no timer.
+//
+// At the time limit, the writes still in flight are abandoned: no longer counted, so a write the device never answers
+// holds this one sync for the limit, not every later sync too (the later sync's own downloads are queued afresh). A
+// stopped wait keeps counting them: Cancel can come at any moment, the writes have not had a full limit, and the next
+// sync's own limit still bounds them.
 export function drain_eventual_stores(list, opts) {
   opts = opts || {};
   var finished = false;
@@ -66,6 +71,7 @@ export function drain_eventual_stores(list, opts) {
       if(finished) { return; }
       finished = true;
       if(timer) { clearTimeout(timer); timer = null; }
+      if(result === 'timed_out') { (list || []).forEach(function(o) { if(o) { o.eventual_writes = []; } }); }
       resolve({ result: result });
     };
   });

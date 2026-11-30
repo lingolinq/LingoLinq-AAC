@@ -757,7 +757,7 @@ var persistence = EmberObject.extend({
           resolve(obj); try { note_board_written(root, store, obj); } catch(e) { } // a written board counts as saved at a stop (utils/sync_rollup.js); never blocks the write's promise
         }, function(error) {
           root.errors = root.errors || [];
-          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key});
+          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key}); note_failed_write(root, error); // a sync counts it, as the service copy does (utils/storage_failures.js; the adapter's queued writes land here, #1341)
           // Deliberately resolve, not reject. store() has never rejected on a
           // failed write (see "should not reject (but log an error) on a failed
           // storage attempt"), and several callers fire-and-forget the returned
@@ -4641,4 +4641,5 @@ import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';
 import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
 import { register_eventual_owner, track_eventual_write } from './sync_write_drain'; // a sync's result waits for this module's queued writes too (#1341)
+import { note_failed_write } from './storage_failures'; // the failure branch of store counts a failed write (#1341)
 register_eventual_owner(persistence); // the module-local instance the Ember Data adapter's findRecord queues on (utils/sync_write_drain.js)
