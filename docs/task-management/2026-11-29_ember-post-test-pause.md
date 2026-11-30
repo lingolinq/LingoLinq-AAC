@@ -571,3 +571,16 @@ and asserts nothing more arrived). RED before the fix (2 sends). First version w
 previous test's destroyed appState through `sync.same_user` (leak check, in a run with other modules); now uses
 setupTest. Green; falsified (afterEach call disabled, one build): test 2 red. Sample (modules that leave speak mode,
 `^sync`, `^app_state`, frame_listener, remote model): 282 passed, 1 skipped, 0 failed, timingStrict=1.
+
+Item 2 measured (#1440 at 826f5f355 vs baseline #1442 at 2614f6f96; timer callbacks that ran after their owner test
+ended, by owner module and the code that scheduled them; controls passed in both; only failure in both main shards the
+known videoGrabber probe artifact): nothing found that #1420 stops from running. What ran late in the baseline and less
+with #1420 is the boot timers (now run inside their own test), long intervals ticking fewer times in a shorter run (30
+s pollers, the 5 s `listen` interval), and the fullscreen and sync.message timers charged to different owner modules.
+Limit: the probe sees timers only.
+
+NEW, pre-existing and amplified by #1420: `capabilities.fullscreen`'s 500 ms native timer, started when a test leaves
+speak mode (`capabilities.fullscreen(false)`, services/app-state.js:3290), resolves its promise in a later test, and
+`doProcessButtons` then runs `processButtons()` on the controller captured then (app-state.js:3327-3345), guarded only
+by `isDestroyed` (a test's stub controller never sets it). Late runs from that timer: main 8,398 baseline -> 15,063
+with #1420; pool 2,172 -> 3,468. The 500 ms pause hid part of it; the 100 ms pause lets more through.
