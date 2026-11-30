@@ -618,3 +618,27 @@ next to `capabilities.queued_db_actions` (outside `functions`, so function_maker
 - Lint: eslint on the three changed files clean; capabilities.js has no `.eslint-todo` rows, so the line shift moves
   no baseline entry. (A full `lint:js:ci` run here was polluted by a leftover local `dist-test/` folder; CI has none.)
 Next: plan step 1, probe v2 on the trial branch with both fixes cherry-picked.
+
+## Plan step 1: probe v2 (trial branches only; 2026-11-30)
+
+Probe branch `traci/test/late-work-probe` (#1440) merged #1420's local head 846d3c5f8 (both leak fixes); baseline
+`traci/test/late-work-probe-baseline` (#1442) gets the identical probe files. New in v2
+(`tests/helpers/late-work-probe.js`):
+- Ownership carried through IndexedDB, XHR, FileReader and WebSocket callbacks (on* setters and listeners).
+- LATE-LISTENER: a window/document listener an ended test left attached, when it fires (not re-owned, so jQuery's
+  single document dispatcher cannot swamp the other counts).
+- LATE-EFFECT: what leftover work does: storage writes, IndexedDB put/add/delete/clear/open/deleteDatabase,
+  xhr.send, fetch, $.ajax.
+- STATE-LEFT: localStorage, cookie and window globals at a test's start vs after its teardown.
+- Frames: the bundle has no per-module file names, so the old file filter never matched; probe frames are now
+  dropped by function name, anonymous frames kept, keys without line numbers (comparable across branches).
+- Controls (`late-work-probe control`): timer -> IndexedDB -> timer + IDB put, timer -> XHR listener -> timer +
+  xhr.send, a window listener left attached that writes storage, localStorage and a global left. All pass.
+Wrong turns, each found locally: (a) `Storage.prototype` is not the DOM class in the test page (the tests file
+failed to load, testem waited forever): the prototype now comes from `localStorage`; (b) a wrapper function around
+`$.ajax` dropped the helpers the app keeps on it (`meta_push`, `metas`, `upload_params_*`, utils/extras.js:440-522)
+and hung persistence-sync (bisected with a local `?lwpoff=` switch: only `ajax` mattered): now a transparent Proxy.
+Local sample (controls, dbman, persistence*, stashes, sync, app_state): 524 tests, 516 passed, 8 skipped, 0 failed.
+Not covered: IndexedDB contents a test leaves (writes by leftover work are covered), Ember singleton fields,
+postMessage between frames.
+Next (step 2): push both trial branches, read the summaries in both shards. Full serial is a separate trial.
