@@ -52,7 +52,7 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
   This rule is about what goes in, not a statement about what is there: Tier 1 handling
   of dev and staging is unchanged.
-- **Node 22** (`.nvmrc`), **Ruby 3.4.4** (`.ruby-version`). No TypeScript conversion.
+- **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP

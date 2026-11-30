@@ -12,7 +12,7 @@
 #                     older than 4, as on macOS; the case is SKIPPED when none is available)
 #   KEEP_OUT=1        keep the per-case output directory and print its path
 # Needs bash >= 4. Docker is optional, e.g.:
-#   docker run --rm --network none -v "$PWD":/repo:ro -w /repo ruby:3.4.4-slim \
+#   docker run --rm --network none -v "$PWD":/repo:ro -w /repo ruby:3.4.13-slim-bookworm \
 #     bash scripts/gcp/test/phase5-armor-test.sh
 if [ "${BASH_VERSINFO:-0}" -lt 4 ] 2>/dev/null; then
   echo "phase5-armor-test.sh needs bash >= 4 (this is ${BASH_VERSION:-not bash})." >&2
