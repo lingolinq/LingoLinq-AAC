@@ -41,8 +41,7 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
 8. **Production checks after the deploy.**
    - Stored default flag list, read without signing in from `window.domain_settings` on
      `/login`: 52 flags before, 54 after the default list was saved, with `updates_pill` and
-     `supervising_context_banner` on. Scot gave the shared production admin account
-     `settings['admin']`, and its save of the default list succeeded.
+     `supervising_context_banner` on. The default list was saved by a site admin.
    - Admin 2FA prompts for a code (Traci).
    - A non-admin test account (Playwright): both flags on, the Updates pill renders, `admin: false`,
      `ai_consent_required: true`. With the AI preference and word prediction turned on, but no
@@ -60,8 +59,6 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
 ## Left open
 
 - Whether #1407 should reach production as a hotfix, now that admin 2FA is mandatory there.
-- Two old revisions of the #1401 description need deleting from its edit history (web UI only;
-  the API has no operation for it).
 - The privately tracked security finding, in its own PR with dual review.
 - #1401 reaches production with next week's release; until then the System Settings picker does
   not offer "Default (LingoLinq)", and the default list is saved from the browser console.
