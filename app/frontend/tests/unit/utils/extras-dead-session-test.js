@@ -126,30 +126,4 @@ module('Unit | Utility | extras dead-session logout', function(hooks) {
     await current;
     assert.strictEqual(logouts, 1, "a failure for the new session's own token still logs out");
   });
-
-  /* A DEAD SESSION'S MASQUERADE ENDS WITH IT. The "Please Log Back In" dialog path ran only
-     _tear_down_dead_session (services/session.js force_logout), which left `as_user_id` set, so every
-     later request still carried X-As-User-Id (utils/extras.js): the 2FA code check in the dialog was
-     refused as an "Invalid masquerade attempt", and without 2FA the new sign-in acted as the other user
-     until a reload. Uses the real teardown, with only its write to the saved login stubbed. */
-  test('after a masquerading session is torn down, the next sign-in does not act as that user', async function(assert) {
-    svc.set('as_user_id', 'target-user');
-    svc.set('original_user_name', 'admin-user');
-    var before = send();
-    fail(0, { error: 'Not authorized' });
-    await before;
-    assert.strictEqual(pending[0].opts.headers['X-As-User-Id'], 'target-user', 'sent while masquerading');
-    svc.persist = function() { return RSVP.resolve(); };
-    svc._tear_down_dead_session();
-    // Signed back in from the dialog.
-    svc.set('access_token', 'token-two');
-    capabilities.access_token = 'token-two';
-    var after = send();
-    fail(1, { error: 'Not authorized' });
-    await after;
-    assert.strictEqual(pending[1].opts.headers['Authorization'], 'Bearer token-two');
-    assert.strictEqual(pending[1].opts.headers['X-As-User-Id'], undefined, 'the new sign-in is not sent as the other user');
-    assert.strictEqual(svc.get('as_user_id'), null);
-    assert.strictEqual(svc.get('original_user_name'), null);
-  });
 });

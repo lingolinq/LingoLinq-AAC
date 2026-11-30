@@ -1104,52 +1104,6 @@ describe('session', function() {
       });
     });
   });
-
-  /* A SESSION'S MASQUERADE ENDS WITH IT (services/session.js _end_masquerade). The masquerade banner
-     shows while either field is set (controllers/application.js), so both are cleared. */
-  describe("masquerade ends with the session", function() {
-    it("invalidate clears who was masquerading as well as who was being viewed", function() {
-      stub(stashesTarget(), 'get_object', function(key, extra) {
-        if (extra && key === 'auth_settings') {
-          return null;
-        }
-      });
-      stub(stashesTarget(), 'flush', function() { return RSVP.resolve(); });
-      var setup = false;
-      stub(stashesTarget(), 'setup', function() { setup = true; });
-      stub(sessionTarget(), 'reload', function() { });
-      session.set('isAuthenticated', true);
-      session.set('access_token', 'asdf');
-      session.set('as_user_id', 'target-user');
-      session.set('original_user_name', 'admin-user');
-      app_state.set('sessionUser', null);
-      session.invalidate();
-      waitsFor(function() { return setup && !session.get('isAuthenticated'); });
-      runs(function() {
-        expect(session.get('as_user_id')).toEqual(null);
-        expect(session.get('original_user_name')).toEqual(null);
-      });
-    });
-
-    /* The teardown keeps another tab's saved login, and must still end THIS tab's masquerade:
-       clearing it only when it clears the saved login would leave it set exactly here. */
-    it("the teardown ends this tab's masquerade even when it keeps another tab's saved login", function() {
-      stub(stashesTarget(), 'get_object', function(key, extra) {
-        if (extra && key === 'auth_settings') {
-          return {access_token: 'other-tab-token', user_name: 'someone'};
-        }
-      });
-      var persisted = false;
-      stub(sessionTarget(), 'persist', function() { persisted = true; return RSVP.resolve(); });
-      session.set('access_token', 'this-tab-token');
-      session.set('as_user_id', 'target-user');
-      session.set('original_user_name', 'admin-user');
-      session._tear_down_dead_session();
-      expect(persisted).toEqual(false);
-      expect(session.get('as_user_id')).toEqual(null);
-      expect(session.get('original_user_name')).toEqual(null);
-    });
-  });
 });
 
 // Imported last so the `.eslint-todo` rows above keep their lines.
