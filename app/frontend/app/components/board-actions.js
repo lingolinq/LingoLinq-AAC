@@ -157,14 +157,16 @@ export default Component.extend({
       const _this = this;
       const model = this.get('model');
       if (!model || !model.board || !this.get('appState')) { return; }
-      modalUtil.open('batch-recording', { user: this.appState.get('currentUser'), board: model.board }).then(function() {
-        if (!_this.get('model')) { return; }
-        _this.get('model').reload().then(function() {
-          if (_this.get('model')) {
-            _this.get('model').load_button_set(true);
-            editManager.process_for_displaying();
-          }
-        });
+      const board = model.board;
+      modalUtil.open('batch-recording', { user: this.appState.get('currentUser'), board: board }).then(function() {
+        // Outside edit mode the recordings were saved on the server board (batch-recording.js
+        // save_to_button), so show them. In edit mode they went through the editor, and a reload
+        // would throw away the unsaved edits.
+        if (!board || !board.reload || _this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get('edit_mode'))) { return; }
+        board.reload().then(function() {
+          board.load_button_set(true);
+          editManager.process_for_displaying();
+        }, function() {});
       });
     },
     // SWITCHED OFF — the board SYMBOL-LAYOUT editor, which lives on the `setup`

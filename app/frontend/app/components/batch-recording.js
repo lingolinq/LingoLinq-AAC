@@ -11,7 +11,7 @@ import i18n from '../utils/i18n';
 import Utils from '../utils/misc';
 import persistence from '../utils/persistence';
 import word_suggestions from '../utils/word_suggestions';
-import LingoLinq from '../app';
+import LingoLinq from '../app'; import editManager from '../utils/edit_manager'; import { begin_pending_media, finish_pending_media, is_cancelled } from '../utils/pending_media';
 
 /**
  * Batch Recording modal (Phase 2).
@@ -308,7 +308,7 @@ export default Component.extend({
           if (decision === 'reject') {
             _this.set('phrase.sound', null);
           } else {
-            _this.save_to_button(sound);
+            _this.attach_sound(sound);
           }
           _this.count_totals();
         }, function() {
@@ -363,7 +363,7 @@ export default Component.extend({
         modal.close('batch-recording');
       } else if (this.get('phrase')) {
         this.set('phrase.sound', sound);
-        this.save_to_button(sound);
+        this.attach_sound(sound);
         this.set('phrase.sound_unloaded', false);
         this.send('decide_on_recording', 'accept');
       }
@@ -397,6 +397,55 @@ export default Component.extend({
     },
     cancel_add_phrase() {
       this.set('custom_phrase', null);
+    },
+    // The recorder's upload for this phrase began (audio-recorder.js report_upload). A recording
+    // for a button of the board open in edit mode holds board Save until it lands or fails.
+    upload_started() {
+      if (this._upload_token || !this.editing_phrase_board()) { return; }
+      const button = editManager.find_button(this.get('phrase.button_id'));
+      this._upload_token = button ? begin_pending_media(button, 'pending_sound', 'user') : null;
+    },
+    // Lowered after a landing (attach_sound already ended the wait) or on a failed upload.
+    upload_ended() {
+      this.end_upload_wait('failed');
     }
+  },
+
+  willDestroyElement() {
+    this._super(...arguments);
+    // Closed mid-upload: the recorder is gone, so nothing lands; never leave board Save waiting.
+    this.end_upload_wait('superseded');
+  },
+
+  // True while the phrase's board is the board open in the editor, in edit mode (Basic keeps edit
+  // mode on app_state, Modern on its board controller; both set editManager.controller).
+  editing_phrase_board() {
+    const controller = editManager.controller;
+    if (!controller || !this.get('phrase.board_id')) { return false; }
+    const editing = !!(controller.get('edit_mode') || app_state.get('edit_mode'));
+    return editing && String(controller.get('model.id')) === String(this.get('phrase.board_id'));
+  },
+
+  // A recording for the board open in edit mode goes through the editor, so the board's next
+  // Save includes it and nothing writes behind the editor's back; any other phrase (a linked
+  // board, or no board being edited) is saved on its button directly (save_to_button).
+  attach_sound(sound) {
+    if (!this.editing_phrase_board()) {
+      this.save_to_button(sound);
+      this.end_upload_wait('landed');
+      return;
+    }
+    const token = this._upload_token;
+    if (is_cancelled(token)) { return; }
+    if (sound.get('id') && this.get('phrase.saved_sound_id') === sound.get('id')) { return; }
+    editManager.change_button(this.get('phrase.button_id'), {sound: sound, sound_id: sound.get('id')});
+    this.set('phrase.saved_sound_id', sound.get('id'));
+    this.end_upload_wait('landed');
+  },
+
+  end_upload_wait(outcome) {
+    if (!this._upload_token) { return; }
+    finish_pending_media(this._upload_token, outcome);
+    this._upload_token = null;
   }
 });
