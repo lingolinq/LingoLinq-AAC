@@ -65,7 +65,7 @@ Does `update_for` rebuild when `full_set_revision` is unchanged? CONFIRMED yes:
 
 ### Design chosen (A) and alternatives
 
-`rake repair:embedded_images` (`lib/tasks/repair.rake`), logic in `EmbeddedImageRepair`
+`rake repair:embedded_images` (`lib/tasks/backfill_embedded_images.rake`), logic in `EmbeddedImageRepair`
 (`lib/embedded_image_repair.rb`):
 - **Dry run (default).** Counts by shape, the over-5 MB count, and the boards showing stuck pictures
   (lingolinq/* keys listed, others totalled). Saves and queues nothing.

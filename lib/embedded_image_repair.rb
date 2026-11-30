@@ -4,7 +4,7 @@
 # that data (lib/json_api/image.rb). retry_failed_uploads only takes records marked with
 # upload_failed_at and changed in the last two weeks, so it never sees them.
 #
-# Run through `rake repair:embedded_images` (lib/tasks/repair.rake). Steps, each opt-in:
+# Run through `rake repair:embedded_images` (lib/tasks/backfill_embedded_images.rake). Steps, each opt-in:
 # - dry run (default): counts by shape and the boards that show the pictures. Saves and queues nothing.
 # - apply: marks each eligible picture as failed two hours ago with no tries, saved through the
 #   model one at a time. The save queues no upload (Uploadable#check_for_pending skips a record
