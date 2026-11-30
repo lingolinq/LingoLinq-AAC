@@ -88,6 +88,28 @@ module MediaObject
     !!(full_filename && self.url.present? && self.url.to_s.end_with?(full_filename))
   end
 
+  # A new web address for a record whose file is already stored is fetched and posted by the server
+  # (Uploadable#check_for_pending, upload_to_remote), and that post goes to full_filename. After a
+  # conversion full_filename is the MediaConvert output (update_media_object) and transcoding_attempted
+  # is set, so the new file would overwrite the output and never be converted. Release the stored key
+  # first: it joins prior_full_filenames (removed with the record, remove_derivative_remote_data),
+  # full_filename is derived again for the new file, and the upload that lands it queues conversion.
+  # ButtonSound calls process_url only while url is nil (button_sound.rb process_params), so this never
+  # applies to a sound.
+  def process_url(url, non_user_params)
+    replacing = stored_at_full_filename? && url.to_s != self.url.to_s
+    res = super
+    release_stored_file if replacing && self.settings['pending_url'].present?
+    res
+  end
+
+  def release_stored_file
+    self.settings['prior_full_filenames'] ||= []
+    self.settings['prior_full_filenames'] << self.settings['full_filename'] unless self.settings['prior_full_filenames'].include?(self.settings['full_filename'])
+    self.settings.delete('full_filename')
+    self.settings.delete('transcoding_attempted')
+  end
+
   def schedule_transcoding(force=false)
     return true if !force && self.settings && self.settings['transcoding_attempted']
     # MediaConvert reads the input from S3, so a job queued before the upload lands fails with
