@@ -141,12 +141,17 @@ module Uploadable
     true
   end
   
+  # Runs inside the destroy's transaction, where the destroyed row is already gone. If the job cannot be queued, the
+  # error rolls the destroy back. A job already queued is not withdrawn if a later step rolls the destroy back (as
+  # before this check existed). The file is deleted only when this row may delete it
+  # (Uploader.removable_by_destroyed_row?); a kept file is logged by the row's class and id, never by its key.
   def schedule_remote_removal_if_unique
     if self.url && self.removable
-      if self.class.where(:url => self.url).count == 0
+      if Uploader.removable_by_destroyed_row?(self.url)
         Worker.schedule(Uploader, :remote_remove, self.url)
-        true
+        return true
       end
+      Rails.logger.info("Remote removal not scheduled for #{self.class.name} #{self.global_id}: not this record's unused media upload")
     end
     false
   end
