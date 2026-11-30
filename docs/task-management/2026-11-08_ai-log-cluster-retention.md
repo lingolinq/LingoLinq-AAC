@@ -152,3 +152,40 @@ Checkpoint committed here and stopped for Traci.
 - Cross-doc sweep: governance memo and counsel-review record listed as follow-ups; three dated records left as history.
 - Scot's brief did not ask for AiFocusWordSet deletion or a pause switch; both are raised in the PR, not built.
 - Lessons appended to `learnings-archive/2026-11.md` "Retention purges and ClusterLocation".
+
+## 2026-11-29: Scot's answers applied (his PR comment of 2026-11-10)
+
+Picked up from a new session: the session that wrote this log never saw Scot's 11-10 reply.
+
+- **Merged `develop`** (57 commits). Locale conflicts resolved key by key: develop's file, this
+  branch's six changed values, minus the three removed AI tier keys. Page dates take develop's
+  2026-11-23 until merge day.
+- **Version 1 and 2 of the AI consent disclosure.** #1331 (2026-11-20) made version 2 current and
+  pinned version 1's content hash as published; version 2 inherits version 1's retention. This
+  branch had rewritten version 1 in place (it was current then). Version 1 is now restored exactly
+  and version 2 overrides `retention` with the one 12-month window. No version bump (Scot). Version 2
+  reached production with #1395 on 2026-11-30 (UTC), so the version 2 text changes after families
+  started consenting to it; the window got shorter.
+- **Retraction sentences dropped** (Scot); the four guards now pin the new English sentences and
+  the absence of Spanish tier keys.
+- **Test rewrites applied** (Scot approved the 50 where they test behaviour this PR changes on
+  purpose), with the four tightenings from 2026-11-19. One more example came from develop:
+  `ai_consent_disclosures_spec.rb` 'version 2 keeps ... retention ... as version 1'; it fits the
+  approval (retention changes on purpose) and is listed for Scot.
+- **Pause switch** for both purges: `lib/retention_purge_pause.rb`, a stored `Setting` per purge,
+  checked in each purge method and in the scheduler (which reports "paused"). Not an env var: the
+  deploy sets the scheduler Job's env with `--set-env-vars` (`deploy-cloudrun.yml`, scheduler Job
+  step), which replaces the whole set, so a hand-set pause would be lifted by the next deploy.
+  Red first (NameError), 18 examples; mutants caught: either model guard removed, wrong switch
+  read, hash value ignored, only 'true' pauses, cached read, either scheduler check removed.
+- **Legal-hold note** in the retention draft section 5: `legal_hold_until` does not exist anywhere
+  in code or schema; the pause switch is what exists.
+- **Inactivity question** (Scot): daily use does move `updated_at`, through `Device#touch_user_activity`
+  (`device.rb:478`, from #1117) on sign-in and on a token used after 15 idle minutes, logging on or
+  off. Gap: a cached token (`check_token`, Redis `user_token/*`, extended 12 h on every hit) skips
+  `valid_token?`, so a device making a request at least every 12 hours around the clock never bumps
+  it. That is the auth path, so it is proposed as its own PR, not folded in here.
+
+Still open: production counts (Traci's PAM grant), Part 1's "wording" and "notice to users" (Scot's
+reply does not answer them), the page dates on merge day, the two follow-up PRs Scot named
+(`AiFocusWordSet` purge, weekly-summary location copies).

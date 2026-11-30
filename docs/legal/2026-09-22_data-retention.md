@@ -154,6 +154,8 @@ Users and authorized representatives may request export or deletion of their per
 
 A legal hold suspends deletion for the specific data in scope. Legal holds are applied by the Privacy Contact in consultation with counsel and are tracked in `docs/legal/LEGAL_HOLDS.md` (create as needed). Systems honor the hold through a `legal_hold_until` timestamp on the relevant record or by flagging the tenant; automated retention jobs skip any record with an active hold.
 
+**Note added 2026-11-29 (#1282):** the per-record hold described above is not built: no `legal_hold_until` field or tenant hold flag exists in the code or the database schema, so no retention job checks one. What exists is a pause for each of the two daily purges as a whole, the AI request log purge and the location cluster purge. It is a stored setting (`RetentionPurgePause`, `lib/retention_purge_pause.rb`), set from the audited console, and it survives deploys. While it is set, that purge deletes nothing and the scheduler records the run as paused.
+
 ## 6. Review Cadence
 
 - Annual review of this document every April, or sooner if a law, regulation, or material contract changes.
