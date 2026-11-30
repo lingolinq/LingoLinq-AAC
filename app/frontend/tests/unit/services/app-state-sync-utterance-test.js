@@ -230,6 +230,33 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
       assert.deepEqual(this.logged, ['hello']);
     });
 
+    // controllers/application.js _activateButtonWithOptions hands the press its sound as the remote address
+    // (original_sound_url), while the button already holds the device copy in local_sound_url (utils/button.js
+    // findContentLocally). Offline the remote address cannot play, so the device copy must be the one played.
+    test('with a recorded sound saved on the device plays the device copy and logs the remote address', function(assert) {
+      this.speakMode();
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      const logged = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.stashes.log = (obj) => { logged.push(obj.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [device], 'the device copy is played');
+      assert.deepEqual(logged, [remote], 'the usage log keeps the remote address, never a device address');
+    });
+
+    test('with a recorded sound not saved on the device plays the remote address', function(assert) {
+      this.speakMode();
+      const remote = 'https://example.com/hello.mp3';
+      const played = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: remote },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [remote]);
+    });
+
     test('with a sound still loading is logged at once and spoken once it loads', async function(assert) {
       this.speakMode();
       let loaded;
