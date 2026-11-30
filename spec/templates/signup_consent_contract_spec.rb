@@ -28,6 +28,15 @@ describe 'signup consent contract' do
     expect(Date.parse(date_str).iso8601).to eq(User::PRIVACY_POLICY_VERSION)
   end
 
+  # Non-English locales hold the `*** ` fallback, so they show the template's inline default.
+  # A date changed in en.json but not in the template would show two dates (#1282).
+  it "keeps the Terms date the same in en.json and terms.hbs" do
+    terms_hbs = File.read(Rails.root.join('app/frontend/app/templates/terms.hbs'))
+    inline = terms_hbs[/\{\{t\s+"([^"]*)"\s+key=["']terms_updated["']/, 1]
+    expect(inline).to be_present
+    expect(inline).to eq(en_json['terms_updated'])
+  end
+
   it "keeps privacy.hbs inline defaults reconciled with en.json (render-truth guard)" do
     # The frontend i18n.t helper PREFERS a truthy en.json value over the inline
     # template default, skipping only values that start with the '*** '
@@ -43,10 +52,10 @@ describe 'signup consent contract' do
     # (not floored) so a pair the scan regex silently stops matching fails here
     # instead of shrinking coverage. Editing privacy.hbs's {{t}} helpers means
     # updating this number in the same change.
-    # 100 since #1282: the three AI-log retention tier keys were removed when one
-    # 12-month window replaced the tiers (2026-11-29), and a summary-of-changes line
-    # was added under the date (2026-11-30).
-    expect(pairs.length).to eq(100)
+    # 101 since #1282: the three AI-log retention tier keys were removed when one
+    # 12-month window replaced the tiers (2026-11-29); a summary-of-changes line and a
+    # section 3 line for AI request logs were added (2026-11-30).
+    expect(pairs.length).to eq(101)
     mismatches = pairs.filter_map do |default, key|
       value = en_json[key]
       next if value.nil? || value.start_with?('*** ')

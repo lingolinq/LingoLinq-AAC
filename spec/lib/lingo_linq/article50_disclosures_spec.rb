@@ -126,10 +126,12 @@ describe LingoLinq::Article50Disclosures do
       end
     end
 
-    it 'states one LingoLinq window of 12 months, enforced by a daily job, on a business-need basis' do
+    # The notice keeps the purpose it was published with ("kept separately for auditing"), so
+    # its registry entry adds no new basis or purpose (Traci, 2026-11-30).
+    it 'states one LingoLinq window of 12 months, enforced by a daily job, with no new purpose' do
       window = described_class.metadata(1)['retention']['lingolinq_window']
       expect(window['window_months']).to eq(12)
-      expect(window['basis']).to eq('Business need: debugging, safety review, usage and billing.')
+      expect(window).not_to have_key('basis')
       expect(window['note']).to include('12 months')
       expect(window['note']).to include('every account')
       expect(window['note']).to match(/daily job/)
