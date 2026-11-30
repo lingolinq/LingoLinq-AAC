@@ -61,6 +61,24 @@ threads x 400 `Typhoeus.get` to a local WEBrick server, with a background thread
 4000/4000 with no crash. `GC.stress = true` was too slow to finish. The deployed image's libcurl (Debian, from
 `ruby:3.4.4-slim`) differs from the local 8.5.0, so this does not rule the lead in or out.
 
+## Real-image reproduction attempt (2026-11-30, Traci chose option A): no crash
+
+One-off Cloud Run jobs in `lingolinq-nonprod` on dev's image (`web@sha256:fe198d27...`, the crashing build), 1 CPU,
+2 GiB, no secrets, no DB, no Rails. Script: a self-signed local HTTPS server, 10 threads of `Typhoeus.get` for 5
+minutes with a thread running `GC.start`/`GC.compact` every 2 ms, then the same in 2 forked children. Jobs deleted
+afterwards.
+- Image libraries: `libcurl/7.88.1 OpenSSL/3.0.22`, Ruby 3.4.4.
+- Typhoeus 1.5.0 / Ethon 0.15.0 (the image's own gems): threaded phase 44,779 requests, 0 failures, no crash. The
+  forked children hung (no output, cancelled after 25 min).
+- Typhoeus 1.8.0 / Ethon 0.19.2 (installed in the job): threaded phase 56,094 requests, 0 failures. The forked
+  children raised `Ethon::Errors::ForkSafety`: "Ethon cannot use libcurl initialized before a fork".
+- The fork phase is NOT the server's situation: the script made a request before forking, so libcurl was
+  initialized in the parent. The app does not do that: after boot plus `eager_load!`, `Ethon::Curl` is not
+  initialized and the Typhoeus pool is empty (checked locally with `rails runner`), so under Puma
+  `preload_app!` each worker initializes libcurl after the fork.
+- Conclusion: threads + GC pressure + TLS on the real image and libcurl do not reproduce it in 5 minutes. The Ethon
+  upgrade is still not supported by evidence.
+
 ## Next steps (need decisions)
 
 1. Reproduce in the real image: build it locally (Docker is not installed here) or run the stress script as a
