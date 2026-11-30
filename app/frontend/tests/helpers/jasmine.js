@@ -239,7 +239,7 @@ var describe = function(name, lookup, callback) {
   }
   if(names.length === 0) {
     QUnit.module(name, function(hooks) {
-      setupTest(hooks);
+      setupTest(hooks, { bootTimersEarly: false }); // tests/helpers/index.js setupTest
       add_test();
     });
   } else {

@@ -442,3 +442,13 @@ Local check of the review fixes: 90/90 pass (boot timers, create-board-new, two-
 tours), timingStrict=1.
 - Its warning on 0b940b65d (not in its range): in unit tests no settled() follows the helper, so a timer the helper
   leaves (due beyond 2.5 s, or after 25 steps) is not waited for; it fires later, as all unit-test timers did before.
+
+CI trial #1438 at 0b940b65d (unit tests too): green, 0 `not ok`, 0 `[RETRY]`, 0 "failed to flush"; main `[owner-gone]`
+12 and redirect 3 (unchanged), pool `[owner-gone]` 4 (was 2). Main job 12 min 00 s (was 12:58), test time 10.4 min
+(was 11.4); pool job 5 min 29 s, test time 4.3 min (was 3.8). Slow tests on main 192 -> 66 (7.6 -> 3.7 min), but
+previously-fast tests got slower: jasmine-style (`describe`/`it`, which go through the project setupTest from
+tests/helpers/jasmine.js describe) median 63 -> 150 ms on main (+2.2 min), pool +0.7 min; QUnit unit 20 -> 43 ms
+(+0.3 min). The jasmine-style tests that were slow saved 0.0 min: they rarely wait for settled(), so they paid about
+90 ms each to run timers that used to leak. Fix: project setupTest option `bootTimersEarly` (default true);
+jasmine describe passes false (jasmine.js line edited in place; line count unchanged, .eslint-todo anchors kept).
+CI lint gate (`npm run lint:js:ci`, build output moved aside): new=0.

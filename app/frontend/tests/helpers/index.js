@@ -107,9 +107,11 @@ function recordQueuedFetch(lateWork) {
 }
 
 function setupTest(hooks, options) {
+  // bootTimersEarly is this wrapper's own option (default true), not ember-qunit's.
+  const { bootTimersEarly = true, ...upstreamOptions } = options || {};
   // Booted app + stubbed persistence leave orphan RSVP/runLater work that
   // never settles; ember-qunit's afterEach settled() then hangs ~60s.
-  upstreamSetupTest(hooks, { waitForSettled: false, ...options });
+  upstreamSetupTest(hooks, { waitForSettled: false, ...upstreamOptions });
 
   hooks.beforeEach(function() {
     if (this.owner) {
@@ -117,9 +119,13 @@ function setupTest(hooks, options) {
     }
   });
   // After priming, so boot work hits the primed services as it did when it fired during the test body.
-  hooks.beforeEach(function() {
-    return runBootTimersNow();
-  });
+  // Jasmine-style modules opt out (tests/helpers/jasmine.js describe): they rarely wait for settled(), so
+  // running the timers cost each about 90 ms and saved nothing (CI trial #1438 at 0b940b65d: +2.2 min on main).
+  if (bootTimersEarly) {
+    hooks.beforeEach(function() {
+      return runBootTimersNow();
+    });
+  }
 
   // Registered after ember-qunit's teardown hook, so it runs BEFORE it (QUnit runs afterEach hooks
   // in reverse order of registration).
