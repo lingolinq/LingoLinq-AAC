@@ -52,3 +52,21 @@ picture and the server answers 400 "content type required for image creationg". 
 
 Red first: `tests/utils/picture_grabber-test.js` "creates a new record when only a placeholder matches".
 Mutation that must turn it red: restore `|| matching_images[0]`.
+
+## Result
+
+- **Fix:** `services/content-grabbers.js:1575-1578` drops the last-resort `matching_images[0]`; a placeholder-only
+  match falls through to `save_new_image()` (`:1631`), the same path as a picture nobody has loaded. Kept to the
+  same line count so the file's `.eslint-todo` rows stay anchored.
+- **Red first:** the new test failed on develop because the POSTed record was the placeholder itself
+  (`posted.record === placeholder`), with Ember Data warning that a RecordIdentifier's id cannot change
+  ("Attempted to set id ... to '1_9151'"). The other 13 matching tests passed.
+- **Falsification:** the red run is the code with the fallback in place, i.e. the mutation; restoring it gives
+  that failure.
+- **Green:** `npx ember test --filter "/pending media|pending image|save after media|save-waiting|Save waits for
+  uploads|soundGrabber|pictureGrabber|editManager|contentGrabbers/i"`: 332 tests, 329 pass, 3 skip (existing),
+  0 fail.
+- **Lint:** `lint:js:ci` new=0, the same as develop.
+- **Not run:** a browser pick of a picture already on a board. A real pick goes through picture search, which
+  the local stack's seed boards do not set up; the unit test drives the same `save_image_preview` with the
+  store state a loaded board leaves. The full Ember suite (CI runs it).
