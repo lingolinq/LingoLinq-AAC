@@ -2287,6 +2287,9 @@ describe('editManager', function() {
     it("should not search again when the label of a tile with its automatic picture is unchanged", function() {
       var button = Button.create({id: 1, label: "kite"});
       afterKiteLanded(button, symbolsFor, function() {
+        // The label was typed (change_button marks it user_modified); leaving the field again
+        // without changing it calls lucky_symbol again (label-field handleFocusOut).
+        button.set('user_modified', true);
         editManager.lucky_symbol(1);
       }, function(searched) {
         expect(searched).toEqual(['kite']);
