@@ -549,3 +549,25 @@ own CI at 4f4961c1f): a probe artifact.
 - Item 2 (leftover work never runs): NOT MEASURED. The probe's numbers are a mid-run snapshot (testem drops output
   after the last test), so "pending" means not yet due. Pool identical; main 63 -> 184 is short boot timers in flight
   at the snapshot (faster tests). A true end-of-run read needs a probe test that runs last.
+
+## sync.message re-sends leak into later tests (fixed here; Traci 2026-11-30: fold into #1420)
+
+Fact sheet:
+- (a) Where read: `sync.end_follows` (utils/sync.js) calls `sync.message`, which sends now and re-sends 9 times
+  through an untracked `setTimeout(send, 500)`; leaving speak mode calls `end_follows` (services/app-state.js:3311);
+  the remote-model component and controller call `sync.message` too. CONFIRMED.
+- (b) Shapes: each re-send calls `sync.send`, a no-op unless `sync.con` has a subscription for the user; when a later
+  test sets one up, the earlier test's re-send goes out on it. `sync.send` also reads the app state
+  (`sync.same_user`). CONFIRMED by reading.
+- (c) No test references `sync.message` or `end_follows` (grep), so none relies on the re-sends. Global
+  `QUnit.hooks.afterEach` already runs after every test (tests/test-helper.js, leak-check.js). CONFIRMED.
+Candidates: A (chosen) `sync.message` keeps its pending timer in `sync.pending_message_timers`;
+`sync.cancel_pending_messages()` clears them; a global afterEach in tests/test-helper.js runs it. Production never
+calls it. C (rejected): stop the loop when the app is destroyed; `sync.get_app_state()` returns whichever app is
+live, in the next test a new one, so it would not stop. sync.js edit is line-neutral above the 7 `.eslint-todo`
+rows (lines 549 to 1041); the new code is at the end of the file. CI lint gate: new=0.
+Test: `tests/unit/utils/sync-message-resend-test.js` (test 1 sends through a fake `sync.con`; test 2 waits 700 ms
+and asserts nothing more arrived). RED before the fix (2 sends). First version was a plain QUnit module and read the
+previous test's destroyed appState through `sync.same_user` (leak check, in a run with other modules); now uses
+setupTest. Green; falsified (afterEach call disabled, one build): test 2 red. Sample (modules that leave speak mode,
+`^sync`, `^app_state`, frame_listener, remote model): 282 passed, 1 skipped, 0 failed, timingStrict=1.

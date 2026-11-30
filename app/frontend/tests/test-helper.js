@@ -13,6 +13,7 @@ import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
 import { install_symbol_filters } from 'frontend/utils/symbol_filters';
+import sync from 'frontend/utils/sync';
 
 QUnit.config.testTimeout = 15000;
 
@@ -53,6 +54,11 @@ QUnit.hooks.afterEach(function(assert) {
   if (installed !== harnessOwnerGoneListener) {
     assert.pushResult({ result: false, actual: 'another listener', expected: 'the harness [owner-gone] listener', message: 'this test left the owner-gone listener swapped out (restore its recorder in a finally block or afterEach); the harness listener is now back' });
   }
+});
+// sync.message re-sends a partner message 9 times, 500 ms apart (utils/sync.js); leaving speak mode starts it. Stop a
+// test's pending re-sends when it ends, so they cannot go out during later tests on a later test's connection.
+QUnit.hooks.afterEach(function() {
+  sync.cancel_pending_messages();
 });
 QUnit.done(function() {
   // eslint-disable-next-line no-console
