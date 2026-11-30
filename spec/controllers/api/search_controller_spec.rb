@@ -56,10 +56,13 @@ describe Api::SearchController, :type => :controller do
 
     it "should answer with an error when the symbol service fails, not an empty list" do
       token_user
+      RedisInit.default.hdel('missing_symbols', 'kite')
       stub_opensymbols_v1(503, 'busy')
       get :symbols, params: {:q => 'kite'}
       expect(response.status).to eq(503)
       expect(JSON.parse(response.body)['error']).to eq('symbol search failed')
+      # An outage is not a missing symbol.
+      expect(RedisInit.default.hget('missing_symbols', 'kite')).to eq(nil)
     end
 
     it "should still answer 200 with an empty list when the symbol service finds nothing" do
