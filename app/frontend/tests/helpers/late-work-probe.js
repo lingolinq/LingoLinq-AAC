@@ -29,7 +29,7 @@ let runningLate = null; // { checked, harness } while a tagged callback runs aft
 const lateSched = new Map();
 const lateAssert = new Map();
 const lateRunCounts = { syncOff: 0, syncOn: 0 };
-const pending = new Map(); // key -> owner test, for timers not yet run
+const pending = new Map(); // key -> { owner, what }, for timers of THRESHOLD_MS or more not yet run
 export const controlHits = [];
 
 function name(t) { return t ? `${t.module && t.module.name}: ${t.testName}` : '(between tests)'; }
@@ -119,7 +119,7 @@ const nativeIds = new Map();
     const seq = ++nativeSeq;
     const wrapped = tag(fn, owner, () => pending.delete(`n${seq}`));
     const id = original.call(window, wrapped, delay, ...rest);
-    if (fnName === 'setTimeout' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`n${seq}`, owner); }
+    if (fnName === 'setTimeout' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`n${seq}`, { owner, what: `${fnName} ${delay} ms | ${frames()}` }); }
     nativeIds.set(id, seq);
     return id;
   };
@@ -157,7 +157,7 @@ function tagBackburnerArgs(args, owner, startAt, onRun) {
     tagBackburnerArgs(args, owner, 0, fnName === 'later' ? () => pending.delete(`b${ref.id}`) : null);
     const id = original.apply(this, args);
     ref.id = id;
-    if (fnName === 'later' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`b${id}`, owner); }
+    if (fnName === 'later' && typeof delay === 'number' && delay >= THRESHOLD_MS) { pending.set(`b${id}`, { owner, what: `backburner.${fnName} ${delay} ms | ${frames()}` }); }
     return id;
   };
 });
@@ -198,7 +198,7 @@ function top(map, n) {
 }
 function summary() {
   const pendingByModule = new Map();
-  pending.forEach((owner) => bump(pendingByModule, moduleName(owner), { example: name(owner) }));
+  pending.forEach((p) => bump(pendingByModule, `${moduleName(p.owner)} | ${p.what}`, { example: name(p.owner) }));
   const out = (category, data) => {
     // eslint-disable-next-line no-console
     console.warn('[LATE-WORK-SUMMARY] ' + JSON.stringify({ category, ...data }));
