@@ -347,7 +347,7 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
       }
       expect(response.body).to include(I18n.t('parental_consent.decline_already_title'))
       expect(response.body).not_to include(I18n.t('parental_consent.decline_invalid_title'))
-      expect(response.body).not_to include(I18n.t('parental_consent.decline_guardian_error'))
+      expect(Nokogiri::HTML(response.body).at_css('#guardian-error')).to be_nil
     end
   end
 end
