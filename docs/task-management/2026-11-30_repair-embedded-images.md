@@ -1,7 +1,7 @@
 # 2026-11-30 Repair embedded pictures (lingolinq_mobile#3 S6) and the video re-upload key
 
-Branch `traci/fix/repair-embedded-images` from `origin/develop` 4a22206fe. Local commits only: nothing
-pushed, no PR, nothing run against staging or production.
+Branch `traci/fix/repair-embedded-images` from `origin/develop` 4a22206fe. Opened as a PR to `develop`
+on 2026-11-30. Nothing has been run against staging or production yet.
 
 Learnings consulted first: `learnings-archive/2026-11.md` "A job keyed to 'the record has a file name'
 ran before the file existed" (gate on `stored_at_full_filename?`, not on the name; anything that counts
