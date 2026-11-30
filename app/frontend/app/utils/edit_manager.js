@@ -1568,7 +1568,7 @@ var editManager = EmberObject.extend({
       if(options.sound && button.get('sound')) {
         emberSet(button, 'local_sound_url', button.get('sound.best_url'));
       }
-      emberSet(button, 'user_modified', true);
+      emberSet(button, 'user_modified', true); if(options.image || options.label !== undefined) { editManager.set_auto_symbol_status(button, null); }
       this.check_button(id);
       this.update_color_key_id();
     } else {
@@ -2481,7 +2481,7 @@ var editManager = EmberObject.extend({
         // every operation that begins also reaches its finish below. 'auto': a failed lookup is
         // silent and never blocks a board save (utils/pending_media.js).
         var pendingButton = button;
-        var pendingToken = begin_pending_image(button, 'auto');
+        var pendingToken = begin_pending_image(button, 'auto'); editManager.set_auto_symbol_status(button, null);
         var startImageId = button.get('image_id'), searchedLabel = button.label;
         var outcome = 'superseded';
         var locale = _this.controller.get('model.locale') || 'en';
@@ -2498,7 +2498,7 @@ var editManager = EmberObject.extend({
         }
         search.then(function(data) {
           button = _this.find_button(id);
-          var image = data[0];
+          var image = data[0]; if(!image && still_wanted(button)) { editManager.set_auto_symbol_status(button, 'none'); }
           if(image && still_wanted(button)) {
             var license = {
               type: image.license,
@@ -2538,7 +2538,7 @@ var editManager = EmberObject.extend({
                   button = _this.find_button(id);
                   if(!button || is_cancelled(pendingToken) || _this.controller.get('model.id') !== board_id || !still_wanted(button)) { return; }
                   var serverId = (image.get && image.get('id')) || image.id;
-                  emberSet(button, 'image_id', serverId); editManager.mark_auto_image(serverId, searchedLabel);
+                  emberSet(button, 'image_id', serverId); editManager.mark_auto_image(serverId, searchedLabel); editManager.set_auto_symbol_status(button, null);
                   emberSet(button, 'image', image);
                   if(imgUrl) {
                     button.set('image_url', imgUrl);
@@ -2573,7 +2573,7 @@ var editManager = EmberObject.extend({
           finish_pending_image(pendingButton, pendingToken, outcome);
         }, function() {
           // nothing to do here, this can be a silent failure and it's ok
-          finish_pending_image(pendingButton, pendingToken, 'failed');
+          var failedButton = _this.find_button(id); if(still_wanted(failedButton)) { editManager.set_auto_symbol_status(failedButton, 'failed'); } finish_pending_image(pendingButton, pendingToken, 'failed');
         });
       }
     });
@@ -3046,6 +3046,16 @@ editManager.clear_stale_auto_image = function(id, button) {
   delete editManager.auto_image_words[image_id];
   editManager.change_button(id, {image: null, image_id: null});
   return true;
+};
+
+// #1399 section 2B: why the last automatic lookup left this tile without a picture, for the tile
+// message (components/auto-symbol-status): 'failed' (the search failed; the tile offers Try again)
+// or 'none' (the word has no symbol). Not in Button.attributes, so never saved. Cleared when a
+// lookup starts, a picture lands, or the label or picture is changed (change_button).
+editManager.set_auto_symbol_status = function(button, status) {
+  if(button && typeof button.set === 'function' && button.get('auto_symbol_status') !== status) {
+    emberSet(button, 'auto_symbol_status', status);
+  }
 };
 
 export default editManager;

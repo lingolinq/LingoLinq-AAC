@@ -9807,5 +9807,7 @@
   "save_waiting_message": "*** Your board will save as soon as your picture or recording finishes uploading.",
   "save_waiting_slow": "*** This is taking longer than usual.",
   "back_to_editing": "*** Back to editing",
-  "save_without_it": "*** Save without it"
+  "save_without_it": "*** Save without it",
+  "auto_symbol_search_failed": "*** Picture search failed",
+  "auto_symbol_none_found": "*** No picture found"
 }

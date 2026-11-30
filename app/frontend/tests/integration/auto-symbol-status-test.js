@@ -1,9 +1,10 @@
 import { module, test } from 'qunit';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, click, settled } from '@ember/test-helpers';
+import { render, click, settled, triggerKeyEvent } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject, { set } from '@ember/object';
 import editManager from 'frontend/utils/edit_manager';
+import buttonTracker from 'frontend/utils/raw_events';
 
 /* #1399 section 2B. A failed automatic symbol lookup was silent: the tile got no picture and no
  * message. AutoSymbolStatus shows a short message on the tile from the button's auto_symbol_status
@@ -34,6 +35,30 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
     await click('.auto-symbol-status button');
     assert.deepEqual(this.looked_up, ['1_7']);
     assert.strictEqual(this.tile_clicks, 0, 'the click does not reach the tile');
+  });
+
+  // Basic and the older board page select a tile on mouseup/touchend in utils/raw_events.js, before
+  // any click, unless the press is in an ignored region; the retry must be one.
+  test('a press on Try again is not treated as a press on the tile', async function(assert) {
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", auto_symbol_status: 'failed' }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    var retry = this.element.querySelector('.auto-symbol-status button');
+    assert.true(buttonTracker.ignored_region({ target: retry }));
+    assert.true(buttonTracker.ignored_region({ target: this.element.querySelector('.auto-symbol-status__text') }));
+  });
+
+  // Enter or Space on a tile opens Button Settings (raw_events.js keyup on '.button'; the Modern
+  // card's keydown, board-detail.js select_button_key). On Try again they must stay with the button.
+  test('Enter and Space on Try again do not reach the tile', async function(assert) {
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", auto_symbol_status: 'failed' }));
+    this.tile_keys = [];
+    this.set('tileKey', (event) => { this.tile_keys.push(event.type + ':' + event.key); });
+    await render(hbs`<div {{on "keydown" this.tileKey}} {{on "keyup" this.tileKey}}><AutoSymbolStatus @button={{this.button}} /></div>`);
+    await triggerKeyEvent('.auto-symbol-status button', 'keydown', 'Enter');
+    await triggerKeyEvent('.auto-symbol-status button', 'keyup', 'Enter');
+    await triggerKeyEvent('.auto-symbol-status button', 'keydown', ' ');
+    await triggerKeyEvent('.auto-symbol-status button', 'keyup', ' ');
+    assert.deepEqual(this.tile_keys, []);
   });
 
   test('a word with no symbol is worded separately and has no retry', async function(assert) {

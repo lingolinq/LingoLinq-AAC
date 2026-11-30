@@ -128,6 +128,7 @@
         {{on "click" (this.invokeAttr "selectButton" btn)}}
         {{on "keydown" (this.invokeAttr "selectButtonKey" btn)}}>
         {{#if this.editMode}}
+          <AutoSymbolStatus @button={{btn}} />
           {{!-- Per-button edit affordances (inline Edit/Color/Stash/Word Data/Clear
                icons + the short-card triple-dot menu) were REMOVED: in edit mode,
                clicking the button itself opens the Button Settings modal (see

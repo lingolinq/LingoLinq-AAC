@@ -9811,5 +9811,7 @@
   "org_section_subscription": "Подписка [[ Subscription",
   "org_ai_authorized_label": "*** AI features for managed accounts",
   "org_ai_authorized_toggle": "*** Allow AI features for the accounts this organization manages",
-  "org_ai_authorized_hint": "*** Turning this on confirms that this organization is authorized to allow AI features for these accounts, including getting any parent or guardian consent that is needed. It covers word prediction, board suggestions and focus words. It is off by default, and each account can still turn AI features off for itself."
+  "org_ai_authorized_hint": "*** Turning this on confirms that this organization is authorized to allow AI features for these accounts, including getting any parent or guardian consent that is needed. It covers word prediction, board suggestions and focus words. It is off by default, and each account can still turn AI features off for itself.",
+  "auto_symbol_search_failed": "*** Picture search failed",
+  "auto_symbol_none_found": "*** No picture found"
 }
