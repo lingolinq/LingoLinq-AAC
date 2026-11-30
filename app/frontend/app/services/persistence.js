@@ -253,7 +253,7 @@ var persistence = Service.extend({
           return;
         }
         if (extras.get && typeof extras.get === 'function' && extras.get('ready')) {
-          restore_sync_log(_this); _this.find('settings', 'lastSync').then(function(res) {
+          restore_sync_log(_this); restore_board_verdicts(_this); _this.find('settings', 'lastSync').then(function(res) {
             if (_this && _this.set) {
               _this.set('last_sync_at', res.last_sync);
               _this.set('sync_stamps', res.stamps);
@@ -269,7 +269,7 @@ var persistence = Service.extend({
             if (!service || !service.find || !service.set) {
               return;
             }
-            restore_sync_log(service); service.find('settings', 'lastSync').then(function(res) { // the sync log is read on its own (utils/sync_log_store.js), never chained onto lastSync
+            restore_sync_log(service); restore_board_verdicts(service); service.find('settings', 'lastSync').then(function(res) { // the sync log is read on its own (utils/sync_log_store.js), never chained onto lastSync
               service.set('last_sync_at', res.last_sync);
               service.set('sync_stamps', res.stamps);
             }, function() {
@@ -2534,8 +2534,8 @@ var persistence = Service.extend({
       return RSVP.all_wait(list);
     });
   },
-  sync_logs: function(user) {
-    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) {
+  sync_logs: function(user) { // Known defect, left unfixed on purpose (reviewed 2026-11-24); see the notes on the lines below.
+    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // No device can hold a 'settings'/'bigLogs' row. Its only creator, a stashes 'big_logs' observer removed in #490 (2026-07), never ran: nothing sets 'big_logs' (those setters were committed already commented out in 2017: services/stashes.js:921, utils/_stashes.js:807), and its first-row path called the misspelled RSVP.resvole, which throws. The copy of this function in utils/persistence.js also writes 'bigLogs', but only after finding a row.
       res = res || {};
       var fails = [];
       var log_promises = [];
@@ -2550,13 +2550,13 @@ var persistence = Service.extend({
         }));
       });
       return RSVP.all_wait(log_promises).then(function() {
-        return this.store('settings', {logs: []}, 'bigLogs');
+        return this.store('settings', {logs: []}, 'bigLogs'); // Defect: `this` is undefined in this callback, so this would throw. Unreachable: see the rejection handler below.
       }, function(err) {
-        return this.store('settings', {logs: fails}, 'bigLogs');
+        return this.store('settings', {logs: fails}, 'bigLogs'); // Same defect, same reason it never runs.
       });
-    }, function(err) {
+    }, function(err) { // With no 'bigLogs' record, find_one rejects with "no record found" (utils/dbman.js:247 for IndexedDB, :275 for SQLite), so this step ends here with [].
       return RSVP.resolve([]);
-    }), "syncing logs");
+    }), "syncing logs"); // A fix would change no behaviour and removing the step is a product decision; if anything writes 'bigLogs' again, fix the two calls above first.
   },
   sync_buttons: function(synced_boards) {
     return RSVP.resolve();
@@ -4984,7 +4984,7 @@ import { queue_eventual_store } from '../utils/eventual_store_queue';
 import { is_permanent_upload_url } from '../utils/permanent_upload';
 import { on_uploads_cdn, is_web_page } from '../utils/direct_fetch';
 import { picture_kept_in_database, usable_database_copy } from '../utils/database_picture';
-import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store';
+import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';
 import { usable_copy } from '../utils/board_device_copy';
 import { reason_is_automatic, merge_follow_up } from '../utils/sync_follow_up';
 

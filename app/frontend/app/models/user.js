@@ -79,8 +79,8 @@ LingoLinq.User = BaseModel.extend({
   sync_stamp: attr('string'),
   settings: attr('raw'),
   is_admin: attr('boolean'),
-  /** True when User#admin? on the server (settings admin or Admin org full manager). */
-  admin: attr('boolean'),
+  /** admin: User#admin? on the server (settings admin or Admin org full manager). site_admin: settings admin only, sent on the user's own record (kept on this line so the .eslint-todo line numbers below do not move). */
+  admin: attr('boolean'), site_admin: attr('boolean'),
   authored_organization_id: attr('string'),
   terms_agree: attr('boolean'),
   name: attr('string'),
