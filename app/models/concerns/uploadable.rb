@@ -377,11 +377,12 @@ module Uploadable
 
   # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
   # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy, and whose url
-  # is still nil or the outside address that copy came from (settings['source_url'], set by upload_to_remote),
-  # under the cap and past its back-off, is scheduled; the attempt is counted before the job is queued. A
-  # successful upload replaces url, so a picture changed in place since the failure, or a protected-library
-  # cache row keyed by its lingolinq:// url (assert_cached_copy), is never retried. Returns true when it
-  # scheduled the upload.
+  # is still nil or the last outside address upload_to_remote fetched (settings['source_url']), under the cap
+  # and past its back-off, is scheduled; the attempt is counted before the job is queued. A successful upload
+  # replaces url, so a protected-library cache row keyed by its lingolinq:// url (assert_cached_copy) is never
+  # retried. source_url is the last address tried, not where the copy came from: a record given a new web
+  # address drops its old copy first (drop_replaced_failed_copy), so the copy is never the one it replaced.
+  # Returns true when it scheduled the upload.
   def retry_upload!
     return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url']) && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
     failures = self.settings['upload_failures'].to_i
@@ -398,6 +399,18 @@ module Uploadable
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
+  end
+
+  # A record whose upload failed keeps its copy in data with the failure marker. When an update gives it a web
+  # address instead (process_params, while url is nil), that copy is the picture or sound being replaced: drop it
+  # with the marker, so retry_upload! never uploads it over the new choice. A failure of the new address marks
+  # the record again with its own copy, if one is kept.
+  def drop_replaced_failed_copy
+    return unless self.settings && self.settings['upload_failed_at']
+    self.data = nil if respond_to?(:data=)
+    self.settings['data_uri'] = nil
+    self.settings['errored_pending_url'] = nil
+    clear_upload_failure
   end
 
   def convert_image(path)

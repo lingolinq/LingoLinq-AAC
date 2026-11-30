@@ -92,10 +92,12 @@ comments, one stale-state check; adversary: ship with conditions). Both found th
   outside-address picture cannot be changed in place; my first test assumed it could, and its setup failed in CI), and
   a protected-library cache row whose url is its `lingolinq://` lookup key (`assert_cached_copy`). CONFIRMED.
 - Fact (c): `settings['source_url']` is set to the outside address by `upload_to_remote` before the download. The
-  repair task loads only url-nil rows (`stuck_scope`), so its behaviour is unchanged. CONFIRMED.
+  repair task loads only url-nil rows (`stuck_scope`), so its behaviour is unchanged. CONFIRMED. (Corrected below:
+  source_url is the last address tried, not where the stored copy came from.)
 - `errored_pending_url`: a failed post of a stored copy over 512 KB keeps the whole copy there, and the success branch
-  never cleared it. Every reader ignores it once url is set (`json_api/image.rb` fallback, the repair report, the
-  rejection path is client uploads only), and `assert_cached_copy` read a stale one after a successful upload as a
+  never cleared it. Every reader ignores it once url is set (`json_api/image.rb` fallback, the repair report;
+  `record_upload_rejection` writes it from both client and server uploads but does not read it, corrected after the
+  review of the fix), and `assert_cached_copy` read a stale one after a successful upload as a
   failure. Clearing it on success fixes both and breaks nothing that reads it.
 
 Fix: `retry_upload!` also requires `url.nil? || url == settings['source_url']`; the success branch clears
@@ -103,3 +105,23 @@ Fix: `retry_upload!` also requires `url.nil? || url == settings['source_url']`; 
 given a library link and the cache row were each scheduled, and the copy stayed in `errored_pending_url`. That run is
 the fix reverted. Not changed here (follow-ups): the hourly candidate query no longer uses the url index, so measure
 it on staging; the PR body's line references.
+
+## Review of the fix (2026-11-30): url == source_url is not enough
+
+`REVIEWED=range 26ef86f55 (26ef86f55e422f5b0619f42a57325d2a1bca3ed6) ... 325e94dc9 (325e94dc9394e43036c854f2fe74089815dd46cf)`.
+Senior-dev: approve with comments (its High, that a retry rewrites source_url, does not hold: a stored-copy retry
+takes the `data:` branch of `upload_to_remote`, and source_url is written only in the `else` branch). Adversary:
+block, CONFIRMED by me in code: the image and sound update endpoints pass only the user
+(`api/images_controller.rb` update), so a failed embedded record given a web address B goes through
+`pending_url` and `upload_to_remote(B)`, which writes `source_url = B`; when that fetch fails
+(`record_upload_rejection(url, 'fetch_failed')`), url and source_url are both B while data still holds the replaced
+copy and the old marker, and the retry uploads it over B. My first in-place test passed `download: false`, which
+no update caller passes, so it missed this.
+
+Fix: `Uploadable#drop_replaced_failed_copy` drops a failed record's copy, `data_uri`, `errored_pending_url` and
+markers when `process_params` gives it a web address (ButtonImage only when the same request sends no new data;
+ButtonSound always, since its update takes no data). A record that is not marked failed is untouched. The url check
+stays for the protected-library cache row. Red first in CI at `e0364b0c8` (shard 3, 3050 examples, 2 failures: the
+picture and the sound were each scheduled with the old copy). Follow-ups: the hourly query loads records the gate
+skips; the errored_pending_url spec sets the value by hand (a `stub_const` on DATA_URI_STORE_MAX_BYTES would drive
+the real writer).

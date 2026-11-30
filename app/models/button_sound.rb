@@ -302,7 +302,10 @@ class ButtonSound < ApplicationRecord
     @download_url = false if non_user_params[:download] == false
     self.settings ||= {}
     if !self.url
-      process_url(params['url'], non_user_params) if params['url'] && params['url'].match(/^http/)
+      if params['url'] && params['url'].match(/^http/)
+        drop_replaced_failed_copy # the old copy is the sound being replaced (uploadable.rb)
+        process_url(params['url'], non_user_params)
+      end
       self.settings['content_type'] = params['content_type'] if params['content_type']
       self.settings['duration'] = params['duration'].to_i if params['duration']
       process_license(params['license']) if params['license']
