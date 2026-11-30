@@ -40,7 +40,12 @@ class ParentalConsentsController < ApplicationController
   def decline_submit
     prepare_decline_context
     if @state == :confirm
-      if @decline_user.decline_parental_consent!(@decline_token, ip: request.remote_ip, user_agent: request.headers['User-Agent'])
+      # Read here, before User#decline_parental_consent! (user.rb). Only the
+      # checkbox value "1" counts. Anything else stays on :confirm so the
+      # parent can retry; it must not be reported as an invalid link.
+      if !parent_guardian_confirmed?
+        @guardian_error = true
+      elsif @decline_user.decline_parental_consent!(@decline_token, ip: request.remote_ip, user_agent: request.headers['User-Agent'])
         @success = true
         @state = decline_outcome_state
       else
@@ -189,6 +194,12 @@ class ParentalConsentsController < ApplicationController
       else
         :confirm
       end
+  end
+
+  # The decline form's checkbox posts guardian_confirmed=1. A missing box is
+  # nil; a scanner can also send some other string. Neither is a confirmation.
+  def parent_guardian_confirmed?
+    params[:guardian_confirmed] == '1'
   end
 
   # Mirrors every refusal in User#decline_parental_consent!. Without this the

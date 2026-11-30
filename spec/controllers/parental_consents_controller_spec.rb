@@ -342,7 +342,7 @@ describe ParentalConsentsController, :type => :controller do
         tok = u.settings['coppa']['parent_consent_token']
         expect(Exporter).to receive(:export_user).with(u.global_id).and_return({path: 'downloads/users/x.zip'})
         expect(UserMailer).to receive(:schedule_parent_consent_delivery).with(:parental_consent_offboarding_export, u.global_id)
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(response).to be_successful
         expect(assigns(:success)).to eq(true)
         expect(assigns(:state)).to eq(:declined)
@@ -357,7 +357,7 @@ describe ParentalConsentsController, :type => :controller do
         tok = u.settings['coppa']['parent_consent_token']
         expect(Exporter).not_to receive(:export_user)
         expect(UserMailer).not_to receive(:schedule_parent_consent_delivery).with(:parental_consent_offboarding_export, anything)
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(response).to be_successful
         expect(assigns(:success)).to eq(true)
         expect(assigns(:offboarding)).to eq(false)
@@ -370,7 +370,7 @@ describe ParentalConsentsController, :type => :controller do
       it "shows deletion-only thanks copy for a signup decline" do
         u = signup_user('signup_decl_copy')
         tok = u.settings['coppa']['parent_consent_token']
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(response.body).to include(I18n.t('parental_consent.decline_thanks_body'))
         expect(response.body).not_to include('prepare an export')
       end
@@ -379,7 +379,7 @@ describe ParentalConsentsController, :type => :controller do
         u = offboarding_user
         tok = u.settings['coppa']['parent_consent_token']
         expect(Exporter).to receive(:export_user).and_raise(StandardError.new('S3 throttled'))
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:declined_export_pending)
         expect(response.body).to include(I18n.t('parental_consent.decline_export_pending_title'))
         # The decline itself still landed; only the export did not.
@@ -394,7 +394,7 @@ describe ParentalConsentsController, :type => :controller do
         tok = u.settings['coppa']['parent_consent_token']
         expect(Exporter).to receive(:export_user).and_return({path: 'downloads/users/x.zip'})
         allow(UserMailer).to receive(:schedule_parent_consent_delivery)
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:declined)
         get :decline, params: {user_id: u.global_id, token: tok}
         expect(assigns(:state)).to eq(:already_declined)
@@ -405,13 +405,13 @@ describe ParentalConsentsController, :type => :controller do
         u = offboarding_user
         tok = u.settings['coppa']['parent_consent_token']
         expect(Exporter).to receive(:export_user).and_raise(StandardError.new('S3 throttled'))
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:declined_export_pending)
         get :decline, params: {user_id: u.global_id, token: tok}
         expect(assigns(:state)).to eq(:declined_export_pending)
         expect(response.body).to include(I18n.t('parental_consent.decline_export_pending_title'))
         expect(response.body).not_to include(I18n.t('parental_consent.offboarding_decline_already_body'))
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:declined_export_pending)
         expect(assigns(:success)).to eq(true)
       end
@@ -419,9 +419,9 @@ describe ParentalConsentsController, :type => :controller do
       it "is idempotent on a repeat submit" do
         u = signup_user('signup_decl_twice')
         tok = u.settings['coppa']['parent_consent_token']
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:declined)
-        post :decline_submit, params: {user_id: u.global_id, token: tok}
+        post :decline_submit, params: {user_id: u.global_id, token: tok, guardian_confirmed: '1'}
         expect(assigns(:state)).to eq(:already_declined)
         expect(assigns(:success)).to eq(true)
       end

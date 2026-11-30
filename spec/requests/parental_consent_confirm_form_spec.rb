@@ -134,7 +134,7 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
     it 'COPPA decline' do
       u = pending_coppa!('race_decline')
       race_first_write!(:decline_parental_consent!)
-      post '/parental_consent/decline', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_token'] }
+      post '/parental_consent/decline', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_token'], guardian_confirmed: '1' }
       expect(response.body).to include(I18n.t('parental_consent.decline_already_title'))
     end
 
@@ -202,6 +202,152 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
       expect(response).to be_successful
       expect(u.reload.coppa_parental_consent_revoked?).to eq(true)
       expect(AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').count).to eq(0)
+    end
+  end
+
+  # Issue #1416. A decline POST must carry an explicit parent-or-guardian
+  # checkbox. These examples post a params hash, not submit_rendered_form!:
+  # that helper sends every named input's value, including an unchecked box.
+  describe 'decline requires the parent or guardian checkbox' do
+    def offboarding_pending!(suffix)
+      allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(true)
+      u = User.process_new({
+        'user_name' => "form_off_#{suffix}",
+        'email' => "form_off_#{suffix}@example.com",
+        'password' => 'abcdefgh',
+        'terms_agree' => true
+      })
+      u.settings['school_authorization'] = {
+        'basis' => 'school_official',
+        'organization_id' => '1_1',
+        'authorized_at' => Time.now.utc.iso8601
+      }
+      u.save!
+      org = Organization.create(settings: { 'total_licenses' => 1 })
+      t = Time.now.utc
+      u.begin_family_offboarding_consents!(
+        org: org,
+        parent_email: "form_off_guardian_#{suffix}@example.com",
+        birth_month: t.month,
+        birth_year: t.year - 10
+      )
+      u.reload
+    end
+
+    def decline_audit_count(user)
+      AuditEvent.where(user_key: user.global_id, event_type: 'parental_consent_decline').count
+    end
+
+    it 'GET with a valid signup token shows the box with the signup wording and writes nothing' do
+      u = pending_coppa!('decline_get')
+      tok = u.settings['coppa']['parent_consent_token']
+      before = decline_audit_count(u)
+      get '/parental_consent/decline', params: { user_id: u.global_id, token: tok }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.decline_confirm_body'))
+      expect(response.body).not_to include(I18n.t('parental_consent.offboarding_decline_confirm_body'))
+      doc = Nokogiri::HTML(response.body)
+      box = doc.at_css('input[type="checkbox"]#guardian_confirmed')
+      expect(box).not_to be_nil
+      expect(box['name']).to eq('guardian_confirmed')
+      expect(box['value']).to eq('1')
+      label = doc.at_css('label[for="guardian_confirmed"]')
+      expect(label).not_to be_nil
+      expect(label.text).to include(I18n.t('parental_consent.decline_guardian_label'))
+      expect(label.at_css('input#guardian_confirmed')).to eq(box)
+      u.reload
+      expect(u.settings['coppa']['parent_consent_declined_at']).to be_blank
+      expect(u.settings['coppa']['pending_parent_consent']).to eq(true)
+      expect(u.schedule_deletion_at).to be_blank
+      expect(decline_audit_count(u)).to eq(before)
+    end
+
+    it 'GET with a valid offboarding token shows the same box with the offboarding wording' do
+      u = offboarding_pending!('decline_get')
+      tok = u.settings['coppa']['parent_consent_token']
+      get '/parental_consent/decline', params: { user_id: u.global_id, token: tok }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.offboarding_decline_confirm_body'))
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('label[for="guardian_confirmed"] input#guardian_confirmed')).not_to be_nil
+      expect(doc.at_css('label[for="guardian_confirmed"]').text).to include(I18n.t('parental_consent.decline_guardian_label'))
+      u.reload
+      expect(u.settings['coppa']['parent_consent_declined_at']).to be_blank
+    end
+
+    it 'POST with the box checked declines a signup account' do
+      u = pending_coppa!('decline_checked')
+      tok = u.settings['coppa']['parent_consent_token']
+      post '/parental_consent/decline', params: { user_id: u.global_id, token: tok, guardian_confirmed: '1' }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.decline_thanks_body'))
+      expect(response.body).not_to include(I18n.t('parental_consent.offboarding_decline_thanks_body'))
+      u.reload
+      expect(u.coppa_parental_consent_declined?).to eq(true)
+      expect(u.schedule_deletion_at).to be_present
+    end
+
+    it 'POST with the box checked declines an offboarding account and shows the export wording' do
+      u = offboarding_pending!('decline_checked')
+      tok = u.settings['coppa']['parent_consent_token']
+      expect(Exporter).to receive(:export_user).with(u.global_id).and_return({ path: 'downloads/users/x.zip' })
+      allow(UserMailer).to receive(:schedule_parent_consent_delivery)
+      post '/parental_consent/decline', params: { user_id: u.global_id, token: tok, guardian_confirmed: '1' }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.offboarding_decline_thanks_body'))
+      u.reload
+      expect(u.coppa_parental_consent_declined?).to eq(true)
+      expect(u.settings['coppa']['offboarding_export_scheduled_at']).to be_present
+    end
+
+    it 'POST without the box writes nothing and stays on the confirm page' do
+      u = pending_coppa!('decline_missing')
+      tok = u.settings['coppa']['parent_consent_token']
+      before = decline_audit_count(u)
+      post '/parental_consent/decline', params: { user_id: u.global_id, token: tok }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.decline_confirm_title'))
+      expect(response.body).to include(I18n.t('parental_consent.decline_confirm_body'))
+      expect(response.body).not_to include(I18n.t('parental_consent.decline_invalid_title'))
+      doc = Nokogiri::HTML(response.body)
+      alert = doc.at_css('#guardian-error')
+      expect(alert).not_to be_nil
+      expect(alert['role']).to eq('alert')
+      expect(alert.text).to eq(I18n.t('parental_consent.decline_guardian_error'))
+      form = doc.at_css('form')
+      expect(form['action']).to eq('/parental_consent/decline')
+      expect(form.at_css('input[name="token"]')['value']).to eq(tok)
+      expect(form.at_css('input[name="user_id"]')['value']).to eq(u.global_id)
+      expect(form.at_css('input#guardian_confirmed')).not_to be_nil
+      u.reload
+      expect(u.settings['coppa']['parent_consent_declined_at']).to be_blank
+      expect(u.settings['coppa']['pending_parent_consent']).to eq(true)
+      expect(u.schedule_deletion_at).to be_blank
+      expect(decline_audit_count(u)).to eq(before)
+    end
+
+    it 'POST with a value other than the checkbox value writes nothing' do
+      u = pending_coppa!('decline_yes')
+      tok = u.settings['coppa']['parent_consent_token']
+      post '/parental_consent/decline', params: { user_id: u.global_id, token: tok, guardian_confirmed: 'yes' }
+      expect(response.body).not_to include(I18n.t('parental_consent.decline_invalid_title'))
+      expect(Nokogiri::HTML(response.body).at_css('#guardian-error').text).to eq(I18n.t('parental_consent.decline_guardian_error'))
+      u.reload
+      expect(u.settings['coppa']['parent_consent_declined_at']).to be_blank
+      expect(u.schedule_deletion_at).to be_blank
+    end
+
+    it 'a checked box on an overlapping submit still shows decline already recorded' do
+      u = pending_coppa!('decline_race_box')
+      race_first_write!(:decline_parental_consent!)
+      post '/parental_consent/decline', params: {
+        user_id: u.global_id,
+        token: u.settings['coppa']['parent_consent_token'],
+        guardian_confirmed: '1'
+      }
+      expect(response.body).to include(I18n.t('parental_consent.decline_already_title'))
+      expect(response.body).not_to include(I18n.t('parental_consent.decline_invalid_title'))
+      expect(response.body).not_to include(I18n.t('parental_consent.decline_guardian_error'))
     end
   end
 end

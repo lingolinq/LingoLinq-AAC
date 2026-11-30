@@ -9,6 +9,16 @@
     <%= form_tag parental_consent_decline_path, method: :post do %>
       <%= hidden_field_tag :user_id, params[:user_id] %>
       <%= hidden_field_tag :token, params[:token] %>
+      <% if @guardian_error %>
+        <p id="guardian-error" role="alert"><%= t('parental_consent.decline_guardian_error') %></p>
+      <% end %>
+      <label for="guardian_confirmed">
+        <%= check_box_tag :guardian_confirmed, '1', false, {
+          id: 'guardian_confirmed',
+          required: true
+        }.merge(@guardian_error ? { aria: { describedby: 'guardian-error', invalid: 'true' } } : {}) %>
+        <%= t('parental_consent.decline_guardian_label') %>
+      </label>
       <button type="submit" class="btn btn-danger"><%= t('parental_consent.decline_confirm_button') %></button>
     <% end %>
   <% elsif @state == :already_declined %>

@@ -105,6 +105,8 @@ en:
     decline_confirm_body: "Declining means we will permanently delete this account and everything in it, including saved boards and recorded sounds. This cannot be undone. Nothing has changed yet."
     offboarding_decline_confirm_body: "Declining means we will prepare an export of the account data and then permanently delete the account, including saved boards and recorded sounds. This cannot be undone. Nothing has changed yet."
     decline_confirm_button: "Decline and delete the account"
+    decline_guardian_label: "I am this child's parent or guardian"
+    decline_guardian_error: "Check the box to confirm you are this child's parent or guardian. Nothing has changed yet."
     decline_already_title: "Decline already recorded"
     decline_already_body: "This consent request was already declined. The account is scheduled for deletion."
     offboarding_decline_already_body: "This consent request was already declined. The account is scheduled for export and deletion when applicable."
