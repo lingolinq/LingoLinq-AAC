@@ -80,8 +80,20 @@ module MediaObject
     self.save
   end
   
+  # True once the record's own upload is in S3: url is set to the full_filename key by a confirmed
+  # client upload (RemoteUploader#upload_success) or a successful server upload
+  # (Uploadable#upload_to_remote). Before that, full_filename is only the key the upload will use.
+  def stored_at_full_filename?
+    full_filename = self.settings && self.settings['full_filename']
+    !!(full_filename && self.url.present? && self.url.to_s.end_with?(full_filename))
+  end
+
   def schedule_transcoding(force=false)
     return true if !force && self.settings && self.settings['transcoding_attempted']
+    # MediaConvert reads the input from S3, so a job queued before the upload lands fails with
+    # error 1404. Queue nothing until the file is there; the save that confirms the upload calls
+    # this again through after_save (#1242).
+    return true unless stored_at_full_filename?
     if self.settings && self.settings['full_filename']
       method = self.is_a?(ButtonSound) ? :convert_audio : :convert_video
       prefix = self.file_path + self.file_prefix + "v" + Time.now.to_i.to_s
@@ -160,7 +172,7 @@ module MediaObject
         # record's own global_id + created_at (Uploadable#file_prefix), so it
         # cannot collide with another record's key.
         full_filename = self.settings['full_filename']
-        if full_filename && !(self.url.present? && self.url.to_s.end_with?(full_filename))
+        if full_filename && !stored_at_full_filename?
           keyed << ['abandoned_full_filename', full_filename]
         end
       end
