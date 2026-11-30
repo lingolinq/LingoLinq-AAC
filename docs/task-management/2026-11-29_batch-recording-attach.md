@@ -42,3 +42,24 @@ board is open in edit mode (Save waits for it), and straight to the button other
 
 Red first: `tests/integration/batch-recording-attach-test.js` renders the real modal, opens a board phrase and
 drives the recorder the way the sound grabber does.
+
+## Result
+
+- **Red first:** the three tests failed on develop's app files for the right reasons ("one save to the board": 0,
+  expected 1; "board Save waits while it uploads": false). The first red run was invalid: its stubs were set on the
+  `utils/persistence` and `utils/content_grabbers` proxies, which the leak check rejected; the tests now stub the
+  real services (`persistenceTarget()`, `contentGrabbersTarget()` in `tests/helpers/service-stub.js`) and were
+  re-run red on develop's files before green.
+- **Green:** `--filter "/batch-recording|batch recording|audio-recorder|board-actions|soundGrabber/i"` 47 of 47;
+  `--filter "/pending media|pending image|save after media|save-waiting|Save waits for uploads|soundGrabber|
+  pictureGrabber|editManager|contentGrabbers|batch-recording|board-actions/i"` 343 tests, 340 pass, 3 skip
+  (existing), 0 fail.
+- **Lint:** `lint:js:ci` new=2, both `lingolinq/no-orphaned-action` for `upload_started` / `upload_ended`. False
+  positives in a worktree: the rule scans `path.resolve(__dirname, '..', '..', 'app')`
+  (`eslint-plugin-lingolinq/rules/no-orphaned-action.js:41`), and the worktree's `node_modules` links to the main
+  checkout, whose template does not yet reference them; this branch's `batch-recording.hbs` does. CI checks the
+  branch itself. `lint:hbs` clean. `batch-recording.js`, `audio-recorder.js` and the template keep every
+  baseline row anchored (new code sits below the last row).
+- **Not covered:** closing the modal while a recording still uploads drops that recording (as before); the wait ends
+  as `superseded` so Save never hangs. Not run: a browser recording (needs a microphone; the test drives the
+  recorder the way the sound grabber does); the full Ember suite (CI runs it).

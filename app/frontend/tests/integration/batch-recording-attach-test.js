@@ -77,7 +77,6 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await click('.la-batch-recording-list-item');
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
     await click('.la-batch-recording-list-item');
-    await settled();
     return contentGrabbersTarget().soundGrabber.controller;
   };
 
@@ -97,7 +96,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
   QUnit.test('outside edit mode, the recording is saved on its button', async function(assert) {
     editManager.controller = null;
     var recorder = await open_phrase(this.owner);
-    assert.ok(recorder && recorder.get, 'the recorder is on screen');
+    assert.strictEqual(typeof (recorder || {}).get, 'function', 'the recorder is on screen');
     recorder.set('model.pending_sound', true);
     recorder.set('model.sound', fake_sound('s1'));
     recorder.set('model.pending_sound', false);
