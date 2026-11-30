@@ -282,7 +282,7 @@ loading the test page in a browser, where the load error is visible.
   destroyed", "calling set on destroyed object") is charged to whichever test is running when an
   earlier test's leftover work fires. Find the test that scheduled the work, not the one that failed.
 - Make the race deterministic before fixing it: in a temporary local probe, delay ONE suspected
-  async step (for example the Ember Data fetch flush by 100 ms) or remove the post-test pause, and
+  async step (for example the Ember Data fetch flush by 1,500 ms, longer than any post-test pause) or remove the post-test pause, and
   record which test scheduled the work and which test it landed in. A fix is proven when the
   probe's hits go to zero.
 - To find what a test leaves behind, log after each test what changed in the shared slots (or run

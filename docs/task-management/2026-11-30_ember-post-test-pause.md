@@ -22,7 +22,11 @@ minutes. Decision (Traci, 2026-11-30): option 1 below.
 - (b) Values, CONFIRMED: 500 ms when `LingoLinq.sync_testing` is on, else 0. Writers of `sync_testing =
   true`: 17 sites in 7 test files including `tests/helpers/ember_helper.js`; reset to false at cleanup.
 - (c) Cross-file claims, CONFIRMED: a late `expect()` is recorded and fails the next test
-  (`reportLateAssertions`), so a pause too short for a test's leftover work fails rather than passes.
+  (`reportLateAssertions`); a read of a destroyed service through the watched globals fails in
+  timing-strict runs, and leftover stubs or DOM fail (`tests/helpers/leak-check.js`); uncaught errors fail.
+  NOT covered by any detector (adversarial review, finding 1): leftover work that quietly writes the next
+  test's live state, or runs a real implementation after `restoreStubs()`. For those the evidence is only
+  the identical per-test results, assertion counts and console output on CI.
   ASSUMED and not load-bearing: the CI-only destroyed-store failure (session 6) has no known cause.
 
 ## Evidence
@@ -60,8 +64,13 @@ Local, the 1,267 tests of the modules that get the pause, timing-strict, leak ch
 
 ## Test
 
-`tests/unit/helpers/post-test-settle-test.js` pins the values through `postTestSettleMs`. Red before the
-change (function missing). Mutations that must turn it red: retry path to 0; general path back to 500.
+- `tests/unit/helpers/post-test-settle-test.js` pins the table in `postTestSettleMs`. Red before the change
+  (function missing). Mutations that turn it red: retry path to 0; general path back to 500.
+- `tests/utils/jasmine_waitsfor-test.js` "post-test settle wiring" (two describes) checks the value each
+  call site in test_wrap APPLIED (`postTestSettleTesting.last()`), one pair on the general path and one in a
+  describe named for persistence-sync, which runs on the retry path (`jasmine.js` test_wrap name:
+  describe names + " - " + it text). Added after adversarial review finding 5: swapping the two call sites'
+  `retryPath` left the table test green.
 
 ## Status (local verification, 2026-11-30)
 
@@ -73,3 +82,19 @@ change (function missing). Mutations that must turn it red: retry path to 0; gen
   1,256 passed, 14 skipped, 0 failed.
 - `npm run lint:js:ci`: no new findings (run without the local dist-test build folder, which CI never has).
 - Not yet: CI on this branch (the retry path stays at 500 here, unlike trial #1413).
+
+## Adversarial review (before push, on dc0a788f7): 6 findings, no Critical or High
+
+1. Medium, FIXED: the comment and fact sheet claimed a too-short pause always fails; reworded to what each
+   detector covers and what none covers.
+2. Low, NOT VERIFIED (not fixed here): leftover work now runs after cleanup with `sync_testing` off, so it takes
+   production delays (`persistence.js` sync board step, `stashes.js` push_log retry 10 ms -> 8 s). Not
+   observed: console output and assertion counts are identical. Check: diff the timer probe at 500 vs 100 ms
+   for timers scheduled after cleanup.
+3. Low, FOLLOW-UP (pre-existing): the retry path discards a buffered global failure when the retry passes,
+   and CI does not count `[RETRY]` lines. 0 retries in all 8 shard logs. A ci.yml change: its own PR.
+4. Low, FIXED: wording said three runs matched assertion counts (one did); the rules example "delay the
+   fetch flush by 100 ms" now equalled the pause, changed to 1,500 ms.
+5. Low, FIXED: the new test checked the table, not the call sites; wiring self-tests added.
+6. Low, OPEN until CI: this exact mix (general 100, retry 500) has not run on CI. Condition: CI green on
+   this branch with 0 timing findings and 0 `[RETRY]` lines.

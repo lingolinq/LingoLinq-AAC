@@ -9,8 +9,10 @@ import {
   runs,
   stub,
   currentAssert,
-  lateAssertionTesting
+  lateAssertionTesting,
+  postTestSettleTesting
 } from 'frontend/tests/helpers/jasmine';
+import LingoLinq from 'frontend/app';
 
 // waitsFor(condition[, message][, timeoutMs]): a timeout the caller passes
 // gives the condition at least that long, up to a cap a few seconds under
@@ -161,5 +163,29 @@ describe('late assertion reporting', function() {
     expect(reported.length).toEqual(1);
     expect(/a late value before a todo/.test(reported[0][1])).toEqual(true);
     expect(lateAssertionTesting.pending()).toEqual([]);
+  });
+});
+
+// The pause test_wrap holds after each sync-mode spec, from postTestSettleMs in tests/helpers/jasmine.js, checked
+// where each path applies it: the first test of each pair turns sync mode on, the second reads what the
+// harness applied after it. Each pair's order is the file order. A describe whose name contains
+// "persistence-sync" runs on the retry path (test_wrap `retryOn`).
+describe('post-test settle wiring, general path', function() {
+  it('turns sync mode on so the harness pauses after this test', function() {
+    LingoLinq.sync_testing = true;
+    expect(LingoLinq.sync_testing).toEqual(true);
+  });
+  it('the previous sync-mode test got the general-path pause of 100 ms', function() {
+    expect(postTestSettleTesting.last()).toEqual({ retryPath: false, ms: 100 });
+  });
+});
+
+describe('persistence-sync post-test settle wiring, retry path', function() {
+  it('turns sync mode on so the harness pauses after this test', function() {
+    LingoLinq.sync_testing = true;
+    expect(LingoLinq.sync_testing).toEqual(true);
+  });
+  it('the previous sync-mode test got the retry-path pause of 500 ms (issue #589)', function() {
+    expect(postTestSettleTesting.last()).toEqual({ retryPath: true, ms: 500 });
   });
 });
