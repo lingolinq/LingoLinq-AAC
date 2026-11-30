@@ -1269,7 +1269,10 @@ class LogSession < ApplicationRecord
       contact = prior_note.data['author_contact']
       return contact.is_a?(Hash) && contact['id'].present? && contact['id'] == reader
     end
-    return true if prior_author && prior_author == reader && true_reader == reader
+    # A note an outside contact wrote is saved with the contact's owner as its author, so the owner
+    # is not its writer: only the contact-id match above lets the writer see it.
+    contact_written = prior_note.data['author_contact'].is_a?(Hash)
+    return true if prior_author && prior_author == reader && true_reader == reader && !contact_written
     if prior_note.is_a?(LogSession)
       prior_note.readable_by?(reader, true_reader: true_reader)
     else

@@ -1769,6 +1769,25 @@ describe LogSession, :type => :model do
       expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
     end
 
+    it "does not treat a contact's owner as the author of a note that contact wrote" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      owner = User.create
+      owner.process({'offline_actions' => [{'action' => 'add_contact', 'value' => {'name' => 'Test Mom', 'contact' => 'mom@example.com'}}]})
+      contact_id = "#{owner.global_id}x#{owner.settings['contacts'][0]['hash']}"
+      User.link_supervisor_to_user(owner, communicator)
+      d = Device.create(user: owner)
+      note = LogSession.create(log_type: 'note', user: communicator, author: owner, device: d, data: {'author_contact' => {'id' => contact_id, 'name' => 'Test Mom'}, 'note' => {'text' => 'from mom'}})
+      # The owner may not read the private log, and did not write the note themselves.
+      res = LogSession.find_reply(note.global_id, communicator, owner.reload)
+      expect(res[:message]).to eq(nil)
+      expect(res[:contact]).to eq(nil)
+      # The contact still sees their own words.
+      res = LogSession.find_reply(note.global_id, communicator, owner, contact_id)
+      expect(res[:message]).to eq('from mom')
+    end
+
     it "does not let a modeling-only supporter copy a private note into the inbox full supervisors read" do
       communicator = User.create
       communicator.settings['preferences']['private_logging'] = true

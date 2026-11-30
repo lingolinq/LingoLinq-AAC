@@ -282,3 +282,12 @@ Runs (fbca2bf36, develop merged at e92d8b896): related suites including users_co
 | Q3 shared-with clause ignores act-as | 1 |
 | Q4 `utterances#show` drops `@true_user` | 1 (controller spec; `log_session_spec.rb:4284` also failed once, then passed 3 of 3 alone and in the full run: it queries whole tables, so leftover rows can disturb it; unrelated) |
 | Q5 no 'x' delimiter | 1 |
+
+### Codex review of PR #1423 (a3ee4c920): one P1, CONFIRMED. Fixed locally.
+
+A note an outside contact wrote is saved with the contact's OWNER as `author` and the contact in `author_contact`
+(`LogSession.message`). The "reader wrote it" shortcut treated the owner as the writer, so the owner was quoted a
+contact's message from a privately logged user's log without passing the read rule. Fixed: the author shortcut
+applies only when the note has no `author_contact`; the contact still sees their own words through the exact
+contact-id match. Spec "does not treat a contact's owner as the author of a note that contact wrote" (red before
+the fix: got the note's text). Runs: related suites 953 examples, 0 failures, 10 pending; user_spec subset 14, 0.
