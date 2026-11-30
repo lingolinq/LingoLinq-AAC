@@ -873,7 +873,9 @@ describe UserMailer, :type => :mailer do
       expect(text).to match(/example\.com\/reply/)
     end
 
-    it "should include the previous message if defined" do
+    # Changed with Traci's approval (2026-11-29): a typed-in address is an outside reader, so the
+    # earlier message is no longer quoted to it (docs/task-management/2026-11-29_reply-prior-author.md).
+    it "does not quote the previous message to a typed-in address" do
       u = User.create(:settings => {'name' => 'stacy', 'email' => 'stacy@example.com'})
       utterance = Utterance.create(user: u, data: {'sentence' => 'bygones are by guns'})
       m = UserMailer.utterance_share({'sharer_id' => u.global_id, 'message' => 'bacon', 'to' => 'fred@example.com', 'subject' => 'something', 'reply_url' => 'http://www.example.com/share', 'reply_id' => utterance.global_id})
@@ -882,10 +884,69 @@ describe UserMailer, :type => :mailer do
       expect(m.subject).to eq("something")
 
       html = message_body(m, :html)
-      expect(html).to match(/bygones/)
+      expect(html).to match(/bacon/)
+      expect(html).to_not match(/bygones/)
       
       text = message_body(m, :text)
-      expect(text).to match(/bygones/)
+      expect(text).to match(/bacon/)
+      expect(text).to_not match(/bygones/)
+    end
+
+    it "quotes the previous sentence to a supervisor who may read the communicator's logs" do
+      u = User.create(:settings => {'name' => 'stacy', 'email' => 'stacy@example.com'})
+      sup = User.create(:settings => {'name' => 'Test Supervisor', 'email' => 'sup@example.com'})
+      User.link_supervisor_to_user(sup, u)
+      utterance = Utterance.create(user: u, data: {'sentence' => 'bygones are by guns'})
+      m = UserMailer.utterance_share({'sharer_id' => u.global_id, 'recipient_id' => sup.global_id, 'message' => 'bacon', 'to' => 'sup@example.com', 'subject' => 'something', 'reply_url' => 'http://www.example.com/share', 'reply_id' => utterance.global_id})
+      expect(message_body(m, :html)).to match(/bygones/)
+      expect(message_body(m, :text)).to match(/bygones/)
+      expect(message_body(m, :text)).to include("in reply to #{u.user_name}:")
+    end
+
+    it "does not quote a note to a supervisor when the communicator logs privately" do
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      author = User.create(:settings => {'name' => 'Test Author'})
+      sup = User.create(:settings => {'name' => 'Test Supervisor', 'email' => 'sup@example.com'})
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => sup.global_id, 'message' => 'ok', 'to' => 'sup@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to match(/ok/)
+      expect(message_body(m, :text)).to_not match(/time for lunch/)
+    end
+
+    it "does not quote a note older than the supervisor's logging cutoff" do
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      communicator.settings['preferences']['logging_cutoff'] = 24
+      communicator.save
+      author = User.create(:settings => {'name' => 'Test Author'})
+      sup = User.create(:settings => {'name' => 'Test Supervisor', 'email' => 'sup@example.com'})
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      note.update_columns(started_at: 3.days.ago)
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => sup.global_id, 'message' => 'ok', 'to' => 'sup@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to_not match(/time for lunch/)
+      note.update_columns(started_at: 1.hour.ago)
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => sup.global_id, 'message' => 'ok', 'to' => 'sup@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to match(/time for lunch/)
+    end
+
+    it "quotes a contact's own earlier message back to that contact" do
+      supervisor = User.create(:settings => {'name' => 'Test Supervisor'})
+      supervisor.process({'offline_actions' => [{'action' => 'add_contact', 'value' => {'name' => 'Test Mom', 'contact' => 'mom@example.com'}}]})
+      contact_id = "#{supervisor.global_id}x#{supervisor.settings['contacts'][0]['hash']}"
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'author_contact' => {'id' => contact_id, 'name' => 'Test Mom'}, 'note' => {'text' => 'see you soon'}})
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => contact_id, 'message' => 'ok', 'to' => 'mom@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to match(/see you soon/)
+      expect(message_body(m, :text)).to include("in reply to Test Mom:")
+      other_contact = "#{supervisor.global_id}xdifferent"
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => other_contact, 'message' => 'ok', 'to' => 'other@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to_not match(/see you soon/)
     end
 
     it "names the earlier message's author when the sharer replies to someone else's note" do
@@ -899,6 +960,49 @@ describe UserMailer, :type => :mailer do
       expect(text).to include("in reply to #{supervisor.user_name}:")
       html = message_body(m, :html)
       expect(html).to include("in reply to #{supervisor.user_name}:")
+    end
+
+    it "quotes the earlier note to another full supervisor of the communicator" do
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      author = User.create(:settings => {'name' => 'Test Author'})
+      other = User.create(:settings => {'name' => 'Test Other', 'email' => 'other@example.com'})
+      User.link_supervisor_to_user(other, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => other.global_id, 'message' => 'ok', 'to' => 'other@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(message_body(m, :text)).to include("in reply to #{author.user_name}:")
+      expect(message_body(m, :text)).to match(/time for lunch/)
+    end
+
+    it "does not quote a note on the communicator's log to a modeling-only supporter" do
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      author = User.create(:settings => {'name' => 'Test Author'})
+      modeler = User.create(:settings => {'name' => 'Test Modeler', 'email' => 'modeler@example.com'})
+      User.link_supervisor_to_user(modeler, communicator, nil, 'modeling_only')
+      expect(communicator.reload.allows?(modeler.reload, 'supervise')).to eq(false)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      m = UserMailer.utterance_share({'sharer_id' => communicator.global_id, 'recipient_id' => modeler.global_id, 'message' => 'ok', 'to' => 'modeler@example.com', 'subject' => 'something', 'reply_id' => note.global_id})
+      expect(m.to).to eq(['modeler@example.com'])
+      expect(message_body(m, :text)).to match(/ok/)
+      expect(message_body(m, :text)).to_not match(/time for lunch/)
+      expect(message_body(m, :html)).to_not match(/time for lunch/)
+      expect(message_body(m, :text)).to_not include(author.user_name)
+    end
+
+    it "does not quote the earlier note to an outside email contact" do
+      communicator = User.create(:settings => {'name' => 'Test Student'})
+      author = User.create(:settings => {'name' => 'Test Author'})
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      ['', "#{communicator.global_id}xabc123"].each do |recipient_id|
+        opts = {'sharer_id' => communicator.global_id, 'message' => 'ok', 'to' => 'contact@example.com', 'subject' => 'something', 'reply_id' => note.global_id}
+        opts['recipient_id'] = recipient_id if recipient_id.present?
+        m = UserMailer.utterance_share(opts)
+        expect(m.to).to eq(['contact@example.com'])
+        expect(message_body(m, :text)).to_not match(/time for lunch/)
+        expect(message_body(m, :html)).to_not match(/time for lunch/)
+      end
     end
   end
   

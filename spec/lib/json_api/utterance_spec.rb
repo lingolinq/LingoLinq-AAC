@@ -14,13 +14,38 @@ describe JsonApi::Utterance do
       d = Device.create(user: supervisor)
       note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
       utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [supervisor.global_id], 'reply_ids' => {'0' => note.global_id}})
-      json = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA')
+      json = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: supervisor)
       expect(json['prior']['text']).to eq('time for lunch')
       expect(json['prior']['author']).to eq({
         'id' => supervisor.global_id,
         'name' => supervisor.user_name,
         'image_url' => "#{JsonApi::Json.absolute_host}/avatars/avatar-#{supervisor.id % 10}.png"
       })
+    end
+
+    it "does not quote the earlier note on a reply page shared with an outside contact" do
+      communicator = User.create
+      author = User.create
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => ["#{communicator.global_id}xabc123"], 'reply_ids' => {'0' => note.global_id}})
+      json = JsonApi::Utterance.build_json(utterance, reply_code: 'abcA')
+      expect(json['prior']).to eq(nil)
+      expect(json['sentence']).to eq('ok')
+    end
+
+    it "quotes the earlier note on the reply page only to a signed-in viewer who may read it" do
+      communicator = User.create
+      author = User.create
+      modeler = User.create
+      User.link_supervisor_to_user(modeler, communicator, nil, 'modeling_only')
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: communicator, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      # The share target is the communicator, who wrote the note; the page must still judge the viewer.
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'ok', 'share_user_ids' => [communicator.global_id], 'reply_ids' => {'0' => note.global_id}})
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA')['prior']).to eq(nil)
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: modeler.reload)['prior']).to eq(nil)
+      expect(JsonApi::Utterance.build_json(utterance, reply_code: 'abcA', permissions: communicator.reload)['prior']['text']).to eq('time for lunch')
     end
 
     it "should not include unlisted settings" do

@@ -197,11 +197,8 @@ class Api::LogsController < ApplicationController
     return unless exists?(log, params['id'])
     user = log && log.user
     return unless log_viewable?(user)
-    if user.private_logging? && (@true_user || @api_user) != user
-      return unless allowed?(user, 'never_allow')
-    end
-    cutoff = user.effective_logging_cutoff_for(@api_user, logging_code_for(user))
-    if cutoff && log.started_at < cutoff.hours.ago
+    # Private logging and the logging cutoff; the same rule decides reply quotes (LogSession.find_reply).
+    unless log.readable_by?(@api_user, true_reader: (@true_user || @api_user), scopes: api_permission_scopes, logging_code: logging_code_for(user))
       return unless allowed?(user, 'never_allow')
     end
     render json: JsonApi::Log.as_json(log, :wrapper => true, :permissions => @api_user, :encryption_allowed => (request.headers["X-SUPPORTS-REMOTE-ENCRYPTION"] == 'true'))

@@ -1204,7 +1204,18 @@ class LogSession < ApplicationRecord
     true
   end
 
-  def self.find_reply(reply_id, sender=nil, recipient=nil)
+  # The log read rule (User#logs_readable_by?) plus the reader's logging cutoff, which hides logs
+  # older than the cutoff. Used by logs#show and by reply quotes.
+  def readable_by?(reader, true_reader: reader, scopes: nil, logging_code: nil)
+    return false unless self.user && self.user.logs_readable_by?(reader, true_reader: true_reader, scopes: scopes)
+    cutoff = self.user.effective_logging_cutoff_for(reader, logging_code)
+    return false if cutoff && (!self.started_at || self.started_at < cutoff.hours.ago)
+    true
+  end
+
+  # reader: who will read the quote. A User, an outside contact's id ("<user id>x<hash>"), or nil
+  # for an address that is neither. Omitted, it is the recipient, else the sender.
+  def self.find_reply(reply_id, sender=nil, recipient=nil, reader=:default)
     prior_note = Webhook.find_record(reply_id) rescue nil
     prior_note = nil if prior_note.is_a?(LogSession) && prior_note.log_type != 'note'
     # A shared sentence's id carries a nonce ("1_123_abc"); a note's id does not. LogSession ids
@@ -1219,15 +1230,19 @@ class LogSession < ApplicationRecord
     recipient ||= prior_note.user if prior_note.is_a?(LogSession)
     return nil unless sender
     return nil unless prior_note && (prior_note.user == sender || prior_note.user == recipient)
+    reader = recipient || sender if reader == :default
+    prior_author = prior_note.is_a?(Utterance) ? prior_note.user : prior_note.author
+    # The quote (text and author) goes only to a reader who could read the earlier record anyway.
+    # Otherwise the reply is still threaded (record_code) but quotes nothing.
+    unless reply_quote_readable?(prior_note, prior_author, reader)
+      return {:message => nil, :contact => nil, :record_code => Webhook.get_record_code(prior_note)}
+    end
     prior_message = prior_note.data['note']['text'] if prior_note.is_a?(LogSession)
     prior_message = prior_note.data['sentence'] if prior_note.is_a?(Utterance)
     prior_contact = DefaultAvatar.stored_contact(prior_note.data['author_contact'])
     # Name whoever wrote the earlier message, never the person replying (sender). Left out when
-    # that account was erased (Flusher clears author_id) or when the recipient could not already
-    # see the earlier note: only its author, the sender, the recipient, or someone who may read
-    # its log ('supervise', as logs_controller checks) learns who wrote it.
-    prior_author = prior_note.is_a?(Utterance) ? prior_note.user : prior_note.author
-    if !prior_contact && prior_author && reply_author_visible?(prior_note, prior_author, sender, recipient)
+    # that account was erased (Flusher clears author_id).
+    if !prior_contact && prior_author
       prior_contact = {
         'id' => prior_author.global_id,
         'name' => prior_author.user_name,
@@ -1241,9 +1256,21 @@ class LogSession < ApplicationRecord
     }
   end
 
-  def self.reply_author_visible?(prior_note, prior_author, sender, recipient)
-    return true if prior_author == sender || prior_author == recipient
-    !!(recipient && prior_note.user && prior_note.user.allows?(recipient, 'supervise'))
+  # A reader may see the earlier message if they wrote it, or if they may read the log it is on
+  # (for a shared sentence, its owner's logs). An outside contact sees only a message that contact
+  # wrote: the note's author_contact id, written by the server (LogSession.message), must match.
+  def self.reply_quote_readable?(prior_note, prior_author, reader)
+    return false unless reader
+    if reader.is_a?(String)
+      contact = prior_note.data['author_contact']
+      return contact.is_a?(Hash) && contact['id'].present? && contact['id'] == reader
+    end
+    return true if prior_author && prior_author == reader
+    if prior_note.is_a?(LogSession)
+      prior_note.readable_by?(reader)
+    else
+      !!(prior_note.user && prior_note.user.logs_readable_by?(reader))
+    end
   end
 
   def self.handle_alert(args)

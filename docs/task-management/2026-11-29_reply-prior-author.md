@@ -127,3 +127,66 @@ Kept out of scope (a change in what every reply shows). Old saved replies keep t
 
 Review tier: the visibility rule decides whether one user's identity is shown to another, which is on the
 dual-review list ("access to another user's ... data"), so this PR gets `/review-pr` and `/adversary-review`.
+
+## Second scope: the quoted text leaks (Traci chose to fix it here, 2026-11-29)
+
+Final-diff review (adversary, 54d66da91), Medium, CONFIRMED and pre-existing: `find_reply` returns the earlier
+note's text to any reader once the gate passes (prior record's user is the sender or the recipient). Path,
+read here: a modeling-only supporter M (has 'model', not 'supervise': `user.rb:69,71`) calls utterances#share with
+`sharer_id` = communicator C (`utterances_controller.rb:38-43` checks only 'model'), `user_id` = M (M is among C's
+supervisor ids, `utterance.rb:100-105`) and `reply_id` = any note on C's log (LogSession ids are unprotected and
+sequential). `deliver_to` -> `notify('utterance_shared')` -> `deliver_message` -> `UserMailer.utterance_share` ->
+`find_reply(note, C, M)`: the gate passes (note.user == C == sender) and the email quotes the note.
+`logs_controller.rb:27` would refuse M the same log. Outside email contacts get the same quote: the mailer never
+asks who reads it.
+
+Also from that review: the author-visibility rule tested the wrong person in two callers (the reply page passes no
+sender, so sender becomes the author; the mailer's `@recipient` for a contact id `<gid>x<hash>` casts to the
+contact's owner); a 'supervise' -> 'model' mutant survived; the reply page's `.slice` is safe only by accident.
+
+### Facts: who reads each quote
+
+- `LogSession.message` (inbox, log page; callers utterances#reply, share-to-supervisee `utterance.rb:119`,
+  SMS-in `remote_target.rb:140-148`): the recipient, a User. The reply note is saved on the recipient's log.
+- `UserMailer.utterance_share` (`user_mailer.rb:275`): the email's reader. `recipient_id` is a user's global id when
+  `User#notify('utterance_shared')` delivers to a user (`user.rb:4854-4858` -> `utterance.rb:262`), a contact id
+  `<gid>x<hash>` for a contact (`utterance.rb:214`), or absent for a typed-in address (`utterance.rb:202-204`).
+- Public reply page (`json_api/utterance.rb:26-33`): whoever the sentence was shared with,
+  `utterance.data['share_user_ids'][share_index]` (a user id or a contact id).
+
+### Red tests (run on 54d66da91, each fails by quoting)
+
+- log_session: "quotes nothing from a note the recipient could not read" (replaces this branch's own
+  "leaves the earlier author out when the recipient could not see the earlier note", which asserted the leak);
+  "still sends a reply whose earlier note the recipient could not read, without quoting it".
+- user_mailer: "does not quote a note on the communicator's log to a modeling-only supporter"; "does not quote the
+  earlier note to an outside email contact" (contact id and typed-in address). Positive control, passes today:
+  "quotes the earlier note to another full supervisor of the communicator".
+- json_api/utterance: "does not quote the earlier note on a reply page shared with an outside contact".
+
+### Proposal
+
+One rule in `find_reply`, applied to the whole quote (text and author): quote the earlier record only when the
+reader wrote it or may read its log (`prior_note.user.allows?(reader, 'supervise')`, the check `logs_controller.rb`
+makes; it includes the log's owner, `user.rb:56`). Otherwise return `{message: nil, contact: nil, record_code:}` so
+the reply is still sent and threaded, without the quote. This replaces `reply_author_visible?`.
+
+- New optional `reader` argument. Omitted: the recipient, else the sender (after the existing fills), which keeps
+  `LogSession.message` and the existing `find_reply(x, nil, nil)` specs on their current meaning.
+- Mailer: reader = the user named by a plain user id in `recipient_id`; nil for a contact id or no id.
+- Reply page: reader = the user named by a plain user id in `share_user_ids[share_index]`; nil for a contact.
+  `json['prior']` is set only when there is text; the author is nil-safe.
+- Outside readers (contacts, typed-in addresses) get no quote: the option Traci chose ("1", which named this).
+
+Alternatives:
+- Return nil (refuse) when the reader may not read it. Rejected: `LogSession.message` returns false without a prior
+  (`log_session.rb` `return false unless prior && prior[:record_code]`), so the reply itself would not be sent.
+- Check in each caller. Rejected: three copies of one access rule.
+
+Risks: a parent emailed through a contact no longer sees the earlier message quoted; the reply page link is a bearer
+link, so "reader" is the intended recipient, not whoever opens it (unchanged exposure for permitted readers).
+Unresolved: none found. Legacy-nonce utterance ids (no nonce part) still meet the note lookup first (Low,
+pre-existing; no writer of 'legacy' in the repo).
+
+Mutations that must turn tests red: drop the rule (quote always); 'supervise' -> 'model' (new modeling-only
+mailer spec); reader = recipient in the mailer (contact-id case resolves to the owner); reply page reader = owner.

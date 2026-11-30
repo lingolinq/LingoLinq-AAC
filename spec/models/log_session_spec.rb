@@ -1713,15 +1713,30 @@ describe LogSession, :type => :model do
       expect(res[:contact]['name']).to eq(author.user_name)
     end
 
-    it "leaves the earlier author out when the recipient could not see the earlier note" do
+    it "quotes nothing from a note the recipient could not read" do
       sender = User.create
       third_party = User.create
       recipient = User.create
       d = Device.create(user: third_party)
       note = LogSession.create(log_type: 'note', user: sender, author: third_party, device: d, data: {'note' => {'text' => 'private'}})
       res = LogSession.find_reply(note.global_id, sender, recipient)
-      expect(res[:message]).to eq('private')
+      expect(res[:message]).to eq(nil)
       expect(res[:contact]).to eq(nil)
+      expect(res[:record_code]).to eq(Webhook.get_record_code(note))
+    end
+
+    it "still sends a reply whose earlier note the recipient could not read, without quoting it" do
+      sender = User.create
+      third_party = User.create
+      recipient = User.create
+      Device.create(user: sender)
+      d = Device.create(user: third_party)
+      note = LogSession.create(log_type: 'note', user: sender, author: third_party, device: d, data: {'note' => {'text' => 'private'}})
+      session = LogSession.message({recipient: recipient, sender: sender, sender_id: sender.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['text']).to eq('hello')
+      expect(session.data['note']['prior']).to eq(nil)
+      expect(session.data['note']['prior_contact']).to eq(nil)
     end
 
     it "leaves the earlier author out when that account was erased" do
