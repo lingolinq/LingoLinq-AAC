@@ -14,7 +14,10 @@ picture and the server answers 400 "content type required for image creationg". 
   store (`peekAll('image')`), ranked editable, then unknown and complete, then not editable, then
   `matching_images[0]` (`:1575-1578`). CONFIRMED.
 - A board's pictures are first shown through placeholders: `utils/button.js:619-625` creates a record with only
-  `url`, sets the server id and `incomplete = true`; it stays `isNew` and has no `content_type` or permissions.
+  `url`, sets the server id and `incomplete = true`; it starts `isNew` and has no `content_type` or permissions.
+  (Corrected 2026-11-30 after the adversary review: a later `findRecord`, e.g. `models/board.js:389`, loads it and
+  clears `isNew` and adds permissions; nothing clears `incomplete`. The fix ranks by permissions first, so a
+  loaded record is still reused.)
   CONFIRMED.
 - A placeholder has no permissions, so `image_edit_state` calls it unknown; the second step skips it as
   incomplete; only the last-resort `matching_images[0]` can return it. CONFIRMED.
