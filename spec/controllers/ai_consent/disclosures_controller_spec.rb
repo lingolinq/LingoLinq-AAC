@@ -35,7 +35,8 @@ describe AiConsent::DisclosuresController, :type => :controller do
     it "shows version 1 under a notice that it was replaced, linking to the current version" do
       get :show, params: {version: '1'}
       body = response.body
-      expect(body).to include('This is version 1 of this disclosure, as it read when version 2 replaced it')
+      expect(body).to include('This is version 1 of this disclosure, as it read when version 2 (effective November 19, 2026) replaced it.')
+      expect(body).to include('Version 2 also brought AI board suggestions and focus words under this consent.')
       expect(body).to include('now kept for 12 months for every account')
       expect(body).to include('The 90-day IP address removal and deletion with the account still apply.')
       expect(body).to include('href="/ai_consent/disclosures/current"')
