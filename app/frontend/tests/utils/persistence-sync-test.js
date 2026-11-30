@@ -5955,6 +5955,121 @@ describe("persistence-sync", function() {
     });
   });
 
+  // Issue #1341 (docs/task-management/2026-11-29_sync-success-after-writes.md). The Ember Data adapter saves a
+  // fetched board through the UTILS module's own store_eventually queue (utils/persistence.js findRecord), one
+  // record every 200 ms. The sync said "succeeded" while boards were still queued or being written, and closing the
+  // app then lost them. LingoLinq.sync_testing writes at once, so these tests queue the board as the app does: with
+  // sync_testing off for the call, which arms the module's 100 ms timer. `write` decides when the device write of that
+  // board answers. The status is recorded when it leaves 'syncing', the moment the drawer shows the result.
+  function utilsModuleOwn(prop) {
+    var saved = window.persistence;
+    window.persistence = null; // the Proxy then hands back the utils module-local instance, the one the adapter calls
+    try { return persistence[prop]; } finally { window.persistence = saved; }
+  }
+  function syncWithQueuedBoardWrite(write) {
+    cancelSyncTailWork();
+    unloadSyncStoreRecords();
+    persistence.set('sync_progress', null);
+    persistence.set('sync_status', null);
+    persistence.set('sync_status_error', null);
+    persistence.set('sync_log', null);
+    var state = {done: false, board_written: false, write_started: false, at_result: null};
+    var real_store_internal = capabilities.dbman.store_internal;
+    stub(capabilities.dbman, 'store_internal', function(store, record, success, error) {
+      if(store === 'board' && String(record && record.id).indexOf('1_78') !== -1) {
+        state.write_started = true;
+        write(function() {
+          real_store_internal.call(capabilities.dbman, store, record, function(res) { state.board_written = true; success(res); }, error);
+        });
+      } else {
+        real_store_internal.call(capabilities.dbman, store, record, success, error);
+      }
+    });
+    stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+    stubOnPersistence('sync_user', function() { return RSVP.resolve(); });
+    stubOnPersistence('sync_boards', function() {
+      var progress = persistence.get('sync_progress');
+      progress.board_statuses = [{id: '1_78', key: 'fred/queued', status: 'downloaded'}];
+      var queue_it = utilsModuleOwn('store_eventually');
+      var was_testing = LingoLinq.sync_testing;
+      LingoLinq.sync_testing = false;
+      try { queue_it('board', {board: {id: '1_78', key: 'fred/queued', name: 'Queued'}}, null); } finally { LingoLinq.sync_testing = was_testing; }
+      return RSVP.resolve();
+    });
+    queryLog.defineFixture({
+      method: 'GET',
+      type: 'user',
+      response: RSVP.resolve({user: {id: '1340', user_name: 'fred'}}),
+      id: "1340"
+    });
+    var observer = function() {
+      var status = persistence.get('sync_status');
+      if(status !== 'syncing' && !state.at_result) {
+        state.at_result = {status: status, board_written: state.board_written, queued: (utilsModuleOwn('eventual_store') || []).length};
+      }
+    };
+    persistence.addObserver('sync_status', observer);
+    state.stop_observing = function() { persistence.removeObserver('sync_status', observer); };
+    persistence.sync(1340).then(function() { state.done = true; }, function() { state.done = true; });
+    return state;
+  }
+  function endQueuedWriteSync(state) {
+    state.stop_observing();
+    stashes.persist('last_sync_status', null);
+    persistence.set('sync_status_error', null);
+    cancelSyncTailWork();
+    persistence.set('sync_progress', null);
+  }
+  function lastLogRow(key) {
+    var log = persistence.get('sync_log') || [];
+    var last = log[log.length - 1] || {};
+    return {entry: last, row: (last.statuses || []).find(function(s) { return s.key === key; })};
+  }
+
+  it("should not report a sync as succeeded while a board it downloaded is still being written to the device", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 1500); }); // a slow device write
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.board_written).toEqual(true);
+        expect(state.at_result.queued).toEqual(0);
+        expect(state.at_result.status).toEqual('succeeded');
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should end a sync whose board write never lands within the time limit, listing the board as not saved", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 300);
+      var state = syncWithQueuedBoardWrite(function() { }); // the device never answers
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.status).toEqual('finished');
+        var found = lastLogRow('fred/queued');
+        expect(found.entry.issues).toEqual(true);
+        expect(!!(found.row && found.row.error)).toEqual(true);
+        expect(state.write_started).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should end a sync cancelled while it waits for its board writes as cancelled, without waiting for them", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 60000);
+      var state = syncWithQueuedBoardWrite(function() { // the device never answers; Cancel is pressed while it waits
+        setTimeout(function() { persistence.cancel_sync(); }, 300);
+      });
+      waitsFor(function() { return state.done; }, 10000);
+      runs(function() {
+        expect(persistence.get('sync_status')).toEqual(null);
+        expect(lastLogRow('fred/queued').entry.canceled).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
   // The sync stamps say which boards are already on the device, so after failed writes they stay as
   // they were and the next sync saves those boards again. The last sync time moves on, so automatic
   // syncs keep their usual pace instead of retrying a full download every half hour.

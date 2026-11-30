@@ -1,0 +1,163 @@
+# 2026-11-29: a sync reports success before its boards are on the device (#1341)
+
+Branch `traci/fix/sync-success-after-writes`, worktree `/home/tracid/LingoLinq-AAC-sync-writes`, base `origin/develop`
+`4a22206fe`. Process: `/fix-proposal` (sync and offline is in its required scope). No separate adversarial proposal
+review (not auth, isolation or billing); a self-review of the proposal against the code is recorded below.
+
+## Defect (reproduced 2026-11-29, issue #1341 comment)
+
+A manual sync of a 34-board account reports "succeeded" while 1 to 15 boards are not yet written to the device. If
+the app is closed right after, those boards are lost (10 of 34 in one Android run, 8 in desktop Chromium), yet the
+sync log lists them as downloaded and the status stays "succeeded".
+
+## Learnings consulted
+
+- archive 2026-11, "A sync's result card is decided before its log is written" (2026-11-19): the status is set before
+  the log entry, and observers run inside that set. The fix keeps that order and moves the wait BEFORE both, so the
+  card and the log are decided after the writes.
+- archive 2026-11, "offline save paths" (2026-11-08): the adapter runs the UTILS persistence copy, whose findRecord
+  calls the module-local `store_eventually` and queue; a queue fix needs both copies and a test on the utils
+  module-local instance. Followed: both copies' queues are drained and the test queues on the utils instance.
+- archive 2026-11, "The device has one sync result" / "A cancel is the sync id" / "A cancelled sync whose walk
+  resolves lands in the SUCCESS branch" (2026-11-11 to 13): a cancel during the wait must end through
+  `end_canceled_sync`, which is the first check of the success branch, so it does.
+- archive 2026-11, "Do not add a line in services/persistence.js above the ESLint baseline" (rows to 4465): edits
+  above it are same-line; new code is in a new module and the last reopen.
+- archive 2026-11, "Commit before planting mutants; restore with absolute paths" (2026-11-19).
+- archive 2026-01 to 09, persistence-sync harness flake entries (2026-07-13, 2026-07-22): do not add
+  `refresh_after_eventual_stores.waiting` to `syncSettled()` (sticks true and hangs). The fix creates no timer when
+  nothing is queued, so gated tests see no new pending work.
+- archive 2026-11, "Review the 'just wording' commits too": a change to what the walk reports gets the same review.
+
+## Fact sheet
+
+(a) Where the value is READ
+
+- CONFIRMED `services/persistence.js:2398-2410`: the success branch sets `sync_status` ('finished' / 'succeeded') and
+  persists `last_sync_status`, then pushes the `sync_log` entry (`:2423-2432`). It runs in
+  `complete_sync = track_buttons.then(...)` (`:2374`), after `RSVP.all_wait(sync_promises)` (`:2341`) and
+  `sync_buttons` (`:2373`). Nothing on that path looks at `eventual_store`.
+- CONFIRMED `services/sync-notice.js:74` reads `persistence.sync_status` (or 'syncing' while a follow-up waits);
+  `components/sync-progress-drawer.js:28` shows the 'saving' stage while the notice status is 'syncing'. So the
+  drawer keeps saying it is saving for as long as `sync_status` stays 'syncing'.
+- CONFIRMED the Sync Details rows come from the log entry's `statuses` (`:2427`), copied from
+  `sync_progress.board_statuses` and annotated with `sync_progress.errors` (`:2385-2397`).
+
+(b) Every shape: which sync writes are queued, and who writes them
+
+- CONFIRMED `adapters/application.js:2,48` mixes in `persistence.DSExtend` from `utils/persistence.js`; the Proxy
+  (`utils/persistence.js:4569-4604`) returns a property of `window.persistence` only when it is `in` the service
+  instance, and the service's `DSExtend` is a class static (`services/persistence.js:4243`), so the UTILS findRecord
+  runs. It saves every record fetched from the server with the module-local `persistence.store_eventually`
+  (`utils/persistence.js:4392`): board rows (board_lookup's first find and `record.reload()`,
+  `services/persistence.js:2763,2782`), the user ('self'), button sets, anything else Ember Data fetches.
+- CONFIRMED `utils/board_download.js:78` (`late_deps`) stores a late board answer through the same utils
+  `store_eventually`.
+- CONFIRMED a queued board's images and sounds go back into the queue as their own entries when the board row is
+  written (`store(..., eventually=true)`, `utils/persistence.js:707,735-745`).
+- CONFIRMED the pre-batch path (`services/persistence.js:2974`) writes boards directly with `store`, not the queue.
+- CONFIRMED two queues exist: the utils module-local `persistence.eventual_store` (`utils/persistence.js:646-695`)
+  and the service's `this.eventual_store` (`services/persistence.js:652-704`). The service's queue is fed only by the
+  service `store(..., true)` (its own `next_eventual_store`) and its unused DSExtend; in practice the sync fills the
+  utils queue.
+- CONFIRMED `next_eventual_store` writes one entry per tick, 200 ms apart (`utils/persistence.js:693`,
+  `services/persistence.js:702`), and does not keep the write's promise: an entry shifted off the queue is in flight
+  and invisible (`utils/persistence.js:679`, `services/persistence.js:688`). An empty queue is therefore not "written".
+- CONFIRMED `LingoLinq.sync_testing` makes `store_eventually` write at once (`utils/persistence.js:647`,
+  `services/persistence.js:654`), so the sync tests never queue; the red test queues on purpose.
+- CONFIRMED a written board is recorded in `sync_progress.boards_done` by both `store` copies
+  (`utils/persistence.js:757`, `services/persistence.js:769`, `utils/sync_rollup.js:187`) only while `sync_progress`
+  exists. The success branch clears `sync_progress` (`:2398`), so the wait must come before that line.
+- CONFIRMED `confirmed_statuses` (`utils/sync_rollup.js:209`) turns a download not in `boards_done` /
+  `device_boards` into 'not_saved'; it is used by the two stop paths only (`:2439`, `:5119`).
+- CONFIRMED the utils `store` failure branch does not count the failure (`utils/persistence.js:759-772`, no
+  `note_failed_write`), unlike the service copy (`services/persistence.js:772`). A queued write that fails is not seen
+  by `end_sync_if_storage_failed`. (Not changed here, see "Not covered".)
+
+(c) Cross-file claims
+
+- CONFIRMED supervisee syncs run inside the root sync's steps (`services/persistence.js:2295`, awaited at `:2341`),
+  and the success branch runs only when `sync_progress.root_user == user_id` (`:2376`). One wait at the root covers
+  the supervisees' queued writes.
+- CONFIRMED cancel: `cancel_sync` (`:5137` -> `:4903` -> `:1990`) sets `_canceled_sync_id` and
+  `sync_progress.canceled`; the success branch's first check is `end_canceled_sync` (`:2376`, `:5113`), which logs
+  the cancel with `confirmed_statuses` rows. A wait that returns early on cancel ends there.
+- CONFIRMED `boardRevocation.finish_sync` makes no revocation decision when there is any error
+  (`utils/board_revocation.js:251`): reporting unsaved boards as errors defers revocation marks to the next sync, the
+  conservative direction.
+- CONFIRMED the test harness clears both queues (`tests/helpers/sync-test-cleanup.js:71-83,182-197`); the Proxy has
+  no `set` trap, so `persistence.eventual_store = []` there clears the utils module-local queue.
+- ASSUMED (not load-bearing): a board left unwritten after the time limit is downloaded again by the next sync,
+  because it is not on the device (`known_on_device` / `safely_cached_boards` would not list it). Not verified end to
+  end; the emulator check below covers it.
+- ASSUMED (not load-bearing): IndexedDB and the SQLite row queue settle writes fast enough that a prompt sequential
+  flush finishes well inside the time limit on a slow tablet. Not measured on a device here.
+
+## Proposal
+
+Diagnosis: the success branch (`services/persistence.js:2374-2432`) reports and logs the result as soon as the walk
+and `sync_buttons` resolve. The boards' rows were only queued by the adapter (`utils/persistence.js:4392`) and are
+written 200 ms apart (`:693`), with the last shifted one in flight and untracked (`:679`).
+
+Candidates:
+
+- **A (chosen): wait for the queued writes before the result.** A new module `utils/sync_write_drain.js` knows every
+  queue owner (the utils instance registers itself; the service passes itself), tracks each in-flight queued write,
+  and drains: it writes the queued entries one at a time, each after the previous settled, without the 200 ms gap,
+  until both queues are empty and nothing is in flight, or a time limit passes, or the sync is cancelled. The success
+  branch waits for it (same-line change at `:2374`), so `sync_status` stays 'syncing' (drawer: saving) until then and
+  the status and log are decided after the writes.
+- **B: sync writes bypass the queue (`store` directly).** Rejected: the queue is the adapter's for every fetch, not
+  only the sync's; bypassing it for the sync means telling the adapter which fetches belong to a sync (a flag through
+  Ember Data's `reload()`, which has no channel for it), or writing twice. It also gives up the merge of repeat saves
+  (#1221) and needs the same in-flight wait anyway, since the sync would still have to await those writes.
+- **C: only make the queue faster (shorter gap).** Rejected alone: it narrows the window, it does not close it.
+  Folded into A as the drain's prompt flush.
+
+Decisions:
+
+- **Prompt flush:** yes, once the walk has ended. One write at a time, each awaited, so at most one queued write is in
+  flight, the same as the 200 ms ticker; the queue only shrinks, so memory does not grow. The ticker keeps running and
+  may take an entry too; both shift from the same array, so nothing is written twice.
+- **Global drain:** the wait covers everything in both queues, not only sync records. Cost: a record the app queued
+  for an unrelated reason during the sync is written before the result, a few milliseconds each. Selecting sync
+  records would need the adapter to tag them (B's problem). Global is simpler and only ever more conservative.
+- **Time limit:** 30 s (`SYNC_WRITES_MS`). The worst case seen was 15 s at the 200 ms pace; the flush is faster. At
+  the limit the sync ends 'finished' (not 'succeeded'): each board the sync downloaded whose row is not on the device
+  (`confirmed_statuses` 'not_saved') gets an error "Not saved on this device yet. Sync again to save it.", so the
+  drawer and Sync Details say it did not save. Queued writes left keep being written by the ticker in the background.
+  Pictures' and sounds' own records still queued at the limit do not make an error: the board row is what opens
+  offline. Not 'failed': the rest of the sync did finish and saved what it says.
+- **Cancel:** `cancel_sync` stops the wait at once (last reopen), and the success branch ends through
+  `end_canceled_sync` as today, with `confirmed_statuses` rows. Queued writes continue in the background.
+- **Supervisor syncing a supervisee:** the wait runs only in the root sync's success branch (`root_user == user_id`);
+  it also covers the supervisees' writes. A root sync for someone else (#1230) waits the same way; it still publishes
+  nothing to this device's status.
+- **Honest log:** covered for the time-limit case (unwritten boards are errors). A board whose queued write FAILED
+  after a full drain is still listed as downloaded (utils `store` does not count failures); see "Not covered".
+
+Risks: an extra promise hop before the result in every sync (tests: no timer is created when nothing is queued, so
+the harness's settle checks see nothing new); a stuck device write delays the result by up to 30 s (the drawer keeps
+saying saving, Cancel works); a timed-out sync reports errors for boards that may land a moment later (conservative).
+
+Open questions: the right limit on a slow tablet is not measured; the emulator check below should record how long the
+drain takes for 34 boards.
+
+Tests (red first), in `tests/utils/persistence-sync-test.js`:
+1. a queued board write still in progress when the walk ends: the status changes from 'syncing' only after the write
+   landed, and the result is 'succeeded'. Mutation: remove the wait -> red.
+2. a queued board write that never lands: the sync ends 'finished' within the time limit and the log lists the board
+   with an error, not as downloaded. Mutations: ignore the time limit -> red (hang); drop the unsaved errors -> red.
+3. Cancel during the wait ends the sync as cancelled promptly. Mutation: the wait ignores cancel -> red.
+Unit tests for `utils/sync_write_drain.js` cover the in-flight tracking and the flush order.
+
+Self-review against the code (before editing): checked that `sync_progress` is still set at `:2374` (cleared at
+`:2398`, inside the branch), so `boards_done` keeps recording during the wait and the drawer stays up; that the
+failure branch (`:2437`) is untouched (a failed sync claims nothing); that `note_board_written` reads
+`root.get('sync_progress')` where root is the service (`utils/persistence.js:119-125`), so writes made by the drain
+through the utils `store` are recorded; that the `.eslint-todo` has no rows on `:2374`, `utils/persistence.js:679` or
+`services/persistence.js:688`, so same-line edits there move nothing.
+
+## Implementation
+
+(filled in below as it lands)
