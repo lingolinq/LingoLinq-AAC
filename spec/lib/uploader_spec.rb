@@ -2243,6 +2243,22 @@ describe Uploader do
         ['file2.png', 'data:image/png;base64,R0lGODdh']
       ])
     end
+
+    it "should fetch uploads-bucket URLs through a signed URL, keeping the cache key on the raw URL" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/sounds/1/1/sound.mp3"
+      signed = "#{raw}?X-Amz-Signature=test"
+      urls = [{ 'name' => 'sound.mp3', 'url' => raw }]
+      zipper = TestZipper.new
+      key = GoSecure.sha512(Digest::MD5.hexdigest(urls.to_json), 'url_list')
+      expect(Uploader).to receive(:check_existing_upload).with("downloads/#{key}/zippy.zip").and_return({ found: false })
+      expect(OBF::Utils).to receive(:build_zip).and_yield(zipper)
+      expect(Uploader).to receive(:remote_upload).and_return({ url: 'http://www.example.com/import.zip' })
+      expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(OBF::Utils).to receive(:get_url).with(signed).and_return({ 'data' => 'ID3' })
+      expect(Uploader.generate_zip(urls, 'zippy.zip')).to eq('http://www.example.com/import.zip')
+      expect(zipper.files).to eq([['sound.mp3', 'ID3']])
+    end
   end
   
   describe "find_resources" do

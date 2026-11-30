@@ -529,6 +529,24 @@ describe Uploadable, :type => :model do
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
     end
 
+    it "should read the stored upload through a signed URL, since the uploads bucket blocks public reads" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/images/test.png"
+      signed = "#{raw}?X-Amz-Signature=test"
+      evil_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>'
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(Typhoeus).to receive(:get).with(
+        signed,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: evil_svg.byteslice(0, 200)))
+      expect(Typhoeus).to receive(:get).with(signed).and_return(OpenStruct.new(success?: true, body: evil_svg))
+      expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+
+      expect(s.verify_stored_s3_upload!(raw)).to eq(true)
+      expect(s.settings['content_type']).to eq('image/svg+xml')
+    end
+
     it "should persist rejection state when stored SVG fails verification" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       invalid_svg = '<svg xmlns="http://www.w3.org/2000/svg"><unclosed'
