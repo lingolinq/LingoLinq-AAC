@@ -245,6 +245,11 @@ class AiApiLog < ApplicationRecord
 
   def self.purge_old_logs!(months: RETENTION_MONTHS, batch_size: 1000)
     raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.is_a?(Integer) && batch_size > 0
+    # Paused from the audited console with RetentionPurgePause.pause!('ai_api_logs'); see lib/retention_purge_pause.rb.
+    if RetentionPurgePause.paused?('ai_api_logs')
+      Rails.logger.warn("AiApiLog.purge_old_logs! paused (RetentionPurgePause 'ai_api_logs'); nothing deleted")
+      return 0
+    end
     cutoff = months.months.ago
     deleted = 0
     loop do

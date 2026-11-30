@@ -282,6 +282,11 @@ include Replicate
 
   def self.purge_unused!(months: RETENTION_MONTHS, batch_size: 1000)
     raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.is_a?(Integer) && batch_size > 0
+    # Paused from the audited console with RetentionPurgePause.pause!('cluster_locations'); see lib/retention_purge_pause.rb.
+    if RetentionPurgePause.paused?('cluster_locations')
+      Rails.logger.warn("ClusterLocation.purge_unused! paused (RetentionPurgePause 'cluster_locations'); nothing deleted")
+      return 0
+    end
     cutoff = months.months.ago
     deleted = 0
     loop do
