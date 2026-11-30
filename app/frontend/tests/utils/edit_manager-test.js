@@ -1498,6 +1498,29 @@ describe('editManager', function() {
         expect(current(9303).get('image_id')).toEqual('img_new');
       });
 
+      it("undoes two overlapping landings in order, without bringing either picture back", function() {
+        editManager.setup(board);
+        var a = Button.create({id: 9305, label: 'cat', image_id: 'img_a_old'});
+        var b = Button.create({id: 9306, label: 'dog', image_id: 'img_b_old'});
+        board.set('ordered_buttons', [[a, b]]);
+        var token_a = begin_pending_media(current(9305), 'pending_image', 'user');
+        var token_b = begin_pending_media(current(9306), 'pending_image', 'user');
+        editManager.change_button(9305, {image_id: 'img_a_new', _media_landing: token_a});
+        finish_pending_media(token_a, 'landed');
+        editManager.change_button(9306, {image_id: 'img_b_new', _media_landing: token_b});
+        finish_pending_media(token_b, 'landed');
+        editManager.undo();
+        expect(current(9305).get('image_id')).toEqual('img_a_new');
+        expect(current(9306).get('image_id')).toEqual('img_b_old');
+        editManager.undo();
+        expect(current(9305).get('image_id')).toEqual('img_a_old');
+        expect(current(9306).get('image_id')).toEqual('img_b_old');
+        editManager.redo();
+        editManager.redo();
+        expect(current(9305).get('image_id')).toEqual('img_a_new');
+        expect(current(9306).get('image_id')).toEqual('img_b_new');
+      });
+
       it("still clears the redo list for an ordinary edit", function() {
         editManager.setup(board);
         var b = Button.create({id: 9304, label: 'cat'});

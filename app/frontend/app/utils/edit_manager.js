@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, stamp_media_order, land_media_in_snapshots } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1319,7 +1319,7 @@ var editManager = EmberObject.extend({
       }
       clone_state.push(arr);
     }
-    return stamp_media_order(clone_state);
+    return clone_state;
   },
   undo: function() {
     if(!this.controller) { return; }

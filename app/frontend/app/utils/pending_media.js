@@ -25,8 +25,6 @@ var live = new Set();
 // Each waiter counts only the operations that end after it started waiting, so an upload that
 // failed earlier (and was already reported) never blocks a later Save.
 var waiters = [];
-// Increases with every operation begun; undo/redo copies are stamped with it (stamp_media_order).
-var order = 0;
 
 function blank() {
   return {landed: 0, failed: 0, superseded: 0, cancelled: 0};
@@ -67,8 +65,7 @@ var notify = function() {
 
 export function begin_pending_media(button, field, kind) {
   if(!settable(button)) { return null; }
-  order++;
-  var token = {button: button, field: field || 'pending_image', kind: kind || 'user', done: false, cancelled: false, order: order};
+  var token = {button: button, field: field || 'pending_image', kind: kind || 'user', done: false, cancelled: false};
   live.add(token);
   emberSet(button, token.field, true);
   return token;
@@ -127,19 +124,14 @@ export function rebind_pending_media(find) {
   });
 }
 
-// Marks an undo/redo copy (utils/edit_manager.js clone_state) with the operations begun before it.
-export function stamp_media_order(state) {
-  if(state) { state._media_order = order; }
-  return state;
-}
-
 var MEDIA_KEYS = ['image', 'image_id', 'image_url', 'local_image_url', 'sound', 'sound_id', 'local_sound_url'];
 
 // Called by editManager.change_button with its options. A landing upload passes its token as
-// options._media_landing: its picture or sound then goes on that button in every redo copy, and in
-// every undo copy taken after it began, so undo and redo keep it, and the answer (true) tells
-// save_state to keep the redo list. The landing still makes its own undo step (taken without the
-// media), so undo takes it back off. A second call for the same landing (the afterRender re-apply
+// options._media_landing: its picture or sound then goes on that button in every redo copy (states
+// the person undid, which redo brings back after this landing), and the answer (true) tells
+// save_state to keep the redo list. Undo copies are never changed: undo goes back in time, and the
+// landing's own undo step (taken without the media) is the newest, so every older copy predates it,
+// including another landing's own step. A second call for the same landing (the afterRender re-apply
 // in services/content-grabbers.js) updates only the copies the first one changed.
 export function land_media_in_snapshots(manager, id, options) {
   var token = options && options._media_landing;
@@ -161,8 +153,8 @@ export function land_media_in_snapshots(manager, id, options) {
     return true;
   }
   token.landed_on = [];
-  var patch = function(state, every) {
-    if(!state || !(every || state._media_order >= token.order)) { return; }
+  var patch = function(state) {
+    if(!state) { return; }
     state.forEach(function(row) {
       (row || []).forEach(function(button) {
         if(button && String(emberGet(button, 'id')) === String(id)) {
@@ -172,8 +164,7 @@ export function land_media_in_snapshots(manager, id, options) {
       });
     });
   };
-  (manager.get('future') || []).forEach(function(state) { patch(state, true); });
-  (manager.get('history') || []).forEach(function(state) { patch(state, false); });
+  (manager.get('future') || []).forEach(patch);
   return true;
 }
 

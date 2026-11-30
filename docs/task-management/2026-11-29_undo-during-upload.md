@@ -26,10 +26,9 @@ state"), plus the worse bug the trace found. Traci decided 2026-11-29: fix both 
   - every token gets an order number;
   - `rebind_pending_media(find)` raises the flag on the button undo/redo rebuilt (same id), and `lower_flag` lowers
     it there too;
-  - `stamp_media_order(state)` marks each undo/redo copy with the order at the time it was taken;
   - `land_media_in_snapshots(manager, id, options)` runs when a landing passes its token as
-    `options._media_landing`: it puts the landed media on that button in every redo copy and in every undo copy
-    taken after the upload began, and returns true so `save_state` keeps the redo list.
+    `options._media_landing`: it puts the landed media on that button in every redo copy (never in an undo copy, see
+    "Codex review" below), and returns true so `save_state` keeps the redo list.
 - `edit_manager.js` and `content-grabbers.js` get one-line edits only (their `.eslint-todo` rows stay anchored).
 - The landing still makes its own undo step, so undo takes the picture back off.
 - Not changed: the automatic symbol lookup writes without `save_state` and makes no undo entry (pre-existing); the
@@ -58,3 +57,16 @@ afterRender re-apply); an ordinary edit still clears the redo list.
 - **Lint:** `lint:js:ci` new=0. `edit_manager.js` and `content-grabbers.js` keep their line counts.
 - **Not run:** a browser run of undo during a held upload (unit tests drive `undo`, `redo` and `change_button`
   with the same objects); the full Ember suite (CI runs it).
+
+## Codex review (2026-11-29): overlapping landings
+
+Codex found a real bug in the first version (P2, `pending_media.js`): with two uploads in flight, the first
+landing's own undo step was taken after the second upload began, so the second landing patched it; undoing both
+landings brought the second picture back. Reproduced with a new test ("undoes two overlapping landings in order,
+without bringing either picture back"), red on the PR code.
+
+The rule was wrong: undo goes back in time and a landing's own undo step is always the newest, so every older undo
+copy predates the landing. Fix: a landing patches only the redo copies, never an undo copy; the order stamps
+(`stamp_media_order`, `token.order`) were only used for undo copies and are gone. Green: the targeted groups, 336
+tests, 333 pass, 3 skip (existing), 0 fail. The earlier mutation "patch every undo copy" is now the same as the
+bug, and that test plus the new one cover it.
