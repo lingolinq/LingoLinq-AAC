@@ -146,9 +146,11 @@ module WriteFreeze
     # requests. Mutating verbs (POST/PUT/PATCH/DELETE) are API/sync traffic and
     # default to JSON even when Accept is */* or absent, so a sync client never
     # gets an HTML body where it expects JSON (dual-review, PR #472). The HTML
-    # page is reached only by browser navigations, which are GETs. The remaining
-    # browser side-effect GET is /goal_status/:id/:code. Parental consent
-    # confirmation pages are ordinary GETs and are not rejected.
+    # page is reached only by GETs; the remaining browser side-effect GET is
+    # /goal_status/:id/:code. Parental consent confirmation pages are ordinary
+    # GETs and are not rejected, but their form POSTs (/parental_consent/
+    # complete, decline, revoke and /eu_ai_parental_consent/complete, revoke)
+    # are browser submits that receive this JSON 503 during a freeze.
     def wants_json?(env)
       return true if WriteFreeze.mutating?(env['REQUEST_METHOD'])
 

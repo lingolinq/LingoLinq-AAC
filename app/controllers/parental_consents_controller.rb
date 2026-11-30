@@ -10,6 +10,8 @@
 # issue GETs, not POSTs. The URL token remains the authorization. Decline
 # already worked this way; complete and revoke follow it (#1338).
 class ParentalConsentsController < ApplicationController
+  include ParentConsentLinkPages
+
   # GET /parental_consent/complete. Renders the confirmation page. No mutation.
   def complete
     prepare_complete_context
@@ -23,8 +25,7 @@ class ParentalConsentsController < ApplicationController
       @success = true
       @state = :granted
     elsif @state == :confirm
-      @state = :invalid
-      @success = false
+      settle_refused_write(:prepare_complete_context)
     end
     render 'complete', layout: 'parental_consent'
   end
@@ -45,8 +46,7 @@ class ParentalConsentsController < ApplicationController
       else
         # A concurrent decline or a state change between the GET and this POST.
         # Nothing was changed.
-        @state = :invalid
-        @success = false
+        settle_refused_write(:prepare_decline_context)
       end
     end
     render 'decline', layout: 'parental_consent'
@@ -68,8 +68,7 @@ class ParentalConsentsController < ApplicationController
         @state = :revoked
         UserMailer.schedule_parent_consent_delivery(:parental_consent_revoked, @revoke_user.global_id)
       else
-        @state = :invalid
-        @success = false
+        settle_refused_write(:prepare_revoke_context)
       end
     end
     render 'revoke', layout: 'parental_consent'
@@ -119,17 +118,6 @@ class ParentalConsentsController < ApplicationController
     blob = user && user.settings.is_a?(Hash) ? user.settings[bucket] : nil
     stamped = blob.is_a?(Hash) ? blob['ai_disclosures_version'] : nil
     stamped == LingoLinq::AiConsentDisclosures::CURRENT_VERSION
-  end
-
-  # Same expiry rule User#grant_parental_consent! enforces: a blank expiry is
-  # still open, a past or unparseable expiry is refused. Read here so the GET
-  # can refuse without calling the grant.
-  def consent_link_expired?(blob)
-    exp = blob.is_a?(Hash) ? blob['parent_consent_expires_at'] : nil
-    return false if exp.blank?
-    Time.iso8601(exp) < Time.now.utc
-  rescue ArgumentError
-    true
   end
 
   def approve_parental_account!
@@ -213,13 +201,7 @@ class ParentalConsentsController < ApplicationController
     return false unless c['pending_parent_consent']
     return false if c['parent_consent_granted_at'].present?
     return false if c['offboarding_export_scheduled_at'].present?
-    exp = c['parent_consent_expires_at']
-    return true if exp.blank?
-    begin
-      Time.iso8601(exp) >= Time.now.utc
-    rescue ArgumentError
-      false
-    end
+    !consent_link_expired?(c)
   end
 
   # The decline itself always persists (and revokes tokens). For an ORG OFFBOARDING
