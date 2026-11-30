@@ -49,16 +49,16 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
      consent, `POST /api/v1/word_suggestions` returned `403 ai_consent_required` before any AI work.
      The account's "Allow AI features" preference was left on at Traci's request (the API cannot
      return it to unset: the save skips null values); word prediction was set back to off.
-9. **Sign-in "Still working…" hang (not reproduced).** After the deploy Traci's sign-in stuck on
-   the "Loading boards / Still working…" card; a browser refresh loaded the dashboard with real
-   data, so it is not #1403's half-signed-in state. Ten production sign-ins as a non-admin
-   account, through both "Trust this Device" and "This is a Shared Device", showed no hang. Not
-   yet tried: an admin account through the 2FA code screen. Handed to the session working on
-   #1403 / #1407 to assess.
+9. **Sign-in "Still working…" hang (closed, not reproduced).** After the deploy Traci's sign-in
+   stuck on the "Loading boards / Still working…" card; a browser refresh loaded the dashboard with
+   real data, so it is not #1403's half-signed-in state. Ten production sign-ins as a non-admin
+   account, through both "Trust this Device" and "This is a Shared Device", showed no hang; an
+   admin account through the 2FA code screen was not tried. Closed by Traci; reopen if it happens
+   again, and then capture the account, whether the 2FA code screen was used, and the Network
+   status of `users/self`.
 
 ## Left open
 
-- The sign-in hang: reproduce on the admin 2FA path, then `/fix-proposal`.
 - Whether #1407 should reach production as a hotfix, now that admin 2FA is mandatory there.
 - Two old revisions of the #1401 description need deleting from its edit history (web UI only;
   the API has no operation for it).
