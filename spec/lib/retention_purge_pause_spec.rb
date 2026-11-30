@@ -57,6 +57,13 @@ describe RetentionPurgePause do
       expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(true)
     end
 
+    it 'resumes a pause that was written as data' do
+      Setting.set(RetentionPurgePause.key('ai_api_logs'), {'paused' => true, 'by' => 'test'}, true)
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(true)
+      RetentionPurgePause.resume!('ai_api_logs')
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(false)
+    end
+
     it 'refuses an unknown purge name rather than reporting it as running' do
       expect { RetentionPurgePause.paused?('ai_api_log') }.to raise_error(ArgumentError)
       expect { RetentionPurgePause.pause!('everything') }.to raise_error(ArgumentError)
@@ -93,6 +100,14 @@ describe RetentionPurgePause do
     it 'is not paused by the location cluster switch' do
       RetentionPurgePause.pause!('cluster_locations')
       expect(AiApiLog.purge_old_logs!).to eq(1)
+    end
+  end
+
+  # A zero or negative window from the console would match every row.
+  it 'refuses a window under one month on either purge' do
+    [0, -1, 1.5, '12'].each do |months|
+      expect { AiApiLog.purge_old_logs!(months: months) }.to raise_error(ArgumentError)
+      expect { ClusterLocation.purge_unused!(months: months) }.to raise_error(ArgumentError)
     end
   end
 
