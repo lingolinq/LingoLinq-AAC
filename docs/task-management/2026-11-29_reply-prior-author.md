@@ -256,3 +256,29 @@ Runs (36140b407): related suites 515 examples, 0 failures, 8 pending; user_spec 
 | P5 author dropped when no text | 1 |
 | P6 logs#show ignores act-as | 1 |
 | P7 private check uses reader, not true_reader | 2 |
+
+### Final review round 3 (adversary, 36140b407; Traci requested a third round, 2026-11-29). Fixed in fbca2bf36.
+
+- High, CONFIRMED by its probe: a modeling-only supporter holds 'model' but not 'supervise' (`user.rb:69-71`) yet is
+  a supervisee link, so `share_with`'s supervisor-to-communicator branch let them reach `LogSession.message`, where
+  the sender check (supervise only) skipped them: a privately logged note reached the inbox full supervisors read.
+  Fixed: the sender is checked when they hold 'supervise' or 'model' on the recipient. Spec "does not let a
+  modeling-only supporter copy a private note into the inbox full supervisors read" (red before the fix).
+- Medium, CONFIRMED: the act-as guards (author clause, shared-with clause, `utterances#show` passing `@true_user`)
+  were unpinned. Specs added (model and controller with `X-As-User-Id`).
+- Low, CONFIRMED: the 'x' delimiter in the contact-id match was unpinned. Spec added.
+- Not findings (checked by the reviewer): a sender writing share_user_ids gains nothing they could not already read
+  or email; org and admin managers hold 'supervise'; act-as admins who authored the earlier note get logs#show's answer.
+- Left open with `users#alerts` (next branch): alerts ignore the logging cutoff too, so a supervisor exempt from a
+  cutoff could quote an old note to supervisors under it (PLAUSIBLE).
+
+Runs (fbca2bf36, develop merged at e92d8b896): related suites including users_controller_spec, 952 examples,
+0 failures, 10 pending.
+
+| Mutation | Tests that fail |
+|---|---|
+| Q1 no 'model' sender check | 1 |
+| Q2 author clause ignores act-as | 2 |
+| Q3 shared-with clause ignores act-as | 1 |
+| Q4 `utterances#show` drops `@true_user` | 1 (controller spec; `log_session_spec.rb:4284` also failed once, then passed 3 of 3 alone and in the full run: it queries whole tables, so leftover rows can disturb it; unrelated) |
+| Q5 no 'x' delimiter | 1 |
