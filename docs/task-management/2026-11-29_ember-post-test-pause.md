@@ -351,9 +351,11 @@ Local results (2026-11-30, filtered runs, timingStrict=1):
   (boot timers, two-factor-settings, create-board-new, boards on this device, highlight, focus-words) tests over 1 s
   went from 35 (hook dropped) to 5; the 5 left (create-board-new language picker about 3.1 s, boards on this device
   offline heading about 2.1 s, and the new test below) are not setup waits.
-- Falsification 1 (hook dropped): the timing test fails, setup 2,036 ms. Falsification 2 (cancel instead of run): not run yet.
+- Falsification 1 (hook dropped): the timing test fails, setup 2,036 ms. Falsification 2 (`_backburner.cancelTimers()` instead of running them): the reset test fails
+  ("scanning_enabled was reset"); the timing test passes (376 ms). Both mutants restored from copies.
 - The test's first version timed leftovers from earlier tests too (2,041 ms after `user/board-detail prediction hold`,
   82 ms alone); it now awaits `settled()` before starting the clock.
+- CI trial: draft PR #1438 (`traci/test/boot-timers-trial`, DO NOT MERGE; Traci's choice) to list every exposed leak.
 - EXPOSED, pre-existing: `Unit | Component | create-board-new steppers: rows and columns stepped with +/- survive typing
   labels` leaves a real `/api/v1/search/symbols` request in flight (create-board-new.js run_batch -> persistence.ajax,
   no stub). Its callback reads a destroyed app's `persistence`/`stashes` (request_token). Reproduced with only the two
@@ -361,3 +363,18 @@ Local results (2026-11-30, filtered runs, timingStrict=1):
   leak: the next rendering test's 2 s boot wait let the request return after the new app replaced the globals. So the
   fix can expose late reads that the 2 s wait used to hide, in any rendering test that follows a leaky one. The full
   list needs a CI run (the full suite is never run locally).
+
+CI trial #1438 (3ea1d4820, 2026-11-30): all Ember jobs green; 0 `not ok`, 0 `[RETRY]`, no late reads (every
+"leak check" line in the logs is a test name or the workflow script). `ember-shard-main` job 12 min 58 s (was about
+15.5), test time 11.4 min (was about 14); `ember-shard-pool` job 5 min 17 s (was about 7.8), test time 3.8 min.
+The new test passed on CI. In CI's order the steppers leak never lands in a rendering test. It is still a real leak that a reordering (for
+example moving modules into the pool) could land, so it needs fixing at its source. First attempt FAILED and was
+reverted: assigning a stub to `persistence.ajax` in a beforeEach and assigning the original back in an afterEach
+(1) left an own property on the singleton, which the leak check reports as a stub left behind (the method is
+inherited; restoring must delete the own property, as tests/helpers/jasmine.js restoreStubs does), and (2) did not
+stop the leak: likely (NOT verified) the 700 ms debounced lookup fires during teardown's settled() wait, after the
+afterEach restore. Next: verify when the debounce fires relative to teardown, then stub so the stub outlives it (or
+cancel the debounce on the component in the test) and restore by deleting the own property. Stopped here (Rule #0.13,
+two self-inflicted errors close together: the first version of the boot-timers test timed earlier tests' leftovers).
+Left on main: 192 tests at 1.4 s or more, 7.6 min (largest modules: tours tour offer 12, tours communicator welcome 12,
+adapter board find 10, persistence sync startup check_for_needs_sync guards 10, set-home modes 10).
