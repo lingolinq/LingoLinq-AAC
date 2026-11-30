@@ -16,8 +16,8 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
 2. **Production flags.** From #1395, signed-in users get the stored System Settings list
    (`SystemFeatureSettings.effective_enabled_for`), and an organization's own list replaces the
    default rather than adding to it. Saving the default scope needs `settings['admin']`
-   (`require_site_admin!`); the shared production admin account is an admin-organization manager
-   only, so production returned `{"error":"Site admin required"}`. The default list is being set from the audited
+   (`require_site_admin!`); the account used was then an admin-organization manager only, so
+   production returned `{"error":"Site admin required"}`. The default list is being set from the audited
    console by Scot. The three organizations were reset to the site default.
 3. **PR #1401.** The System Settings picker never showed "Default (LingoLinq)" because
    `canEditSiteWide` read `settings.admin` and the user JSON never sends `settings`. The user JSON
@@ -35,11 +35,33 @@ Review release PR #1395 (staging into main at `eb12f867a`) and approve it, then 
    is why it missed the merge. From now on the log is the branch's first commit, updated with each
    push, and the lesson is added before a PR is called ready.
 
+7. **Production deploy (2026-11-29).** #1395 merged as `16993c122`, a tree identical to the reviewed
+   head. Traci approved the waiting `production` deployment; "Build and deploy (production)"
+   succeeded.
+8. **Production checks after the deploy.**
+   - Stored default flag list, read without signing in from `window.domain_settings` on
+     `/login`: 52 flags before, 54 after the default list was saved, with `updates_pill` and
+     `supervising_context_banner` on. The default list was saved by a site admin.
+   - Admin 2FA prompts for a code (Traci).
+   - A non-admin test account (Playwright): both flags on, the Updates pill renders, `admin: false`,
+     `ai_consent_required: true`. With the AI preference and word prediction turned on, but no
+     consent, `POST /api/v1/word_suggestions` returned `403 ai_consent_required` before any AI work.
+     The account's "Allow AI features" preference was left on at Traci's request (the API cannot
+     return it to unset: the save skips null values); word prediction was set back to off.
+9. **Sign-in "Still working…" hang (closed, not reproduced).** After the deploy Traci's sign-in
+   stuck on the "Loading boards / Still working…" card; a browser refresh loaded the dashboard with
+   real data, so it is not #1403's half-signed-in state. Ten production sign-ins as a non-admin
+   account, through both "Trust this Device" and "This is a Shared Device", showed no hang; an
+   admin account through the 2FA code screen was not tried. Closed by Traci; reopen if it happens
+   again, and then capture the account, whether the 2FA code screen was used, and the Network
+   status of `users/self`.
+
 ## Left open
 
-- After #1395 deploys: check the two flags, the admin 2FA prompt and AI consent behaviour.
-- Whether the shared production admin account gets `settings['admin']` (Scot).
+- Whether #1407 should reach production as a hotfix, now that admin 2FA is mandatory there.
 - The privately tracked security finding, in its own PR with dual review.
+- #1401 reaches production with next week's release; until then the System Settings picker does
+  not offer "Default (LingoLinq)", and the default list is saved from the browser console.
 
 ## Lessons
 
