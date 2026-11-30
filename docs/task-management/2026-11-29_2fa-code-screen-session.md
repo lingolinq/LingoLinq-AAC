@@ -567,3 +567,33 @@ successful request, the cached `self` record gets the trust answer when it is th
 recovery for replayed offline copies; other whole-record saves of a cached `self` record after a
 dialog sign-in on the SPA path; the delayed local-save queue repointing `self`; `/login` while
 masquerading; #1403 part 2; installed apps' sign-in wait has no failure branch (`login_success`).
+
+## PR #1407 review round 2 (2026-11-30), head `4856e8ac5`
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1407 at 4856e8ac5add8eaf0bc9094b135ccbcb99827f70`. Senior-dev pass
+(diff only): approve with comments. Adversary pass (full checkout, given the known-findings list to verify):
+ship with conditions; verified the part 1-3 fixes hold; nothing Critical or High. Checked against the code and
+handled by Traci's rule (fix only what needs fixing and will not cause regressions; pre-existing issues to
+follow-ups):
+- **Fixed:** the device step's read is not checked for whose account it is (senior Medium, adversary Low). Now
+  nothing is sent unless the read is the account signed in on this tab (when known) and carries a device block.
+  One helper, `utils/session_account.js` `signed_in_user_id`, answers who is signed in, used by the device step and
+  the SPA gate (senior Low). The cached-record update after a save is best-effort (`try`) (senior Low). Tests pin the
+  two error messages (senior Medium) and a unit test covers `session_account.js` (senior Low).
+- **Not fixed here, claim corrected:** the SPA gate checks the cached record's CURRENT id, so a reload that Ember
+  Data merged into the old record (new id, leftover fields of the old account) passes it (adversary Medium).
+  Pre-existing: before this PR the device step saved that same merged record onto the new account. Flag
+  `auth_spa_transition` is off by default. Fix-status row changed to "Partly fixed"; follow-up: decide on "did the
+  identity change" (capture the ended session's account) rather than the record's current id.
+- **Not fixed here:** a failed device step shows no error on `/login/device` (`login_error` is rendered only in the
+  sign-in form branch). Pre-existing (the old save's failure was equally invisible); follow-up.
+- **Not taken:** "the tests set a token they never use" (senior Low) is wrong: the device step's token wait reads
+  `capabilities.access_token`; two new tests failed with a `TypeError` until they set it.
+- Answered: the echoed device keys (`id`, `name`) are what the old whole save sent from the same server JSON; the
+  teardown test stubs the teardown's only storage write (`persist`).
+- Results (round 2 fixes): red first for the pinned messages and `signed_in_user_id`; the two new read tests
+  first failed on a missing token in the test (a test slip, fixed), then a mutation build without the identity
+  and shape check made exactly those two fail. Final build: `login-form device step` 6/6, `session account` 10/10,
+  `login-form sign-in transition` 4/4, `2FA code` 4/4, `login-form` 38/38, `trust` 38/38, `masquerad` 7/7,
+  `session: session` 49/49, `extras dead-session` 7/7, `offline shell` 4/4, `_login_dispatch_after_wait` 6/6.
+  ESLint gate: no new findings; `login-form.js` still 1414 lines.
