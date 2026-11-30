@@ -534,3 +534,18 @@ Probe (`tests/helpers/late-work-probe.js`, trial branch `traci/test/late-work-pr
 - Local (controls, stashes, app_state; 215 tests, 0 failed): controls detected; harness noise gone; one genuine
   finding: `app_state: speak_mode_handlers - should trigger an init vocalization if specified` leaves a 500 ms
   `send` timer that runs with sync mode off during `app_state: global_transition ...`.
+
+CI, probe with #1420 (#1440 at b75684472) vs BASELINE develop eeb84453a with the same probe (#1442 at c1c58a6ec),
+summaries at 3,200 (main) and 1,800 (pool) tests; controls passed in both; both main shards fail only
+`videoGrabber ... should fail creating a video if the confirmation step fails` (global failure: an expected rejection
+seen as unhandled once the probe wraps promise reactions; passes in every run without the probe, including #1420's
+own CI at 4f4961c1f): a probe artifact.
+- Item 1 (late assertion in a later test): 0 in both, both shards. Not a problem.
+- Item 3 (leftover work schedules a delay >= 50 ms with sync mode off): baseline main 464 / pool 267; with #1420 572
+  / 259. Almost all is `sync.message` (utils/sync.js:307-317: re-sends a partner message 10 times at 500 ms),
+  started by `sync.end_follows` when speak mode ends (app-state.js:3311). PRE-EXISTING: identical per module in both
+  runs; #1420 moves some of it (+85 into jasmine `app_state`, +18 `frame_listener`). The pool's `create-board-new
+  steppers` 8,000 ms ajax (18 in baseline) is gone with #1420: the steppers fix confirmed in CI order.
+- Item 2 (leftover work never runs): NOT MEASURED. The probe's numbers are a mid-run snapshot (testem drops output
+  after the last test), so "pending" means not yet due. Pool identical; main 63 -> 184 is short boot timers in flight
+  at the snapshot (faster tests). A true end-of-run read needs a probe test that runs last.
