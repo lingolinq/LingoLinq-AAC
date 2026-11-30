@@ -82,6 +82,31 @@ describe "write-freeze middleware" do
       expect(response.status).to eq(503)
     end
 
+    it "answers a parent's consent form submit with the HTML maintenance page" do
+      %w[
+        /parental_consent/complete
+        /parental_consent/decline
+        /parental_consent/revoke
+        /eu_ai_parental_consent/complete
+        /eu_ai_parental_consent/revoke
+      ].each do |path|
+        post path, { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        expect(response.status).to eq(503), path
+        expect(response.headers['Content-Type']).to match(%r{text/html}), path
+        expect(response.body).to match(/Temporarily read-only/)
+      end
+    end
+
+    it "keeps JSON for any other POST, even one that accepts text/html" do
+      post "/api/v1/boards", {}.to_json, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'text/html,*/*'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete/extra", {}, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.headers['Content-Type']).to eq('application/json')
+    end
+
     it "rejects a side-effect GET (e.g. upload_success) that would write to the abandoned DB" do
       get "/api/v1/images/1_2/upload_success", {}, 'HTTP_ACCEPT' => 'application/json'
       expect(response.status).to eq(503)

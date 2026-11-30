@@ -79,6 +79,12 @@ module WriteFreeze
   ].freeze
   SIDE_EFFECT_GET_RE = /#{SIDE_EFFECT_GET_PATHS.join('|')}/
 
+  # The parent consent confirmation pages' form targets (parental_consents and
+  # eu_ai_parental_consents in config/routes.rb). A parent submits these from a
+  # browser, so during a freeze they get the HTML maintenance page rather than a
+  # JSON body. Anchored: only these exact paths, never an API or sync route.
+  BROWSER_FORM_POST_RE = %r{\A/(parental_consent/(complete|decline|revoke)|eu_ai_parental_consent/(complete|revoke))\z}
+
   # True when the operator has switched the freeze on. Read at request time so
   # the mode follows the env var without a code change.
   def self.enabled?
@@ -96,6 +102,13 @@ module WriteFreeze
   # A GET (or other non-mutating verb) that nonetheless writes to the DB.
   def self.side_effect_get?(path)
     !path.to_s.match(SIDE_EFFECT_GET_RE).nil?
+  end
+
+  # A browser form POST to a parent consent page: POST, one of the exact paths
+  # above, and an Accept header that asks for HTML (browsers send text/html on a
+  # form submit; API and sync clients do not use these paths).
+  def self.browser_form_post?(method, path, accept)
+    method.to_s.upcase == 'POST' && path.to_s.match?(BROWSER_FORM_POST_RE) && accept.to_s.include?('text/html')
   end
 
   # Whether this request should be rejected given the current freeze state.
@@ -148,14 +161,16 @@ module WriteFreeze
     # gets an HTML body where it expects JSON (dual-review, PR #472). The HTML
     # page is reached only by GETs; the remaining browser side-effect GET is
     # /goal_status/:id/:code. Parental consent confirmation pages are ordinary
-    # GETs and are not rejected, but their form POSTs (/parental_consent/
-    # complete, decline, revoke and /eu_ai_parental_consent/complete, revoke)
-    # are browser submits that receive this JSON 503 during a freeze.
+    # GETs and are not rejected. Their form POSTs are the one browser-submitted
+    # mutating request, so a POST to exactly one of those paths that asks for
+    # text/html gets the HTML page (WriteFreeze.browser_form_post?).
     def wants_json?(env)
-      return true if WriteFreeze.mutating?(env['REQUEST_METHOD'])
-
       path = env['PATH_INFO'].to_s
       accept = env['HTTP_ACCEPT'].to_s
+      if WriteFreeze.mutating?(env['REQUEST_METHOD'])
+        return !WriteFreeze.browser_form_post?(env['REQUEST_METHOD'], path, accept)
+      end
+
       path.start_with?('/api/') || path.end_with?('.json') || accept.include?('application/json')
     end
 
