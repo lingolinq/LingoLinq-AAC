@@ -1269,6 +1269,9 @@ class LogSession < ApplicationRecord
       contact = prior_note.data['author_contact']
       return contact.is_a?(Hash) && contact['id'].present? && contact['id'] == reader
     end
+    # A session signed in by modeling password (valet mode) gets no quote, not even of its own
+    # account's records, which logs#show would still serve it.
+    return false if reader.valet_mode?
     # A note an outside contact wrote is saved with the contact's owner as its author, so the owner
     # is not its writer: only the contact-id match above lets the writer see it.
     contact_written = prior_note.data['author_contact'].is_a?(Hash)

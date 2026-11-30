@@ -40,7 +40,9 @@ class Api::UtterancesController < ApplicationController
       user = User.find_by_path(params['sharer_id'])
       return unless exists?(user, params['sharer_id'])
       return unless allowed?(user, 'model')
-      sharer = user
+      # Keep the signed-in object when sharer_id names the same account another way (user name):
+      # a fresh copy would drop the session's modeling-password (valet) flag.
+      sharer = user unless user.id == @api_user.id
     end
     if params['user_id'] && !sharer.any_premium_or_grace_period?(true)
       return allowed?(user, 'premium_access_required')      

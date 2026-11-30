@@ -197,7 +197,8 @@ class Api::LogsController < ApplicationController
     return unless exists?(log, params['id'])
     user = log && log.user
     return unless log_viewable?(user)
-    # Private logging and the logging cutoff; the same rule decides reply quotes (LogSession.find_reply).
+    # Private logging and the logging cutoff; the same rule decides reply quotes (LogSession.find_reply),
+    # which also refuse a modeling-password (valet) session.
     unless log.readable_by?(@api_user, true_reader: (@true_user || @api_user), scopes: api_permission_scopes, logging_code: logging_code_for(user))
       return unless allowed?(user, 'never_allow')
     end
