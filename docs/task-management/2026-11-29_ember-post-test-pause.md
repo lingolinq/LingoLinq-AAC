@@ -485,3 +485,9 @@ the re-run was not to get a pass); the pool re-run request was refused (403).
 Local after the fixes, timingStrict=1: 213/213 (boot-timer pins, slow modules, ai-disclosure, adapter goal,
 create-board-new, two-factor-settings, WhichHome, stashes). Open from both reviews: one ember-full-serial trial at the
 final head.
+
+CI: main re-run at ea402c1b9 (attempt 2, job 142108949996): green, 9 min 36 s, test time 8.16 min. Trial #1438 at
+5e347d199 (only this test's timers): green; 0 `not ok`, 0 `[RETRY]`, 0 `[late-read]`, 0 "failed to flush". Main job
+9 min 40 s, test time 8.22 min; pool job 4 min 35 s, test time 3.56 min. Guard counts equal #1420's own run at
+6e6231a41: main `[owner-gone]` 12, redirect 3; pool `[owner-gone]` 1, redirect 0. Three main samples under 10 min
+(9:26, 9:36, 9:40; was about 15.5). Before merge: one ember-full-serial trial at the final head (both reviews).
