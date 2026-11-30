@@ -1028,8 +1028,8 @@ export default Component.extend({
         
         // Only the answer and this device's own settings, read fresh for the account now signed in; never the
         // store's cached account, which can be the previous session's (utils/trust_choice.js save_device_trust).
-        var signed_in_id = signed_in_user_id(_this.session, _this.stashes);
-        save_device_trust(_this.persistence, LingoLinq.store, signed_in_id, choice).then(function() {
+        var signed_in_id = signed_in_user_id(_this.session, _this.stashes), viewing_as = _this.session && _this.session.get('as_user_id'); // a masquerading tab's read is the viewed account's (utils/extras.js X-As-User-Id): refused, nothing sent
+        (viewing_as ? RSVP.reject({ step: 'retrieve', error: 'masquerading' }) : save_device_trust(_this.persistence, LingoLinq.store, signed_in_id, choice)).then(function() {
           if (_this.isDestroyed || _this.isDestroying) {
             return;
           }

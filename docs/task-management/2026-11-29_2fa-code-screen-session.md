@@ -597,3 +597,45 @@ follow-ups):
   `login-form sign-in transition` 4/4, `2FA code` 4/4, `login-form` 38/38, `trust` 38/38, `masquerad` 7/7,
   `session: session` 49/49, `extras dead-session` 7/7, `offline shell` 4/4, `_login_dispatch_after_wait` 6/6.
   ESLint gate: no new findings; `login-form.js` still 1414 lines.
+
+## Focused review of the round-2 fix `af2054577` (2026-11-30), and part 4
+
+`REVIEWED=range af2054577^ (4856e8ac5add8eaf0bc9094b135ccbcb99827f70) ... af2054577 (af2054577b3b29da7fb8b3b84e4703f10cff41d8)`.
+Adversary pass: ship with conditions; two Mediums, one Low. Both Mediums checked in code and real.
+
+### Fact sheet
+- (a) Read: `signed_in_user_id` (`utils/session_account.js`) is read at `components/login-form.js:1031` (the
+  `save_device_trust` guard, `utils/trust_choice.js:54`) and `:545` (SPA transition). CONFIRMED.
+- (b) Shapes of `session.user_id`: set by `restore` (the saved login, `services/session.js:547`), `override` (`:618`)
+  and `check_token` (`:325-327`) from token_check, which is sent with `as_user_id` (`:251-252`) and answers for the
+  viewed account (`app/controllers/session_controller.rb:636-637`). The saved login keeps the person who signed in:
+  `components/masquerade.js:60-63` changes only `as_user_id` and `user_name`, and `check_token` does not persist.
+  CONFIRMED.
+- (c) The old comment "set by session.restore and login_success" was false: `check_token` sets it too. The masquerade
+  header comes only from `LingoLinq.session.as_user_id` (`utils/extras.js:261-262`). CONFIRMED.
+- Medium 2: `/login/device` passes `@deviceStep={{true}}` (`templates/login/device.hbs:1`), so the device step is
+  always shown (`login-form.js:407-409`); `setErrorState` (identical on develop) sets `login_error`, which only the
+  sign-in form rendered (`login-form.hbs:278`). Every device-step error there was silent. CONFIRMED.
+
+### Proposal review (adversary, before code): proceed with changes
+Taken: refuse in the caller whenever the session is masquerading, before any request (closes the case where the
+saved login is gone and the helper returns null, which `save_device_trust` treats as unknown); keep the helper fix so
+its comment is true; reverse, other-tab and null cases in the helper test; the error shown exactly once, with
+`role="alert"`. Not taken here (follow-ups): an old error stays visible during a retry; "Retrieving login settings
+failed" is vague for the masquerade refusal; `utils/board-copy.js` exports a different `signed_in_user_id`.
+
+### Fix
+- `signed_in_user_id` skips the session's own `user_id` while `session.as_user_id` is set, so only the saved login
+  answers.
+- `login-form.js:1031-1032` (line-neutral, so the `.eslint-todo` rows keep their lines): a masquerading tab rejects
+  with `{step: 'retrieve'}` before `save_device_trust`, so nothing is sent.
+- `login-form.hbs`: the device step shows `login_error` with the existing `.login-error` class and `role="alert"`.
+
+### Verification
+- Red first: the helper returned `1_7` (the viewed account) for `1_5`; the device step sent `GET,PUT` while
+  masquerading; the device step had no `.login-error`. (The first render test timed out: the form keeps checking for
+  a browser token, `check_for_missing_token`; the test now sets one and restores it.)
+- One test build, targeted modules (session account, login-form device step, 2FA code, sign-in transition, device
+  step error, extras dead-session): 33 tests, 33 pass. ESLint gate `new=0`; template lint clean on `login-form.hbs`.
+- Mutation build with all three fixes reverted: exactly the 4 new tests fail (render error, both masquerade device
+  steps, the helper), 29 pass.

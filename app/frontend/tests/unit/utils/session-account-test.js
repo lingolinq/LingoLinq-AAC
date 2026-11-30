@@ -31,4 +31,17 @@ module('Unit | Utility | session account', function() {
     assert.strictEqual(signed_in_user_id(EmberObject.create({ user_id: null }), stashes({ user_id: '1_6' })), '1_6');
     assert.strictEqual(signed_in_user_id(null, stashes(null)), null);
   });
+
+  /* While masquerading, the token check answers for the account being viewed and sets the session's user_id to it
+     (services/session.js check_token), while the saved login keeps the person who signed in
+     (components/masquerade.js persists the restored login with only as_user_id and user_name changed). */
+  test('signed_in_user_id: while masquerading, the person who signed in, not the account being viewed', function(assert) {
+    var stashes = function(auth) { return EmberObject.create({ get_object: function() { return auth; } }); };
+    var session = EmberObject.create({ user_id: '1_7', as_user_id: '1_7' });
+    assert.strictEqual(signed_in_user_id(session, stashes({ user_id: '1_5', as_user_id: '1_7' })), '1_5');
+    // The session decides that it is masquerading, not the saved login, which another tab can change.
+    assert.strictEqual(signed_in_user_id(session, stashes({ user_id: '1_5' })), '1_5');
+    assert.strictEqual(signed_in_user_id(EmberObject.create({ user_id: '1_5' }), stashes({ user_id: '1_6', as_user_id: '1_7' })), '1_5', 'a saved masquerade from another tab does not change this tab');
+    assert.strictEqual(signed_in_user_id(session, stashes(null)), null, 'never the viewed account, even with no saved login');
+  });
 });

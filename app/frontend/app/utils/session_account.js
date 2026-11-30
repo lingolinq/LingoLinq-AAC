@@ -15,10 +15,14 @@ export function cached_self_is(store, user_id, opts) {
   return !!user_id && !!id && id !== 'self' && id === user_id;
 }
 
-/* The account signed in on this tab: the session's own `user_id` first (set by session.restore and login_success),
- * then the saved login (`auth_settings`), which every tab shares. Null when neither knows. */
+/* The person signed in on this tab. The session's own `user_id` first (set by session.restore, login_success and
+ * check_token), then the saved login (`auth_settings`), which every tab shares. While masquerading
+ * (`session.as_user_id`), the session's `user_id` is the account being viewed (services/session.js check_token takes
+ * it from token_check, which answers for that account), so only the saved login answers: it keeps the person who
+ * signed in (components/masquerade.js changes only as_user_id and user_name). Null when nothing knows. */
 export function signed_in_user_id(session, stashes) {
-  var own = session && typeof session.get === 'function' ? session.get('user_id') : null;
+  var has_session = session && typeof session.get === 'function';
+  var own = has_session && !session.get('as_user_id') ? session.get('user_id') : null;
   if(own) { return own; }
   var auth = stashes && typeof stashes.get_object === 'function' ? stashes.get_object('auth_settings', true) : null;
   return (auth && auth.user_id) || null;

@@ -114,11 +114,13 @@ module('Unit | Component | login-form device step', function(hooks) {
   // The signed-in account's own data, as the server sends it for this device.
   var SERVER_DEVICE = { id: 'device-id', name: 'Classroom iPad', voice: { voice_uris: ['server-voice'] }, scanning: true };
 
-  function deviceStep(owner, signedInId, ajax) {
-    var comp = owner.factoryFor('component:login-form').create({
+  function deviceStep(owner, signedInId, ajax, sessionProps) {
+    var props = {
       stashes: EmberObject.create({ get_object: function() { return { user_id: signedInId }; } }),
       persistence: EmberObject.create({ ajax: ajax })
-    });
+    };
+    if(sessionProps) { props.session = EmberObject.create(sessionProps); }
+    var comp = owner.factoryFor('component:login-form').create(props);
     var successes = [];
     var send = comp.send;
     comp.send = function(name) {
@@ -217,6 +219,36 @@ module('Unit | Component | login-form device step', function(hooks) {
     assert.deepEqual(requests.map(function(r) { return r.args.type; }), ['GET'], 'no save');
     assert.deepEqual(step.successes, []);
     assert.strictEqual(step.comp.get('login_error'), i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
+  });
+
+  /* While masquerading, the session's user_id is the account being viewed (services/session.js check_token) and
+     every request is answered for it (utils/extras.js X-As-User-Id), so the save is refused before anything is sent. */
+  test('a device step while masquerading sends nothing for the account being viewed', async function(assert) {
+    var touched = [];
+    var s = storeWith('target-id', touched);
+    Object.defineProperty(LingoLinq, 'store', { configurable: true, writable: true, value: s.store });
+    capabilities.access_token = 'signed-in-token';
+    var requests = [];
+    var answer = { user: { id: 'target-id', name: 'Test Student', preferences: { device: SERVER_DEVICE } } };
+    var step = deviceStep(this.owner, 'admin-id', server(requests, { getAnswer: answer }), { user_id: 'target-id', as_user_id: 'target-id' });
+    step.comp.send('login_followup', true);
+    await settled();
+    assert.deepEqual(requests.map(function(r) { return r.args.type; }), [], 'nothing is sent, not even the read');
+    assert.deepEqual(step.successes, []);
+    assert.strictEqual(step.comp.get('login_error'), i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
+  });
+
+  test('a device step while masquerading with no saved login also sends nothing', async function(assert) {
+    var touched = [];
+    var s = storeWith('target-id', touched);
+    Object.defineProperty(LingoLinq, 'store', { configurable: true, writable: true, value: s.store });
+    capabilities.access_token = 'signed-in-token';
+    var requests = [];
+    var step = deviceStep(this.owner, null, server(requests), { user_id: 'target-id', as_user_id: 'target-id' });
+    step.comp.send('login_followup', true);
+    await settled();
+    assert.deepEqual(requests.map(function(r) { return r.args.type; }), [], 'nothing is sent');
+    assert.deepEqual(step.successes, []);
   });
 
   test('a read without a device block sends nothing', async function(assert) {
