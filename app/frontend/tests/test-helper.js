@@ -9,6 +9,7 @@ import { isTesting } from '@ember/debug';
 import './helpers/apply-parallel-pool';
 // Fails a test that leaves state behind for later tests, or uses state an earlier test left behind.
 import './helpers/leak-check';
+import './helpers/late-work-probe'; // TRIAL ONLY (branch traci/test/late-work-probe)
 import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
