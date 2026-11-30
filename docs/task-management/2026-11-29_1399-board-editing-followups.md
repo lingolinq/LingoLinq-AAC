@@ -8,7 +8,7 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | Section | State |
 |---|---|
 | 1. False "Failed to save board" on Basic | Done (b36841b58). Dev check after deploy still open |
-| 2. Automatic symbol (rename, silent failure, "No results") | In progress: 2C server half done; 2A diagnosed, red tests in |
+| 2. Automatic symbol (rename, silent failure, "No results") | 2A and 2C done and browser-checked; 2B (tile message + Try again) next |
 | 3 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
@@ -150,8 +150,39 @@ Verdicts:
   blank `q` 500 (pre-existing). Scot's 503s: no code change; a staging log check is a follow-up.
 - Split to a separate issue: the wizard re-requests words still in flight (pre-existing).
 
+### Section 2A and 2C: fixes landed (2026-11-29)
+
+Commits: 3c6750a66 (2C server), c2cd10637 (2C spec follow-ups), 6540d3030 (red tests + guards), 028aedb0a (fixes),
+300eb60d6 (guard tightened).
+- 2A: `editManager.auto_image_words` (image id -> word searched, reset when the board controller changes);
+  `clear_stale_auto_image` clears an automatic picture on a rename (through change_button) so the new word is
+  looked up; `still_wanted` requires the label to still be the word searched. Helpers sit at the end of
+  `edit_manager.js` and every edit above the lint-baseline lines is line-neutral.
+- Wizard: a failed word is searched at most twice (`tries`), Save still leaves it to the server.
+- Tests: `lucky_symbol` 23/23, whole `editManager` module 134 pass + 1 pre-existing `xit`, `CreateBoardNewComponent`
+  107/107, `npm run lint:js:ci` no new findings. RSpec search/worker/uploader: 269 examples, 1 failure
+  (`uploader_spec.rb:263`, S3 policy URL), which fails the same way on clean develop (local environment).
+- Falsified: with both fixes reverted exactly the 4 2A reds and the wizard red fail. Mutants: no label check in
+  still_wanted -> the old-answer-first test fails; clear any picture -> the hand-picked guard fails; no label
+  comparison in clear_stale_auto_image -> the unchanged-label guard fails (after it was made to use a typed
+  label). worker.rb line removed -> the worker spec fails.
+- Browser (local Rails + branch Ember, scripted symbol-search answers; scripts in the session scratchpad):
+  - Modern and Basic, rename after the kite picture landed: `q=drum` sent, the tile ends with the drum
+    picture.
+  - Modern and Basic, rename while kite is still in flight: the late kite answer is dropped, drum stays, nothing
+    left pending. (A mock that held kite exactly 8 s set off the existing client timeout retry; that is
+    `utils/extras.js`, not this change.)
+  - Button Settings on Basic: blocked request and 503 -> "Image retrieval failed unexpectedly."; 200 [] ->
+    "No results found for kite".
+- Not checked in a browser: a real OpenSymbols outage (the server half is covered by specs only).
+
 ### Lessons
 
+- In `tests/helpers/jasmine.js`, every `runs()` polls its condition (the last `waitsFor` registered before it)
+  from the moment it is registered, so all steps poll at once. A step whose action makes an earlier condition
+  false strands every later step on that condition. Chain steps explicitly (a counter set inside each `runs`).
+- A unit-test stub that names saved images after `preview.suggestion` cannot catch a late answer for an old
+  word: `suggestion` is the label when the answer lands. Name them after the word searched (`external_id`).
 - `ember serve` started under `flock ~/.cache/lingolinq-locks/ember.lock` holds the lock for its whole life, so
   every `ember test` waits silently behind it. Stop the server (`fuser -k <port>/tcp`) before a test run, or
   start the server without the lock when you know no build will collide.
