@@ -118,7 +118,8 @@ function setupTest(hooks, options) {
       primeAllServices(this.owner);
     }
   });
-  // After priming, so boot work hits the primed services as it did when it fired during the test body.
+  // After priming, so this test's boot work hits the primed services (it used to fire during the body,
+  // or not at all when the test ended first).
   // Jasmine-style modules opt out (tests/helpers/jasmine.js describe): they rarely wait for settled(), so
   // running the timers cost each about 90 ms and saved nothing (CI trial #1438 at 0b940b65d: +2.2 min on main).
   if (bootTimersEarly) {

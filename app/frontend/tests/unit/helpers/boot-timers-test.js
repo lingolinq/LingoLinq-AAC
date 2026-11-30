@@ -4,6 +4,7 @@ import { setupRenderingTest, setupTest } from 'frontend/tests/helpers';
 import { setupTest as upstreamSetupTest } from 'ember-qunit';
 import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import buttonTracker from 'frontend/utils/raw_events';
+import { _backburner } from '@ember/runloop';
 
 /*
  * A rendering test's setup boots an app instance, and that boot schedules run-loop timers: app_state's
@@ -60,7 +61,8 @@ module('Unit | Helper | boot timers run early in rendering-test setup', function
  * Unit tests boot an app instance too (setupContext), with the same timers. With the project's setupTest
  * (tests/helpers/index.js, waitForSettled: false) a test that awaits settled() used to wait them out in its
  * body (about 2 s); a module on ember-qunit's own setupTest waited the 1.5 s flush backstop in teardown.
- * Both now run the timers early, after the services are primed and before the module's own hooks.
+ * Both now run the test's own boot timers early, before the module's own hooks (after primeAllServices with the
+ * project setupTest; ember-qunit's setupTest does not prime).
  */
 function unitBootTimerTests(hooks, label) {
   test(label + ': settled() in the body does not wait out the boot timers', async function(assert) {
@@ -87,4 +89,28 @@ module('Unit | Helper | boot timers run early with setupBootTimersEarly', functi
   upstreamSetupTest(hooks);
   setupBootTimersEarly(hooks);
   unitBootTimerTests(hooks, "ember-qunit's setupTest");
+});
+
+/*
+ * Only the current test's own timers run early. A timer an EARLIER test left pending fires at its own time, as it
+ * did before, so whatever it disturbs shows up where the detectors look instead of being drained in setup.
+ * The two tests run in order (QUnit keeps a module's order); the module's after hook cancels the timer.
+ */
+module("Unit | Helper | boot timers: an earlier test's timer is not run early", function(hooks) {
+  let ran = false;
+  let leftover = null;
+  setupTest(hooks);
+  hooks.after(function() {
+    if (leftover !== null) { _backburner.cancel(leftover); }
+  });
+
+  test('a test that leaves a 300 ms timer pending', function(assert) {
+    leftover = _backburner.later(function() { ran = true; }, 300);
+    assert.ok(leftover, 'a timer was left pending');
+  });
+
+  test("the next test's setup does not run it", function(assert) {
+    assert.notStrictEqual(leftover, null, 'the earlier test ran first and left its timer');
+    assert.false(ran, "the earlier test's timer has not run by the time this body starts");
+  });
 });

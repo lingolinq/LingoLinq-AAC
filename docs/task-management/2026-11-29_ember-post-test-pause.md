@@ -384,7 +384,7 @@ Steppers leak, second attempt (fresh look, 2026-11-30). Fact sheet:
   `_lookup_label_colors` (450 ms, create-board-new.js:1497) and `_lookup_label_images` (700 ms, :1565). Both return at
   once on a destroyed component (:1506, :1577). CONFIRMED.
 - (b) When it fires: this module uses the project `setupTest`, which passes `waitForSettled: false`
-  (tests/helpers/index.js:112), so `teardownContext` destroys the owner and does not wait for `settled()` at all
+  (tests/helpers/index.js:114 at ea402c1b9; :112 when written), so `teardownContext` destroys the owner and does not wait for `settled()` at all
   (teardown-context.js:19-31). A debounce still pending at test end fires later, during whatever test runs next.
   (Corrected after the review below: the first version said it fired during teardown's settled().)
   The steppers test builds its component with `factoryFor().create()` and never destroys it, so the guard passes and
@@ -426,7 +426,7 @@ modes asserts on modal.open. Not changed yet.
 - Low, "keeps their order" false for chained timers: CONFIRMED (backburner.js `_later` sets executeAt = now + wait at
   :819). Comment and log reworded.
 - Low, shape guard too weak: CONFIRMED. `timerList` now also checks whole entries, numeric due time and id, sorted.
-- Low, steppers comment and log described teardown waiting for settled(): CONFIRMED (index.js:112 waitForSettled:
+- Low, steppers comment and log described teardown waiting for settled(): CONFIRMED (index.js:112 then, :114 at ea402c1b9; waitForSettled:
   false). Corrected; the fix is unaffected (destroy sets isDestroying; create-board-new.js:1506, :1577).
 - Low, citations taken from the probe worktree's modified stashes.js: CONFIRMED; now :241-243 and :331-333; dwell
   reset is :2091.
@@ -452,3 +452,36 @@ tests/helpers/jasmine.js describe) median 63 -> 150 ms on main (+2.2 min), pool 
 90 ms each to run timers that used to leak. Fix: project setupTest option `bootTimersEarly` (default true);
 jasmine describe passes false (jasmine.js line edited in place; line count unchanged, .eslint-todo anchors kept).
 CI lint gate (`npm run lint:js:ci`, build output moved aside): new=0.
+
+CI trial #1438 at ea402c1b9 (jasmine opt-out): green, 0 `not ok`, 0 `[RETRY]`, 0 "failed to flush"; main `[owner-gone]`
+12, redirect 3; pool `[owner-gone]` 2, redirect 0. Main job 9 min 26 s, test time 8.1 min (attempt 1, job
+142101036011); pool job 5 min 25 s, test time 3.8 min. Main re-run for a second timing sample (attempt 1 was green;
+the re-run was not to get a pass); the pool re-run request was refused (403).
+
+## Adversarial review of 9de10cab8..ea402c1b9 (2026-11-30): 1 Medium, 3 Low, none blocking; each checked by me
+
+- Medium, `runBootTimersNow` ran whatever timer was first in backburner's global list, so an EARLIER test's leftover
+  timers were drained in the next test's setup, against live services where no detector looks: CONFIRMED (it took
+  `timers[0]`; in CI the first `Unit | Adapter | goal` tests after a jasmine block took 123 to 126 ms, steady 43).
+  Fixed: the id the next timer will get is read in `QUnit.testStart` (before the test's hooks; backburner numbers
+  timers with a counter, `_later` returns it), and only this test's timers are advanced. Pin: one test leaves a 300 ms
+  timer, the next asserts it has not run by its body; RED before the fix (the earlier timer had run), green after.
+- Low, after a jasmine module the 25 steps went to its leftovers, so the next test's own boot timers were not run
+  early: CONFIRMED (first `ai-disclosure consent markup` test 2,169 ms after `WhichHomeController`, 175 for the rest;
+  232 ms at 0b940b65d). The scoping fix stops the helper spending steps on them. A rendering test right after a
+  jasmine test still waits for those leftovers in setupRenderingContext's settled(), as before this work (locally
+  1,650 ms).
+- Low, comments claimed more than the code: CONFIRMED and reworded (boot-timers.js header and HORIZON comment;
+  index.js priming comment: unit-test boot work used to fire during the body or not at all; boot-timers-test.js:
+  ember-qunit's setupTest does not prime). Stale citation index.js:112 -> :114 noted above.
+- Low, nothing tests the jasmine opt-out: CONFIRMED. Pin: `tests/unit/helpers/boot-timers-jasmine-test.js`: a
+  global testStart sets the buttonTracker flags before that test's hooks boot the app (testDone puts them back); the
+  body asserts check_scanning's reset has NOT run yet. Green as is; RED with jasmine's `bootTimersEarly: false`
+  removed (one mutant build). The first version of this pin (count this test's pending timers) passed on the mutant
+  too, so it was replaced, and its helper export removed. An extra module testing `setupTest(hooks, {bootTimersEarly:
+  false})` directly was dropped: `ember/no-restricted-resolver-tests` forbids an object last argument in test files,
+  and hiding it in a variable would only get past the rule. Removing the `if (bootTimersEarly)` guard also turns the
+  jasmine pin red (same effect).
+Local after the fixes, timingStrict=1: 213/213 (boot-timer pins, slow modules, ai-disclosure, adapter goal,
+create-board-new, two-factor-settings, WhichHome, stashes). Open from both reviews: one ember-full-serial trial at the
+final head.
