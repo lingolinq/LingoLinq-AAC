@@ -8,13 +8,17 @@ import { _backburner } from '@ember/runloop';
 //
 // runBootTimersNow runs them early instead, without changing app code or production timing. It moves
 // the EARLIEST pending timer's due time to now, lets backburner run it through its own run loop, yields
-// a macrotask so promise work it started can settle, and repeats. One timer per step keeps their order:
-// each runs only after everything due before it, as it would have. Their effects still happen; this
+// a macrotask so promise work it started can settle, and repeats. Timers already pending run in their
+// order, one per step. A timer that one of them schedules is due at (now + its wait) on this compressed
+// clock (backburner sets a due time when it schedules), so it can run ahead of an older timer it would
+// have followed: retry_images (1 s after check_scanning's callback) now runs before the 1.5 s flush
+// backstop, which it used to follow. Those two are independent. Their effects still happen; this
 // matters because check_scanning's delayed half resets the shared buttonTracker flags each boot.
 //
 // Reads backburner's private timer list ([executeAt, id, target, method, args, stack] per timer, sorted
-// by executeAt; ember-source dist/packages/backburner.js/index.js). If that shape changes in an Ember
-// upgrade this throws, so the change is seen instead of silently slowing every rendering test again.
+// by executeAt; ember-source dist/packages/backburner.js/index.js). timerList checks that shape (whole
+// entries, a numeric due time and id, sorted) and throws if an Ember upgrade changes it, rather than
+// writing into the wrong field.
 // Unit tests boot an app instance too: the project's setupTest (tests/helpers/index.js) runs this after
 // the services are primed; a module on ember-qunit's own setupTest opts in with setupBootTimersEarly.
 // Pinned by tests/unit/helpers/boot-timers-test.js.
@@ -28,7 +32,10 @@ const MAX_STEPS = 25;
 
 function timerList() {
   const timers = _backburner._timers;
-  if (!Array.isArray(timers) || typeof _backburner._reinstallTimerTimeout !== 'function') {
+  const shaped = Array.isArray(timers) && timers.length % TIMERS_OFFSET === 0 &&
+    (timers.length === 0 || (typeof timers[0] === 'number' && typeof timers[1] === 'number')) &&
+    (timers.length <= TIMERS_OFFSET || timers[0] <= timers[TIMERS_OFFSET]);
+  if (!shaped || typeof _backburner._reinstallTimerTimeout !== 'function') {
     throw new Error('tests/helpers/boot-timers.js: backburner internals changed; update runBootTimersNow');
   }
   return timers;

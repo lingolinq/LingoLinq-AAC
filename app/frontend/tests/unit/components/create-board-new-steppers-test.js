@@ -11,9 +11,10 @@ module('Unit | Component | create-board-new steppers', function(hooks) {
   setupTest(hooks);
 
   // Typing labels schedules the label-colour and label-image lookups (create-board-new.js, 450 ms and 700 ms
-  // debounces). teardownContext destroys the app and only then waits for settled(), so on a component still
-  // alive they ran after this test and sent real /search/symbols requests whose callbacks read the destroyed
-  // app's services. Both lookups return at once on a destroyed component; destroy it before teardown (QUnit
+  // debounces). The project setupTest does not wait for settled() at teardown (tests/helpers/index.js,
+  // waitForSettled: false), so on a component still alive they fired later, during whatever test ran next,
+  // and sent real /search/symbols requests whose callbacks read this test's destroyed app's services. Both
+  // lookups return at once on a destroyed component; destroy it before teardown (QUnit
   // runs this module's afterEach hooks in reverse order, so this one runs first), as the image-drop test does.
   var created = [];
   hooks.afterEach(function() {

@@ -15,18 +15,34 @@ import buttonTracker from 'frontend/utils/raw_events';
  * Both halves are pinned: setup is fast, AND the timers still ran. check_scanning's delayed half resets the
  * shared buttonTracker flags, which clears whatever an earlier test left there; cancelling the timers instead
  * of running them would drop that reset.
+ *
+ * Each module first waits out work an EARLIER test left pending (so only this test's own boot is timed), while
+ * the globals still point at that test's destroyed app: a leak-check failure here usually belongs to the test
+ * that ran before this one. The flags set here are put back after each test.
  * Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
  */
-module('Unit | Helper | boot timers run early in rendering-test setup', function(hooks) {
-  let startedAt = 0;
+
+// Register BEFORE the setup call, so this runs before the app boots. onArmed runs once leftovers are waited out.
+function armBeforeBoot(hooks, onArmed) {
+  let saved = null;
   hooks.beforeEach(async function() {
-    // Registered before setupRenderingTest, so this runs before its hooks boot the app. Work an EARLIER
-    // test left pending is waited out first, so only this test's own boot and setup are timed.
     await settled();
-    startedAt = Date.now();
+    saved = { scanning: buttonTracker.scanning_enabled, dwell: buttonTracker.dwell_enabled };
+    if (onArmed) { onArmed(); }
     buttonTracker.scanning_enabled = true;
     buttonTracker.dwell_enabled = true;
   });
+  hooks.afterEach(function() {
+    if (saved) {
+      buttonTracker.scanning_enabled = saved.scanning;
+      buttonTracker.dwell_enabled = saved.dwell;
+      saved = null;
+    }
+  });
+}
+module('Unit | Helper | boot timers run early in rendering-test setup', function(hooks) {
+  let startedAt = 0;
+  armBeforeBoot(hooks, function() { startedAt = Date.now(); });
   setupRenderingTest(hooks);
 
   test('setup does not wait out the boot timers', function(assert) {
@@ -61,22 +77,13 @@ function unitBootTimerTests(hooks, label) {
 }
 
 module('Unit | Helper | boot timers run early in unit-test setup', function(hooks) {
-  hooks.beforeEach(async function() {
-    // Registered before setupTest, so this runs before the app boots; leftovers of earlier tests go first.
-    await settled();
-    buttonTracker.scanning_enabled = true;
-    buttonTracker.dwell_enabled = true;
-  });
+  armBeforeBoot(hooks);
   setupTest(hooks);
   unitBootTimerTests(hooks, 'project setupTest');
 });
 
 module('Unit | Helper | boot timers run early with setupBootTimersEarly', function(hooks) {
-  hooks.beforeEach(async function() {
-    await settled();
-    buttonTracker.scanning_enabled = true;
-    buttonTracker.dwell_enabled = true;
-  });
+  armBeforeBoot(hooks);
   upstreamSetupTest(hooks);
   setupBootTimersEarly(hooks);
   unitBootTimerTests(hooks, "ember-qunit's setupTest");

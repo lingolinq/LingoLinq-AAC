@@ -325,11 +325,11 @@ Fact sheet:
   is pending. CONFIRMED.
 - (b) What is pending at setup (probe `?teardownprobe=1`, worktree LingoLinq-AAC-2s-probe, 3 two-factor-settings
   tests, setup 2,029 to 2,090 ms, body 8 to 12 ms): app-state `setup` domain sync 500 ms (app/services/app-state.js:263);
-  `session.restore` -> `invalidate` -> `stashes.flush`: `flush_db_id` backstop 500 ms (stashes.js:338) and the flush
-  backstop 1,500 ms (stashes.js:245); `check_scanning` 1 s from the `monitor_scanning` observer (app-state.js:2040),
+  `session.restore` -> `invalidate` -> `stashes.flush`: `flush_db_id` backstop 500 ms (stashes.js:331-333) and the flush
+  backstop 1,500 ms (stashes.js:241-243); `check_scanning` 1 s from the `monitor_scanning` observer (app-state.js:2040),
   whose callback schedules `retry_images` 1 s (app-state.js:2085). The 2 s scanning chain is the critical path. CONFIRMED.
 - (c) Side effect a test may rely on: `check_scanning`'s delayed half resets the shared `buttonTracker` flags
-  (app-state.js:2077-2090), clearing what an earlier test left. Cancelling the timers would drop that. CONFIRMED by
+  (app-state.js:2079-2091), clearing what an earlier test left. Cancelling the timers would drop that. CONFIRMED by
   reading; the tests that mention `check_scanning` (focus-words-article50, highlight) only describe it in comments.
 
 Options (Traci chose A, 2026-11-30): A, run the boot timers early in the test helper; B, cancel them and copy the
@@ -339,8 +339,9 @@ dominates).
 
 Fix: `tests/helpers/boot-timers.js` `runBootTimersNow`, between `setupTest` and `setupRenderingContext` in
 `tests/helpers/index.js`. It moves the earliest pending timer due within 2.5 s to now, lets backburner run it, yields a
-macrotask, and repeats (at most 25 steps), so the timers keep their order. It throws if backburner's private timer
-list changes shape.
+macrotask, and repeats (at most 25 steps). Pending timers run in their order; a timer one of them schedules is due on
+the compressed clock, so it can run ahead of an older one (retry_images now runs before the flush backstop;
+independent). It throws if backburner's private timer list changes shape (corrected after the review below).
 
 Test: `tests/unit/helpers/boot-timers-test.js`. Red before the fix (setup 2,079 ms against a 1,000 ms limit); the
 buttonTracker-reset test passes before and after. Mutations that must turn it red: drop the hook (setup slow); cancel
@@ -372,7 +373,7 @@ example moving modules into the pool) could land, so it needs fixing at its sour
 reverted: assigning a stub to `persistence.ajax` in a beforeEach and assigning the original back in an afterEach
 (1) left an own property on the singleton, which the leak check reports as a stub left behind (the method is
 inherited; restoring must delete the own property, as tests/helpers/jasmine.js restoreStubs does), and (2) did not
-stop the leak: likely (NOT verified) the 700 ms debounced lookup fires during teardown's settled() wait, after the
+stop the leak: likely (NOT verified then) the 700 ms debounced lookup fires after the
 afterEach restore. Stopped there (Rule #0.13,
 two self-inflicted errors close together: the first version of the boot-timers test timed earlier tests' leftovers).
 Left on main: 192 tests at 1.4 s or more, 7.6 min (largest modules: tours tour offer 12, tours communicator welcome 12,
@@ -382,12 +383,14 @@ Steppers leak, second attempt (fresh look, 2026-11-30). Fact sheet:
 - (a) Where the request starts: typing labels fires the `parsed_labels.[]` observers, which debounce
   `_lookup_label_colors` (450 ms, create-board-new.js:1497) and `_lookup_label_images` (700 ms, :1565). Both return at
   once on a destroyed component (:1506, :1577). CONFIRMED.
-- (b) When it fires: `teardownContext` destroys the owner first and only then awaits `settled()`
-  (@ember/test-helpers teardown-context.js:19-31), so a debounce still pending at test end runs after the app is gone.
+- (b) When it fires: this module uses the project `setupTest`, which passes `waitForSettled: false`
+  (tests/helpers/index.js:112), so `teardownContext` destroys the owner and does not wait for `settled()` at all
+  (teardown-context.js:19-31). A debounce still pending at test end fires later, during whatever test runs next.
+  (Corrected after the review below: the first version said it fired during teardown's settled().)
   The steppers test builds its component with `factoryFor().create()` and never destroys it, so the guard passes and
   the lookup sends real requests. CONFIRMED by reading; the run below is the check.
 - (c) Why the first attempt failed: its afterEach restored `persistence.ajax` BEFORE teardown, so the debounce that
-  fired during teardown's settled() used the real ajax; and assigning the inherited method back left an own property.
+  fired later, in the next test, used the real ajax; and assigning the inherited method back left an own property.
   Consistent with (b).
 Fix: destroy the components the test created in an afterEach registered after `setupTest` (QUnit runs module
 afterEach hooks in reverse, so it runs before teardown), as create-board-new-image-drop-test.js:32 does. No stub, no
@@ -410,3 +413,32 @@ locally (the filters differ slightly: 150 vs 132 tests matched). Still about 2.1
 sync_send_utterance (10), a different wait, next.
 Falsification (both unit hooks disabled, one build): the four new unit tests fail (settled() 2,054 ms and 3,541 ms; the
 reset not yet run before the body); the rendering tests stay green. Restored from copies.
+Set-home modes and sync_send_utterance (probe, 2s-probe build, setup+1000 ms): the module's own beforeEach sets
+`currentUser`, which fires app-state `speak_mode_handlers` and schedules `check_scanning` again (several times); the
+body's settled() then waits its 1 s + 1 s chain. Scheduled after boot, so the boot-timer step cannot reach it. A
+per-module fix needs care: check_scanning's callback closes an open modal (app-state.js check_scanning), and set-home
+modes asserts on modal.open. Not changed yet.
+
+## Adversarial review of 6e6231a41..9de10cab8 (2026-11-30): 1 Medium, 6 Low, none blocking; each checked by me
+
+- Medium, full-serial order never run with the change (#1438 ran only the shards). Accepted: run one ember-full-serial
+  trial at the final head before merge, compare `not ok`, `[owner-gone]` and `LEAK-CHECK` counts with #1434.
+- Low, "keeps their order" false for chained timers: CONFIRMED (backburner.js `_later` sets executeAt = now + wait at
+  :819). Comment and log reworded.
+- Low, shape guard too weak: CONFIRMED. `timerList` now also checks whole entries, numeric due time and id, sorted.
+- Low, steppers comment and log described teardown waiting for settled(): CONFIRMED (index.js:112 waitForSettled:
+  false). Corrected; the fix is unaffected (destroy sets isDestroying; create-board-new.js:1506, :1577).
+- Low, citations taken from the probe worktree's modified stashes.js: CONFIRMED; now :241-243 and :331-333; dwell
+  reset is :2091.
+- Low, the boot-timers test absorbs its predecessor's leftovers and never restored the flags: CONFIRMED. Flags are now
+  saved and restored (armBeforeBoot); the header says a leak-check failure there usually belongs to the test before.
+- Low, late work may now land in later tests' bodies (two new console lines in the #1438 pool, no failures): checked
+  against #1420's own runs at 6e6231a41 (jobs 141956200028 pool, 141956200038 main). Main: identical (12
+  `[owner-gone]`, 3 "would have redirected off the page", the test-mode guard in session.js reload). Pool: 1 -> 2
+  `[owner-gone]`, 0 -> 1 redirect. 0 "failed to flush stash" in every log, so the early-fired flush backstop never
+  resolved a flush early. A real but small shift of a kind main already shows on the baseline, handled by the
+  existing guards; no fix. Recheck the counts in the final trials.
+Local check of the review fixes: 90/90 pass (boot timers, create-board-new, two-factor-settings, adapter board find,
+tours), timingStrict=1.
+- Its warning on 0b940b65d (not in its range): in unit tests no settled() follows the helper, so a timer the helper
+  leaves (due beyond 2.5 s, or after 25 steps) is not waited for; it fires later, as all unit-test timers did before.
