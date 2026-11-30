@@ -164,9 +164,10 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
     `[RETRY]` raises ONE warning annotation per job with the count (fixed text, never log text), and every
     retried attempt is listed in the job summary with the failures it discarded.
   - `scripts/ci-retry-gate.sh` (new, same two jobs): a retry that discarded a `global failure:` (an error
-    from outside the test's own assertions) fails the job. A retry after a pure hang, or after the test's
-    own assertions failed, stays a warning. Evidence that this turns nothing red today: 0 `[RETRY]` lines in
-    49 shard jobs and the latest full-serial job.
+    QUnit reported as an uncaught error or unhandled rejection, whichever test caused it) fails the job. A
+    retry that discarded only failed assertions, or followed a pure hang, stays a warning. Evidence that this
+    turns nothing red today: 0 `[RETRY]` lines in 39 distinct Ember CI jobs I re-checked on 2026-11-30 (38
+    shard jobs, 1 full serial run). (A reviewer cited 33 and then 49 jobs; I could not reproduce those counts.)
   - `tests/helpers/jasmine.js`: a HUNG attempt now logs the failures it discards (it printed only "hung", so
     the likeliest cross-test case reached CI with no error text).
   - Tests: `scripts/tests/ci-late-work-summary-test.sh` and `scripts/tests/ci-retry-gate-test.sh`, both in
@@ -185,7 +186,9 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
     promise callbacks;
   - the 1,000 ms threshold skipped sub-second production delays (`sync_test_delay` 500 ms, sync board
     steps 50 to 75 ms);
-  - the filtered run had no boundary where a paused module is followed by an unpaused one; CI has about 26.
+  - the filtered run had no boundary where a paused module is followed by an unpaused one; CI's real order
+    has many in both shards (the count depends on how a paused module is defined: a reviewer counted 26,
+    my heuristic 50).
   A trustworthy check needs ownership carried across promises (wrap `_backburner.schedule` and native
   promise reactions), a threshold of 100 ms or less, CI's test order, and a promise-shaped positive
   control. Not done in this PR.
@@ -195,8 +198,9 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
 ## The retry gate: decision, and the review of the fixes (fe490dac3)
 
 - Decision (Traci, 2026-11-30): a retry that discarded a global failure fails the Ember job, INCLUDING a
-  recurrence of the #589 race when it throws (its error is a global failure, "reading 'settings'"). Only a
-  retry after a pure hang, or after the test's own assertions failed, stays a warning. Options she was
+  recurrence of the #589 race when it throws (its error is a global failure, "reading 'settings'"). The type
+  of error decides, not who caused it: a retry that discarded only failed assertions (including a late
+  expect() from an earlier test), or followed a pure hang, stays a warning. Options she was
   given: this; warn only; fail except the known #589 message (rejected as brittle).
 - Trigger (CLAUDE.md "Adding process"): the adversarial review of d7b8769e8, which showed a retry that
   discards a real failure left every required check green while nothing read the warning. Related to the
@@ -217,3 +221,22 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   - Low, WATCH ITEM: the 100 ms pause and the gate have not run in full-serial order (PRs to develop never
     run it). The first run is the next release PR to staging, where `ember-full-serial` is required: if the
     gate fires there, diagnose the discarded global failure before re-running.
+
+## Focused adversarial review of 65b7a92cb: 4 Low, each reproduced by me before fixing
+
+- FIXED: the wiring check passed with the gate call commented out (reproduced). It now reads ci.yml as YAML:
+  one uncommented call per Ember job ending `|| status=1`, no status reset or `exit 0` after it, the step
+  ending `exit "$status"`, and no continue-on-error on the job or step. Mutants, each with valid YAML, each
+  red: commented out, `true ||` prefix, `|| true`, `status=0` after, `exit 0` after, step continue-on-error,
+  job continue-on-error. (A first mutant run was invalid: my mutation list used `|` as a separator and split
+  the `||` in the lines, producing broken YAML; redone with the mutations defined in Python.)
+- FIXED: the docs described the gate by who caused the error; it decides by error type (QUnit's
+  `global failure: ` prefix). A late expect() from an earlier test counts as the current test's assertion
+  (`jasmine.js` expect checks only `!assert`), so a retry absorbs it with a warning: the documented gap.
+- FIXED: the shard comment said only a hang stays a warning.
+- FIXED (existed before this PR): the "Timing finding" banner's regex matched three passing leak-check helper
+  test names printed in every main-shard and full-serial run, so any ordinary failure raised it. It now
+  matches only non-result lines. Simulated on real full-serial result lines: passing quiet, an ordinary
+  failure quiet (was a banner), a queued-fetch failure still a banner.
+- Numbers I had copied from reviewers without checking are replaced by what I verified (39 jobs; the
+  boundary count is definition-dependent).

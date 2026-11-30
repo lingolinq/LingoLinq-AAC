@@ -223,9 +223,10 @@ cancels it. Exemptions:
 - persistence-sync's 500 ms retry-path pause for a known race (issue #589); with no pause, six of its
   tests fail. Its retries are not a pass: each `[RETRY]` raises a warning on the Ember job
   (`scripts/ci-late-work-summary.sh`) and is a finding to diagnose (section 7). A retry that discarded a
-  global failure fails the job (`scripts/ci-retry-gate.sh`), including a #589 recurrence that throws
-  (Traci, 2026-11-30); only a retry after a pure hang, or after the test's own assertions failed, stays a
-  warning.
+  global failure (an uncaught error or unhandled rejection, whichever test caused it) fails the job
+  (`scripts/ci-retry-gate.sh`), including a #589 recurrence that throws (Traci, 2026-11-30). A retry that
+  discarded only failed assertions, or followed a pure hang, stays a warning; that includes a late
+  `expect()` from an earlier test, which counts as the current test's assertion.
 - `setupTest`'s bounded wait for queued Ember Data fetches (`waitForQueuedStoreFetches`,
   `tests/helpers/index.js`), so a late flush does not hit a destroyed store in the next test. It is
   not a pass either: a test that ends with a fetch still queued is never silently passed. It is

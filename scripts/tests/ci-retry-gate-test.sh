@@ -47,20 +47,33 @@ check "a plain hang is not listed as a global failure" "$(printf '%s' "$summary"
 run "$tmp/missing.log"
 check "missing log: exits 0" "$status"
 
-# The wiring in .github/workflows/ci.yml: the gate only fails a job if its exit status reaches the step's
-# `exit "$status"`. Both Ember run blocks (shard and full serial) must call it with `|| status=1`, and that
-# step must still end with `exit "$status"` after it (no new step in between).
-wiring=$(awk '
-  /bash \.\.\/\.\.\/scripts\/ci-retry-gate\.sh ember-test\.log/ {
-    calls++; open=1
-    if ($0 !~ /\|\| status=1[[:space:]]*$/) bad=bad " not-status=1@" NR
-    next
-  }
-  open && /^ *- name:/ { bad=bad " no-exit-before-next-step@" NR; open=0 }
-  open && /exit "\$status"/ { reached++; open=0 }
-  END { printf "%d %d%s", calls, reached, bad }
-' .github/workflows/ci.yml)
-check "ci.yml calls the gate twice, each with || status=1 reaching exit \"\$status\" (got: $wiring)" "$([ "$wiring" = "2 2" ]; echo $?)"
+# The wiring in .github/workflows/ci.yml, read as YAML (Ruby's standard library, present on the runner): in
+# each Ember job (ember-shard, ember-full-serial) exactly one step calls the gate, on an uncommented line that
+# starts with the call and ends with `|| status=1`; after it, nothing resets status or exits early, and the step
+# still ends with `exit "$status"`; neither the job nor any of its steps has continue-on-error.
+wiring=$(ruby -ryaml -e '
+  wf = YAML.load_file(".github/workflows/ci.yml")
+  problems = []
+  %w[ember-shard ember-full-serial].each do |name|
+    job = wf.fetch("jobs").fetch(name)
+    problems << "#{name}: job continue-on-error" if job.key?("continue-on-error")
+    steps = job.fetch("steps")
+    steps.each { |st| problems << "#{name}: step continue-on-error (#{st["name"]})" if st.key?("continue-on-error") }
+    calling = steps.select { |st| st["run"].to_s.lines.any? { |l| l =~ /^\s*bash \.\.\/\.\.\/scripts\/ci-retry-gate\.sh / } }
+    if calling.length != 1
+      problems << "#{name}: #{calling.length} steps call the gate"
+      next
+    end
+    lines = calling.first["run"].lines.map(&:strip).reject { |l| l.empty? || l.start_with?("#") }
+    at = lines.index { |l| l.start_with?("bash ../../scripts/ci-retry-gate.sh ") }
+    problems << "#{name}: the call does not end with || status=1" unless lines[at] =~ /\A[^|]*\|\| status=1\z/
+    after = lines[(at + 1)..]
+    problems << "#{name}: status reset or early exit 0 after the call" if after.any? { |l| l =~ /\bstatus=0\b|\bexit 0\b/ }
+    problems << "#{name}: the step does not end with exit \"$status\"" unless lines.last == %q(exit "$status")
+  end
+  print problems.empty? ? "ok" : problems.join("; ")
+')
+check "ci.yml wires the gate into both Ember jobs so it can fail them (got: $wiring)" "$([ "$wiring" = "ok" ]; echo $?)"
 
 if [ "$fails" -ne 0 ]; then echo "$fails ci-retry-gate case(s) failed"; exit 1; fi
 echo "ci-retry-gate: all cases passed"
