@@ -105,7 +105,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
         var pollAttempts = 0;
         var pollUntilIdle = function() {
           if ((waiting[current_test_id] || 0) === 0) {
-            var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0; // the general post-test settle, unchanged from develop (kept per Traci, commit c57256633)
+            var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 100 : 0; // EXPERIMENT (do not merge): 100 ms instead of the 500 ms general post-test settle
             var runCleanup = function() {
               emberRun(function() {
                 cancelHarnessAsyncWork();
@@ -148,7 +148,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
       var pollAttempts = 0;
       var pollUntilIdle = function() {
         if ((waiting[current_test_id] || 0) === 0) {
-          var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0;
+          var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 100 : 0; // EXPERIMENT (do not merge)
           if (settleMs > 0) { setTimeout(onIdle, settleMs); } else { onIdle(); }
         } else if (pollAttempts < maxPoll) {
           pollAttempts++;
