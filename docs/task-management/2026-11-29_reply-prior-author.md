@@ -190,3 +190,38 @@ pre-existing; no writer of 'legacy' in the repo).
 
 Mutations that must turn tests red: drop the rule (quote always); 'supervise' -> 'model' (new modeling-only
 mailer spec); reader = recipient in the mailer (contact-id case resolves to the owner); reply page reader = owner.
+
+### Proposal review (adversary, 54d66da91 + uncommitted specs): proceed with changes. Checked here; Traci decided 2026-11-29.
+
+- Medium, CONFIRMED: the reply page's reader (`share_user_ids[index]`) is chosen by the sharer, and the page is
+  public (`utterances_controller.rb:4-14`, `utterance.rb:71`). Fixed: the page judges the signed-in viewer
+  (`args[:permissions]`); not signed in, no quote.
+- Medium, CONFIRMED: 'supervise' alone is weaker than the logs read rule (`logs_controller.rb:39-43`, `:200-205`:
+  private logging and the logging cutoff). Fixed by moving the rule into `User#logs_readable_by?` and
+  `LogSession#readable_by?`, used by `logs#show` and by reply quotes (Traci: "scope - yes"). Other logs actions keep
+  their own copies of the same checks (not changed here).
+- Medium, CONFIRMED: an outside contact would lose the quote of their own message. Traci: contacts should see their
+  own earlier message. Fixed: exact match of the reader's contact id to the note's server-written
+  `author_contact['id']`, in email only.
+- `user_mailer_spec.rb:876` ("should include the previous message if defined") quoted a sentence to a typed-in
+  address. Traci approved encoding the new behaviour: renamed "does not quote the previous message to a typed-in
+  address", expects no quote. Her option B case is a new example: "quotes the previous sentence to a supervisor who
+  may read the communicator's logs".
+
+### Runs and mutations (b946954d4)
+
+Related suites (log_session, user_mailer, json_api utterance / board_version / alert / log, utterances and logs
+controllers, utterance and remote_target models): 501 examples, 0 failures, 8 pending (pre-existing). user_spec
+reply / avatar / logging examples: 15, 0 failures.
+
+| Mutation | Tests that fail |
+|---|---|
+| N1 always quote | 10 |
+| N2 'model' instead of 'supervise' | 2 (modeling-only mailer and reply page) |
+| N3 no private-logging check | 1 |
+| N4 no logging cutoff | 2 (mailer cutoff, `logs_controller_spec.rb:1510`) |
+| N5 mailer reader is `@recipient` | 2 (contact cases) |
+| N6 reply page reader is the owner | 2 |
+| N7 contacts never see their own words | 1 |
+| N8 no "reader wrote it" clause | 4 |
+| N9 `logs#show` skips the shared rule | 1 (`logs_controller_spec.rb:1510`) |
