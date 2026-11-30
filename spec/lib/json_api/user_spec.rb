@@ -1043,6 +1043,14 @@ describe JsonApi::User do
         expect(hash['admin']).to eq(true)
       end
 
+      it "should be absent on a non-admin's own record" do
+        u = User.create
+        expect(u.admin?).to eq(false)
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['site_admin']).to eq(false)
+        expect(hash.key?('admin')).to eq(false)
+      end
+
       it "should be absent when someone else views an admin's record" do
         u = User.create
         u.settings['admin'] = true

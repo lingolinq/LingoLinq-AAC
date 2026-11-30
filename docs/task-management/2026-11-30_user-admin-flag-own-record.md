@@ -30,12 +30,21 @@ Make the user JSON's `admin` flag follow the same rule as `site_admin`
 
 ## Progress
 
-- Red tests first, then the proposal and its review, then the change.
+- Red tests committed first, then the proposal and its review, then the change.
+- Both spec files with the change: 518 examples, 0 failures, 2 pending.
+- Falsified: with the `own_record?` condition removed, the "admin" examples gave 6 failures (every
+  "absent" case); restored from a copy, tree clean.
+- PR review, `/review-pr` (range from develop `fc90ca3c6`): no Critical, High or Medium; one Low
+  (this section was stale), fixed.
+- PR review, `/adversary-review` (same range): ship with conditions, two Lows, both applied. Added
+  a non-admin own-record example, so dropping `&& user.admin?` turns it red (checked: 1 failure
+  with that mutation). Kept follow-up notes out of this public log.
 
 ## Red tests (committed before the change)
 
-`spec/lib/json_api/user_spec.rb` "admin" (4) and `spec/controllers/api/users_controller_spec.rb`
-show (3). Before the change: 5 failures, all the "absent" cases; the two own-record cases pass.
+`spec/lib/json_api/user_spec.rb` "admin" (6) and `spec/controllers/api/users_controller_spec.rb`
+show (3). Before the change: 5 failures, all the "absent" cases, and the two own-record cases
+pass. The fifth json_api example, added after the proposal review, was red before the change too.
 
 ## Proposal
 
@@ -56,7 +65,7 @@ show (3). Before the change: 5 failures, all the "absent" cases; the two own-rec
   a stale `admin: true` for it until the record is replaced.
 - **Mutation that must turn the tests red:** dropping the `own_record?` condition.
 
-## Proposal review (adversary, at `d49de55ba`)
+## Proposal review (adversary, on the red-test commit)
 
 Verdict: proceed with A, with changes. Applied, each checked against the code:
 - Medium: the red tests could not tell A from B or from gating on `permissions['model']`, because
