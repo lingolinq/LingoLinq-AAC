@@ -661,6 +661,20 @@ module Uploader
     url
   end
   
+  # The bucket-to-CDN prefixes fronted_url applies, as [from, to] pairs, for clients that
+  # must rewrite addresses fronted_url never saw (stored button-set files). Same ENV pairs and
+  # both address forms as fronted_url; a bucket without a CDN is left out.
+  def self.fronted_url_map
+    maps = [[ENV['UPLOADS_S3_BUCKET'], ENV['UPLOADS_S3_CDN']], [ENV['OPENSYMBOLS_S3_BUCKET'], ENV['OPENSYMBOLS_S3_CDN']]]
+    res = []
+    maps.each do |bucket, cdn|
+      next unless bucket.present? && cdn.present?
+      res << ["https://#{bucket}.s3.amazonaws.com/", cdn + "/"]
+      res << ["https://s3.amazonaws.com/#{bucket}/", cdn + "/"]
+    end
+    res
+  end
+
   def self.signed_download_url(url)
     remote_path = url.sub(/^https:\/\/#{ENV['STATIC_S3_BUCKET']}\.s3\.amazonaws\.com\//, '')
     remote_path = remote_path.sub(/^https:\/\/s3\.amazonaws\.com\/#{ENV['STATIC_S3_BUCKET']}\//, '')
