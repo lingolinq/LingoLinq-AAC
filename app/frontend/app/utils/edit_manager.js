@@ -225,7 +225,7 @@ var editManager = EmberObject.extend({
     };
   },
   overlay_button_from: function(button, board) {
-    return editManager.Button.create({
+    return with_device_sound(editManager.Button.create({ // keeps the device copy of the sound (utils/playback_sound.js)
       overlay: true,
       board: board,
       id: button.get('id'),
@@ -233,7 +233,7 @@ var editManager = EmberObject.extend({
       image_id: button.get('image_id'),
       sound_id: button.get('sound_id'),
       part_of_speech: button.get('part_of_speech')
-    });
+    }), button);
   },
   parse_rules: function(str) {
     var lines = str.split(/\n/);
@@ -3020,3 +3020,4 @@ editManager.register_services = function(appStateService, persistenceService, st
 };
 
 export default editManager;
+import { with_device_sound } from './playback_sound';

@@ -18,3 +18,18 @@ export function device_sound_for(sound, button, persistence) {
   if(cache && typeof cache[sound] === 'string' && cache[sound] && !(uncache && uncache[sound])) { return cache[sound]; }
   return sound;
 }
+
+/**
+ * Gives a copy of a button (utils/edit_manager.js overlay_button_from, the swipe and inflection-grid clone) the
+ * source button's device copy of its sound. The clone carries only ids and labels, and a `data:` copy cannot be
+ * found again through persistence.url_cache, so without this a swipe offline on a device with no file storage
+ * plays the remote address. Set after the clone is created, because its init (findContentLocally) may set
+ * local_sound_url itself. Returns the clone.
+ */
+export function with_device_sound(clone, source) {
+  var local = source && ((source.get && source.get('local_sound_url')) || source.local_sound_url);
+  if(clone && typeof local === 'string' && local) {
+    if(clone.set) { clone.set('local_sound_url', local); } else { clone.local_sound_url = local; }
+  }
+  return clone;
+}

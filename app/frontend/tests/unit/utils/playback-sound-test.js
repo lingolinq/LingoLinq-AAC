@@ -1,5 +1,7 @@
 import { module, test } from 'qunit';
-import { device_sound_for } from 'frontend/utils/playback_sound';
+import { device_sound_for, with_device_sound } from 'frontend/utils/playback_sound';
+import editManager from 'frontend/utils/edit_manager';
+import Button from 'frontend/utils/button';
 
 module('Unit | Utility | playback_sound', function() {
   const remote = 'https://example.com/hello.mp3';
@@ -35,5 +37,29 @@ module('Unit | Utility | playback_sound', function() {
     assert.strictEqual(device_sound_for(remote, { local_sound_url: null }, { url_cache: {} }), remote);
     assert.strictEqual(device_sound_for(undefined, { local_sound_url: file }, null), undefined);
     assert.strictEqual(device_sound_for(remote, null, null), remote);
+  });
+  test('with_device_sound gives a clone the source button\'s device copy', function(assert) {
+    const data = 'data:audio/mpeg;base64,AAAA';
+    const clone = {};
+    assert.strictEqual(with_device_sound(clone, { local_sound_url: data }), clone);
+    assert.strictEqual(clone.local_sound_url, data);
+    assert.strictEqual(with_device_sound({}, {}).local_sound_url, undefined, 'nothing to copy');
+  });
+
+  // Swipe and inflection-grid presses speak through this clone (controllers/application.js
+  // _activateButtonWithOptions, utils/edit_manager.js inflection select). A data: copy (no file storage) is not in
+  // persistence.url_cache, so the clone must carry it or the press plays the remote address offline.
+  test('overlay_button_from keeps the device copy of the sound', function(assert) {
+    const saved = editManager.Button;
+    editManager.Button = saved || Button;
+    try {
+      const data = 'data:audio/mpeg;base64,AAAA';
+      const source = Button.create({ id: '1_5', label: 'walk', sound_id: '1_9', local_sound_url: data });
+      const overlay = editManager.overlay_button_from(source);
+      assert.true(overlay.get('overlay'), 'it is the overlay clone');
+      assert.strictEqual(overlay.get('local_sound_url'), data);
+    } finally {
+      editManager.Button = saved;
+    }
   });
 });
