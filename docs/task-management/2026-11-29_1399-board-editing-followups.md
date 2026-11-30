@@ -9,7 +9,8 @@ Branch: `traci/fix/1399-board-editing-followups`.
 |---|---|
 | 1. False "Failed to save board" on Basic | Done (b36841b58). Dev check after deploy still open |
 | 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
-| 3 to 8 | Not started |
+| 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
+| 4 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
 
@@ -242,6 +243,26 @@ are not set up on dev or staging yet because they cost money; check as soon as S
 - Production not checked: reading `lingolinq-prod` logs was refused by the session's permission check.
 - Not fixed in #1404: an app-wide native crash in all outbound HTTP needs its own diagnosis and PR (infra, dual
   review). Pending Traci's decision.
+
+## Section 3: Enter and Tab on tile labels (2026-11-30)
+
+- Diagnosis (browser, local Basic page, edit mode): Enter left focus on `<body>` (`label-field.js` handleKeyDown
+  blurred the field). Tab alternated field -> the next tile's `<a class="button" tabindex="0">` -> its field, so
+  every tile took two presses; that `<a>` is the one Scot saw. After Enter, Chrome continues Tab from the
+  dropped point, so it lands on that `<a>` again. The 0x0 `<div>` did not appear with local data and could not be
+  checked on dev (no test-account credentials here). `<BoardCanvas tabindex="0">` in the same template renders only
+  outside edit mode. With the fix, Enter and Tab never use the browser's own order from a label field, so neither
+  element is reachable from one (except Tab past the last tile, which leaves the grid on purpose).
+- Fix in the shared `components/label-field.js` (Basic and Modern): Enter saves, starts the automatic symbol, and
+  focuses the next tile with no label and no picture (then from the start); none left: the field lets go as
+  before. Tab / Shift+Tab focus the next / previous tile's label; on the last / first tile the browser's Tab
+  order takes over. Only visible fields of the same class in the same board; refocus by data-id one frame later
+  (`requestAnimationFrame`, as `board-actions.js` does, not `@ember/runloop`).
+- Tests: `tests/integration/label-field-keyboard-test.js` (4): 3 red before the fix for the right reason, 4/4 after.
+  ESLint gate clean.
+- Browser (local): Basic: Tab goes field to field, Shift+Tab back, `cup` Enter `hat` Enter fills the two empty
+  tiles; Button Settings never opens. Modern: Tab and Shift+Tab work; Enter lets go because Modern's empty tiles
+  have no field yet (section 5 adds them).
 
 ### Lessons
 
