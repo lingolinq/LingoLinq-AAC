@@ -310,4 +310,3 @@ are not set up on dev or staging yet because they cost money; check as soon as S
   render. Deployed (production) builds strip the assertion.
 - The save drops gaps typed between words whenever the board has pictures, colours or a translation lookup
   (`_completeSaveBoard` uses the filtered `parsed_labels`), while the preview and the completeness gate keep them.
-
