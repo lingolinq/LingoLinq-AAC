@@ -10,14 +10,19 @@
  * timers (setTimeout, setInterval, requestAnimationFrame), backburner (later, debounce, throttle, schedule,
  * scheduleOnce) and promise reactions (RSVP and native Promise.prototype.then; catch/finally go through then).
  * While a tagged callback runs, anything it registers inherits that owner, so a chain timer -> promise -> timer
- * stays with the test that started it. An untagged callback (an IndexedDB or XHR event handler) runs with no
- * owner; what it registers is charged to the current test, so a chain resumed only through such a handler can be
- * missed (a false negative, never a false positive).
+ * stays with the test that started it. v2 also tags IndexedDB, XHR, FileReader and WebSocket callbacks (on* handlers
+ * and listeners), so a chain resumed through an IndexedDB request or an ajax completion keeps its owner.
+ * v2 adds: LATE-EFFECT (what leftover work does: storage, IndexedDB and network/ajax calls), LATE-LISTENER (a
+ * window/document listener an ended test left attached, when it fires) and STATE-LEFT (localStorage, cookie and
+ * window globals at a test's start vs after its teardown). Not covered: IndexedDB contents a test leaves (async to
+ * read; writes by leftover work are covered as effects), Ember singleton fields (the leak check covers stubs and
+ * destroyed services), postMessage between frames.
  * Output: one `[LATE-WORK-SUMMARY]` JSON line per category at the end of the run, plus `[LATE-WORK-CONTROL]`
  * lines for the positive controls in tests/unit/helpers/late-work-probe-control-test.js.
  */
 import * as QUnit from 'qunit';
 import RSVP from 'rsvp';
+import $ from 'jquery';
 import { _backburner } from '@ember/runloop';
 import LingoLinq from '../../app';
 
@@ -62,11 +67,22 @@ function harnessMovedOn() { return runningOwner && (runningBeganDuring !== QUnit
 function currentOwner() { return (runningOwner && !harnessMovedOn()) ? runningOwner : (QUnit.config.current || null); }
 function isLate() { return !!(runningOwner && !harnessMovedOn() && runningOwner !== QUnit.config.current); }
 function syncOff() { return !(LingoLinq && LingoLinq.sync_testing); }
-function frames() {
-  return (new Error().stack || '').split('\n').slice(3, 12)
-    .map((l) => { const m = /at (?:async )?([^ ]+) \((?:.*\/)?([^/:]+\.js):(\d+)/.exec(l); return m ? `${m[1]}@${m[2]}` : null; })
-    .filter((f) => f && !/late-work-probe|backburner|vendor\.js/.test(f)).slice(0, 4).join(' < ');
+// The test bundle has no per-module file names (frames read `name@tests.js` / `name@frontend.js`), so the probe's own
+// wrappers are dropped by function name. Keys carry no line numbers (they must match across branches); framesAt()
+// adds bundle line numbers for the first-seen output (resolve them with that build's frontend.map / tests.map).
+const PROBE_FN = /(^|\.)(tagged|watched|<computed>|apply|lwp\w*|noteSchedule|noteEffect|eventSrc|frameList|frames|framesAt|bump)$/;
+function frameList() {
+  return (new Error().stack || '').split('\n').slice(1, 30)
+    .map((l) => {
+      // `at name (url:line:col)`, or `at url:line:col` for an anonymous function.
+      const m = /at (?:async )?(?:([^ ]+) \()?(?:.*\/)?([^/:( ]+\.js):(\d+)/.exec(l);
+      return m ? { fn: m[1] || '(anon)', file: m[2], line: m[3] } : null;
+    })
+    .filter((f) => f && !(f.file === 'tests.js' && PROBE_FN.test(f.fn)) && !/backburner|vendor\.js/.test(`${f.fn}@${f.file}`))
+    .slice(0, 4);
 }
+function frames() { return frameList().map((f) => `${f.fn}@${f.file}`).join(' < '); }
+function framesAt() { return frameList().map((f) => `${f.fn}@${f.file}:${f.line}`).join(' < '); }
 // The first time a finding is seen it is printed at once (testem attaches console output to the test that is
 // running, and drops what is printed after the last test, so an end-of-run summary alone would be lost).
 function bump(map, key, sample, category) {
@@ -75,7 +91,7 @@ function bump(map, key, sample, category) {
   map.set(key, e);
   if (e.count === 1 && category) {
     // eslint-disable-next-line no-console
-    console.warn('[LATE-WORK-FIRST] ' + JSON.stringify({ category, key, ...sample }));
+    console.warn('[LATE-WORK-FIRST] ' + JSON.stringify({ category, key, ...sample, at: framesAt() }));
   }
 }
 
@@ -200,6 +216,160 @@ QUnit.assert.pushResult = function(resultInfo) {
   return originalPush.apply(this, arguments);
 };
 
+
+// Diagnostic switch (local bisecting only): `?lwpoff=events,listeners,storage,idb,xhr,fetch,ajax,state` turns parts off.
+const LWP_OFF = new Set(((/[?&]lwpoff=([^&]*)/.exec(window.location.search) || [])[1] || '').split(',').filter(Boolean));
+// ---- v2: event callbacks (IndexedDB, XHR, FileReader, WebSocket) carry their owner like timers ----
+// Persistence continues mostly through IndexedDB request callbacks and ajax completions; v1 did not tag them, so a
+// chain resumed through one was charged to whichever test was running. Both on* handlers and listeners are tagged.
+const EVENT_CLASSES = ['IDBRequest', 'IDBOpenDBRequest', 'IDBTransaction', 'IDBDatabase', 'XMLHttpRequestEventTarget',
+  'XMLHttpRequest', 'FileReader', 'WebSocket'];
+const EVENT_CTORS = EVENT_CLASSES.map((c) => window[c]).filter(Boolean);
+function eventSrc(kind) { return `${kind} | ${frames()}`; }
+EVENT_CLASSES.forEach((cls) => {
+  const C = window[cls];
+  if (!C || !C.prototype || LWP_OFF.has('events')) { return; }
+  Object.getOwnPropertyNames(C.prototype).forEach((prop) => {
+    if (!/^on/.test(prop)) { return; }
+    const desc = Object.getOwnPropertyDescriptor(C.prototype, prop);
+    if (!desc || !desc.set || !desc.configurable) { return; }
+    Object.defineProperty(C.prototype, prop, {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: desc.get,
+      set: function lwpSet(fn) { desc.set.call(this, tag(fn, currentOwner(), null, eventSrc(`${cls}.${prop}`))); },
+    });
+  });
+});
+
+// ---- v2: window/document listeners a test leaves attached ----
+// Not re-owned (a document listener can be jQuery's single dispatcher, and charging every later click to the test
+// that bound it first would swamp the other counts): a run after the owner test ended is counted as a late listener,
+// and what it does is recorded as a late effect via `listener`.
+let runningListenerLate = null;
+const lateListeners = new Map();
+function watchListener(fn, owner, src) {
+  if (!owner) { return fn; } // registered at boot or between tests: not a test's leftover
+  const watched = function() {
+    const late = owner !== QUnit.config.current;
+    const previous = runningListenerLate;
+    if (late) {
+      runningListenerLate = owner;
+      bump(lateListeners, `${moduleName(owner)} | ${src}`, { owner: name(owner), during: name(QUnit.config.current) }, 'late-listener');
+      if (/late-work-probe control/.test(moduleName(owner))) { controlHits.push({ kind: 'listener', owner: name(owner) }); }
+    }
+    try { return fn.apply(this, arguments); } finally { runningListenerLate = previous; }
+  };
+  return watched;
+}
+const listenerMaps = new WeakMap();
+const originalAddListener = EventTarget.prototype.addEventListener;
+const originalRemoveListener = EventTarget.prototype.removeEventListener;
+EventTarget.prototype.addEventListener = function lwpAdd(type, fn, opts) {
+  if (typeof fn !== 'function') { return originalAddListener.call(this, type, fn, opts); }
+  let map = listenerMaps.get(this);
+  if (!map || !map.has(fn)) {
+    let wrapped = fn;
+    if (LWP_OFF.has('listeners')) { /* off */ } else if (EVENT_CTORS.some((C) => this instanceof C)) {
+      wrapped = tag(fn, currentOwner(), null, eventSrc(`${this.constructor.name} ${type} listener`));
+    } else if (this === window || this === document) {
+      wrapped = watchListener(fn, currentOwner(), `${this === window ? 'window' : 'document'} ${type} | ${frames()}`);
+    }
+    if (wrapped === fn) { return originalAddListener.call(this, type, fn, opts); }
+    if (!map) { map = new Map(); listenerMaps.set(this, map); }
+    map.set(fn, wrapped);
+  }
+  return originalAddListener.call(this, type, map.get(fn), opts);
+};
+EventTarget.prototype.removeEventListener = function lwpRemove(type, fn, opts) {
+  const map = listenerMaps.get(this);
+  return originalRemoveListener.call(this, type, (map && map.get(fn)) || fn, opts);
+};
+
+// ---- v2: what leftover work DOES (plan step 3: no-op, own dead objects, or live state / I/O in another test) ----
+const lateEffects = new Map();
+function noteEffect(effect) {
+  let owner = null;
+  let via = 'tagged';
+  if (isLate()) { owner = runningOwner; } else if (runningListenerLate) { owner = runningListenerLate; via = 'listener'; } else { return; }
+  const key = `${moduleName(owner)} | ${effect} | via ${via} | ${frames()}`;
+  bump(lateEffects, key, { owner: name(owner), during: name(QUnit.config.current), syncOff: syncOff() }, 'late-effect');
+  if (/late-work-probe control/.test(moduleName(owner))) { controlHits.push({ kind: 'effect', effect, via, owner: name(owner) }); }
+}
+function shape(k) { return String(k).replace(/\d+/g, '#').slice(0, 60); }
+// The prototype is taken from the real localStorage: the global name `Storage` is not the DOM class here.
+const storageProto = Object.getPrototypeOf(window.localStorage);
+['setItem', 'removeItem', 'clear'].forEach((m) => {
+  const original = storageProto[m];
+  if (LWP_OFF.has('storage')) { return; }
+  storageProto[m] = function lwpStorage(k) { noteEffect(`storage.${m} ${m === 'clear' ? '' : shape(k)}`); return original.apply(this, arguments); };
+});
+['put', 'add', 'delete', 'clear'].forEach((m) => {
+  const original = IDBObjectStore.prototype[m];
+  if (LWP_OFF.has('idb')) { return; }
+  IDBObjectStore.prototype[m] = function lwpIdbStore() { noteEffect(`idb.${m} ${this.name}`); return original.apply(this, arguments); };
+});
+['open', 'deleteDatabase'].forEach((m) => {
+  const original = IDBFactory.prototype[m];
+  if (LWP_OFF.has('idb')) { return; }
+  IDBFactory.prototype[m] = function lwpIdbFactory(dbName) { noteEffect(`idb.${m} ${shape(dbName)}`); return original.apply(this, arguments); };
+});
+const originalSend = XMLHttpRequest.prototype.send;
+if (!LWP_OFF.has('xhr')) XMLHttpRequest.prototype.send = function lwpXhrSend() { noteEffect('xhr.send'); return originalSend.apply(this, arguments); };
+const originalFetch = window.fetch;
+if (!LWP_OFF.has('fetch')) window.fetch = function lwpFetch(input) { noteEffect('fetch'); return originalFetch.apply(this, arguments); };
+// $.ajax is the app's wrapper (utils/extras.js); tests stub $.realAjax under it, so a late call reaches whatever
+// stub the running test installed. Re-applied at each test start in case something replaced $.ajax.
+// A Proxy, not a wrapper function: the app keeps helpers and state on $.ajax itself (meta_push, metas,
+// upload_params_*; utils/extras.js), and a wrapper without them broke persistence-sync. Calls go through the apply
+// trap; every property read and write reaches the original.
+const ajaxProxies = new WeakSet();
+function lwpWrapAjax() {
+  if (LWP_OFF.has('ajax') || !$ || typeof $.ajax !== 'function' || ajaxProxies.has($.ajax)) { return; }
+  const proxy = new Proxy($.ajax, {
+    apply(target, thisArg, args) {
+      const first = args[0];
+      const opts = (typeof first === 'string' ? args[1] : first) || {};
+      const url = typeof first === 'string' ? first : (opts.url || '');
+      noteEffect(`ajax ${shape(opts.type || opts.method || 'GET')} ${shape(String(url).split('?')[0])}`);
+      return Reflect.apply(target, thisArg, args);
+    },
+  });
+  ajaxProxies.add(proxy);
+  $.ajax = proxy;
+}
+
+// ---- v2: state a test leaves behind (start of the test vs after its own teardown) ----
+const realStorage = window.localStorage;
+const stateLeft = new Map();
+let stateAtStart = null;
+let stateTest = null;
+function lwpSnapshot() {
+  const ls = new Map();
+  try { for (let i = 0; i < realStorage.length; i++) { const k = realStorage.key(i); ls.set(k, realStorage.getItem(k)); } } catch (e) { /* storage unavailable */ }
+  return { ls, cookie: document.cookie, globals: new Set(Object.getOwnPropertyNames(window)) };
+}
+function lwpDiff(before, after, test) {
+  const at = (what) => {
+    const key = `${moduleName(test)} | ${what}`;
+    bump(stateLeft, key, { example: name(test) }, 'state-left');
+    if (/late-work-probe control/.test(moduleName(test))) { controlHits.push({ kind: 'state', what, owner: name(test) }); }
+  };
+  after.ls.forEach((v, k) => {
+    if (!before.ls.has(k)) { at(`localStorage added ${shape(k)}`); } else if (before.ls.get(k) !== v) { at(`localStorage changed ${shape(k)}`); }
+  });
+  before.ls.forEach((v, k) => { if (!after.ls.has(k)) { at(`localStorage removed ${shape(k)}`); } });
+  if (before.cookie !== after.cookie) { at('cookie changed'); }
+  after.globals.forEach((g) => { if (!before.globals.has(g)) { at(`global added ${g}`); } });
+}
+QUnit.testStart(function() { lwpWrapAjax(); stateTest = QUnit.config.current; stateAtStart = lwpSnapshot(); });
+QUnit.testDone(function() {
+  // testDone runs after the test's own hooks and teardown.
+  if (stateAtStart && !LWP_OFF.has('state')) { lwpDiff(stateAtStart, lwpSnapshot(), stateTest); }
+  stateAtStart = null;
+  stateTest = null;
+});
+
 function top(map, n) {
   return [...map.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, n).map(([key, v]) => ({ key, ...v }));
 }
@@ -215,6 +385,9 @@ function summary() {
   out('late-sched', { distinct: lateSched.size, total: [...lateSched.values()].reduce((s, v) => s + v.count, 0), top: top(lateSched, 150) });
   out('late-assert', { distinct: lateAssert.size, total: [...lateAssert.values()].reduce((s, v) => s + v.count, 0), top: top(lateAssert, 150) });
   out('pending', { total: pending.size, top: top(pendingByModule, 100) });
+  out('late-effects', { distinct: lateEffects.size, total: [...lateEffects.values()].reduce((t, v) => t + v.count, 0), top: top(lateEffects, 250) });
+  out('late-listeners', { distinct: lateListeners.size, total: [...lateListeners.values()].reduce((t, v) => t + v.count, 0), top: top(lateListeners, 150) });
+  out('state-left', { distinct: stateLeft.size, total: [...stateLeft.values()].reduce((t, v) => t + v.count, 0), top: top(stateLeft, 250) });
   out('controls', { hits: controlHits });
 }
 // QUnit starts the next test from inside a promise continuation the previous test's code registered, so without
