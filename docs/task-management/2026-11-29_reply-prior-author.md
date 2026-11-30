@@ -225,3 +225,34 @@ reply / avatar / logging examples: 15, 0 failures.
 | N7 contacts never see their own words | 1 |
 | N8 no "reader wrote it" clause | 4 |
 | N9 `logs#show` skips the shared rule | 1 (`logs_controller_spec.rb:1510`) |
+
+### Final review round 2 (adversary, 8f160ef59): ship with conditions. Checked here; fixed in 36140b407.
+
+- Medium, CONFIRMED by its probe: a supervisor S of a privately logged R could quote any note on R's log into R's
+  inbox (`utterance.rb:118-125` -> `LogSession.message`), which supervisors read through `users#alerts`
+  (`users_controller.rb:1208-1209`, 'supervise' only). Fixed: a sender who supervises the recipient must also pass
+  the rule. A non-supervising sender is not checked (they cannot read the inbox; `log_session_spec.rb:1568`, an
+  existing test, depends on that and is unchanged). A shared sentence counts as readable by whoever it was shared
+  with, or whose contact it was shared with, so supervisor and contact replies keep their quote.
+- Medium, CONFIRMED: no logs#show spec covered private logging or act-as. Added: supervisor refused, admin acting
+  as the user refused, owner shown.
+- Low, CONFIRMED: the reply page ignored the person behind an act-as session. Fixed: `utterances#show` passes
+  `@true_user`; spec.
+- Low, CONFIRMED: logs#show now answers 400 (not a 500) for a log with no start time under a cutoff. Pinned by a
+  spec.
+- Low: reply-page specs were weaker than their names. Added a full-supervisor viewer of someone else's note.
+- Low, PLAUSIBLE: a note without text lost its author on the reply page. Fixed; spec.
+- Left open, pre-existing and outside this branch: `users#alerts` ignores private logging, so a privately logged
+  user's own notifying notes (and a quote a non-supervising sender places there) reach supervisors.
+
+Runs (36140b407): related suites 515 examples, 0 failures, 8 pending; user_spec subset 15, 0 failures.
+
+| Mutation | Tests that fail |
+|---|---|
+| P1 no supervising-sender check | 1 |
+| P2 no shared-with rule | 2 |
+| P3 no contact-of match | 1 |
+| P4 reply page ignores act-as | 1 |
+| P5 author dropped when no text | 1 |
+| P6 logs#show ignores act-as | 1 |
+| P7 private check uses reader, not true_reader | 2 |
