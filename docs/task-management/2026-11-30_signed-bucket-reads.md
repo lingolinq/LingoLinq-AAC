@@ -58,10 +58,23 @@ video, but the sound was never transcribed. The same `apple.wav` transcribed on 
   path (`transcription_errors += 1`, one more scheduled attempt). Not counting it would leave a
   persistent failure either never retried or retried on every save with no cap.
 
-## Not in this PR
+## SVG check failed open (added after the PR opened, approved by Traci)
 
-- Recordings that already used both attempts on production need `transcription_errors` reset: part of
-  the backfill decision already listed on #1242.
+- CONFIRMED `app/models/concerns/uploadable.rb` `verify_stored_s3_upload!` returned true when the full
+  read failed or the body was over `SvgSanitizer::MAX_BYTES` (5 MB), while presigned uploads allow
+  200 MB (`lib/uploader.rb:8`). So an SVG over 5 MB was stored unsanitized whatever the read did.
+- CONFIRMED `upload_to_remote` (link and data-URI path, `uploadable.rb:271`, `:283`) rejects the same
+  case as `too_large`.
+- Fix: a declared or sniffed SVG with no sanitizable body is rejected
+  (`svg_verification_failed:too_large` or `:unreadable_<code>`). Anything else with no readable body is
+  accepted as before, so a brief S3 failure does not reject ordinary PNG or JPG uploads.
+- Red first: three new specs failed (got true); the non-SVG guard spec passed before and after.
+  Falsified by stashing the fix: 3 failures; restored. Upload-related specs: 609 examples, 0 failures.
+
+## Production stuck-recording count (read-only, 2026-11-30)
+
+`rails runner` through the `lingolinq-migrate` job with `USER_KEY` (execution lingolinq-migrate-npzrf):
+53 recordings, none with a converted WAV, none at two transcription errors. No backfill is needed today.
 
 ## Verification
 
