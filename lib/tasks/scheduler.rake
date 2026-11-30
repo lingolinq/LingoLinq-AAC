@@ -204,7 +204,7 @@ task "scheduler:dispatch" => :environment do
     # AiApiLog retention (reconciled with docs/legal/2026-09-22_data-retention.md and
     # docs/legal/2026-08-25_ai-data-flow-classification.md section 6; keep these three
     # surfaces identical). One window for every account: rows older than 12 months are
-    # deleted (business need: debugging, safety review, usage and billing). IP addresses on
+    # deleted (business need: a record of what was sent and when, checking that identifying details were filtered out, finding and fixing errors, and tracking usage and cost). IP addresses on
     # those rows are redacted at 90 days (redact_old_ai_api_log_ips above), and an account's
     # rows are deleted with the account (Flusher.flush_user_logs, lib/flusher.rb).
     run_task.call("purge_old_ai_api_logs") do

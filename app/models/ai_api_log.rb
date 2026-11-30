@@ -229,7 +229,7 @@ class AiApiLog < ApplicationRecord
   end
 
   # One retention window for every account: rows older than RETENTION_MONTHS are deleted.
-  # Basis: business need (debugging, safety review, usage and billing). Matches
+  # Basis: business need (a record of what was sent and when, checking that identifying details were filtered out, finding and fixing errors, and tracking usage and cost). Matches
   # docs/legal/2026-09-22_data-retention.md and
   # docs/legal/2026-08-25_ai-data-flow-classification.md section 6; keep them identical.
   # Separately, redact_old_ip_addresses! removes IP addresses at 90 days, and

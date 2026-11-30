@@ -447,8 +447,9 @@ describe AiApiLog, :type => :model do
     end
   end
 
-  # One 12-month window for every account (business need: debugging, safety review,
-  # usage and billing). Runs at a fixed instant away from any month boundary, because
+  # One 12-month window for every account (business need: a record of what was sent and
+  # when, checking that identifying details were filtered out, finding and fixing errors,
+  # and tracking usage and cost). Runs at a fixed instant away from any month boundary, because
   # the purge computes its cutoff from the clock.
   describe "purge_old_logs!" do
     include ActiveSupport::Testing::TimeHelpers
