@@ -160,4 +160,6 @@ Adversarial pass on the whole PR at 20b01b72e: 5 Low, no Critical/High/Medium.
    the develop merge-back after the main merge, and requiring `rspec-full` on staging/main closes it.
 4. FIXED: the "re-run" claim (corrected above) and the ci.yml artifact comment ("use Re-run all jobs").
 5. FIXED: checklist rows, the "release PR never relies on the split" comment (qualified for the
-   retarget gap), the stale "all green" above, this final section, a learnings entry.
+   retarget gap), the stale "all green" above, this final section. The learnings entry moves to its own
+   docs PR after this one merges: every PR appends to learnings-archive/2026-11.md, so it kept
+   conflicting.

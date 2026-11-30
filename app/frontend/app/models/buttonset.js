@@ -37,6 +37,8 @@ LingoLinq.Buttonset = BaseModel.extend({
   name: attr('string'),
   full_set_revision: attr('string'),
   encryption_settings: attr('raw'),
+  /** [[bucket prefix, CDN prefix], ...] from the server (Uploader.fronted_url_map); see front_image_urls. */
+  image_url_map: attr('raw'),
   board_ids: computed('buttons', function() {
     return this.board_ids_for(null);
   }),
@@ -207,12 +209,18 @@ LingoLinq.Buttonset = BaseModel.extend({
             }
           });
         };
+        // Every button list below comes from a stored button-set file, so give its pictures
+        // the CDN address here, once, for every consumer.
+        var front = function(list) {
+          return LingoLinq.Buttonset.front_image_urls(list, bs.get('image_url_map'));
+        };
         var process_buttons = function(buttons) {
           try {
             if(buttons && buttons.buttons && buttons.buttons.find) {
               buttons = buttons.buttons;
             }
             if(buttons && buttons.find) {
+              buttons = front(buttons);
               bs.set('buttons_loaded', true);
               if(force) { bs.set('buttons_force_loaded', true); }
               bs.set('buttons_loaded_hash', bs.get('full_set_revision'));
@@ -222,7 +230,7 @@ LingoLinq.Buttonset = BaseModel.extend({
                   bs.set('root_url', url);
                   return bs.persistence.store_json(url, null, bs.get('encryption_settings')).then(function(res) {
                     bs.set('buttons_loaded_hash', bs.get('full_set_revision'));
-                    bs.set('buttons', res);
+                    bs.set('buttons', front(res));
                     if(res && res.find && !res.find(function(b) { return b.board_id == board_id && b.depth == 0; })) {
                       bs.set('buttons', bs.redepth(board_id));
                     }
@@ -230,7 +238,7 @@ LingoLinq.Buttonset = BaseModel.extend({
                   }, function(err) {
                     return bs.persistence.remote_json(url, bs.get('encryption_settings')).then(function(res) {
                       bs.set('buttons_loaded_hash', bs.get('full_set_revision'));
-                      bs.set('buttons', res);
+                      bs.set('buttons', front(res));
                       if(res && res.find && !res.find(function(b) { return b.board_id == board_id && b.depth == 0; })) {
                         bs.set('buttons', bs.redepth(board_id));
                       }
@@ -252,7 +260,7 @@ LingoLinq.Buttonset = BaseModel.extend({
                   bs.set('root_url', url);
                   return bs.persistence.store_json(url, null, bs.get('encryption_settings')).then(function(res) {
                     bs.set('buttons_loaded_hash', bs.get('full_set_revision'));
-                    bs.set('buttons', res);
+                    bs.set('buttons', front(res));
                     resolve(bs);
                   }, function(err) {
                     reject({error: "not a valid buttonset result"});
@@ -1249,6 +1257,27 @@ LingoLinq.Buttonset.fix_image = function(button, images) {
     return promise;
   }
   return RSVP.resolve();
+};
+
+/* A stored button-set file can hold picture addresses on the raw storage-bucket host, which
+   does not load where the bucket blocks public reads, and which offline sync never caches
+   (sync stores board pictures under the CDN address the board JSON serves). The server sends
+   the bucket-to-CDN prefixes it uses itself (image_url_map, from Uploader.fronted_url_map).
+   Only an exact prefix match is rewritten; any other address, and anything that is not a
+   string, is returned unchanged. Changed buttons are copies, so a cached file is never edited. */
+LingoLinq.Buttonset.front_image_urls = function(buttons, map) {
+  if(!Array.isArray(buttons) || !Array.isArray(map) || map.length === 0) { return buttons; }
+  return buttons.map(function(button) {
+    var url = button && button.image;
+    if(typeof url !== 'string') { return button; }
+    for(var idx = 0; idx < map.length; idx++) {
+      var pair = map[idx];
+      if(Array.isArray(pair) && typeof pair[0] === 'string' && pair[0].length > 0 && typeof pair[1] === 'string' && url.indexOf(pair[0]) === 0) {
+        return Object.assign({}, button, {image: pair[1] + url.substring(pair[0].length)});
+      }
+    }
+    return button;
+  });
 };
 LingoLinq.Buttonset.load_button_set = function(id, force, full_set_revision, skipEmberRecordReload) {
   // use promises to make this call idempotent
