@@ -491,3 +491,12 @@ CI: main re-run at ea402c1b9 (attempt 2, job 142108949996): green, 9 min 36 s, t
 9 min 40 s, test time 8.22 min; pool job 4 min 35 s, test time 3.56 min. Guard counts equal #1420's own run at
 6e6231a41: main `[owner-gone]` 12, redirect 3; pool `[owner-gone]` 1, redirect 0. Three main samples under 10 min
 (9:26, 9:36, 9:40; was about 15.5). Before merge: one ember-full-serial trial at the final head (both reviews).
+
+## Senior-dev /review-pr of the boot-timer commits (2026-11-30): Approve with comments
+
+`REVIEWED=range 6e6231a41 (6e6231a41923228ac1b0b4050641d4f537362d47) ... 87828e1ea (87828e1ead55aec42132443b1e6860e44d9c80bd) in /home/tracid/LingoLinq-AAC-2b`
+(PII preflight exit 0). No Critical, High or Medium. Low: the 9 ember-qunit-setupTest modules now run boot work live
+on unprimed services (documented; no CI change seen); one 188-character comment line in boot-timers.js; the
+earlier-timer pin depends on QUnit keeping the module's order (fails loudly if reordered); setupRenderingTest ignores a
+bootTimersEarly option; testStart callbacks are never removed (name-guarded). Written by the same agent that wrote the
+code, so a self-review: its value is checklist coverage, not independence.
