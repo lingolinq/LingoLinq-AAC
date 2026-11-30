@@ -397,3 +397,16 @@ Result (local, timingStrict=1): `create-board-new steppers|boot timers run early
 failed (3/4 and 25/26 pass). Open lead, not investigated: the first test after these unit tests still waits about
 1.5 s in its own leading `settled()` (excluded from the timing check by design; also present with the hook dropped).
 If that is a per-module leftover it may be worth time on main; check it in 2b.
+
+Traci chose: run the boot timers early in unit tests too, then a CI trial (2026-11-30). Fix: the project `setupTest`
+runs `runBootTimersNow` after `primeAllServices` (boot work hits the primed services, as when it fired during the
+body); the 9 files on ember-qunit's own `setupTest` opt in with `setupBootTimersEarly(hooks)` right after it.
+Test: two unit modules in `tests/unit/helpers/boot-timers-test.js` (project setupTest; ember-qunit setupTest plus the
+opt-in): `settled()` in the body under 1,000 ms, and the buttonTracker reset done before the body.
+Local, timingStrict=1 (boot timers, adapter board find, set-home modes, persistence sync startup, sync_send_utterance,
+tours, sentence bar, application controller, user/edit two-factor, word_suggestions limit, board/index quiet,
+confirm-board, record location): 136/136 pass, no leak finding. Comparable tests: 220.7 s on CI (#1438), 72.2 s
+locally (the filters differ slightly: 150 vs 132 tests matched). Still about 2.1 s: set-home modes (10) and
+sync_send_utterance (10), a different wait, next.
+Falsification (both unit hooks disabled, one build): the four new unit tests fail (settled() 2,054 ms and 3,541 ms; the
+reset not yet run before the body); the rendering tests stay green. Restored from copies.

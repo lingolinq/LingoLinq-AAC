@@ -116,6 +116,10 @@ function setupTest(hooks, options) {
       primeAllServices(this.owner);
     }
   });
+  // After priming, so boot work hits the primed services as it did when it fired during the test body.
+  hooks.beforeEach(function() {
+    return runBootTimersNow();
+  });
 
   // Registered after ember-qunit's teardown hook, so it runs BEFORE it (QUnit runs afterEach hooks
   // in reverse order of registration).

@@ -15,6 +15,8 @@ import { _backburner } from '@ember/runloop';
 // Reads backburner's private timer list ([executeAt, id, target, method, args, stack] per timer, sorted
 // by executeAt; ember-source dist/packages/backburner.js/index.js). If that shape changes in an Ember
 // upgrade this throws, so the change is seen instead of silently slowing every rendering test again.
+// Unit tests boot an app instance too: the project's setupTest (tests/helpers/index.js) runs this after
+// the services are primed; a module on ember-qunit's own setupTest opts in with setupBootTimersEarly.
 // Pinned by tests/unit/helpers/boot-timers-test.js.
 
 const TIMERS_OFFSET = 6;
@@ -45,4 +47,11 @@ export async function runBootTimersNow() {
     _backburner._reinstallTimerTimeout();
     await nextMacrotask();
   }
+}
+
+// For a module that uses ember-qunit's setupTest directly: call right after it.
+export function setupBootTimersEarly(hooks) {
+  hooks.beforeEach(function() {
+    return runBootTimersNow();
+  });
 }
