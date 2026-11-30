@@ -18,8 +18,7 @@
 #                   fails the job, through scripts/ci-retry-gate.sh.
 # The annotation carries fixed text only (a count and the job label): log text never goes into a workflow
 # command, since a test name or error message could otherwise inject one. The label must not contain ","
-# or ":" (annotation properties). Log text written to the job summary has its backticks replaced, so a test
-# name or message cannot close the code block it is shown in and render as Markdown.
+# or ":" (annotation properties).
 # The harness self-tests in Unit | Helper | waitForQueuedStoreFetches leave fetches queued on purpose
 # and log [queued-fetch] every run; they are not late work and are left out.
 # A test name may hold an escaped quote, so a line runs to the first unescaped quote.
@@ -40,7 +39,7 @@ if [ -n "$retries" ]; then
   {
     echo "### Retried test attempts ($label): ${count}, each one's results discarded by the retry"
     echo '````'
-    printf '%s\n' "$retries" | sed -n '1,50p' | tr '`' "'"
+    printf '%s\n' "$retries" | sed -n '1,50p'
     [ "$count" -gt 50 ] && echo "(first 50 of ${count} shown; the rest are in the raw log)"
     echo '````'
   } >> "$out"
@@ -64,7 +63,7 @@ fi
   echo '<details><summary>Lines (count, tag, test)</summary>'
   echo
   echo '```'
-  printf '%s\n' "$lines" | sort | uniq -c | sort -rn | head -200 | tr '`' "'"
+  printf '%s\n' "$lines" | sort | uniq -c | sort -rn | head -200
   echo '```'
   echo '</details>'
 } >> "$out"

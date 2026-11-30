@@ -985,9 +985,9 @@ jobs:
       - name: Run Ember retry gate tests
         run: bash scripts/tests/ci-retry-gate-test.sh
 
-      # Runs the real Ember shard and full serial run blocks above against canned logs (bash -eo pipefail):
-      # a discarded global failure fails the job, a hang does not, and the timing banner fires only for a
-      # real timing finding, even near the start of a long log.
+      # Runs the real Ember shard and full serial run blocks above against canned logs, in the shell each step
+      # declares: a failing test or a discarded global failure fails the job, a hang does not, and the timing
+      # banner fires only for a real timing finding, even near the start of a long log.
       - name: Run Ember run-block tests
         run: bash scripts/tests/ci-ember-run-blocks-test.sh
 

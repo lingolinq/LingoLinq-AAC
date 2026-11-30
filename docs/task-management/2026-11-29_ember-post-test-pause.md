@@ -258,16 +258,17 @@ Every finding below was checked by me before acting (file:line, a log, or a repr
 - REAL, FIXED: the structural wiring check missed realistic edits (gate moved above the test run, another log
   name, `; status=$?`, a bare `exit`, an `if false` wrap, a subshell). New `scripts/tests/ci-ember-run-blocks-test.sh`
   runs the REAL shard and full serial run blocks from ci.yml under `bash -eo pipefail` against canned logs, with
-  only `npx ember test` replaced. Ten mutants (those six, commented out, `|| true`, `status=0` after, and the old
-  pipe banner) each fail it. The pipe banner was caught only once the canned log carried about 13 MB of console
-  lines after the finding (with result lines only, the first grep wrote almost nothing and the pipe never broke);
-  then 5 of 5 runs failed. The YAML check in ci-retry-gate-test.sh now covers only continue-on-error, which no
-  run-block test can see.
+  only `npx ember test` replaced. The pipe banner was caught only once the canned log carried enough console
+  lines after the finding (with result lines only, the first grep wrote almost nothing and the pipe never broke):
+  more than about 64 KiB is needed; a real full serial run has about 140 KB of non-result lines (860 KB in all);
+  the test pads with about 13 MB. The YAML check in ci-retry-gate-test.sh still checks the call structure.
 - REAL, FIXED: no test pinned the `[RETRY]` format the gate parses. `retryMessage` in jasmine.js builds both lines
   (call sites keep their line counts); post-test-settle-test.js pins exact strings; ci-retry-gate-test.sh uses the
   same strings as fixtures.
-- REAL (low), FIXED: backticks in log text could close the summary's code block. Both scripts replace them; tests
-  with a four-backtick run and a Markdown link; the mutant without the replacement fails both.
+- NOT REAL (I accepted it from the senior pass without checking, then fixed it; reverted): "backticks in log
+  text could close the summary's code block". A CommonMark closing fence is a line of only backticks, and every
+  listed line starts with `[RETRY]` or a count. Rendered with markdown-it: one code block, no link, bold or HTML.
+  The `tr` and its two tests are removed; replacing backticks only changed what readers see.
 - REAL (low), FIXED: the gate had no 50-line cap test.
 - TRUE, BEING CHECKED: the 100 ms pause had never run in full serial order (staging's required ember-full-serial).
   Traci chose a throwaway trial: draft PR #1434 (branch traci/test/full-serial-pause-trial at 83a8c50d7) into
@@ -282,3 +283,31 @@ Every finding below was checked by me before acting (file:line, a log, or a repr
   is not the one installed. Not verified by a run.
 - security-scan red on every PR to develop: websocket-driver 0.8.2, GHSA-pf93-24xc-xgxc, not this PR's defect;
   PR #1432 bumps it. #1420 cannot merge until security-scan passes; never with `--admin`.
+
+## Focused adversarial review of e939d5402: 1 Medium, 4 Low, each checked by me
+
+- REAL (Medium), FIXED: the run-block test always ran the blocks under `bash -eo pipefail`. Removing `shell: bash`
+  from an Ember test step makes GitHub run it as `bash -e`, and then `npx ember test ... | tee ember-test.log ||
+  status=$?` takes tee's status: reproduced with the real shard block, a failing test exits 1 under
+  `bash -eo pipefail` but 0 under `bash -e` and `sh -e`. Every required Ember check would have gone green on failing
+  tests, with both guards passing. Now the run-block test runs each block in the shell its step declares, and the
+  YAML check requires `shell: bash` and no step-level `if:` on both test steps. Sixteen mutants, each with valid
+  YAML, each caught by one of the two tests: the earlier ten, `shell: bash` removed (shard, full serial), `shell: sh`,
+  a step `if: ${{ false }}`, the banner's leak-check wording dropped, and its exclusion narrowed to `ok` lines
+  (that last one needed a new case: a failing test whose name has the banner's phrase raises no banner).
+- REAL (Low), FIXED: the backtick premise (see above); the "13 MB as in a full run" claim; the YAML-check
+  sentence; the extraction comment; `CI_YML` is resolved before the cd; the work directory comes from `mktemp`
+  (a `$RANDOM` collision could make `ln -s` write a `scripts/scripts` link into the checkout).
+- NOT FIXED, recorded: no test drives the `retryMessage` call sites in jasmine.js (the function is pinned; a wrong
+  argument at a call site would go unnoticed). Driving them needs a self-test that forces a real retry on the retry
+  path, which was rejected earlier for putting a retry-path module in ember-shard-main.
+- A correction of my own: the ember-shard-main log I read for 83a8c50d7 was a 212-byte error page ("egress over
+  the account limit"), not a log, so my "0 retries, 0 gate errors, 0 banners" for it was not evidence. Re-fetched
+  (670 KB): 3,334 tests, 3,304 passed, 30 skipped, 0 failed, 0 retries, 0 gate errors, 0 banners.
+
+## Full serial trial (Traci's choice): PR #1434, DO NOT MERGE
+
+Draft PR #1434 from traci/test/full-serial-pause-trial (83a8c50d7) into staging, CI run 46442857338:
+`ember-full-serial` green, 5,163 tests, 5,121 passed, 37 skipped, 0 failed, 0 `[RETRY]` lines, 0 timing findings,
+22.6 min (log 1.08 MB). `ember-shard-main` 15.2 min, pool 7.7 min, `rspec-full` 16.7 min. The 100 ms pause now has one
+green run in full serial order.

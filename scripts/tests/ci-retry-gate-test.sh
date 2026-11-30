@@ -61,27 +61,28 @@ for i in $(seq 1 55); do echo '            {"type":"warn","text":"[RETRY] persis
 run "$tmp/many.log"
 check "over 50: the summary says so" "$(printf '%s' "$summary" | grep -qF '(first 50 of 55 shown; the rest are in the raw log)'; echo $?)"
 
-# Backticks in log text could close the summary's code block and render the rest as Markdown: they are
-# replaced, so the only backtick runs left in the summary are its own fence lines.
-cat > "$tmp/ticks.log" <<'EOF3'
-            {"type":"warn","text":"[RETRY] persistence-sync - x :: attempt 1 failed: global failure: Error: ```` [link](http://example.com)"}
-EOF3
-run "$tmp/ticks.log"
-check "backticks in log text are replaced in the summary" "$([ "$(printf '%s\n' "$summary" | grep -v '^````$' | grep -c '`')" -eq 0 ]; echo $?)"
-
 run "$tmp/missing.log"
 check "missing log: exits 0" "$status"
 
 # The wiring in .github/workflows/ci.yml, read as YAML (Ruby's standard library, present on the runner): a
-# structural check that each Ember job has one gate call ending `|| status=1`, and that neither the job nor any
-# step sets continue-on-error (which no run-block test can see). Whether the gate actually fails the job is
-# proven by running the real run blocks: scripts/tests/ci-ember-run-blocks-test.sh.
+# structural check that each Ember job has one gate call ending `|| status=1` with no status reset or early
+# `exit 0` after it and the step ending `exit "$status"`; that the test step declares `shell: bash` and has no
+# step-level `if:`; and that neither the job nor any step sets continue-on-error (the last two are things no
+# run-block test can see). Whether the gate actually fails the job is proven by running the real run blocks:
+# scripts/tests/ci-ember-run-blocks-test.sh.
 wiring=$(ruby -ryaml -e '
   wf = YAML.load_file(".github/workflows/ci.yml")
   problems = []
   %w[ember-shard ember-full-serial].each do |name|
     job = wf.fetch("jobs").fetch(name)
     problems << "#{name}: job continue-on-error" if job.key?("continue-on-error")
+    test_step = job.fetch("steps").find { |st| st["run"].to_s.include?("npx ember test") }
+    if test_step.nil?
+      problems << "#{name}: no step runs npx ember test"
+    else
+      problems << "#{name}: the test step does not declare shell: bash (pipefail is what fails the job on a failing test)" unless test_step["shell"] == "bash"
+      problems << "#{name}: the test step has its own if:" if test_step.key?("if")
+    end
     steps = job.fetch("steps")
     steps.each { |st| problems << "#{name}: step continue-on-error (#{st["name"]})" if st.key?("continue-on-error") }
     calling = steps.select { |st| st["run"].to_s.lines.any? { |l| l =~ /^\s*bash \.\.\/\.\.\/scripts\/ci-retry-gate\.sh / } }
