@@ -11,7 +11,7 @@ import {
 } from 'frontend/tests/helpers/jasmine';
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
-import { cancel_pending_media, when_media_settled, reset_pending_media } from '../../utils/pending_media';
+import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -1435,6 +1435,78 @@ describe('editManager', function() {
       editManager.clear_button(9124);
       expect(editManager.get('history').length).toEqual(1);
       expect(editManager.get('future').length).toEqual(0);
+    });
+
+    // A picture or sound still uploading when the person presses undo or redo (utils/pending_media.js).
+    describe("during an upload", function() {
+      afterEach(function() { reset_pending_media(); });
+      var current = function(id) { return editManager.find_button(id); };
+
+      it("keeps the loading state on the button undo or redo rebuilt", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9301, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9301, {label: 'dog'});
+        var token = begin_pending_media(current(9301), 'pending_image', 'user');
+        editManager.undo();
+        expect(current(9301) === b).toEqual(false);
+        expect(current(9301).get('label')).toEqual('cat');
+        expect(current(9301).get('pending')).toEqual(true);
+        editManager.redo();
+        expect(current(9301).get('pending')).toEqual(true);
+        finish_pending_media(token, 'landed');
+        expect(current(9301).get('pending')).toEqual(false);
+      });
+
+      it("keeps the redo list when the upload lands, and redo keeps the picture", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9302, label: 'cat', image_id: 'img_old'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9302, {label: 'dog'});
+        var token = begin_pending_media(current(9302), 'pending_image', 'user');
+        editManager.undo();
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.change_button(9302, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9302).get('image_id')).toEqual('img_new');
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.redo();
+        expect(current(9302).get('label')).toEqual('dog');
+        expect(current(9302).get('image_id')).toEqual('img_new');
+      });
+
+      it("lets undo take the landed picture back off", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9303, label: 'cat', image_id: 'img_old'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9303, {label: 'dog'});
+        var token = begin_pending_media(current(9303), 'pending_image', 'user');
+        editManager.change_button(9303, {image_id: 'img_new', _media_landing: token});
+        // the afterRender re-apply (services/content-grabbers.js) sends the same landing again
+        editManager.change_button(9303, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9303).get('image_id')).toEqual('img_new');
+        editManager.undo();
+        expect(current(9303).get('label')).toEqual('dog');
+        expect(current(9303).get('image_id')).toEqual('img_old');
+        // a copy taken before the upload began keeps its own picture
+        editManager.undo();
+        expect(current(9303).get('label')).toEqual('cat');
+        expect(current(9303).get('image_id')).toEqual('img_old');
+        editManager.redo();
+        editManager.redo();
+        expect(current(9303).get('image_id')).toEqual('img_new');
+      });
+
+      it("still clears the redo list for an ordinary edit", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9304, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9304, {label: 'dog'});
+        editManager.undo();
+        editManager.change_button(9304, {label: 'bird'});
+        expect(editManager.get('future').length).toEqual(0);
+      });
     });
   });
 

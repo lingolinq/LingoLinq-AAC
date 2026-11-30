@@ -1,4 +1,4 @@
-import { set as emberSet } from '@ember/object';
+import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
 
 // Tracks every picture or sound upload still running on a board button, so board Save can wait
@@ -19,11 +19,14 @@ import RSVP from 'rsvp';
 // Other writers still lower the flags directly (clear_image and the license branches in
 // services/content-grabbers.js, the button rebuild in utils/edit_manager.js); they never raise
 // them, and the registry below, not the flags, is what Save waits on, so a flag left true with no
-// live operation never holds Save.
+// live operation never holds Save. Undo and redo rebuild the buttons (edit_manager clone_state):
+// rebind_pending_media raises the flag again on the rebuilt button, and lower_flag lowers it there.
 var live = new Set();
 // Each waiter counts only the operations that end after it started waiting, so an upload that
 // failed earlier (and was already reported) never blocks a later Save.
 var waiters = [];
+// Increases with every operation begun; undo/redo copies are stamped with it (stamp_media_order).
+var order = 0;
 
 function blank() {
   return {landed: 0, failed: 0, superseded: 0, cancelled: 0};
@@ -33,14 +36,20 @@ var settable = function(button) {
   return !!button && typeof button === 'object' && !button.isDestroyed && !button.isDestroying;
 };
 
+// The button the operation began on, then any undo/redo rebuilt for it (rebind_pending_media).
+var shown_on = function(token) {
+  return [token.button].concat(token.rebound || []);
+};
+
 var lower_flag = function(token) {
-  var button = token.button;
-  if(!settable(button)) { return; }
-  var still = false;
-  live.forEach(function(other) {
-    if(other.button === button && other.field === token.field) { still = true; }
+  shown_on(token).forEach(function(button) {
+    if(!settable(button)) { return; }
+    var still = false;
+    live.forEach(function(other) {
+      if(other.field === token.field && shown_on(other).indexOf(button) !== -1) { still = true; }
+    });
+    if(!still) { emberSet(button, token.field, false); }
   });
-  if(!still) { emberSet(button, token.field, false); }
 };
 
 var notify = function() {
@@ -58,7 +67,8 @@ var notify = function() {
 
 export function begin_pending_media(button, field, kind) {
   if(!settable(button)) { return null; }
-  var token = {button: button, field: field || 'pending_image', kind: kind || 'user', done: false, cancelled: false};
+  order++;
+  var token = {button: button, field: field || 'pending_image', kind: kind || 'user', done: false, cancelled: false, order: order};
   live.add(token);
   emberSet(button, token.field, true);
   return token;
@@ -102,6 +112,69 @@ export function when_media_settled() {
       notify();
     }
   });
+}
+
+// After undo or redo replaced the board's buttons (utils/edit_manager.js), shows each running
+// operation on the button now holding its id. find(id) returns the current button. A token on a
+// plain {id} (a dropped image, which shows its own spinner) is left as it is.
+export function rebind_pending_media(find) {
+  live.forEach(function(token) {
+    if(!token.button || typeof token.button.get !== 'function') { return; }
+    var next = find(emberGet(token.button, 'id'));
+    if(!settable(next) || shown_on(token).indexOf(next) !== -1) { return; }
+    token.rebound = (token.rebound || []).concat([next]);
+    emberSet(next, token.field, true);
+  });
+}
+
+// Marks an undo/redo copy (utils/edit_manager.js clone_state) with the operations begun before it.
+export function stamp_media_order(state) {
+  if(state) { state._media_order = order; }
+  return state;
+}
+
+var MEDIA_KEYS = ['image', 'image_id', 'image_url', 'local_image_url', 'sound', 'sound_id', 'local_sound_url'];
+
+// Called by editManager.change_button with its options. A landing upload passes its token as
+// options._media_landing: its picture or sound then goes on that button in every redo copy, and in
+// every undo copy taken after it began, so undo and redo keep it, and the answer (true) tells
+// save_state to keep the redo list. The landing still makes its own undo step (taken without the
+// media), so undo takes it back off. A second call for the same landing (the afterRender re-apply
+// in services/content-grabbers.js) updates only the copies the first one changed.
+export function land_media_in_snapshots(manager, id, options) {
+  var token = options && options._media_landing;
+  if(!token) { return false; }
+  var changes = {};
+  MEDIA_KEYS.forEach(function(key) {
+    if(Object.prototype.hasOwnProperty.call(options, key)) { changes[key] = options[key]; }
+  });
+  if(changes.image !== undefined || changes.image_id !== undefined) {
+    changes.local_image_url = null;
+    if(options._picked_display_url) { changes.image_url = options._picked_display_url; }
+  }
+  if(changes.sound !== undefined || changes.sound_id !== undefined) { changes.local_sound_url = null; }
+  var apply = function(button) {
+    Object.keys(changes).forEach(function(key) { emberSet(button, key, changes[key]); });
+  };
+  if(token.landed_on) {
+    token.landed_on.forEach(apply);
+    return true;
+  }
+  token.landed_on = [];
+  var patch = function(state, every) {
+    if(!state || !(every || state._media_order >= token.order)) { return; }
+    state.forEach(function(row) {
+      (row || []).forEach(function(button) {
+        if(button && String(emberGet(button, 'id')) === String(id)) {
+          apply(button);
+          token.landed_on.push(button);
+        }
+      });
+    });
+  };
+  (manager.get('future') || []).forEach(function(state) { patch(state, true); });
+  (manager.get('history') || []).forEach(function(state) { patch(state, false); });
+  return true;
 }
 
 // Tests only: the registry is a module singleton.
