@@ -391,7 +391,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -418,7 +418,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -453,7 +453,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -481,7 +481,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -509,7 +509,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -854,7 +854,7 @@ describe ButtonSound, :type => :model do
     end
 
     def stub_recognize(*responses)
-      allow(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({body: 'asdf'}))
+      allow(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({success?: true, code: 200, body: 'asdf'}))
       configs = []
       allow(Typhoeus).to receive(:post) do |url, opts|
         configs << JSON.parse(opts[:body])['config']
