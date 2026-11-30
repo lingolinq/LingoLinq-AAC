@@ -5971,7 +5971,16 @@ describe("persistence-sync", function() {
   function releaseUtilsTimer() {
     if(utilsModuleOwn('eventual_store_timer') === 'held by test') { persistence.eventual_store_timer = null; } // no set trap: lands on the module instance
   }
-  function syncWithQueuedBoardWrite(write, walk_ends) {
+  // Board writes a test held unanswered; endQueuedWriteSync answers them, so no pending write reaches the next test.
+  var held_board_writes = [];
+  function settleHeldBoardWrites() {
+    var held = held_board_writes;
+    held_board_writes = [];
+    held.forEach(function(answer) { answer(); });
+  }
+  function syncWithQueuedBoardWrite(write, walk_ends, board_id) {
+    board_id = board_id || '1_78';
+    var board_key = 'fred/queued_' + board_id;
     releaseUtilsTimer();
     cancelSyncTailWork();
     unloadSyncStoreRecords();
@@ -5984,10 +5993,14 @@ describe("persistence-sync", function() {
     // answered here, as the device would.
     var harness_store = lingoLinqExtras.storage.store;
     stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
-      if(store === 'board' && record && record.id === '1_78') {
+      if(store === 'board' && record && record.id === board_id) {
         state.write_started = true;
-        return new RSVP.Promise(function(resolve) {
-          write(function() { state.board_written = true; resolve(record); });
+        return new RSVP.Promise(function(resolve, reject) {
+          var answered = false;
+          var finish = function() { if(answered) { return; } answered = true; state.board_written = true; resolve(record); };
+          var fail = function() { if(answered) { return; } answered = true; reject({error: 'error storing record in db'}); };
+          held_board_writes.push(finish);
+          write(finish, fail);
         });
       }
       return harness_store.call(lingoLinqExtras.storage, store, record, key);
@@ -5996,12 +6009,12 @@ describe("persistence-sync", function() {
     stubOnPersistence('sync_user', function() { return RSVP.resolve(); });
     stubOnPersistence('sync_boards', function() {
       var progress = persistence.get('sync_progress');
-      progress.board_statuses = [{id: '1_78', key: 'fred/queued', status: 'downloaded'}];
+      progress.board_statuses = [{id: board_id, key: board_key, status: 'downloaded'}];
       var queue_it = utilsModuleOwn('store_eventually');
       var was_testing = LingoLinq.sync_testing;
       LingoLinq.sync_testing = false;
       if(walk_ends === 'queued') { persistence.eventual_store_timer = 'held by test'; } // a timer already set: store_eventually only queues
-      try { queue_it('board', {board: {id: '1_78', key: 'fred/queued', name: 'Queued'}}, null); } finally { LingoLinq.sync_testing = was_testing; }
+      try { queue_it('board', {board: {id: board_id, key: board_key, name: 'Queued'}}, null); } finally { LingoLinq.sync_testing = was_testing; }
       if(walk_ends === 'queued') { return RSVP.resolve(); }
       return new RSVP.Promise(function(resolve) {
         var check = function() { if(state.write_started) { resolve(); } else { setTimeout(check, 10); } };
@@ -6027,6 +6040,7 @@ describe("persistence-sync", function() {
   }
   function endQueuedWriteSync(state) {
     state.stop_observing();
+    settleHeldBoardWrites();
     releaseUtilsTimer();
     stashes.persist('last_sync_status', null);
     persistence.set('sync_status_error', null);
@@ -6072,10 +6086,49 @@ describe("persistence-sync", function() {
       waitsFor(function() { return state.done && state.at_result; }, 10000);
       runs(function() {
         expect(state.at_result.status).toEqual('finished');
-        var found = lastLogRow('fred/queued');
+        var found = lastLogRow('fred/queued_1_78');
         expect(found.entry.issues).toEqual(true);
         expect(!!(found.row && found.row.error)).toEqual(true);
         expect(state.write_started).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  // An abandoned write (one that outlived a sync's whole time limit) must not hold every later sync for the full limit.
+  it("should not hold a later sync for a board write an earlier sync gave up on", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 300);
+      var first = syncWithQueuedBoardWrite(function() { }, 'writing'); // the device never answers
+      var second = null;
+      var started = null;
+      waitsFor(function() { return first.done && first.at_result; }, 5000);
+      runs(function() {
+        expect(first.at_result.status).toEqual('finished');
+        first.stop_observing();
+        stub(persistenceTarget(), 'sync_write_limit_ms', 20000);
+        started = Date.now();
+        second = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 0); }, 'writing', '1_79');
+      });
+      waitsFor(function() { return second && second.done && second.at_result; }, 8000);
+      runs(function() {
+        expect(Date.now() - started < 5000).toEqual(true);
+        expect(second.at_result.status).toEqual('succeeded');
+        expect(second.at_result.board_written).toEqual(true);
+        endQueuedWriteSync(second);
+      });
+    });
+  });
+
+  // PR #1268 ends a sync as failed when a board write failed. The adapter's queued writes go through the UTILS store,
+  // whose failure branch did not count the failure, so a board whose queued write failed was listed as downloaded.
+  it("should not report a sync as succeeded when a board's queued write failed", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish, fail) { setTimeout(fail, 0); }, 'writing');
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.status).toEqual('failed');
+        expect(lastLogRow('fred/queued_1_78').entry.storage_failed).toEqual(true);
         endQueuedWriteSync(state);
       });
     });
@@ -6090,7 +6143,7 @@ describe("persistence-sync", function() {
       waitsFor(function() { return state.done; }, 10000);
       runs(function() {
         expect(persistence.get('sync_status')).toEqual(null);
-        expect(lastLogRow('fred/queued').entry.canceled).toEqual(true);
+        expect(lastLogRow('fred/queued_1_78').entry.canceled).toEqual(true);
         endQueuedWriteSync(state);
       });
     });

@@ -91,6 +91,32 @@ module('Unit | Utility | sync write drain', function() {
     assert.strictEqual(o.eventual_store.length, 1, 'the ticker writes the rest later');
   });
 
+  // A write that outlived a whole time limit is abandoned: it must not hold every later sync for the full limit.
+  test('a write still in flight when the time limit passes no longer holds a later drain', async function(assert) {
+    var o = owner([['board', { board: { id: 'b1' } }, null, true]]);
+    var first = await drain_eventual_stores([o], { limit_ms: 30 }).promise;
+    assert.strictEqual(first.result, 'timed_out');
+    assert.false(writes_pending([o]), 'the abandoned write is not counted');
+    var second = await drain_eventual_stores([o], { limit_ms: 10000 }).promise;
+    assert.strictEqual(second.result, 'drained');
+    o.answer_next(); // settling it later changes nothing
+    await settle();
+    assert.false(writes_pending([o]));
+  });
+
+  // Cancel keeps tracking: the writes were not given a full time limit, and the next sync's own limit bounds them.
+  test('a write in flight when the wait is stopped is still counted', async function(assert) {
+    var o = owner([['board', { board: { id: 'b1' } }, null, true]]);
+    var drain = drain_eventual_stores([o], { limit_ms: 10000 });
+    await settle();
+    drain.stop();
+    await drain.promise;
+    assert.true(writes_pending([o]));
+    o.answer_next();
+    await settle();
+    assert.false(writes_pending([o]));
+  });
+
   test('stop ends the wait at once', async function(assert) {
     var o = owner([['board', { board: { id: 'b1' } }, null, true]]);
     var drain = drain_eventual_stores([o], { limit_ms: 10000 });
