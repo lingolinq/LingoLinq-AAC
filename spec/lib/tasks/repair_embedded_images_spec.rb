@@ -5,6 +5,8 @@ require 'rake'
 # and, being older than upload_failed_at, are never picked up by retry_failed_uploads
 # (lingolinq_mobile#3, step S6). repair:embedded_images hands them to that sweep.
 describe 'repair:embedded_images' do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:u) { User.create }
   let(:svg) { 'data:image/svg+xml,' + CGI.escape('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/></svg>') }
   let(:png) { "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" }
@@ -69,10 +71,11 @@ describe 'repair:embedded_images' do
   # (2)
   it "marks a stuck SVG as failed with no tries yet and queues no upload when it is saved" do
     bi = stuck_image
-    report = run_repair(apply: true)
+    now = Time.now.utc.change(usec: 0)
+    report = travel_to(now) { run_repair(apply: true) }
     expect(report[:marked]).to eq(1)
     bi.reload
-    expect(bi.settings['upload_failed_at']).to be_within(60).of(2.hours.ago.to_i)
+    expect(bi.settings['upload_failed_at']).to eq((now - 2.hours).to_i)
     expect(bi.settings['upload_failures']).to eq(nil)
     expect(bi.settings['upload_retry_at']).to eq(nil)
     expect(bi.url).to eq(nil)
