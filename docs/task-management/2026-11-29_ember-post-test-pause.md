@@ -164,9 +164,9 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
     `[RETRY]` raises ONE warning annotation per job with the count (fixed text, never log text), and every
     retried attempt is listed in the job summary with the failures it discarded.
   - `scripts/ci-retry-gate.sh` (new, same two jobs): a retry that discarded a `global failure:` (an error
-    from outside the test, usually an earlier test's leftover work) fails the job. Hangs and a test's own
-    assertion failures stay warnings, so the retry still absorbs the #589 race. Evidence that this turns
-    nothing red today: 0 `[RETRY]` lines in the last 33 pool-shard and full-serial jobs.
+    from outside the test's own assertions) fails the job. A retry after a pure hang, or after the test's
+    own assertions failed, stays a warning. Evidence that this turns nothing red today: 0 `[RETRY]` lines in
+    49 shard jobs and the latest full-serial job.
   - `tests/helpers/jasmine.js`: a HUNG attempt now logs the failures it discards (it printed only "hung", so
     the likeliest cross-test case reached CI with no error text).
   - Tests: `scripts/tests/ci-late-work-summary-test.sh` and `scripts/tests/ci-retry-gate-test.sh`, both in
@@ -191,3 +191,29 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   control. Not done in this PR.
 - Verification of 5 and 6: unit and wiring tests 8 of 8; the paused set, 1,275 tests, 1,261 passed,
   14 skipped, 0 failed; `npm run lint:js:ci` no new findings; both script tests pass.
+
+## The retry gate: decision, and the review of the fixes (fe490dac3)
+
+- Decision (Traci, 2026-11-30): a retry that discarded a global failure fails the Ember job, INCLUDING a
+  recurrence of the #589 race when it throws (its error is a global failure, "reading 'settings'"). Only a
+  retry after a pure hang, or after the test's own assertions failed, stays a warning. Options she was
+  given: this; warn only; fail except the known #589 message (rejected as brittle).
+- Trigger (CLAUDE.md "Adding process"): the adversarial review of d7b8769e8, which showed a retry that
+  discards a real failure left every required check green while nothing read the warning. Related to the
+  issue #589 race the retry path exists for.
+- Adversarial review of fe490dac3: 5 findings, no Critical or High.
+  - Medium, FIXED: four places said the retry "still absorbs #589"; the gate fails the #589 shape when it
+    throws. Corrected after the decision above (ci.yml, the gate's header and annotation, the testing rules,
+    this log).
+  - Low, FIXED: in full serial (and a shard), a gate-only failure also raised the "Timing finding" banner,
+    whose regex always matches the leak-check helper's own test names. The banner now also requires a
+    failed test (`^not ok`). It is an annotation; the job's result is unchanged.
+  - Low, FIXED: nothing checked the gate's wiring. `scripts/tests/ci-retry-gate-test.sh` now reads ci.yml:
+    two calls, each `|| status=1`, each reaching `exit "$status"` in its step. Mutants (`|| true` at the
+    shard call; the full-serial call removed) fail it.
+  - Low, NOT FIXED: no frontend test pins the `[RETRY]` message format in tests/helpers/jasmine.js; a change
+    to it could stop the gate matching. The QUnit prefix itself was confirmed (qunit.js: lowercase
+    "global failure: ").
+  - Low, WATCH ITEM: the 100 ms pause and the gate have not run in full-serial order (PRs to develop never
+    run it). The first run is the next release PR to staging, where `ember-full-serial` is required: if the
+    gate fires there, diagnose the discarded global failure before re-running.
