@@ -105,7 +105,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
         var pollAttempts = 0;
         var pollUntilIdle = function() {
           if ((waiting[current_test_id] || 0) === 0) {
-            var settleMs = postTestSettleMs({ syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: false }); appliedSettle = { retryPath: false, ms: settleMs };
+            var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: false, name: name };
             var runCleanup = function() {
               emberRun(function() {
                 cancelHarnessAsyncWork();
@@ -117,7 +117,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
                 if (typeof LingoLinq !== 'undefined') { LingoLinq.sync_testing = false; }
               });
             };
-            if (settleMs > 0) { setTimeout(runCleanup, settleMs); } else { runCleanup(); }
+            applyPostTestSettle(settleOptions, runCleanup);
           } else if (pollAttempts < ((typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 200 : 55) || (wait_deadlines[current_test_id] && pollAttempts < WAIT_POLL_LIMIT && Date.now() < wait_deadlines[current_test_id] + 500)) {
             pollAttempts++;
             var delay = pollAttempts < 10 ? 10 : 100;
@@ -148,8 +148,8 @@ function test_wrap(name, instance, befores, afters, lookup) {
       var pollAttempts = 0;
       var pollUntilIdle = function() {
         if ((waiting[current_test_id] || 0) === 0) {
-          var settleMs = postTestSettleMs({ syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: true }); appliedSettle = { retryPath: true, ms: settleMs };
-          if (settleMs > 0) { setTimeout(onIdle, settleMs); } else { onIdle(); }
+          var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: true, name: name };
+          applyPostTestSettle(settleOptions, onIdle);
         } else if (pollAttempts < maxPoll) {
           pollAttempts++;
           setTimeout(pollUntilIdle, pollAttempts < 10 ? 10 : 100);
@@ -690,27 +690,37 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, postTestSettleTesting};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
-// scheduled runs inside it instead of inside the next test.
-// - General path: 100 ms (was 500 ms; Traci's decision 2026-11-30). CI trial PR #1413 ran the whole
-//   suite at 100 ms three times, green (two code states); on one of them every test made the same
-//   number of assertions as at 500 ms (runs 46342788988 and 46340620175). ember-shard-main went from
-//   about 20 to about 15 minutes.
+// scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
+// - General path (every test whose full name does not contain "persistence-sync"): 100 ms, 500 ms before
+//   this change (Traci's decision, 2026-11-29). CI trial PR #1413 ran the whole suite at 100 ms three
+//   times, green (two code states); on one of them every test made the same number of assertions as at
+//   500 ms. This PR's own CI run had ember-shard-main at about 15 minutes (about 20 before).
 // - persistence-sync's retry path: 500 ms, for its cross-test race (issue #589). With no pause, six of
 //   its tests fail with a global "reading 'settings'" error left by an earlier test's sync.
-// What still catches leftover work that outlives the shorter pause: a late expect() (reportLateAssertions),
-// a read of a destroyed service through the watched globals in timing-strict runs and leftover stubs or DOM
-// (tests/helpers/leak-check.js), and uncaught errors. Leftover work that quietly writes the NEXT test's live
-// state, or runs a real implementation after restoreStubs(), is not caught by any of them; the trial's
-// evidence for those is only the identical per-test results, assertion counts and console output.
-// Task log: docs/task-management/2026-11-30_ember-post-test-pause.md.
+// What the shorter pause can now hide: leftover work that outlives it mostly runs inside the NEXT
+// Jasmine-style test, where a late expect() counts as that test's own assertion (expect() only checks
+// that some test is current), so a passing one disappears and a failing one fails the wrong test; and
+// leftover work that quietly writes the next test's live state, or runs a real implementation after
+// restoreStubs(), is caught by no detector. Some leftover work no longer runs at all before the run ends.
+// What still catches it: reportLateAssertions between tests, reads of destroyed services through the
+// watched globals in timing-strict runs and leftover stubs or DOM (tests/helpers/leak-check.js), and
+// uncaught errors. The real guard for the change is the per-test comparison of results and assertion
+// counts in the trial. Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
 function postTestSettleMs(options) {
   if (!options.syncTesting) { return 0; }
   return options.retryPath ? 500 : 100;
 }
-// The pause test_wrap last applied, and on which path (set where each path reads it), so a self-test can
-// check the wiring at both call sites, not only the table above (tests/utils/jasmine_waitsfor-test.js).
+// Decides, records and schedules the pause in one place, so what is recorded is what is scheduled.
+// `timer` defaults to setTimeout; a test passes its own to see the delay without waiting.
 var appliedSettle = null;
+function applyPostTestSettle(options, next, timer) {
+  var ms = postTestSettleMs(options);
+  appliedSettle = { name: options.name, retryPath: !!options.retryPath, ms: ms };
+  if (ms > 0) { (timer || setTimeout)(next, ms); } else { next(); }
+}
+// The pause test_wrap last applied, for the self-tests (tests/unit/helpers/post-test-settle-test.js,
+// tests/utils/jasmine_waitsfor-test.js).
 var postTestSettleTesting = { last: function() { return appliedSettle; } };

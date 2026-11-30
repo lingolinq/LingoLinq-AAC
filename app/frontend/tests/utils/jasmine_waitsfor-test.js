@@ -166,26 +166,23 @@ describe('late assertion reporting', function() {
   });
 });
 
-// The pause test_wrap holds after each sync-mode spec, from postTestSettleMs in tests/helpers/jasmine.js, checked
-// where each path applies it: the first test of each pair turns sync mode on, the second reads what the
-// harness applied after it. Each pair's order is the file order. A describe whose name contains
-// "persistence-sync" runs on the retry path (test_wrap `retryOn`).
+// The pause test_wrap holds after each sync-mode spec, from applyPostTestSettle in tests/helpers/jasmine.js,
+// checked where the general path applies it. The pair is order-coupled on purpose: the first turns sync
+// mode on, the second reads what the harness applied after it and checks it came from the first, so a
+// filter, QUnit reorder or retry that splits the pair fails with that message rather than a wrong value.
+// The retry path (persistence-sync) is not routed through a self-test here: that would put a
+// retry-path module, whose retries discard failures, in a shard that has none.
+var SETTLE_SETTER = 'post-test settle wiring, general path - turns sync mode on so the harness pauses after this spec';
 describe('post-test settle wiring, general path', function() {
-  it('turns sync mode on so the harness pauses after this test', function() {
+  it('turns sync mode on so the harness pauses after this spec', function() {
     LingoLinq.sync_testing = true;
     expect(LingoLinq.sync_testing).toEqual(true);
   });
-  it('the previous sync-mode test got the general-path pause of 100 ms', function() {
-    expect(postTestSettleTesting.last()).toEqual({ retryPath: false, ms: 100 });
-  });
-});
-
-describe('persistence-sync post-test settle wiring, retry path', function() {
-  it('turns sync mode on so the harness pauses after this test', function() {
-    LingoLinq.sync_testing = true;
-    expect(LingoLinq.sync_testing).toEqual(true);
-  });
-  it('the previous sync-mode test got the retry-path pause of 500 ms (issue #589)', function() {
-    expect(postTestSettleTesting.last()).toEqual({ retryPath: true, ms: 500 });
+  it('the previous sync-mode spec got the general-path pause of 100 ms', function() {
+    var applied = postTestSettleTesting.last() || {};
+    expect(applied.name).toEqual(SETTLE_SETTER);
+    expect(applied.retryPath).toEqual(false);
+    expect(applied.ms).toEqual(100);
+    expect(!!LingoLinq.sync_testing).toEqual(false); // the harness turned sync mode off again after the first
   });
 });

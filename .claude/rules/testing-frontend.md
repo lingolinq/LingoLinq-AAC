@@ -92,9 +92,9 @@ teardown) and FAILS the test that:
 
 The harness also fails late assertions, waits for queued Ember Data fetches before teardown, and
 stops the app's wall-clock pollers before every test. It keeps a general 100 ms settle after
-sync-mode tests (`postTestSettleMs` in `tests/helpers/jasmine.js`; 500 ms until 2026-11-30, cut per
-Traci after CI trial #1413; removing it is a separate, approved change), but a test must not rely on
-it: a test that needs more time than its own work takes has a leak. `--query leakcheck=report` (log only) is for surveying locally and must never
+sync-mode tests (`postTestSettleMs` in `tests/helpers/jasmine.js`; 500 ms before PR #1420, cut on
+Traci's decision after CI trial #1413; removing it is a separate, approved change), but a test must
+not rely on it: a test that needs more time than its own work takes has a leak. `--query leakcheck=report` (log only) is for surveying locally and must never
 be set in CI; `--query leakfields=1` additionally logs singleton data fields a test left changed
 (a survey aid only: much of that is legitimate app state, so it never fails a test).
 

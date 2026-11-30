@@ -1,7 +1,7 @@
 # Ember post-test pause: 500 ms to 100 ms on the general path
 
 Branch `traci/test/shorter-post-test-pause`. Goal: cut `ember-shard-main` (about 20 minutes) toward 10
-minutes. Decision (Traci, 2026-11-30): option 1 below.
+minutes. Decision (Traci, 2026-11-29): option 1 below.
 
 ## Learnings consulted
 
@@ -20,7 +20,9 @@ minutes. Decision (Traci, 2026-11-30): option 1 below.
   (`settleMs` before `setTimeout(onIdle, settleMs)`; `retryOn` is set for names containing
   `persistence-sync`). Both now call `postTestSettleMs`.
 - (b) Values, CONFIRMED: 500 ms when `LingoLinq.sync_testing` is on, else 0. Writers of `sync_testing =
-  true`: 17 sites in 7 test files including `tests/helpers/ember_helper.js`; reset to false at cleanup.
+  true`: 17 sites in 7 test files including `tests/helpers/ember_helper.js` before this PR, plus the wiring
+  self-test's one; reset to false on every path (`jasmine.js` general cleanup, timeout path, retry path;
+  `ember_helper.js`). Sync mode is also turned on by module or test name (`ember_helper.js` syncModules).
 - (c) Cross-file claims, CONFIRMED: a late `expect()` is recorded and fails the next test
   (`reportLateAssertions`); a read of a destroyed service through the watched globals fails in
   timing-strict runs, and leftover stubs or DOM fail (`tests/helpers/leak-check.js`); uncaught errors fail.
@@ -64,15 +66,22 @@ Local, the 1,267 tests of the modules that get the pause, timing-strict, leak ch
 
 ## Test
 
-- `tests/unit/helpers/post-test-settle-test.js` pins the table in `postTestSettleMs`. Red before the change
-  (function missing). Mutations that turn it red: retry path to 0; general path back to 500.
-- `tests/utils/jasmine_waitsfor-test.js` "post-test settle wiring" (two describes) checks the value each
-  call site in test_wrap APPLIED (`postTestSettleTesting.last()`), one pair on the general path and one in a
-  describe named for persistence-sync, which runs on the retry path (`jasmine.js` test_wrap name:
-  describe names + " - " + it text). Added after adversarial review finding 5: swapping the two call sites'
-  `retryPath` left the table test green.
+- `tests/unit/helpers/post-test-settle-test.js` (plain QUnit):
+  - pins the table in `postTestSettleMs` (red before the change: function missing; mutations retry 500 -> 0
+    and general 100 -> 500 each turn it red);
+  - checks that `applyPostTestSettle`, which both call sites use, schedules exactly the pause it records,
+    with an injected timer, and runs the cleanup at once when there is no pause.
+- `tests/utils/jasmine_waitsfor-test.js` "post-test settle wiring, general path": a Jasmine-style pair. The
+  first spec turns sync mode on; the second checks what the harness applied after it, including the first
+  spec's full name, so a filter, QUnit reorder or retry that splits the pair fails with that message.
+- The retry path's call site has no self-test of its own (second full-PR review): routing a self-test
+  through the retry path put a retry-path module in ember-shard-main for the first time, where retries
+  discard failures, and it passed even without its first spec. A swap of the two call sites is still
+  caught by the general pair (the general path would get 500). Left uncaught: the retry call site
+  wrongly passing the general path's argument, which would run persistence-sync at 100 ms (green in the
+  trial); CI timing shows it (persistence-sync 121 s at 500 ms, 53 s at 100 ms).
 
-## Status (local verification, 2026-11-30)
+## Status (local verification, 2026-11-29)
 
 - New test: red before the change (function missing, 3 of 3), green after (3 of 3).
 - Mutants, each run on its own build: retry path 500 -> 0 fails "the persistence-sync retry path keeps its
@@ -81,7 +90,19 @@ Local, the 1,267 tests of the modules that get the pause, timing-strict, leak ch
 - With the change: the paused-module set plus the new test, 1,270 tests, timing-strict, leak check failing:
   1,256 passed, 14 skipped, 0 failed.
 - `npm run lint:js:ci`: no new findings (run without the local dist-test build folder, which CI never has).
-- Not yet: CI on this branch (the retry path stays at 500 here, unlike trial #1413).
+- After the first review's fixes (13b2d3ec2): the then wiring self-tests and the table test, 7 of 7; the
+  paused set with a broader filter, 1,371 tests, 1,356 passed, 15 skipped, 0 failed; swapping the two call
+  sites turned both wiring tests red; lint clean after rewording a comment the qunit lint rule flagged.
+- CI on 13b2d3ec2 (run 46351385170, this exact configuration): green. ember-shard-main 15.2 min (3,303
+  passed, 30 skipped, 0 failed), pool 7.7 min; 0 `[RETRY]` lines; 0 timing-finding annotations; the only
+  `[queued-fetch]` lines are the three waitForQueuedStoreFetches self-tests. Per-test results identical to
+  trial run 46342788988 apart from the 7 new tests.
+- After the full-PR review's fixes (local, each mutant on its own build, restored from a saved copy):
+  unit and wiring tests 7 of 7; the paused set plus them, 1,274 tests, 1,260 passed, 14 skipped, 0 failed.
+  Mutants, each red: A, the general pause removed at scheduling (`next()` regardless of ms), fails
+  "applyPostTestSettle schedules exactly the pause it records" (before, all 7 tests stayed green on it);
+  B, the general call site passing `retryPath: true`, and C, the two call sites swapped, each fail the
+  wiring pair. `npm run lint:js:ci`: no new findings.
 
 ## Adversarial review (before push, on dc0a788f7): 6 findings, no Critical or High
 
@@ -98,3 +119,34 @@ Local, the 1,267 tests of the modules that get the pause, timing-strict, leak ch
 5. Low, FIXED: the new test checked the table, not the call sites; wiring self-tests added.
 6. Low, OPEN until CI: this exact mix (general 100, retry 500) has not run on CI. Condition: CI green on
    this branch with 0 timing findings and 0 `[RETRY]` lines.
+
+## Full-PR review (Traci asked for it; on 13b2d3ec2): senior-dev and adversarial passes
+
+Senior-dev: REVIEWED=PR lingolinq/LingoLinq-AAC#1420 at 13b2d3ec2be47fb441cad181a4a017ddb64d24a8.
+Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from either.
+
+- FIXED: the recorder stored the computed pause, not the scheduled one. `applyPostTestSettle` now decides,
+  records and schedules in one place; both call sites use it (same line count, so the line-anchored ESLint
+  rows are unchanged); a QUnit test checks it schedules what it records.
+- FIXED: the retry-path wiring pair passed without its first spec (its name turns sync mode on; its own
+  retry read its first attempt) and put a retry-path module in ember-shard-main. Removed; see "Test".
+- FIXED: the pairing is checked by name, so a filter, reorder or retry fails clearly; the second spec also
+  checks sync mode was turned off.
+- FIXED: comments said a late expect() catches leftover work; mostly it lands in the next Jasmine-style
+  test and counts as that test's own assertion. Reworded, with the per-test comparison named as the real
+  guard. "Some leftover work no longer runs at all" added to what the change can hide.
+- FIXED: wording about which tests get 100 ms (by full test name; itAsync tests get none); dates (this log
+  was dated 2026-11-30 from CI's UTC timestamps; the decision and work are 2026-11-29 local); the Status
+  section; the writer count.
+- NOT FIXED (follow-up, with the first review's finding 3): count `[RETRY]` lines in CI.
+- NOT FIXED (cosmetic): QUnit's reorder can keep the pair red in a reused browser tab after one failure;
+  with the name check the message says why. Long lines in the rules file are pre-existing style.
+
+## Not covered (consolidated)
+
+- Leftover work that quietly writes the next test's live state, or runs after restoreStubs(): no detector.
+- Leftover work that no longer runs at all before the run ends (about 5 percent of the probe's pairs): a
+  regression that made one throw used to fail CI and now cannot.
+- Leftover work after cleanup takes production delays (sync_testing off); not observed, not verified.
+- The retry call site passing the general argument would go unnoticed by the self-tests.
+- CI does not count `[RETRY]` lines.
