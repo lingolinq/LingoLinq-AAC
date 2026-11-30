@@ -537,3 +537,33 @@ and will not cause regressions. Each finding checked against the code:
 Also found while checking: the offline shell watches `sessionUser.preferences.device.long_token`
 (`utils/offline_shell.js:146,190`), which the old save's response updated. **Taken:** after a
 successful request, the cached `self` record gets the trust answer when it is the account signed in.
+
+## Results (part 3)
+
+- Red first: the four device-step tests failed on the old code (it loaded and saved the cached
+  account; a failed request still continued the sign-in), and the two sign-in transition tests for
+  another account's or an unidentifiable cached record failed (the flag alone decided).
+- After the fix (one test build): `login-form device step` 4/4, `login-form sign-in transition` 4/4,
+  `2FA code` 4/4, `login-form` 36/36, `trust` 38/38, `masquerad` 7/7, `session: session` 49/49,
+  `extras dead-session` 7/7, `offline shell` 4/4, `_login_dispatch_after_wait` 6/6. ESLint gate: no
+  new findings (the `login-form.js` edits keep its line count; new imports at the end of the file).
+- Mutation (one build of `utils/trust_choice.js`: no inherited device block, no JSON content type, no
+  cached-record update; restored from a copy and checked with `cmp`): the Trust test and the Shared
+  test fail; the two failure tests pass, as they should.
+- Server: the device-trust spec passes (a device-only listed save keeps the device's other settings
+  and the account's name and email). `users_controller_spec.rb -e update` locally: 53 examples, 1
+  failure, `create ... start code` (home board nil), also alone; this branch changes no server code
+  since `0b7f29ba9`, where CI `rspec` passed, so it is this machine's test database, not this change.
+- Browser (Playwright, production build of this branch, fake accounts, `GET /api/v1/users/self` held
+  15 s after the dialog sign-in, admin's own device voice `admin-voice` / scanning on, student's
+  `student-voice` / off), without 2FA and with 2FA (the harness waits for a fresh 30-s code window;
+  reusing the first sign-in's code is refused as a replay, correctly):
+  - the device step sent one `PUT /api/v1/users/self`, `application/json`, with only `preferences`
+    and `preference_keys`, the device block `admin-voice` / scanning on / `long_token: true`;
+  - the admin's name and email unchanged; the new device entry kept the admin's voice and scanning;
+    the student's account unchanged; the app ended on the admin's home page.
+
+**Follow-ups (not in this PR):** the server refusal of a save naming another account, with a client
+recovery for replayed offline copies; other whole-record saves of a cached `self` record after a
+dialog sign-in on the SPA path; the delayed local-save queue repointing `self`; `/login` while
+masquerading; #1403 part 2; installed apps' sign-in wait has no failure branch (`login_success`).
