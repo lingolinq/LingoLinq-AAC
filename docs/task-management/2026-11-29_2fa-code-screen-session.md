@@ -370,3 +370,170 @@ Critical or High.**
   test file (a new `describe` at the end) rather than next to the related tests. A guard that has to
   sit above baselined rows in app code cannot avoid shifting them; that needs an approved re-anchor.
 Source: docs/task-management/2026-11-29_2fa-code-screen-session.md.
+
+# Part 3: the device step saves a cached account copy (found by the #1415 adversary review)
+
+Traci approved fixing it and a second review round on #1407 and #1415 (2026-11-30).
+
+## Reproduction (2026-11-30, Playwright, production build of the #1415 hotfix, fake accounts)
+
+Admin `twofa-test-admin` masquerades as `twofa-test-target` on a shared device, the session is
+revoked, the admin signs in from the "Please Log Back In" dialog, and `GET /api/v1/users/self` is
+held for 15 s with `page.route`. With and without 2FA, the "Trust this Device" step then sent
+`PUT /api/v1/users/self` with no `X-As-User-Id`, carrying name "Test Student" and
+`twofa-test-target@example.com`, and the admin's account was left with the target's name and email
+(read back from the server). Without the part 2 fix the same save went with `X-As-User-Id` and
+landed on the target; with it, the stale copy lands on the admin. The earlier part 2 check missed it
+because the fresh `users/self` load had already replaced the cached record by the time of the click.
+
+## Fact sheet
+
+Line numbers are for this branch at `0b7f29ba9`.
+
+**(a) Where is the saved value read?** `login_followup` (`components/login-form.js:1029-1036`) takes
+`LingoLinq.store.findRecord('user', 'self')` and saves the whole record (`u.save()`). The store's
+`self` record is the account loaded before the sign-in; under a masquerade it is the target's
+(`services/app-state.js:466`, loaded with `X-As-User-Id`). CONFIRMED by the reproduction.
+
+**(b) What can `findRecord('user', 'self')` return?** The app's adapter (`utils/persistence.js:4246`
+`DSExtend.findRecord`) reads the local database first and returns a local copy when there is one;
+it goes to the server first only when `persistence.force_reload` names the record
+(`persistence.js:4262-4263`). Ember Data also hands back an already-loaded record without waiting.
+So the device step can receive: the store's cached record (previous identity), a local database
+copy, or a fresh server copy. CONFIRMED (code; the reproduction shows the cached case).
+`{reload: true}` alone does not reach the server: `utils/board-copy.js:40-79` documents that and
+sets `force_reload` itself; `models/base.js:31-42` `reload()` sets `force_reload` to
+`<model>_<id>` and reloads. CONFIRMED.
+
+**(c) Cross-file claims.** The server applies name and email from the PUT to the signed-in account
+(`app/models/user.rb` `process_params`, reached for `self`, which is `@api_user`). CONFIRMED by the
+read-back. The `self` record's id is the literal `'self'` (`models/user.js:49`), so `reload()` sets
+`force_reload = 'user_self'`, which matches the adapter's `full_id`. CONFIRMED.
+
+## Proposal
+
+**Candidate A (chosen): the device step saves the server's copy.** Replace the cached record with
+`cached.reload()` before setting the trust answer and saving. Uses the model's own reload, the
+repo's existing way to bypass the local-first adapter. Written on the existing line 1029 so the
+`.eslint-todo` rows at 1279 and 1312 do not move.
+
+**Candidate B (rejected for this hotfix): reject on the server a `PUT /users/self` whose payload
+names a different account.** A defence for every stale whole-record save, but it changes the API in
+a hotfix, and username changes may send a different `user_name` through the same update. Worth a
+separate look.
+
+**Candidate C (rejected): drop the cached `self` record when a masquerade ends.** Covers later saves
+too, but unloading a record the page behind the dialog still renders is risky, and it would not cover
+a different person signing in from someone else's expired dialog.
+
+**Risks:** one extra request at the device step; `force_reload` stays `user_self` afterwards, as
+after any other `reload()` of the account (more server reads of `self`, no correctness change). If the
+reload fails, the existing "Retrieving login settings failed" error shows, as for a failed fetch.
+
+**Questions not resolved:** other whole-record saves of the cached `self` record right after a sign-in
+without a reload (for example `services/app-state.js` `set_current_user` marking `app_added` on an
+installed app) may have the same exposure. Not reproduced; listed for review.
+
+**Test (red first):** `tests/unit/components/login-form-2fa-code-test.js`: with a cached record for
+another account and a server copy for the signed-in one, the "Trust this Device" step saves the server
+copy and never the cached one. **Mutation:** remove the reload (red).
+
+## Adversary review of the part 3 proposal (2026-11-30): candidate A blocked
+
+- [High, CONFIRMED by me] `reload()` does not give "the server's copy": Ember Data updates the
+  cached record in place by MERGING the reply (`@ember-data/json-api/dist/index.js:3011`,
+  `remoteAttrs = Object.assign(old, data.attributes)`), and the server leaves some fields out when
+  empty (`lib/json_api/user.rb:57-59` `external_device`, `:192-203` `focus_words` only with a
+  UserExtra row, `:62-63` `valet_login`). So after a reload the record can still carry the previous
+  account's external device, focus words or valet flag, plus any unsaved local edit, and a whole
+  save writes them onto the signed-in account. The first red test modelled `reload()` wrongly (it
+  returned a separate object); rewritten below.
+- [Medium] `force_reload` is one global and the adapter falls back to the local copy on 5xx, status
+  0, 401 or offline (`utils/persistence.js:4316-4355`), so a reload can still answer locally.
+- [Medium, PLAUSIBLE, follow-up] the delayed local-save queue can repoint the local `self` entry
+  at the old account; [Medium, PLAUSIBLE, follow-up] an SPA sign-in from the dialog without the
+  device step keeps a fresh-looking stale `self` record.
+
+## Revised proposal (part 3)
+
+**Facts added (CONFIRMED):**
+- `save_listed_preferences` is not a minimal save: the serializer cuts only `preferences` to the
+  listed keys and still sends the rest of the record (`serializers/user.js:87-95`).
+- The server applies account fields only when present (`user.rb` `process_params`: `name` with
+  `params.key?`, `external_device`, `focus_words`, `last_*` with `if`, `valet_login` with
+  `unless nil?`, preferences per key only when not nil), and with `preference_keys: ['device']`
+  it cuts the preferences to `device` (`user.rb:3118-3120`).
+- `process_device` merges the device block key by key into the stored device
+  (`user.rb` `process_device`, end: `device.each ... [device_key][key] = val`), so a block with
+  only the trust keys leaves the device's voice and scanning settings alone. The whole-record save
+  also sent the cached account's device block (voice etc.), so it leaked that too.
+- A partial `PUT /api/v1/users/self` already exists in the app (`services/beta-welcome-mode.js:50-52`).
+- Every user save sends `_actual_id`, the account's fixed global id (`serializers/user.js:12-37`,
+  `serializers/application.js:56`); the server ignores it today.
+
+**Fix 1 (frontend): the device step sends only the trust answer.** `login_followup` stops loading
+and saving the `self` record. It sends `PUT /api/v1/users/self` with
+`{user: {preferences: {device: {long_token, long_token_chosen_at, asserted: true}}, preference_keys: ['device']}}`
+through `this.persistence.ajax`, then continues to `login_success` as before; on failure it shows the
+existing "Updating login settings failed". The trust answer is built by a shared helper in
+`utils/trust_choice.js` that `record_trust_choice` also uses, so the value and stamp rules stay in one
+place. Nothing else read the trust answer back from the record (grep for `device.asserted`).
+
+**Fix 2 (server backstop): refuse a save that names another account.** In
+`Api::UsersController#update`, when the payload's `_actual_id` is present and is not the global id of
+the account being updated, answer 400 and change nothing. That stops any whole-record save of a
+stale cached copy of a DIFFERENT account (the device step before fix 1, other stale saves, a
+replayed offline copy). It does not catch the merged-record case (right id, leftover fields); fix 1
+removes that from the device step.
+
+**Rejected:** reload-then-save (merge leak); `save_listed_preferences` (still sends the whole
+record); unloading the cached `self` record at the end of a masquerade (risky while the dialog's page
+renders it, and does not cover the different-person case).
+
+**Risks:** the trust save no longer refreshes the in-store record's `preferences.device`; nothing reads
+it before the sign-in finishes (the app reloads the account after `login_success`). The server check
+could refuse a save whose `_actual_id` is wrong for a legitimate reason; none is known (the id is the
+account's fixed global id, kept by the serializer for exactly this).
+
+**Tests (red first):** frontend: the device step sends one `PUT /api/v1/users/self` whose `user` holds
+only `preferences.device` (the three trust keys) and `preference_keys: ['device']`, never loads or
+saves the `self` record, then continues to `login_success`; a failed request shows the error and does
+not continue. Server: a `_actual_id` for another account is refused with 400 and changes nothing; a
+matching one saves; a device-only listed save changes the trust keys and keeps the device's other
+settings and the account's name and email.
+**Mutations:** go back to the record save (frontend red); remove the server check (spec red).
+
+## Adversary review of the revised proposal (2026-11-30), and what was taken
+
+Traci asked (2026-11-30) to review the findings adversarially and fix only those that need fixing
+and will not cause regressions. Each finding checked against the code:
+
+1. [High, PLAUSIBLE] Without the old save's response, an SPA sign-in (flag `auth_spa_transition`,
+   AVAILABLE, not in the enabled defaults) keeps the cached `self` record of the previous account:
+   `refresh_session_user` reuses a record fetched under 5 minutes ago (`services/app-state.js`,
+   `models/base.js` `fresh`), and the SPA path skips the reload (`login-form.js:544-545`,
+   `_login_dispatch_after_wait`). CONFIRMED in code. A regression of fix 1 when the flag is on.
+   **Taken:** the SPA path is used only when the cached `self` record is the account now signed in
+   (or nothing is cached); otherwise the full reload, which clears the store, runs as it does by
+   default.
+2. [Medium, CONFIRMED] The test did not pin JSON encoding; form-encoding would drop or invert the
+   answer. **Taken:** the request is JSON (`contentType: 'application/json'`), and the test asserts it.
+3. [Medium, PLAUSIBLE] The server `_actual_id` refusal would wedge sync on a replayed offline copy of
+   another account (no client recovery). A regression of fix 2. **Taken: fix 2 is dropped from this
+   PR.** Fix 1 alone closes the confirmed write; the refusal, with a client recovery path, is a
+   follow-up. The spec written for it is removed with it.
+4. [Medium, PLAUSIBLE] CONFIRMED in code: the account's device settings come from a "nearest" device
+   that can be this device itself once it has more than 3 sign-ins (`lib/json_api/user.rb:123`); the
+   old whole save echoed the inherited settings into this device's own entry, a trust-only request
+   would not, so voice, scanning and dwell could fall back to defaults. A regression of fix 1.
+   **Taken:** the device step fetches the signed-in account's own data with a plain request (not the
+   store, so no cached record and no merge) and sends that device block with the trust answer, as the
+   old save did for a fresh record.
+5. Placement and specs of the server refusal: moot (fix 2 dropped).
+6. [Low] The trust stamp was not pinned. **Taken:** the test asserts seconds, within a few of now.
+7. [Low] `.eslint-todo` rows at `login-form.js` 1279 and 1312 sit below the edit. **Taken:** edits in
+   `login-form.js` keep the line count; new imports go at the end of the file, as the file already does.
+
+Also found while checking: the offline shell watches `sessionUser.preferences.device.long_token`
+(`utils/offline_shell.js:146,190`), which the old save's response updated. **Taken:** after a
+successful request, the cached `self` record gets the trust answer when it is the account signed in.
