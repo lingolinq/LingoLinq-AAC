@@ -202,33 +202,53 @@ answer the board's write at `storage.store`, and the red run was repeated at tha
   each took ~30.6 s, plus 548 and 553 collateral). The same tests passed in the earlier run of this filter, before
   the harness correction, when the new tests' board write never started. See "STOPPED HERE".
 
-## STOPPED HERE (Rule #0.13: two self-inflicted errors close together)
+## Second unit (2026-11-29): abandoned writes, held test writes, failed queued writes
 
-Errors: (1) the red tests first stubbed `dbman.store_internal`, which the harness bypasses; (2) the corrected
-"never lands" and "cancelled while it waits" tests leave a board write that never settles, and it stays in the utils
-owner's `eventual_writes`. Every later sync in the module then sees `writes_pending` true and waits the full 30 s
-(`SYNC_WRITES_MS`; the test's 300 ms limit stub is restored by then): the ~30.6 s failures. CONFIRMED by timing and
-order only; no probe build was run for it.
+The first unit stopped (Rule #0.13) after the wider run showed 7 failures: the "never lands" and "cancelled while
+it waits" tests left a board write that never answers, still tracked, so every later sync waited the full 30 s. That
+was a production gap too. Commits: `ca0b44b72` (red tests), `d385c4a0c` (fix).
 
-This is also a production design gap, not only test hygiene: a device write that never answers makes EVERY later
-sync wait 30 s and then report its downloads as not saved. Proposed next unit (not applied):
-1. Code: when a drain times out, stop tracking the writes that were in flight at that moment (an abandoned write no
-   longer holds later syncs), e.g. clear `eventual_writes` of each owner in `finish('timed_out')`; unit test plus a
-   sync test that a second sync after a timed-out one does not wait. Decide whether 'stopped' (Cancel) should do the
-   same; probably not (the writes are real and usually settle).
-2. Tests: `endQueuedWriteSync` must settle the board write it held (keep the `write` callback's `finish` and call it),
-   so no test leaves a pending write behind.
-3. Re-run the same wider filter and reconcile against 651+ passing.
-Until then the branch must not be pushed.
+- **Abandon on timeout** (`utils/sync_write_drain.js` `finish`): at the time limit each owner's `eventual_writes` is
+  cleared, so a write the device never answers holds one sync for the limit, not every later sync. The later sync's
+  own downloads are queued afresh and tracked as usual.
+- **Cancel ('stopped') keeps tracking.** Cancel can come at any moment, so those writes have not had a full limit and
+  are usually healthy and about to land; the next sync should wait for them, and its own limit (followed by
+  abandonment) still bounds them. Unit test "a write in flight when the wait is stopped is still counted".
+- **Test hygiene:** the queued-write tests keep each held board write's answer (`held_board_writes`) and
+  `endQueuedWriteSync` answers them, so no pending write reaches the next test. (A test that fails before its
+  `runs` block still leaks; with the abandonment fix, a leak now costs a later test at most one limit.)
+- **Failed queued write counted** (item 5, cheap): the utils `store` failure branch now calls `note_failed_write`
+  (same-line edit, import at the end), as the service copy does. A sync whose queued board write fails ends 'failed'
+  with `storage_failed` in the log instead of listing the board as downloaded.
+
+Red (branch at `44aa992e6` + the new tests): unit "no longer holds a later drain" failed ("the abandoned write is not
+counted": true); "should not hold a later sync for a board write an earlier sync gave up on" hung (30.7 s); "should
+not report a sync as succeeded when a board's queued write failed", run alone, got 'succeeded' (expected 'failed').
+Green: all 16 new tests (10 unit, 6 sync), no retries. ESLint gate: `new=0`.
+
+Mutations (restored from HEAD each time, `git status` clean):
+- F1, no abandonment on timeout: unit "no longer holds a later drain" and "should not hold a later sync..." red.
+  The next two tests also failed, as collateral: the failed test's held write leaked (its cleanup did not run), so
+  the following sync hung 30.6 s and its late assertion landed in the cancel test.
+- G, no `note_failed_write` in the utils store: "queued write failed" red alone ('succeeded').
+
+Reconciliation, same filter `--filter "/persistence|sync|storage failures/"`, same machine (another session was
+running Ember tests at the same time; this run used `--test-port 7461`):
+
+| Run | Tests | Pass | Skip | Fail | Tests >= 10 s | Retries |
+|---|---|---|---|---|---|---|
+| origin/develop `4a22206fe` (throwaway worktree) | 652 | 643 | 9 | 0 | 0 | 0 |
+| branch `d385c4a0c` | 668 | 659 | 9 | 0 | 0 | 0 |
+
+The branch has exactly the 16 new tests more; there is no test failing on the branch that passes on develop, and no
+test is missing from either run.
 
 ## Not covered
 
-- A queued write that FAILS (not hangs) after a full drain: the utils `store` failure branch does not call
-  `note_failed_write` (`utils/persistence.js:759-772`), so `end_sync_if_storage_failed` does not see it and the board
-  stays listed as downloaded. A same-line edit plus an import would fix it, but it changes which syncs end as failed
-  in tests that write through the utils copy; it belongs in its own unit with its own red test.
-- After a full drain, a finished sync's rows still do not go through `confirmed_statuses`; with every write settled,
-  only the failure above can leave a row unsaved.
+- After a full drain, a finished sync's rows do not go through `confirmed_statuses`; with every write settled and
+  failures now counted, none should be left unsaved, but it is not asserted.
+- A failed queued write that is not a sync's own (any utils write failing while a sync runs) also ends the sync
+  'failed', the same rule the service copy already applied (PR #1268).
 - The drawer's progress line ("Saved so far: N boards.") counts boards the walk visited, not writes, so during the
   wait it may show the full count while it still says it is saving.
 - The 30 s limit and the flush speed are not measured on a slow tablet.
