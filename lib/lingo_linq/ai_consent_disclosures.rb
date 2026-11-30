@@ -119,12 +119,29 @@ module LingoLinq
             'AWS-operated accounts the model provider cannot access. AWS states the data is not ' \
             'used to train any model, and may retain it for a limited period for safety and ' \
             'abuse-prevention purposes. No zero-data-retention guarantee is claimed for this path.',
-          'lingolinq_window' => {
+          'lingolinq_general' => {
+            'window_months' => 24,
+            'enforced' => false,
+            'note' => 'Decided but NOT yet in effect for accounts outside the EU that are not ' \
+              'flagged as a child under 13. Today these records are removed when the account ' \
+              'is deleted, and not before.'
+          },
+          'lingolinq_children' => {
             'window_months' => 12,
-            'enforced' => true,
-            'basis' => 'Business need: debugging, safety review, usage and billing.',
-            'note' => "LingoLinq's own record of each AI request is deleted 12 months after it " \
-              'is created, for every account, by a daily job (AiApiLog.purge_old_logs!).'
+            'enforced' => false,
+            'note' => 'Decided but NOT yet in effect: a rolling 12 month window, independent of ' \
+              'account status, for accounts flagged as under 13. Today these records are removed ' \
+              'when the account is deleted, and not before.'
+          },
+          'lingolinq_eu' => {
+            'window_years' => 5,
+            'enforced' => false,
+            'note' => 'A purge at 5 years (AiApiLog.purge_old_eu_logs!) is scheduled and running ' \
+              'for accounts confirmed in the EU jurisdiction, but no record is yet old enough for ' \
+              'it to have removed anything. An earlier revision of this entry said "enforced ' \
+              'today" and gave EU AI Act Article 50 as the basis; that was wrong, because ' \
+              'Article 50 is a transparency rule and imposes no record-keeping period. The basis ' \
+              'for this window is under review with counsel.'
           },
           'ip_address' => {
             'window_days' => 90,
@@ -149,7 +166,7 @@ module LingoLinq
     # Version 2 (2026-11-19, #1136). AI board suggestions and focus words are now
     # covered by this consent, so a withdrawal stops them too. Version 1 said they
     # were outside it. Everything not overridden here is unchanged from version 1:
-    # same companies, same model, same retention windows, and AI-drafted
+    # same companies and the same model, and AI-drafted
     # evaluation narration is still inactive.
     V2 = V1.merge(
       'effective_date' => '2026-11-19',
@@ -174,7 +191,19 @@ module LingoLinq
         'it is switched on in future it would be covered by this same withdrawal. ' \
         'Withdrawing consent cannot retract or delete anything already sent before the ' \
         'withdrawal; it only stops future sending. The rest of LingoLinq (boards, sync, ' \
-        'messaging) keeps working normally without AI features.'
+        'messaging) keeps working normally without AI features.',
+      # One 12-month window for every account (#1282, 2026-11-29). Shorter than what
+      # version 2 first said, so the version is not bumped (Scot, 2026-11-10); version 1
+      # stays exactly as it was published.
+      'retention' => V1['retention'].reject { |key, _| %w[lingolinq_general lingolinq_children lingolinq_eu].include?(key) }.merge(
+        'lingolinq_window' => {
+          'window_months' => 12,
+          'enforced' => true,
+          'basis' => 'Business need: debugging, safety review, usage and billing.',
+          'note' => "LingoLinq's own record of each AI request is deleted 12 months after it " \
+            'is created, for every account, by a daily job (AiApiLog.purge_old_logs!).'
+        }.freeze
+      ).freeze
     ).freeze
 
     REGISTRY = { 1 => V1, 2 => V2 }.freeze

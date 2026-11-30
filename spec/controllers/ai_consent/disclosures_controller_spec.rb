@@ -30,6 +30,18 @@ describe AiConsent::DisclosuresController, :type => :controller do
       expect(body).to include('/privacy')
     end
 
+    # Version 1 above is the published record and keeps its tiers. Version 2 states
+    # one 12-month window for every account (#1282).
+    it "renders version 2 with one 12-month window and no tier windows" do
+      get :show, params: {version: '2'}
+      expect(response).to be_successful
+      body = response.body
+      expect(body).to match(/12 months/)
+      expect(body).to match(/90 days/)
+      expect(body).not_to match(/24 months/)
+      expect(body).not_to match(/5 years/)
+    end
+
     # RENDERED-SURFACE guards. The registry was corrected on 2026-08-02 while this
     # page kept telling users otherwise, because the view selected canned prose off
     # `trains_on_data` and pulled other sentences from config/locales/en.yml. Fixing
