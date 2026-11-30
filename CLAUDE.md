@@ -213,7 +213,7 @@ The frontend map, hotspots, and Ember gotchas are in `app/frontend/CLAUDE.md`.
 Setup, `foreman start`, scheduled rake tasks, and troubleshooting recipes are in `README.md`
 and `docs/CODE_INVESTIGATION.md`. `bin/fresh_start` (kill everything, reset, start) and
 `bin/kill_all` are documented only in their own headers.
-Required: PostgreSQL, Redis, Ruby 3.4.4 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
+Required: PostgreSQL, Redis, Ruby 3.4.13 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
 ImageMagick, Ghostscript. Copy `.env.example` to `.env`; dev DB `lingolinq-development`,
 test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 `rake extras:desktop`.
