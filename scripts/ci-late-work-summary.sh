@@ -12,9 +12,13 @@
 #                   timing-strict run (a local run without ?timingStrict=1)
 #   [owner-gone]    late work from an earlier test skipped by an owner guard
 #   [RETRY]         a persistence-sync test attempt failed or hung and was retried (tests/helpers/jasmine.js
-#                   retry path, issue #589). The retry DISCARDS that attempt's results, including a global
-#                   failure an earlier test's leftover work caused, so each one is raised as a warning
-#                   annotation and listed with its discarded failure, never left only in the raw log.
+#                   retry path, issue #589). The retry DISCARDS that attempt's results. Any retry raises ONE
+#                   warning annotation per job, with the count, and every retried attempt is listed in the
+#                   job summary with the failures it discarded. A retry that discarded a global failure also
+#                   fails the job, through scripts/ci-retry-gate.sh.
+# The annotation carries fixed text only (a count and the job label): log text never goes into a workflow
+# command, since a test name or error message could otherwise inject one. The label must not contain ","
+# or ":" (annotation properties).
 # The harness self-tests in Unit | Helper | waitForQueuedStoreFetches leave fetches queued on purpose
 # and log [queued-fetch] every run; they are not late work and are left out.
 # A test name may hold an escaped quote, so a line runs to the first unescaped quote.
@@ -34,9 +38,10 @@ if [ -n "$retries" ]; then
   echo "::warning title=Retried Ember test attempts ($label)::${count} persistence-sync test attempt(s) failed or hung and were retried; a retry discards that attempt's results. See the job summary for each test and the failure it discarded."
   {
     echo "### Retried test attempts ($label): ${count}, each one's results discarded by the retry"
-    echo '```'
-    printf '%s\n' "$retries" | head -50
-    echo '```'
+    echo '````'
+    printf '%s\n' "$retries" | sed -n '1,50p'
+    [ "$count" -gt 50 ] && echo "(first 50 of ${count} shown; the rest are in the raw log)"
+    echo '````'
   } >> "$out"
 else
   echo "### Retried test attempts ($label): none" >> "$out"

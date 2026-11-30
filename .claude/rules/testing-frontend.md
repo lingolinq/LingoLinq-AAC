@@ -221,7 +221,9 @@ cancels it. Exemptions:
 
 - the general 100 ms settle after sync-mode tests (`postTestSettleMs`, `tests/helpers/jasmine.js`).
 - persistence-sync's 500 ms retry-path pause for a known race (issue #589); with no pause, six of its
-  tests fail.
+  tests fail. Its retries are not a pass: each `[RETRY]` raises a warning on the Ember job
+  (`scripts/ci-late-work-summary.sh`) and is a finding to diagnose (section 7); a retry that discarded a
+  global failure fails the job (`scripts/ci-retry-gate.sh`).
 - `setupTest`'s bounded wait for queued Ember Data fetches (`waitForQueuedStoreFetches`,
   `tests/helpers/index.js`), so a late flush does not hit a destroyed store in the next test. It is
   not a pass either: a test that ends with a fetch still queued is never silently passed. It is

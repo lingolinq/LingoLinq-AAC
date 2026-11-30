@@ -183,7 +183,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
           finalize(false);
         }, function onHung() {
           cleanupAttempt();
-          if (n < MAX_ATTEMPTS) { console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' hung'); attempt(n + 1); return; }
+          if (n < MAX_ATTEMPTS) { var heldFailures = buffered.filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | '); console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' hung' + (heldFailures ? ', discarding: ' + heldFailures : '')); attempt(n + 1); return; }
           finalize(true);
         }, 110); // ~10s/attempt, under the raised QUnit timeout
       });
@@ -697,7 +697,7 @@ export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afte
 // - General path (every test whose full name does not contain "persistence-sync"): 100 ms, 500 ms before
 //   this change (Traci's decision, 2026-11-29). CI trial PR #1413 ran the whole suite at 100 ms three
 //   times, green (two code states); on one of them every test made the same number of assertions as at
-//   500 ms. This PR's own CI run had ember-shard-main at about 15 minutes (about 20 before).
+//   500 ms. With this pause, CI run 46351385170 (PR #1420) had ember-shard-main at 15.2 minutes (about 20 before).
 // - persistence-sync's retry path: 500 ms, for its cross-test race (issue #589). With no pause, six of
 //   its tests fail with a global "reading 'settings'" error left by an earlier test's sync.
 // What the shorter pause can now hide: leftover work that outlives it mostly runs inside the NEXT

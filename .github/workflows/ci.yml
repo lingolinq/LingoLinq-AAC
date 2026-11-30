@@ -547,6 +547,9 @@ jobs:
           # lists (after the last result) never reach this log. The per-test lines go in the job summary
           # through the report-only scripts/ci-late-work-summary.sh.
           bash ../../scripts/ci-late-work-summary.sh ember-test.log "shard ${SHARD}" || true
+          # A persistence-sync retry that threw away a global failure (an earlier test's leftover work) fails
+          # this shard; other retries stay warnings so the retry still absorbs the issue #589 race.
+          bash ../../scripts/ci-retry-gate.sh ember-test.log "shard ${SHARD}" || status=1
           if [ "${tests:-0}" -eq 0 ]; then
             echo "::error::shard ${SHARD} ran 0 tests: the pool selection matched nothing"
             exit 1
@@ -699,6 +702,7 @@ jobs:
           echo "### Full serial Ember suite: ran ${tests:-0} of ${registered:-?} registered in $(( ($(date +%s) - start) / 60 )) min (\`--query timingStrict=1\`)" >> "$GITHUB_STEP_SUMMARY"
           # Per-test late-work lines (queued fetch / destroyed service) go to the job summary, as the shards do.
           bash ../../scripts/ci-late-work-summary.sh ember-test.log "full-serial" || true
+          bash ../../scripts/ci-retry-gate.sh ember-test.log "full-serial" || status=1
           # A zero count means the build or harness never loaded, which must not pass as an empty green run.
           if [ "${tests:-0}" -eq 0 ]; then
             echo "::error::full serial run executed 0 tests: the build or test harness did not load"
@@ -969,10 +973,15 @@ jobs:
       - name: Run rspec gate tests
         run: bash scripts/tests/ci-rspec-gate-test.sh
 
-      # Pins scripts/ci-late-work-summary.sh (report only, called by the Ember shard and full serial jobs),
-      # including that every persistence-sync retry is raised as a warning with the failure it discarded.
+      # Pins scripts/ci-late-work-summary.sh (report only, called by the Ember shard and full serial jobs):
+      # any persistence-sync retry raises one warning annotation per job with the count (fixed text, never log
+      # text), and each retried attempt is listed in the job summary with the failures it discarded.
       - name: Run Ember late-work summary tests
         run: bash scripts/tests/ci-late-work-summary-test.sh
+
+      # Pins scripts/ci-retry-gate.sh: a retry that discarded a global failure fails the Ember job.
+      - name: Run Ember retry gate tests
+        run: bash scripts/tests/ci-retry-gate-test.sh
 
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)

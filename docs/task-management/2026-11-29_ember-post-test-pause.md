@@ -18,7 +18,7 @@ minutes. Decision (Traci, 2026-11-29): option 1 below.
 - (a) Where the pause is read, CONFIRMED: `app/frontend/tests/helpers/jasmine.js` test_wrap, the general
   path (`settleMs` before `setTimeout(runCleanup, settleMs)`) and the persistence-sync retry path
   (`settleMs` before `setTimeout(onIdle, settleMs)`; `retryOn` is set for names containing
-  `persistence-sync`). Both now call `postTestSettleMs`.
+  `persistence-sync`). Both now call `applyPostTestSettle`, which calls `postTestSettleMs`.
 - (b) Values, CONFIRMED: 500 ms when `LingoLinq.sync_testing` is on, else 0. Writers of `sync_testing =
   true`: 17 sites in 7 test files including `tests/helpers/ember_helper.js` before this PR, plus the wiring
   self-test's one; reset to false on every path (`jasmine.js` general cleanup, timeout path, retry path;
@@ -77,9 +77,8 @@ Local, the 1,267 tests of the modules that get the pause, timing-strict, leak ch
 - The retry path's call site has no self-test of its own (second full-PR review): routing a self-test
   through the retry path put a retry-path module in ember-shard-main for the first time, where retries
   discard failures, and it passed even without its first spec. A swap of the two call sites is still
-  caught by the general pair (the general path would get 500). Left uncaught: the retry call site
-  wrongly passing the general path's argument, which would run persistence-sync at 100 ms (green in the
-  trial); CI timing shows it (persistence-sync 121 s at 500 ms, 53 s at 100 ms).
+  caught by the general pair (the general path would get 500). Since item 5 below, both call sites pass
+  test_wrap's own `retryOn`, so a hand-written value at one call site can no longer disagree with the path.
 
 ## Status (local verification, 2026-11-29)
 
@@ -149,6 +148,8 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   regression that made one throw used to fail CI and now cannot.
 - Leftover work that outlives the pause runs inside the next Jasmine-style test, where a late expect()
   counts as that test's own (Traci chose option A, 2026-11-29: documented, detectors not built).
+- Leftover work after cleanup runs with `sync_testing` off and can take production delays: NOT VERIFIED.
+  The item 4 probe could not see the case that matters (see item 4 below).
 
 ## Option A follow-ups (Traci, 2026-11-29): items 4, 5 and 6 in this PR
 
@@ -156,16 +157,37 @@ Approve with comments. Adversarial: 6 Low. No Critical, High or Medium from eith
   `retryPath` at both call sites, so no hand-written value can disagree with the path that runs. A plain
   QUnit test pins `isRetryPath`; the mutant (always false) turns it red. Best practice applied: one source
   of truth for the decision instead of a self-test per call site.
-- Item 6, FIXED (report, not fail): `scripts/ci-late-work-summary.sh`, which the Ember shard and full serial
-  jobs already call, raises every `[RETRY]` line as a warning annotation and lists each retried attempt with
-  the failure it discarded in the job summary. Still report-only (exit 0): the retry exists to absorb the
-  #589 race, so failing on it would defeat it; switching to fail is one line. Pinned by
-  `scripts/tests/ci-late-work-summary-test.sh` in codex-review-tests (removing the reporting fails 4 cases).
-- Item 4, CHECKED (local): a probe tagged every timer with the test that started its chain and logged any
+- Item 6, FIXED. First as report only, then, after the adversarial review of d7b8769e8 showed report only
+  left the gap open (a retry that discards a real failure still turns every required check green, and no
+  process reads the warning), as a gate:
+  - `scripts/ci-late-work-summary.sh` (report only, called by the Ember shard and full serial jobs): any
+    `[RETRY]` raises ONE warning annotation per job with the count (fixed text, never log text), and every
+    retried attempt is listed in the job summary with the failures it discarded.
+  - `scripts/ci-retry-gate.sh` (new, same two jobs): a retry that discarded a `global failure:` (an error
+    from outside the test, usually an earlier test's leftover work) fails the job. Hangs and a test's own
+    assertion failures stay warnings, so the retry still absorbs the #589 race. Evidence that this turns
+    nothing red today: 0 `[RETRY]` lines in the last 33 pool-shard and full-serial jobs.
+  - `tests/helpers/jasmine.js`: a HUNG attempt now logs the failures it discards (it printed only "hung", so
+    the likeliest cross-test case reached CI with no error text).
+  - Tests: `scripts/tests/ci-late-work-summary-test.sh` and `scripts/tests/ci-retry-gate-test.sh`, both in
+    codex-review-tests. They pin that no log text reaches stdout (a message carrying `::add-mask::` and
+    `::error::`), that an escaped quote parses, and the 50-line cap note. Mutants: the gate never failing,
+    flagging every retry, or putting log text in the annotation each fail tests; removing the summary's
+    retry block fails 5 cases.
+- Item 4, NOT VERIFIED. A probe tagged timer callbacks with the test that started the chain and logged any
   timer of 1,000 ms or more scheduled by an earlier test's leftover work while sync mode was off. The paused
-  modules (1,267 tests) gave 0 records at 500 ms, 100 ms and 0 ms. A positive control (a test whose leftover
-  work schedules a 2 s timer during a following non-sync test) gave exactly that one record, so the probe
-  sees what it looks for. Leftover work that lands in the next sync-mode test runs with that test's short
-  delays, which is not the concern. Local only: CI is slower.
+  modules gave 0 records at 500, 100 and 0 ms, and a positive control (timer then timer) recorded its one.
+  The adversarial review of d7b8769e8 showed why that proves little:
+  - ownership was carried only through timer callbacks, not through promise continuations (RSVP runs
+    through `_backburner.schedule`, which was not wrapped; native promises neither). A simulation of the
+    probe's own code recorded timer-then-timer but not timer-then-promise-then-timer, and the named
+    production delays (`utils/persistence.js` `check_again` 5 s, `refresh_data_urls` 2 s) sit behind
+    promise callbacks;
+  - the 1,000 ms threshold skipped sub-second production delays (`sync_test_delay` 500 ms, sync board
+    steps 50 to 75 ms);
+  - the filtered run had no boundary where a paused module is followed by an unpaused one; CI has about 26.
+  A trustworthy check needs ownership carried across promises (wrap `_backburner.schedule` and native
+  promise reactions), a threshold of 100 ms or less, CI's test order, and a promise-shaped positive
+  control. Not done in this PR.
 - Verification of 5 and 6: unit and wiring tests 8 of 8; the paused set, 1,275 tests, 1,261 passed,
   14 skipped, 0 failed; `npm run lint:js:ci` no new findings; both script tests pass.

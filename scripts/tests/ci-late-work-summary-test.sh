@@ -43,6 +43,19 @@ printf '%s' "$summary" | grep -qF "should sync a board :: attempt 1 failed: glob
 printf '%s' "$summary" | grep -qF 'should back off :: attempt 1 hung' ; check "retries: a hung attempt is listed" "$?"
 printf '%s' "$summary" | grep -qF '[owner-gone] late work from an earlier test skipped: speecher' ; check "late work is still reported alongside retries" "$?"
 
+# Log text that would be a workflow command if it reached stdout, and an escaped quote in a test name.
+cat > "$tmp/inject.log" <<'EOF2'
+            {"type":"warn","text":"[RETRY] persistence-sync - should keep \"quoted\" boards :: attempt 1 failed: ::add-mask::secret ::error::injected"}
+EOF2
+run "$tmp/inject.log"
+check "log text never reaches stdout: only the fixed warning starts with ::" "$([ "$(printf '%s\n' "$out" | grep -c '^::')" -eq 1 ] && ! printf '%s' "$out" | grep -qF 'add-mask'; echo $?)"
+printf '%s' "$summary" | grep -qF 'should keep \"quoted\" boards :: attempt 1 failed: ::add-mask::secret' ; check "an escaped quote does not cut the line short" "$?"
+
+# More than 50 retries: the summary says how many were left out.
+for i in $(seq 1 55); do echo '            {"type":"warn","text":"[RETRY] persistence-sync - case '"$i"' :: attempt 1 hung"}'; done > "$tmp/many.log"
+run "$tmp/many.log"
+printf '%s' "$summary" | grep -qF '(first 50 of 55 shown; the rest are in the raw log)' ; check "over 50 retries: the summary says so" "$?"
+
 run "$tmp/missing.log"
 check "missing log: exits 0" "$status"
 printf '%s' "$summary" | grep -q 'no test log' ; check "missing log: says so" "$?"
