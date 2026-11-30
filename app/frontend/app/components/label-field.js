@@ -44,12 +44,80 @@ export default class LabelFieldComponent extends Component {
     this._original_value = event.target.value;
   }
 
+  // #1399 section 3. The tile label fields of the board this field is on, in grid order: the
+  // Basic page's `.button[data-id]` tiles (templates/board/index.hbs) or the Modern page's symbol
+  // cards (components/board-detail-grid.hbs). Same kind of field only (its first class), so a folder
+  // tab's label field never joins the tile order. Visible fields only, so focus never goes to a
+  // hidden or zero-size element.
+  _tileLabels(el) {
+    var cls = el.classList && el.classList[0];
+    var scope = (el.closest && el.closest('.board, .md-board-detail-grid')) || document;
+    if (!cls) { return []; }
+    return Array.from(scope.querySelectorAll('[data-id] input.' + cls)).filter(function(input) {
+      return !input.disabled && input.getClientRects().length > 0;
+    });
+  }
+
+  _tileId(input) {
+    var tile = input.closest('[data-id]');
+    return tile && tile.getAttribute('data-id');
+  }
+
+  // Focus the label field of tile `id`. Focus moves now; one frame later it is checked again, by
+  // data-id rather than the held element, because saving a label can re-render the grid
+  // (change_button) and replace the field.
+  _focusTileLabel(id, cls, scope) {
+    var find = function() {
+      return scope.querySelector('[data-id="' + id + '"] input.' + cls);
+    };
+    var target = find();
+    if (target) { target.focus(); }
+    window.requestAnimationFrame(function() {
+      var again = find();
+      if (again && document.activeElement !== again && (!document.activeElement || document.activeElement === document.body || !document.activeElement.closest('[data-id]'))) {
+        again.focus();
+      }
+    });
+  }
+
+  // The next tile, after this one in grid order and then from the start, with no label and no picture.
+  _nextEmptyTileId(labels, current) {
+    var at = labels.indexOf(current);
+    var ordered = labels.slice(at + 1).concat(labels.slice(0, Math.max(at, 0)));
+    for (var i = 0; i < ordered.length; i++) {
+      var id = this._tileId(ordered[i]);
+      var button = id && editManager.find_button(id);
+      if (button && !button.label && !button.image_id) { return id; }
+    }
+    return null;
+  }
+
   @action
   handleKeyDown(event) {
+    var el = event.target;
     if (event.keyCode == 13 || event.code == 'Enter') {
-      var id = this._commit(event.target);
+      var id = this._commit(el);
       editManager.lucky_symbol(id);
-      event.target.blur();
+      // Enter carries on to the next empty tile, so `cup` Enter `hat` Enter fills two tiles.
+      // With no empty tile left, the field lets go, as before.
+      var labels = this._tileLabels(el);
+      var next = this._nextEmptyTileId(labels, el);
+      if (next) {
+        event.preventDefault();
+        this._focusTileLabel(next, el.classList[0], el.closest('.board, .md-board-detail-grid') || document);
+      } else {
+        el.blur();
+      }
+    } else if (event.keyCode == 9 || event.code == 'Tab' || event.key == 'Tab') {
+      // Tab and Shift+Tab go to the next and previous tile's label, not to the tile's own link.
+      // On the last (or first) tile the browser's own Tab order takes over, so focus can leave the grid.
+      var tiles = this._tileLabels(el);
+      var at = tiles.indexOf(el);
+      var to = at < 0 ? null : tiles[event.shiftKey ? at - 1 : at + 1];
+      if (to) {
+        event.preventDefault();
+        this._focusTileLabel(this._tileId(to), el.classList[0], el.closest('.board, .md-board-detail-grid') || document);
+      }
     } else if (event.keyCode == 27 || event.code == 'Escape') {
       // Revert to the original value and blur (no commit, so the button keeps its label)
       event.preventDefault();
