@@ -95,6 +95,35 @@ describe Api::UsersController, :type => :controller do
       expect(json['user']['user_token']).to_not eq(nil)
     end
     
+    it "should mark a site admin's own record with site_admin, which System Settings reads" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['site_admin']).to eq(true)
+    end
+
+    it "should send site_admin false on a non-admin's own record" do
+      token_user
+      get :show, params: {:id => 'self'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['site_admin']).to eq(false)
+    end
+
+    it "should not send site_admin when someone else reads a site admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].key?('site_admin')).to eq(false)
+    end
+
     it "should return self information with a limited api scope" do
       token_user
       @device.developer_key_id = 1
@@ -723,6 +752,30 @@ describe Api::UsersController, :type => :controller do
       expect(response).to be_successful
       expect(@device.reload.settings['long_token']).to eq(true)
       expect(@device.inactivity_timeout).to eq(14.days.to_i)
+    end
+
+    it "keeps a session signed in past the organization idle timeout once the person trusts the device" do
+      token_user
+      o = Organization.create
+      o.settings['inactivity_timeout'] = 20
+      o.save
+      o.add_manager(@user.user_name)
+      @device.settings['browser'] = true
+      @device.save
+      @device.generate_token!(false)
+      key = @device.settings['keys'].last
+      expect(key['timeout']).to eq(20.minutes.to_i)
+      request.headers['Authorization'] = "Bearer #{key['value']}"
+
+      put :update, params: {:id => @user.global_id, :user => {:preferences => {:device => {:long_token => true, :asserted => true, :long_token_chosen_at => Time.now.to_i}}}} # the person's own answer carries its stamp (utils/trust_choice.js; User#process_device)
+      expect(response).to be_successful
+
+      d = Device.find(@device.id)
+      expect(d.settings['long_token']).to eq(true)
+      idx = d.settings['keys'].index { |k| k['value'] == key['value'] }
+      d.settings['keys'][idx]['timestamp'] = 21.minutes.ago.to_i
+      d.settings['keys'][idx]['last_timestamp'] = 21.minutes.ago.to_i
+      expect(d.valid_token?(key['value'])).to eq(true)
     end
 
     # `PUT /api/v1/users/self` is the hottest Ember Data write in the app, and
@@ -2226,7 +2279,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       expect(u.reload.coppa_needs_parent_email?).to eq(true)
       post :resend_parental_consent, params: {
         :client_id => 'browser',
@@ -2261,7 +2314,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       expect(u.reload.coppa_needs_parent_email?).to eq(true)
       expect(UserMailer).to receive(:schedule_parent_consent_delivery).with(:parental_consent_request, u.global_id).once
       post :submit_parental_consent_email, params: {
@@ -2295,7 +2348,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       post :submit_parental_consent_email, params: {
         :client_id => 'browser',
         :client_secret => token,
@@ -4984,19 +5037,22 @@ describe Api::UsersController, :type => :controller do
       assert_unauthorized
     end
 
-    it "should allow enabling" do
+    it "should not let a supervisor turn on 2FA for someone else" do
       token_user
       u = User.create
       User.link_supervisor_to_user(@user, u, nil, true)
       post :update_2fa, params: {'user_id' => u.global_id, 'action_2fa' => 'enable'}
-      json = assert_success_json
-      expect(json['updated']).to eq(true)
-      expect(json['state']).to eq({'required' => true, 'verified' => false})
-      expect(json['uri']).to eq(nil)
+      assert_error('only the account holder can turn on 2FA', 400)
+      u.reload
+      expect(u.settings['2fa']).to eq(nil)
+      expect(u.settings['tmp_2fa']).to eq(nil)
     end
     
     it "should allow resetting" do
       token_user
+      # This sign-in entered a code, as one made after the account turned on 2FA would have.
+      @device.settings['2fa'] = {'last_otp' => Time.now.to_i}
+      @device.save!
       @user.assert_2fa!
       post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'reset'}
       json = assert_success_json
@@ -5011,15 +5067,39 @@ describe Api::UsersController, :type => :controller do
       assert_error('unregognized action: reset')
     end
 
-    it "should send a config URI if there is a temp config" do
+    it "should not let a supervisor reset or confirm 2FA for someone else" do
       token_user
       u = User.create
+      u.assert_2fa!
+      secret = u.reload.settings['2fa']['secret']
       User.link_supervisor_to_user(@user, u, nil, true)
-      post :update_2fa, params: {'user_id' => u.global_id, 'action_2fa' => 'enable'}
+      post :update_2fa, params: {'user_id' => u.global_id, 'action_2fa' => 'reset'}
+      assert_error('only the account holder can turn on 2FA', 400)
+      post :update_2fa, params: {'user_id' => u.global_id, 'action_2fa' => 'confirm', 'code_2fa' => ROTP::TOTP.new(secret).now}
+      assert_error('only the account holder can turn on 2FA', 400)
+      expect(u.reload.settings['2fa']['secret']).to eq(secret)
+    end
+
+    it "should still let a supervisor turn off 2FA for someone else" do
+      token_user
+      u = User.create
+      u.assert_2fa!
+      User.link_supervisor_to_user(@user, u, nil, true)
+      post :update_2fa, params: {'user_id' => u.global_id, 'action_2fa' => 'disable'}
       json = assert_success_json
-      expect(json['updated']).to eq(true)
-      expect(json['state']).to eq({'required' => true, 'verified' => false})
-      expect(json['uri']).to eq(nil)
+      expect(json['state']).to eq({'required' => false})
+    end
+
+    it "should not turn on 2FA while acting as another user" do
+      admin_org = Organization.admin || Organization.create!(admin: true)
+      token_user
+      admin_org.add_manager(@user.user_name, true)
+      u = User.create
+      post :update_2fa, params: {'user_id' => u.global_id, 'as_user_id' => u.global_id, 'action_2fa' => 'enable'}
+      assert_error('only the account holder can turn on 2FA', 400)
+      u.reload
+      expect(u.settings['2fa']).to eq(nil)
+      expect(u.settings['tmp_2fa']).to eq(nil)
     end
 
     it "should not set enablement as required without code confirmation" do
@@ -5033,6 +5113,9 @@ describe Api::UsersController, :type => :controller do
 
     it "should allow disabling" do
       token_user
+      # This sign-in entered a code, as one made after the account turned on 2FA would have.
+      @device.settings['2fa'] = {'last_otp' => Time.now.to_i}
+      @device.save!
       @user.assert_2fa!
       post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'disable'}
       json = assert_success_json
@@ -5471,4 +5554,101 @@ describe Api::UsersController, :type => :controller do
     end
   end
 
+  describe "index admin sign-in" do
+    LimitedSignInHelpers::KINDS.each do |kind, wording|
+      it "should refuse the user search to an admin manager whose sign-in #{wording}" do
+        limited_admin_token(kind, admin_org_manager: true)
+        expect(Organization.admin_manager?(@user)).to eq(true)
+        get :index, params: {q: 'bob'}
+        assert_error 'admins only'
+      end
+    end
+
+    it "should refuse the user search to someone acting as an admin manager who is not one" do
+      admin_org = Organization.admin || Organization.create!(admin: true)
+      target = User.create
+      admin_org.add_manager(target.user_name, true)
+      org = Organization.create
+      token_user
+      org.add_manager(@user.user_name, true)
+      org.add_user(target.user_name, false, false)
+      get :index, params: {q: 'bob', as_user_id: target.global_id}
+      expect(assigns[:true_user]).to eq(@user)
+      expect(assigns[:api_user]).to eq(target)
+      assert_error 'admins only'
+    end
+  end
+
+  describe "update_2fa where 2FA is mandatory" do
+    before(:each) do
+      allow(Passwords).to receive(:mandatory_admin_2fa_environment?).and_return(true)
+    end
+
+    it "does not let the account holder turn it off" do
+      token_user
+      @device.settings['2fa'] = {'last_otp' => Time.now.to_i}
+      @device.save!
+      @user.settings['admin'] = true
+      @user.save!
+      expect(@user.state_2fa[:mandatory]).to eq(true)
+      secret = @user.reload.settings['2fa']['secret']
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'disable'}
+      assert_error('2FA is required for this account', 400)
+      expect(@user.reload.settings['2fa']['secret']).to eq(secret)
+    end
+
+    it "does not let someone else turn it off" do
+      token_user
+      target = User.create
+      target.settings['admin'] = true
+      target.save!
+      User.link_supervisor_to_user(@user, target, nil, true)
+      expect(target.state_2fa[:mandatory]).to eq(true)
+      secret = target.reload.settings['2fa']['secret']
+      post :update_2fa, params: {'user_id' => target.global_id, 'action_2fa' => 'disable'}
+      assert_error('2FA is required for this account', 400)
+      expect(target.reload.settings['2fa']['secret']).to eq(secret)
+    end
+
+    it "still lets an account that is not an admin turn it off" do
+      token_user
+      @device.settings['2fa'] = {'last_otp' => Time.now.to_i}
+      @device.save!
+      @user.assert_2fa!
+      expect(@user.state_2fa[:mandatory]).to eq(nil)
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'disable'}
+      json = assert_success_json
+      expect(json['state']).to eq({'required' => false})
+      expect(@user.reload.settings['2fa']).to eq(nil)
+    end
+  end
+
+  describe "update_2fa on the device in use" do
+    it "keeps the device that confirmed the code signed in" do
+      token_user
+      token = @device.tokens[0]
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'enable'}
+      assert_success_json
+      code = ROTP::TOTP.new(@user.reload.settings['tmp_2fa']['secret'], issuer: 'LingoLinq').now
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'confirm', 'code_2fa' => code}
+      json = assert_success_json
+      expect(json['state']).to eq({'required' => true, 'verified' => true})
+      expect(@device.reload.settings['2fa']['last_otp']).to be_a(Integer)
+      res = Device.check_token(token, nil)
+      expect(res[:error]).to eq(nil)
+      expect(res[:user]).to eq(@user)
+    end
+
+    it "signs out the account's other devices when it turns on 2FA" do
+      token_user
+      other = Device.create(user: @user, developer_key_id: 0, device_key: 'other-device')
+      other_token = other.tokens[0]
+      expect(Device.check_token(other_token, nil)[:user]).to eq(@user)
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'enable'}
+      code = ROTP::TOTP.new(@user.reload.settings['tmp_2fa']['secret'], issuer: 'LingoLinq').now
+      post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'confirm', 'code_2fa' => code}
+      assert_success_json
+      expect(Device.check_token(other_token, nil)[:error]).to eq('Invalid token')
+    end
+  end
 end

@@ -18,7 +18,7 @@ import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import { htmlSafe } from '@ember/template';
 import editManager from '../../utils/edit_manager';
-import { art50DisclosureUrl } from '../../utils/article50_gate';
+import { art50DisclosureUrl, needsAiConsent } from '../../utils/article50_gate';
 
 var sidebarActionCodeTemplates = {
   ':timer': ':timer(30s)',
@@ -1047,6 +1047,12 @@ export default Controller.extend({
   premium_voices_supported: computed(function() {
     return capabilities.tts.premium_voices_supported();
   }),
+  // A school handed this child back and no parent has consented (#1063). The server stores AI
+  // prefs as off while this holds (User#process_params), applying the EU rule first, so the
+  // EU consent step keeps priority here too.
+  schoolHandoffAiBlocked: computed('model.school_handoff_ai_blocked', 'euAiConsentRequired', function() {
+    return !!this.get('model.school_handoff_ai_blocked') && !this.get('euAiConsentRequired');
+  }),
   update_can_record_tags: observer('model.id', function() {
     var _this = this;
     capabilities.nfc.available().then(function(res) {
@@ -1054,6 +1060,13 @@ export default Controller.extend({
     }, function() {
       _this.set('can_record_tags', false);
     });
+  }),
+  // "Keep me logged in on this private device" sets whether this device is trusted, which only the person may change
+  // (app/models/user.rb process_params drops it from anyone else's save, an operator acting as them included). Shown in
+  // Advanced on your own preferences only, and not while someone acts as you (session.as_user_id).
+  show_session_timeout: computed('advanced', 'model', 'appState.sessionUser', 'session.as_user_id', function() {
+    var me = this.get('appState.sessionUser');
+    return !!this.get('advanced') && !this.get('session.as_user_id') && same_person(this.get('model'), me, me);
   }),
   actions: {
     plus_minus: function(direction, attribute) {
@@ -1184,8 +1197,9 @@ export default Controller.extend({
       this.set('pending_preferences.sidebar_boards', activeSidebar);
 
       var _this = this;
-      // Defense: never persist AI enable prefs for EU under-16 without active consent.
-      if(this.get('euAiConsentRequired')) {
+      // Defense: never persist AI enable prefs for EU under-16 without active consent, or for a
+      // handed-back child before a parent consents.
+      if(this.get('euAiConsentRequired') || this.get('schoolHandoffAiBlocked')) {
         ['ai_features_enabled', 'ai_board_generation', 'ai_word_prediction', 'ai_board_suggestions', 'ai_symbol_search'].forEach(function(key) {
           _this.set('pending_preferences.' + key, false);
         });
@@ -1212,6 +1226,10 @@ export default Controller.extend({
             if(['string', 'boolean', 'number'].indexOf(typeof(pending[key][dkey])) != -1) {
               if(pending[key][dkey] != orig[key][dkey]) {
                 user.set('preferences.device.' + dkey, pending[key][dkey]);
+                // The person changed "Keep me logged in on this private device": stamp the explicit choice
+                // (utils/trust_choice.js). The control is shown only on your own account; the server drops the
+                // value from anyone else's save.
+                if(dkey === 'long_token') { record_trust_choice(user, pending[key][dkey]); }
               }
             } else if(pending[key][dkey] == null) {
               if(orig[key][dkey] == null) { } else {
@@ -1236,7 +1254,7 @@ export default Controller.extend({
         }
       }
       // Ensure forced-off AI prefs are written even when orig was also false/nil.
-      if(this.get('euAiConsentRequired')) {
+      if(this.get('euAiConsentRequired') || this.get('schoolHandoffAiBlocked')) {
         ['ai_features_enabled', 'ai_board_generation', 'ai_word_prediction', 'ai_board_suggestions', 'ai_symbol_search'].forEach(function(key) {
           user.set('preferences.' + key, false);
         });
@@ -1249,6 +1267,7 @@ export default Controller.extend({
         _this.set('status', null);
         if(user.get('id') == app_state.get('currentUser.id')) {
           app_state.set('currentUser', user);
+        } else { reload_live_user_if_other_record(user, app_state); // the same person under the other record ('self' vs the real id, utils/backend_user_id.js)
         }
         if(!skip_redirect) {
           _this.router.transitionTo('user', user.get('user_name'));
@@ -1258,6 +1277,16 @@ export default Controller.extend({
       });
     },
     ai_feature_click: function(prefKey, event) {
+      // Hand-back block: stop a turn-on and say why. A turn-off keeps its native toggle, since
+      // cancelling the click would put the tick back.
+      if(this.get('schoolHandoffAiBlocked')) {
+        if(!this.get('pending_preferences.' + prefKey)) {
+          if(event && event.preventDefault) { event.preventDefault(); }
+          this.set('handoffAiRefused', true);
+        }
+        this.set('pending_preferences.' + prefKey, false);
+        return;
+      }
       // Without EU consent gate, allow the native checkbox toggle + sync Ember.
       if(!this.get('euAiConsentRequired')) {
         if(event && event.target && typeof event.target.checked === 'boolean') {
@@ -1299,6 +1328,19 @@ export default Controller.extend({
     },
     resend_eu_ai_parental_consent: function() {
       this.send('open_eu_ai_parental_consent_modal', 'ai_features_enabled');
+    },
+    // Opens the one-time AI notice, which also asks the account holder to agree to
+    // the AI data-sharing disclosure (#1136). The model here can be a different record
+    // from the session user's, so once the agreement is recorded (the notice clears
+    // needsAiConsent on the session user) clear the line shown on this page too.
+    open_ai_consent: function() {
+      var _this = this;
+      modal.open('ai-disclosure', { scannable: true }).then(function() {
+        if(_this.isDestroyed || _this.isDestroying) { return; }
+        if(!needsAiConsent(_this.get('appState'))) {
+          _this.set('model.ai_consent_required', false);
+        }
+      }, function() { });
     },
     cancelSave: function() {
       this.set('advanced', false);
@@ -1495,3 +1537,6 @@ export default Controller.extend({
     }
   }
 });
+import { record_trust_choice } from '../../utils/trust_choice'; // at the end so the lint baseline rows keep their lines
+
+import { reload_live_user_if_other_record, same_person } from '../../utils/backend_user_id';

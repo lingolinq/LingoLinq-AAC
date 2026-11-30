@@ -50,12 +50,12 @@ describe JsonApi::User do
     
     it "should include a correct gravatar url if profile is visible" do
       u = User.create(settings: {'email' => 'bob@example.com', 'public' => true})
-      expect(JsonApi::User.build_json(u)['avatar_url']).to match(/https:\/\/.*\.s3\.amazonaws\.com\/avatars\/avatar-\d\.png/)
+      expect(JsonApi::User.build_json(u)['avatar_url']).to match(%r{\A#{Regexp.escape(JsonApi::Json.absolute_host)}/avatars/avatar-\d\.png\z}) # the app's own copy (Traci, 2026-11-23)
     end
     
     it "should include a silhouette url if profile is not visible" do
       u = User.create(settings: {'email' => 'bob@example.com'})
-      expect(JsonApi::User.build_json(u)['avatar_url']).to match(/https:\/\/.*\.s3\.amazonaws\.com\/avatars\/avatar-\d\.png/)
+      expect(JsonApi::User.build_json(u)['avatar_url']).to match(%r{\A#{Regexp.escape(JsonApi::Json.absolute_host)}/avatars/avatar-\d\.png\z}) # the app's own copy (Traci, 2026-11-23)
     end
 
     it "should include permissions if requested" do
@@ -315,6 +315,32 @@ describe JsonApi::User do
       expect(hash['preferences']['device']['long_token']).to eq(nil)
     end
     
+    # Added 2026-11-05 (offline app shell review): preferences.device.long_token is the "Trust this
+    # Device" choice, and the app keeps the offline shell only when it is true for THIS device. A device
+    # with no preferences of its own borrows another device's (same name, same browser), and must not
+    # borrow that device's trust with them: it reports its own setting, nil until it is chosen.
+    it "reports this device's own trust choice, never one borrowed from a same-name device" do
+      u = User.create
+      trusted = Device.create(:user => u, :developer_key_id => 0, :device_key => "1.111 Chrome for Windows")
+      trusted.settings['long_token'] = true
+      trusted.settings['token_history'] = [1, 2, 3, 4]
+      trusted.save
+      fresh = Device.create(:user => u, :developer_key_id => 0, :device_key => "1.222 Chrome for Windows")
+      u.settings['preferences']['devices'][trusted.unique_device_key] = {'long_token' => true, 'voice' => {'pitch' => 1.5}}
+      u.save
+      hash = JsonApi::User.build_json(u, permissions: u, device: fresh)
+      expect(hash['preferences']['device']['voice']).to eq({'pitch' => 1.5}), 'still borrows the other preferences'
+      expect(hash['preferences']['device']['long_token']).to eq(nil)
+
+      fresh.settings['long_token'] = false
+      fresh.save
+      hash = JsonApi::User.build_json(u, permissions: u, device: fresh)
+      expect(hash['preferences']['device']['long_token']).to eq(false)
+
+      hash = JsonApi::User.build_json(u, permissions: u, device: trusted)
+      expect(hash['preferences']['device']['long_token']).to eq(true), 'the trusted device still reports its own choice'
+    end
+
     it "should include prior home boards but not the current home board only when edit permission is available" do
       u = User.create(:settings => {'public' => true})
       u.settings['all_home_boards'] = [{'key' => 'bob/hat', 'id' => '1_3'}, {'key' => 'bob/cat', 'id' => '1_4'}]
@@ -1005,6 +1031,59 @@ describe JsonApi::User do
         expect(hash['feature_flags']).not_to eq(nil)
         expect(hash['feature_flags']['jump']).to eq(true)
         expect(hash['feature_flags']['slide']).to eq(nil)
+      end
+    end
+
+    describe "site_admin" do
+      it "should be true for a site admin viewing their own record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['site_admin']).to eq(true)
+      end
+
+      it "should be false for an admin organization manager without the site admin setting" do
+        u = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(u.user_name, true)
+        u.reload
+        expect(u.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['admin']).to eq(true)
+        expect(hash['site_admin']).to eq(false)
+      end
+
+      it "should be false, not absent, on a non-admin's own record so a revoked admin's cached value is overwritten" do
+        u = User.create
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash.key?('site_admin')).to eq(true)
+        expect(hash['site_admin']).to eq(false)
+      end
+
+      it "should be absent when someone else views a site admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        other = User.create
+        hash = JsonApi::User.build_json(u, permissions: other)
+        expect(hash.key?('site_admin')).to eq(false)
+      end
+
+      it "should be absent, without raising, for a signed-out viewer of a site admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: nil)
+        expect(hash.key?('site_admin')).to eq(false)
+      end
+
+      it "should be absent when the viewer is an unsaved record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: User.new)
+        expect(hash.key?('site_admin')).to eq(false)
       end
     end
 

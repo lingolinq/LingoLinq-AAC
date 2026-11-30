@@ -26,7 +26,7 @@ class User < ApplicationRecord
   # Keep in sync with the "Last Updated" date in the Privacy Policy
   # (app/frontend/app/templates/privacy.hbs). Bump when a material change
   # requires users to re-consent.
-  PRIVACY_POLICY_VERSION = '2026-11-06'
+  PRIVACY_POLICY_VERSION = '2026-11-23'
 
   def current_sponsor
     Organization.find_by(id: self.managing_organization_id)
@@ -36,7 +36,7 @@ class User < ApplicationRecord
     managing_organization_id.nil? && expires_at && expires_at > Time.now
   end
 
-  before_save :generate_defaults
+  before_save :generate_defaults, :force_blocked_ai_prefs_off
   after_save :track_boards
   after_save :notify_of_changes
 #  replicated_model
@@ -147,6 +147,28 @@ class User < ApplicationRecord
   
   def supporter_registration?
     !['unspecified', 'communicator'].include?(self.registration_type)
+  end
+
+  # Account types that may be sent to the marketing CRM (HubSpot), #1123. An allowlist,
+  # because the type is a value the client sends: anything not named here, including
+  # a type added later, is not sent. 'communicator' is here so that adult AAC users who
+  # registered themselves get the same emails as adult supporters (Scot, 2026-11-23).
+  MARKETING_TRACKABLE_TYPES = %w[therapist parent teacher other eval manually-added-supervisor communicator].freeze
+
+  # True only for an adult account of an allowlisted type: no child-consent record of
+  # any state, not registered as under 16, and recorded as 18 or over at signup.
+  # Anything missing or unreadable means not sent. Separate from
+  # supporter_registration?, which mail and stats still read with its own meaning.
+  def marketing_trackable?
+    s = self.settings.is_a?(Hash) ? self.settings : {}
+    prefs = s['preferences']
+    type = prefs.is_a?(Hash) ? prefs['registration_type'] : nil
+    return false unless type.is_a?(String) && MARKETING_TRACKABLE_TYPES.include?(type)
+    return false if s['coppa'].present?
+    reg = s['registration']
+    return false unless reg.is_a?(Hash)
+    return false if reg['under_16']
+    reg['adult_at_signup'] == true
   end
 
   # Analytics / third-party tracking preference (GDPR). After +process_params+, stored as boolean via +process_boolean+;
@@ -420,6 +442,18 @@ class User < ApplicationRecord
       coppa_parental_consent_declined?
   end
 
+  # A school handed this account back to the family (#1063). begin_family_offboarding_consents!
+  # writes school_authorization_ended only for an attested or assumed under-13, so the school's
+  # authorization is gone and nothing has replaced it until a parent consents. It also writes it,
+  # with basis 'none_on_file', for an attested under-13 released with no school_authorization. It never blocks
+  # access; FeatureFlags.coppa_blocks_ai_for? and CoppaSentryScrub.child_user? read it. The EU AI
+  # consent counts, because it is the only consent an EU family can give for this account.
+  def school_handoff_blocks_ai?
+    ended = self.settings && self.settings['school_authorization_ended']
+    return false unless ended.is_a?(Hash) && ended.present?
+    !coppa_parental_consent_active? && !eu_ai_parental_consent_active?
+  end
+
   # Compliance Kernel profile for this user (nil when flag OFF).
   def compliance_profile(request: nil)
     return nil unless FeatureFlags.compliance_workflow_kernel_enabled?
@@ -528,6 +562,8 @@ class User < ApplicationRecord
   # Under-13 needs family COPPA when leaving an org. Prefer manager-attested
   # birth month/year from the remove dialog; also repair pending/revoked COPPA.
   # School-authorization alone is NOT enough (org New User has no age).
+  # No longer called by begin_family_offboarding_consents!, which since #1063
+  # never writes settings['coppa'].
   def requires_coppa_offboarding?(attested_under_13: nil)
     return false unless JsonApi::Json.coppa_parental_consent_enabled?
     return false if coppa_parental_consent_active?
@@ -546,34 +582,46 @@ class User < ApplicationRecord
     parent
   end
 
-  # Org seat reclaim → family account. Uses manager-attested birth month/year
-  # from the remove dialog + releasing org jurisdiction (US/EU):
-  # under-13 → COPPA pending (optional parent email);
-  # under-16 → AI prefs off; EU org also sets eu_under_16 for parental re-consent
+  # How long after a hand-back the legacy "sponsorship removed" mail for the same organization is
+  # skipped (UserMailer#organization_unassigned): the school_handoff_notice already told the family.
+  SCHOOL_HANDOFF_NOTICE_SUPERSEDES = 7.days
+
+  # Org seat reclaim → family account (#1063). Uses manager-attested birth month/year from the
+  # remove dialog + releasing org jurisdiction (US/EU):
+  # under-13 with school_authorization on file → the school authorization ends and the account
+  # is sent an informational notice (RemoteAction notify_school_handoff). Nothing gates access:
+  # settings['coppa'] is never written here, so a signup or revoked consent record stays as it was.
+  # under-16 (and under-13) → AI prefs off; EU org also sets eu_under_16 for parental re-consent
   # when they re-enable AI in preferences.
   # force_under_13: automated license expiry (no manager attestation) when
-  # school_authorization is still on file.
-  # skip_if_supported_elsewhere: re-check, under this method's user lock, that no other
-  # organization still supports the student (License.active_seat_elsewhere?). The callers check
-  # before calling, but a claim can seat the student between that check and this lock;
-  # Organization#claim_user takes the same user lock to seat them, so the answer here is
-  # current. When another organization does support them, only the age attestation is recorded
-  # and nothing else changes; the method returns false.
-  def begin_family_offboarding_consents!(org: nil, parent_email: nil, actor: nil, birth_month: nil, birth_year: nil, force_under_13: false, skip_if_supported_elsewhere: false)
+  # school_authorization is still on file; recorded as age_basis 'unknown_assumed_under_13'.
+  # skip_if_supported_elsewhere: re-check, under this method's user lock, that no organization
+  # still sponsors the student (License.sponsored_elsewhere?, with departing_had_link passed
+  # through). The callers check before calling, and this re-check sees any claim that finished
+  # before the lock. It does not close the window while a claim is in flight:
+  # Organization#claim_user writes the seat under the same user lock but the link after it, and
+  # a seat without its link does not count (accepted, #1063 Q2). When an organization does
+  # sponsor them, only the age attestation is recorded and nothing else changes; the method
+  # returns false.
+  def begin_family_offboarding_consents!(org: nil, actor: nil, birth_month: nil, birth_year: nil, force_under_13: false, skip_if_supported_elsewhere: false, departing_had_link: false)
     attested_under_13 = self.class.age_under_threshold?(
       birth_month: birth_month, birth_year: birth_year, age: 13
     )
-    attested_under_13 = true if force_under_13 && attested_under_13.nil?
+    age_basis = attested_under_13.nil? ? nil : 'attested'
+    if force_under_13 && attested_under_13.nil?
+      attested_under_13 = true
+      age_basis = 'unknown_assumed_under_13'
+    end
     attested_under_16 = self.class.age_under_threshold?(
       birth_month: birth_month, birth_year: birth_year, age: 16
     )
     org_jurisdiction = org.respond_to?(:jurisdiction) ? org.jurisdiction : nil
-    did_coppa = false
+    did_handoff = false
     did_ai = false
-    send_coppa_email = false
+    did_block = false
     self.with_lock(requires_new: true) do
       self.settings ||= {}
-      if skip_if_supported_elsewhere && License.active_seat_elsewhere?(self, org)
+      if skip_if_supported_elsewhere && License.sponsored_elsewhere?(self, org, departing_had_link: departing_had_link)
         if birth_month.present? && birth_year.present?
           stamp_offboarding_age_attestation(birth_month, birth_year, org_jurisdiction)
           self.save!
@@ -598,68 +646,86 @@ class User < ApplicationRecord
             )
           end
         end
-      end
-
-      if requires_coppa_offboarding?(attested_under_13: attested_under_13)
-        school = self.settings['school_authorization']
-        if school.is_a?(Hash) && school.present?
-          ended = school.dup
-          ended['ended_at'] = Time.now.utc.iso8601
-          ended['ended_org_id'] = org && org.global_id
-          self.settings['school_authorization_ended'] = ended
-          self.settings.delete('school_authorization')
-        end
-        parent = parent_email.to_s.strip
-        started_at = Time.now.utc.iso8601
-        deadline_at = 14.days.from_now.utc.iso8601
-        blob = {
-          'pending_parent_consent' => true,
-          'offboarding' => true,
-          'offboarding_started_at' => started_at,
-          'offboarding_deadline_at' => deadline_at
-        }
-        if parent.present?
-          parent = self.class.validate_parent_consent_email!(
-            parent,
-            child_email: (self.settings['email'] || '')
-          )
-          blob['parent_email'] = process_string(parent)
-          blob['parent_consent_token'] = GoSecure.nonce('parent_consent')
-          blob['parent_consent_expires_at'] = deadline_at
-          blob['needs_parent_email'] = false
-          send_coppa_email = true
+      elsif age_basis == 'unknown_assumed_under_13'
+        # An assumed under-13 is also under 16: set eu_under_16 the way the branch above does for a
+        # known age, so turning AI back on goes through EU parental consent (#1063 finding 4).
+        # Nothing else in registration is written for an age that was never attested.
+        eu = if org && org.respond_to?(:eu_jurisdiction?) && org.eu_jurisdiction?
+          true
+        elsif org && org.respond_to?(:us_jurisdiction?) && org.us_jurisdiction?
+          false
         else
-          blob['needs_parent_email'] = true
+          country = registration_country
+          !!(country && LingoLinq::Jurisdiction.eu?(country))
         end
-        self.settings['coppa'] = blob
-        did_coppa = true
+        if eu
+          self.settings['registration'] ||= {}
+          self.settings['registration']['eu_under_16'] = true
+        end
       end
 
-      # Under-16: turn AI prefs off now. No parent email at remove — for EU
-      # orgs, parental consent runs when they try to turn AI back on.
-      if attested_under_16 || eu_under_16?
+      # The transition fires only while school_authorization is on file and removes it in the same
+      # locked write, so a repeat finds nothing to end and sends no second notice.
+      school = self.settings['school_authorization']
+      if attested_under_13 && school.is_a?(Hash) && school.present? &&
+         JsonApi::Json.coppa_parental_consent_enabled? && !coppa_parental_consent_active?
+        now = Time.now.utc.iso8601
+        ended = school.dup
+        ended['ended_at'] = now
+        ended['ended_org_id'] = org && org.global_id
+        ended['age_basis'] = age_basis
+        ended['handoff_notice_at'] = now if org
+        self.settings['school_authorization_ended'] = ended
+        self.settings.delete('school_authorization')
+        did_handoff = true
+      elsif attested_under_13 && !(school.is_a?(Hash) && school.present?) &&
+            JsonApi::Json.coppa_parental_consent_enabled? && !coppa_parental_consent_active? &&
+            self.settings['school_authorization_ended'].blank?
+        # An attested under-13 with no school_authorization on file (an organization account from
+        # before the stamping, or a signup that claimed 13 or older). There is no school
+        # authorization to end and no hand-back notice, but the release leaves the account with no
+        # consent for AI, so record the same block school_handoff_blocks_ai? reads. No
+        # handoff_notice_at: recent_school_handoff_notice_for? stays false and the legacy
+        # organization_unassigned mail still goes. Review of eb136f283, finding 1.
+        self.settings['school_authorization_ended'] = {
+          'basis' => 'none_on_file',
+          'ended_at' => Time.now.utc.iso8601,
+          'ended_org_id' => org && org.global_id,
+          'age_basis' => age_basis
+        }
+        did_block = true
+      end
+
+      # Under-16, and an under-13 whose age is only assumed: turn AI prefs off now. An EU under-16 needs
+      # parental consent to turn them back on; a handed-back child stays off until a parent consents.
+      if attested_under_16 || attested_under_13 || eu_under_16?
         apply_eu_ai_offboarding_reset!
         did_ai = true
       end
 
-      if did_coppa || did_ai || (birth_month.present? && birth_year.present?)
+      if did_handoff || did_ai || did_block || (birth_month.present? && birth_year.present?)
         self.save!
-        if did_coppa
+        if did_handoff
           record_id = SecureRandom.uuid
           AuditEvent.create!(
             user_key: self.global_id,
             data: {
-              'type' => 'parental_consent_offboarding_started',
+              'type' => 'school_authorization_handoff',
               'organization_id' => org && org.global_id,
               'actor_id' => actor && (actor.respond_to?(:global_id) ? actor.global_id : actor),
-              'parent_email_provided' => send_coppa_email,
-              'attested_under_13' => !!attested_under_13,
+              'age_basis' => age_basis,
               'org_jurisdiction' => org_jurisdiction,
               'record_id' => record_id
             },
-            event_type: 'parental_consent_offboarding_started',
+            event_type: 'school_authorization_handoff',
             record_id: record_id
           )
+          # Written in the same lock as the transition, so the notice is recorded exactly when the
+          # hand-back is. The hourly scheduler:dispatch turns it into one mail job
+          # (RemoteAction#process_action); delivery is not retried.
+          if org
+            RemoteAction.create!(path: "#{self.global_id}::#{org.global_id}", act_at: Time.now, action: 'notify_school_handoff')
+          end
         end
         if did_ai
           record_id = SecureRandom.uuid
@@ -679,13 +745,16 @@ class User < ApplicationRecord
         end
       end
     end
-    if did_coppa
-      devices.each(&:invalidate_cached_keys)
-      if send_coppa_email
-        UserMailer.schedule_parent_consent_delivery(:parental_consent_request, self.global_id)
-      end
-    end
-    did_coppa || did_ai
+    did_handoff || did_ai
+  end
+
+  # Was the school_handoff_notice for this organization queued recently enough that the legacy
+  # organization_unassigned mail for the same removal would repeat it?
+  def recent_school_handoff_notice_for?(org)
+    ended = self.settings && self.settings['school_authorization_ended']
+    return false unless org && ended.is_a?(Hash) && ended['ended_org_id'] == org.global_id
+    at = Time.iso8601(ended['handoff_notice_at'].to_s) rescue nil
+    !!(at && at > SCHOOL_HANDOFF_NOTICE_SUPERSEDES.ago)
   end
 
   # Record a manager's birth month/year attestation WITHOUT starting offboarding. Used by
@@ -695,6 +764,10 @@ class User < ApplicationRecord
   # birth date on file as under 13. Writes nothing else (no COPPA, no AI reset, no under_16).
   def record_offboarding_age_attestation!(birth_month: nil, birth_year: nil, org: nil)
     return false unless birth_month.present? && birth_year.present?
+    # A non-sponsoring removal reaches here without Organization#remove_user's date check. A date
+    # age_under_threshold? cannot classify would otherwise count as an age on file for
+    # License.expire_stale_licenses! and stop the assumed-under-13 hand-back.
+    return false if self.class.age_under_threshold?(birth_month: birth_month, birth_year: birth_year, age: 13).nil?
     org_jurisdiction = org.respond_to?(:jurisdiction) ? org.jurisdiction : nil
     self.with_lock(requires_new: true) do
       self.settings ||= {}
@@ -705,6 +778,10 @@ class User < ApplicationRecord
   end
 
   def stamp_offboarding_age_attestation(birth_month, birth_year, org_jurisdiction)
+    # Every caller reaches here, including begin_family_offboarding_consents! with parental consent
+    # off, when Organization#remove_user does not check the date. A date age_under_threshold?
+    # cannot classify would otherwise count as an age on file for License.expire_stale_licenses!.
+    return if self.class.age_under_threshold?(birth_month: birth_month, birth_year: birth_year, age: 13).nil?
     self.settings['registration'] ||= {}
     self.settings['registration']['offboarding_birth_month'] = birth_month.to_i
     self.settings['registration']['offboarding_birth_year'] = birth_year.to_i
@@ -733,6 +810,7 @@ class User < ApplicationRecord
         'offboarding' => offboarding,
         'parent_email' => process_string(parent),
         'parent_consent_token' => GoSecure.nonce('parent_consent'),
+        'ai_disclosures_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION, # the AI notice this request's email carries (#1136)
         'parent_consent_expires_at' => deadline,
         'needs_parent_email' => false
       }
@@ -760,9 +838,9 @@ class User < ApplicationRecord
     true
   end
 
-  # True when an offboarded minor's pending COPPA window has ended (token /
-  # deadline expiry) or the guardian explicitly declined — ready for
-  # export-then-delete. Already-scheduled rows are skipped. An in-flight
+  # True when the guardian declined a legacy offboarding consent request (blobs
+  # written before #1063) — ready for export-then-delete. Already-scheduled rows
+  # are skipped. An in-flight
   # claim (offboarding_export_started_at) also blocks until it goes stale so
   # concurrent callers cannot each run Exporter.export_user.
   OFFBOARDING_EXPORT_CLAIM_STALE = 6.hours
@@ -785,13 +863,9 @@ class User < ApplicationRecord
         # Bad stamp should not permanently block; fall through to due checks.
       end
     end
-    return true if c['parent_consent_declined_at'].present?
-    return false unless c['pending_parent_consent']
-    deadline = c['parent_consent_expires_at'].presence || c['offboarding_deadline_at']
-    return false if deadline.blank?
-    Time.iso8601(deadline) < Time.now.utc
-  rescue ArgumentError
-    false
+    # Only a parent's decline makes an offboarding account due (#1063 D1, D6). A pending request
+    # past its deadline no longer does: consent expiry never deletes an account.
+    c['parent_consent_declined_at'].present?
   end
 
   # Parent declines the pending consent link (same token as grant). Offboarding
@@ -1398,6 +1472,7 @@ class User < ApplicationRecord
       'pending_parent_consent' => true,
       'parent_email' => process_string(parent),
       'parent_consent_token' => GoSecure.nonce('eu_ai_parent_consent'),
+      'ai_disclosures_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION, # the AI notice this request's email carries (#1136)
       'parent_consent_expires_at' => 14.days.from_now.utc.iso8601,
       'requested_features' => features
     }
@@ -1514,6 +1589,21 @@ class User < ApplicationRecord
   # Org offboarding: force AI prefs off and invalidate any EU AI parental
   # consent so family re-enable requires a new parent grant. Caller is
   # responsible for save! / audit when used inside begin_family_offboarding.
+  # The EU under-16 and school hand-back AI rules (#1063) on every save, not only through
+  # process_params, which applies them first and logs them: a save that writes preferences another
+  # way (Subscription#transfer_eval_to through save_with_sync) must not store AI on while the block
+  # holds. Only values that read as on are turned off; an unset key stays unset, since an explicit
+  # off also stops voice transcription (User.ai_features_opted_out?).
+  def force_blocked_ai_prefs_off
+    prefs = self.settings && self.settings['preferences']
+    return true unless prefs.is_a?(Hash)
+    return true unless (eu_under_16? && !eu_ai_parental_consent_active?) || school_handoff_blocks_ai?
+    EU_AI_PREF_KEYS.each do |k|
+      prefs[k] = false if FeatureFlags::AI_PREF_TRUE_VALUES.include?(prefs[k])
+    end
+    true
+  end
+
   def apply_eu_ai_offboarding_reset!
     self.settings ||= {}
     self.settings['preferences'] ||= {}
@@ -1577,7 +1667,97 @@ class User < ApplicationRecord
   # Sources accepted by grant_ai_consent!. Anything else raises ArgumentError so
   # Phase 3 controllers cannot silently widen the surface by passing an arbitrary
   # value pulled from params. New sources must be added here explicitly.
-  AI_CONSENT_SOURCES = %w[email_link in_app admin_backfill].freeze
+  AI_CONSENT_SOURCES = %w[email_link in_app admin_backfill registration].freeze
+
+  # Sources where the account holder acts for their own account (Scot, 2026-11-17:
+  # agreement at registration, and one click for an existing account). Every other
+  # source is someone else acting (a parent's emailed link, an admin backfill).
+  AI_CONSENT_SELF_SOURCES = %w[registration in_app].freeze
+
+  # True when this account's AI data-sharing consent has to come from a parent or
+  # guardian, never from the account itself: any COPPA record at all (pending,
+  # approved, declined or revoked), an EU under-16 registration, an ended school
+  # authorization (#1063), or an account a school created with no age on file
+  # showing 13 or over. That last rule is the one
+  # License uses when a seat ends (school authorization and no birth month means
+  # treat as under 13): a school-created account that has left its district must not
+  # be able to agree for itself.
+  def ai_consent_parent_route?
+    coppa = self.settings && self.settings['coppa']
+    return true if coppa.is_a?(Hash) && coppa.present?
+    # A child the school handed back (#1063), or an attested under-13 released with no school
+    # authorization: the release writes school_authorization_ended and no COPPA record, so it
+    # counts here as the COPPA record did before.
+    ended = self.settings && self.settings['school_authorization_ended']
+    return true if ended.is_a?(Hash) && ended.present?
+    school = self.settings && self.settings['school_authorization']
+    if school.is_a?(Hash) && school.present?
+      reg = self.settings['registration'].is_a?(Hash) ? self.settings['registration'] : {}
+      compliance = self.settings['compliance'].is_a?(Hash) ? self.settings['compliance'] : {}
+      under_13 = self.class.age_under_threshold?(
+        birth_month: reg['offboarding_birth_month'] || compliance['birth_month'],
+        birth_year: reg['offboarding_birth_year'] || compliance['birth_year'],
+        age: 13
+      )
+      return true unless under_13 == false
+    end
+    eu_under_16?
+  end
+
+  # Registration route: records the consent the account holder gave by agreeing to
+  # the terms at signup. Called only by the public signup controllers, never from
+  # process_params (which also runs on every later update). +shown_version+ is the
+  # disclosure version the signup form says it showed next to the agreement: a form
+  # that showed none, or not the current one, creates the account and records
+  # nothing here. Returns false, and
+  # records nothing, when the terms were not agreed, when the account is on the
+  # parent route, or when a district created or already holds the account. Never
+  # raises into the signup request: a failure is logged and AI simply stays off
+  # until the account agrees in the app.
+  def record_registration_ai_consent!(shown_version:, ip: nil, user_agent: nil)
+    return false unless shown_version.to_s =~ /\A\d+\z/ && shown_version.to_i == LingoLinq::AiConsentDisclosures::CURRENT_VERSION
+    return false unless self.settings && self.settings['terms_agreed'].present?
+    return false if ai_consent_parent_route?
+    return false if self.settings['authored_organization_id'].present?
+    return false if Organization.attached_orgs(self).any? { |o| o['type'] == 'user' }
+    grant_ai_consent!(
+      disclosures_version: LingoLinq::AiConsentDisclosures::CURRENT_VERSION,
+      granted_by: 'account_holder',
+      source: 'registration',
+      ip: ip,
+      user_agent: user_agent,
+      granted_by_user_id: self.global_id
+    )
+  rescue ArgumentError, ActiveRecord::ActiveRecordError => e
+    Rails.logger.error("registration AI consent not recorded for #{self.global_id}: #{e.class}")
+    false
+  end
+
+  # Parent route: records the AI consent that comes with a parent's or guardian's
+  # approval through their emailed link. The parent's address stays in the approval
+  # record it already lives in; it is not copied here. Never raises into the
+  # approval page.
+  #
+  # `request` names the approval record the parent just completed ('coppa' or
+  # 'eu_ai_parental_consent'). The consent is recorded only when that request was
+  # stamped with the current disclosure version when it was made, which is what says
+  # its email carried the AI notice. A link sent before the notice existed, or under
+  # an earlier disclosure version, approves the account and records no AI consent.
+  def record_parent_ai_consent!(request:, ip: nil, user_agent: nil)
+    blob = self.settings.is_a?(Hash) ? self.settings[request.to_s] : nil
+    stamped = blob.is_a?(Hash) ? blob['ai_disclosures_version'] : nil
+    return false unless stamped == LingoLinq::AiConsentDisclosures::CURRENT_VERSION
+    grant_ai_consent!(
+      disclosures_version: LingoLinq::AiConsentDisclosures::CURRENT_VERSION,
+      granted_by: 'parent',
+      source: 'email_link',
+      ip: ip,
+      user_agent: user_agent
+    )
+  rescue ArgumentError, ActiveRecord::ActiveRecordError => e
+    Rails.logger.error("parent AI consent not recorded for #{self.global_id}: #{e.class}")
+    false
+  end
 
   # Sources accepted by revoke_ai_consent!. Kept separate from grant sources
   # because the valid actors for revocation (parent, admin, automated system)
@@ -1623,9 +1803,19 @@ class User < ApplicationRecord
     # that a later valid grant can't repair), and a string version would make the
     # stale-version check lexicographic. Raises 'invalid_disclosures_version'.
     disclosures_version = ai_consent_normalize_version!(disclosures_version)
-    if granted_by_user_id.present?
-      granted_by_user_id = normalize_ai_consent_granted_by_user_id!(granted_by_user_id)
-      raise ArgumentError, 'self_grant_forbidden' if granted_by_user_id == self.global_id
+    granted_by_user_id = normalize_ai_consent_granted_by_user_id!(granted_by_user_id) if granted_by_user_id.present?
+    if AI_CONSENT_SELF_SOURCES.include?(source) && (granted_by_user_id.blank? || granted_by_user_id == self.global_id)
+      # The account holder acting for their own account: allowed, except where the
+      # consent has to come from a parent or guardian. A missing grantor id counts
+      # as the account itself, so leaving the id out cannot get a parent-route
+      # account past this.
+      raise ArgumentError, 'parental_consent_required' if ai_consent_parent_route?
+    elsif source == 'registration'
+      # Registration is only ever the new account agreeing for itself.
+      raise ArgumentError, 'invalid_granted_by_user_id'
+    elsif granted_by_user_id == self.global_id
+      # Every other source is someone else acting (a parent's link, an admin backfill).
+      raise ArgumentError, 'self_grant_forbidden'
     end
 
     res = false
@@ -2267,12 +2457,12 @@ class User < ApplicationRecord
   
   def generated_avatar_url(override_url=nil)
     id = self.id || 0
-    # In development, use local paths; in production, use S3
+    # In development, use local paths; elsewhere the app's own copy, as a full address
+    # (app/models/concerns/default_avatar.rb)
     if Rails.env.development?
       fallback = "/avatars/avatar-#{id % 10}.png"
     else
-      bucket = ENV['STATIC_S3_BUCKET'] || "lingolinq"
-      fallback = "https://#{bucket}.s3.amazonaws.com/avatars/avatar-#{id % 10}.png"
+      fallback = DefaultAvatar.url(id)
     end
 
     # In development, use local /avatars/ paths for the default image, but still expose a
@@ -2291,7 +2481,7 @@ class User < ApplicationRecord
       fallback
     elsif url && url != 'default'
       # NOTE: somewhere we should enforce that it's coming from a reliable location, or provide a fallback
-      url
+      DefaultAvatar.on_app_host(url) # a stored bucket default avatar is served from the app
     elsif self.settings['email'] && false
       # TODO: gravatar seems to be breaking on iOS-only all of the sudden
       email_md5 = Digest::MD5.hexdigest(self.settings['email'])
@@ -2303,6 +2493,8 @@ class User < ApplicationRecord
   
   def prior_avatar_urls
     res = self.settings && self.settings['prior_avatar_urls']
+    # A new list: default avatars served from the app, and the saved list is no longer appended to
+    res = res.map { |url| DefaultAvatar.on_app_host(url) } if res
     current = generated_avatar_url
     default = generated_avatar_url('default')
     if (res && res.length > 0) || current != default
@@ -2462,15 +2654,20 @@ class User < ApplicationRecord
     end
   end
 
+  # How many liked boards are listed, counted from the first one liked. The offline sync saves the listed
+  # boards (app/frontend/app/utils/offline_sync_seeds.js), so a liked board past this is not kept offline.
+  LIKED_BOARD_REFS_LIMIT = 50
+
   def starred_board_refs
     refs = []
     user = self
     brds = {}
-    Board.find_all_by_global_id((user.settings['starred_board_ids'] || [])[0, 25]).each do |b|
+    listed_ids = (user.settings['starred_board_ids'] || [])[0, LIKED_BOARD_REFS_LIMIT]
+    Board.find_all_by_global_id(listed_ids).each do |b|
       brds[b.global_id] = b
       brds[b.global_id(true)] = b
     end
-    (user.settings['starred_board_ids'] || []).each do |id|
+    listed_ids.each do |id|
       brd = brds[id]
       if brd
         id = brd.global_id
@@ -2722,13 +2919,17 @@ class User < ApplicationRecord
         'policy_version' => PRIVACY_POLICY_VERSION
       }
     end
-    if params['avatar_url'] && (params['avatar_url'].match(/^http/) || params['avatar_url'] == 'fallback')
+    avatar_param = params['avatar_url']
+    # The person's own default avatar is saved as 'fallback', never as an address tied to one host
+    # or bucket (the client sends avatar_url back on every save).
+    avatar_param = 'fallback' if DefaultAvatar.index(avatar_param) == (self.id || 0) % DefaultAvatar::COUNT
+    if avatar_param && (avatar_param.match(/^http/) || avatar_param == 'fallback')
       if self.settings['avatar_url'] && self.settings['avatar_url'] != 'fallback'
         self.settings['prior_avatar_urls'] ||= []
         self.settings['prior_avatar_urls'] << self.settings['avatar_url']
         self.settings['prior_avatar_urls'].uniq!
       end
-      self.settings['avatar_url'] = params['avatar_url']
+      self.settings['avatar_url'] = DefaultAvatar.stored(avatar_param)
     end
     if params['external_device']
       self.settings['external_device'] = params['external_device']
@@ -2816,6 +3017,7 @@ class User < ApplicationRecord
           'pending_parent_consent' => true,
           'parent_email' => process_string(parent),
           'parent_consent_token' => GoSecure.nonce('parent_consent'),
+          'ai_disclosures_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION, # the AI notice this request's email carries (#1136)
           'parent_consent_expires_at' => 14.days.from_now.utc.iso8601
         }
         # COPPA: a child cannot acknowledge the Privacy Policy on its own. Drop
@@ -2847,9 +3049,19 @@ class User < ApplicationRecord
         under_16 = classified_under_16
       end
       eu_under_16 = !!(country && LingoLinq::Jurisdiction.eu?(country) && under_16)
+      # A yes/no "18 or over at signup", worked out from the birth month and year the
+      # signup form sends; the date itself is not kept. True ONLY when a usable date
+      # says 18 or over. No date, or an unusable one, is false: it never falls back
+      # to the self-declared under-16 flag. Read by marketing_trackable? (#1123).
+      adult_at_signup = User.age_under_threshold?(
+        birth_month: birth_month,
+        birth_year: birth_year,
+        age: 18
+      ) == false
       self.settings['registration'] = {
         'under_16' => under_16,
         'eu_under_16' => eu_under_16,
+        'adult_at_signup' => adult_at_signup,
         'registered_at' => Time.now.utc.iso8601
       }
       # Compliance Kernel: persist birth month/year + jurisdiction declaration when
@@ -2924,7 +3136,13 @@ class User < ApplicationRecord
     # secret, so self-service password changes always failed with "incorrect
     # current password". Only an explicitly-absent (nil) value is a no-op.
     unless params['valet_login'].nil?
-      if process_boolean(params['valet_login'])
+      if process_boolean(params['valet_login']) && valet_blocked_for_role?
+        # Valet stays off for these accounts: any stored valet password is cleared and a new one
+        # is ignored. This is not an error, because the client re-sends valet_login (and, after a
+        # failed save, a typed valet_password) on every later save of the record, so refusing
+        # here would make all of them fail.
+        self.set_valet_password(false)
+      elsif process_boolean(params['valet_login'])
         if params['valet_password'].present? && !password_meets_minimum?(params['valet_password'])
           add_processing_error("password too short")
           return false
@@ -3000,7 +3218,16 @@ class User < ApplicationRecord
       EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
       product_improvement_keys.each { |k| self.settings['preferences'][k] = false }
     end
-    if eu_under_16? && !eu_ai_parental_consent_active?
+    eu_ai_forced = eu_under_16? && !eu_ai_parental_consent_active?
+    if eu_ai_forced
+      EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
+    end
+    # A child a school handed back (#1063) gets the same treatment until a parent consents: the
+    # server gate (FeatureFlags.coppa_blocks_ai_for?) is read for the signed-in person, so a
+    # stored "on" would still reach AI when a supervisor speaks as the child. The preferences
+    # page shows why the switch stays off (json 'school_handoff_ai_blocked').
+    handoff_ai_forced = !eu_ai_forced && school_handoff_blocks_ai?
+    if handoff_ai_forced
       EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
     end
     if eu_under_16?
@@ -3010,7 +3237,8 @@ class User < ApplicationRecord
     # when, and the old and new value. Compared after normalization and the EU
     # override above, so a save that omits the keys, repeats a value, or sends a
     # dropped blank records nothing. A value the EU rule set, rather than the
-    # one this save asked for, is marked 'source' => 'eu_forced'.
+    # one this save asked for, is marked 'source' => 'eu_forced' ('handoff_forced'
+    # for the hand-back rule).
     EU_AI_PREF_KEYS.each do |key|
       before = ai_prefs_before[key]
       after = self.settings['preferences'][key]
@@ -3020,7 +3248,7 @@ class User < ApplicationRecord
       # request with no signed-in user (a sign-up) to a fixed system actor.
       whodunnit = PaperTrail.request.whodunnit
       updater_id = if non_user_params['updater'] then non_user_params['updater'].global_id
-                   elsif forced then 'system:eu_rule'
+                   elsif forced then (handoff_ai_forced ? 'system:handoff_rule' : 'system:eu_rule')
                    elsif whodunnit.to_s.start_with?('unauthenticated') then 'system:unauthenticated'
                    else whodunnit end
       entry = {
@@ -3030,7 +3258,7 @@ class User < ApplicationRecord
         'to' => after,
         'timestamp' => Time.now.utc.iso8601
       }
-      entry['source'] = 'eu_forced' if forced
+      entry['source'] = (handoff_ai_forced ? 'handoff_forced' : 'eu_forced') if forced
       entry['operator'] = non_user_params['operator'].global_id if non_user_params['operator']
       self.settings['confirmation_log'] ||= []
       self.settings['confirmation_log'] << entry
@@ -3174,12 +3402,8 @@ class User < ApplicationRecord
               hash = GoSecure.nonce('contact_hash')[0, 8]
             end
             contact_type = action['value']['contact'].match(/\@/) ? 'email' : 'sms'
-            image_url = action['value']['image_url']
-            if !image_url
-              bucket = ENV['STATIC_S3_BUCKET'] || "lingolinq"
-              id = hash.hex.to_i
-              image_url = "https://#{bucket}.s3.amazonaws.com/avatars/avatar-#{id % 10}.png"
-            end
+            image_url = DefaultAvatar.stored(action['value']['image_url'])
+            image_url ||= DefaultAvatar.path(hash.hex.to_i)
             action['value']['contact'].strip!
             ref = action['value']['contact'].strip.downcase
             ref = ref.gsub(/[^\d\+\,]/, '') if contact_type == 'sms'
@@ -3856,9 +4080,51 @@ class User < ApplicationRecord
         device['voice']['voice_uris'] = voice_uris.uniq[0, 10]
         device['voice'].delete('voice_uri')
       end
+      # The client's stamp of an explicit Trust/Shared answer is a request marker: never stored in preferences or echoed
+      # (the device row keeps the newest accepted one, below).
+      chosen_at = device.delete('long_token_chosen_at')
+      # Only the person may change whether their device is trusted (Traci, 2026-11-13). users#update writes a
+      # supervisor's device preferences onto the person's most recent device (Api::UsersController#update), and a
+      # trusted row gets no organization idle timeout on later sign-ins (Device#generate_token!). So a save from anyone
+      # else (another updater, an operator acting for the person, or a device that is not theirs) drops the trust
+      # fields; their other device preferences are still saved. A call with no updater is server code, unchanged.
+      trust_updater = non_user_params['updater']
+      trust_device = non_user_params['device']
+      if (trust_updater && trust_updater.id != self.id) || non_user_params['operator'] || (trust_device && trust_device.user_id != self.id)
+        device.delete('long_token')
+        device.delete('asserted')
+      end
       if non_user_params['device'] && device['long_token'] != nil
-        non_user_params['device'].settings['long_token'] = !!device['long_token']
-        non_user_params['device'].settings['long_token_set'] = true
+        # Only the person's own saves reach here (a supervisor's or an operator's save had long_token dropped above).
+        # Of those, only an explicit answer with a counted stamp records long_token_owner_choice, which is what lets a
+        # trusted browser device drop the organization's idle timeout (Device#clean_old_keys). Any other change of the
+        # value clears it; an unchanged echo leaves it as it is. Known limit: a stale own save (another tab still
+        # holding the old value) still changes the value itself, only not the owner choice.
+        dev = non_user_params['device']
+        value = !!device['long_token']
+        updater = non_user_params['updater']
+        # The stamp is the device's clock, which on a tablet can be off by more than 10 minutes (review of #1268,
+        # 2026-11-13). It counts when it is newer than the last answer this device recorded (kept server-side in
+        # long_token_choice_stamp; JsonApi::Device does not expose it), so a save older than the last recorded answer,
+        # a retried or replayed one included, does not. One exception: when the stored stamp is ahead of server time by
+        # more than 10 minutes (a fast clock since corrected), an answer within 10 minutes of server time counts.
+        # Limits: the first stamped answer on a device counts at any age; a clock that went slow after an answer was
+        # recorded is refused until it passes that stamp; after a fast-clock answer, a correct-clock answer in the 10
+        # minutes before the stored stamp is refused; a second answer in the same second is refused. A refusal leaves
+        # the value written but not as the owner's choice. The stored stamp only moves forward.
+        stamped = chosen_at.to_s.match?(/\A\d+\z/)
+        last_stamp = dev.settings['long_token_choice_stamp'].to_i
+        corrected_clock = last_stamp > Time.now.to_i + 10.minutes.to_i && (Time.now.to_i - chosen_at.to_i).abs <= 10.minutes.to_i
+        fresh_stamp = stamped && (chosen_at.to_i > last_stamp || corrected_clock)
+        own_answer = fresh_stamp && updater && updater.id == self.id && !non_user_params['operator'] && dev.user_id == self.id
+        if own_answer
+          dev.settings['long_token_owner_choice'] = value
+          dev.settings['long_token_choice_stamp'] = [chosen_at.to_i, last_stamp].max
+        elsif dev.settings['long_token'] != value
+          dev.settings['long_token_owner_choice'] = false
+        end
+        dev.settings['long_token'] = value
+        dev.settings['long_token_set'] = true
         if device['asserted']
           non_user_params['device'].settings.delete('temporary_device')
           # Eval accounts are only allowed to be logged into one device at a time
@@ -3908,6 +4174,10 @@ class User < ApplicationRecord
     end
   end
 
+  # `library_board['like_copy']` (the sign-up starter, lib/user_board_provisioner.rb): after the copy, like
+  # this account's copy as well, so the offline sync keeps one core board from the first sync. The flag rides on
+  # this job rather than a job of its own so that a worker still on older code during a deploy copies the
+  # starter as before and only skips the like; nothing it does not know is scheduled (review of fe22582ea).
   def copy_board_to_library(library_board, updater_id, symbol_library=nil)
     original = library_board && Board.find_by_path(library_board['id'])
     updater = User.find_by_path(updater_id)
@@ -3916,6 +4186,7 @@ class User < ApplicationRecord
     existing = self.boards.where(parent_board: original).order('id DESC').first
     if existing && ((existing.settings['swapped_library'] || 'original') == (symbol_library || 'original'))
       retry_incomplete_library_swap(existing, symbol_library)
+      like_library_copy!(original) if library_board['like_copy']
       return true
     end
 
@@ -3929,6 +4200,27 @@ class User < ApplicationRecord
       copier_id: updater.global_id,
       swap_library: symbol_library
     )
+    like_library_copy!(original) if library_board['like_copy']
+    true
+  end
+
+  # SIGN-UP LIKES THE STARTER BOARD (Traci, 2026-11-11; PR #1268, proposals doc section 16): like this
+  # account's copy of `original` (User#starred_board_refs feeds app/frontend/app/utils/offline_sync_seeds.js).
+  # The person can unlike it. The copy liked is the home board when the person already made a copy of this
+  # board their home (the welcome card can copy while the job runs, and a second copy liked would be a second
+  # tree on every device), otherwise the newest copy.
+  #
+  # Nothing here saves `self`: this row was loaded when the job started (Progress.perform_action), and a save
+  # after a copy that takes seconds would write over anything saved meanwhile (a home board chosen on the
+  # welcome card); the home board is read from a fresh row for the same reason. Board#star schedules
+  # remember_starred_board! in a job of its own, which loads the user fresh.
+  def like_library_copy!(original)
+    fresh = User.find_by(id: self.id) || self
+    prefs = (fresh.settings || {})['preferences'] || {}
+    home = prefs['home_board'] && prefs['home_board']['id'] && Board.find_by_global_id(prefs['home_board']['id'])
+    copy = (home && home.user_id == self.id && home.parent_board_id == original.id) ? home : self.boards.where(parent_board: original).order('id DESC').first
+    return false unless copy
+    copy.star!(self, true) unless copy.starred_by?(self)
     true
   end
 
@@ -4368,13 +4660,18 @@ class User < ApplicationRecord
   end
 
   # Written onto the user at signup only. Existing accounts with an empty stored
-  # sidebar keep default_active_sidebar_boards (no VF84 / Senner) so a deploy
+  # sidebar keep default_active_sidebar_boards (no starter / Senner) so a deploy
   # does not change live speak-mode sidebars or enqueue those trees as sync roots.
+  # The library entry is the starter (Vocal Flair 60; Traci, 2026-11-11, it was Vocal Flair 84), the same
+  # board sign-up copies and likes, so the entry resolves to that one copy (resolve_sidebar_boards_for). The
+  # Spanish starter only under the same gate as the Spanish copy jobs (lib/user_board_provisioner.rb): a
+  # stored entry for a board that is not there stays stored and fails on every sync (review of fe22582ea).
   def self.signup_sidebar_boards(user = nil)
-    vf84 = {
-      'name' => "Vocal Flair 84",
-      'key' => SystemBoardSources.board_key('vocal-flair-84'),
-      'image' => '/images/vocal-flair-84.png',
+    starter_slug = FeatureFlags.signup_spanish_library_boards_enabled?(user) ? SystemBoardSources::SPANISH_STARTER_BOARD_SLUG : SystemBoardSources::STARTER_BOARD_SLUG
+    starter = {
+      'name' => "Vocal Flair 60",
+      'key' => SystemBoardSources.board_key(starter_slug),
+      'image' => '/images/vocal-flair-60.png',
       'home_lock' => false
     }
     senner_key = SystemBoardSources.board_key(SystemBoardSources::SENNER_BAUD_SLUG)
@@ -4383,7 +4680,7 @@ class User < ApplicationRecord
       key = entry['key']
       if key == SystemBoardSources.board_key('keyboard')
         result << localize_signup_sidebar_entry(entry, user)
-        result << vf84
+        result << starter
       elsif key == senner_key
         result << localize_signup_sidebar_entry(entry, user)
       elsif inactive_by_default_sidebar_keys.include?(key)
@@ -4414,7 +4711,13 @@ class User < ApplicationRecord
   def admin?
     self.settings['admin'] == true || Organization.admin_manager?(self)
   end
-  
+
+  # Admins (admin?) and organization managers or assistants (Organization.manager?) cannot use
+  # valet (modeling) login: process_params will not turn it on, and valid_password? refuses it.
+  def valet_blocked_for_role?
+    admin? || Organization.manager?(self)
+  end
+
   def self.default_sidebar_boards
     [
       {'name' => "Yes/No", 'key' => 'lingolinq/yesno', 'image' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/yes_2.png', 'home_lock' => false},

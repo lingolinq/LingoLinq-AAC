@@ -85,6 +85,13 @@ Admission rule for an entry in this file:
   bucket's `== nil` test skips it and existing users still fall to the old value. Pin both halves.
   Symbol: `generate_defaults` in `app/models/user.rb`.
 
+- **`User#admin?` is not site admin.** `admin?` is also true for admin-organization managers, and the
+  user JSON's `admin` key follows it. Site-wide System Settings writes (the default flag list, Canary,
+  Beta, App defaults) need `settings['admin']` itself, so an account can open System Settings and still
+  get "Site admin required" on save. Several checks return 403: read the response body, not the status.
+  A page that must know reads `site_admin` from the user's own record; the user JSON never carries
+  `settings`. Symbol: `require_site_admin!` in `app/controllers/concerns/api/system_settings_access.rb`.
+
 ## Ember reactivity and data
 
 - **`store.push` does not overwrite a dirty `attr('raw')`, and in-place mutation does not dirty it.**
@@ -93,9 +100,11 @@ Admission rule for an entry in this file:
 - **`findRecord(..., {reload: true})` never reaches the network.** The adapter is offline-first and
   ignores ED's reload option; the opt-out is `persistence.force_reload`, set and restored around the
   call. Symbol: `force_reload` in `app/frontend/app/models/base.js`.
-- **`sessionUser.id` is the literal `'self'`.** Compare `global_id` on authorship gates, and never put
-  `self` in a `/users/:id` URL; the server treats it as a username lookup and 404s. Cite
-  `app/frontend/app/serializers/application.js`.
+- **`sessionUser.id` can be the literal `'self'`.** Compare people with `utils/backend_user_id.js`
+  (`same_person`, `backend_user_id`), never by `id`, and send the real id wherever an id is NESTED in a body
+  (`log[user_id]`, `events[].user_id`): the server rewrites only top-level `id`/`*_id` params equal to `'self'`
+  (`ApplicationController#replace_helper_params`, after the token check) and drops or 404s the rest. Cite
+  `app/frontend/app/serializers/application.js` (the pin must stay: section 20 of `2026-11-10_offline-followup-proposals.md`).
 - **Three different "users" exist; pick per purpose.** `sessionUser` is the authenticated account;
   `currentUser` is swapped to the communicator in speak mode (`feature_flags` and personal prefs follow
   it); the `user` route model is the board OWNER in the URL. "Whose page is this" comes from
@@ -305,6 +314,12 @@ Admission rule for an entry in this file:
   rule, column and message hash all match and every moved entry shares one constant offset — then
   re-anchor those specific lines. Regenerating the whole file instead rewrites the timestamp and
   folds in any other session's uncommitted state. Cite `scripts/eslint-todo-gate.js`.
+
+- **Rewording a `# TEMPORARY` comment in `lib/feature_flags.rb` is a spec change.** The spec parses
+  those annotations and compares them with its `TEMPORARY_FORCED_ON` inventory, so a "comment-only"
+  edit turns `rspec` red. Moving a flag off the inventory needs approval (Rule #14) and an inverted
+  "must stay ON" tripwire, as `home_tour` has. Symbol: `temporary_entries` in
+  `spec/lib/feature_flags_spec.rb`.
 
 ## Compliance registers and legal docs
 

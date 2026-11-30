@@ -98,6 +98,89 @@ describe FeatureFlags do
     end
   end
 
+  describe "ai_consent_blocks_ai_for?" do
+    around(:each) do |example|
+      old = ENV['AI_CONSENT_HARD_GATE']
+      ENV.delete('AI_CONSENT_HARD_GATE')
+      example.run
+    ensure
+      ENV['AI_CONSENT_HARD_GATE'] = old
+    end
+
+    let(:current_version) { LingoLinq::AiConsentDisclosures::CURRENT_VERSION }
+
+    def consent(overrides = {})
+      { 'granted_at' => '2026-11-01T00:00:00Z', 'disclosures_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION }.merge(overrides)
+    end
+
+    it "does not block a nil user, matching the sibling gates (no account, no account data)" do
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(nil)).to eq(false)
+    end
+
+    it "blocks an account with no consent record" do
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(User.new(settings: {}))).to eq(true)
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(User.new(settings: nil))).to eq(true)
+    end
+
+    it "blocks a consent recorded against an older disclosure version" do
+      u = User.new(settings: { 'ai_consent' => consent('disclosures_version' => current_version - 1) })
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(u)).to eq(true)
+    end
+
+    it "blocks a revoked consent" do
+      u = User.new(settings: { 'ai_consent' => consent('revoked_at' => '2026-11-02T00:00:00Z') })
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(u)).to eq(true)
+    end
+
+    it "allows a current, unrevoked consent" do
+      u = User.new(settings: { 'ai_consent' => consent })
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(u)).to eq(false)
+    end
+
+    it "is switched off only by AI_CONSENT_HARD_GATE=false" do
+      u = User.new(settings: {})
+      ENV['AI_CONSENT_HARD_GATE'] = 'true'
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(u)).to eq(true)
+      ENV['AI_CONSENT_HARD_GATE'] = 'FALSE'
+      expect(FeatureFlags.ai_consent_blocks_ai_for?(u)).to eq(false)
+    end
+
+    describe "for an account a district manages" do
+      let(:org) { Organization.create(settings: { 'total_licenses' => 2 }) }
+      let(:manager) { User.create }
+      let(:managed) do
+        u = User.create
+        org.add_user(u.user_name, false)
+        u.reload
+      end
+
+      it "blocks until the district has authorized AI, even when the account has its own consent" do
+        managed.settings['ai_consent'] = consent
+        expect(managed.managing_organization).to eq(org)
+        expect(FeatureFlags.ai_consent_blocks_ai_for?(managed)).to eq(true)
+      end
+
+      it "allows once the district has authorized AI, with no consent on the account itself" do
+        org.authorize_ai!(authorized_by: manager)
+        expect(managed.settings['ai_consent']).to eq(nil)
+        expect(FeatureFlags.ai_consent_blocks_ai_for?(managed)).to eq(false)
+      end
+
+      it "blocks again when the district withdraws its authorization" do
+        org.authorize_ai!(authorized_by: manager)
+        org.revoke_ai_authorization!(revoked_by: manager)
+        expect(FeatureFlags.ai_consent_blocks_ai_for?(managed)).to eq(true)
+      end
+
+      it "blocks when the district authorized an older disclosure version" do
+        org.authorize_ai!(authorized_by: manager)
+        org.settings['ai_authorization']['disclosures_version'] = current_version - 1
+        org.save!
+        expect(FeatureFlags.ai_consent_blocks_ai_for?(managed)).to eq(true)
+      end
+    end
+  end
+
   describe "coppa_blocks_ai_for?" do
     around(:each) do |example|
       old = ENV['COPPA_AI_HARD_GATE']
@@ -321,10 +404,12 @@ describe FeatureFlags do
       'portrait_orientation_overlay',
       'sentence_bar_editing',
       'session_resume',
-      'supervising_context_banner',
-      'supervisor_consent_flow',
-      'updates_pill'
+      'supervisor_consent_flow'
     ].freeze
+
+    # Kept ON in production by decision (Traci, 2026-11-29, review of release #1395), so they are
+    # no longer TEMPORARY. See the "production-ON" describe below for their inverted tripwire.
+    PRODUCTION_ON = ['supervising_context_banner', 'updates_pill'].freeze
 
     # Parsed from the source rather than hand-listed a second time: a hand-copied mirror is
     # exactly what drifted in User::BOARD_CATEGORY_KEYS.
@@ -364,6 +449,29 @@ describe FeatureFlags do
       expect(TEMPORARY_FORCED_ON).not_to include('home_tour')
       expect(temporary_entries).not_to include('home_tour'),
         "home_tour was re-annotated TEMPORARY — it is the onboarding path now; see the home_tour specs"
+    end
+
+    it "does not list the production-ON flags, which are permanent rather than temporary" do
+      expect(TEMPORARY_FORCED_ON & PRODUCTION_ON).to eq([])
+      expect(temporary_entries & PRODUCTION_ON).to eq([]),
+        "#{(temporary_entries & PRODUCTION_ON).inspect} re-annotated TEMPORARY. They stay ON in production " \
+        "(Traci, 2026-11-29); see the production-ON specs"
+    end
+  end
+
+  describe "production-ON flags" do
+    # INVERTED TRIPWIRE, like home_tour below. updates_pill (the Card-view Updates pill) and
+    # supervising_context_banner (the supporter "Viewing X's account" pill) were forced ON for
+    # browser validation and are now kept ON in production by decision (Traci, 2026-11-29, review
+    # of release #1395). Removing either from ENABLED is the breaking change.
+    it "are registered as available" do
+      expect(FeatureFlags::AVAILABLE_FRONTEND_FEATURES).to include('updates_pill', 'supervising_context_banner')
+    end
+
+    it "must stay ON for everyone" do
+      expect(FeatureFlags::ENABLED_FRONTEND_FEATURES).to include('updates_pill', 'supervising_context_banner'),
+        "updates_pill or supervising_context_banner was removed from ENABLED_FRONTEND_FEATURES. Both " \
+        "stay ON in production by product decision (2026-11-29); this is not a rollout gate."
     end
   end
 
