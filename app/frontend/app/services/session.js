@@ -73,6 +73,14 @@ export default Service.extend({
 
   confirm_authentication: function(response) {
     var _this = this;
+    // A sign-in still waiting for its 2FA code (missing_2fa, lib/json_api/token.rb) is not a
+    // session: the server accepts its token only for the code check. Saving it let a reload on the
+    // code screen restore it as signed in, with the prompt gone (#1403). The code screen keeps the
+    // token itself (components/login-form.js handle_auth, confirm_2fa); once the code is accepted,
+    // confirm_2fa calls this again with the confirmed token, which is saved below.
+    if(response && response.missing_2fa) {
+      return RSVP.resolve();
+    }
     // Immediately update capabilities.access_token so API requests work right away
     // This is critical for ensuring tokens are sent in subsequent requests
     if(capabilities && response.access_token) {
