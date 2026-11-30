@@ -312,3 +312,16 @@ checked when it has a supervision link to the recipient (`supervised_user_ids`);
 read rule and nothing is quoted. Spec "does not let a supervisor signed in by modeling password (valet mode) quote
 a note into the inbox" (red before the fix: got the note's text). Runs: related suites 954 examples, 0 failures,
 10 pending; user_spec subset 14, 0.
+
+### Full review of #1423 (2026-11-30): `/review-pr` approve with comments; red team (f67b13bc9)
+
+- `/review-pr`: `REVIEWED=range origin/develop (4a22206fed92ee4ecf5253e1003759842f9dc505) ... f67b13bc9
+  (f67b13bc9317a32d5d1f825245101561e81a4e21)`. Three Lows, tested above.
+- Red team: one High, CONFIRMED by its probe, the same valet-mode sender gap found independently; fixed in
+  d1e996c4d (it checked that hunk and the new spec). Everything else clean: email (typed-in, notify, contact paths;
+  `add_contact` matches on `ref`, so an owner cannot repoint a contact hash at their own mailbox, `user.rb:3410-3415`),
+  act-as, reply page, SMS-in, `utterances#reply`, logs#show equivalence, scope normalisation (`device.rb:406`).
+- Trade-off, recorded at the reviewer's request: a supervisor signed in by modeling password (valet mode) now never
+  gets the earlier message quoted when replying to a supervisee's note. Safe direction (valet sessions cannot read
+  logs either), but a loss for that person.
+- Suites at d1e996c4d: 954 examples, 0 failures, 10 pending; user_spec subset 14, 0.
