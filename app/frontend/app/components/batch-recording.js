@@ -256,7 +256,7 @@ export default Component.extend({
     const _this = this;
     if (sound.get('id') && _this.get('phrase.saved_sound_id') === sound.get('id')) { return; }
     if (_this.get('phrase.button_id') && _this.get('phrase.board_id')) {
-      persistence.ajax('/api/v1/boards/' + _this.get('phrase.board_id'), {
+      _this.track_button_save(persistence.ajax('/api/v1/boards/' + _this.get('phrase.board_id'), {
         type: 'POST',
         data: {
           '_method': 'PUT',
@@ -270,7 +270,7 @@ export default Component.extend({
         LingoLinq.store.findRecord('board', data.board.id).then(function(b) { b.reload(); }, function() {});
       }, function() {
         modal.error(i18n.t('error_updating_button', "There was an unexpected error adding the sound to the button"));
-      });
+      }));
     }
   },
 
@@ -447,5 +447,15 @@ export default Component.extend({
     if (!this._upload_token) { return; }
     finish_pending_media(this._upload_token, outcome);
     this._upload_token = null;
+  },
+
+  // Keeps each direct button save on the options the modal was opened with, so the opener
+  // (components/board-actions.js batch_recording) can wait for them before it reloads the board.
+  track_button_save(promise) {
+    const options = this.get('model');
+    if (options && typeof options === 'object') {
+      options.button_saves = (options.button_saves || []).concat([promise]);
+    }
+    return promise;
   }
 });

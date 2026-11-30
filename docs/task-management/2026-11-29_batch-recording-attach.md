@@ -63,3 +63,14 @@ drives the recorder the way the sound grabber does.
 - **Not covered:** closing the modal while a recording still uploads drops that recording (as before); the wait ends
   as `superseded` so Save never hangs. Not run: a browser recording (needs a microphone; the test drives the
   recorder the way the sound grabber does); the full Ember suite (CI runs it).
+
+## Codex review (2026-11-30): reload before the save landed
+
+Codex (P2, `board-actions.js`): outside edit mode, closing the modal right after a recording appears could reload the
+board while `save_to_button` was still saving the new `sound_id`, so the page kept showing no recording. Valid.
+Fix: `save_to_button` keeps its save on the modal's options (`track_button_save`, line-neutral wrap in
+`batch-recording.js`), and Board Actions waits for them (`RSVP.allSettled`) before it reloads.
+Tests first: the attach test now checks the save is kept on the options; a new
+`tests/unit/components/board-actions-batch-recording-test.js` checks there is no reload while a save runs and one
+after it settles. Both red on the previous commit, green with the fix. The targeted groups: 344 tests, 341 pass,
+3 skip (existing), 0 fail. Lint: the same two worktree false positives as before.

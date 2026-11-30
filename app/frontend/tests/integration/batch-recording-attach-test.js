@@ -25,7 +25,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     saved.push([obj, key, obj[key]]);
     obj[key] = fn;
   };
-  var ajax_calls, changes, prior_controller;
+  var ajax_calls, changes, prior_controller, opened_with;
 
   hooks.beforeEach(function() {
     modalUtil.last_template = null;
@@ -71,7 +71,8 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
       }
     });
     await render(hbs`<ModalContainer />`);
-    owner.lookup('service:modal').open('batch-recording', {user: EmberObject.create({id: '1_1'}), board: board});
+    opened_with = {user: EmberObject.create({id: '1_1'}), board: board};
+    owner.lookup('service:modal').open('batch-recording', opened_with);
     await settled();
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
     await click('.la-batch-recording-list-item');
@@ -105,6 +106,8 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.deepEqual(board_puts()[0].opts.data.button, {id: 3, sound_id: 's1'});
     assert.strictEqual(changes.length, 0, 'not through the editor');
     assert.false(has_live_media());
+    // the opener waits for this save before reloading the board (board-actions.js batch_recording)
+    assert.strictEqual((opened_with.button_saves || []).length, 1, 'the save is kept on the modal options');
   });
 
   QUnit.test('in edit mode on this board, Save waits for the upload and it lands through the editor', async function(assert) {

@@ -3,6 +3,7 @@ import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
 import modalUtil from '../utils/modal';
 import editManager from '../utils/edit_manager';
+import RSVP from 'rsvp';
 
 /**
  * Board Actions Modal Component
@@ -158,12 +159,16 @@ export default Component.extend({
       const model = this.get('model');
       if (!model || !model.board || !this.get('appState')) { return; }
       const board = model.board;
-      modalUtil.open('batch-recording', { user: this.appState.get('currentUser'), board: board }).then(function() {
+      const options = { user: this.appState.get('currentUser'), board: board };
+      modalUtil.open('batch-recording', options).then(function() {
         // Outside edit mode the recordings were saved on the server board (batch-recording.js
-        // save_to_button), so show them. In edit mode they went through the editor, and a reload
-        // would throw away the unsaved edits.
+        // save_to_button), so show them, once those saves have settled (track_button_save), or the
+        // reload could read the board before the last one landed. In edit mode they went through
+        // the editor, and a reload would throw away the unsaved edits.
         if (!board || !board.reload || _this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get('edit_mode'))) { return; }
-        board.reload().then(function() {
+        RSVP.allSettled(options.button_saves || []).then(function() {
+          return board.reload();
+        }).then(function() {
           board.load_button_set(true);
           editManager.process_for_displaying();
         }, function() {});
