@@ -115,6 +115,41 @@ Verdict: ship with conditions. 0 Critical, 0 High.
   ApplicationController). The 2A cause (no lookup once a picture landed) does not depend on where they came
   from, but 2C does not explain them. Check the staging logs for those requests.
 
+### Second adversarial review: are the fixes needed, and are they the right fixes? (2026-11-29)
+
+A fresh adversary agent challenged the findings above and the planned fixes. Key claims re-checked by hand
+(CONFIRMED): `preview.suggestion` is the button's label when the answer lands (`edit_manager.js:2514`); undo
+rebuilds Buttons from `raw()` (`:1312`); a swap rebuilds through `raw()` (`:1642-1644`); the wizard keeps no try
+count on a failed word (`create-board-new.js:1641`, `:1656`).
+
+Verdicts:
+- **2C (503 on an upstream failure): keep.** 503 is this codebase's status for an unavailable dependency, and the
+  thread-local holds up for the single reader.
+- **Wizard retries: needed, change the fix.** Keep a try count on each failed word and search again only while
+  tries < 2 (at most 2n lookups). This fixes section 10's code, and it must land with 2C. Rejected: global
+  back-off (one blip blocks recovery for every word); no client retry (rewrites section 10's shipped test and
+  moves outage load into the synchronous board save).
+- **2A guard 3 ("a failed lookup for the new word keeps the old picture"): drop.** It encodes the bug: a drum
+  tile showing a kite. Replace it with "a failed lookup for the new word leaves no picture, outcome 'failed'"
+  (2B then offers Try again).
+- **2A marker: change.** A marker stored on the Button object is lost on undo, swap and Modern rebuilds. Use an
+  editManager map `image_id -> label searched`, captured when the lookup starts (not when it lands),
+  normalized, and cleared when the edit session ends. Keep the rename check in `lucky_symbols` (label-field
+  cannot pass an option through the not-in-edit-mode queue `pendingSymbols`).
+- **Old word's answer after a rename (E): real, CONFIRMED by reading.** `still_wanted` must also compare the
+  current label with the searched one. The parked test passed once because its stub named the saved image after
+  `preview.suggestion`, which is already the new label: the bug produced `img-drum`. Rebuild the tests with one
+  deferred per word, name saved images after `external_id`, and cover both orders. Re-key tests 14 and 16 the same
+  way (stricter, not weaker).
+- **Guards 1 and 2: keep, narrowed.** Guard 1: the automatic picture lands, then a hand-picked picture, then a
+  rename: no search, the hand-picked picture kept. Guard 2: no search on an unchanged focus-out ONLY for a tile
+  whose automatic picture matches its label (Enter on an empty tile must still retry).
+- **Low items:** add `last_find_images_error` expectations to the existing v2 examples in
+  `spec/lib/uploader_spec.rb`; add the not-tallied check inside the existing 503 example; register the thread key
+  in `lib/worker.rb`. Drop from this PR: the 8 s / 10 s timeout (an env setting for every v2 search) and the
+  blank `q` 500 (pre-existing). Scot's 503s: no code change; a staging log check is a follow-up.
+- Split to a separate issue: the wizard re-requests words still in flight (pre-existing).
+
 ### Lessons
 
 - `ember serve` started under `flock ~/.cache/lingolinq-locks/ember.lock` holds the lock for its whole life, so
