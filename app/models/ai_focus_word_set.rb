@@ -25,6 +25,31 @@ class AiFocusWordSet < ApplicationRecord
     where('cache_hit_count = 0 AND applied_count = 0 AND created_at < ?', 90.days.ago)
   }
 
+  # Retention (#1282, Scot 2026-11-10: the same 12-month purge as AiApiLog). An AI-generated set
+  # keeps a scrubbed prompt and the id of the person who first asked for it, so it is deleted 12
+  # months after it was created, however often it has been reused since; the next request for
+  # that topic generates a fresh set. Sets staff curated (source curated or workshop) are not AI
+  # request records and are kept. created_at never moves, so a plucked row is still eligible
+  # when deleted, and the cutoff is computed once, so the loop always ends.
+  #
+  # Returns the number of sets deleted.
+  RETENTION_MONTHS = 12
+
+  def self.purge_old_sets!(months: RETENTION_MONTHS, batch_size: 1000)
+    raise ArgumentError, 'months must be an integer of at least 1' unless months.class == Integer && months >= 1
+    raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.class == Integer && batch_size > 0
+    cutoff = months.months.ago
+    deleted = 0
+    loop do
+      ids = where(source: 'ai').where('created_at < ?', cutoff).limit(batch_size).pluck(:id)
+      break if ids.empty?
+      batch = where(id: ids).delete_all
+      break if batch.zero?
+      deleted += batch
+    end
+    deleted
+  end
+
   def self.normalize_prompt(prompt)
     prompt.to_s.downcase.gsub(/\s+/, ' ').strip
   end
