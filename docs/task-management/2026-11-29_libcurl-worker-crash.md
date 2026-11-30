@@ -79,6 +79,22 @@ afterwards.
 - Conclusion: threads + GC pressure + TLS on the real image and libcurl do not reproduce it in 5 minutes. The Ethon
   upgrade is still not supported by evidence.
 
+## Real code paths in the real image (2026-11-30, Traci chose option A): no crash
+
+One-off Cloud Run job `curl-crash-real-paths` in `lingolinq-nonprod` (deleted afterwards) on staging-00052's image
+(`web@sha256:3cd6c176...`, which crashed 4 times on 2026-11-30 04:49-04:53 UTC), with lingolinq-web-dev's own env,
+service account, Cloud SQL and VPC, 1 CPU, 2 GiB. `rails runner` (audited: `USER_KEY` set to Traci's work address, her
+choice), shaped like Puma: app booted and eager-loaded in the parent (`Ethon::Curl` not initialized before fork,
+checked), then 2 forked workers that reconnect DB and Redis as `on_worker_boot` does, 5 threads each, for 30 minutes.
+Each thread loaded a random one of 87 real button sets with remote data and called the real
+`BoardDownstreamButtonSet#assert_extra_data` (extra_data.rb:253, `Typhoeus.get` of a signed S3 URL, timeout 3); one
+thread per worker sent the OpenSymbols token POST (open_symbols.rb:334) once a minute. Counts only were printed.
+- Result: 14,102 real S3 fetches (14,211 attempts, 109 returned no data), 60 token POSTs (all 200), both workers exited
+  0, no `[BUG]`. Prod still had no crashes (checked the same morning).
+- So neither the real call sites nor real TLS to S3 and OpenSymbols reproduce it at about 8 fetches a second. What the
+  job did not have: Puma itself, concurrent web requests of every other kind, the service's long uptime and memory
+  growth, and the Cloud Run request path.
+
 ## Next steps (need decisions)
 
 1. Reproduce in the real image: build it locally (Docker is not installed here) or run the stress script as a
