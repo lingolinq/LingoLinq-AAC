@@ -284,7 +284,7 @@ include Replicate
   RETENTION_MONTHS = 12
 
   def self.purge_unused!(months: RETENTION_MONTHS, batch_size: 1000)
-    raise ArgumentError, 'months must be an integer of at least 1' unless months.is_a?(Integer) && months >= 1
+    raise ArgumentError, 'months must be an integer of at least 1' unless months.class == Integer && months >= 1
     raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.is_a?(Integer) && batch_size > 0
     # Paused from the audited console with RetentionPurgePause.pause!('cluster_locations'); see lib/retention_purge_pause.rb.
     if RetentionPurgePause.paused?('cluster_locations')

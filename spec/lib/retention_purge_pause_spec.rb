@@ -64,6 +64,19 @@ describe RetentionPurgePause do
       expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(false)
     end
 
+    # The save must clear data itself, not rely on how the record was loaded: a record whose data
+    # was already read keeps that hash unless resume! sets it to nil.
+    it 'resumes a data pause even when the record has already read its data' do
+      key = RetentionPurgePause.key('ai_api_logs')
+      Setting.set(key, {'paused' => true}, true)
+      record = Setting.find_by(key: key)
+      expect(record.data).to eq({'paused' => true})
+      allow(Setting).to receive(:find_or_initialize_by).with(key: key).and_return(record)
+      RetentionPurgePause.resume!('ai_api_logs')
+      expect(Setting.find_by(key: key).data).to be_nil
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(false)
+    end
+
     it 'refuses an unknown purge name rather than reporting it as running' do
       expect { RetentionPurgePause.paused?('ai_api_log') }.to raise_error(ArgumentError)
       expect { RetentionPurgePause.pause!('everything') }.to raise_error(ArgumentError)
@@ -105,7 +118,7 @@ describe RetentionPurgePause do
 
   # A zero or negative window from the console would match every row.
   it 'refuses a window under one month on either purge' do
-    [0, -1, 1.5, '12'].each do |months|
+    [0, -1, 1.5, '12', nil, 1.second, 12.months].each do |months|
       expect { AiApiLog.purge_old_logs!(months: months) }.to raise_error(ArgumentError)
       expect { ClusterLocation.purge_unused!(months: months) }.to raise_error(ArgumentError)
     end

@@ -35,7 +35,15 @@ module RetentionPurgePause
     Setting.set(key(purge), 'true')
   end
 
+  # Clears data as well as value: Setting.get returns `data || value`, so a pause written as data
+  # (Setting.set(key, hash, true)) would otherwise outlive a resume.
   def self.resume!(purge)
-    Setting.set(key(purge), 'false')
+    name = key(purge)
+    setting = Setting.find_or_initialize_by(key: name)
+    setting.data = nil
+    setting.value = 'false'
+    setting.save!
+    RedisInit.default.del("setting/#{name}")
+    'false'
   end
 end

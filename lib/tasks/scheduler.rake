@@ -208,6 +208,7 @@ task "scheduler:dispatch" => :environment do
     # those rows are redacted at 90 days (redact_old_ai_api_log_ips above), and an account's
     # rows are deleted with the account (Flusher.flush_user_logs, lib/flusher.rb).
     run_task.call("purge_old_ai_api_logs") do
+      require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
       if RetentionPurgePause.paused?('ai_api_logs')
         "paused (RetentionPurgePause 'ai_api_logs'); no AI logs purged"
       else
@@ -219,6 +220,7 @@ task "scheduler:dispatch" => :environment do
     # ClusterLocation retention: clusters not used for 12 months are deleted, measured on
     # updated_at (moves each time a session joins the cluster). See ClusterLocation.purge_unused!.
     run_task.call("purge_unused_cluster_locations") do
+      require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
       if RetentionPurgePause.paused?('cluster_locations')
         "paused (RetentionPurgePause 'cluster_locations'); no location clusters purged"
       else
