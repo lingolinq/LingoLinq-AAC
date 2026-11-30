@@ -500,3 +500,9 @@ on unprimed services (documented; no CI change seen); one 188-character comment 
 earlier-timer pin depends on QUnit keeping the module's order (fails loudly if reordered); setupRenderingTest ignores a
 bootTimersEarly option; testStart callbacks are never removed (name-guarded). Written by the same agent that wrote the
 code, so a self-review: its value is checklist coverage, not independence.
+Verified against the repo afterwards (the review itself read only the diff): none is a defect. (1) true and harmless:
+the domain sync copies window.domain_settings, no network (app-state.js:252-259); check_scanning's delayed half
+resets flags (app-state.js:2040-2091); CI unchanged. (2) true, cosmetic: .eslintrc.js has no max-len. (3) QUnit
+reorder defaults on and is not disabled, but only reorders tests that failed earlier in the same browser session;
+testem starts a fresh browser per run, and a reorder fails loudly. (4) no caller passes options to
+setupRenderingTest. (5) QUnit offers no way to remove a callback; name-guarded.
