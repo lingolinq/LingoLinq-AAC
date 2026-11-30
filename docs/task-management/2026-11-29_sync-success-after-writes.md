@@ -160,4 +160,89 @@ through the utils `store` are recorded; that the `.eslint-todo` has no rows on `
 
 ## Implementation
 
-(filled in below as it lands)
+Commits: `63f83f63b` (red tests, this log), `44aa992e6` (fix and the test-harness correction).
+
+- `app/utils/sync_write_drain.js` (new): owner registry, `track_eventual_write`, `writes_pending`,
+  `drain_eventual_stores` (`{promise, stop}`, resolves 'drained' / 'timed_out' / 'stopped', never rejects; no timer
+  when nothing is pending; the limit uses `setTimeout`, cleared on finish), `unsaved_board_errors` (via
+  `confirmed_statuses`, one per board), `SYNC_WRITES_MS = 30000`.
+- `services/persistence.js`: same-line edits at `next_eventual_store` (tracks the write) and `complete_sync` (waits for
+  `await_sync_writes`); `await_sync_writes` and the drain stop in `cancel_sync` in the last reopen; import at the end.
+- `utils/persistence.js`: same-line tracking edit in `next_eventual_store`; import and `register_eventual_owner` at
+  the end.
+- New user-facing string `sync_board_not_saved_yet` ("Not saved on this device yet. Sync again to save it."). Locale
+  files are not edited here (the i18n generator run is batched, as for earlier sync fixes).
+
+### A test-harness trap found on the way
+
+The first red run failed on develop, but partly for the wrong reason: `primeSyncHarness` (persistence-sync-test.js,
+the module's `beforeEach`) stubs `lingoLinqExtras.storage.store` to write settings only, so a stub on
+`capabilities.dbman.store_internal` never saw the board write. With the fix in, the tests stayed red: the drain wrote
+the board, and the harness resolved it without the test noticing. A probe build (console lines in `await_sync_writes`
+and the utils `store`, removed after) showed the drain engaged and the write reaching `storage.store`. The tests now
+answer the board's write at `storage.store`, and the red run was repeated at that version. Lesson in the archive.
+
+### Verification
+
+- Red on develop (app code swapped back to the `origin/develop` copies, tests at the final version): all four
+  integration tests fail. "still being written" and "still queued": `board_written` false when the status left
+  'syncing'. "never lands": 'succeeded', expected 'finished'. "cancelled while it waits": 'succeeded', expected null.
+- Green with the fix: 12 of 12 (8 unit, 4 integration), no retries.
+- Mutations (restored from HEAD after each, `git status` clean):
+  - A, the result does not wait (`complete_sync` without `await_sync_writes`): all 4 integration tests red.
+  - B, no time-limit timer, and Cancel does not stop the wait: unit "time limit" red, "never lands" red (hang),
+    "cancelled while it waits" red.
+  - E, the unsaved-board errors are not added (alone): "never lands" red ('succeeded').
+  - C, the 200 ms ticker's write is not tracked (plus E): "still being written" red, and the two other tests whose
+    walk ends with the write in flight; "still queued" stays green, as expected (the drain writes that one itself).
+  - D, the utils instance is not registered: unit registration test and all 4 integration tests red.
+- `node scripts/eslint-todo-gate.js`: `new=0`.
+- Wider targeted run (`--filter "/persistence|sync|storage failures/"`, 664 tests) at `44aa992e6`: 648 pass, 9 skip,
+  **7 fail**. The four new tests pass; the failures are the tests that run right after them (543, 544, 547, 551, 552
+  each took ~30.6 s, plus 548 and 553 collateral). The same tests passed in the earlier run of this filter, before
+  the harness correction, when the new tests' board write never started. See "STOPPED HERE".
+
+## STOPPED HERE (Rule #0.13: two self-inflicted errors close together)
+
+Errors: (1) the red tests first stubbed `dbman.store_internal`, which the harness bypasses; (2) the corrected
+"never lands" and "cancelled while it waits" tests leave a board write that never settles, and it stays in the utils
+owner's `eventual_writes`. Every later sync in the module then sees `writes_pending` true and waits the full 30 s
+(`SYNC_WRITES_MS`; the test's 300 ms limit stub is restored by then): the ~30.6 s failures. CONFIRMED by timing and
+order only; no probe build was run for it.
+
+This is also a production design gap, not only test hygiene: a device write that never answers makes EVERY later
+sync wait 30 s and then report its downloads as not saved. Proposed next unit (not applied):
+1. Code: when a drain times out, stop tracking the writes that were in flight at that moment (an abandoned write no
+   longer holds later syncs), e.g. clear `eventual_writes` of each owner in `finish('timed_out')`; unit test plus a
+   sync test that a second sync after a timed-out one does not wait. Decide whether 'stopped' (Cancel) should do the
+   same; probably not (the writes are real and usually settle).
+2. Tests: `endQueuedWriteSync` must settle the board write it held (keep the `write` callback's `finish` and call it),
+   so no test leaves a pending write behind.
+3. Re-run the same wider filter and reconcile against 651+ passing.
+Until then the branch must not be pushed.
+
+## Not covered
+
+- A queued write that FAILS (not hangs) after a full drain: the utils `store` failure branch does not call
+  `note_failed_write` (`utils/persistence.js:759-772`), so `end_sync_if_storage_failed` does not see it and the board
+  stays listed as downloaded. A same-line edit plus an import would fix it, but it changes which syncs end as failed
+  in tests that write through the utils copy; it belongs in its own unit with its own red test.
+- After a full drain, a finished sync's rows still do not go through `confirmed_statuses`; with every write settled,
+  only the failure above can leave a row unsaved.
+- The drawer's progress line ("Saved so far: N boards.") counts boards the walk visited, not writes, so during the
+  wait it may show the full count while it still says it is saving.
+- The 30 s limit and the flush speed are not measured on a slow tablet.
+- Not checked end to end: that a board reported as not saved at the limit is downloaded again by the next sync.
+
+## End-to-end check to run (emulator, kill-run mode)
+
+On a build of this branch, the 34-board account, the existing `emu-checks.js` harness:
+1. Normal run: after the walk ends the drawer still says it is saving; when the result appears the device has 34 of
+   34 board rows (count in the same step that sees the result). Record the time from the last board visited to the
+   result (the drain time), to judge the 30 s limit.
+2. Kill run: force-stop Chrome the moment the result appears, reopen offline: 34 of 34 boards, each opens, and Sync
+   Details matches the device.
+3. Cancel during the saving stage after the walk ends: the sync ends as cancelled within about a second, never
+   "succeeded", and Sync Details marks only written boards as saved.
+4. Optional, slow writes (CPU throttled): the result still waits; a run over 30 s ends 'finished' naming the unwritten
+   boards as not saved, and the next sync saves them.
