@@ -216,6 +216,9 @@ Local Rails started with `https_proxy=http://127.0.0.1:9` (a dead port), so ever
 real; no scripted answers in the browser. Basic and Modern: `GET /api/v1/search/symbols` -> 503 from our
 controller (`Completed 503` in 12 ms in the Rails log), and the tile shows "Picture search failed / Try Again".
 
+Checking against the real symbol service is #1425 (filed 2026-11-29). Traci: the paid symbol-service connections
+are not set up on dev or staging yet because they cost money; check as soon as Scot approves them.
+
 ### Where Scot's 503s came from (dev and staging logs, read-only, 2026-11-29)
 
 - The 503s on `/api/v1/search/symbols` are on `lingolinq-web-dev` (8 since 11-20), 67 bytes, about 0.5 s. Cloud
