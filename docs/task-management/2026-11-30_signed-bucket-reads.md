@@ -1,6 +1,6 @@
 # Signed reads of the private uploads bucket (2026-11-30)
 
-**Status:** in progress on `traci/fix/transcription-signed-download`.
+**Status:** fix and tests done on `traci/fix/transcription-signed-download`; PR next.
 
 ## Why
 
@@ -62,3 +62,22 @@ video, but the sound was never transcribed. The same `apple.wav` transcribed on 
 
 - Recordings that already used both attempts on production need `transcription_errors` reset: part of
   the backfill decision already listed on #1242.
+
+## Verification
+
+- Red first: the four new specs (`button_sound_spec.rb` "signed URL" and "failed download",
+  `uploadable_spec.rb` "signed URL", `uploader_spec.rb` generate_zip "signed URL") failed before the fix.
+- With the fix, 13 older transcription specs failed: their download fakes were `OpenStruct.new(body:)`
+  with no `success?`, so the new status check read them as failed downloads. Baseline without the fix:
+  they passed. Traci approved adding `success?: true, code: 200` to the six fakes (rule 14); no
+  assertion changed.
+- After that: `button_sound_spec.rb`, `concerns/uploadable_spec.rb`, `lib/uploader_spec.rb`:
+  346 examples, 0 failures, 1 pending (the file's existing placeholder).
+- Falsified: with the three source files reverted to the pre-fix commit and the tests kept, exactly
+  the four new specs fail (346 examples, 4 failures); restored from the commit.
+
+## Deviation from the #1242 comment
+
+Comment 7282004403 said a failed download would not use up an attempt. It does: it takes the existing
+error path (one retry, then stop at two). Transcription is started by `after_save`
+(`button_sound.rb:14`), so an uncounted failure would either never retry or retry on every save with no cap.
