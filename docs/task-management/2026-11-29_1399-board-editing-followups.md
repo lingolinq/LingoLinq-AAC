@@ -8,7 +8,7 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | Section | State |
 |---|---|
 | 1. False "Failed to save board" on Basic | Done (b36841b58). Dev check after deploy still open |
-| 2. Automatic symbol (rename, silent failure, "No results") | 2A and 2C done and browser-checked; 2B (tile message + Try again) next |
+| 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
 | 3 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
@@ -175,6 +175,34 @@ Commits: 3c6750a66 (2C server), c2cd10637 (2C spec follow-ups), 6540d3030 (red t
   - Button Settings on Basic: blocked request and 503 -> "Image retrieval failed unexpectedly."; 200 [] ->
     "No results found for kite".
 - Not checked in a browser: a real OpenSymbols outage (the server half is covered by specs only).
+
+### Section 2B: a failed lookup says so on the tile (2026-11-29)
+
+Commits: 0ee710294 (red tests), 81a072d03 (fix), 1dcf5beb6 (message at the bottom).
+- `lucky_symbols` sets `auto_symbol_status` on the Button (not in `Button.attributes`, never saved): 'failed'
+  on a failed search (only if `still_wanted`, so an old word's failure never marks a renamed tile), 'none'
+  when the word has no symbol; cleared when a lookup starts, a picture lands, or change_button changes the
+  label or picture. With 2C, an upstream outage now reaches the 'failed' path instead of looking like 'none'.
+- `components/auto-symbol-status` shows "Picture search failed" + Try Again, or "No picture found", on the Basic
+  (`templates/user/board-alt/index.hbs`), older (`templates/board/index.hbs`) and Modern
+  (`components/board-detail-grid.hbs`) tiles. Styles in `styles/_auto-symbol-status.scss` (`@use` from app.scss).
+- Keeping Try Again off the tile (traced by a search agent, key lines re-checked): Basic and the older page
+  select a tile on mouseup/touchend in `utils/raw_events.js`, before any click, so `.auto-symbol-status` was
+  added to `ignored_region`; Modern selects on the card's click, stopped by the button's click handler;
+  Enter/Space would reach raw_events' keyup on `.button` and Modern's `select_button_key`, so the button stops
+  them bubbling (without preventDefault, so the browser still clicks it).
+- Strings: `auto_symbol_search_failed`, `auto_symbol_none_found` in en.json and as `***` placeholders in the 12
+  other locales (hand-placed: `i18n_generator.rb --generate/--merge` also reordered an unrelated en.json block and
+  filled in other pending keys; those were left out). Try Again reuses `try_again`.
+- Tests: 3 status tests in `edit_manager-test.js`, 5 in `tests/integration/auto-symbol-status-test.js`; all red
+  before the fix for the right reason, green after; `editManager` 137 + 1 pre-existing skip; ESLint gate and
+  template-lint clean. Mutant (mark every failure) fails the renamed-tile guard.
+- Browser (local, scripted answers), Basic and Modern: the message shows inside the tile; a real mouse click on
+  Try Again retries with no Button Settings; Enter on it retries and, with the service back, the picture lands
+  and the message goes; a word with no symbol shows "No picture found". The first version covered the label, so
+  it moved to the bottom.
+- Seen, not changed: on Basic a tile with no picture shows a broken-image icon with its label as alt text
+  (also on "Safe" in the local data); existing behaviour, not part of #1399 section 2.
 
 ### Lessons
 
