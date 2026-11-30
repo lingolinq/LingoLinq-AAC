@@ -47,3 +47,22 @@ Red first in `spec/models/concerns/uploadable_spec.rb` "failed upload retries":
 - an outside picture, created the way the app does, whose upload failed is retried from its stored copy
   (mutation: restore `where(url: nil)` / `record.url.nil?`);
 - a library link is never scheduled (mutation: drop the marker check).
+
+## Result
+
+- **Fix:** `uploadable.rb:648-652`: the candidate query drops `url IS NULL` (keeps `data IS NOT NULL` and the 2-week
+  window), and the Ruby filter keeps marked records that hold a stored copy
+  (`resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)`) instead of requiring `url.nil?`. Same line count.
+- **Red first:** "retries a failed outside picture from its stored copy" and "uploads a retried outside picture to
+  S3 and clears the stored copy" failed on develop for the right reason: the setup checks passed (outside address
+  kept in url, stored copy in data, failure marked), then 0 jobs were scheduled. "never schedules a library link"
+  passed on develop, as it should (it guards against an over-wide fix).
+- **Mutations:** restoring `record.url.nil?` turns both retry specs red; dropping the `upload_failed_at` check turns
+  "never schedules a library link" and the existing "never schedules a record that has not failed" red. Both
+  restored from a copy.
+- **Green:** `uploadable_spec`, `button_image_spec`, `button_sound_spec`: 228 examples, 0 failures, 4 pending (none
+  added here). `spec/lib/tasks/scheduler_spec.rb`: 12 examples, 0 failures.
+- **Cost:** the candidate id list now includes rows with an outside url and data in the last 2 weeks. Rows are still
+  loaded one at a time and the 500 limit is unchanged. Production counts were not measured.
+- **Not covered:** outside pictures over 512 KB and outside sounds have no stored copy, so they are still not
+  retried (candidate B).
