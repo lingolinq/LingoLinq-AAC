@@ -2334,6 +2334,75 @@ describe('editManager', function() {
       renameWhileLookingUp(['drum', 'kite']);
     });
 
+    // #1399 section 2B. A failed automatic lookup was silent: no picture and no message. The tile
+    // now carries auto_symbol_status ('failed' or 'none'; not a saved attribute) for the tile message
+    // (components/auto-symbol-status), cleared when a lookup starts or a picture lands.
+    it("should mark a tile whose automatic lookup failed, and clear it when a retry finds a picture", function() {
+      var button = Button.create({id: 1, label: "lamp"});
+      var answers = [RSVP.reject('test lookup failure'), RSVP.resolve(symbolResult('lamp'))];
+      var searched = [];
+      var step = steps();
+      stubSavesByWord();
+      editManager.setup(board);
+      setEditMode(true);
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function(library, label) { searched.push(label); return answers.shift(); });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('pending_image') === false; });
+      runs(function() {
+        expect(button.get('auto_symbol_status')).toEqual('failed');
+        editManager.lucky_symbol(1);
+        expect(button.get('auto_symbol_status')).toEqual(null);
+        step.done();
+      });
+      step.after(1, 100);
+      runs(function() {
+        expect(searched).toEqual(['lamp', 'lamp']);
+        expect(button.get('image_id')).toEqual('img-lamp');
+        expect(button.get('auto_symbol_status')).toEqual(null);
+      });
+    });
+
+    it("should mark a word that has no symbol differently from a failed lookup", function() {
+      var button = Button.create({id: 1, label: "zzqx"});
+      editManager.setup(board);
+      setEditMode(true);
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function() { return RSVP.resolve([]); });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('pending_image') === false; });
+      runs(function() {
+        expect(button.get('auto_symbol_status')).toEqual('none');
+        expect(button.get('image_id')).toEqual(undefined);
+      });
+    });
+
+    it("should not mark a renamed tile with the old word's failed lookup", function() {
+      editManager.setup(board);
+      setEditMode(true);
+      var button = Button.create({id: 1, label: "kite"});
+      board.set('ordered_buttons', [[button]]);
+      var searches = {};
+      stubPictureSearch(function(library, label) {
+        searches[label] = RSVP.defer();
+        return searches[label].promise;
+      });
+      var step = steps();
+      stubSavesByWord();
+      editManager.lucky_symbol(1);
+      editManager.change_button(1, {label: 'drum'});
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return true; });
+      runs(function() { searches.drum.resolve(symbolResult('drum')); step.done(); });
+      step.after(1, 50);
+      runs(function() { searches.kite.reject('test lookup failure'); step.done(); });
+      step.after(2, 100);
+      runs(function() {
+        expect(button.get('image_id')).toEqual('img-drum');
+        expect(button.get('auto_symbol_status')).toEqual(null);
+      });
+    });
+
     it("should search the last library selected by the user", function() {
       stashesForTests().set('last_image_library', 'lessonpix');
       stashesForTests().set('last_image_library_at', String((new Date()).getTime()));
