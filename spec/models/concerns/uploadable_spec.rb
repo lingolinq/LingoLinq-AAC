@@ -1396,6 +1396,43 @@ describe Uploadable, :type => :model do
       expect(bi.reload.url).to eq('https://pic.example.com/library-2.png')
     end
 
+    # The image and sound update endpoints pass only the user (images_controller#update), so a new web address
+    # goes through pending_url and a server-side upload; if that upload fails before replacing the copy, url and
+    # source_url both name the new address while data still holds the picture or sound it replaced.
+    it "never retries the replaced copy when a failed embedded picture is given a web address that then fails" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      bi.process({'url' => 'https://pic.example.com/new-1.png'}, {user: u})
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).to eq('https://pic.example.com/new-1.png')
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('https://pic.example.com/new-1.png')
+    end
+
+    it "never retries the replaced copy when a failed embedded sound is given a web address that then fails" do
+      s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+      fail_post
+      s.upload_to_remote(mp3)
+      Worker.flush_queues
+      s.reload
+      expect(s.url).to eq(nil)
+      expect(s.data).to be_present
+      expect(s.settings['upload_failed_at']).to be_present
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      s.process({'url' => 'https://pic.example.com/new-1.mp3'}, {user: u})
+      Worker.process_queues
+      s.reload
+      expect(s.url).to eq('https://pic.example.com/new-1.mp3')
+      s = age(s, 2)
+      ButtonSound.retry_failed_uploads
+      expect(upload_jobs(s)).to eq([])
+      expect(s.reload.url).to eq('https://pic.example.com/new-1.mp3')
+    end
+
     # A protected-library cache row keeps its lingolinq:// address as the lookup key (assert_cached_copy).
     it "never retries a failed protected-library cache row, whose address is its lookup key" do
       bi = ButtonImage.create(user: u, url: 'lingolinq://protected_image/lessonpix/1', settings: {'content_type' => 'image/png'})
