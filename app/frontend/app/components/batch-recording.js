@@ -419,11 +419,14 @@ export default Component.extend({
 
   // True while the phrase's board is the board open in the editor, in edit mode (Basic keeps edit
   // mode on app_state, Modern on its board controller; both set editManager.controller).
+  // A board opened by its key keeps the key as its id; the server id the phrase carries is on
+  // _actual_id, which the board model's global_id prefers (models/board.js).
   editing_phrase_board() {
     const controller = editManager.controller;
     if (!controller || !this.get('phrase.board_id')) { return false; }
     const editing = !!(controller.get('edit_mode') || app_state.get('edit_mode'));
-    return editing && String(controller.get('model.id')) === String(this.get('phrase.board_id'));
+    const board_id = controller.get('model.global_id') || controller.get('model.id');
+    return editing && String(board_id) === String(this.get('phrase.board_id'));
   },
 
   // A recording for the board open in edit mode goes through the editor, so the board's next

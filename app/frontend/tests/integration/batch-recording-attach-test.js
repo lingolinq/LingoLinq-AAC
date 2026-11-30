@@ -125,6 +125,23 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
   });
 
+  // A board opened by its key keeps the key as its id and the server id on _actual_id
+  // (serializers/application.js); the button-set phrase carries the server id.
+  QUnit.test('in edit mode on a board opened by its key, the recording still lands through the editor', async function(assert) {
+    var opened_by_key = this.owner.lookup('service:store').createRecord('board', {id: 'tester/home', _actual_id: '1_7'});
+    editManager.controller = EmberObject.create({model: opened_by_key, edit_mode: true});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    assert.true(has_live_media(), 'board Save waits while it uploads');
+    recorder.set('model.sound', fake_sound('s3'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.false(has_live_media(), 'the wait ends when it lands');
+    assert.strictEqual(changes.length, 1, 'applied once through the editor');
+    assert.strictEqual(changes[0].opts.sound_id, 's3');
+    assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
   QUnit.test('in edit mode, a failed upload ends the wait and attaches nothing', async function(assert) {
     editManager.controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: true});
     var recorder = await open_phrase(this.owner);

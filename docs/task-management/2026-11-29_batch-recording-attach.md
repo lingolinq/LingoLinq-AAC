@@ -74,3 +74,23 @@ Tests first: the attach test now checks the save is kept on the options; a new
 `tests/unit/components/board-actions-batch-recording-test.js` checks there is no reload while a save runs and one
 after it settles. Both red on the previous commit, green with the fix. The targeted groups: 344 tests, 341 pass,
 3 skip (existing), 0 fail. Lint: the same two worktree false positives as before.
+
+## Codex re-review (2026-11-30): a board opened by its key
+
+Codex (P1, `batch-recording.js:426`): `editing_phrase_board` compared `controller.model.id` with `phrase.board_id`.
+A board loaded by its key keeps the key as `model.id`; the server id goes on `_actual_id`
+(`serializers/application.js:82-94`), and `models/board.js:206-207` computes `global_id` as `_actual_id || id`.
+The phrase's `board_id` is the button set's `board_id`, `board.shallow_id`
+(`board_downstream_button_set.rb:584`), the same value the board API sends as its `id` (`lib/json_api/board.rb:14`),
+which becomes `_actual_id`. So for a board opened by key the check was false and the recording took the direct
+save behind the editor, the bug this PR fixes. Valid (Codex named `global_id`; same effect).
+Test first: "in edit mode on a board opened by its key, the recording still lands through the editor", with a real
+board record (`id: 'tester/home'`, `_actual_id: '1_7'`) so the model's own `global_id` is exercised. Red on the PR
+code (Save did not wait). Fix: compare `model.global_id || model.id` (the fallback keeps a controller model without
+`global_id` working). Green: `--filter "atch"` 154 of 154, including all five batch-recording tests. Lint: only
+the baselined `no-runloop` rows (unmoved, all above the change) and the two known worktree false positives.
+
+**CI note:** the run on 349d16252 failed one Ember test, `utterance set_button_list - should properly handle + and :
+notations` (expected `cans`, got `cas`). This PR does not touch `utterance`; the same test at the same position
+passed on #1424's run with the same develop merge and on develop's own run (81894cdd1). Not re-run to turn it green;
+the next push gives a fresh run, and the result is recorded below.
