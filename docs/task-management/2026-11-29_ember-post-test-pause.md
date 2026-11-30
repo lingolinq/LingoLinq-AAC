@@ -506,3 +506,8 @@ resets flags (app-state.js:2040-2091); CI unchanged. (2) true, cosmetic: .eslint
 reorder defaults on and is not disabled, but only reorders tests that failed earlier in the same browser session;
 testem starts a fresh browser per run, and a reorder fails loudly. (4) no caller passes options to
 setupRenderingTest. (5) QUnit offers no way to remove a callback; name-guarded.
+
+Full-serial trial #1439 (87828e1ea into staging, DO NOT MERGE, closed): `ember-full-serial` green (job 142141609313),
+5,132 passed, 37 skipped, 0 failed; 13 min 48 s, test time 12.3 min (#1434 at 83a8c50d7: 22.6 min, 21.0 min). 0 `not
+ok`, 0 `[RETRY]`, 0 LEAK-CHECK, 0 `[late-read]`, 0 "failed to flush"; `[owner-gone]` 13, redirect 3 and the two
+"Timing finding" matches (workflow text) all equal #1434's run. This closes both reviews' condition.
