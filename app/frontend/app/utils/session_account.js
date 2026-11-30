@@ -15,4 +15,13 @@ export function cached_self_is(store, user_id, opts) {
   return !!user_id && !!id && id !== 'self' && id === user_id;
 }
 
+/* The account signed in on this tab: the session's own `user_id` first (set by session.restore and login_success),
+ * then the saved login (`auth_settings`), which every tab shares. Null when neither knows. */
+export function signed_in_user_id(session, stashes) {
+  var own = session && typeof session.get === 'function' ? session.get('user_id') : null;
+  if(own) { return own; }
+  var auth = stashes && typeof stashes.get_object === 'function' ? stashes.get_object('auth_settings', true) : null;
+  return (auth && auth.user_id) || null;
+}
+
 export default cached_self_is;

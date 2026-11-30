@@ -40,10 +40,20 @@ export function record_trust_choice(user, choice, now) {
  * key list arrive as they are. Afterwards the cached `self` record takes the answer only when it is the account
  * signed in (utils/offline_shell.js follows `preferences.device.long_token` there).
  *
- * Rejects with `{step: 'retrieve'}` when the read fails and `{step: 'update'}` when the save fails. */
+ * Nothing is sent unless the read is the account signed in on this tab (`user_id`; when that is unknown the read is
+ * taken as it is, as before) and carries a device block: a read answered for someone else (a leftover masquerade
+ * still sends X-As-User-Id, utils/extras.js) would put this answer on their account, and a reply without a device
+ * block would send the answer alone and drop the device's settings.
+ *
+ * Rejects with `{step: 'retrieve'}` when the read fails or is not usable, and `{step: 'update'}` when the save
+ * fails. Updating the cached record afterwards is best-effort: the answer is already saved. */
 export function save_device_trust(persistence, store, user_id, choice, now) {
   return persistence.ajax('/api/v1/users/self', { type: 'GET' }).then(function(res) {
-    var current = (res && res.user && res.user.preferences && res.user.preferences.device) || {};
+    var account = res && res.user;
+    var current = account && account.preferences && account.preferences.device;
+    if(!account || (user_id && account.id !== user_id) || !current || typeof current !== 'object') {
+      return RSVP.reject({ step: 'retrieve', error: 'not the signed-in account, or no device settings' });
+    }
     var device = Object.assign({}, current, trust_answer(choice, now), { asserted: true });
     return persistence.ajax('/api/v1/users/self', {
       type: 'PUT',
@@ -51,11 +61,13 @@ export function save_device_trust(persistence, store, user_id, choice, now) {
       dataType: 'json',
       data: JSON.stringify({ user: { preferences: { device: device }, preference_keys: ['device'] } })
     }).then(function(saved) {
-      if(cached_self_is(store, user_id)) {
-        var cached = store.peekRecord('user', 'self');
-        cached.set('preferences.device.long_token', device.long_token);
-        cached.set('preferences.device.asserted', true);
-      }
+      try {
+        if(cached_self_is(store, user_id)) {
+          var cached = store.peekRecord('user', 'self');
+          cached.set('preferences.device.long_token', device.long_token);
+          cached.set('preferences.device.asserted', true);
+        }
+      } catch(e) { /* best-effort; the answer is saved */ }
       return saved;
     }, function(err) {
       return RSVP.reject({ step: 'update', error: err });

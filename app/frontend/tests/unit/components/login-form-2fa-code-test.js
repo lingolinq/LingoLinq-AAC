@@ -5,6 +5,7 @@ import { settled } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
 import capabilities from '../../../utils/capabilities';
 import LingoLinq from 'frontend/app';
+import i18n from '../../../utils/i18n';
 
 /* THE CODE SCREEN WORKS FROM THE TOKEN IT KEEPS, NOT FROM THE SAVED SESSION. A sign-in still waiting
  * for its 2FA code is not saved as the session (services/session.js confirm_authentication, #1403),
@@ -132,7 +133,9 @@ module('Unit | Component | login-form device step', function(hooks) {
     return function(url, args) {
       requests.push({ url: url, args: args });
       if(args.type === 'GET') {
-        return opts.getFails ? RSVP.reject({ error: 'down' }) : RSVP.resolve({ user: { id: 'admin-id', name: 'Test Admin', email: 'admin@example.com', preferences: { device: SERVER_DEVICE } } });
+        if(opts.getFails) { return RSVP.reject({ error: 'down' }); }
+        if(opts.getAnswer) { return RSVP.resolve(opts.getAnswer); }
+        return RSVP.resolve({ user: { id: 'admin-id', name: 'Test Admin', email: 'admin@example.com', preferences: { device: SERVER_DEVICE } } });
       }
       return opts.putFails ? RSVP.reject({ error: 'down' }) : RSVP.resolve({ user: {} });
     };
@@ -194,8 +197,40 @@ module('Unit | Component | login-form device step', function(hooks) {
     await settled();
     assert.deepEqual(requests.map(function(r) { return r.args.type; }), ['GET']);
     assert.deepEqual(step.successes, [], 'sign-in does not continue');
-    assert.ok(step.comp.get('login_error'), 'an error is shown');
+    assert.strictEqual(step.comp.get('login_error'), i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
     assert.deepEqual(touched, []);
+  });
+
+  /* The read must be the account now signed in, with a device block. Otherwise nothing is sent: a read answered
+     for someone else (a leftover masquerade sends X-As-User-Id, utils/extras.js) would put this answer on their
+     account, and a reply without a device block would send the answer alone and drop the device's settings. */
+  test('a read answered for another account sends nothing', async function(assert) {
+    var touched = [];
+    var s = storeWith('target-id', touched);
+    Object.defineProperty(LingoLinq, 'store', { configurable: true, writable: true, value: s.store });
+    capabilities.access_token = 'signed-in-token';
+    var requests = [];
+    var answer = { user: { id: 'target-id', name: 'Test Student', preferences: { device: SERVER_DEVICE } } };
+    var step = deviceStep(this.owner, 'admin-id', server(requests, { getAnswer: answer }));
+    step.comp.send('login_followup', true);
+    await settled();
+    assert.deepEqual(requests.map(function(r) { return r.args.type; }), ['GET'], 'no save');
+    assert.deepEqual(step.successes, []);
+    assert.strictEqual(step.comp.get('login_error'), i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
+  });
+
+  test('a read without a device block sends nothing', async function(assert) {
+    var touched = [];
+    var s = storeWith('target-id', touched);
+    Object.defineProperty(LingoLinq, 'store', { configurable: true, writable: true, value: s.store });
+    capabilities.access_token = 'signed-in-token';
+    var requests = [];
+    var step = deviceStep(this.owner, 'admin-id', server(requests, { getAnswer: { text: '<html>' } }));
+    step.comp.send('login_followup', true);
+    await settled();
+    assert.deepEqual(requests.map(function(r) { return r.args.type; }), ['GET'], 'no save');
+    assert.deepEqual(step.successes, []);
+    assert.strictEqual(step.comp.get('login_error'), i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
   });
 
   test('a failed save shows the error and does not continue the sign-in', async function(assert) {
@@ -208,7 +243,7 @@ module('Unit | Component | login-form device step', function(hooks) {
     step.comp.send('login_followup', true);
     await settled();
     assert.deepEqual(step.successes, [], 'sign-in does not continue');
-    assert.ok(step.comp.get('login_error'), 'an error is shown');
+    assert.strictEqual(step.comp.get('login_error'), i18n.t('user_update_failed', "Updating login settings failed"));
     assert.deepEqual(touched, []);
   });
 });
