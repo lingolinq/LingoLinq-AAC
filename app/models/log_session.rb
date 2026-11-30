@@ -1320,13 +1320,14 @@ class LogSession < ApplicationRecord
     prior_note =  nil
     if opts[:reply_id]
       # The saved reply shows in the recipient's inbox, which their supervisors can read
-      # (users#alerts). A sender who supervises the recipient, including a modeling-only supporter
-      # ('model' without 'supervise', user.rb:69), chose what to quote, so they must be able to read
-      # it too.
+      # (users#alerts). A sender who supervises the recipient chose what to quote, so they must be
+      # able to read it too: by permission (including a modeling-only supporter, 'model' without
+      # 'supervise', user.rb:69), or by a supervision link alone, since a session signed in by
+      # modeling password (valet mode) holds neither permission but keeps its links.
       readers = [recipient]
-      if sender != recipient && (recipient.allows?(sender, 'supervise') || recipient.allows?(sender, 'model'))
-        readers << sender
-      end
+      supervising = recipient.allows?(sender, 'supervise') || recipient.allows?(sender, 'model') ||
+                    sender.supervised_user_ids.include?(recipient.global_id)
+      readers << sender if sender != recipient && supervising
       prior = LogSession.find_reply(opts[:reply_id], sender, recipient, readers)
       return false unless prior && prior[:record_code]
     end

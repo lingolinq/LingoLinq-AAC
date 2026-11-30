@@ -1788,6 +1788,23 @@ describe LogSession, :type => :model do
       expect(res[:message]).to eq('from mom')
     end
 
+    it "does not let a supervisor signed in by modeling password (valet mode) quote a note into the inbox" do
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      author = User.create
+      Device.create(user: supervisor)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'not for valet'}})
+      valet = supervisor.reload
+      valet.assert_valet_mode!
+      expect(valet.supervised_user_ids).to include(communicator.global_id)
+      expect(communicator.reload.allows?(valet, 'model')).to eq(false)
+      session = LogSession.message({recipient: communicator, sender: valet, sender_id: valet.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+    end
+
     it "does not let a modeling-only supporter copy a private note into the inbox full supervisors read" do
       communicator = User.create
       communicator.settings['preferences']['private_logging'] = true

@@ -291,3 +291,24 @@ contact's message from a privately logged user's log without passing the read ru
 applies only when the note has no `author_contact`; the contact still sees their own words through the exact
 contact-id match. Spec "does not treat a contact's owner as the author of a note that contact wrote" (red before
 the fix: got the note's text). Runs: related suites 953 examples, 0 failures, 10 pending; user_spec subset 14, 0.
+
+### Low findings from `/review-pr` (f67b13bc9), adversarially tested (Traci's request, 2026-11-30)
+
+- `users#alerts` ignores the read rule: real, pre-existing, out of scope (alerts branch). The tester confirmed the
+  only caller that hands `LogSession.message` a user-chosen reply_id is `share_with`'s supervisor-to-communicator
+  branch (`utterance.rb:115-125`); `utterances#reply`, SMS-in and organizations choose it on the server. It also found
+  a gap in THIS PR's sender check, fixed here (below). Also for the alerts branch: under `sharer_id`, the account
+  acting (`@api_user`) picks the reply_id but only the sharer is checked (`utterances_controller.rb:38-45`).
+- Signed-out reply-page visitors see no quote: not a defect. The reply code does not identify the share target (one
+  `reply_nonce` per utterance, `utterance.rb:33-39`; the index letter is editable, `json_api/utterance.rb:27`; the
+  nonce is not checked for non-private utterances, `utterance.rb:71`), so a link holder cannot be trusted as the
+  contact. Before this PR any link holder saw every index's quote. A per-index secret would be a new feature.
+- `reply_quote_readable?` density: style only; every clause order traced, no leak.
+
+Fixed (real, in this PR's clause): a supervisor signed in by modeling password (valet mode) holds neither
+'supervise' nor 'model' (`user.rb:69-71` require `!valet_mode?`) but keeps its supervision links, so
+`share_with` still let it reach `LogSession.message` and the sender check skipped it. The sender is now also
+checked when it has a supervision link to the recipient (`supervised_user_ids`); a valet session then fails the
+read rule and nothing is quoted. Spec "does not let a supervisor signed in by modeling password (valet mode) quote
+a note into the inbox" (red before the fix: got the note's text). Runs: related suites 954 examples, 0 failures,
+10 pending; user_spec subset 14, 0.
