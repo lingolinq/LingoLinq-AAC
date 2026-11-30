@@ -240,4 +240,5 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`.
+`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
+never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).
