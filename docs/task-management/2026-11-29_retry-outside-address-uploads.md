@@ -66,3 +66,15 @@ Red first in `spec/models/concerns/uploadable_spec.rb` "failed upload retries":
   loaded one at a time and the 500 limit is unchanged. Production counts were not measured.
 - **Not covered:** outside pictures over 512 KB and outside sounds have no stored copy, so they are still not
   retried (candidate B).
+
+## Merged with #1426 (2026-11-30)
+
+#1426 (repair of embedded pictures, mobile #3 S6) moved the sweep's per-record check into
+`Uploadable#retry_upload!`, which `repair:embedded_images` (`lib/embedded_image_repair.rb`) also calls, still
+requiring `url.nil?`. The merge puts this PR's rule there: a record marked failed that still holds a stored copy
+(`resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)`), with #1426's cap, back-off and counting unchanged, and keeps
+this PR's wider candidate query. The repair task selects only `url IS NULL` records (`stuck_scope`,
+`ineligible_reason`), which still hold their copy, so its behaviour is unchanged. Re-run on the merge:
+`uploadable_spec`, `button_image_spec`, `button_sound_spec`, `scheduler_spec`: 240 examples, 0 failures, 4 pending
+(existing); `repair_embedded_images_spec`, `user_video_spec`: 26 examples, 0 failures. Mutation: restoring
+`self.url.nil?` in `retry_upload!` turns both outside-picture specs red.

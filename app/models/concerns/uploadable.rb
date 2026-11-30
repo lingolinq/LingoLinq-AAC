@@ -369,6 +369,24 @@ module Uploadable
     @uploading_to_remote = false
   end
 
+  # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
+  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy (url nil,
+  # or an outside address with the downloaded copy in data, store_downloaded_file_fallback!), under the
+  # cap and past its back-off, is scheduled; the attempt is counted before the job is queued. Returns
+  # true when it scheduled the upload.
+  def retry_upload!
+    return false unless self.settings && self.settings['upload_failed_at'] && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+    failures = self.settings['upload_failures'].to_i
+    return false if failures >= UPLOAD_RETRY_LIMIT
+    last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
+    return false if last > ((2 ** failures).hours - 5.minutes).ago.to_i
+    self.settings['upload_failures'] = failures + 1
+    self.settings['upload_retry_at'] = Time.now.to_i
+    self.save
+    self.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
+    true
+  end
+
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
@@ -649,16 +667,7 @@ module Uploadable
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
-        next unless record && record.settings && record.settings['upload_failed_at'] && record.resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
-        failures = record.settings['upload_failures'].to_i
-        next if failures >= UPLOAD_RETRY_LIMIT
-        last = [record.settings['upload_failed_at'].to_i, record.settings['upload_retry_at'].to_i].max
-        next if last > ((2 ** failures).hours - 5.minutes).ago.to_i
-        record.settings['upload_failures'] = failures + 1
-        record.settings['upload_retry_at'] = Time.now.to_i
-        record.save
-        record.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
-        scheduled += 1
+        scheduled += 1 if record && record.retry_upload!
       end
       scheduled
     end
