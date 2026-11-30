@@ -131,6 +131,7 @@ describe 'repair:embedded_images' do
     expect(report[:url_blank]).to eq(1)
     expect(report[:errored_pending_url]).to eq(1)
     expect(report[:over_5mb]).to eq(1)
+    expect(report[:not_data_uri]).to eq(1)
     records.each_with_index do |record, idx|
       record.reload
       expect(record.updated_at).to eq(stamps[idx])
@@ -163,12 +164,18 @@ describe 'repair:embedded_images' do
     expect(EmbeddedImageRepair.new(out: out, apply: true, queue: true).run[:queued]).to eq(0)
   end
 
-  it "does not queue without APPLY" do
+  it "does not mark or queue without APPLY" do
     bi = stuck_image
     report = run_repair(queue: true)
     expect(report[:queued]).to eq(0)
-    expect(upload_jobs(bi)).to eq([])
     expect(bi.reload.settings['upload_failed_at']).to eq(nil)
+    other = stuck_image
+    run_repair(apply: true)
+    Worker.flush_queues
+    report = run_repair(queue: true)
+    expect(report[:queued]).to eq(0)
+    expect(upload_jobs(bi)).to eq([])
+    expect(upload_jobs(other)).to eq([])
   end
 
   def board_with(image)
