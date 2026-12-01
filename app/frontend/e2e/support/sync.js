@@ -31,6 +31,16 @@ const EMULATOR_PROJECT = 'sync-android-emulator';
 // The sync suite's and the measurement run's emulator projects (playwright.config.js) both drive the real emulator.
 const isEmulatorProject = (name) => name === EMULATOR_PROJECT || name === 'measure-android-emulator';
 
+// A sampled request's headers without credentials: the picture proxy is asked through the app's own request, which
+// carries its sign-in token (utils/extras.js), and a samples file is written to disk.
+function sampleHeaders(headers) {
+  const kept = {};
+  Object.keys(headers || {}).forEach((name) => {
+    if (!/authorization|cookie|token|session|secret|key/i.test(name)) { kept[name] = headers[name]; }
+  });
+  return kept;
+}
+
 function serverURL() {
   return process.env.E2E_BASE_URL || 'http://localhost:5077';
 }
@@ -72,7 +82,7 @@ async function routePictures(context, link, counter, measure) {
       if (process.env.E2E_MEASURE_SAMPLES && !/[?&]cr=1/.test(req.url()) && !/-home-\d+\./.test(req.url()) && (counter.samples = counter.samples || []).length < 3) {
         let from = 'unknown';
         try { from = req.serviceWorker() ? 'service worker' : `frame ${req.frame().url()}`; } catch (e) { from = `no frame: ${e.message.split('\n')[0]}`; }
-        counter.samples.push({ url: req.url().split('/').pop(), type: req.resourceType(), from, headers: req.headers() });
+        counter.samples.push({ url: req.url().split('/').pop(), type: req.resourceType(), from, headers: sampleHeaders(req.headers()) });
       }
     }
     await fulfill();
@@ -289,6 +299,7 @@ async function sentence(page) {
 }
 
 module.exports = {
+  sampleHeaders,
   test, expect, EMULATOR_PROJECT, isEmulatorProject,
   waitForApp, startSync, waitForSyncEnd, syncState, deviceBoardKeys, devicePictureCount, dropDeviceBoards,
   openSyncDetails, closeSyncDetails, readSyncDetails, drawer, signOut, openBoard, tapCell, sentence,

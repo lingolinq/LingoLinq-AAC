@@ -437,3 +437,17 @@ Kept out of the public repo; in the private notes. Adversarially reviewed 2026-1
   template lint clean, locale JSON valid with no key lost or changed. Lesson added to learnings-archive/2026-11.md.
   Scope for review: the proposal, phase 0.2 (measurement) and 0.1 (counters and the summary line); phases 1 to 3
   follow in their own PRs.
+- 2026-11-30, senior-dev review of #1371 (independent reviewer, diff only, at 0f9065aaa): Approve with comments, no
+  blocker. Fixed here after checking each finding in the code (Traci: fix the confirmed ones):
+  - M2: a finished sync with board errors or counted failures no longer says "Nothing new to download"
+    (`utils/sync_summary.js`). An errored or cancelled sync already showed "Stopped after ..." (`summary_for`), so that
+    half of the finding did not apply.
+  - M3: tests now fail if the "boards the server sent" hooks (batch and reload) or the supervisee failure count are
+    removed (`tests/utils/persistence-sync-test.js`, line-neutral).
+  - L1: an unusable start time in a restored entry shows "-" instead of throwing in Sync Details.
+  - L2: the measurement harness's optional samples file no longer records credential headers (the picture proxy is
+    asked through the app's own request, which carries the sign-in token).
+  Red first: the five new checks failed against the unfixed code with the three hooks removed, then passed on the fix.
+  Follow-ups (one item): M1 (a direct download the proxy then saved is counted as a failure; abort counted as
+  offline), M4 (Technical details only partly translated), L3 ("Requests" counts every request during a sync), L4
+  (proxy byte count copies the data URI).

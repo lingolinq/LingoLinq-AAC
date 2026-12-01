@@ -36,6 +36,16 @@ function duration(seconds, stopped) {
   return stopped ? i18n.t('sync_stopped_hours_minutes', "Stopped after %{h} h %{m} min", { h: hours, m: rest }) : i18n.t('sync_synced_in_hours_minutes', "Synced in %{h} h %{m} min", { h: hours, m: rest });
 }
 
+function any_failure(c) {
+  var failures = (c.failures && typeof c.failures === 'object') ? c.failures : {};
+  return Object.keys(failures).some(function(k) { return failures[k] > 0; });
+}
+
+// A start time as support reads it, or '-' for a value that is not a real time (an entry restored from the device).
+function started_label(at) {
+  try { return (typeof at === 'number' && isFinite(at)) ? (new Date(at)).toISOString() : '-'; } catch(e) { return '-'; }
+}
+
 function boards_phrase(n) { return n === 1 ? i18n.t('sync_one_board_lower', "1 board") : i18n.t('sync_n_boards_lower', "%{n} boards", { n: number_label(n) }); }
 function pictures_phrase(n) { return n === 1 ? i18n.t('sync_one_picture_lower', "1 picture") : i18n.t('sync_n_pictures_lower', "%{n} pictures", { n: number_label(n) }); }
 
@@ -55,7 +65,7 @@ export function summary_parts(summary) {
     parts.push(i18n.t('sync_pictures_downloaded', "%{pictures} downloaded (%{size})", { pictures: pictures_phrase(pictures), size: size_label(bytes) }));
   } else if(boards > 0) {
     parts.push(i18n.t('sync_boards_downloaded', "%{boards} downloaded", { boards: boards_phrase(boards) }));
-  } else if(c && !summary.stopped && sounds === 0) {
+  } else if(c && !summary.stopped && sounds === 0 && !entry.issues && !any_failure(c)) { // a sync with problems downloaded nothing because of them (review of #1371)
     parts.push(i18n.t('sync_nothing_new', "Nothing new to download"));
   }
   if(sounds > 0) {
@@ -86,7 +96,7 @@ export function counter_lines(entry) {
   var failed = Object.keys(failures).filter(function(k) { return failures[k] > 0; }).map(function(k) { return k + ' ' + failures[k]; }).join(', ');
   var none = i18n.t('sync_counter_none', "none"); // on its own line: the generator does not see an i18n.t inside another
   return [
-    i18n.t('sync_counter_started', "Started: %{at}", { at: typeof c.started === 'number' ? (new Date(c.started)).toISOString() : '-' }),
+    i18n.t('sync_counter_started', "Started: %{at}", { at: started_label(c.started) }),
     i18n.t('sync_counter_seconds', "Seconds: %{n}", { n: c.seconds }),
     i18n.t('sync_counter_requests', "Requests: %{n} (at most %{peak} at once, %{open} still open at the end)", { n: c.requests, peak: c.peak, open: c.open_at_end }),
     i18n.t('sync_counter_received', "Text received from the server (characters): %{n}", { n: c.received_chars }),

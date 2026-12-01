@@ -1669,7 +1669,7 @@ describe("persistence-sync", function() {
         var log = persistence.get('sync_log');
         expect(log.length).toEqual(1);
         expect(log[0].user_id).toEqual('fred');
-        expect(log[0].issues).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); // item 0.1: a finished sync's entry carries its counters (utils/sync_counters.js)
+        expect(log[0].issues).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); expect(log[0].counters.boards.fetched).toEqual(2); // item 0.1: a finished sync's entry carries its counters (utils/sync_counters.js); review of #1371 (M3): boards the server sent, 145 and Crisis Vocabulary, not the refused 167
         expect(log[0].statuses.length).toEqual(3); // the home board, its folder, and Crisis Vocabulary (#1221; updated 2026-11-08, approved)
         expect(log[0].statuses[0].id).toEqual('145');
         var failed = log[0].statuses.find(function(s) { return s.id == '167'; }) || {}; expect(failed.id).toEqual('167'); // found by id: Crisis Vocabulary also has an entry
@@ -4204,7 +4204,7 @@ describe("persistence-sync", function() {
       waitsFor(function() { return waitForSyncDoneAndSettled(done) && tailDone; });
       runs(function() {
         expect(warnings.some(function(w) { return w.indexOf('fiona') >= 0; })).toEqual(true);
-        expect(warnings.some(function(w) { return w.indexOf('alastar') >= 0; })).toEqual(true);
+        expect(warnings.some(function(w) { return w.indexOf('alastar') >= 0; })).toEqual(true); var fred_log = (persistence.get('sync_log') || []).filter(function(e) { return e.user_id === 'fred'; }).pop() || {}; expect(((fred_log.counters || {}).failures || {}).supervisee).toEqual(2); // review of #1371 (M3): both failed supervisees are counted
         expect(stores.indexOf('http://example.com/pic.png')).toNotEqual(-1);
         expect(stores.indexOf('http://example.com/pic2.png')).toEqual(-1);
         expect(stores.indexOf('http://example.com/pic3.png')).toEqual(-1);
@@ -4967,7 +4967,7 @@ describe("persistence-sync", function() {
     });
 
     it("should reload if peeked", function() {
-      persistence.set('sync_progress', {});
+      persistence.set('sync_progress', {sync_id: 'reload-count'}); begin_counters('reload-count'); // review of #1371 (M3): a reload counts as a board the server sent
       var rec = EmberObject.create({
         fresh: true
       });
@@ -4996,7 +4996,7 @@ describe("persistence-sync", function() {
         expect(persistence.get('sync_progress.board_statuses')).toEqual([{
           id: '1_00', key: undefined, status: 're-downloaded'
         }]);
-        expect(rec.reloaded).toEqual(true);
+        expect(rec.reloaded).toEqual(true); expect((counters_finish('reload-count') || {boards: {}}).boards.fetched).toEqual(1);
       });
     });
 
@@ -9050,4 +9050,4 @@ function restoreSyncTestGlobals() {
   if(target) { target.url_cache = {}; target.url_uncache = {}; }
   persistence.force_reload = null;
 }
-import { begin as begin_counters } from '../../utils/sync_counters'; // item 0.1
+import { begin as begin_counters, finish as counters_finish } from '../../utils/sync_counters'; // item 0.1

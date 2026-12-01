@@ -40,6 +40,15 @@ module('Unit | Utility | sync summary', function() {
     assert.strictEqual(summary_text(s), 'Synced in less than a minute · Nothing new to download');
   });
 
+  test('a sync with problems never says "nothing new"', function(assert) {
+    // Review of #1371 (M2): a finished sync whose boards had errors, or whose downloads failed, downloaded nothing
+    // because of the problem, not because nothing was new.
+    var empty = { seconds: 9, boards: { fetched: 0 }, pictures: { saved: 0, bytes: 0 } };
+    assert.strictEqual(summary_text(summary({ statuses: rows(0, 3), issues: true, counters: counters(empty) })), 'Synced in less than a minute', 'boards with errors');
+    var timeouts = { timeout: 40, offline: 0, limited: 0, server: 0, refused: 0, storage: 0, supervisee: 0, other: 0 };
+    assert.strictEqual(summary_text(summary({ statuses: rows(0, 3), counters: counters(Object.assign({ failures: timeouts }, empty)) })), 'Synced in less than a minute', 'counted failures');
+  });
+
   test('a stopped sync says it stopped and never "nothing new"', function(assert) {
     var s = summary({ statuses: rows(0, 3), counters: counters({ seconds: 600, boards: { fetched: 0 }, pictures: { saved: 0, bytes: 0 } }) }, { unfinished: true, stopped: true });
     assert.strictEqual(summary_text(s), 'Stopped after 10 minutes');
@@ -86,6 +95,13 @@ module('Unit | Utility | sync summary', function() {
     assert.ok(lines.some(function(l) { return l === 'Requests: 400 (at most 6 at once, 0 still open at the end)'; }));
     assert.ok(lines.some(function(l) { return l === 'Failures: timeout 2, server 1'; }));
     assert.deepEqual(counter_lines({}), []);
+  });
+
+  test('technical details survive an unusable start time', function(assert) {
+    // Review of #1371 (L1): an entry restored from the device with a bad start time must not break Sync Details.
+    assert.strictEqual(counter_lines({ counters: counters({ started: NaN }) })[0], 'Started: -', 'NaN');
+    assert.strictEqual(counter_lines({ counters: counters({ started: 1e20 }) })[0], 'Started: -', 'out of range');
+    assert.strictEqual(counter_lines({ counters: counters({ started: Infinity }) })[0], 'Started: -', 'Infinity');
   });
 
   test('no percentage anywhere', function(assert) {
