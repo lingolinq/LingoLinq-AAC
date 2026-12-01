@@ -120,3 +120,53 @@ Tests (red first): unit tests on both components: offline + no home + saved boar
 another person's database -> `offline_boards`, online -> today's behaviour (Basic: message shown, no device read;
 Modern: `user.boards`, no read). Mutation: make `offline_speak_landing` return false (no offline branch) and the offline
 tests go red.
+
+## Implementation (A)
+
+- `app/frontend/app/utils/offline_speak_landing.js` (new): `saved_for_speak` (the decision) and
+  `offline_speak_landing(view, user)` (the tap).
+- `services/app-state.js:1974`: `when_no_board` asked on the person-themself line of the no-board branch, in place
+  (same line count).
+- `components/dashboard/authenticated-view.js:1405` (Modern `go('speak')`, no target) and `:1840` (Basic
+  `homeInSpeakMode`, last branch), in place; a `reopen` at the end adds the device seams, `_offlineSpeakLanding` and
+  Modern's `_openDeviceBoards` (`user.boards`). `classic-view.js` overrides `_openDeviceBoards` (Boards tab).
+- No new user-facing text; no template changed; no flag.
+
+Trace to the read: the Basic guard runs inside `home_in_speak_mode`'s `!preferred` branch, after the starred / home /
+last-board resolution (:1945) and only on the person-themself line (:1974), so it precedes the only `no_home_board_yet`
+warning on that path. The Modern guard is the `else if` that precedes the only `user.boards` transition of the
+no-target case (:1405).
+
+## Tests
+
+Red first (before the fix, `--filter "/offline speak with no home board|when_no_board/i"`, 14 tests): 8 failed for the
+right reasons: Basic offline tap showed the message (`warned` 1, expected 0); Modern offline tap never read the device
+(reads 0) and opened `user.boards` with nothing saved; app-state never asked `when_no_board`. The 6 guards (online
+unchanged in both views, option declined keeps the message, board to open, another person's message, torn-down page)
+passed before and after.
+
+Green: the same filter plus the util module, 18/18. Neighbours timing-strict
+(`--query timingStrict=1 --filter "/classic-view|dashboard|app_state|offline speak|offline board|device boards/i"`):
+437 tests, 436 pass, 1 skip, 0 fail.
+
+Mutations (one test build, switched by `?mut=<n>`, tree restored with `git checkout` and checked clean):
+1 offline branch removed: 7 red. 2 app-state hook ignored: 1 red. 3 Basic opens Modern's boards page: 1 red.
+4 another person's device database accepted: 1 red. 5 double-tap guard removed: 1 red. 6 torn-down check removed:
+1 red. 7 always "saved": 6 red. None survived.
+
+Lint: `node scripts/eslint-todo-gate.js`: new=0 (findings 1545, baseline 1548). No .hbs changed.
+
+E2E: not run. The emucheck harness folder named in the brief is not in this session's scratchpad any more, and the
+`lingolinq-e2e-emucheck` database is not listed locally; rebuilding both was not cheap.
+
+## Not covered / follow-ups
+
+- Header Speak menu "Speak Mode" (`components/speak-menu.hbs` `speak_mode_toggle`) and `toggle_mode` still show the
+  message offline with no board (they pass no `when_no_board`). Same root idea; left for a decision.
+- A supporter with communicators taps Speak, picks themself in the switcher: `set_speak_mode_user` path, unchanged.
+- A no-home person whose LAST board is not saved: #1268's `leave_unsaved_board` sends them to `/offline-boards` even
+  when other boards are saved (unchanged here).
+- The device-list options (`me`, `shared`, `sync_log`, `verdicts`) are now built in three places (classic-view,
+  controllers/user/index.js, this util); a shared builder would be a separate refactor.
+- Real-device check (Android emulator, desktop Chromium Pixel 7) of: offline cold start as a no-home account, Speak
+  opens `/offline-boards`; with a saved liked board, Speak opens Boards on This Device.
