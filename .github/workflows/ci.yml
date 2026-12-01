@@ -641,6 +641,12 @@ jobs:
   # shards on PRs to develop (see rspec-plan). Honors the ember-shard-scope classifier like the rest of
   # the Ember pipeline, so a docs/audit-only promotion is not charged a full ~75 min run.
   ember-full-serial:
+    # The check is named ember-full-serial only on PRs to staging, where it is required. Elsewhere the skipped job carries
+    # another name, so a develop PR retargeted to staging (which starts no new run) has no ember-full-serial check and
+    # the merge waits for a new run, instead of a skipped check counting as a pass. A docs-only staging PR still skips
+    # under the required name, as before. rspec-full closes the same gap the same way (a matrix name that exists only
+    # in full mode, see rspec-plan). Pinned by scripts/tests/ci-red-develop-alert-test.sh.
+    name: ${{ (github.event_name == 'pull_request' && github.base_ref == 'staging') && 'ember-full-serial' || 'ember-full-serial (staging PRs only)' }}
     needs: ember-shard-scope
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'staging' && needs.ember-shard-scope.outputs.run != 'false' }}
     runs-on: ubuntu-latest
@@ -793,6 +799,33 @@ jobs:
   # ONE EXCEPTION to "no git history": legal-naming-check.rb reads the register at the
   # base revision, because its grandfather allowlist cannot be allowed to certify
   # itself. That is why a base-branch fetch step appears below.
+  # Opens a GitHub issue when a push to develop (a merge) leaves a required gate red, and comments on it for each later
+  # red push, so more than whoever merged sees it (Traci, 2026-12-01). Fixed text and GitHub's own contexts only, no
+  # log text. Tests: scripts/tests/ci-red-develop-alert-test.sh.
+  develop-red-alert:
+    needs: [rspec, build-and-test]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && (needs.rspec.result == 'failure' || needs.build-and-test.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Open or update the red-develop issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RSPEC: ${{ needs.rspec.result }}
+          EMBER: ${{ needs.build-and-test.result }}
+        run: bash scripts/ci-red-develop-alert.sh
+
   audit-artifacts-integrity:
     runs-on: ubuntu-latest
 
@@ -990,6 +1023,11 @@ jobs:
       # banner fires only for a real timing finding, even near the start of a long log.
       - name: Run Ember run-block tests
         run: bash scripts/tests/ci-ember-run-blocks-test.sh
+
+      # Pins scripts/ci-red-develop-alert.sh (opens or comments on the red-develop issue) and the wiring of the
+      # develop-red-alert job and of ember-full-serial's conditional name.
+      - name: Run red-develop alert tests
+        run: bash scripts/tests/ci-red-develop-alert-test.sh
 
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)
