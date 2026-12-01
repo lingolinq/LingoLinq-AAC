@@ -2259,6 +2259,19 @@ describe Uploader do
       expect(Uploader.generate_zip(urls, 'zippy.zip')).to eq('http://www.example.com/import.zip')
       expect(zipper.files).to eq([['sound.mp3', 'ID3']])
     end
+
+    it "should fail rather than zip an empty file when a download fails" do
+      urls = [{ 'name' => 'sound.mp3', 'url' => 'http://www.example.com/sound.mp3' }]
+      zipper = TestZipper.new
+      key = GoSecure.sha512(Digest::MD5.hexdigest(urls.to_json), 'url_list')
+      expect(Uploader).to receive(:check_existing_upload).with("downloads/#{key}/zippy.zip").and_return({ found: false })
+      expect(OBF::Utils).to receive(:build_zip).and_yield(zipper)
+      # OBF::Utils.get_url returns data: nil when the GET does not succeed.
+      expect(OBF::Utils).to receive(:get_url).with('http://www.example.com/sound.mp3').and_return({ 'content_type' => nil, 'data' => nil })
+      expect(Uploader).not_to receive(:remote_upload)
+      expect { Uploader.generate_zip(urls, 'zippy.zip') }.to raise_error(/could not be downloaded/)
+      expect(zipper.files).to eq(nil)
+    end
   end
   
   describe "find_resources" do
