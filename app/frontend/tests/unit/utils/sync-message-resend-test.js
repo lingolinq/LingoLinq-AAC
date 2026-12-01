@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'frontend/tests/helpers';
+import { waitUntil } from '@ember/test-helpers';
 import sync from 'frontend/utils/sync';
 
 /*
@@ -35,7 +36,7 @@ module('Unit | Utility | sync.message re-sends stop with the test that started t
   });
 
   test("the next test does not receive that test's re-sends", async function(assert) {
-    assert.notStrictEqual(sentAtEndOfFirst, null, 'the earlier test ran first (run the whole module, not this test alone)');
+    assert.notStrictEqual(sentAtEndOfFirst, null, "the earlier test ran first (run the whole module, not this test alone; a reused browser tab runs a previously failed test first, QUnit's reorder, until a green run or sessionStorage.clear())");
     await new Promise(function(resolve) { setTimeout(resolve, 700); });
     assert.strictEqual(sent.length, sentAtEndOfFirst, 'no re-send from the earlier test went out during this one');
   });
@@ -43,8 +44,9 @@ module('Unit | Utility | sync.message re-sends stop with the test that started t
   test('a cancel after a re-send stops the rest', async function(assert) {
     const start = sent.length;
     sync.message('1_77', 'end_follows');
-    // Sends at 0 and 500 ms; the next one is due at 1,000 ms. Cancel between them.
-    await new Promise(function(resolve) { setTimeout(resolve, 750); });
+    // Sends at 0 and 500 ms; the next one is due at 1,000 ms. Cancel as soon as the 500 ms one has gone out (a send
+    // waits on an async digest), well before the next is due, rather than at a fixed time that a slow runner could miss.
+    await waitUntil(function() { return sent.length >= start + 2; }, { timeout: 900, timeoutMessage: 'the first re-send never went out' });
     assert.strictEqual(sent.length, start + 2, 'the first send and one re-send went out');
     assert.strictEqual(sync.pending_message_timers.size, 1, 'only the next re-send is pending (each one removes itself when it runs)');
     sync.cancel_pending_messages();

@@ -11,6 +11,8 @@
 #   [late-read]     a read or write on a destroyed service, logged instead of failed outside a
 #                   timing-strict run (a local run without ?timingStrict=1)
 #   [owner-gone]    late work from an earlier test skipped by an owner guard
+#   [late-speak-work] an earlier test's sync.message re-sends or fullscreen check, cancelled before the next
+#                   test (tests/helpers/speak-mode-leftovers.js)
 #   [RETRY]         a persistence-sync test attempt failed or hung and was retried (tests/helpers/jasmine.js
 #                   retry path, issue #589). The retry DISCARDS that attempt's results. Any retry raises ONE
 #                   warning annotation per job, with the count, and every retried attempt is listed in the
@@ -47,7 +49,7 @@ else
   echo "### Retried test attempts ($label): none" >> "$out"
 fi
 
-lines=$(grep -oE '\[(queued-fetch|owner-gone|late-read)\] ([^"\\]|\\.)*' "$log" 2>/dev/null \
+lines=$(grep -oE '\[(queued-fetch|owner-gone|late-read|late-speak-work)\] ([^"\\]|\\.)*' "$log" 2>/dev/null \
   | grep -v '\[queued-fetch\].*Unit | Helper | waitForQueuedStoreFetches:' || true)
 
 if [ -z "$lines" ]; then

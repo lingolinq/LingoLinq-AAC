@@ -13,7 +13,7 @@ import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
 import { install_symbol_filters } from 'frontend/utils/symbol_filters';
-import { cancelLeftoverSpeakModeWork } from './helpers/speak-mode-leftovers';
+import { cancelLeftoverSpeakModeWork, cancelLeftoverSpeakModeWorkBeforeTest } from './helpers/speak-mode-leftovers';
 
 QUnit.config.testTimeout = 15000;
 
@@ -57,7 +57,7 @@ QUnit.hooks.afterEach(function(assert) {
 });
 // Stops a test's leftover speak-mode work (sync.message re-sends, the fullscreen check): see
 // tests/helpers/speak-mode-leftovers.js for what each hook catches and its limits.
-QUnit.hooks.beforeEach(cancelLeftoverSpeakModeWork);
+QUnit.hooks.beforeEach(cancelLeftoverSpeakModeWorkBeforeTest);
 QUnit.hooks.afterEach(cancelLeftoverSpeakModeWork);
 QUnit.done(function() {
   // eslint-disable-next-line no-console

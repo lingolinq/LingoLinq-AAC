@@ -27,7 +27,7 @@ module('Unit | Utility | capabilities.fullscreen checks stop with the test that 
   });
 
   test("the next test does not run that test's fullscreen follow-up", async function(assert) {
-    assert.true(firstTestRan, 'the earlier test ran first (run the whole module, not this test alone)');
+    assert.true(firstTestRan, "the earlier test ran first (run the whole module, not this test alone; a reused browser tab runs a previously failed test first, QUnit's reorder, until a green run or sessionStorage.clear())");
     await new Promise(function(resolve) { setTimeout(resolve, 700); });
     assert.strictEqual(settledDuring, null, "the earlier test's fullscreen check did not settle during this one");
   });

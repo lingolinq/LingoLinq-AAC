@@ -2126,9 +2126,11 @@ var capabilities;
       // Stops every pending fullscreen check; its promise then never settles. Production never calls it: the test
       // harness runs it before and after each test (tests/test-helper.js), so a check pending when a test ends (leaving
       // speak mode then re-processes the buttons of the controller it captured) does not settle in a later test.
-      cancel_pending_fullscreen_checks: function() {
+      cancel_pending_fullscreen_checks: function() { // returns how many checks it stopped
+        var stopped = capabilities.pending_fullscreen_checks.size;
         capabilities.pending_fullscreen_checks.forEach(function(check) { clearTimeout(check); });
         capabilities.pending_fullscreen_checks.clear();
+        return stopped;
       },
       window_open: function(url, target) {
         // TODO: find a way to style the in-app browser better

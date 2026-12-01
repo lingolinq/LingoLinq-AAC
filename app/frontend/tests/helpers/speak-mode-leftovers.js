@@ -1,3 +1,4 @@
+import * as QUnit from 'qunit';
 import sync from 'frontend/utils/sync';
 import capabilities from 'frontend/utils/capabilities';
 
@@ -12,9 +13,22 @@ import capabilities from 'frontend/utils/capabilities';
  * - Work started by an earlier test's run-loop timers while the module's own beforeEach drains them (runBootTimersNow,
  *   tests/helpers/boot-timers.js) is not caught and runs during the current test.
  * Production never calls the two cancels. Measured with the late-work probe: task log 2026-11-29_ember-post-test-pause.
- * tests/unit/helpers/speak-mode-leftovers-test.js checks that both hooks stay registered.
+ * What the beforeEach cancels is an earlier test's leftover work, so it logs a `[late-speak-work]` line naming the test
+ * it ran before (scripts/ci-late-work-summary.sh lists those lines in the job summary, next to [owner-gone]).
+ * tests/unit/helpers/speak-mode-leftovers-test.js checks that both hooks stay registered and that the line is logged.
  */
+// Returns how many pieces of pending work it stopped.
 export function cancelLeftoverSpeakModeWork() {
-  sync.cancel_pending_messages();
-  capabilities.cancel_pending_fullscreen_checks();
+  return sync.cancel_pending_messages() + capabilities.cancel_pending_fullscreen_checks();
+}
+// The global beforeEach: the same cancel, and a log line when it stopped anything.
+export function cancelLeftoverSpeakModeWorkBeforeTest() {
+  const stopped = cancelLeftoverSpeakModeWork();
+  if (stopped > 0) {
+    const current = QUnit.config.current;
+    const name = current ? `${current.module && current.module.name}: ${current.testName}` : '(between tests)';
+    // eslint-disable-next-line no-console
+    console.warn(`[late-speak-work] ${stopped} piece(s) of an earlier test's speak-mode work cancelled before: ${name}`);
+  }
+  return stopped;
 }

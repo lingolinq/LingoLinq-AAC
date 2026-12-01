@@ -43,6 +43,16 @@ printf '%s' "$summary" | grep -qF "should sync a board :: attempt 1 failed: glob
 printf '%s' "$summary" | grep -qF 'should back off :: attempt 1 hung' ; check "retries: a hung attempt is listed" "$?"
 printf '%s' "$summary" | grep -qF '[owner-gone] late work from an earlier test skipped: speecher' ; check "late work is still reported alongside retries" "$?"
 
+# An earlier test's speak-mode work cancelled before the next test (tests/helpers/speak-mode-leftovers.js).
+cat > "$tmp/speak.log" <<'EOF'
+            {"type":"warn","text":"[late-speak-work] 2 piece(s) of an earlier test's speak-mode work cancelled before: app_state: app_state - should set the board"}
+ok 1 Chrome 147.0 - [12 ms] - app_state: app_state - should set the board
+EOF
+run "$tmp/speak.log"
+check "late-speak-work: still exits 0 (report only)" "$status"
+printf '%s' "$summary" | grep -qE '^ *1 \[late-speak-work\]$' ; check "late-speak-work: counted under its own tag" "$?"
+printf '%s' "$summary" | grep -qF "cancelled before: app_state: app_state - should set the board" ; check "late-speak-work: the line is listed" "$?"
+
 # Log text that would be a workflow command if it reached stdout, and an escaped quote in a test name.
 cat > "$tmp/inject.log" <<'EOF2'
             {"type":"warn","text":"[RETRY] persistence-sync - should keep \"quoted\" boards :: attempt 1 failed: ::add-mask::secret ::error::injected"}
