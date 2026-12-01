@@ -1,5 +1,6 @@
 import { _backburner } from '@ember/runloop';
 import * as QUnit from 'qunit';
+import { settled } from '@ember/test-helpers';
 
 // A rendering test boots an app instance in setupContext, and that boot schedules run-loop timers:
 // app_state's check_scanning (1 s, app/services/app-state.js check_scanning) which then schedules
@@ -84,4 +85,17 @@ export function setupBootTimersEarly(hooks) {
   hooks.beforeEach(function() {
     return runBootTimersNow();
   });
+}
+
+// settled() for a test that schedules run-loop timers of its own after setup (setting app-state's currentUser starts
+// check_scanning's 1 s delayed half, then retry_images 1 s later): runs this test's own pending timers first, the same
+// way as at boot, then waits for settled(). settled() would have waited until those run-loop timers ran anyway, so
+// work INSIDE the run loop ends in the same state. What can differ: native setTimeout, native promises and other
+// async work outside the run loop get less real time before the next assertion, code reading Date.now() sees less
+// elapsed time, and a timer scheduled by an early-run timer can run before an older one (see runBootTimersNow). Use
+// it only where the test's assertions depend on run-loop work. Timers due beyond HORIZON_MS are left to settled(), and
+// an earlier test's timers are not touched. Pinned by tests/unit/helpers/boot-timers-test.js.
+export async function settledAfterOwnTimers() {
+  await runBootTimersNow();
+  await settled();
 }
