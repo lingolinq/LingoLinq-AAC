@@ -94,3 +94,12 @@ video, but the sound was never transcribed. The same `apple.wav` transcribed on 
 Comment 7282004403 said a failed download would not use up an attempt. It does: it takes the existing
 error path (one retry, then stop at two). Transcription is started by `after_save`
 (`button_sound.rb:14`), so an uncounted failure would either never retry or retry on every save with no cap.
+
+## CI failure after the first push (2026-11-30)
+
+Shard 1 failed three upload-confirmation specs (`images_controller_spec.rb:72`, `:92`,
+`remote_uploader_spec.rb:34`): they expected the unsigned bucket address. Locally there are no AWS
+credentials, so signing fell back to the raw URL and they passed. Reproduced with fake credentials
+(584 upload examples, exactly these 3 failures). With Traci's approval (rule 14) they now stub
+`Uploader.signed_internal_url` and expect the signed address: green with and without credentials,
+and all 3 fail when the range read is switched back to unsigned.
