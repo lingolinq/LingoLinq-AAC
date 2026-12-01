@@ -464,9 +464,7 @@ class ApplicationController < ActionController::Base
   # said the guard "is inert until the flag is enabled"; that was true of the code and
   # false of the running system, which is the more dangerous direction to be wrong in.
   # Do not enable it here. Gates on EuJurisdiction.disclosure_required?
-  # (true for :eu AND :unknown, fail-safe), never the retention-column jurisdiction
-  # stamp (EuJurisdiction.retention_stamp, a different fail-safe direction -- see that
-  # method's own comment). Reads server-side state only
+  # (true for :eu AND :unknown, fail-safe). Reads server-side state only
   # (@api_user.article_50_disclosure_shown?), never a request field. Returns true (call
   # site should proceed) or false after rendering the 403 itself (via +api_error+,
   # `{error: 'article_50_disclosure_required'}`), mirroring the exists?/allowed?
@@ -611,5 +609,25 @@ class ApplicationController < ActionController::Base
   rescue => e
     Rails.logger.error('masquerade audit log failed: ' + e.class.to_s)
     :failed
+  end
+
+  # The communicator an AI word-prediction request is made for (#1063). A supervisor speaking as
+  # someone sends their id as user_id (frontend utils/ai_word_predictor.js); without it the request
+  # is for the signed-in person, as before. Renders an error and returns nil when the id is unknown
+  # or the signed-in person cannot model for that account.
+  def ai_prediction_communicator
+    return @api_user if params['user_id'].blank?
+    user = User.find_by_path(params['user_id'])
+    return nil unless exists?(user, params['user_id'])
+    return nil unless allowed?(user, 'model')
+    user
+  end
+
+  # The communicator's own AI block, on top of the signed-in person's: pending or revoked COPPA
+  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), or an EU
+  # under-16 without EU parental consent.
+  def ai_blocked_for_communicator?(communicator)
+    return false if !communicator || communicator == @api_user
+    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator)
   end
 end

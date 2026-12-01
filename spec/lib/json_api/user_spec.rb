@@ -1034,6 +1034,119 @@ describe JsonApi::User do
       end
     end
 
+    describe "admin" do
+      it "should be true on a site admin's own record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['admin']).to eq(true)
+      end
+
+      it "should be absent on a non-admin's own record" do
+        u = User.create
+        expect(u.admin?).to eq(false)
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['site_admin']).to eq(false)
+        expect(hash.key?('admin')).to eq(false)
+      end
+
+      it "should be absent when someone else views an admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        other = User.create
+        hash = JsonApi::User.build_json(u, permissions: other)
+        expect(hash['permissions']).not_to eq(nil)
+        expect(hash.key?('admin')).to eq(false)
+      end
+
+      it "should be absent for a signed-out viewer of an admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: nil)
+        expect(hash.key?('admin')).to eq(false)
+      end
+
+      it "should be absent when someone else views an admin organization manager's record" do
+        u = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(u.user_name, true)
+        u.reload
+        expect(u.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: User.create)
+        expect(hash.key?('admin')).to eq(false)
+      end
+
+      it "should be absent when an admin who can model for the account views another admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        viewer = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(viewer.user_name, true)
+        viewer.reload
+        expect(viewer.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: viewer)
+        expect(hash['permissions']['model']).to eq(true)
+        expect(hash.key?('admin')).to eq(false)
+      end
+    end
+
+    describe "site_admin" do
+      it "should be true for a site admin viewing their own record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['site_admin']).to eq(true)
+      end
+
+      it "should be false for an admin organization manager without the site admin setting" do
+        u = User.create
+        admin_org = Organization.create(admin: true)
+        admin_org.add_manager(u.user_name, true)
+        u.reload
+        expect(u.admin?).to eq(true)
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash['admin']).to eq(true)
+        expect(hash['site_admin']).to eq(false)
+      end
+
+      it "should be false, not absent, on a non-admin's own record so a revoked admin's cached value is overwritten" do
+        u = User.create
+        hash = JsonApi::User.build_json(u, permissions: u)
+        expect(hash.key?('site_admin')).to eq(true)
+        expect(hash['site_admin']).to eq(false)
+      end
+
+      it "should be absent when someone else views a site admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        other = User.create
+        hash = JsonApi::User.build_json(u, permissions: other)
+        expect(hash.key?('site_admin')).to eq(false)
+      end
+
+      it "should be absent, without raising, for a signed-out viewer of a site admin's record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: nil)
+        expect(hash.key?('site_admin')).to eq(false)
+      end
+
+      it "should be absent when the viewer is an unsaved record" do
+        u = User.create
+        u.settings['admin'] = true
+        u.save
+        hash = JsonApi::User.build_json(u, permissions: User.new)
+        expect(hash.key?('site_admin')).to eq(false)
+      end
+    end
+
     describe "supervisee limited_identity locale" do
       def supervisee_json(prefs)
         sup = User.create

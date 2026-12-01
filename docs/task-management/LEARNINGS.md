@@ -85,6 +85,13 @@ Admission rule for an entry in this file:
   bucket's `== nil` test skips it and existing users still fall to the old value. Pin both halves.
   Symbol: `generate_defaults` in `app/models/user.rb`.
 
+- **`User#admin?` is not site admin.** `admin?` is also true for admin-organization managers, and the
+  user JSON's `admin` key follows it. Site-wide System Settings writes (the default flag list, Canary,
+  Beta, App defaults) need `settings['admin']` itself, so an account can open System Settings and still
+  get "Site admin required" on save. Several checks return 403: read the response body, not the status.
+  A page that must know reads `site_admin` from the user's own record; the user JSON never carries
+  `settings`. Symbol: `require_site_admin!` in `app/controllers/concerns/api/system_settings_access.rb`.
+
 ## Ember reactivity and data
 
 - **`store.push` does not overwrite a dirty `attr('raw')`, and in-place mutation does not dirty it.**
@@ -307,6 +314,12 @@ Admission rule for an entry in this file:
   rule, column and message hash all match and every moved entry shares one constant offset — then
   re-anchor those specific lines. Regenerating the whole file instead rewrites the timestamp and
   folds in any other session's uncommitted state. Cite `scripts/eslint-todo-gate.js`.
+
+- **Rewording a `# TEMPORARY` comment in `lib/feature_flags.rb` is a spec change.** The spec parses
+  those annotations and compares them with its `TEMPORARY_FORCED_ON` inventory, so a "comment-only"
+  edit turns `rspec` red. Moving a flag off the inventory needs approval (Rule #14) and an inverted
+  "must stay ON" tripwire, as `home_tour` has. Symbol: `temporary_entries` in
+  `spec/lib/feature_flags_spec.rb`.
 
 ## Compliance registers and legal docs
 

@@ -513,7 +513,7 @@ describe Uploadable, :type => :model do
         s3_url,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(range_res)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
       expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
@@ -524,19 +524,92 @@ describe Uploadable, :type => :model do
       svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/></svg>'
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       full_res = OpenStruct.new(success?: true, body: svg)
-      expect(Typhoeus).to receive(:get).once.with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).once.with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
+    end
+
+    it "should read the stored upload through a signed URL, since the uploads bucket blocks public reads" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/images/test.png"
+      signed = "#{raw}?X-Amz-Signature=test"
+      evil_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>'
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(Typhoeus).to receive(:get).with(
+        signed,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: evil_svg.byteslice(0, 200)))
+      expect(Typhoeus).to receive(:get).with(signed, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, body: evil_svg))
+      expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+
+      expect(s.verify_stored_s3_upload!(raw)).to eq(true)
+      expect(s.settings['content_type']).to eq('image/svg+xml')
     end
 
     it "should persist rejection state when stored SVG fails verification" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       invalid_svg = '<svg xmlns="http://www.w3.org/2000/svg"><unclosed'
       full_res = OpenStruct.new(success?: true, body: invalid_svg)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject a declared SVG too large to sanitize, as the link and data-URI path does" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+      expect(Typhoeus).not_to receive(:post)
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject an upload whose first bytes look like SVG when the whole file is too large to sanitize" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: big_svg.byteslice(0, SvgSanitizer::SNIFF_BYTES)))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject a declared SVG that cannot be read back, rather than pass it unchecked" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should still accept a non-SVG upload when the stored object cannot be read back" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 503, body: ''))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
+      expect(s.reload.settings['errored_pending_url']).to eq(nil)
+    end
+
+    it "should read at most MAX_BYTES + 1 bytes of a stored SVG, since uploads may be up to 200 MB" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      requested = []
+      allow(Typhoeus).to receive(:get) do |url, opts = {}|
+        requested << opts[:headers]
+        OpenStruct.new(success?: true, code: 206, body: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES))
+      end
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(requested).to eq([{ 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }])
     end
 
     it "should reject blank upload sources without fetching" do
@@ -1397,19 +1470,36 @@ describe Uploadable, :type => :model do
       expect(bi.reload.settings['upload_failures']).to eq(1)
     end
 
-    # The first save during an upload (full_filename) already schedules transcoding of a file not
-    # yet in S3 (media_object.rb:83-94, :194), so a sound retried successfully must transcode again.
+    # Transcoding waits until the file is at its own S3 key (MediaObject#schedule_transcoding), so a
+    # failed post queues nothing, and the retried upload that succeeds queues it.
     it "transcodes a sound once a retried upload succeeds" do
       bs = ButtonSound.create(user: u, settings: {})
       fail_post
       bs.upload_to_remote(mp3)
       bs.reload
-      expect(bs.settings['transcoding_attempted']).to eq(true)
+      expect(bs.settings['transcoding_attempted']).to eq(nil)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0] == 'Transcoder' && a['args'][2] == bs.global_id }).to eq([])
       Worker.flush_queues
       allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
       bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
       expect(bs.reload.url).to be_present
       expect(Worker.scheduled?(Transcoder, :convert_audio, bs.global_id, anything, anything) || Resque.peek('default', 0, 100).to_a.any? { |j| j['args'][0] == 'Transcoder' && j['args'][2] == bs.global_id }).to eq(true)
+    end
+
+    # Rows that failed before transcoding waited for S3 still carry transcoding_attempted; a retried
+    # upload that succeeds clears it (uploadable.rb, the upload_failed_at branch) so they convert.
+    it "transcodes a sound left marked as attempted by an earlier failed upload once its retry succeeds" do
+      bs = ButtonSound.create(user: u, settings: {})
+      fail_post
+      bs.upload_to_remote(mp3)
+      bs.reload
+      bs.settings['transcoding_attempted'] = true
+      bs.save
+      expect(bs.reload.settings['upload_failed_at']).to be_present
+      Worker.flush_queues
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0..2] == ['Transcoder', 'convert_audio', bs.global_id] }.length).to eq(1)
     end
 
     it "retries a failed sound" do
