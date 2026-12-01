@@ -179,3 +179,53 @@ describe Api::EvalSessionsController, type: :controller do
     expect(json).not_to have_key('ai_consent_required')
   end
 end
+
+# Speaking as a communicator (#1063): the supervisor's request carries the communicator's words, so the
+# communicator's own consent is checked too, the same way narration checks the student's (above). The
+# supervisor has consent in every example here; only the communicator's record changes.
+describe 'AI word prediction for a communicator being spoken for', type: :controller do
+  include_context 'every other AI gate open'
+
+  def supervised_communicator(consented:)
+    token_user
+    grant_test_ai_consent!(@user)
+    communicator = User.create
+    grant_test_ai_consent!(communicator) if consented
+    User.link_supervisor_to_user(@user, communicator)
+    expect(FeatureFlags.ai_consent_blocks_ai_for?(communicator)).to eq(!consented)
+    communicator
+  end
+
+  describe Api::WordsController do
+    it 'predict: 403 and no predictor call when the communicator has no consent of their own' do
+      communicator = supervised_communicator(consented: false)
+      expect(AiWordPredictor).not_to receive(:predict)
+      post :predict, params: { 'sentence' => 'I want to', 'user_id' => communicator.global_id }
+      expect(response).to have_http_status(403)
+    end
+
+    it 'predict: reaches the predictor when the communicator has consent too' do
+      communicator = supervised_communicator(consented: true)
+      expect(AiWordPredictor).to receive(:predict).and_return(%w[play go])
+      post :predict, params: { 'sentence' => 'I want to', 'user_id' => communicator.global_id }
+      expect(assert_success_json).to eq({ 'words' => %w[play go] })
+    end
+  end
+
+  describe Api::WordSuggestionsController do
+    it 'create: 403 with words: [] and no predictor call when the communicator has no consent of their own' do
+      communicator = supervised_communicator(consented: false)
+      expect(AiWordPredictor).not_to receive(:predict_from_tokens)
+      post :create, params: { words: ['when'], user_id: communicator.global_id }
+      expect(response).to have_http_status(403)
+      expect(JSON.parse(response.body)['words']).to eq([])
+    end
+
+    it 'create: reaches the predictor when the communicator has consent too' do
+      communicator = supervised_communicator(consented: true)
+      expect(AiWordPredictor).to receive(:predict_from_tokens).and_return(%w[do you])
+      post :create, params: { words: ['when'], user_id: communicator.global_id }
+      expect(JSON.parse(response.body)['words']).to eq(%w[do you])
+    end
+  end
+end
