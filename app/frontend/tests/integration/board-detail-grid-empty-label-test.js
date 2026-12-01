@@ -35,7 +35,7 @@ QUnit.module('Integration | board-detail-grid empty tiles in edit mode', functio
       <div class="md-shell md-shell--board-detail md-shell--board-detail-edit">
         <BoardDetailGrid @board={{this.board}} @orderedButtons={{this.ordered}} @editMode={{true}} @labelsEditable={{true}} />
       </div>`);
-    var bg = window.getComputedStyle(document.querySelector('[data-id="b2"]')).backgroundColor;
+    var bg = window.getComputedStyle(document.querySelector('.md-board-detail-symbol-card[data-id="b2"]')).backgroundColor;
     assert.strictEqual(bg, 'rgba(255, 255, 255, 0.5)', `got ${bg}`);
   });
 });

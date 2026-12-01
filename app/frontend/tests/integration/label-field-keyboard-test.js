@@ -119,5 +119,13 @@ module('Integration | Component | label-field keyboard', function(hooks) {
     await triggerKeyEvent(input('3'), 'keydown', 'Enter');
     assert.deepEqual(this.looked_up.filter((id) => id === '3'), ['3'], 'no empty tile left, the field let go');
   });
+
+  test('leaving a field without Enter looks up the symbol once', async function(assert) {
+    await renderGrid();
+    input('1').focus();
+    await fillIn(input('1'), 'cup');
+    input('1').blur();
+    assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1']);
+  });
 });
 
