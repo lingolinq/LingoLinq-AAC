@@ -5151,7 +5151,7 @@ persistence.reopen({
   // (cancel_sync above). Issue #1341, docs/task-management/2026-11-29_sync-success-after-writes.md.
   await_sync_writes: function(user_id) {
     var _this = this;
-    if(this.get('sync_progress.root_user') != user_id) { return RSVP.resolve(); }
+    if(this.get('sync_progress.root_user') != user_id || this.get('sync_progress.canceled')) { return RSVP.resolve(); } // cancelled during the walk: no wait for Cancel to stop (#1450 review)
     var owners = eventual_owners(this);
     if(!writes_pending(owners)) { return RSVP.resolve(); }
     var drain = drain_eventual_stores(owners, { limit_ms: this.sync_write_limit_ms || SYNC_WRITES_MS });
