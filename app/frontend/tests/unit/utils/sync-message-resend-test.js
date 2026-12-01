@@ -44,8 +44,9 @@ module('Unit | Utility | sync.message re-sends stop with the test that started t
   test('a cancel after a re-send stops the rest', async function(assert) {
     const start = sent.length;
     sync.message('1_77', 'end_follows');
-    // Sends at 0 and 500 ms; the next one is due at 1,000 ms. Cancel as soon as the 500 ms one has gone out (a send
-    // waits on an async digest), well before the next is due, rather than at a fixed time that a slow runner could miss.
+    // Sends at 0 and about 500 ms; the next is due about 500 ms after that. Cancel as soon as the second has gone out (a
+    // send waits on an async digest) rather than at a fixed time. waitUntil's timeout adds up its nominal poll intervals,
+    // not wall-clock time, so on a slow runner this fails with its message or on the exact count, never passes wrongly.
     await waitUntil(function() { return sent.length >= start + 2; }, { timeout: 900, timeoutMessage: 'the first re-send never went out' });
     assert.strictEqual(sent.length, start + 2, 'the first send and one re-send went out');
     assert.strictEqual(sync.pending_message_timers.size, 1, 'only the next re-send is pending (each one removes itself when it runs)');

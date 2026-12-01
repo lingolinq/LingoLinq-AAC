@@ -10,8 +10,9 @@ import capabilities from 'frontend/utils/capabilities';
  * started after that cleanup (a promise chain still running). Two limits:
  * - QUnit runs a module's `before` hooks before the global beforeEach, so work a module starts for itself in `before` is
  *   cancelled too: start it in `beforeEach` or in the test.
- * - Work started by an earlier test's run-loop timers while the module's own beforeEach drains them (runBootTimersNow,
- *   tests/helpers/boot-timers.js) is not caught and runs during the current test.
+ * - Anything an earlier test's leftover work (a timer or promise still running) starts after the global beforeEach, in a
+ *   module beforeEach or in the test body, is not caught or logged until the current test's afterEach; meanwhile its
+ *   re-sends can go out on the current test's connection.
  * Production never calls the two cancels. Measured with the late-work probe: task log 2026-11-29_ember-post-test-pause.
  * What the beforeEach cancels is an earlier test's leftover work, so it logs a `[late-speak-work]` line naming the test
  * it ran before (scripts/ci-late-work-summary.sh lists those lines in the job summary, next to [owner-gone]).

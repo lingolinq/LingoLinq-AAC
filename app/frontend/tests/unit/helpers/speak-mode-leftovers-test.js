@@ -2,6 +2,7 @@ import * as QUnit from 'qunit';
 import { module, test } from 'qunit';
 import { setupTest } from 'frontend/tests/helpers';
 import sync from 'frontend/utils/sync';
+import capabilities from 'frontend/utils/capabilities';
 import { cancelLeftoverSpeakModeWork, cancelLeftoverSpeakModeWorkBeforeTest } from 'frontend/tests/helpers/speak-mode-leftovers';
 
 /*
@@ -22,22 +23,28 @@ module('Unit | Helper | speak-mode leftovers before-test log', function(hooks) {
   setupTest(hooks);
 
   test('the before-test cancel logs what it stopped, and nothing when there was nothing', function(assert) {
-    assert.expect(5);
+    assert.expect(6);
+    const current = QUnit.config.current;
+    const testName = `${current.module.name}: ${current.testName}`;
+    // Anything already pending (an earlier test's leftovers reaching this test's setup) is counted too.
+    const before = sync.pending_message_timers.size + capabilities.pending_fullscreen_checks.size;
     const realWarn = console.warn; // eslint-disable-line no-console
     const warned = [];
     console.warn = function(message) { warned.push(String(message)); }; // eslint-disable-line no-console
     let first, second;
     try {
       sync.message('1_77', 'end_follows'); // no connection: the first send is a no-op, one re-send is left pending
+      capabilities.fullscreen(false); // one 500 ms check left pending
       first = cancelLeftoverSpeakModeWorkBeforeTest();
       second = cancelLeftoverSpeakModeWorkBeforeTest();
     } finally {
       console.warn = realWarn; // eslint-disable-line no-console
     }
-    assert.strictEqual(first, 1, 'stopped the pending re-send');
-    assert.strictEqual(sync.pending_message_timers.size, 0, 'nothing left pending');
+    assert.strictEqual(first, before + 2, 'counted the pending re-send and the pending fullscreen check');
+    assert.strictEqual(sync.pending_message_timers.size + capabilities.pending_fullscreen_checks.size, 0, 'nothing left pending');
     assert.strictEqual(warned.length, 1, 'one log line, for the call that stopped something');
-    assert.true(/^\[late-speak-work\] 1 piece\(s\) of an earlier test's speak-mode work cancelled before: /.test(warned[0] || ''), warned[0]);
+    assert.true((warned[0] || '').startsWith(`[late-speak-work] ${before + 2} piece(s) of an earlier test's speak-mode work cancelled before: `), warned[0]);
+    assert.true((warned[0] || '').endsWith(`cancelled before: ${testName}`), 'names the test it ran before: ' + warned[0]);
     assert.strictEqual(second, 0, 'nothing pending the second time');
   });
 });

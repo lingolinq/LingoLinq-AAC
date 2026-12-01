@@ -706,8 +706,9 @@ export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afte
 // leftover work that quietly writes the next test's live state, or runs a real implementation after
 // restoreStubs(), is caught by no detector. Measured with the late-work probe (task log, "Plan step 2" to
 // "Plan step 4"): no late assertion and no leftover storage, IndexedDB or network write outside its own
-// controls; the leftover work it found reaching later tests (sync.message re-sends, the fullscreen check,
-// the keyboard-activation handler) is stopped at its source. It cannot see Ember property sets or
+// controls. Of the leftover work it found reaching later tests, the keyboard-activation handler is fixed at
+// its source; sync.message re-sends and the fullscreen check are cancelled by the harness at test
+// boundaries (tests/helpers/speak-mode-leftovers.js, with its limits). It cannot see Ember property sets or
 // localStorage written by assignment.
 // What still catches it: reportLateAssertions between tests, reads of destroyed services through the
 // watched globals in timing-strict runs and leftover stubs or DOM (tests/helpers/leak-check.js), and
