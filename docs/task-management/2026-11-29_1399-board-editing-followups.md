@@ -404,3 +404,31 @@ No Critical or High. Open, to fix next (Traci: push to #1404 first, then fix the
   ~616); no test drives the real Done -> save_pending -> select_image_preview path; "Set as button image" uploads with
   no upload record (already so before); the auto-symbol test file's `boardButton` / `find_button` stub setup is no
   longer reached (remove in a reviewed test edit).
+
+## PR reviews after marking #1404 ready (2026-12-01)
+
+Traci asked to take #1404 out of draft and run all necessary reviews. #1404 touches no dual-review area
+(auth/sessions, consent/ownership, other users' data, billing, AI routing/client, infra/deploy config, the
+data-bearing gate), so one review is required; both the Codex connector review and a `/review-pr` pass ran.
+
+- `/review-pr` (senior-dev pass by a fresh agent on the preflight diff only).
+  `REVIEWED=PR lingolinq/LingoLinq-AAC#1404 at d30d51c9c18bb882e4c4f1046b0135d151d6717f`. Verdict: approve with
+  comments, no Critical or High. Each item re-checked by hand:
+  - M1 (`pending` nil in board.rb's ensure): not real; `pending` is assigned, and returns early if empty, before
+    the `begin` (board.rb ~1406-1418).
+  - M2 (503 flips the app offline): not real; the only app-wide 5xx branch is inside the token-refresh retry
+    (utils/persistence.js:3818, reached from :3843); the other two (sync_board_fallback, board_owner) are board
+    sync and loading checks; both symbol-search callers handle a rejection.
+  - M5 (new test modules not loaded in CI): not real; they run by name from the same build loader (local runs).
+  - M6 (synchronous symbol fallback in board create): real, small; parallel requests with a per-request timeout
+    (open_symbols.rb:217) and a rescue in board.rb. Follow-up: background job.
+  - M3 (the store's numeric twin goes stale after a save by address) and M4 (an older offline row under the
+    address): plausible, sync area, follow-ups.
+  - Low: renaming removes an automatic picture even when the new word has none (by design); a live region per
+    tile; selectors without CSS.escape; "enter label" placeholder not translated (already so, now on every empty
+    Modern tile).
+- Codex connector review of d30d51c9c: one P2, CONFIRMED (`label-field.js:54`): a label field outside any board
+  (the Button Stash dialog's) searched the whole document, so Enter or Tab could move focus behind the dialog.
+  Fixed in e52e78abb (test) and 1e4dd0419: no board ancestor, no tile order.
+- Compliance checklist comment (data minimization, serializer changed): the serializer change only keeps the
+  board's address as the record id on a save response; no field is added. Left for Traci to tick.
