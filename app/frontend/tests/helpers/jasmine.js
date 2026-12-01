@@ -173,19 +173,19 @@ function test_wrap(name, instance, befores, afters, lookup) {
         restoreStubs();
       });
     };
-    var attempt = function(n) {
+    var startAttempt = function(onIdle, onHung) {
       buffered = [];
       emberRun(function() {
-        runOnce(function onIdle() {
-          cleanupAttempt();
-          var failed = buffered.some(function(r) { return r && r.result === false; });
-          if (failed && n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'failed', buffered)); attempt(n + 1); return; }
-          finalize(false);
-        }, function onHung() {
-          cleanupAttempt();
-          if (n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'hung', buffered)); attempt(n + 1); return; }
-          finalize(true);
-        }, 110); // ~10s/attempt, under the raised QUnit timeout
+        runOnce(onIdle, onHung, 110); // ~10s/attempt, under the raised QUnit timeout
+      });
+    };
+    // The retry loop and both [RETRY] lines are in runWithRetries (end of this file), driven with fakes by
+    // tests/unit/helpers/post-test-settle-test.js. Same line count as the loop it replaced (.eslint-todo rows).
+    var runAttempts = function() {
+      runWithRetries({
+        name: name, maxAttempts: MAX_ATTEMPTS, start: startAttempt, cleanup: cleanupAttempt,
+        results: function() { return buffered; }, finalize: function(hung) { finalize(hung); },
+        warn: function(message) { console.warn(message); } // eslint-disable-line no-console
       });
     };
     var finalize = function(hung) {
@@ -198,7 +198,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
       testDone();
       if (typeof LingoLinq !== 'undefined') { LingoLinq.sync_testing = false; }
     };
-    attempt(1);
+    runAttempts();
   });
 }
 
@@ -690,7 +690,7 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
@@ -744,3 +744,29 @@ function applyPostTestSettle(options, next, timer) {
 // The pause test_wrap last applied, for the self-tests (tests/unit/helpers/post-test-settle-test.js,
 // tests/utils/jasmine_waitsfor-test.js).
 var postTestSettleTesting = { last: function() { return appliedSettle; } };
+
+// The persistence-sync retry loop (test_wrap's retry path, issue #589), here so its two [RETRY] call sites are driven
+// by tests/unit/helpers/post-test-settle-test.js. start(onIdle, onHung) starts one attempt: onIdle when it settled,
+// onHung when it did not. A failed or hung attempt below maxAttempts logs its [RETRY] line (scripts/ci-retry-gate.sh
+// and scripts/ci-late-work-summary.sh read it) and is retried; otherwise finalize(hung) reports the last attempt.
+function runWithRetries(opts) {
+  lastRetryOptions = opts;
+  var attempt = function(n) {
+    opts.start(function onIdle() {
+      opts.cleanup();
+      var results = opts.results();
+      var failed = results.some(function(r) { return r && r.result === false; });
+      if (failed && n < opts.maxAttempts) { opts.warn(retryMessage(opts.name, n, 'failed', results)); attempt(n + 1); return; }
+      opts.finalize(false);
+    }, function onHung() {
+      opts.cleanup();
+      if (n < opts.maxAttempts) { opts.warn(retryMessage(opts.name, n, 'hung', opts.results())); attempt(n + 1); return; }
+      opts.finalize(true);
+    });
+  };
+  attempt(1);
+}
+// The options test_wrap last handed runWithRetries, for the wiring spec in tests/utils/persistence-sync-test.js
+// ("retry wiring"), which runs on the real retry path and checks its own name and live result buffer.
+var lastRetryOptions = null;
+var retryLoopTesting = { last: function() { return lastRetryOptions; } };
