@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import { buildCommunicatorBoardSteps } from 'frontend/utils/tours/communicator-board';
 import { buildBoardDetailSpeakSteps } from 'frontend/utils/tours/board-detail-speak';
 import { tourBuilderFor, tourKeyFor } from 'frontend/utils/tours/registry';
@@ -9,6 +10,7 @@ import { tourBuilderFor, tourKeyFor } from 'frontend/utils/tours/registry';
    Mode, in Modern (board-detail) and Basic (board-alt). */
 module('Unit | Utility | tours | communicator board tour', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var added = [];
   function put(html) {
     var d = document.createElement('div'); d.innerHTML = html; var el = d.firstElementChild;

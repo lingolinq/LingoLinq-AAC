@@ -73,6 +73,14 @@ export default Service.extend({
 
   confirm_authentication: function(response) {
     var _this = this;
+    // A sign-in still waiting for its 2FA code (missing_2fa, lib/json_api/token.rb) is not a
+    // session: the server accepts its token only for the code check. Saving it let a reload on the
+    // code screen restore it as signed in, with the prompt gone (#1403). The code screen keeps the
+    // token itself (components/login-form.js handle_auth, confirm_2fa); once the code is accepted,
+    // confirm_2fa calls this again with the confirmed token, which is saved below.
+    if(response && response.missing_2fa) {
+      return RSVP.resolve();
+    }
     // Immediately update capabilities.access_token so API requests work right away
     // This is critical for ensuring tokens are sent in subsequent requests
     if(capabilities && response.access_token) {
@@ -720,6 +728,7 @@ export default Service.extend({
     this.set('isAuthenticated', false);
     this.set('access_token', null);
     this.set('auth_settings_fallback_data', null);
+    this._end_masquerade();
     if(capabilities) {
       capabilities.access_token = null;
     }
@@ -733,6 +742,16 @@ export default Service.extend({
         this.persist({});
       } catch(e) { /* persist is best-effort; in-memory flags already dropped */ }
     }
+  },
+
+  // A session's masquerade ends with it. While `as_user_id` is set every request is sent as that user
+  // (X-As-User-Id, utils/extras.js), so a leftover value made the next sign-in act as the other user, and
+  // a 2FA code check under it was refused as an "Invalid masquerade attempt" (found with #1403). Clears this tab's
+  // copy only: restore() reads it again from the saved login, which the teardown above keeps when it is
+  // another tab's.
+  _end_masquerade: function() {
+    this.set('as_user_id', null);
+    this.set('original_user_name', null);
   },
 
   // Is the token a check_token request was sent with still one this tab is using? If not, its answer
@@ -871,7 +890,7 @@ export default Service.extend({
         _this.set('access_token', null);
         _this.set('user_name', null);
         _this.set('user_id', null);
-        _this.set('as_user_id', null);
+        _this._end_masquerade();
         if(capabilities) {
           capabilities.access_token = null;
         }
