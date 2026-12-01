@@ -180,7 +180,7 @@ paths unchanged.
 ## Fact sheet (unit 2)
 
 (a) Where the entry points end. CONFIRMED by reading each handler:
-- Top bar, communicator's single button (`templates/application.hbs:434` `toggleSpeakMode`) and the Speak menu's
+- Top bar, communicator's single button (`templates/application.hbs:431` `toggleSpeakMode`) and the Speak menu's
   "Speak Mode" row (`components/speak-menu.js:940` `speak_mode_toggle`, which sends `toggleSpeakMode`):
   `controllers/application.js:1239` -> `app-state.js` `toggle_speak_mode` (:1454) -> with no board on screen
   (`!current`, :1488) `home_in_speak_mode()` with no options.
@@ -202,7 +202,7 @@ paths unchanged.
 (b) Shapes at the choke point. CONFIRMED.
 - Who the person is: `opts.user` (jump_home paths), else `currentUser`. On the top-bar "speak as <student>" path
   `opts.user` is absent and `currentUser` is the supporter; the student is `referenced_speak_mode_user`, set by
-  `set_speak_mode_user` for another person in both modes (:2391), nulled for 'self' (:2349), on speak-mode exit
+  `set_speak_mode_user` for another person in both modes (:2394), nulled for 'self' (:2349), on speak-mode exit
   (:3318) and on sign-out (:2153). The branch itself nulls it when not in speak mode (:1966), so it must be read
   before that line.
 - View: Basic or Modern (`utils/basic_landing.js` `is_basic_viewer`).
@@ -253,3 +253,45 @@ right person and no message; online and has-a-board guards. Util tests for the l
 saved -> user.boards; Basic self saved -> Boards tab handoff; Modern student saved -> user.boards/<student>; Basic
 student -> /offline-boards, no read; nothing saved -> /offline-boards; navigated away -> nothing). Basic dashboard test:
 the request switches a mounted dashboard to its Boards tab.
+
+## Implementation (unit 2)
+
+- `services/app-state.js:1963` captures `no_board_user` (`opts.user || referenced_speak_mode_user || speak_mode_user`)
+  before the branch clears them; `:1976` shows the message only when `offlineSpeak.landing(this, no_board_user)`
+  declines. Both in place; the import is the file's last line.
+- `utils/offline_speak_landing.js`: one `land()` core now serves the dashboard (`offline_speak_landing`, unit 1) and
+  app-state (`offlineSpeak.landing`, default export, an object so the wiring can be stubbed). `saved_for_speak` also
+  accepts another person when the viewer may model for them (`may_model`), as Modern's boards page does.
+- `components/dashboard/classic-view.js`: `take_device_boards_tab_request` observes `appState.device_boards_tab_request`
+  and takes the Boards-tab handoff on an open Basic home page.
+- Trace to the read: the landing is asked on the only exit of the no-board branch, after both message lines, so it
+  precedes the only `modal.warning` there; the dashboard's `when_no_board` (unit 1) still runs first on its line.
+
+## Tests (unit 2)
+
+Red first (`--filter "/offline speak|when_no_board|offline landing/i"`, 34 tests, util as a declining placeholder):
+13 failed for the right reasons (app-state never asked the landing: asked 0, message shown; the util landed nowhere;
+an open Basic page never switched tab). Guards passing before and after: online declines with no read, a board to
+open never asks, the dashboard's own option is not asked twice, and all unit 1 tests.
+One test of mine was wrong before the fix ran: the student case on an untrusted device. The reader correctly refuses
+another owner's board there, so the test now sets "Trust this Device", and a new case pins the untrusted one
+(-> `/offline-boards`).
+Green: 35/35. Neighbours timing-strict (`--filter "/classic-view|dashboard|app_state|offline speak|offline landing|
+offline board|device boards|speak-menu|speak menu|switch-communicators|basic landing|application/i"`): 516 tests,
+515 pass, 1 skip, 0 fail. Lint gate: new=0 (findings 1545, baseline 1548). No .hbs changed.
+
+Mutations (one build, `?mut=<n>&`, tree restored and checked clean), none survived:
+11 app-state ignores the landing: 5 red. 12 landing asked for the supporter, not the referenced student: 1 red.
+13 Basic reads for a student: 1 red. 14 any student counts as modelable: 1 red. 15 Basic uses Modern's page: 1 red.
+16 navigated-away check removed: 1 red. 17 no request to an open Basic page: 1 red. 18 the open page ignores the
+request: 1 red.
+
+## Not covered (unit 2)
+
+- No device or browser run (same reason as unit 1).
+- A supporter who has a home board and speaks as a student with none still opens the supporter's board (a board is
+  available: unchanged by scope).
+- A student's last board that is not saved: #1268's `leave_unsaved_board` (unchanged).
+- Basic, speaking as a student offline, never shows that student's device boards (no such view in Basic); it opens
+  `/offline-boards`.
+- `controllers/modals/*` twins (orphaned per app/frontend/CLAUDE.md) not touched.
