@@ -113,7 +113,6 @@ export function person_picture_pending(id, board) {
   var found = false;
   live.forEach(function(token) {
     if(found || token.kind !== 'user' || token.field !== 'pending_image' || !token.button) { return; }
-    // eslint-disable-next-line eqeqeq
     if(get(token.button, 'id') != id) { return; }
     var token_board = get(token.button, 'board');
     if(!token_board || token_board === board) { found = true; }

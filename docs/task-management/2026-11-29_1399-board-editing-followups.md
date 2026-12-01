@@ -11,7 +11,7 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
 | 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
 | 4. New-board wizard grid size | Done (8d3566aab test, cf49d83ca fix); dialogs checked in the running app |
-| 5. Modern empty tiles; Button Settings labels get the automatic symbol | In progress: built and reviewed twice (7fa0e76cb, 949d03352, eff7d0fb6, 478bf2513); browser-checked on Basic and Modern after the review fixes (2026-12-01); second review's items open, see below |
+| 5. Modern empty tiles; Button Settings labels get the automatic symbol | Done: four adversarial reviews (two on code, one on the plan, one on the follow-up), last verdict ship; 155/155 targeted; browser-checked on Basic and Modern (2026-12-01) |
 | 6 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
@@ -381,3 +381,26 @@ No Critical or High. Open, to fix next (Traci: push to #1404 first, then fix the
 - Outside section 5 (section 3, PLAUSIBLE): Enter in the button stash's label field can move focus to a tile behind
   the dialog (`_tileLabels` falls back to the whole document).
 - Commit 478bf2513's title says the lookup "waits for" the person's picture; it drops the lookup.
+
+### Section 5 follow-up after the second review (2026-12-01)
+
+- Plan written first (scratchpad s5-plan.md) and reviewed adversarially before any code. Traci decided: keep the
+  board check at dialog close; rewrite only the SETUP of the pushed test "no lookup while a picture the person picked
+  is still saving" to start a real person-picked upload (assertion unchanged), and drop the bare-flag branch.
+- Fix (1b8f09c8d): `pending_media.js` `person_picture_pending(id, board)` counts only a live 'user' token for
+  'pending_image' with that id (loose ==) on that board; the drop's placeholder `{id}` has no board and matches on id.
+  The Button Settings guard uses it instead of the `pending_image` flags, so a rename during the old word's automatic
+  lookup gets its own lookup. Enter's fallback, when focus cannot move, blurs the field (one focusout, one lookup).
+- Tests (5d276af7c): automatic lookup running, drop placeholder, number vs string id, another button, a sound, the
+  same id on another board, another editor taking over, the opening snapshot through the real didInsertElement
+  (appState handed in; `contentGrabbers.unlink()` after), the Enter fallback, dark mode's wash, picture-only tiles.
+- Verified: 155/155 on the targeted filter; one combined-mutant build turned the 9 targeted tests red (kind, field,
+  loose id, board, controller check, opening snapshot, fallback, dark exclusion, picture-only field); the code
+  reviewer's own mutants agreed. Browser: kite + Enter searches once; Button Settings `sun` searches once on close on
+  Basic and Modern (Basic now closes in dev builds, #1408), none for an untouched open and close.
+- Review of the follow-up (adversary agent on 1b8f09c8d): ship. Its correction: Done, Escape and backdrop do NOT wait
+  for the person's upload (`save_pending` drops pictureGrabber's promise), so the guard runs on every normal close.
+- Follow-ups (Low): the drop placeholder matches its id on any board (give it the board at content-grabbers.js
+  ~616); no test drives the real Done -> save_pending -> select_image_preview path; "Set as button image" uploads with
+  no upload record (already so before); the auto-symbol test file's `boardButton` / `find_button` stub setup is no
+  longer reached (remove in a reviewed test edit).
