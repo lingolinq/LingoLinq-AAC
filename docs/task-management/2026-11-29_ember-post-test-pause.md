@@ -758,5 +758,6 @@ Run 46555046184, raw run-log archive: `ember-full-serial` 5,183 tests, 5,140 pas
   (run 46449056987), a branch with none of this PR's changes; 2 of the 12 runs with a failed Ember job among the last
   200 CI runs.
 - Fixed separately in #1447 (traci/fix/utterance-modifier-id-collision).
-Everything else in the run matches #1439: no other failure; the three leftover-work fixes ran in full-serial order for
-the first time.
+Everything else in the run matches #1439: no other `not ok`; `[RETRY]` 0, LEAK-CHECK 0, `[late-read]` 0, "failed to flush"
+0, `[owner-gone]` 13 and redirect 3 (#1439: the same). The three leftover-work fixes ran in full-serial order for the
+first time.
