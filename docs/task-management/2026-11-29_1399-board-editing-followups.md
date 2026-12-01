@@ -348,9 +348,9 @@ are not set up on dev or staging yet because they cost money; check as soon as S
 
 ### Follow-ups found in section 5 (not fixed here)
 
-- Local development builds cannot close Button Settings on the Basic page (before this change too): `_runClosing`
-  calls `editManager.update_color_key_id()`, which updates `color_key_id` on app-state during the dialog's teardown
-  render, and Ember asserts. Deployed builds strip the assertion.
+- Local development builds could not close Button Settings on the Basic page: `_runClosing` updated `color_key_id`
+  during the dialog's teardown render, and Ember asserts. Already fixed on develop by #1408 (c2788c112, defers the
+  update), which reached this branch in the develop merge d9effaa20; my local checks ran before that merge.
 
 ### Section 5 status at the stop (2026-12-01, Rule 0.13)
 
@@ -381,4 +381,3 @@ No Critical or High. Open, to fix next (Traci: push to #1404 first, then fix the
 - Outside section 5 (section 3, PLAUSIBLE): Enter in the button stash's label field can move focus to a tile behind
   the dialog (`_tileLabels` falls back to the whole document).
 - Commit 478bf2513's title says the lookup "waits for" the person's picture; it drops the lookup.
-

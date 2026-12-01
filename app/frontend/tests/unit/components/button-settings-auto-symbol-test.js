@@ -121,4 +121,3 @@ module('Unit | Component | button-settings automatic symbol', function(hooks) {
     assert.deepEqual(this.looked_up, []);
   });
 });
-

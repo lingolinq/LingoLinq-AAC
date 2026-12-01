@@ -128,4 +128,3 @@ module('Integration | Component | label-field keyboard', function(hooks) {
     assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1']);
   });
 });
-
