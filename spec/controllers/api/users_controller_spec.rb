@@ -5681,4 +5681,29 @@ describe Api::UsersController, :type => :controller do
       expect(Device.check_token(other_token, nil)[:error]).to eq('Invalid token')
     end
   end
+
+  # The "Trust this Device" step sends only its answer, listed as the one preference it changes
+  # (frontend components/login-form.js login_followup). The server must keep the device's other
+  # settings and every account field it was not sent.
+  describe "update, the device-trust answer alone" do
+    it "changes the trust keys and keeps the device's other settings and the account" do
+      token_user
+      key = @device.unique_device_key
+      @user.settings['name'] = 'Test Admin'
+      @user.settings['email'] = 'test-admin@example.com'
+      @user.settings['preferences']['devices'] = {key => {'voice' => {'voice_uris' => ['voice-a']}, 'scanning' => true}}
+      @user.save!
+      put :update, params: {id: 'self', user: {preferences: {device: {long_token: true, long_token_chosen_at: Time.now.to_i, asserted: true}}, preference_keys: ['device']}}, as: :json
+      assert_success_json
+      @user.reload
+      stored = @user.settings['preferences']['devices'][key]
+      expect(stored['long_token']).to eq(true)
+      expect(stored['asserted']).to eq(true)
+      expect(stored['scanning']).to eq(true)
+      expect(stored['voice']['voice_uris']).to eq(['voice-a'])
+      expect(@user.settings['name']).to eq('Test Admin')
+      expect(@user.settings['email']).to eq('test-admin@example.com')
+      expect(@device.reload.settings['long_token']).to eq(true)
+    end
+  end
 end

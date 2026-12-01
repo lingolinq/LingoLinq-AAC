@@ -74,8 +74,12 @@ describe Api::ImagesController, :type => :controller do
       s = ButtonImage.create(:user => @user, :settings => {'content_type' => 'image/png'})
       config = Uploader.remote_upload_config
       expect(Uploader).to receive(:remote_upload_exists?).with(config[:upload_url] + s.full_filename).and_return(true)
+      # The uploads bucket blocks public reads, so the stored object is read signed.
+      raw = config[:upload_url] + s.full_filename
+      signed = raw + '?X-Amz-Signature=test'
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
       expect(Typhoeus).to receive(:get).with(
-        config[:upload_url] + s.full_filename,
+        signed,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: "\x89PNG\r\n\x1a\n"))
       get :upload_success, params: {:image_id => s.global_id, :confirmation => s.confirmation_key}
@@ -95,8 +99,12 @@ describe Api::ImagesController, :type => :controller do
       expect(s.settings['pending_url']).to eq('http://www.example.com/pic.png')
       config = Uploader.remote_upload_config
       expect(Uploader).to receive(:remote_upload_exists?).with(config[:upload_url] + s.full_filename).and_return(true)
+      # The uploads bucket blocks public reads, so the stored object is read signed.
+      raw = config[:upload_url] + s.full_filename
+      signed = raw + '?X-Amz-Signature=test'
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
       expect(Typhoeus).to receive(:get).with(
-        config[:upload_url] + s.full_filename,
+        signed,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: "\x89PNG\r\n\x1a\n"))
       get :upload_success, params: {:image_id => s.global_id, :confirmation => s.confirmation_key}
