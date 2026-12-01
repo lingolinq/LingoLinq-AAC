@@ -45,3 +45,19 @@ thousand, with no error.
 - B (rejected): compare the modifier objects (`m === addition`). Stored and synced sentences are JSON round-trips, so
   the same modifier is a different object after a reload and the guard would stop working there.
 - C (rejected): a larger random range. Lowers the rate without removing it.
+
+## Fix and verification
+
+- Red test first: `tests/unit/utils/utterance-modifier-id-test.js` (Math.random pinned so a shared draw happens every
+  time). On the unfixed code: "two modifiers that draw the same random number both apply" got "can"; "five letter
+  modifiers in a row all apply" got "ba"; "a new modifier does not collide with a numeric id stored before this
+  change" got "can"; the control "the same modifier applied again is still skipped" passed. That build is also the
+  falsification (the old id code).
+- Fix: `next_mod_id()` (end of utils/utterance.js): 'm' + base-36 time + '.' + per-page counter + '.' + 6 random
+  base-36 characters. The line at modify_button changed in place (one line for one line) and the helper sits after the
+  file's last line, so the 13 `.eslint-todo` rows for this file keep their line numbers: eslint findings for the file
+  equal its baseline rows exactly.
+- With the fix: the four new tests pass; the utterance, Button, button-list and sentence-bar modules plus the new file:
+  209 tests, 205 passed, 4 skipped, 0 failed.
+- Not covered: two devices generating the same id in the same millisecond with the same counter value and the same 6
+  random characters (about 1 in 2 billion per pair); not tested.
