@@ -357,7 +357,7 @@ are not set up on dev or staging yet because they cost money; check as soon as S
 - Two self-inflicted test errors in this section (the wash test read the grid cell; a unit test called the real
   Button Settings `didInsertElement`, which needs the integrations service and more, so it threw
   "Cannot read properties of undefined (reading 'find_integration')"). Stopped here, before pushing.
-- Verified: fix build 63/63 on the targeted filter after removing that test (it never ran); combined mutants (empty-tile field,
+- Verified: on the fix build, 63 of 64 targeted tests passed; the 64th was that test (removed in 30431ca48, not re-run since); combined mutants (empty-tile field,
   wash rule, pending-picture guard, edit-mode guard, board guard, the opening snapshot, the lookup moved from
   focusout to Enter) turned 7 tests red, one per mutant; ESLint gate shows only the two known worktree artifacts.
 - Gap left: no unit test ties the `label_at_open` line in `didInsertElement` to its behaviour. The browser check
