@@ -128,4 +128,62 @@ describe AiFocusWordSet, type: :model do
       expect(set.ai_generated_public_view).to be_nil
     end
   end
+
+  # Same 12-month rule as AiApiLog (Scot, PR #1282, 2026-11-10): an AI-generated set holds a
+  # scrubbed prompt and the id of the person who first asked, so it is deleted 12 months after
+  # it was created, however often it is reused. Sets staff curated are not AI request records.
+  describe "purge_old_sets!" do
+    include ActiveSupport::Testing::TimeHelpers
+    let(:base) { Time.utc(2026, 6, 17, 12, 0, 0) }
+
+    def set_at(time, prompt, attrs = {})
+      set = AiFocusWordSet.create!({ scrubbed_prompt: prompt, locale: 'en', include_core_words: true, words: ['go'] }.merge(attrs))
+      set.update_columns(created_at: time, updated_at: time)
+      set
+    end
+
+    it "deletes an AI-generated set created just over 12 months ago and keeps one just under" do
+      travel_to(base) do
+        old = set_at(base - 12.months - 1.day, 'zoo animals')
+        recent = set_at(base - 12.months + 1.day, 'farm animals')
+        expect(AiFocusWordSet.purge_old_sets!).to eq(1)
+        expect(AiFocusWordSet.exists?(old.id)).to eq(false)
+        expect(AiFocusWordSet.exists?(recent.id)).to eq(true)
+      end
+    end
+
+    it "deletes an old set even if it was reused recently" do
+      travel_to(base) do
+        old = set_at(base - 13.months, 'weather words')
+        old.update_columns(updated_at: base - 1.day, last_applied_at: base - 1.day, cache_hit_count: 40)
+        expect(AiFocusWordSet.purge_old_sets!).to eq(1)
+        expect(AiFocusWordSet.exists?(old.id)).to eq(false)
+      end
+    end
+
+    it "keeps old sets staff curated, which are not AI request records" do
+      travel_to(base) do
+        curated = set_at(base - 13.months, 'feelings', source: 'curated')
+        workshop = set_at(base - 13.months, 'colors', source: 'workshop')
+        expect(AiFocusWordSet.purge_old_sets!).to eq(0)
+        expect(AiFocusWordSet.exists?(curated.id)).to eq(true)
+        expect(AiFocusWordSet.exists?(workshop.id)).to eq(true)
+      end
+    end
+
+    it "deletes in several batches" do
+      travel_to(base) do
+        5.times { |n| set_at(base - 13.months, "topic #{n}") }
+        expect(AiFocusWordSet.purge_old_sets!(batch_size: 2)).to eq(5)
+        expect(AiFocusWordSet.count).to eq(0)
+      end
+    end
+
+    it "refuses a window under one month or a batch size under one" do
+      [0, -1, 1.5, '12', nil, 1.second, 12.months].each do |months|
+        expect { AiFocusWordSet.purge_old_sets!(months: months) }.to raise_error(ArgumentError)
+      end
+      expect { AiFocusWordSet.purge_old_sets!(batch_size: 0) }.to raise_error(ArgumentError)
+    end
+  end
 end
