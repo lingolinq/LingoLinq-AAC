@@ -80,8 +80,15 @@ class ButtonSound < ApplicationRecord
         ref = self.settings['secondary_output']
         secondary_url = self.secondary_url
         key = ENV['GOOGLE_TRANSLATE_TOKEN']
-        # download the wav file
-        req = Typhoeus.get(secondary_url)
+        # download the wav file. The uploads bucket blocks public reads, so an
+        # unsigned GET of its S3 address 403s (Uploader.signed_internal_url).
+        req = Typhoeus.get(Uploader.signed_internal_url(secondary_url))
+        unless req.success?
+          # Never send an error page to Google as audio: count it like a failed
+          # recognition, so it is retried once and then stops.
+          Rails.logger.warn("ButtonSound #{self.global_id} transcription skipped: WAV download returned #{req.code}")
+          return record_transcription_error
+        end
         encoded_content = [req.body].pack('m0').gsub(/\=+\Z/, '').tr('+/', '-_') # base64 url encoding
         config = {
           encoding: 'LINEAR16',
@@ -127,10 +134,7 @@ class ButtonSound < ApplicationRecord
           Uploader.remote_remove(secondary_url)
         # on error, increment failed attempts and give up after second attempt
         else
-          self.settings['transcription_errors'] ||= 0
-          self.settings['transcription_errors'] += 1
-          self.save
-          schedule_once(:schedule_transcription, true)
+          record_transcription_error
         end
       else
         schedule_once(:schedule_transcription, true)
@@ -138,6 +142,13 @@ class ButtonSound < ApplicationRecord
     end
   end
   
+  def record_transcription_error
+    self.settings['transcription_errors'] ||= 0
+    self.settings['transcription_errors'] += 1
+    self.save
+    schedule_once(:schedule_transcription, true)
+  end
+
   def secondary_url
     return nil unless self.settings && self.settings['secondary_output'] && self.settings['secondary_output']['filename']
     params = self.remote_upload_params
