@@ -266,3 +266,23 @@ On a build of this branch, the 34-board account, the existing `emu-checks.js` ha
    "succeeded", and Sync Details marks only written boards as saved.
 4. Optional, slow writes (CPU throttled): the result still waits; a run over 30 s ends 'finished' naming the unwritten
    boards as not saved, and the next sync saves them.
+
+## End-to-end check results (2026-11-30, branch at cb9b4c8e7)
+
+Chrome 124 on the Android emulator and desktop Chromium (Pixel 7 profile), the 34-board Basic account, local server
+with the offline shell on. Develop's numbers are from the 2026-11-29 runs on fd48e5827.
+
+| | develop | this branch |
+|---|---|---|
+| Board rows on the device when the result appears (emulator) | 32, 33, 26, 23 of 34 | 34/34 in all 5 runs (the wait started at 23 to 27) |
+| Same, Chromium | 19, 26, 19 of 34 | 34/34 (2 runs) |
+| Chrome force-stopped right after the result, reopened offline (emulator) | 24/34, ten boards lost | 34/34, all 10 previously lost boards open (2 of 3 runs; see below) |
+| Same, Chromium | 26/34 | 34/34 |
+| Walk end to result | result before the writes | 73 to 224 ms (emulator), 20 to 25 ms (Chromium), 2,085 ms with the CPU slowed 6x |
+| Cancel during the saving stage | n/a | ended 19 ms after Cancel, never 'succeeded', log `canceled: true` |
+
+Sync Details after the kill-run reopen: "34 of 34 boards and folders are saved on this device", matching the device.
+CONFIRMED (run logs). Two items not settled:
+- One of three emulator kill runs reopened signed out (34/34 were written before the stop), so its boards could not be
+  read. Probably the session not yet saved about 10 s after sign-in; cause not established.
+- The drawer's text during the wait was not read (the harness found no drawer element during the 0.1 to 2 s wait).
