@@ -690,7 +690,7 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
@@ -750,6 +750,7 @@ var postTestSettleTesting = { last: function() { return appliedSettle; } };
 // onHung when it did not. A failed or hung attempt below maxAttempts logs its [RETRY] line (scripts/ci-retry-gate.sh
 // and scripts/ci-late-work-summary.sh read it) and is retried; otherwise finalize(hung) reports the last attempt.
 function runWithRetries(opts) {
+  lastRetryOptions = opts;
   var attempt = function(n) {
     opts.start(function onIdle() {
       opts.cleanup();
@@ -765,3 +766,7 @@ function runWithRetries(opts) {
   };
   attempt(1);
 }
+// The options test_wrap last handed runWithRetries, for the wiring spec in tests/utils/persistence-sync-test.js
+// ("retry wiring"), which runs on the real retry path and checks its own name and live result buffer.
+var lastRetryOptions = null;
+var retryLoopTesting = { last: function() { return lastRetryOptions; } };

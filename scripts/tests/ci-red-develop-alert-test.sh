@@ -9,62 +9,89 @@ trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() { if [ "$2" -ne 0 ]; then echo "FAIL: $1"; fails=$((fails + 1)); fi; }
 
-# A fake gh: records each call's arguments (one line per call) and answers `issue list` with $FAKE_OPEN.
+# A fake gh. Each call is one line, its arguments joined with "|" so word splitting shows (an unquoted title or body
+# becomes many arguments). `api` answers with $FAKE_OPEN (the open issue's number, or nothing); `issue create` with
+# --assignee fails when $FAKE_ASSIGN_FAILS is set.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$FAKE_CALLS"
-if [ "$1" = issue ] && [ "$2" = list ]; then printf '%s' "${FAKE_OPEN:-}"; fi
+(IFS='|'; printf '%s\n' "$*") >> "$FAKE_CALLS"
+if [ "$1" = api ]; then printf '%s' "${FAKE_OPEN:-}"; fi
+if [ "$1" = issue ] && [ "$2" = create ] && [ -n "${FAKE_ASSIGN_FAILS:-}" ]; then
+  for a in "$@"; do [ "$a" = --assignee ] && exit 1; done
+fi
 exit 0
 EOF
 chmod +x "$tmp/bin/gh"
 
-run() { # RSPEC EMBER OPEN -> sets calls, out, status
+run() { # RSPEC EMBER OPEN [ASSIGN_FAILS] -> sets calls, out, status
   : > "$tmp/calls"
-  out=$(PATH="$tmp/bin:$PATH" FAKE_CALLS="$tmp/calls" FAKE_OPEN="$3" REPO=example/repo \
-    RUN_URL=https://github.com/example/repo/actions/runs/123 SHA=0123456789abcdef RSPEC="$1" EMBER="$2" \
+  out=$(PATH="$tmp/bin:$PATH" FAKE_CALLS="$tmp/calls" FAKE_OPEN="$3" FAKE_ASSIGN_FAILS="${4:-}" REPO=example/repo \
+    RUN_URL=https://github.com/example/repo/actions/runs/123 SHA=0123456789abcdef ACTOR=octo-dev RSPEC="$1" EMBER="$2" \
     bash "$script" 2>&1); status=$?
   calls=$(cat "$tmp/calls")
 }
+body() { echo "A push to develop left these required checks red: $1. Commit 012345678, pushed by octo-dev, run https://github.com/example/repo/actions/runs/123. Fix forward or revert, then close this issue once develop's run is green again."; }
+LABEL='label|create|ci: develop red|--repo|example/repo|--color|B60205|--description|A push to develop left rspec or build-and-test red'
+LIST='api|-X|GET|repos/example/repo/issues|-f|labels=ci: develop red|-f|state=open|-f|per_page=100|--jq|[.[] | select(.pull_request == null)][0].number // empty'
+same() { [ "$1" = "$2" ]; echo $?; }
 
 run success success ""
 check "nothing red: exits 0" "$status"
-check "nothing red: no gh call" "$([ -z "$calls" ]; echo $?)"
+check "nothing red: no gh call" "$(same "$calls" "")"
 
 run failure success ""
 check "rspec red, no open issue: exits 0" "$status"
-check "... opens the issue with its title and label" "$(printf '%s' "$calls" | grep -qF 'issue create --repo example/repo --title CI is red on develop --label ci: develop red'; echo $?)"
-check "... names rspec, the commit and the run" "$(printf '%s' "$calls" | grep -F 'issue create' | grep -qF 'left these required checks red: rspec. Commit 012345678, run https://github.com/example/repo/actions/runs/123.'; echo $?)"
-check "... does not comment" "$(printf '%s' "$calls" | grep -q 'issue comment'; [ $? -ne 0 ]; echo $?)"
+check "rspec red, no open issue: label, list, then one issue assigned to the pusher (exact calls)" "$(same "$calls" "$LABEL
+$LIST
+issue|create|--repo|example/repo|--title|CI is red on develop|--label|ci: develop red|--assignee|octo-dev|--body|$(body rspec)")"
+
+run failure success "" assign-fails
+check "the pusher cannot be assigned: the issue is still opened, unassigned" "$(same "$calls" "$LABEL
+$LIST
+issue|create|--repo|example/repo|--title|CI is red on develop|--label|ci: develop red|--assignee|octo-dev|--body|$(body rspec)
+issue|create|--repo|example/repo|--title|CI is red on develop|--label|ci: develop red|--body|$(body rspec)")"
+check "... and exits 0" "$status"
 
 run success failure "42"
-check "build-and-test red with an open issue: comments on it" "$(printf '%s' "$calls" | grep -qF 'issue comment 42 --repo example/repo --body A push to develop left these required checks red: build-and-test.'; echo $?)"
-check "... does not open another" "$(printf '%s' "$calls" | grep -q 'issue create'; [ $? -ne 0 ]; echo $?)"
+check "build-and-test red with issue 42 open: comment on it and add the pusher, no new issue (exact calls)" "$(same "$calls" "$LABEL
+$LIST
+issue|comment|42|--repo|example/repo|--body|$(body build-and-test)
+issue|edit|42|--repo|example/repo|--add-assignee|octo-dev")"
 
 run failure failure ""
-check "both red: the body lists both" "$(printf '%s' "$calls" | grep -qF 'red: rspec, build-and-test. Commit'; echo $?)"
+check "both red: the body names both" "$(printf '%s' "$calls" | grep -qF "|--body|$(body 'rspec, build-and-test')"; echo $?)"
 
 run cancelled skipped ""
-check "a cancelled or skipped gate is not a red one: no gh call" "$([ -z "$calls" ]; echo $?)"
+check "a gate that did not fail is not red: no gh call" "$(same "$calls" "")"
 
-# The wiring, read as YAML: the alert job runs only on pushes to develop when a gate failed, needs both gates, may
-# write issues and nothing else, and runs the script.
+# The wiring, read as YAML. The if: is compared exactly (an edit such as || to && would otherwise pass and silence the
+# alert when only one gate is red), the steps may not have their own if:, and the concurrency group, permissions and
+# environment are pinned.
 wiring=$(ruby -ryaml -e '
   wf = YAML.load_file(".github/workflows/ci.yml")
-  jobs = wf.fetch("jobs")
+  job = wf.fetch("jobs")["develop-red-alert"]
   problems = []
-  job = jobs["develop-red-alert"]
   if job.nil?
     problems << "no develop-red-alert job"
   else
-    cond = job["if"].to_s
-    problems << "needs rspec and build-and-test" unless Array(job["needs"]).sort == %w[build-and-test rspec]
-    ["always()", "github.event_name == \x27push\x27", "github.ref == \x27refs/heads/develop\x27", "needs.rspec.result == \x27failure\x27", "needs.build-and-test.result == \x27failure\x27"].each do |part|
-      problems << "if: lacks #{part}" unless cond.include?(part)
+    expected_if = "${{ !cancelled() && github.event_name == \x27push\x27 && github.ref == \x27refs/heads/develop\x27 && (needs.rspec.result == \x27failure\x27 || needs.build-and-test.result == \x27failure\x27) }}"
+    problems << "if: is not exactly #{expected_if} (got #{job["if"]})" unless job["if"] == expected_if
+    problems << "needs must be rspec and build-and-test" unless Array(job["needs"]).sort == %w[build-and-test rspec]
+    problems << "concurrency must be develop-red-alert, not cancelling" unless job["concurrency"] == { "group" => "develop-red-alert", "cancel-in-progress" => false }
+    problems << "permissions must be contents: read and issues: write only (got #{job["permissions"]})" unless job["permissions"] == { "contents" => "read", "issues" => "write" }
+    problems << "the job may not set continue-on-error" if job.key?("continue-on-error")
+    steps = job.fetch("steps")
+    steps.each { |st| problems << "step #{st["name"]} has its own if:" if st.key?("if"); problems << "step #{st["name"]} sets continue-on-error" if st.key?("continue-on-error") }
+    alert = steps.find { |st| st["run"].to_s.strip == "bash scripts/ci-red-develop-alert.sh" }
+    if alert.nil?
+      problems << "no step runs bash scripts/ci-red-develop-alert.sh"
+    else
+      problems << "the step env must be exactly GH_TOKEN REPO RUN_URL SHA ACTOR RSPEC EMBER" unless alert["env"].keys.sort == %w[ACTOR EMBER GH_TOKEN REPO RSPEC RUN_URL SHA]
+      problems << "RSPEC must be needs.rspec.result" unless alert["env"]["RSPEC"] == "${{ needs.rspec.result }}"
+      problems << "EMBER must be needs.build-and-test.result" unless alert["env"]["EMBER"] == "${{ needs.build-and-test.result }}"
+      problems << "ACTOR must be github.actor" unless alert["env"]["ACTOR"] == "${{ github.actor }}"
     end
-    perms = job["permissions"] || {}
-    problems << "permissions must be contents: read and issues: write only (got #{perms})" unless perms == { "contents" => "read", "issues" => "write" }
-    problems << "does not run scripts/ci-red-develop-alert.sh" unless job.fetch("steps").any? { |s| s["run"].to_s.strip == "bash scripts/ci-red-develop-alert.sh" }
   end
   print problems.empty? ? "ok" : problems.join("; ")
 ')
