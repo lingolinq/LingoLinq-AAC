@@ -3,7 +3,7 @@ import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { setupTest } from '../../helpers';
 // settledAfterOwnTimers: this module sets currentUser after setup, which starts about 2 s of check_scanning timers.
-import { settledAfterOwnTimers, runBootTimersNow } from 'frontend/tests/helpers/boot-timers';
+import { settledAfterOwnTimers } from 'frontend/tests/helpers/boot-timers';
 import modal from 'frontend/utils/modal';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import { stubOnPersistence } from 'frontend/tests/helpers/persistence-stub';
@@ -31,18 +31,12 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     this.me = EmberObject.create({ id: 'self', global_id: '1_3', user_name: 'example', preferences: {} });
     app.set('currentUser', this.me);
   });
-  hooks.afterEach(async function() {
+  hooks.afterEach(function() {
     var service = this.owner.lookup('service:persistence');
     service.set('online', this.prior.online);
     service.set('auto_sync', this.prior.auto_sync);
     this.owner.lookup('service:app-state').set('currentUser', this.prior.currentUser);
-    try {
-      // Run this test's own pending run-loop timers now (setting the user starts about 2 s of check_scanning timers),
-      // while its stubs are still in place, instead of leaving them for the next test's settled() to wait out.
-      await runBootTimersNow();
-    } finally {
-      restoreStubs();
-    }
+    restoreStubs();
   });
 
   var HOME_SYNC = ['self', null, null, 'home_board_changed'];

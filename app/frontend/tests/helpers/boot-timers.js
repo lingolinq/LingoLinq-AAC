@@ -89,9 +89,12 @@ export function setupBootTimersEarly(hooks) {
 
 // settled() for a test that schedules run-loop timers of its own after setup (setting app-state's currentUser starts
 // check_scanning's 1 s delayed half, then retry_images 1 s later): runs this test's own pending timers first, the same
-// way as at boot, then waits for settled(). settled() would have waited until those timers ran anyway, so every
-// assertion after it sees the same state, without about 2 s of waiting. Timers due beyond HORIZON_MS are left to
-// settled(), and an earlier test's timers are not touched.
+// way as at boot, then waits for settled(). settled() would have waited until those run-loop timers ran anyway, so
+// work INSIDE the run loop ends in the same state. What can differ: native setTimeout, native promises and other
+// async work outside the run loop get less real time before the next assertion, code reading Date.now() sees less
+// elapsed time, and a timer scheduled by an early-run timer can run before an older one (see runBootTimersNow). Use
+// it only where the test's assertions depend on run-loop work. Timers due beyond HORIZON_MS are left to settled(), and
+// an earlier test's timers are not touched. Pinned by tests/unit/helpers/boot-timers-test.js.
 export async function settledAfterOwnTimers() {
   await runBootTimersNow();
   await settled();

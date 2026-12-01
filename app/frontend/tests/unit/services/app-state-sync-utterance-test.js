@@ -2,7 +2,7 @@ import { module, test } from 'qunit';
 import { setupTest } from '../../helpers';
 import EmberObject from '@ember/object';
 // settledAfterOwnTimers: this module sets currentUser after setup, which starts about 2 s of check_scanning timers.
-import { settledAfterOwnTimers, runBootTimersNow } from 'frontend/tests/helpers/boot-timers';
+import { settledAfterOwnTimers } from 'frontend/tests/helpers/boot-timers';
 import RSVP from 'rsvp';
 import LingoLinq from 'frontend/app';
 import sync from 'frontend/utils/sync';
@@ -49,19 +49,13 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.say = (label) => { this.stashes.persist('working_vocalization', [{ label: label }]); };
   });
 
-  hooks.afterEach(async function() {
+  hooks.afterEach(function() {
     this.svc.set('sessionUser', null);
     this.stashes.persist('working_vocalization', []);
-    try {
-      // Run this test's own pending run-loop timers now (setting the user starts about 2 s of check_scanning timers),
-      // while its stubs are still in place, instead of leaving them for the next test's settled() to wait out.
-      await runBootTimersNow();
-    } finally {
-      sync.con = this.saved.con;
-      LingoLinq.store = this.saved.store;
-      window.persistence = this.saved.persistence;
-      sync.send_update = this.saved.send_update;
-    }
+    sync.con = this.saved.con;
+    LingoLinq.store = this.saved.store;
+    window.persistence = this.saved.persistence;
+    sync.send_update = this.saved.send_update;
   });
 
   test('a changed sentence is encrypted and sent when followers are automatically allowed', async function(assert) {
