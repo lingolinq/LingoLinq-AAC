@@ -1620,7 +1620,7 @@ var persistence = Service.extend({
         }
         var external_proxy = RSVP.reject();
         if(window.symbol_proxy_key) {
-          external_proxy = _this.ajax('https://www.opensymbols.org/api/v1/symbols/proxy?url=' + encodeURIComponent(url) + '&access_token=' + window.symbol_proxy_key, {type: 'GET'}).then(function(data) {
+          external_proxy = _this.ajax('https://www.opensymbols.org/api/v1/symbols/proxy?url=' + encodeURIComponent(url) + '&access_token=' + window.symbol_proxy_key, {type: 'GET'}).then(function(data) { fetched_bytes = (data && typeof data.data === 'string') ? base64_bytes(data.data) : null; // item 0.1: counted like the app's own proxy below (review of #1371)
             var object = {
               url: url,
               type: type,

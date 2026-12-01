@@ -471,3 +471,10 @@ Kept out of the public repo; in the private notes. Adversarially reviewed 2026-1
     (the real-adapter sync tests, and a key lookup plus reload in the adapter test) passed with a mutant counting the
     asked-for id, so neither exercises a key lookup reaching the server; stopped there (Rule 13) and listed it as a
     follow-up.
+- 2026-12-01, second full senior-dev pass (at 4e86353a6) and Codex's re-review: Approve with comments; both named the
+  same gap, fixed here (Traci: fix now). A picture saved through the external symbol proxy (OpenSymbols, used when
+  `SYMBOL_PROXY_KEY` is set, app/views/layouts/application.html.erb) never set `fetched_bytes`, so it was not counted
+  and the summary could say "Nothing new to download". Red first: the wiring test failed on the count, with the
+  external proxy asked and the picture saved; the fix sets the decoded size as the app's own proxy does. Follow-ups
+  added: no rendering test of the summary line in Sync Details; a slow step can count as two timeouts; two new tests do
+  not clean up if they hang. Codex repeated its feature-flag comment; answered already.

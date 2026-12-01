@@ -143,6 +143,24 @@ module('Unit | Utility | sync counters wiring', function(hooks) {
     assert.deepEqual(out.pictures, { saved: 1, bytes: 8 }, 'one picture, not two');
   });
 
+  // Review of #1371 (Codex and the second senior-dev pass): with a symbol proxy key set, the external proxy is asked
+  // first; a picture it returns was downloaded and must be counted like one from the app's own proxy.
+  test('a picture saved through the external symbol proxy counts once, with the decoded size', async function(assert) {
+    var made = [];
+    var asked = [];
+    window.XMLHttpRequest = fake_xhr('fail', made);
+    window.symbol_proxy_key = 'test-key';
+    this.target.ajax = function(url) {
+      asked.push(url.split('?')[0]);
+      if(url.indexOf('https://www.opensymbols.org/api/v1/symbols/proxy') === 0) { return RSVP.resolve({ content_type: 'image/png', data: 'data:image/png;base64,iVBORw0KGgo=' }); }
+      return RSVP.reject({ error: 'not expected' });
+    };
+    await persistence.store_url_now(PICTURE + '?e', 'image');
+    var out = finish('wired', { now: 2000 });
+    assert.deepEqual(asked, ['https://www.opensymbols.org/api/v1/symbols/proxy'], 'only the external proxy was asked');
+    assert.deepEqual(out.pictures, { saved: 1, bytes: 8 }, 'one picture, with its decoded size');
+  });
+
   test('a picture whose device write failed is not counted as saved', async function(assert) {
     var made = [];
     window.XMLHttpRequest = fake_xhr('ok', made);
