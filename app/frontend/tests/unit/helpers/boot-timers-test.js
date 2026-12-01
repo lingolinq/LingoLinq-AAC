@@ -2,7 +2,8 @@ import { module, test } from 'qunit';
 import { settled } from '@ember/test-helpers';
 import { setupRenderingTest, setupTest } from 'frontend/tests/helpers';
 import { setupTest as upstreamSetupTest } from 'ember-qunit';
-import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
+import { setupBootTimersEarly, settledAfterOwnTimers } from 'frontend/tests/helpers/boot-timers';
+import { buildWaiter } from '@ember/test-waiters';
 import buttonTracker from 'frontend/utils/raw_events';
 import { _backburner } from '@ember/runloop';
 
@@ -112,5 +113,22 @@ module("Unit | Helper | boot timers: an earlier test's timer is not run early", 
   test("the next test's setup does not run it", function(assert) {
     assert.notStrictEqual(leftover, null, 'the earlier test ran first and left its timer');
     assert.false(ran, "the earlier test's timer has not run by the time this body starts");
+  });
+});
+
+/*
+ * settledAfterOwnTimers runs this test's own timers early, then still waits for settled(): work runBootTimersNow does
+ * not drain (here a pending test waiter, ended by a native timer) must be finished when it returns.
+ */
+module('Unit | Helper | settledAfterOwnTimers still waits for settled()', function(hooks) {
+  setupTest(hooks);
+
+  test('a pending test waiter has finished when it returns', async function(assert) {
+    const waiter = buildWaiter('boot-timers-test:settled-after-own-timers');
+    const token = waiter.beginAsync();
+    let done = false;
+    setTimeout(function() { done = true; waiter.endAsync(token); }, 50);
+    await settledAfterOwnTimers();
+    assert.true(done, 'settled() waited for the test waiter');
   });
 });
