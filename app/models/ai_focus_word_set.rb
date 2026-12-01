@@ -35,9 +35,18 @@ class AiFocusWordSet < ApplicationRecord
   # Returns the number of sets deleted.
   RETENTION_MONTHS = 12
 
+  # RetentionPurgePause is require_relative'd (not autoloaded) so it is defined even on the
+  # Resque-worker path where lib/ autoload is skipped, matching app/models/board.rb.
+  require_relative '../../lib/retention_purge_pause'
+
   def self.purge_old_sets!(months: RETENTION_MONTHS, batch_size: 1000)
     raise ArgumentError, 'months must be an integer of at least 1' unless months.class == Integer && months >= 1
     raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.class == Integer && batch_size > 0
+    # Paused from the audited console with RetentionPurgePause.pause!('ai_focus_word_sets').
+    if RetentionPurgePause.paused?('ai_focus_word_sets')
+      Rails.logger.warn("AiFocusWordSet.purge_old_sets! paused (RetentionPurgePause 'ai_focus_word_sets'); nothing deleted")
+      return 0
+    end
     cutoff = months.months.ago
     deleted = 0
     loop do

@@ -1,20 +1,20 @@
 # Pause switch for the retention purges that delete rows for good (#1282).
 #
-# Scot (2026-11-10) asked for a simple on/off flag for both purges so they can be paused
+# Scot (2026-11-10) asked for a simple on/off flag for the purges so they can be paused
 # without a deploy. It is a stored Setting rather than an env var: the deploy workflow sets the
 # scheduler Job's environment with --set-env-vars, which replaces the whole set, so a pause
 # written by hand on the Job would be lifted silently by the next deploy. A Setting survives
 # deploys, and the purge reads it fresh on every run.
 #
 # From the audited console (bin/audit_console), which records who did it:
-#   RetentionPurgePause.pause!('ai_api_logs')        # or 'cluster_locations'
+#   RetentionPurgePause.pause!('ai_api_logs')        # or 'cluster_locations', 'ai_focus_word_sets'
 #   RetentionPurgePause.resume!('ai_api_logs')
 #   RetentionPurgePause.paused?('ai_api_logs')
 #
 # A value written by hand pauses the purge unless it is an explicit off value (false, 0, off,
 # no, or blank): a pause that silently does nothing is the worse failure for a delete.
 module RetentionPurgePause
-  PURGES = %w[ai_api_logs cluster_locations].freeze
+  PURGES = %w[ai_api_logs cluster_locations ai_focus_word_sets].freeze
   OFF_VALUES = %w[false 0 off no].freeze
 
   def self.key(purge)

@@ -199,8 +199,13 @@ task "scheduler:dispatch" => :environment do
     # AiFocusWordSet retention: AI-generated sets are deleted 12 months after creation, the same
     # rule as AI request logs (#1282). See AiFocusWordSet.purge_old_sets!.
     run_task.call("purge_old_ai_focus_word_sets") do
-      count = AiFocusWordSet.purge_old_sets!
-      "#{count} AI focus word sets purged (12-month retention)"
+      require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
+      if RetentionPurgePause.paused?('ai_focus_word_sets')
+        "paused (RetentionPurgePause 'ai_focus_word_sets'); no AI focus word sets purged"
+      else
+        count = AiFocusWordSet.purge_old_sets!
+        "#{count} AI focus word sets purged (12-month retention)"
+      end
     end
 
     run_task.call("redact_old_ai_api_log_ips") do

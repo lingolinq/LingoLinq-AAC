@@ -130,6 +130,13 @@ describe 'scheduler:dispatch rake task' do
 
     # The pause switch (lib/retention_purge_pause.rb): a paused purge is not called at all, the
     # other one still runs, and the run still exits zero.
+    it 'skips only the AI focus word set purge while it is paused' do
+      RetentionPurgePause.pause!('ai_focus_word_sets')
+      expect(AiFocusWordSet).not_to receive(:purge_old_sets!)
+      expect(AiApiLog).to receive(:purge_old_logs!).and_return(0)
+      expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
+    end
+
     it 'skips only the AI log purge while it is paused' do
       RetentionPurgePause.pause!('ai_api_logs')
       expect(AiApiLog).not_to receive(:purge_old_logs!)

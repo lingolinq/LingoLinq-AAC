@@ -124,6 +124,27 @@ describe RetentionPurgePause do
     end
   end
 
+  describe 'AiFocusWordSet.purge_old_sets!' do
+    let!(:old_set) do
+      set = AiFocusWordSet.create!(scrubbed_prompt: 'zoo animals', locale: 'en', words: ['go'])
+      set.update_columns(created_at: 13.months.ago)
+      set
+    end
+
+    it 'deletes nothing and returns 0 while paused' do
+      RetentionPurgePause.pause!('ai_focus_word_sets')
+      expect(AiFocusWordSet.purge_old_sets!).to eq(0)
+      expect(AiFocusWordSet.exists?(old_set.id)).to eq(true)
+    end
+
+    it 'deletes the old set again once resumed, and is not paused by the other switches' do
+      RetentionPurgePause.pause!('ai_api_logs')
+      RetentionPurgePause.pause!('cluster_locations')
+      expect(AiFocusWordSet.purge_old_sets!).to eq(1)
+      expect(AiFocusWordSet.exists?(old_set.id)).to eq(false)
+    end
+  end
+
   describe 'ClusterLocation.purge_unused!' do
     let!(:old_cluster) do
       c = ClusterLocation.create(user: User.create, cluster_type: 'ip_address', data: {'ip_address' => '10.0.0.1'})
