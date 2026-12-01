@@ -39,12 +39,13 @@ class EuAiParentalConsentsController < ApplicationController
       if @revoke_user.revoke_eu_ai_parental_consent!(@revoke_token, ip: request.remote_ip, user_agent: request.headers['User-Agent'])
         @success = true
         @state = :revoked
-        revoke_parent_ai_consent!(@revoke_user, 'eu_ai_parental_consent_withdrawn')
         UserMailer.schedule_parent_consent_delivery(:eu_ai_parental_consent_revoked, @revoke_user.global_id)
       else
         settle_refused_write(:prepare_revoke_context)
       end
     end
+    # Withdrawn now or before: (re)try the AI revoke. A no-op once it has landed.
+    revoke_parent_ai_consent!(@revoke_user, 'eu_ai_parental_consent_withdrawn') if %i[revoked already_revoked].include?(@state)
     render 'revoke', layout: 'parental_consent'
   end
 

@@ -105,6 +105,14 @@ describe "write-freeze middleware" do
       expect(response.headers['Content-Type']).to eq('application/json')
       post "/parental_consent/complete/extra", {}, 'HTTP_ACCEPT' => 'text/html'
       expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => '*/*'
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/x/parental_consent/complete", {}, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
+      put "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
     end
 
     it "rejects a side-effect GET (e.g. upload_success) that would write to the abandoned DB" do

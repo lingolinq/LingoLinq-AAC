@@ -179,6 +179,7 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
       ae = AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').to_a
       expect(ae.length).to eq(1)
       expect(ae[0].data['source']).to eq('parent')
+      expect(ae[0].data['revoked_reason']).to eq('parental_consent_withdrawn')
     end
 
     it 'EU AI withdraw' do
@@ -189,7 +190,45 @@ RSpec.describe 'parent consent confirmation forms', type: :request do
       u.reload
       expect(u.eu_ai_parental_consent_revoked?).to eq(true)
       expect(u.ai_consent_granted?).to eq(false)
+      ae = AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').to_a
+      expect(ae.length).to eq(1)
+      expect(ae[0].data['revoked_reason']).to eq('eu_ai_parental_consent_withdrawn')
+    end
+
+    # The withdrawal commits before the AI revoke runs. A failure in the AI
+    # revoke must not turn the parent's confirmed withdrawal into an error page
+    # or drop the confirmation email, and submitting the link again retries it.
+    it 'a failed AI revoke still shows the withdrawal, queues the email, and is retried on the next submit' do
+      u = pending_coppa!('ai_revoke_fail')
+      post '/parental_consent/complete', params: { user_id: u.global_id, token: u.settings['coppa']['parent_consent_token'] }
+      revoke_tok = u.reload.settings['coppa']['parent_consent_revoke_token']
+      allow_any_instance_of(User).to receive(:revoke_ai_consent!).and_raise(RuntimeError, 'simulated')
+      expect(UserMailer).to receive(:schedule_parent_consent_delivery).with(:parental_consent_revoked, u.global_id)
+      post '/parental_consent/revoke', params: { user_id: u.global_id, token: revoke_tok }
+      expect(response).to be_successful
+      expect(response.body).to include(I18n.t('parental_consent.revoke_thanks_title'))
+      u.reload
+      expect(u.coppa_parental_consent_revoked?).to eq(true)
+      expect(u.ai_consent_granted?).to eq(true)
+
+      allow_any_instance_of(User).to receive(:revoke_ai_consent!).and_call_original
+      post '/parental_consent/revoke', params: { user_id: u.global_id, token: revoke_tok }
+      expect(response.body).to include(I18n.t('parental_consent.revoke_already_title'))
+      expect(u.reload.ai_consent_granted?).to eq(false)
       expect(AuditEvent.where(user_key: u.global_id, event_type: 'ai_consent_revoke').count).to eq(1)
+    end
+
+    it 'EU: a failed AI revoke still shows the withdrawal and is retried on the next submit' do
+      u = pending_eu!('ai_revoke_fail')
+      post '/eu_ai_parental_consent/complete', params: { user_id: u.global_id, token: u.settings['eu_ai_parental_consent']['parent_consent_token'] }
+      revoke_tok = u.reload.settings['eu_ai_parental_consent']['parent_consent_revoke_token']
+      allow_any_instance_of(User).to receive(:revoke_ai_consent!).and_raise(RuntimeError, 'simulated')
+      post '/eu_ai_parental_consent/revoke', params: { user_id: u.global_id, token: revoke_tok }
+      expect(response).to be_successful
+      expect(u.reload.eu_ai_parental_consent_revoked?).to eq(true)
+      allow_any_instance_of(User).to receive(:revoke_ai_consent!).and_call_original
+      post '/eu_ai_parental_consent/revoke', params: { user_id: u.global_id, token: revoke_tok }
+      expect(u.reload.ai_consent_granted?).to eq(false)
     end
 
     it 'an account-only approval has no AI consent to revoke and still withdraws' do

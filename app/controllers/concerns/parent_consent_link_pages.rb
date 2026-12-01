@@ -33,15 +33,17 @@ module ParentConsentLinkPages
 
   # A parent who withdraws consent also withdraws the AI data-sharing consent
   # recorded with their approval (record_parent_ai_consent!). Runs after the
-  # withdrawal has committed, outside its lock, as the approval does.
-  # User#revoke_ai_consent! no-ops when there is no live grant (an account-only
-  # approval) and writes its own ai_consent_revoke AuditEvent. A failure here is
-  # logged, not raised: the withdrawal already landed, and AI stays blocked by
-  # the COPPA and EU gates (FeatureFlags.coppa_blocks_ai_for?,
+  # withdrawal has committed, outside its lock, as the approval does, and on
+  # every later submit of the same withdrawal link, so a failed attempt is
+  # retried. User#revoke_ai_consent! no-ops when there is no live grant (an
+  # account-only approval, or already revoked) and writes its own
+  # ai_consent_revoke AuditEvent. Any failure here is logged, not raised: the
+  # withdrawal already landed and its page and email must still go out, and AI
+  # stays blocked by the COPPA and EU gates (FeatureFlags.coppa_blocks_ai_for?,
   # eu_under16_blocks_ai_for?).
   def revoke_parent_ai_consent!(user, reason)
     user.revoke_ai_consent!(revoked_by: 'parent', reason: reason, source: 'parent')
-  rescue ActiveRecord::ActiveRecordError => e
+  rescue StandardError => e
     Rails.logger.error("parent AI consent not revoked for #{user.global_id}: #{e.class}")
     false
   end
