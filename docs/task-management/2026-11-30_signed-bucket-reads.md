@@ -1,6 +1,6 @@
 # Signed reads of the private uploads bucket (2026-11-30)
 
-**Status:** fix and tests done on `traci/fix/transcription-signed-download`; PR next.
+**Status:** PR #1437 open on `traci/fix/transcription-signed-download`; reviewed by Codex and one `/review-pr` pass.
 
 ## Why
 
@@ -103,3 +103,19 @@ credentials, so signing fell back to the raw URL and they passed. Reproduced wit
 (584 upload examples, exactly these 3 failures). With Traci's approval (rule 14) they now stub
 `Uploader.signed_internal_url` and expect the signed address: green with and without credentials,
 and all 3 fail when the range read is switched back to unsigned.
+
+## `/review-pr` pass (2026-11-30)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1437 at 2fcf9f5ac1ca9200d48fd3cc4bb385f88e04d0b6`. Approve with comments;
+no Critical or High. Self-review by the author model, so not independent.
+
+- Medium, fixed: the stored-SVG full read downloaded the whole object inside `upload_success` before the
+  5 MB check, while uploads may be 200 MB (`lib/uploader.rb:8`, default for pictures via
+  `uploadable.rb:245`). Production web runs 2 GiB with concurrency 80. Signing made the read succeed on
+  production. Now `Range: bytes=0-MAX_BYTES`. Three existing specs expect that range (Traci approved,
+  rule 14); a new spec asserts the cap. Falsified: without the Range header, 9 uploadable specs fail.
+  Not measured: actual memory of a 200 MB read.
+- Low, PR text: a rejected SVG stays in the bucket at its address. The fix stops the app from using it,
+  not someone opening that address. Deleting the object on rejection is a separate follow-up.
+- Low, noted: rejection depends on signing; if `signed_internal_url` falls back to the raw URL on
+  production, every SVG upload is rejected (visible, not silent).
