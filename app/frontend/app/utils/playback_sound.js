@@ -8,9 +8,15 @@
  * from persistence.url_cache, or Sound.best_url, which is a `data:` URI on a device with no file storage) or
  * persistence.url_cache[sound] (services/persistence.js; never a `data:` URI). A `local_sound_url` equal to the
  * given address means nothing is saved, so the given address is kept.
+ *
+ * Only while offline (persistence.online === false). Online the given address plays, as it always has: a device copy
+ * whose file is missing or stale would otherwise silence a sound the network can play, and the player has no
+ * fallback to the remote address (review of #1422).
  */
 export function device_sound_for(sound, button, persistence) {
   if(typeof sound !== 'string' || !sound) { return sound; }
+  var online = persistence && (persistence.get ? persistence.get('online') : persistence.online);
+  if(online !== false) { return sound; }
   var local = button && ((button.get && button.get('local_sound_url')) || button.local_sound_url);
   if(typeof local === 'string' && local && local !== sound) { return local; }
   var cache = persistence && persistence.url_cache;
