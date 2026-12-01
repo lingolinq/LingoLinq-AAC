@@ -105,6 +105,8 @@ export default class LabelFieldComponent extends Component {
       if (next) {
         event.preventDefault();
         this._focusTileLabel(next, el.classList[0], el.closest('.board, .md-board-detail-grid') || document);
+        // If focus could not move, no focusout comes, so start the lookup here instead.
+        if (document.activeElement === el) { editManager.lucky_symbol(this._getButtonId(el)); }
       } else {
         el.blur();
       }

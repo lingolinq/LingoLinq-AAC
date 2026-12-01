@@ -1710,14 +1710,30 @@ export default Component.extend({
    * into a tile's label field does (components/label-field.js). Only when the label changed while
    * the dialog was open, so opening and closing an untouched button never searches;
    * editManager.lucky_symbol itself skips a button that has a picture (utils/edit_manager.js,
-   * `needs_check`). Called from willDestroyElement BEFORE _runClosing, so nothing that fails there can
-   * skip it, and started one frame later, outside the dialog's teardown render, because the lookup
-   * sets fields on the board's button. requestAnimationFrame, as label-field.js does, not @ember/runloop. */
+   * `needs_check`) once that picture is on the button. Called from willDestroyElement BEFORE
+   * _runClosing, so nothing that fails there can skip it, and started one frame later, outside the
+   * dialog's teardown render, because the lookup sets fields on the board's button
+   * (requestAnimationFrame, as label-field.js does, not @ember/runloop). At that frame it is dropped:
+   * - while a picture is still saving (`pending_image`, utils/pending_media.js): closing saves the
+   *   person's pick (save_pending, then services/content-grabbers.js begin_pending_image), and the
+   *   automatic one would show over it until theirs lands, or stay if theirs fails;
+   * - once edit mode ended or another board is in edit (Back closes the dialog, then leaves edit
+   *   mode): lucky_symbol would queue the id and replay it on whichever board is edited next. */
   _symbol_for_new_label() {
     var id = this.get('model.id');
     var label = this.get('model.label');
     if(!id || !label || label === this.get('label_at_open')) { return; }
-    requestAnimationFrame(function() { editManager.lucky_symbol(id); });
+    var model = this.get('model');
+    var controller = editManager.controller;
+    var board = controller && controller.get && controller.get('model');
+    requestAnimationFrame(function() {
+      var app_state = editManager.get_app_state && editManager.get_app_state();
+      if(!app_state || !app_state.get('edit_mode') || editManager.controller !== controller) { return; }
+      if(!controller || !controller.get || controller.get('model') !== board) { return; }
+      var button = editManager.find_button(id);
+      if(emberGet(model, 'pending_image') || (button && emberGet(button, 'pending_image'))) { return; }
+      editManager.lucky_symbol(id);
+    });
   }
 });
 
