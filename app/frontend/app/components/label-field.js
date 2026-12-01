@@ -48,11 +48,14 @@ export default class LabelFieldComponent extends Component {
   // Basic page's `.button[data-id]` tiles (templates/board/index.hbs) or the Modern page's symbol
   // cards (components/board-detail-grid.hbs). Same kind of field only (its first class), so a folder
   // tab's label field never joins the tile order. Visible fields only, so focus never goes to a
-  // hidden or zero-size element.
+  // hidden or zero-size element. Basic's board wrapper has the `board` class
+  // (controllers/board/index.js board class), Modern's grid both classes.
   _tileLabels(el) {
     var cls = el.classList && el.classList[0];
-    var scope = (el.closest && el.closest('.board, .md-board-detail-grid')) || document;
-    if (!cls) { return []; }
+    // Outside a board (the Button Stash dialog's field, components/button-stash.hbs) there is no tile
+    // order: never reach a tile behind the dialog (Codex review of #1404).
+    var scope = el.closest && el.closest('.board, .md-board-detail-grid');
+    if (!cls || !scope) { return []; }
     return Array.from(scope.querySelectorAll('[data-id] input.' + cls)).filter(function(input) {
       return !input.disabled && input.getClientRects().length > 0;
     });
