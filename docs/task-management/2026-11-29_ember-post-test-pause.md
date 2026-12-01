@@ -542,7 +542,7 @@ seen as unhandled once the probe wraps promise reactions; passes in every run wi
 own CI at 4f4961c1f): a probe artifact.
 - Item 1 (late assertion in a later test): 0 in both, both shards. Not a problem.
 - Item 3 (leftover work schedules a delay >= 50 ms with sync mode off): baseline main 464 / pool 267; with #1420 572
-  / 259. Almost all is `sync.message` (utils/sync.js:307-317: re-sends a partner message 10 times at 500 ms),
+  / 259. Almost all is `sync.message` (utils/sync.js:307-317: sends a partner message 10 times, 500 ms apart: the first send and 9 re-sends),
   started by `sync.end_follows` when speak mode ends (app-state.js:3311). PRE-EXISTING: identical per module in both
   runs; #1420 moves some of it (+85 into jasmine `app_state`, +18 `frame_listener`). The pool's `create-board-new
   steppers` 8,000 ms ajax (18 in baseline) is gone with #1420: the steppers fix confirmed in CI order.
@@ -565,7 +565,7 @@ Candidates: A (chosen) `sync.message` keeps its pending timer in `sync.pending_m
 `sync.cancel_pending_messages()` clears them; a global afterEach in tests/test-helper.js runs it. Production never
 calls it. C (rejected): stop the loop when the app is destroyed; `sync.get_app_state()` returns whichever app is
 live, in the next test a new one, so it would not stop. sync.js edit is line-neutral above the 7 `.eslint-todo`
-rows (lines 549 to 1041); the new code is at the end of the file. CI lint gate: new=0.
+rows (lines 135 and 549 to 1041; corrected after review, the first version said 549 to 1041); the new code is at the end of the file. CI lint gate: new=0.
 Test: `tests/unit/utils/sync-message-resend-test.js` (test 1 sends through a fake `sync.con`; test 2 waits 700 ms
 and asserts nothing more arrived). RED before the fix (2 sends). First version was a plain QUnit module and read the
 previous test's destroyed appState through `sync.same_user` (leak check, in a run with other modules); now uses
@@ -719,3 +719,29 @@ keyboard-activation tests ok. Compared with the probe run before the keyboard fi
 - Late effects and late assertions: controls only. State left: unchanged (pre-existing).
 Result: no leftover work found that changes another test's state, apart from the account-rail / board-detail
 listeners (pre-existing, harmless handlers; separate change to those tests). Blind spots stay as listed in the PR body.
+
+## Reviews of the three leak fixes (4f4961c1f..e731b04b1) and what changed after them (2026-11-30)
+
+PII preflight exit 0; both passes read only its diff file.
+`REVIEWED=range 4f4961c1f (4f4961c1fb5832496d80d461ae9b1b592f0063e4) ... e731b04b1 (e731b04b1f52414a6e9d53bdc56ce9da793eeafb) in /home/tracid/LingoLinq-AAC-2b`
+- Senior-dev `/review-pr` (same agent as the code: checklist coverage, not independence): Approve with comments, two
+  Low (the sync test pair fails falsely when test 2 runs alone; a future early return could add `null` to the
+  fullscreen set).
+- Adversarial (fresh agent): ship; 6 Low, each checked by me against the code before acting:
+  1. fullscreen pair had no positive control; mutants (enable branch untracked, `.delete(check)` dropped) survived.
+  2. sync pair false-red when test 2 runs alone; re-sends 2 to 9 untested (delete-after-add mutant survived).
+  3. comments promised "cannot run during later tests"; a re-send already in `crypto.subtle.digest` when the cancel
+     runs still goes out, and work started after the global afterEach is only cancelled at the next test's end.
+  4. three wrong statements: this log said sync.message "re-sends 10 times" (it sends 10 times: 9 re-sends), and
+     ".eslint-todo rows at lines 549 to 1041" (also 135); the fullscreen test said the probe "counted 8,398 such runs"
+     of buttons re-processed (it counted late runs of the timer; doProcessButtons can return early).
+  5. no full-serial run includes the three fixes (#1439 predates them).
+  6. one revert unit carries three separate fixes and a production file.
+Done in e0447430d: 1, 2 (new tests below), 3 (comments reworded to "pending when a test ends"; the harness also cancels
+in a global beforeEach), 4 (both log statements corrected in place, marked; the test comment rewritten). 5: full-serial
+trial next. 6: the PR body lists the three fixes as separate items.
+Tests: fullscreen 4 tests (positive control; settles and leaves the set; enable branch through `window.full_screen`,
+cancelled), sync 3 tests (test 2 compares with test 1's count; cancel after one re-send). Sample with the change
+(`/fullscreen|sync|app_state|frame_listener|remote|keyboard-activation ends/i`): 794 tests, 790 passed, 4 skipped,
+0 failed. Mutant build (restored from copies, hashes checked): enable branch untracked -> fullscreen test 4 red;
+`.delete(check)` dropped -> fullscreen test 3 red; sync delete-after-add -> sync tests 2 and 3 red.
