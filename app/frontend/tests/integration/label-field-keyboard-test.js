@@ -142,4 +142,39 @@ module('Integration | Component | label-field keyboard', function(hooks) {
     assert.notStrictEqual(document.activeElement, input('1'), 'the field let go');
     assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1']);
   });
+
+  /* Codex review of #1404 (P2): a label field outside any board, such as the Button Stash dialog's
+   * (components/button-stash.hbs, same `button-label` class), searched the whole document, so Enter
+   * or Tab could move focus to an empty tile behind the open dialog. Outside a board there is no tile
+   * order: Enter lets go and Tab keeps the browser's own order. */
+  test('a label field outside any board never moves focus onto a board tile', async function(assert) {
+    assert.expect(3);
+    await render(hbs`
+      <div class="board">
+        <div class="button_row">
+          <a href="#" class="button" data-id="1" tabindex="0"><LabelField @value="" class="button-label" /></a>
+          <a href="#" class="button" data-id="3" tabindex="0"><LabelField @value="" class="button-label" /></a>
+        </div>
+      </div>
+      <div class="stash-dialog">
+        <div data-id="4"><LabelField @value="" class="button-label" /></div>
+      </div>
+    `);
+    var stash = document.querySelector('.stash-dialog input.button-label');
+    var prevented = [];
+    var listen = (e) => { prevented.push(e.defaultPrevented); };
+    document.addEventListener('keydown', listen);
+    try {
+      stash.focus();
+      await triggerKeyEvent(stash, 'keydown', 'Tab');
+      assert.strictEqual(document.activeElement, stash, 'Tab did not jump to a board tile');
+      await fillIn(stash, 'cup');
+      await triggerKeyEvent(stash, 'keydown', 'Enter');
+    } finally {
+      document.removeEventListener('keydown', listen);
+    }
+    assert.false(prevented[0], 'Tab keeps the browser order');
+    var onTile = !!(document.activeElement && document.activeElement.closest('.board'));
+    assert.false(onTile, 'Enter did not move focus onto a board tile');
+  });
 });
