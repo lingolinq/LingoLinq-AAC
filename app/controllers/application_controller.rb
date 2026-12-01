@@ -626,10 +626,12 @@ class ApplicationController < ActionController::Base
   end
 
   # The communicator's own AI block, on top of the signed-in person's: pending or revoked COPPA
-  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), or an EU
-  # under-16 without EU parental consent.
+  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), an EU
+  # under-16 without EU parental consent, or no current AI data-sharing consent of their own
+  # (FeatureFlags.ai_consent_blocks_ai_for?; the request carries the communicator's words).
   def ai_blocked_for_communicator?(communicator)
     return false if !communicator || communicator == @api_user
-    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator)
+    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator) ||
+      FeatureFlags.ai_consent_blocks_ai_for?(communicator)
   end
 end
