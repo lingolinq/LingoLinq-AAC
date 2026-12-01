@@ -3857,6 +3857,20 @@ class User < ApplicationRecord
     !!(self.settings && self.settings['preferences'] && self.settings['preferences']['private_logging'])
   end
 
+  # Whether reader may read this user's logs, before any per-log time cutoff: the user themselves
+  # (with detailed-view or model access) or anyone with 'supervise', and only the user when
+  # private logging is on. true_reader is the person behind an act-as session (logs_controller
+  # passes @true_user). LogSession#readable_by? adds the cutoff; both logs#show and reply quotes
+  # (LogSession.find_reply) use it.
+  def logs_readable_by?(reader, true_reader: reader, scopes: nil)
+    return false unless reader
+    perm = lambda { |name| scopes ? self.allows?(reader, name, scopes) : self.allows?(reader, name) }
+    self_access = self == reader && (perm.call('view_detailed') || perm.call('model'))
+    return false unless self_access || perm.call('supervise')
+    return false if self.private_logging? && true_reader != self
+    true
+  end
+
   def logging_cutoff_for(user, code)
     if self.settings['preferences']['logging_cutoff']
       if self.settings['preferences']['logging_code'] && code == self.settings['preferences']['logging_code']

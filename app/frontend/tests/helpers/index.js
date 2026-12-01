@@ -1,8 +1,9 @@
 import {
   setupApplicationTest as upstreamSetupApplicationTest,
-  setupRenderingTest as upstreamSetupRenderingTest,
   setupTest as upstreamSetupTest,
 } from 'ember-qunit';
+import { setupRenderingContext } from '@ember/test-helpers';
+import { runBootTimersNow } from './boot-timers';
 import { primeAllServices } from './persistence-stub';
 import QUnit from 'qunit';
 import { fetchProbeDelay, timingStrict } from './fetch-probe';
@@ -31,10 +32,17 @@ function setupApplicationTest(hooks, options) {
   // setupMirage(hooks); // ember-cli-mirage
 }
 
+// ember-qunit's setupRenderingTest is setupTest followed by a beforeEach returning
+// setupRenderingContext(this) (node_modules/ember-qunit/dist/index.js). It is composed here so the
+// boot timers can run early between the two: see tests/helpers/boot-timers.js.
 function setupRenderingTest(hooks, options) {
-  upstreamSetupRenderingTest(hooks, options);
-
-  // Additional setup for rendering tests can be done here.
+  upstreamSetupTest(hooks, options);
+  hooks.beforeEach(function() {
+    return runBootTimersNow();
+  });
+  hooks.beforeEach(function() {
+    return setupRenderingContext(this);
+  });
 }
 
 // Ember Data queues a fetch and sends it a tick later (FetchManager.scheduleFetch flushes from a
@@ -99,15 +107,26 @@ function recordQueuedFetch(lateWork) {
 }
 
 function setupTest(hooks, options) {
+  // bootTimersEarly is this wrapper's own option (default true), not ember-qunit's.
+  const { bootTimersEarly = true, ...upstreamOptions } = options || {};
   // Booted app + stubbed persistence leave orphan RSVP/runLater work that
   // never settles; ember-qunit's afterEach settled() then hangs ~60s.
-  upstreamSetupTest(hooks, { waitForSettled: false, ...options });
+  upstreamSetupTest(hooks, { waitForSettled: false, ...upstreamOptions });
 
   hooks.beforeEach(function() {
     if (this.owner) {
       primeAllServices(this.owner);
     }
   });
+  // After priming, so this test's boot work hits the primed services (it used to fire during the body,
+  // or not at all when the test ended first).
+  // Jasmine-style modules opt out (tests/helpers/jasmine.js describe): they rarely wait for settled(), so
+  // running the timers cost each about 90 ms and saved nothing (CI trial #1438 at 0b940b65d: +2.2 min on main).
+  if (bootTimersEarly) {
+    hooks.beforeEach(function() {
+      return runBootTimersNow();
+    });
+  }
 
   // Registered after ember-qunit's teardown hook, so it runs BEFORE it (QUnit runs afterEach hooks
   // in reverse order of registration).

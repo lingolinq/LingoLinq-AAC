@@ -582,15 +582,25 @@ module Uploadable
   def verify_stored_s3_upload!(s3_url)
     return true unless file_type == 'images'
 
-    unless SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    svg_expected = SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    unless svg_expected
       sample = fetch_uploaded_object_range(s3_url)
       if sample && !sample.empty?
         return true unless SvgSanitizer.looks_like_svg?(sample)
+        svg_expected = true
       end
     end
 
-    body = fetch_uploaded_object_body(s3_url)
-    return true if body.nil? || body.empty?
+    body, unread_reason = fetch_uploaded_object_body(s3_url)
+    if body.nil?
+      # A declared or sniffed SVG that cannot be sanitized is rejected, as the
+      # link and data-URI path rejects one over MAX_BYTES (upload_to_remote).
+      # Anything else is accepted as before: no read means no evidence of SVG.
+      return true unless svg_expected
+      record_upload_rejection(s3_url, "svg_verification_failed:#{unread_reason}")
+      return false
+    end
+    return true if body.empty?
     return true unless SvgSanitizer.looks_like_svg?(body)
 
     result = SvgSanitizer.sanitize(body)
@@ -608,20 +618,24 @@ module Uploadable
 
   def fetch_uploaded_object_range(s3_url)
     last_byte = SvgSanitizer::SNIFF_BYTES - 1
-    res = Typhoeus.get(s3_url, headers: { 'Range' => "bytes=0-#{last_byte}" })
+    # The uploads bucket blocks public reads: an unsigned GET 403s and the check reads nothing
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{last_byte}" })
     return nil unless res.code == 206 || res.code == 200
 
     res.body.to_s.b.byteslice(0, SvgSanitizer::SNIFF_BYTES)
   end
 
+  # Returns [body, nil], or [nil, reason] when the body cannot be sanitized.
+  # Reads at most MAX_BYTES + 1 bytes: uploads may be up to 200 MB
+  # (Uploader::CONTENT_LENGTH_RANGE) and this runs inside upload_success.
   def fetch_uploaded_object_body(s3_url)
-    res = Typhoeus.get(s3_url)
-    return nil unless res.success?
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" })
+    return [nil, "unreadable_#{res.code}"] unless res.success?
 
     body = res.body.to_s
-    return nil if body.bytesize > SvgSanitizer::MAX_BYTES
+    return [nil, 'too_large'] if body.bytesize > SvgSanitizer::MAX_BYTES
 
-    body
+    [body, nil]
   end
 
   def replace_stored_upload_body!(bytes, content_type)
