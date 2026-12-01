@@ -55,16 +55,20 @@ function startSyncLink(options) {
 
   const later = (fn) => (state.delay ? setTimeout(fn, state.delay) : setImmediate(fn));
 
+  // What is open on the link: proxied connections and the specs' own transfers together (a picture can be sent while
+  // a connection is open, and each must count toward the peak).
+  const openNow = () => pairs.size + transfers.size;
+  const opened = () => { stats.open = openNow(); stats.peak = Math.max(stats.peak, stats.open); };
+
   const server = net.createServer((client) => {
     if (state.down) { stats.refused += 1; client.destroy(); return; }
     const upstream = net.connect(+target.port || 80, target.hostname === 'localhost' ? '127.0.0.1' : target.hostname);
     const pair = { client, upstream };
     pairs.add(pair);
-    stats.open = pairs.size;
-    stats.peak = Math.max(stats.peak, stats.open);
+    opened();
     const close = () => {
       if (!pairs.delete(pair)) { return; }
-      stats.open = pairs.size;
+      stats.open = openNow();
       client.destroy();
       upstream.destroy();
     };
@@ -103,8 +107,6 @@ function startSyncLink(options) {
     transfer(bytes) {
       if (state.down) { stats.refused += 1; return Promise.resolve(false); }
       stats.requests += 1;
-      stats.open += 1;
-      stats.peak = Math.max(stats.peak, stats.open);
       return new Promise((resolve) => {
         let left = bytes;
         const t = {
@@ -112,8 +114,9 @@ function startSyncLink(options) {
           write(chunk) { left -= chunk.length; if (left <= 0) { finish(true); } },
           cut() { t.destroyed = true; resolve(false); },
         };
-        const finish = (ok) => { if (transfers.delete(t)) { stats.open = Math.max(0, stats.open - 1); } t.destroyed = true; resolve(ok); };
+        const finish = (ok) => { if (transfers.delete(t)) { stats.open = openNow(); } t.destroyed = true; resolve(ok); };
         transfers.add(t);
+        opened();
         if (bytes <= 0) { finish(true); return; }
         queue.push({ sock: t, chunk: Buffer.alloc(bytes) });
       });

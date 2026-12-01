@@ -22,7 +22,7 @@ function fresh(sync_id, now) {
   var failures = {};
   FAILURE_KINDS.forEach(function(k) { failures[k] = 0; });
   return { sync_id: sync_id, started: now, requests: 0, open: 0, peak: 0, received_chars: 0, failures: failures,
-    boards: { fetched: 0 }, pictures: { saved: 0, bytes: 0 }, sounds: { saved: 0, bytes: 0 } };
+    board_ids: Object.create(null), boards: { fetched: 0 }, pictures: { saved: 0, bytes: 0 }, sounds: { saved: 0, bytes: 0 } };
 }
 
 function count(n) { return (typeof n === 'number' && isFinite(n) && n > 0) ? n : 0; }
@@ -80,10 +80,22 @@ export function note_failure(tok, kind) {
   try { if(mine(tok)) { add_failure(kind); } } catch(e) { /* never throws */ }
 }
 
-// A board the server sent during the sync (a refresh it answered, or one of a batch; services/persistence.js). A
-// board row marked "downloaded" is not enough: a board already loaded earlier in the session is marked so too.
-export function board_fetched(tok) {
-  try { if(mine(tok)) { current.boards.fetched += 1; } } catch(e) { /* never throws */ }
+// A board the server sent during the sync: one of a batch (services/persistence.js), or a board the adapter fetched
+// from the server in time (utils/persistence.js DSExtend findRecord; a reload goes through it too). Not yet counted: an
+// answer that arrives after the adapter gave up (utils/board_download.js store_late_board). Boards other screens fetch
+// while a sync runs are counted too, as are their requests. A board row marked
+// "downloaded" is not enough: a board already loaded earlier in the session is marked so too. With an `id`, each board
+// counts once (a board looked up by key and then reloaded is one board); the ids are never kept in the counters.
+export function board_fetched(tok, id) {
+  try {
+    if(!mine(tok)) { return; }
+    if(id != null) {
+      var k = String(id);
+      if(current.board_ids[k]) { return; }
+      current.board_ids[k] = true;
+    }
+    current.boards.fetched += 1;
+  } catch(e) { /* never throws */ }
 }
 
 // A picture or sound the sync fetched and wrote to the device; `bytes` is what was fetched (decoded).

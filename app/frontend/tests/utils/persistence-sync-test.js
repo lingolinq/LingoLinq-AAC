@@ -1669,7 +1669,7 @@ describe("persistence-sync", function() {
         var log = persistence.get('sync_log');
         expect(log.length).toEqual(1);
         expect(log[0].user_id).toEqual('fred');
-        expect(log[0].issues).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); expect(log[0].counters.boards.fetched).toEqual(2); // item 0.1: a finished sync's entry carries its counters (utils/sync_counters.js); review of #1371 (M3): boards the server sent, 145 and Crisis Vocabulary, not the refused 167
+        expect(log[0].issues).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); // item 0.1: a finished sync's entry carries its counters (utils/sync_counters.js); the boards it counts are tested through the real adapter ("a sync downloads and saves a board that was current in memory only", "records a board fetched by the batch download as answered"): this test's fixtures answer without it
         expect(log[0].statuses.length).toEqual(3); // the home board, its folder, and Crisis Vocabulary (#1221; updated 2026-11-08, approved)
         expect(log[0].statuses[0].id).toEqual('145');
         var failed = log[0].statuses.find(function(s) { return s.id == '167'; }) || {}; expect(failed.id).toEqual('167'); // found by id: Crisis Vocabulary also has an entry
@@ -4967,7 +4967,7 @@ describe("persistence-sync", function() {
     });
 
     it("should reload if peeked", function() {
-      persistence.set('sync_progress', {sync_id: 'reload-count'}); begin_counters('reload-count'); // review of #1371 (M3): a reload counts as a board the server sent
+      persistence.set('sync_progress', {sync_id: 'reload-count'}); begin_counters('reload-count'); // review of #1371: board_lookup leaves the count of a reload to the adapter
       var rec = EmberObject.create({
         fresh: true
       });
@@ -4996,7 +4996,7 @@ describe("persistence-sync", function() {
         expect(persistence.get('sync_progress.board_statuses')).toEqual([{
           id: '1_00', key: undefined, status: 're-downloaded'
         }]);
-        expect(rec.reloaded).toEqual(true); expect((counters_finish('reload-count') || {boards: {}}).boards.fetched).toEqual(1);
+        expect(rec.reloaded).toEqual(true); expect((counters_finish('reload-count') || {boards: {}}).boards.fetched).toEqual(0); // the adapter counts a reload the server answers (utils/persistence.js DSExtend; tested in "a sync downloads and saves a board that was current in memory only"); counting here too would count it twice
       });
     });
 
@@ -7149,7 +7149,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; });
         runs(function() {
           expect(state.boardRequests).toEqual(1);
-          expect(homeStatus()).toEqual('re-downloaded');
+          expect(homeStatus()).toEqual('re-downloaded'); var counted = ((persistenceTarget() || persistence).get('sync_log') || []).slice(-1)[0] || {}; expect(((counted.counters || {}).boards || {}).fetched).toEqual(2); // item 0.1 (review of #1371): the reload the server answered and Crisis Vocabulary, each counted once by the adapter
           expect(homeRowOnDevice()).toEqual(true);
           endWholeSync();
         });
@@ -7248,7 +7248,7 @@ describe("persistence-sync", function() {
         runs(function() {
           var log = (persistenceTarget() || persistence).get('sync_log') || [];
           var last = log[log.length - 1] || {};
-          expect(batch_urls.length).toEqual(1);
+          expect(batch_urls.length).toEqual(1); var counted = ((persistenceTarget() || persistence).get('sync_log') || []).slice(-1)[0] || {}; expect(((counted.counters || {}).boards || {}).fetched).toEqual(2); // item 0.1 (review of #1371): 1_145 from the batch and Crisis Vocabulary from the adapter, each once
           expect(homeStatus()).toEqual('downloaded');
           expect((last.answered || []).indexOf('1_145')).not.toEqual(-1);
           endWholeSync();

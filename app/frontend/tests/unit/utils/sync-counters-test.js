@@ -119,6 +119,20 @@ module('Unit | Utility | sync counters', function(hooks) {
     assert.deepEqual(finish('s1', { now: 0 }).boards, { fetched: 2 });
   });
 
+  test('a board the server sent twice in one sync is one board, and its id is not kept', function(assert) {
+    // Review of #1371 (Codex): a board looked up by key and then reloaded reaches the server twice.
+    begin('s1', 0);
+    var t = token(running('s1'));
+    board_fetched(t, '1_5');
+    board_fetched(t, '1_5');
+    board_fetched(t, 15); // a number and its string are the same board
+    board_fetched(t, '15');
+    board_fetched(t, '__proto__');
+    var out = finish('s1', { now: 0 });
+    assert.deepEqual(out.boards, { fetched: 3 });
+    assert.notOk(/1_5|__proto__/.test(JSON.stringify(out)), 'no board id in the counters');
+  });
+
   test('the result is plain JSON that survives a save', function(assert) {
     begin('s1', 5);
     request_ended(request_started(token(running('s1'))), { status: 200, chars: 1 });

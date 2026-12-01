@@ -451,3 +451,23 @@ Kept out of the public repo; in the private notes. Adversarially reviewed 2026-1
   Follow-ups (one item): M1 (a direct download the proxy then saved is counted as a failure; abort counted as
   offline), M4 (Technical details only partly translated), L3 ("Requests" counts every request during a sync), L4
   (proxy byte count copies the data URI).
+- 2026-12-01, Codex review of #1371 (three comments), each checked in the code (Traci: fix 2 and 3, reply on 1):
+  - P1 (feature flag): not applied; Traci decided 2026-11-16 that this work gets no feature flags (sections 7 and 8).
+  - P2 (boards `findRecord` fetched were not counted): real. A board the adapter fetched is stamped `retrieved`, so it
+    is `fresh` (models/base.js) and board_lookup marked it "downloaded" without counting. The count moved to the
+    adapter's server answer (utils/persistence.js DSExtend findRecord, which a reload reaches through `force_reload`),
+    the reload-site counter was removed, and each board id counts once per sync (a key lookup then a reload, or a
+    batch board fetched again, is one board). The adapter in use is the utils copy (adapters/application.js); the
+    services copy is not wired and was left alone.
+  - P2 (measurement link peak): real. A connection opening or closing reset `open` to the connections alone, dropping
+    transfers in flight; `open` is now connections plus transfers (checked directly: old 1/1, new 2/2).
+  - Adversarial review of the fix (before pushing): the integrated test asserting 2 boards answers from fixtures that
+    bypass the adapter, so the assertion moved to the two real-adapter tests (a reload, and a batch plus Crisis
+    Vocabulary), which now assert 2 each; the reload-site test now asserts 0 (no double count). Order note: the code
+    was written before these tests; each new test was then shown to fail with its fix removed.
+  - Follow-ups (with M1, M4, L3, L4): a late board answer stored after the adapter gave up is not counted
+    (utils/board_download.js store_late_board); boards other screens fetch during a sync are counted.
+  - Not pinned by a test: that the adapter counts by the id the server sent rather than the id asked for. Two attempts
+    (the real-adapter sync tests, and a key lookup plus reload in the adapter test) passed with a mutant counting the
+    asked-for id, so neither exercises a key lookup reaching the server; stopped there (Rule 13) and listed it as a
+    follow-up.
