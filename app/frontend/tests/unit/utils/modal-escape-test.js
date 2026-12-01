@@ -336,17 +336,20 @@ module('Unit | modal escape dismissal', function(hooks) {
   test('a saved batch recording still reloads the board when Escape rejects the dialog', async function(assert) {
     assert.expect(4);
     var reloads = [];
-    var model = {
-      board: { id: '1_9' },
+    // The component's model is the options object it was opened with, {board} (board-actions.js init;
+    // application.js and user/board-detail.js open it that way), so the board is what reloads.
+    var board = {
+      id: '1_9',
       reload: function() {
-        reloads.push('model');
-        return RSVP.resolve(model);
+        reloads.push('board');
+        return RSVP.resolve(board);
       },
       load_button_set: function(force) {
         reloads.push(force === true ? 'button-set' : 'button-set-soft');
         return RSVP.resolve();
       }
     };
+    var model = { board: board };
     var actions = this.owner.factoryFor('component:board-actions').create();
     actions.set('model', model);
     actions.set('appState', this.owner.lookup('service:app-state'));
@@ -417,6 +420,6 @@ module('Unit | modal escape dismissal', function(hooks) {
       LingoLinq.store = savedStore;
       editManager.process_for_displaying = savedDisplay;
     }
-    assert.deepEqual(reloads, ['model', 'button-set', 'display'], 'Escape after a saved recording reloads the board the user is speaking');
+    assert.deepEqual(reloads, ['board', 'button-set', 'display'], 'Escape after a saved recording reloads the board the user is speaking');
   });
 });

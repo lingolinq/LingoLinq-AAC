@@ -159,11 +159,14 @@ export default Component.extend({
       if (!model || !model.board || !this.get('appState')) { return; }
       // save_to_button writes the sound before Escape rejects this promise
       // (components/batch-recording.js). The open board still has to reload.
+      // This component's model is the options object it was opened with, {board} (init above), so the
+      // board is what reloads; the model itself has no reload.
       var reloadBoard = function() {
-        if (!_this.get('model')) { return; }
-        _this.get('model').reload().then(function() {
+        var board = _this.get('model') && _this.get('model').board;
+        if (!board || typeof board.reload !== 'function') { return; }
+        board.reload().then(function() {
           if (_this.get('model')) {
-            _this.get('model').load_button_set(true);
+            board.load_button_set(true);
             editManager.process_for_displaying();
           }
         });
