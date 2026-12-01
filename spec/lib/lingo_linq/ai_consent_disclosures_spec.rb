@@ -198,14 +198,31 @@ describe LingoLinq::AiConsentDisclosures do
       mentions.each { |s| expect(s).to match(/not currently sent|inactive|never leaves LingoLinq/i) }
     end
 
-    it 'keeps the same companies, model, retention and scrubbing facts as version 1' do
+    it 'keeps the same companies, model and scrubbing facts as version 1, with one 12-month retention window' do
       expect(v2['vendors'].map { |v| v['name'] }).to eq(v1['vendors'].map { |v| v['name'] })
       expect(v2['vendors'].map { |v| v['training_note'] }).to eq(v1['vendors'].map { |v| v['training_note'] })
-      expect(v2['retention']).to eq(v1['retention'])
+      # Retention differs on purpose (#1282, approved by Scot 2026-11-10): version 2
+      # replaces the three tier keys with one 12-month window for every account.
+      tier_keys = %w[lingolinq_general lingolinq_children lingolinq_eu]
+      window = v2['retention']['lingolinq_window']
+      expect(window).to include('window_months' => 12, 'enforced' => true)
+      # Only the window changes. The stated purpose is what families agreed to, so version 2
+      # carries no new basis or purpose (Traci, 2026-11-30).
+      expect(window).not_to have_key('basis')
+      expect(v2['retention']).to eq(v1['retention'].except(*tier_keys).merge('lingolinq_window' => window))
+      tier_keys.each { |key| expect(v2['retention']).not_to have_key(key) }
       expect(v2['scrubbing_note']).to eq(v1['scrubbing_note'])
       serialized = JSON.generate(v2)
       expect(serialized).not_to match(/gemini|de-identified|never trains|Claude Opus 4\.7/i)
       expect(v2['revocation_summary']).not_to match(/to Anthropic/i)
+    end
+
+    it 'states one 12-month window for every account without citing a retracted basis' do
+      note = v2['retention']['lingolinq_window']['note']
+      expect(note).to include('12 months')
+      expect(note).to include('every account')
+      expect(note).not_to include('Article 50')
+      expect(note).not_to include('164.316')
     end
   end
 

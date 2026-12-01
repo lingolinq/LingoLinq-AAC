@@ -86,9 +86,9 @@ describe 'retracted HIPAA six-year-floor citations' do
     {
       'User account records' => /12 months/,
       'Communication snapshots' => /no cascade/,
-      'ClusterLocation' => /\ANo window enforced|\A\*\*No window enforced/,
-      'Authentication and audit trails' => /intended, not implemented/,
-      'Analytics events' => /intended, not implemented/,
+      'ClusterLocation' => /12 months after last use/,
+      'Authentication and audit trails' => /No retention period is set/,
+      'Analytics (`WeeklyStatsSummary`, `TelemetryEvent`)' => /No retention period is set/,
       "Children's data" => /not automatically deleted/
     }.each do |label, window|
       it "states the real window for #{label}" do
@@ -100,13 +100,10 @@ describe 'retracted HIPAA six-year-floor citations' do
       expect(cell.call('User account records', 2)).not_to match(/soft-delete|2 years/)
     end
 
-    [
-      'AI API logs (`AiApiLog`), EU-jurisdiction accounts',
-      'AI API logs (`AiApiLog`), healthcare-linked accounts'
-    ].each do |label|
-      it "states no established basis for #{label}" do
-        expect(cell.call(label, 3)).to include('Not established')
-      end
+    # One all-accounts row replaced the EU-jurisdiction and healthcare-linked tier
+    # rows (#1282, 2026-11-29); its basis is business need, not a statute.
+    it 'claims no statutory basis for the single all-accounts AiApiLog row' do
+      expect(cell.call('AI API logs (`AiApiLog`), all accounts', 3)).to include('No statutory basis is claimed')
     end
   end
 end
