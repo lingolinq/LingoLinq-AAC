@@ -56,3 +56,25 @@ the test's own leftover timers before restoring stubs (try/finally), so none are
 Local (filtered run): set-home 20.7 s -> 1.4 s; sync_send_utterance 21.5 s -> 8.6 s (one test still about 2.2 s: speak
 mode schedules more timers than runBootTimersNow's 25-step cap; three about 1.1 s). Mutant (helper and afterEach runs
 made no-ops): 20.7 s and 21.4 s.
+
+## Adversarial review of #1449 (c5de40ffc) and what changed (2026-12-01)
+
+PII preflight exit 0. `REVIEWED=PR lingolinq/LingoLinq-AAC#1449 at c5de40ffc8f1268fa607544eaa1a41fa2f63c614`
+Verdict: ship with conditions; 2 Medium, 3 Low; nothing Critical or High. Traci chose option (a) for F2.
+- F2 (Medium, CONFIRMED by me in tests/helpers/index.js:55-58): the async afterEach hooks added here ran before the
+  queued-fetch hook and let Ember Data's flush happen first, so CI's strict queued-fetch check could no longer catch a
+  fetch these modules left: a narrowed check. Fixed by restoring both afterEach hooks to develop's exact synchronous
+  form. CORRECTION to the "Speed margin" section above: its afterEach change is undone, so the "Both modules' afterEach
+  run the test's own leftover timers ... so none are left for the next test" sentence no longer holds (and was not
+  true for the speak-mode test even then: its timers exceed runBootTimersNow's 25-step cap). Timings now (local):
+  set-home 20.7 s -> 9.3 s; sync_send_utterance 21.5 s -> 11.3 s; about 22 s saved.
+- F1 (Medium): "changes nothing but time" held only for run-loop work; native timers and promises get less real
+  time, Date.now() advances less, chained timers can reorder (e.g. classic-view.js's native 1.5 s releaseTaps timer is
+  now still pending at the assertion; no test reads it). Helper comment and lesson 6 reworded.
+- F3 (Low): the "while its stubs are still in place" comment was false in the nested module; removed with the revert.
+- F4 (Low): settledAfterOwnTimers had no self-test. Added: a pending @ember/test-waiters waiter ended by a native timer
+  must be finished when it returns. Passes; red with the settled() call dropped (mutant build).
+- F5 (Low): lesson 1 now cites app/frontend/testem.js (default TAP reporter) and says it was observed in this repo's
+  runs; lesson 2 states the mechanism (gh matches step logs by name and has dropped long-named steps, cli/cli 7642).
+Run (final code): the changed modules plus the boot-timer tests, 81 tests, 0 failed. Note: a long regex --filter did
+not select the new self-test module; run alone it passes.
