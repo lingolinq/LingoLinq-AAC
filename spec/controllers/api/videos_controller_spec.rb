@@ -124,6 +124,22 @@ describe Api::VideosController, type: :controller do
       expect(json).to eq({'confirmed' => false, 'message' => 'File not found'})
     end
     
+    # The create response hands out the upload form before the browser uploads anything, so
+    # conversion must wait for this confirmation (staging 2026-11-29: a job queued at create failed
+    # with MediaConvert 1404 when the upload took 80 s; #1242).
+    it "should queue conversion when the upload is confirmed, not when the record is created" do
+      token_user
+      v = UserVideo.create(:user => @user, :settings => {'content_type' => 'video/webm'})
+      v.full_filename
+      jobs = lambda { Worker.scheduled_actions.select { |a| a['args'][0..2] == ['Transcoder', 'convert_video', v.global_id] } }
+      expect(jobs.call).to eq([])
+      config = Uploader.remote_upload_config
+      expect(Uploader).to receive(:remote_upload_exists?).with(config[:upload_url] + v.full_filename).and_return(true)
+      get :upload_success, params: {:video_id => v.global_id, :confirmation => v.confirmation_key}
+      expect(response).to be_successful
+      expect(jobs.call.length).to eq(1)
+    end
+
     it "should succeed for valid confirmation key that is found on server" do
       token_user
       v = UserVideo.create(:user => @user, :settings => {'content_type' => 'audio/mp3'})

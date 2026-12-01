@@ -52,7 +52,7 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
   This rule is about what goes in, not a statement about what is there: Tier 1 handling
   of dev and staging is unchanged.
-- **Node 22** (`.nvmrc`), **Ruby 3.4.4** (`.ruby-version`). No TypeScript conversion.
+- **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP
@@ -173,6 +173,10 @@ bypasses an existing safeguard: `lib/pii_scrubber.rb` use, `secure_serialize`,
 PaperTrail writes, a retention purge, a feature flag on a new user-facing feature, or a
 promise in the public privacy notice.
 
+An issue that was already there in code the PR touches, and that this diff does not make
+worse, never blocks the PR, even if it would be fix-before-merge on its own: list it as a
+follow-up (claim level for a security weakness) so it gets its own fix.
+
 ### Fix before merge (the only findings that block)
 
 Only these may be Critical or High (P0 or P1 on the Codex connector):
@@ -236,4 +240,5 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`.
+`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
+never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).

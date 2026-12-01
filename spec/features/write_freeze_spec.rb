@@ -59,13 +59,60 @@ describe "write-freeze middleware" do
     end
 
     it "returns an HTML maintenance page for a browser side-effect GET navigation" do
-      # parental_consent/complete is a browser navigation (parent clicks an email
-      # link) and is a side-effect GET, so it is rejected with the HTML page.
-      get "/parental_consent/complete", {}, 'HTTP_ACCEPT' => 'text/html'
+      # /goal_status is still a side-effect GET. Parental consent confirmation
+      # GETs are not (#1338).
+      get "/goal_status/1_2/abc", {}, 'HTTP_ACCEPT' => 'text/html'
       expect(response.status).to eq(503)
       expect(response.headers['Retry-After']).to eq(WriteFreeze::RETRY_AFTER_SECONDS.to_s)
       expect(response.headers['Content-Type']).to match(%r{text/html})
       expect(response.body).to match(/Temporarily read-only/)
+    end
+
+    it "lets a parental consent GET through and blocks the approval POST" do
+      get "/parental_consent/complete", {}, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.status).to eq(200)
+      post "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.status).to eq(503)
+      expect(response.headers['Retry-After']).to eq(WriteFreeze::RETRY_AFTER_SECONDS.to_s)
+      post "/parental_consent/revoke", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.status).to eq(503)
+      post "/eu_ai_parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.status).to eq(503)
+      post "/eu_ai_parental_consent/revoke", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.status).to eq(503)
+    end
+
+    it "answers a parent's consent form submit with the HTML maintenance page" do
+      %w[
+        /parental_consent/complete
+        /parental_consent/decline
+        /parental_consent/revoke
+        /eu_ai_parental_consent/complete
+        /eu_ai_parental_consent/revoke
+      ].each do |path|
+        post path, { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        expect(response.status).to eq(503), path
+        expect(response.headers['Content-Type']).to match(%r{text/html}), path
+        expect(response.body).to match(/Temporarily read-only/)
+      end
+    end
+
+    it "keeps JSON for any other POST, even one that accepts text/html" do
+      post "/api/v1/boards", {}.to_json, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'text/html,*/*'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete/extra", {}, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => '*/*'
+      expect(response.headers['Content-Type']).to eq('application/json')
+      post "/x/parental_consent/complete", {}, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
+      put "/parental_consent/complete", { user_id: '1_2', token: 'not-a-token' }, 'HTTP_ACCEPT' => 'text/html'
+      expect(response.status).to eq(503)
+      expect(response.headers['Content-Type']).to eq('application/json')
     end
 
     it "rejects a side-effect GET (e.g. upload_success) that would write to the abandoned DB" do

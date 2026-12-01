@@ -87,7 +87,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
   // this bounded auto-retry absorbs that residual so it can't fail CI on good PRs.
   // A genuinely broken test still fails all attempts and is reported. All OTHER modules
   // take the general path below (no retry; it waits for returned promises).
-  var retryOn = name.indexOf('persistence-sync') !== -1;
+  var retryOn = isRetryPath(name);
   QUnit.test(name, function(current_assert) {
     var _this = this;
     assert = current_assert; reportLateAssertions(assert);
@@ -105,7 +105,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
         var pollAttempts = 0;
         var pollUntilIdle = function() {
           if ((waiting[current_test_id] || 0) === 0) {
-            var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0; // the general post-test settle, unchanged from develop (kept per Traci, commit c57256633)
+            var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: retryOn, name: name };
             var runCleanup = function() {
               emberRun(function() {
                 cancelHarnessAsyncWork();
@@ -117,7 +117,7 @@ function test_wrap(name, instance, befores, afters, lookup) {
                 if (typeof LingoLinq !== 'undefined') { LingoLinq.sync_testing = false; }
               });
             };
-            if (settleMs > 0) { setTimeout(runCleanup, settleMs); } else { runCleanup(); }
+            applyPostTestSettle(settleOptions, runCleanup);
           } else if (pollAttempts < ((typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 200 : 55) || (wait_deadlines[current_test_id] && pollAttempts < WAIT_POLL_LIMIT && Date.now() < wait_deadlines[current_test_id] + 500)) {
             pollAttempts++;
             var delay = pollAttempts < 10 ? 10 : 100;
@@ -148,8 +148,8 @@ function test_wrap(name, instance, befores, afters, lookup) {
       var pollAttempts = 0;
       var pollUntilIdle = function() {
         if ((waiting[current_test_id] || 0) === 0) {
-          var settleMs = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 500 : 0;
-          if (settleMs > 0) { setTimeout(onIdle, settleMs); } else { onIdle(); }
+          var settleOptions = { syncTesting: typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing, retryPath: retryOn, name: name };
+          applyPostTestSettle(settleOptions, onIdle);
         } else if (pollAttempts < maxPoll) {
           pollAttempts++;
           setTimeout(pollUntilIdle, pollAttempts < 10 ? 10 : 100);
@@ -179,11 +179,11 @@ function test_wrap(name, instance, befores, afters, lookup) {
         runOnce(function onIdle() {
           cleanupAttempt();
           var failed = buffered.some(function(r) { return r && r.result === false; });
-          if (failed && n < MAX_ATTEMPTS) { console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' failed: ' + buffered.filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | ')); attempt(n + 1); return; }
+          if (failed && n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'failed', buffered)); attempt(n + 1); return; }
           finalize(false);
         }, function onHung() {
           cleanupAttempt();
-          if (n < MAX_ATTEMPTS) { console.warn('[RETRY] ' + name + ' :: attempt ' + n + ' hung'); attempt(n + 1); return; }
+          if (n < MAX_ATTEMPTS) { console.warn(retryMessage(name, n, 'hung', buffered)); attempt(n + 1); return; }
           finalize(true);
         }, 110); // ~10s/attempt, under the raised QUnit timeout
       });
@@ -239,7 +239,7 @@ var describe = function(name, lookup, callback) {
   }
   if(names.length === 0) {
     QUnit.module(name, function(hooks) {
-      setupTest(hooks);
+      setupTest(hooks, { bootTimersEarly: false }); // tests/helpers/index.js setupTest
       add_test();
     });
   } else {
@@ -690,10 +690,57 @@ import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage};
 
-// The 500 ms pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
-// scheduled runs inside it instead of inside the next test. It is the general settle develop has,
-// kept per Traci's instruction (commit c57256633: removing it is a follow-up, not part of this PR).
-// Leftover work each module scheduled was also traced (task log 2026-10-05_ci-test-stalls.md,
-// session 5) and fixed at its source; the leak check and late-assertion reporting still run.
+// The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
+// scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
+// - General path (every test whose full name does not contain "persistence-sync"): 100 ms, 500 ms before
+//   this change (Traci's decision, 2026-11-29). CI trial PR #1413 ran the whole suite at 100 ms three
+//   times, green (two code states); on one of them every test made the same number of assertions as at
+//   500 ms. With this pause, CI run 46351385170 (PR #1420) had ember-shard-main at 15.2 minutes (about 20 before).
+// - persistence-sync's retry path: 500 ms, for its cross-test race (issue #589). With no pause, six of
+//   its tests fail with a global "reading 'settings'" error left by an earlier test's sync.
+// What the shorter pause can hide: leftover work that outlives it mostly runs inside the NEXT
+// Jasmine-style test, where a late expect() counts as that test's own assertion (expect() only checks
+// that some test is current), so a passing one disappears and a failing one fails the wrong test; and
+// leftover work that quietly writes the next test's live state, or runs a real implementation after
+// restoreStubs(), is caught by no detector. Measured with the late-work probe (task log, "Plan step 2" to
+// "Plan step 4"): no late assertion and no leftover storage, IndexedDB or network write outside its own
+// controls. Of the leftover work it found reaching later tests, the keyboard-activation handler is fixed at
+// its source; sync.message re-sends and the fullscreen check are cancelled by the harness at test
+// boundaries (tests/helpers/speak-mode-leftovers.js, with its limits). It cannot see Ember property sets or
+// localStorage written by assignment.
+// What still catches it: reportLateAssertions between tests, reads of destroyed services through the
+// watched globals in timing-strict runs and leftover stubs or DOM (tests/helpers/leak-check.js), and
+// uncaught errors. The first guard for the change was the per-test comparison of results and assertion
+// counts in trial #1413. Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
+// Whether a test takes the retry path (persistence-sync only, issue #589), from its full name (describe
+// names + " - " + it text). The one place the path is decided: test_wrap's `retryOn`, which picks the
+// path and is passed as `retryPath` to applyPostTestSettle on both.
+function isRetryPath(name) {
+  return String(name).indexOf('persistence-sync') !== -1;
+}
+function postTestSettleMs(options) {
+  if (!options.syncTesting) { return 0; }
+  return options.retryPath ? 500 : 100;
+}
+// The [RETRY] line the retry path logs when it discards an attempt's results. scripts/ci-retry-gate.sh and
+// scripts/ci-late-work-summary.sh parse it (the gate fails the job when a discarded failure is QUnit's
+// "global failure: "), so its format is pinned by tests/unit/helpers/post-test-settle-test.js, whose exact
+// strings scripts/tests/ci-retry-gate-test.sh also uses.
+function retryMessage(name, n, kind, results) {
+  var failures = (results || []).filter(function(r) { return r && r.result === false; }).map(function(r) { return r.message; }).join(' | ');
+  if (kind === 'hung') { return '[RETRY] ' + name + ' :: attempt ' + n + ' hung' + (failures ? ', discarding: ' + failures : ''); }
+  return '[RETRY] ' + name + ' :: attempt ' + n + ' failed: ' + failures;
+}
+// Decides, records and schedules the pause in one place, so what is recorded is what is scheduled.
+// `timer` defaults to setTimeout; a test passes its own to see the delay without waiting.
+var appliedSettle = null;
+function applyPostTestSettle(options, next, timer) {
+  var ms = postTestSettleMs(options);
+  appliedSettle = { name: options.name, retryPath: !!options.retryPath, ms: ms };
+  if (ms > 0) { (timer || setTimeout)(next, ms); } else { next(); }
+}
+// The pause test_wrap last applied, for the self-tests (tests/unit/helpers/post-test-settle-test.js,
+// tests/utils/jasmine_waitsfor-test.js).
+var postTestSettleTesting = { last: function() { return appliedSettle; } };
