@@ -641,12 +641,14 @@ jobs:
   # shards on PRs to develop (see rspec-plan). Honors the ember-shard-scope classifier like the rest of
   # the Ember pipeline, so a docs/audit-only promotion is not charged a full ~75 min run.
   ember-full-serial:
-    # The check is named ember-full-serial only on PRs to staging, where it is required. Elsewhere the skipped job carries
-    # another name, so a develop PR retargeted to staging (which starts no new run) has no ember-full-serial check and
-    # the merge waits for a new run, instead of a skipped check counting as a pass. A docs-only staging PR still skips
-    # under the required name, as before. rspec-full closes the same gap the same way (a matrix name that exists only
-    # in full mode, see rspec-plan). Pinned by scripts/tests/ci-red-develop-alert-test.sh.
-    name: ${{ (github.event_name == 'pull_request' && github.base_ref == 'staging') && 'ember-full-serial' || 'ember-full-serial (staging PRs only)' }}
+    # The name is an expression on purpose. GitHub evaluates a job's name only when the job runs; a SKIPPED job's check
+    # shows the raw expression text (seen in trial PR #1452). So this check is `ember-full-serial`, the name staging
+    # requires, only when the suite really runs; on a develop PR the skipped check is named `'ember-full-serial'`
+    # (quotes included) and a develop PR retargeted to staging (which starts no new run) has no required check, so the
+    # merge waits for a new run instead of a skipped check passing. rspec-full closes the same gap with a matrix name
+    # that exists only in full mode (see rspec-plan). A docs-only staging PR gets the required check from
+    # ember-full-serial-docs-only below. Pinned by scripts/tests/ci-red-develop-alert-test.sh.
+    name: ${{ 'ember-full-serial' }}
     needs: ember-shard-scope
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'staging' && needs.ember-shard-scope.outputs.run != 'false' }}
     runs-on: ubuntu-latest
@@ -799,6 +801,20 @@ jobs:
   # ONE EXCEPTION to "no git history": legal-naming-check.rb reads the register at the
   # base revision, because its grandfather allowlist cannot be allowed to certify
   # itself. That is why a base-branch fetch step appears below.
+  # The required `ember-full-serial` check for a staging PR that ember-shard-scope classified as docs-only: the real
+  # job skips such a PR, and a skipped job no longer carries the required name (see ember-full-serial above), so this
+  # reports it without running the suite. The two jobs never both run.
+  ember-full-serial-docs-only:
+    name: ${{ 'ember-full-serial' }}
+    needs: ember-shard-scope
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'staging' && needs.ember-shard-scope.outputs.run == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Docs-only change, the full serial suite is not needed
+        run: echo "ember-shard-scope classified this staging PR as docs-only; the full serial Ember suite does not run."
+
   # Opens a GitHub issue when a push to develop (a merge) leaves a required gate red, and comments on it for each later
   # red push, so more than whoever merged sees it (Traci, 2026-12-01). Fixed text and GitHub's own contexts only, no
   # log text. Tests: scripts/tests/ci-red-develop-alert-test.sh.

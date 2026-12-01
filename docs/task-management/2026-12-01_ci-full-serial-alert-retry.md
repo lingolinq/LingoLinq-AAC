@@ -50,3 +50,21 @@ Traci, 2026-12-01: one PR for three CI gaps left open after #1406 and #1420.
    stashes, Button, utterance and the settle tests, 287 tests, 0 failed, 0 [RETRY].
 Local note: this checkout's rbenv lacks Ruby 3.4.13 (.ruby-version), so the Ruby-based script tests were run with
 RBENV_VERSION=3.4.4 locally; CI uses its own Ruby.
+
+## Correction: GitHub does not evaluate a skipped job's name (trial PR #1452)
+
+The first design (`name: ${{ (pull_request && base_ref == 'staging') && 'ember-full-serial' || '... (staging PRs
+only)' }}`) assumed GitHub evaluates `name:` for a skipped job. It does not: on #1451/#1452 at 408ff5bfa the skipped
+check was named with the raw expression text. The retarget case would still have blocked, but a docs-only staging PR
+(the job skipped by the scope classifier) would also have lost the required name and been blocked: a regression.
+#1451 was marked draft (Traci) until fixed.
+Redesign: `ember-full-serial` is named `${{ 'ember-full-serial' }}` (evaluated to the required name only when it runs;
+the skipped check shows `'ember-full-serial'` with quotes). A new `ember-full-serial-docs-only` job with the same name
+runs only for docs-only staging PRs (`needs.ember-shard-scope.outputs.run == 'false'`), runs no tests and reports the
+required check. scripts/frontend-scope-classifier.test.py pins the set of jobs that read the scope decision; Traci
+approved adding the new job to it (a real change in which jobs read it). The alert test's YAML check pins both names,
+the docs-only condition, the real job's `!= 'false'` condition and that the docs-only job runs no tests. Mutants
+caught: the docs-only job removed; the real job given a plain name. All CI script tests pass.
+Still to verify in CI (#1452): the skipped names on a develop PR; after a retarget to staging, no required check;
+after a new run on staging, the real job running as `ember-full-serial`. The docs-only path cannot be exercised by a
+trial (it needs a docs-only diff against staging); it rests on the YAML pins.
