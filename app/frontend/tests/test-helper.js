@@ -13,8 +13,7 @@ import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
 import { install_symbol_filters } from 'frontend/utils/symbol_filters';
-import sync from 'frontend/utils/sync';
-import capabilities from 'frontend/utils/capabilities';
+import { cancelLeftoverSpeakModeWork } from './helpers/speak-mode-leftovers';
 
 QUnit.config.testTimeout = 15000;
 
@@ -56,16 +55,8 @@ QUnit.hooks.afterEach(function(assert) {
     assert.pushResult({ result: false, actual: 'another listener', expected: 'the harness [owner-gone] listener', message: 'this test left the owner-gone listener swapped out (restore its recorder in a finally block or afterEach); the harness listener is now back' });
   }
 });
-// Leftover work a test starts when it leaves speak mode: sync.message re-sends a partner message 9 times, 500 ms apart
-// (utils/sync.js), and capabilities.fullscreen's 500 ms check re-processes the captured controller's buttons when it
-// settles (utils/capabilities.js, services/app-state.js doProcessButtons). What is pending when a test ends is
-// cancelled then; the same cancel before each test catches what was started after that (a module's `after` hook, a
-// promise chain still running), which can only belong to an earlier test. Measured with the late-work probe: task log
-// 2026-11-29_ember-post-test-pause.
-function cancelLeftoverSpeakModeWork() {
-  sync.cancel_pending_messages();
-  capabilities.cancel_pending_fullscreen_checks();
-}
+// Stops a test's leftover speak-mode work (sync.message re-sends, the fullscreen check): see
+// tests/helpers/speak-mode-leftovers.js for what each hook catches and its limits.
 QUnit.hooks.beforeEach(cancelLeftoverSpeakModeWork);
 QUnit.hooks.afterEach(cancelLeftoverSpeakModeWork);
 QUnit.done(function() {

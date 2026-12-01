@@ -43,8 +43,9 @@ module('Unit | Utility | capabilities.fullscreen checks stop with the test that 
 
   test('the enable branch is tracked and cancelled too', async function(assert) {
     assert.expect(1);
-    // window.full_screen is the app's own native hook (capabilities.fullscreen uses it first when present); stubbing
-    // it keeps the browser's requestFullscreen, which rejects without a user gesture, out of the test.
+    // window.full_screen is an optional native-shell hook (never set in this repo); capabilities.fullscreen uses it
+    // before the browser API when present, which keeps requestFullscreen (it rejects without a user gesture) out of
+    // the test while still reaching the shared tracking code.
     const previous = window.full_screen;
     window.full_screen = function() { return false; };
     let settled = null;

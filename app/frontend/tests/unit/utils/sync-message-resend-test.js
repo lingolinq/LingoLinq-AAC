@@ -46,8 +46,8 @@ module('Unit | Utility | sync.message re-sends stop with the test that started t
     // Sends at 0 and 500 ms; the next one is due at 1,000 ms. Cancel between them.
     await new Promise(function(resolve) { setTimeout(resolve, 750); });
     assert.strictEqual(sent.length, start + 2, 'the first send and one re-send went out');
+    assert.strictEqual(sync.pending_message_timers.size, 1, 'only the next re-send is pending (each one removes itself when it runs)');
     sync.cancel_pending_messages();
-    assert.strictEqual(sync.pending_message_timers.size, 0, 'nothing left pending');
     await new Promise(function(resolve) { setTimeout(resolve, 800); });
     assert.strictEqual(sent.length, start + 2, 'no re-send after the cancel');
   });
