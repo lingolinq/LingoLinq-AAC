@@ -3382,6 +3382,87 @@ describe('app_state', function() {
       expect(warned).toEqual(1);
     });
   });
+
+  // Every Speak Mode entry point, offline, with nothing to open (Traci, 2026-12-01: "if this is offline, it should
+  // always go to the boards available"; task log unit 2). They all end in home_in_speak_mode's no-board branch, which
+  // now asks the offline landing (utils/offline_speak_landing.js) for the person Speak was for, and shows its message
+  // only when the landing declines (online). The landing's own choices are tested in tests/unit/utils.
+  describe('home_in_speak_mode offline landing (every entry point)', function() {
+    var warned, asked, took;
+    beforeEach(function() {
+      warned = 0;
+      asked = [];
+      took = true;
+      stub(app_state, 'toggle_mode', function() { });
+      stub(modal, 'warning', function() { warned++; });
+      stub(offlineSpeak, 'landing', function(appState, user) { asked.push(user); return took; });
+      stubBoardTransition();
+      stashes.set('root_board_state', null);
+      app_state.set('currentBoardState', null);
+      app_state.set('referenced_speak_mode_user', null);
+    });
+
+    it("the top bar's Speak Mode and the Speak menu row (toggle_speak_mode): the landing takes it for the person", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as me (set_speak_mode_user 'self'): the landing takes it for the person", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.set_speak_mode_user('self', false, false);
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as a student from the top bar (the student is referenced, the supporter is current): asked for the student", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var student = LingoLinq.store.createRecord('user', { id: 'student-user', user_name: 'student', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(student, 'reload', function() { return RSVP.resolve(student); });
+      // What set_speak_mode_user leaves before its toggle_speak_mode() when the student has no home board.
+      app_state.set('referenced_speak_mode_user', student);
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(student);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as a student from a picker or tile (jump_home), neither has a home board: asked for the student, no message naming them", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var student = LingoLinq.store.createRecord('user', { id: 'student-user2', user_name: 'student2', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(student, 'reload', function() { return RSVP.resolve(student); });
+      app_state.home_in_speak_mode({ user: student, fallback_board_state: null });
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(student);
+      expect(warned).toEqual(0);
+    });
+
+    it("the landing declines (online): the message as before", function() {
+      took = false;
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(warned).toEqual(1);
+    });
+
+    it("a board to open: the landing is never asked", function() {
+      primeSpeakModeUser({ user_name: 'withhome', preferences: { home_board: { key: 'lingolinq/yesno' } } });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(0);
+      expect(app_state._testBoardTransitionKey).toEqual('lingolinq/yesno');
+    });
+
+    it("the dashboard's own when_no_board took the tap: the landing is not asked again", function() {
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.home_in_speak_mode({ when_no_board: function() { return true; } });
+      expect(asked.length).toEqual(0);
+      expect(warned).toEqual(0);
+    });
+  });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).
 import teardownButtonTracker from '../../utils/raw_events';
+import offlineSpeak from '../../utils/offline_speak_landing';

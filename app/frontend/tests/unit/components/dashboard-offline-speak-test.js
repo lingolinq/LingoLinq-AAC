@@ -149,4 +149,15 @@ module('Unit | Component | dashboard offline speak with no home board', function
     assert.strictEqual(t.reads, 0);
     assert.deepEqual(t.moves, [['user.boards', USER]]);
   });
+
+  // Unit 2: a Speak Mode control outside the dashboard (top bar, Speak menu) lands a Basic person on this page's Boards
+  // tab through the tab handoff; an open dashboard is asked through app-state's request counter.
+  test('Basic, already open: a Boards-tab request from app-state switches to the Boards tab and takes the handoff', async function(assert) {
+    var t = setup(this, { basic: true, rows: [saved_row()] });
+    t.c.set('appState.pending_index_nav', 'boards');
+    t.c.set('appState.device_boards_tab_request', 1);
+    await tick();
+    assert.strictEqual(t.c.get('index_nav_state'), 'boards');
+    assert.notOk(t.c.get('appState.pending_index_nav'), 'the handoff is taken, so it cannot reopen the tab later');
+  });
 });
