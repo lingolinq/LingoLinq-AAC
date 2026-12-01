@@ -16,6 +16,7 @@ name: PR + Issue Aging Digest
 #
 # MANUAL TRIGGER:
 #   gh workflow run aging-digest.yml
+#   gh workflow run aging-digest.yml -f force=true   # post even if no PR is over 7 days
 
 on:
   schedule:
@@ -24,6 +25,11 @@ on:
     # weekly release workflow.
     - cron: '30 15 * * 1'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Post the card even if no PR is older than 7 days'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -135,7 +141,7 @@ jobs:
               "cardId": "aging-digest-${DATE}",
               "card": {
                 "header": {
-                  "title": "📋 PR + Issue Aging Digest",
+                  "title": "📋 PR Aging Digest",
                   "subtitle": "${DATE} · ${PR_ATTN} PRs waiting over 7 days"
                 },
                 "sections": [
@@ -166,11 +172,13 @@ jobs:
       - name: Skip if no PR is older than 7 days
         id: gate
         run: |
-          if [ '${{ steps.build.outputs.pr_attn }}' = '0' ]; then
+          # inputs.force is only set on a manual run; on a schedule it is empty.
+          if [ '${{ inputs.force }}' = 'true' ]; then
+            echo "::notice::Manual run with force, posting regardless of PR age"
+            echo "post=true" >> $GITHUB_OUTPUT
+          elif [ '${{ steps.build.outputs.pr_attn }}' = '0' ]; then
             echo "::notice::No PRs waiting over 7 days, skipping post"
             echo "post=false" >> $GITHUB_OUTPUT
-          elif [ '${{ github.event_name }}' = 'workflow_dispatch' ]; then
-            echo "post=true" >> $GITHUB_OUTPUT
           else
             echo "post=true" >> $GITHUB_OUTPUT
           fi
