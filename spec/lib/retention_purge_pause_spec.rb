@@ -77,6 +77,27 @@ describe RetentionPurgePause do
       expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(false)
     end
 
+    # Setting.get returns `data || value`, so an off value stored as data would hide a pause
+    # written to value, and the next run would delete rows the operator meant to keep.
+    it 'pauses even when an off value was stored as data' do
+      key = RetentionPurgePause.key('ai_api_logs')
+      Setting.set(key, 'false', true)
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(false)
+      RetentionPurgePause.pause!('ai_api_logs')
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(true)
+    end
+
+    it 'pauses even when the record has already read an off value from its data' do
+      key = RetentionPurgePause.key('ai_api_logs')
+      Setting.set(key, 'false', true)
+      record = Setting.find_by(key: key)
+      expect(record.data).to eq('false')
+      allow(Setting).to receive(:find_or_initialize_by).with(key: key).and_return(record)
+      RetentionPurgePause.pause!('ai_api_logs')
+      expect(Setting.find_by(key: key).data).to be_nil
+      expect(RetentionPurgePause.paused?('ai_api_logs')).to eq(true)
+    end
+
     it 'refuses an unknown purge name rather than reporting it as running' do
       expect { RetentionPurgePause.paused?('ai_api_log') }.to raise_error(ArgumentError)
       expect { RetentionPurgePause.pause!('everything') }.to raise_error(ArgumentError)
