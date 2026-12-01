@@ -68,3 +68,21 @@ caught: the docs-only job removed; the real job given a plain name. All CI scrip
 Still to verify in CI (#1452): the skipped names on a develop PR; after a retarget to staging, no required check;
 after a new run on staging, the real job running as `ember-full-serial`. The docs-only path cannot be exercised by a
 trial (it needs a docs-only diff against staging); it rests on the YAML pins.
+
+## Second correction, and a stop (Rule #0.13)
+
+The redesign was also wrong: at 198212c93 (both PRs still on develop) the skipped checks were named exactly
+`ember-full-serial`, so GitHub DID evaluate `${{ 'ember-full-serial' }}` for a skipped job, while it showed the first
+design's expression (which referenced `github.event_name` and `github.base_ref`) as raw text. Observed so far:
+- `${{ (github.event_name == ... && github.base_ref == 'staging') && 'ember-full-serial' || '...' }}`, skipped: raw text.
+- `${{ 'ember-full-serial' }}`, skipped: `ember-full-serial`.
+Not observed: what a RUNNING job's name evaluates to in either form (no staging-base run yet).
+State of #1451 at 198212c93: the retarget gap is NOT closed (the skipped check satisfies the required name, as before);
+docs-only staging PRs are unaffected. The alert and the retry-loop work are complete and tested.
+Two wrong assumptions in a row about GitHub's naming of skipped jobs, so this item stops here for a decision rather
+than a third guess. Options: (A) a name expression that references a context and is truthy when the job runs (e.g.
+`${{ github.event_name && 'ember-full-serial' }}`), relying on the observed raw display for skipped jobs, verified on
+trial #1452 (develop run, retarget, then a staging run); (B) leave the retarget gap to branch-protection process (it
+is closed for rspec by naming; for Ember, a PR retargeted to staging would need a manual re-run) and ship the other two
+items; (C) the rspec approach (a planned matrix whose job always runs, so its name is always evaluated), a larger
+change that conflicts with pinned rules about the test step.
