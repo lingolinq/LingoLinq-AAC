@@ -192,8 +192,16 @@ jobs:
             echo "::warning::GOOGLE_CHAT_WEBHOOK_AUTOMATION not set, skipping post"
             exit 0
           fi
-          curl -fsS -X POST -H 'Content-Type: application/json' \
-            -d @/tmp/card.json "$WEBHOOK_URL" > /dev/null
+          # On an HTTP error, print only Google's status and message from the
+          # response body, never the raw body or the webhook URL.
+          rm -f /tmp/chat-response.json
+          if ! curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' \
+              -d @/tmp/card.json -o /tmp/chat-response.json "$WEBHOOK_URL"; then
+            MSG=$(jq -r '"\(.error.status // "UNKNOWN"): \(.error.message // "no message")"' \
+              /tmp/chat-response.json 2>/dev/null || echo "no JSON error body")
+            echo "::error::Google Chat post of the digest card failed: $MSG"
+            exit 1
+          fi
           echo "Aging digest posted"
 
       - name: Notify Google Chat -- failed
@@ -202,9 +210,19 @@ jobs:
           WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_WEBHOOK_AUTOMATION }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
+          # The post step may have hit the same webhook a moment ago; a 429
+          # followed straight after a failed post on 2026-12-01.
+          sleep 2
           RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           BODY=$(jq -n --arg text "❌ *Aging digest workflow FAILED*"$'\n'"<${RUN_URL}|View run logs>" '{text: $text}')
-          curl -fsS -X POST -H 'Content-Type: application/json' -d "$BODY" "$WEBHOOK_URL" > /dev/null
+          rm -f /tmp/chat-failure-response.json
+          if ! curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' \
+              -d "$BODY" -o /tmp/chat-failure-response.json "$WEBHOOK_URL"; then
+            MSG=$(jq -r '"\(.error.status // "UNKNOWN"): \(.error.message // "no message")"' \
+              /tmp/chat-failure-response.json 2>/dev/null || echo "no JSON error body")
+            echo "::error::Google Chat post of the failure notice failed: $MSG"
+            exit 1
+          fi
 
       - name: Summary
         if: always()
