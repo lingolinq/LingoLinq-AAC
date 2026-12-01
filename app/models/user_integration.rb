@@ -237,11 +237,18 @@ class UserIntegration < ApplicationRecord
     true
   end
   
+  # Removing an integration ends its access at once. A token already checked is cached in Redis
+  # and a cache hit never re-reads the device (Device.check_token), so disabling alone left a
+  # removed integration signed in. revoke_all_tokens! writes a revoked marker that check_token
+  # reads first, deletes the cache entry and drops each key, so a request in flight cannot
+  # re-cache the token. `disabled` is saved first as a precaution, because revoke_token!
+  # locks and reloads the row (in specs the flag survives either order).
   def disable_device
     d = self.device
     if d
       d.settings['disabled'] = true
       d.save
+      d.revoke_all_tokens!
     end
     true
   end

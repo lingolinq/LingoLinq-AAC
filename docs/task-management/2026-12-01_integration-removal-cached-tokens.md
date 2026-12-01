@@ -41,11 +41,10 @@ integration is removed, even if it was cached":
 
 On develop it fails: the user is still returned.
 
-## Proposal
+## Proposal (as first written)
 
-**Chosen:** in `disable_device`, set `disabled` and call `d.invalidate_keys!`, which clears the
-cache entries and the device's keys, and saves. A removed integration's tokens stop at once and can
-never validate again.
+**Chosen (first draft, superseded below):** in `disable_device`, set `disabled` and call
+`d.invalidate_keys!`, which clears the cache entries and the device's keys, and saves.
 
 **Rejected:**
 - `invalidate_cached_keys` only: this also closes the hole, because the next check misses the cache
@@ -63,3 +62,39 @@ organization idle timeouts or a token's lifetime, is separate and not changed he
 
 **Mutation that must fail the test:** remove the `invalidate_keys!` call, or use
 `invalidate_cached_keys` (the test also asserts the keys are gone).
+
+## After the adversary review of the proposal (2026-12-01)
+
+Two findings, both checked in the code:
+- **A request already in flight could put the token back in the cache.** Fixed by using
+  `Device#revoke_all_tokens!` (`device.rb:117`) instead of `invalidate_keys!`. It writes a revoked
+  marker that `check_token` reads first (`device.rb:356`); the marker lasts the token's lifetime,
+  5 years for integration tokens. It also deletes the cache entry and drops each key. The
+  "can never validate again" wording above was too strong for `invalidate_keys!` alone.
+- **The delete response minted a new token.** `integrations#destroy` renders the integration
+  after destroying it, and for a custom integration `JsonApi::Integration` calls `device.tokens`,
+  which mints a key when there are none (`device.rb:484-486`). On develop the response already
+  returned the integration's live access token. The renderer now skips tokens for a destroyed
+  record.
+
+The reviewer also said the order (save `disabled`, then revoke) is required because
+`revoke_token!` reloads the row under a lock. A mutant with the order swapped still passes every
+spec: the flag survives the reload. Kept as a precaution and commented as such.
+
+## Tests
+
+- Red first: the model test (the cached token still returned the user) and the controller test
+  (the delete response returned `access_token`) both failed on develop.
+- Mutants:
+  - revoke removed: 2 failures;
+  - `invalidate_cached_keys` instead: 2 failures;
+  - JSON guard removed: 1 failure;
+  - save and revoke swapped: equivalent (see above).
+- Affected files (user integration, integrations controller, device, integration JSON,
+  webhook): 232 examples, 0 failures.
+
+## Follow-up (not changed here)
+
+Deleting a developer-key (OAuth) device from the device list only hides it
+(`users_controller.rb:503-509`), so its tokens keep working. That has a different root cause and
+needs its own PR.
