@@ -9818,5 +9818,15 @@
   "confirm_grow_board_title": "*** Some words do not fit yet",
   "confirm_grow_board_message": "*** You have %{w} words, but your %{g} grid has %{t} spaces. Words that do not fit are left off the board.",
   "grid_choice_grow": "*** Grow to %{s}",
-  "grid_choice_grow_detail": "*** Every word gets a space"
+  "grid_choice_grow_detail": "*** Every word gets a space",
+  "picture_upload_failed_for_button": "*** The new picture for \"%{label}\" did not upload, so the button was not changed.",
+  "picture_upload_failed_no_label": "*** The new picture did not upload, so the button was not changed.",
+  "picture_license_save_failed_for_button": "*** The license details for the picture on \"%{label}\" did not save. The picture itself is unchanged.",
+  "picture_license_save_failed_no_label": "*** The license details for the picture did not save. The picture itself is unchanged.",
+  "sound_upload_failed_for_button": "*** The new sound for \"%{label}\" did not upload, so the button was not changed.",
+  "sound_upload_failed_no_label": "*** The new sound did not upload, so the button was not changed.",
+  "sound_license_save_failed_for_button": "*** The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.",
+  "sound_license_save_failed_no_label": "*** The license details for the sound did not save. The sound itself is unchanged.",
+  "video_upload_failed": "*** The video did not upload, so nothing was changed.",
+  "video_license_save_failed": "*** The video's license details did not save. The video itself is unchanged."
 }
