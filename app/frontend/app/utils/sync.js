@@ -1129,7 +1129,7 @@ sync.same_user = function(a, b) {
 import backend_user_id, { same_person } from './backend_user_id';
 
 // Pending re-send timers of sync.message. cancel_pending_messages stops them all. Production never calls it: the test
-// harness runs it after each test (tests/test-helper.js), so one test's re-sends cannot go out during later tests.
+// harness runs it before and after each test (tests/test-helper.js), so re-sends pending when a test ends stop there.
 sync.pending_message_timers = new Set();
 sync.cancel_pending_messages = function() {
   sync.pending_message_timers.forEach(function(timer) { clearTimeout(timer); });
