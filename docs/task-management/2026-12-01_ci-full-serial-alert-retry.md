@@ -28,3 +28,25 @@ Traci, 2026-12-01: one PR for three CI gaps left open after #1406 and #1420.
 - Plan: move the retry loop with both call sites into `runWithRetries(opts)` (end of the file) and drive it with fakes.
   `.eslint-todo` rows for jasmine.js sit at 41, 53, 101, 110, 169, 178, 397, 425 (ember/no-runloop): the edit keeps
   every line count from 169 on and `emberRun(` at 178:7, so no row moves.
+
+## Done (2026-12-01)
+
+1. `ember-full-serial` gets `name: ${{ (github.event_name == 'pull_request' && github.base_ref == 'staging') &&
+   'ember-full-serial' || 'ember-full-serial (staging PRs only)' }}`. Job keys are unchanged, so the scripts and tests
+   that read the job by key (ci-retry-gate-test, ci-ember-run-blocks-test, frontend-scope-classifier.test.py) still
+   pass. Still to see in CI: the skipped job's displayed name on a develop PR (this PR), and the required check going
+   missing after a retarget to staging (trial PR, Traci's OK).
+2. `develop-red-alert` job (needs rspec and build-and-test; push to develop and a failure only; contents: read and
+   issues: write) runs scripts/ci-red-develop-alert.sh: one open issue labelled "ci: develop red", a comment for each
+   later red push. scripts/tests/ci-red-develop-alert-test.sh: a fake gh records calls (nothing red; rspec red with no
+   open issue; build-and-test red with one open; both red; cancelled or skipped is not red) plus a YAML check of the
+   wiring and of the full-serial name. Mutants caught: always open a new issue; issues: write removed; the conditional
+   name removed. Run in codex-review-tests; docs/PRE_COMMIT_CHECKLIST.md row updated.
+3. `runWithRetries(opts)` at the end of tests/helpers/jasmine.js holds the retry loop and both [RETRY] call sites;
+   test_wrap keeps the same line count (asserted for every .eslint-todo row line; eslint findings equal the rows).
+   tests/unit/helpers/post-test-settle-test.js "jasmine retry loop": 6 tests with scripted attempts. One build per
+   mutant: the two call sites' kinds swapped -> 5 red; the hung call site passing [] -> the hung-with-global-failure
+   test red (added after noticing the hung cases all had empty results). The real retry path: persistence-sync,
+   stashes, Button, utterance and the settle tests, 287 tests, 0 failed, 0 [RETRY].
+Local note: this checkout's rbenv lacks Ruby 3.4.13 (.ruby-version), so the Ruby-based script tests were run with
+RBENV_VERSION=3.4.4 locally; CI uses its own Ruby.
