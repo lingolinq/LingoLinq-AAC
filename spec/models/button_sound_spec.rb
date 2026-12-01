@@ -129,15 +129,20 @@ describe ButtonSound, :type => :model do
     expect(b.settings['a']).to eq(1)
   end
   
-  it "should remove from remote storage if no longer in use" do
-    u = User.create
-    i = ButtonSound.create(:user => u)
-    i.removable = true
-    i.url = "asdf"
-    i.settings['full_filename'] = "asdf"
-    expect(Uploader).to receive(:remote_remove).with("asdf")
-    i.destroy
-    Worker.process_queues
+  env_wrap('UPLOADS_S3_BUCKET' => 'lingolinq-dev-uploads') do
+    it "should remove from remote storage if no longer in use" do
+      u = User.create
+      i = ButtonSound.create(:user => u)
+      # The row's own upload address (a destroyed row deletes only media-folder files, Uploader.removable_by_destroyed_row?;
+      # was "asdf", changed with Traci's approval 2026-11-23).
+      url = "https://lingolinq-dev-uploads.s3.amazonaws.com/sounds/#{i.id.to_s.split(//).join('/')}/#{i.global_id}-#{'a' * 128}.png"
+      i.removable = true
+      i.url = url
+      i.settings['full_filename'] = url
+      expect(Uploader).to receive(:remote_remove).with(url)
+      i.destroy
+      Worker.process_queues
+    end
   end
   
   describe "remove_connections" do
@@ -784,6 +789,20 @@ describe ButtonSound, :type => :model do
     end
 
     it "should return zero when nothing is due" do
+      expect(ButtonSound.schedule_missing_transcodings).to eq(0)
+    end
+
+    # A record with a file name whose url points elsewhere (a web-address sound whose S3 post
+    # failed) is due, but schedule_transcoding queues nothing for it, so it must not be counted.
+    it "should not count records whose file is not at their own S3 key" do
+      u = User.create
+      [[ButtonSound, 'https://www.example.com/source.wav', 'sounds/1/1/1_1-a.wav'],
+       [UserVideo, 'https://www.example.com/source.webm', 'videos/1/1/1_1-a.webm']].each do |klass, url, key|
+        rec = klass.create(:user => u, :url => url, :settings => {'full_filename' => key})
+        rec.settings['transcoding_in_progress'] = nil
+        rec.save
+      end
+      expect(Worker).to_not receive(:schedule)
       expect(ButtonSound.schedule_missing_transcodings).to eq(0)
     end
 

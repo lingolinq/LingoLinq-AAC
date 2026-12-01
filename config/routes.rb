@@ -341,7 +341,7 @@ LingoLinq::Application.routes.draw do
     end
     resources :snapshots
 
-    resources :lessons do
+    resources :lessons, except: [:destroy] do
       get 'recent'
       post 'assign'
       post 'unassign'

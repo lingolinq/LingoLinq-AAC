@@ -46,6 +46,11 @@ describe 'scheduler:dispatch rake task' do
       stub_daily_collaborators
     end
 
+    it 'invokes the 12-month AI focus word set purge' do
+      expect(AiFocusWordSet).to receive(:purge_old_sets!).and_return(0)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
     it 'invokes AiApiLog.redact_old_ip_addresses! to scrub IPs older than 90 days' do
       expect(AiApiLog).to receive(:redact_old_ip_addresses!).and_return(0)
       Rake::Task['scheduler:dispatch'].invoke
@@ -118,6 +123,11 @@ describe 'scheduler:dispatch rake task' do
     before do
       allow(Time).to receive(:now).and_return(Time.utc(2026, 4, 27, 14, 0, 0))
       stub_hourly_collaborators
+    end
+
+    it 'does not invoke the AI focus word set purge' do
+      expect(AiFocusWordSet).not_to receive(:purge_old_sets!)
+      Rake::Task['scheduler:dispatch'].invoke
     end
 
     it 'does not invoke AiApiLog.redact_old_ip_addresses!' do
