@@ -160,16 +160,19 @@ export default Component.extend({
       // save_to_button writes the sound before Escape rejects this promise
       // (components/batch-recording.js). The open board still has to reload.
       // This component's model is the options object it was opened with, {board} (init above), so the
-      // board is what reloads; the model itself has no reload.
+      // board is what reloads; the model itself has no reload. Never in edit mode: this dialog opens from
+      // the edit panel, and process_for_displaying redraws from the board record, which would drop the
+      // unsaved edits (edit_manager.js process_for_displaying does not stop in edit mode). Same guard as #1427.
       var reloadBoard = function() {
         var board = _this.get('model') && _this.get('model').board;
         if (!board || typeof board.reload !== 'function') { return; }
+        if (_this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get && editManager.controller.get('edit_mode'))) { return; }
         board.reload().then(function() {
           if (_this.get('model')) {
             board.load_button_set(true);
             editManager.process_for_displaying();
           }
-        });
+        }, function() { /* offline or gone: the board on screen stays as it is */ });
       };
       modalUtil.open('batch-recording', { user: this.appState.get('currentUser'), board: model.board }).then(reloadBoard, reloadBoard);
     },

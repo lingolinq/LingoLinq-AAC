@@ -422,4 +422,39 @@ module('Unit | modal escape dismissal', function(hooks) {
     }
     assert.deepEqual(reloads, ['board', 'button-set', 'display'], 'Escape after a saved recording reloads the board the user is speaking');
   });
+
+  // The board-actions dialog opens from the edit panel. A reload there would redraw from the board record and drop
+  // unsaved edits (edit_manager.js process_for_displaying), so closing Batch Recording in edit mode reloads nothing.
+  test('closing Batch Recording in edit mode never reloads or redraws the board', async function(assert) {
+    var reloads = [];
+    var board = {
+      id: '1_9',
+      reload: function() { reloads.push('board'); return RSVP.resolve(board); },
+      load_button_set: function() { reloads.push('button-set'); return RSVP.resolve(); }
+    };
+    var appState = this.owner.lookup('service:app-state');
+    var actions = this.owner.factoryFor('component:board-actions').create();
+    actions.set('model', { board: board });
+    actions.set('appState', appState);
+    this.dialogs.push(actions);
+    var savedDisplay = editManager.process_for_displaying;
+    var wasEditing = appState.get('edit_mode');
+    var realOpen = modal.open;
+    var outcomes = [function() { return RSVP.resolve(); }, function() { return RSVP.reject({ reason: 'force close' }); }];
+    editManager.process_for_displaying = function() { reloads.push('display'); };
+    appState.set('edit_mode', true);
+    try {
+      for (var i = 0; i < outcomes.length; i++) {
+        var outcome = outcomes[i];
+        modal.open = function() { return outcome(); };
+        actions.send('batch_recording');
+        await flush();
+      }
+    } finally {
+      modal.open = realOpen;
+      editManager.process_for_displaying = savedDisplay;
+      appState.set('edit_mode', wasEditing);
+    }
+    assert.deepEqual(reloads, [], 'neither a save nor Escape reloads the board being edited');
+  });
 });

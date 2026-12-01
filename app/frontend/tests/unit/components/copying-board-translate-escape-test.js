@@ -29,6 +29,7 @@ module('Unit | Component | copying-board translate step Escape', function(hooks)
     var orig = { copy: editManager.copy_board, open: modal.open, error: modal.error, isOpen: modal.is_open, close: modal.close };
     var errors = [];
     var opened = [];
+    var comp = null;
     var copiedBoard = EmberObject.create({ id: '1_99', key: 'example/copied', reload: function() { return RSVP.resolve(); } });
     editManager.copy_board = function() { return RSVP.resolve(copiedBoard); };
     // What a no-value close after Escape rejects with (services/modal.js _resolveCurrentPromise).
@@ -44,13 +45,14 @@ module('Unit | Component | copying-board translate step Escape', function(hooks)
         close: function() {}
       }));
       var board = EmberObject.create({ id: '1_5', key: 'example/source', locale: 'en', load_button_set: function() { return RSVP.resolve(); } });
-      this.owner.factoryFor('component:copying-board').create({
+      comp = this.owner.factoryFor('component:copying-board').create({
         model: { action: 'keep_links', board: board, user: EmberObject.create({ id: 'self' }), symbol_library: 'original', translate_locale: 'es' }
       });
       await poll(function() { return errors.length > 0; }, 2000);
       assert.deepEqual(opened, ['button-set'], 'the translate dialog was opened after the copy');
       assert.deepEqual(errors, [i18n.t('translation_canceled', "Translation was canceled")], 'the user is told the translation was canceled');
     } finally {
+      if (comp && !comp.isDestroyed) { comp.destroy(); }
       editManager.copy_board = orig.copy; modal.open = orig.open; modal.error = orig.error;
       modal.is_open = orig.isOpen; modal.close = orig.close;
     }
