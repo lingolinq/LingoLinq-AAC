@@ -542,7 +542,7 @@ seen as unhandled once the probe wraps promise reactions; passes in every run wi
 own CI at 4f4961c1f): a probe artifact.
 - Item 1 (late assertion in a later test): 0 in both, both shards. Not a problem.
 - Item 3 (leftover work schedules a delay >= 50 ms with sync mode off): baseline main 464 / pool 267; with #1420 572
-  / 259. Almost all is `sync.message` (utils/sync.js:307-317: sends a partner message 10 times, 500 ms apart: the first send and 9 re-sends),
+  / 259. Almost all is `sync.message` (utils/sync.js:307-317: sends a partner message 10 times, 500 ms apart: the first send and 9 re-sends; corrected after review, the first version said "re-sends 10 times"),
   started by `sync.end_follows` when speak mode ends (app-state.js:3311). PRE-EXISTING: identical per module in both
   runs; #1420 moves some of it (+85 into jasmine `app_state`, +18 `frame_listener`). The pool's `create-board-new
   steppers` 8,000 ms ajax (18 in baseline) is gone with #1420: the steppers fix confirmed in CI order.
@@ -761,3 +761,24 @@ Run 46555046184, raw run-log archive: `ember-full-serial` 5,183 tests, 5,140 pas
 Everything else in the run matches #1439: no other `not ok`; `[RETRY]` 0, LEAK-CHECK 0, `[late-read]` 0, "failed to flush"
 0, `[owner-gone]` 13 and redirect 3 (#1439: the same). The three leftover-work fixes ran in full-serial order for the
 first time.
+
+## Round 2: adversarial review of the fix diff (e731b04b1..45e99c7b7) and what changed (2026-12-01)
+
+PII preflight exit 0. `REVIEWED=range e731b04b1 (e731b04b1f52414a6e9d53bdc56ce9da793eeafb) ... 45e99c7b7 (45e99c7b728dd8751b128fae6a578c729a87e6ff) in /home/tracid/LingoLinq-AAC-2b`
+Verdict: ship, 7 Low. Checked by me: the sync size-0-after-cancel assertion could not fail; `window.full_screen` is
+never set in the repo (grep: only the test); the sync.message log correction was not marked.
+Traci (2026-12-01): fold the fixes in before merge, no third review round. Done:
+1. Each global hook hid the other's removal: the cancel moved to tests/helpers/speak-mode-leftovers.js and
+   tests/unit/helpers/speak-mode-leftovers-test.js pins it as both a global beforeEach and afterEach.
+2. Sync test 3 asserts one pending timer before the cancel (the old check after the cancel was a tautology).
+4. The hook comment now states its two limits (a module's `before` work is cancelled; work started while
+   runBootTimersNow drains earlier timers is not caught) instead of "can only belong to an earlier test".
+7. `window.full_screen` comment reworded (optional native-shell hook, never set in this repo); the sync.message log
+   correction is now marked.
+Left as follow-ups: 3 (log what the beforeEach cancels), 5 (sync test 3's fixed 750 ms window on a slow runner), 6
+(QUnit reorder keeps a failed paired test red in local watch mode; CI unaffected).
+Sample (`/fullscreen|sync|app_state|frame_listener|remote|keyboard-activation ends|speak-mode leftovers/i`): 795 tests,
+791 passed, 4 skipped, 0 failed. Mutants: a combined build first (all three at once) proved only the beforeEach one,
+because testem prints the first failed assertion per test and the hook mutants disturbed the sync counts; then one
+build per mutant: afterEach dropped -> registration test red on "global afterEach"; the sync timer's self-removal
+dropped -> sync test 3 red on the pending-size check (2, expected 1) with its count check passing.
