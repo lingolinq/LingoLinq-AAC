@@ -272,7 +272,11 @@ class UserMailer < ActionMailer::Base
     @reply_url = opts['reply_url']
     if opts['reply_id']
     end
-    @prior = LogSession.find_reply(opts['reply_id'], @user, @recipient)
+    # Who reads this email: the user a plain user id names, an outside contact (a contact id,
+    # "<user id>x<hash>", which find_by_global_id would read as the owner), or nobody known.
+    recipient_id = opts['recipient_id'].to_s
+    reader = recipient_id.include?('x') ? recipient_id : (recipient_id.present? ? @recipient : nil)
+    @prior = LogSession.find_reply(opts['reply_id'], @user, @recipient, reader)
     @message = opts['message'] || "no message"
     mail(to: opts['to'], subject: opts['subject'], reply_to: @user.settings['email'])
   end

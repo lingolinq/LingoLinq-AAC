@@ -9,8 +9,10 @@ import {
   runs,
   stub,
   currentAssert,
-  lateAssertionTesting
+  lateAssertionTesting,
+  postTestSettleTesting
 } from 'frontend/tests/helpers/jasmine';
+import LingoLinq from 'frontend/app';
 
 // waitsFor(condition[, message][, timeoutMs]): a timeout the caller passes
 // gives the condition at least that long, up to a cap a few seconds under
@@ -161,5 +163,26 @@ describe('late assertion reporting', function() {
     expect(reported.length).toEqual(1);
     expect(/a late value before a todo/.test(reported[0][1])).toEqual(true);
     expect(lateAssertionTesting.pending()).toEqual([]);
+  });
+});
+
+// The pause test_wrap holds after each sync-mode spec, from applyPostTestSettle in tests/helpers/jasmine.js,
+// checked where the general path applies it. The pair is order-coupled on purpose: the first turns sync
+// mode on, the second reads what the harness applied after it and checks it came from the first, so a
+// filter, QUnit reorder or retry that splits the pair fails with that message rather than a wrong value.
+// The retry path (persistence-sync) is not routed through a self-test here: that would put a
+// retry-path module, whose retries discard failures, in a shard that has none.
+var SETTLE_SETTER = 'post-test settle wiring, general path - turns sync mode on so the harness pauses after this spec';
+describe('post-test settle wiring, general path', function() {
+  it('turns sync mode on so the harness pauses after this spec', function() {
+    LingoLinq.sync_testing = true;
+    expect(LingoLinq.sync_testing).toEqual(true);
+  });
+  it('the previous sync-mode spec got the general-path pause of 100 ms', function() {
+    var applied = postTestSettleTesting.last() || {};
+    expect(applied.name).toEqual(SETTLE_SETTER);
+    expect(applied.retryPath).toEqual(false);
+    expect(applied.ms).toEqual(100);
+    expect(!!LingoLinq.sync_testing).toEqual(false); // the harness turned sync mode off again after the first
   });
 });

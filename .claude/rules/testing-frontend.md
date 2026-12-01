@@ -91,9 +91,10 @@ teardown) and FAILS the test that:
 - leaves a **node under `<body>`**.
 
 The harness also fails late assertions, waits for queued Ember Data fetches before teardown, and
-stops the app's wall-clock pollers before every test. It keeps develop's general 500 ms settle after
-sync-mode tests (per Traci; removing it is a separate, approved change), but a test must not rely on
-it: a test that needs more time than its own work takes has a leak. `--query leakcheck=report` (log only) is for surveying locally and must never
+stops the app's wall-clock pollers before every test. It keeps a general 100 ms settle after
+sync-mode tests (`postTestSettleMs` in `tests/helpers/jasmine.js`; 500 ms before PR #1420, cut on
+Traci's decision after CI trial #1413; removing it is a separate, approved change), but a test must
+not rely on it: a test that needs more time than its own work takes has a leak. `--query leakcheck=report` (log only) is for surveying locally and must never
 be set in CI; `--query leakfields=1` additionally logs singleton data fields a test left changed
 (a survey aid only: much of that is legitimate app state, so it never fails a test).
 
@@ -218,8 +219,14 @@ or globally, to make a test pass or to let an earlier test's leftover work finis
 (section 7) and fix it where it is scheduled: the test that scheduled the work waits for it or
 cancels it. Exemptions:
 
-- develop's general 500 ms settle after sync-mode tests (kept as is).
-- persistence-sync's retry-path pause for a known race (issue #589).
+- the general 100 ms settle after sync-mode tests (`postTestSettleMs`, `tests/helpers/jasmine.js`).
+- persistence-sync's 500 ms retry-path pause for a known race (issue #589); with no pause, six of its
+  tests fail. Its retries are not a pass: each `[RETRY]` raises a warning on the Ember job
+  (`scripts/ci-late-work-summary.sh`) and is a finding to diagnose (section 7). A retry that discarded a
+  global failure (an uncaught error or unhandled rejection, whichever test caused it) fails the job
+  (`scripts/ci-retry-gate.sh`), including a #589 recurrence that throws (Traci, 2026-11-30). A retry that
+  discarded only failed assertions, or followed a pure hang, stays a warning; that includes a late
+  `expect()` from an earlier test, which counts as the current test's assertion.
 - `setupTest`'s bounded wait for queued Ember Data fetches (`waitForQueuedStoreFetches`,
   `tests/helpers/index.js`), so a late flush does not hit a destroyed store in the next test. It is
   not a pass either: a test that ends with a fetch still queued is never silently passed. It is
@@ -280,7 +287,7 @@ loading the test page in a browser, where the load error is visible.
   destroyed", "calling set on destroyed object") is charged to whichever test is running when an
   earlier test's leftover work fires. Find the test that scheduled the work, not the one that failed.
 - Make the race deterministic before fixing it: in a temporary local probe, delay ONE suspected
-  async step (for example the Ember Data fetch flush by 100 ms) or remove the post-test pause, and
+  async step (for example the Ember Data fetch flush by 1,500 ms, longer than any post-test pause) or remove the post-test pause, and
   record which test scheduled the work and which test it landed in. A fix is proven when the
   probe's hits go to zero.
 - To find what a test leaves behind, log after each test what changed in the shared slots (or run

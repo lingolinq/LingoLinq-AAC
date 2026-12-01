@@ -7,7 +7,7 @@ import {
   afterEach,
   waitsFor,
   runs,
-  stub
+  stub, retryLoopTesting
 } from 'frontend/tests/helpers/jasmine';
 import { queryLog, db_wait, fake_dbman } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
@@ -9004,6 +9004,19 @@ describe("persistence-sync", function() {
           done();
         });
       });
+    });
+  });
+  // test_wrap hands this spec's retry loop its name and the LIVE result buffer (tests/helpers/jasmine.js
+  // runWithRetries). A wrong `results` there (one that always returns [], say) would hide a hung attempt's discarded
+  // global failure from scripts/ci-retry-gate.sh. This runs on the real retry path, inside this pool module.
+  describe("retry wiring", function() {
+    it("hands runWithRetries this spec's name, three attempts and its live result buffer", function() {
+      var opts = retryLoopTesting.last() || {};
+      expect(opts.name).toEqual("persistence-sync retry wiring - hands runWithRetries this spec's name, three attempts and its live result buffer");
+      expect(opts.maxAttempts).toEqual(3);
+      var before = opts.results ? opts.results().length : -1;
+      expect(before > 0).toEqual(true); // the expects above are in it
+      expect(opts.results().length).toEqual(before + 1); // the expect just above was added to the same buffer
     });
   });
 });

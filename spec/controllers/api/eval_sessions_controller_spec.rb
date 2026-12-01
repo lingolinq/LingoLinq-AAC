@@ -187,23 +187,31 @@ describe Api::EvalSessionsController, type: :controller do
     end
 
     # PN-01 / D-02 REGRESSION LOCK (the mandatory data-subject test). This is the layer a
-    # future refactor that resolved jurisdiction from current_user/@api_user would regress:
-    # the authenticated clinician is NON-EU, the supervised student is in the EU, and the
-    # PERSISTED AiApiLog row must stamp jurisdiction 'EU' -- the stamp follows the STUDENT
-    # data subject the controller selects (user_id -> find_by_path), not the caller.
-    it 'stamps jurisdiction "EU" from the EU student when a non-EU clinician narrates (PN-01/D-02)' do
+    # future refactor that resolved the log subject from current_user/@api_user would
+    # regress: the authenticated clinician and the supervised student are in OPPOSITE
+    # Article 50 disclosure states, and the PERSISTED AiApiLog row must carry the STUDENT
+    # (user_id -> find_by_path) and the student's disclosure state, not the caller's. The
+    # jurisdiction stamp was removed with the EU five-year purge, so the column stays nil.
+    it 'logs the student and the student\'s disclosure state, not the clinician\'s, when a clinician narrates (PN-01/D-02)' do
       old_key = ENV['ANTHROPIC_API_KEY']
       ENV['ANTHROPIC_API_KEY'] = 'test-anthropic-key'
       token_user
-      # The authenticated clinician (@user) is explicitly NON-EU -- the stamp must NOT follow them.
+      # The authenticated clinician (@user) has NOT been shown the disclosure.
       @user.settings ||= {}
       @user.settings['preferences'] = {'jurisdiction' => 'US'}
+      @user.settings.delete('ai_transparency')
       @user.save
-      # The supervised student is in the EU (the data subject).
+      # The supervised student (the data subject) HAS been shown it at the current version.
       eu_student = User.create
       eu_student.settings ||= {}
       eu_student.settings['preferences'] = {'jurisdiction' => 'FR'}
+      eu_student.settings['ai_transparency'] = {
+        'shown_at' => Time.now.utc.iso8601,
+        'disclosures_version' => LingoLinq::Article50Disclosures::CURRENT_VERSION
+      }
       eu_student.save
+      expect(eu_student.reload.article_50_disclosure_shown?).to eq(true)
+      expect(@user.reload.article_50_disclosure_shown?).to eq(false)
       User.link_supervisor_to_user(@user, eu_student)
 
       allow(FeatureFlags).to receive(:coppa_blocks_ai_for?).and_return(false)
@@ -221,7 +229,9 @@ describe Api::EvalSessionsController, type: :controller do
 
       log = AiApiLog.order(:created_at).last
       expect(log.request_type).to eq('eval_narration')
-      expect(log.jurisdiction).to eq('EU')
+      expect(log.user_global_id).to eq(eu_student.global_id)
+      expect(log.article_50_disclosure_shown).to eq(true)
+      expect(log.jurisdiction).to be_nil
     ensure
       ENV['ANTHROPIC_API_KEY'] = old_key
     end
