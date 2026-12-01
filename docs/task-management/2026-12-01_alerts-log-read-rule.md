@@ -55,7 +55,7 @@ the reply id, but only the sharer is checked): whoever placed a quote, each inbo
 - Local runs use `RBENV_VERSION=3.4.4`: develop pins 3.4.13 (#1397), which this machine does not have yet. CI runs
   3.4.13.
 
-## Proposal (under adversarial review)
+## Proposal (adversarially reviewed; see below)
 
 1. `LogSession.saved_quote_readable?(note, reader, true_reader:)`: parse `prior_record_code` here, accepting only a
    note or a shared sentence (not `Webhook.find_record`, which constantizes any class name, and this code can come
@@ -66,3 +66,34 @@ the reply id, but only the sharer is checked): whoever placed a quote, each inbo
 
 Trade-offs: a quote whose record was deleted disappears, even for the communicator; up to 30 extra lookups per page;
 the logging-code header is not honoured (as on the reply page and in emails).
+
+## Proposal review (2026-12-01) and Traci's decisions
+
+Findings, each checked against the code before acting:
+- High: a non-text `prior_record_code` (number, hash, true, array; client-writable through logs#create) would make
+  the inbox fail for everyone. The fix checks `is_a?(String)`. Test: "drops the quote without failing when the saved
+  record code is not text".
+- Medium: the log page (logs#index, logs#show, `JsonApi::Log`, `lib/json_api/log.rb:66`) returns the same saved
+  quote, and `user/log.hbs:378-381` shows it. Traci: fix it here too.
+- Medium: the tests did not pin allowed viewers or the shared-sentence branch; positive, shared-sentence and
+  allow-list tests added (0510c5101).
+- Low: the quoted author showed without quoted text; both are now dropped together.
+- Low: owner at a 0-hour cutoff lost quotes of others' notes in their own inbox. Traci: the owner always sees
+  them. `LogSession#readable_by?` gains `owner_sees_at_zero:` (mirrors `logs_controller.rb:87`); reply quotes pass
+  it, logs#show does not. This also applies to reply emails and the reply page, which use the same rule.
+- Low: co-supervisors lose the quote of a note on another supervisor's log in back-and-forth threads. Traci:
+  intended.
+- Low: about 3 extra queries per quoted alert (up to 30 per page). Accepted.
+- Narrowed claim: the `sharer_id` gap is closed for the inbox and the log page, the two places a saved quote is
+  shown.
+
+## Status (stopped under Rule #0.13, 2026-12-01)
+
+Two slips in a row (Edit calls refused because the file had not been read). Committed what is verified.
+- Done and passing: `saved_quote_readable?`, `owner_sees_at_zero:`, the inbox (`JsonApi::Alert`,
+  `users#alerts`), the viewer passed from logs#index, show, create and update.
+- Left:
+  1. `lib/json_api/log.rb:66-67`: drop `prior` and `prior_contact` unless
+     `LogSession.saved_quote_readable?(log, args[:viewer] || args[:permissions], true_reader: args[:true_user])`.
+     The two log-page tests (`logs_controller_spec:1477`, `:1489`) fail until then.
+  2. The related suites, the mutation runs, then the PR.
