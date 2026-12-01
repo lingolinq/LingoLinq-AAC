@@ -74,6 +74,19 @@ describe SessionController, :type => :controller do
       expect(json['user_id']).to eq(nil)
     end
 
+    describe "rendered token_check request" do
+      render_views
+
+      it "sends a stored token on the Authorization header, not in the token_check URL" do
+        k = DeveloperKey.create(:redirect_uri => DeveloperKey.oob_uri)
+        post :oauth, params: {:client_id => k.key, :redirect_uri => DeveloperKey.oob_uri}
+        expect(response).to be_successful
+        expect(response.body).to include("id='oauth_login'")
+        expect(response.body).not_to include('token_check?access_token=')
+        expect(response.body).to include("setRequestHeader('Authorization', 'Bearer ' + auth.access_token)")
+      end
+    end
+
     it "should restore params from a SAML redirect" do
       k = DeveloperKey.create(:redirect_uri => DeveloperKey.oob_uri)
       RedisInit.default.setex("token_tmp_abcdef", 1.hour.to_i, '229yaot8t24ty9')
@@ -1339,6 +1352,7 @@ describe SessionController, :type => :controller do
       expect(json['valid_2fa']).to eq(false)
       expect(json['token']).to_not eq(nil)
       expect(json['token']['set_2fa']).to eq("otpauth://totp/LingoLinq:#{@user.user_name}:?secret=#{@user.settings['2fa']['secret']}&issuer=LingoLinq")
+      expect(json['token']['missing_2fa']).to eq(true)
 
       totp = ROTP::TOTP.new(@user.settings['2fa']['secret'], issuer: 'LingoLinq')
       code = totp.at(Time.now)
@@ -1350,6 +1364,9 @@ describe SessionController, :type => :controller do
       expect(json['scopes']).to eq(['full'])
       expect(json['token']).to_not eq(nil)
       expect(json['token']['set_2fa']).to eq(nil)
+      # The frontend saves this token as the session only when it no longer says missing_2fa
+      # (app/frontend/app/services/session.js confirm_authentication, #1403).
+      expect(json['token']['missing_2fa']).to eq(nil)
     end
   end
 

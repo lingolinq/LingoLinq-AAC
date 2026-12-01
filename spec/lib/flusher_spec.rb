@@ -70,6 +70,21 @@ describe Flusher do
       expect(AiApiLog.where(:id => anonymous_log.id).count).to eq(1)
     end
 
+    # The privacy page says an account's AI request records are deleted with it (#1282). A focus
+    # word set keeps the id of the person who first asked for it, so it goes too.
+    it "should remove the AI focus word sets the user first asked for, and only those" do
+      u = User.create
+      u2 = User.create
+      mine = AiFocusWordSet.create!(scrubbed_prompt: 'zoo', locale: 'en', words: ['go'], seed_user_global_id: u.global_id)
+      other = AiFocusWordSet.create!(scrubbed_prompt: 'farm', locale: 'en', words: ['go'], seed_user_global_id: u2.global_id)
+      unseeded = AiFocusWordSet.create!(scrubbed_prompt: 'weather', locale: 'en', words: ['go'])
+
+      Flusher.flush_user_logs(u.global_id, u.user_name)
+      expect(AiFocusWordSet.exists?(mine.id)).to eq(false)
+      expect(AiFocusWordSet.exists?(other.id)).to eq(true)
+      expect(AiFocusWordSet.exists?(unseeded.id)).to eq(true)
+    end
+
     it "should remove all log sessions and log session versions", :versioning => true do
       PaperTrail.request.whodunnit = 'user:jane'
       u = User.create

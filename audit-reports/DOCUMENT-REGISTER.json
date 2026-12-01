@@ -1760,7 +1760,7 @@
       "lastReviewed": "2026-06-16",
       "nextReviewDue": "2026-09-16",
       "attestation": {},
-      "contentHash": "5b6d5afa8307364c5de0af611fc6be78aa85025f7ff8c47d78aed90929546dd8",
+      "contentHash": "c6acae302cbe627f0ad6772e3ee5c070e6b44a11d131a67fe181481beac14b93",
       "bundles": [
         "compliance-records-set-2026-06"
       ],
@@ -3374,7 +3374,7 @@
       "lastReviewed": "2026-07-12",
       "nextReviewDue": "2027-01-12",
       "attestation": {},
-      "contentHash": "c512ba06015c6e01d9632c9503e78ea4c0850813d734d8a1316e18c1557185b7",
+      "contentHash": "1dc49ada7d4fcf7d5c44533b6fd62ed499e9712218c4727e49c4e725a943651e",
       "bundles": [],
       "mirrors": [
         {
@@ -4161,7 +4161,7 @@
       "owner": "Scot Wahlquist",
       "canonicalSystem": "git",
       "canonicalLocation": "docs/legal/2026-11-09_subprocessor-register.md",
-      "status": "approved",
+      "status": "superseded",
       "frameworks": [
         "GDPR",
         "FERPA",
@@ -4192,6 +4192,88 @@
         "attestedDate": "2026-11-10",
         "attestedContentHash": "d7d275e1880e8924cbe7557a2f8166cccad8d290c06c423b1149a51e137af7eb",
         "note": "First attestation of these bytes, given by Scot Wahlquist in the authoring session on 2026-11-10 against the sha256 shown to him. Path A successor to DOC-052b0e947c (2026-09-14_subprocessor-register.md, attested 2026-09-15), which remains frozen and byte-identical. Scope of this pin: review made event-driven (when a subprocessor is added or changed, GDPR Article 28(2)), so no next review date; row 5 (Google Gemini API) marked REMOVED 2026-11-09 and kept as history. Confirmed 2026-11-10: no customer notice is owed for removing row 5, and no further section 7 exit step is needed for Gemini. No other vendor row was re-reviewed; the last full review remains 2026-08-08."
+      },
+      "supersededBy": "DOC-8e7ddcec2a"
+    },
+    {
+      "title": "Subprocessor Register (2026-11-30 successor)",
+      "description": "Path A successor adding AWS Elemental MediaConvert, Amazon EventBridge, Amazon SNS job notifications and an Amazon SQS dead-letter queue to row 1 and section 5.3 (audio and video conversion, live in production 2026-11-30, #1242; AWS services under the existing AWS BAA, no new vendor), and correcting the \"prod currently synthetic/test only, pre-MVP\" notes on rows 15, 16 and 18 now that real users have been in production since 2026-11-01, with section 5.8 recording the 2026-11-30 renewal of its accepted risk.",
+      "type": "policy",
+      "owner": "Scot Wahlquist",
+      "canonicalSystem": "git",
+      "canonicalLocation": "docs/legal/2026-11-30_subprocessor-register.md",
+      "status": "superseded",
+      "frameworks": [
+        "GDPR",
+        "FERPA",
+        "HIPAA"
+      ],
+      "lastReviewed": "2026-11-30",
+      "nextReviewDue": null,
+      "bundles": [
+        "school-dpa-package",
+        "soc2-evidence",
+        "security-review"
+      ],
+      "mirrors": [],
+      "notes": "Created 2026-11-30 from Scot Wahlquist's decisions of that date: (1) the section 5.8 accepted risk is renewed for real users, with the gates now in app/models/button_sound.rb#schedule_transcription as the per-flow control for row 18 and row 15 renewed as it stands (findings LL-1eb9a2435b and LL-c38e7da48e keep accepted-risk, renewed on this date; only Scot changes them); (2) no customer organization is onboarded, so no 30-day notice is owed and the AWS service addition is part of the baseline disclosed to the first tenant. Changed from the predecessor: the header (supersedes, reason, last reviewed; the old lines are kept, labelled as retained for the record), row 1, rows 15, 16 and 18, section 5.3 (one new paragraph), section 5.8 (status and decision paragraphs) and one new section 8 change-log row. nextReviewDue is null because the review is event-driven (GDPR Article 28(2)), as on the predecessor. This successor does NOT close, downgrade or supersede any finding; audit-reports/FINDINGS.json remains authoritative.",
+      "supersedes": "DOC-c6eadd79fb",
+      "retention": {
+        "class": "policy-version",
+        "rule": "supersession + 7 years",
+        "disposition": "archive",
+        "status": "draft"
+      },
+      "legalHold": false,
+      "dispositionEligibleAfter": null,
+      "id": "DOC-8e7ddcec2a",
+      "contentHash": "f58ded0a7c71f4511db4ee099e390fc5768863ce9c57ebbe48201ba9e84892d3",
+      "attestation": {
+        "attestedBy": "Scot Wahlquist, CEO",
+        "attestedDate": "2026-11-30",
+        "attestedContentHash": "f58ded0a7c71f4511db4ee099e390fc5768863ce9c57ebbe48201ba9e84892d3",
+        "note": "First attestation of these bytes, given by Scot Wahlquist in the authoring session on 2026-11-30 against the sha256 shown to him. Path A successor to DOC-c6eadd79fb (2026-11-09_subprocessor-register.md, attested 2026-11-10), which remains frozen and byte-identical. Verified in session on 2026-11-30: the section 5.8 gate order against app/models/button_sound.rb#schedule_transcription on main; lib/transcoder.rb outputs (MP3 and WAV for a sound, MP4 and a thumbnail for a video); the production Cloud Run service uses a MediaConvert queue and an SNS topic in us-west-2 and runs an image from main; the production uploads bucket is in us-east-1; AWS HIPAA Eligible Services page (Last Updated November 16, 2026) lists MediaConvert, EventBridge, SNS and SQS. Confirmed by Scot Wahlquist from his own knowledge, not read in session: the EventBridge rule and the SQS dead-letter queue (14-day retention), the #1240 deletion switch being on in production, and the 2026-11-30 go-live date. Decisions recorded in the file: section 5.8 accepted risk renewed for real users (LL-1eb9a2435b, LL-c38e7da48e); no customer organization onboarded, so no 30-day notice owed."
+      },
+      "supersededBy": "DOC-60a55d813b"
+    },
+    {
+      "title": "Subprocessor Register (2026-12-01 successor)",
+      "description": "Path A successor correcting section 2 only: no public subprocessors page exists or will be published (Scot Wahlquist, 2026-12-01); change notifications go by email to each tenant's privacy contact, and the current list is provided at onboarding and on request. The section 2 \"Pre-tenant baseline\" paragraph now rests the advance-notice exemption on no customer organization being onboarded rather than on synthetic-only production data. No vendor row, data flow or contract changes.",
+      "type": "policy",
+      "owner": "Scot Wahlquist",
+      "canonicalSystem": "git",
+      "canonicalLocation": "docs/legal/2026-12-01_subprocessor-register.md",
+      "status": "approved",
+      "frameworks": [
+        "GDPR",
+        "FERPA",
+        "HIPAA"
+      ],
+      "lastReviewed": "2026-12-01",
+      "nextReviewDue": null,
+      "bundles": [
+        "school-dpa-package",
+        "soc2-evidence",
+        "security-review"
+      ],
+      "mirrors": [],
+      "notes": "Created 2026-12-01 from Scot Wahlquist's decision of that date not to publish a public subprocessors page (https://lingolinq.com/legal/subprocessors does not exist; the address opens the app shell). Changed from the predecessor: the header (supersedes, reason, last reviewed; the old lines are kept, labelled as retained for the record), the section 2 notification sentence, two sentences of the section 2 \"Pre-tenant baseline\" paragraph (approved by Scot 2026-12-01 during the cross-doc sweep), and one new section 8 change-log row. The compliance calendar item gate-first-tenant-subprocessor-baseline is updated in the same change to match. nextReviewDue is null because the review is event-driven (GDPR Article 28(2)), as on the predecessor. This successor does NOT close, downgrade or supersede any finding; audit-reports/FINDINGS.json remains authoritative.",
+      "supersedes": "DOC-8e7ddcec2a",
+      "retention": {
+        "class": "policy-version",
+        "rule": "supersession + 7 years",
+        "disposition": "archive",
+        "status": "draft"
+      },
+      "legalHold": false,
+      "dispositionEligibleAfter": null,
+      "id": "DOC-60a55d813b",
+      "contentHash": "56d509649ed33189bf6be088477a7cf7818bce7b7f4cc6b476404244f25f5d14",
+      "attestation": {
+        "attestedBy": "Scot Wahlquist, CEO",
+        "attestedDate": "2026-12-01",
+        "attestedContentHash": "56d509649ed33189bf6be088477a7cf7818bce7b7f4cc6b476404244f25f5d14",
+        "note": "First attestation of these bytes, given by Scot Wahlquist in the authoring session on 2026-12-01 against the sha256 shown to him. Path A successor to DOC-8e7ddcec2a (2026-11-30_subprocessor-register.md, attested 2026-11-30), which remains frozen and byte-identical. Verified in session on 2026-12-01: the Ember router has no subprocessors route (terms, privacy and privacy_practices only) and config/routes.rb has no legal route; https://lingolinq.com/legal/subprocessors returns the app shell (HTTP 200, title LingoLinq, no subprocessor text). Confirmed by Scot Wahlquist, not read in session: no customer organization is onboarded, and his 2026-12-01 decision not to publish a public subprocessors page. Scope: section 2 only (notification sentence and the Pre-tenant baseline paragraph); no vendor row, data flow or contract changes."
       }
     },
     {
