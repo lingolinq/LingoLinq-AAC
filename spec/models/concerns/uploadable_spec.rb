@@ -513,7 +513,7 @@ describe Uploadable, :type => :model do
         s3_url,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(range_res)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
       expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
@@ -524,7 +524,7 @@ describe Uploadable, :type => :model do
       svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/></svg>'
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       full_res = OpenStruct.new(success?: true, body: svg)
-      expect(Typhoeus).to receive(:get).once.with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).once.with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
     end
@@ -540,7 +540,7 @@ describe Uploadable, :type => :model do
         signed,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: evil_svg.byteslice(0, 200)))
-      expect(Typhoeus).to receive(:get).with(signed).and_return(OpenStruct.new(success?: true, body: evil_svg))
+      expect(Typhoeus).to receive(:get).with(signed, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, body: evil_svg))
       expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
 
       expect(s.verify_stored_s3_upload!(raw)).to eq(true)
@@ -551,7 +551,7 @@ describe Uploadable, :type => :model do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       invalid_svg = '<svg xmlns="http://www.w3.org/2000/svg"><unclosed'
       full_res = OpenStruct.new(success?: true, body: invalid_svg)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
@@ -560,7 +560,7 @@ describe Uploadable, :type => :model do
     it "should reject a declared SVG too large to sanitize, as the link and data-URI path does" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
       expect(Typhoeus).not_to receive(:post)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
@@ -574,7 +574,7 @@ describe Uploadable, :type => :model do
         s3_url,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: big_svg.byteslice(0, SvgSanitizer::SNIFF_BYTES)))
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
@@ -582,7 +582,7 @@ describe Uploadable, :type => :model do
 
     it "should reject a declared SVG that cannot be read back, rather than pass it unchecked" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
@@ -594,10 +594,22 @@ describe Uploadable, :type => :model do
         s3_url,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 503, body: ''))
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
       expect(s.reload.settings['errored_pending_url']).to eq(nil)
+    end
+
+    it "should read at most MAX_BYTES + 1 bytes of a stored SVG, since uploads may be up to 200 MB" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      requested = []
+      allow(Typhoeus).to receive(:get) do |url, opts = {}|
+        requested << opts[:headers]
+        OpenStruct.new(success?: true, code: 206, body: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES))
+      end
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(requested).to eq([{ 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }])
     end
 
     it "should reject blank upload sources without fetching" do

@@ -626,8 +626,10 @@ module Uploadable
   end
 
   # Returns [body, nil], or [nil, reason] when the body cannot be sanitized.
+  # Reads at most MAX_BYTES + 1 bytes: uploads may be up to 200 MB
+  # (Uploader::CONTENT_LENGTH_RANGE) and this runs inside upload_success.
   def fetch_uploaded_object_body(s3_url)
-    res = Typhoeus.get(Uploader.signed_internal_url(s3_url))
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" })
     return [nil, "unreadable_#{res.code}"] unless res.success?
 
     body = res.body.to_s
