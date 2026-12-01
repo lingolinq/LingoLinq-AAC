@@ -30,6 +30,12 @@ module Flusher
     ai_logs.find_each do |log|
       flush_record(log)
     end
+
+    # A focus word set keeps the id of the person who first asked for it (#1282). It is a shared
+    # cache, so other people lose nothing but a cache hit; the next request regenerates it.
+    AiFocusWordSet.where(seed_user_global_id: user.global_id).find_each do |set|
+      flush_record(set)
+    end
   end
   
   def self.flush_record(record, record_db_id=nil, record_class=nil)

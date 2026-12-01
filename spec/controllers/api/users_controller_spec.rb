@@ -124,6 +124,36 @@ describe Api::UsersController, :type => :controller do
       expect(json['user'].key?('site_admin')).to eq(false)
     end
 
+    it "should mark an admin's own record with admin" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      json = assert_success_json
+      expect(json['user']['admin']).to eq(true)
+    end
+
+    it "should not send admin when a signed-out caller reads an admin's record" do
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
+    it "should not send admin when another signed-in user reads an admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
     it "should return self information with a limited api scope" do
       token_user
       @device.developer_key_id = 1
