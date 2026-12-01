@@ -700,15 +700,19 @@ export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afte
 //   500 ms. With this pause, CI run 46351385170 (PR #1420) had ember-shard-main at 15.2 minutes (about 20 before).
 // - persistence-sync's retry path: 500 ms, for its cross-test race (issue #589). With no pause, six of
 //   its tests fail with a global "reading 'settings'" error left by an earlier test's sync.
-// What the shorter pause can now hide: leftover work that outlives it mostly runs inside the NEXT
+// What the shorter pause can hide: leftover work that outlives it mostly runs inside the NEXT
 // Jasmine-style test, where a late expect() counts as that test's own assertion (expect() only checks
 // that some test is current), so a passing one disappears and a failing one fails the wrong test; and
 // leftover work that quietly writes the next test's live state, or runs a real implementation after
-// restoreStubs(), is caught by no detector. Some leftover work no longer runs at all before the run ends.
+// restoreStubs(), is caught by no detector. Measured with the late-work probe (task log, "Plan step 2" to
+// "Plan step 4"): no late assertion and no leftover storage, IndexedDB or network write outside its own
+// controls; the leftover work it found reaching later tests (sync.message re-sends, the fullscreen check,
+// the keyboard-activation handler) is stopped at its source. It cannot see Ember property sets or
+// localStorage written by assignment.
 // What still catches it: reportLateAssertions between tests, reads of destroyed services through the
 // watched globals in timing-strict runs and leftover stubs or DOM (tests/helpers/leak-check.js), and
-// uncaught errors. The real guard for the change is the per-test comparison of results and assertion
-// counts in the trial. Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
+// uncaught errors. The first guard for the change was the per-test comparison of results and assertion
+// counts in trial #1413. Task log: docs/task-management/2026-11-29_ember-post-test-pause.md.
 // Whether a test takes the retry path (persistence-sync only, issue #589), from its full name (describe
 // names + " - " + it text). The one place the path is decided: test_wrap's `retryOn`, which picks the
 // path and is passed as `retryPath` to applyPostTestSettle on both.
