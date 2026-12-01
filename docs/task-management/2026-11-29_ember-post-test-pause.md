@@ -745,3 +745,18 @@ cancelled), sync 3 tests (test 2 compares with test 1's count; cancel after one 
 (`/fullscreen|sync|app_state|frame_listener|remote|keyboard-activation ends/i`): 794 tests, 790 passed, 4 skipped,
 0 failed. Mutant build (restored from copies, hashes checked): enable branch untracked -> fullscreen test 4 red;
 `.delete(check)` dropped -> fullscreen test 3 red; sync delete-after-add -> sync tests 2 and 3 red.
+
+## Full-serial trial #1446 (e7e8acb8c into staging, DO NOT MERGE, closed) (2026-12-01)
+
+Run 46555046184, raw run-log archive: `ember-full-serial` 5,183 tests, 5,140 passed, 37 skipped, 1 failed:
+`utterance set_button_list - should properly handle + and : notations` ("can" instead of "cans"). Not from this PR:
+- Cause (CONFIRMED in code and by a local diagnostic): `utterance.modify_button` skips a modifier whose random
+  `mod_id` (0 to 9999) matches one already on the word; unstubbed, 3 of 20,000 tries dropped the modifier. That it is
+  what fired in this run is inferred: part of speech, `i18n.substitutions` and stubbed `Math.random` were ruled out by
+  reading, and the test passes in every other run here.
+- Pre-existing: the same test failed the same way ("cas", `+n` dropped) on `traci/fix/batch-recording-attach`
+  (run 46449056987), a branch with none of this PR's changes; 2 of the 12 runs with a failed Ember job among the last
+  200 CI runs.
+- Fixed separately in #1447 (traci/fix/utterance-modifier-id-collision).
+Everything else in the run matches #1439: no other failure; the three leftover-work fixes ran in full-serial order for
+the first time.
