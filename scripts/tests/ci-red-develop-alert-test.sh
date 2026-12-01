@@ -48,8 +48,7 @@ run cancelled skipped ""
 check "a cancelled or skipped gate is not a red one: no gh call" "$([ -z "$calls" ]; echo $?)"
 
 # The wiring, read as YAML: the alert job runs only on pushes to develop when a gate failed, needs both gates, may
-# write issues and nothing else, and runs the script; ember-full-serial carries its required name only on PRs to
-# staging (the trial PR in the task log shows GitHub using that name for a skipped job).
+# write issues and nothing else, and runs the script.
 wiring=$(ruby -ryaml -e '
   wf = YAML.load_file(".github/workflows/ci.yml")
   jobs = wf.fetch("jobs")
@@ -66,19 +65,6 @@ wiring=$(ruby -ryaml -e '
     perms = job["permissions"] || {}
     problems << "permissions must be contents: read and issues: write only (got #{perms})" unless perms == { "contents" => "read", "issues" => "write" }
     problems << "does not run scripts/ci-red-develop-alert.sh" unless job.fetch("steps").any? { |s| s["run"].to_s.strip == "bash scripts/ci-red-develop-alert.sh" }
-  end
-  # A skipped job shows its raw name text, so both jobs that report the required check use an expression name.
-  expected_name = "${{ \x27ember-full-serial\x27 }}"
-  full = jobs.fetch("ember-full-serial")
-  problems << "ember-full-serial name must be #{expected_name} (got #{full["name"]})" unless full["name"] == expected_name
-  docs = jobs["ember-full-serial-docs-only"]
-  if docs.nil?
-    problems << "no ember-full-serial-docs-only job"
-  else
-    problems << "ember-full-serial-docs-only name must be #{expected_name}" unless docs["name"] == expected_name
-    problems << "ember-full-serial-docs-only must run only for docs-only staging PRs" unless docs["if"].to_s.include?("needs.ember-shard-scope.outputs.run == \x27false\x27") && docs["if"].to_s.include?("github.base_ref == \x27staging\x27")
-    problems << "the real job must not run for docs-only PRs" unless full["if"].to_s.include?("needs.ember-shard-scope.outputs.run != \x27false\x27")
-    problems << "ember-full-serial-docs-only must run no tests" if docs.fetch("steps").any? { |s| s["run"].to_s.include?("ember test") }
   end
   print problems.empty? ? "ok" : problems.join("; ")
 ')

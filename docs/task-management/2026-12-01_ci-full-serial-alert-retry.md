@@ -86,3 +86,14 @@ trial #1452 (develop run, retarget, then a staging run); (B) leave the retarget 
 is closed for rspec by naming; for Ember, a PR retargeted to staging would need a manual re-run) and ship the other two
 items; (C) the rspec approach (a planned matrix whose job always runs, so its name is always evaluated), a larger
 change that conflicts with pinned rules about the test step.
+
+## Decision: option B (Traci, 2026-12-01)
+
+The retarget gap is left out of this PR: the `ember-full-serial` naming change and the docs-only job are removed, and
+`scripts/frontend-scope-classifier.test.py` is back to develop's version (the approved pinned-set change is no longer
+needed). `.github/workflows/ci.yml` now differs from develop only by the develop-red-alert job and its test step. The
+gap is listed under "Not covered" in the PR: a develop PR retargeted to staging keeps its skipped `ember-full-serial`,
+which passes the required check; until it is fixed, a retargeted PR needs a new run (push a commit or re-run CI) before
+merge. What the trials showed is above, for whoever picks it up: a skipped job's name expression is shown as raw text
+when it references `github.*`, and evaluated when it is a plain literal; a running job's evaluated name was not seen.
+Trial PR #1452 closed.
