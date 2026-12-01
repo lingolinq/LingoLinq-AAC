@@ -800,3 +800,23 @@ independence). Traci: fix only what is a real problem. Each checked:
 4. The retry gate matches "global failure:" anywhere in a [RETRY] line, including a test name: no test is named so; nit.
 5. Round-2 follow-ups, unchanged (log what the beforeEach cancels; sync test 3's fixed 750 ms window; QUnit reorder in
    local watch mode).
+
+## Review follow-ups done here instead of later (Traci, 2026-12-01)
+
+The three Low items listed as follow-ups since round 2, fixed in this PR:
+- The global beforeEach cancel logs what it stops: both cancels return a count; `[late-speak-work] N piece(s) of an
+  earlier test's speak-mode work cancelled before: <test>`; scripts/ci-late-work-summary.sh counts and lists the tag.
+  In the local sample of 796 tests it logged nothing (the cancel caught nothing there); CI will show the whole suite.
+- Sync test 3 waits for the first re-send to arrive (waitUntil, 900 ms deadline, the next send is due at 1,000 ms)
+  and then cancels, instead of a fixed 750 ms; its time fell from about 1.6 s to 1.36 s.
+- The paired tests' guard messages explain QUnit's reorder (a reused tab runs a previously failed test first, until a
+  green run or sessionStorage.clear()).
+One self-inflicted error on the way, caught by re-reading the diff before lint: an extra `)` in the sync test.
+Checks: ci-late-work-summary, ci-retry-gate and ci-ember-run-blocks script tests pass; eslint clean (sync.js findings
+equal its baseline rows); sample `/fullscreen|sync|app_state|frame_listener|remote|keyboard-activation ends|speak-mode
+leftovers/i`: 796 tests, 792 passed, 4 skipped, 0 failed. Mutants (one build, separate modules and assertions, restored
+from copies with hashes checked): beforeEach registered without the log -> registration test red on its beforeEach
+assertion; cancel_pending_messages not returning its count -> log test red on "stopped the pending re-send"; the sync
+tests stayed green, as expected (the cancel still happens).
+Note: CI run 46580726999 (b87fc83ae) shows `rspec` failure only because the run was cancelled when 1e69e1e1b was
+pushed (rspec shards cancelled at 05:13, gate then failed); no test failed.
