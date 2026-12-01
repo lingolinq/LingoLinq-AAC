@@ -157,18 +157,20 @@ export default Component.extend({
       const _this = this;
       const model = this.get('model');
       if (!model || !model.board || !this.get('appState')) { return; }
-      // save_to_button writes the sound before Escape rejects this promise
-      // (components/batch-recording.js). The open board still has to reload.
+      // Batch Recording can change the board's sounds (in board mode once #1427 lands), so the board
+      // refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
       // This component's model is the options object it was opened with, {board} (init above), so the
-      // board is what reloads; the model itself has no reload. Never in edit mode: this dialog opens from
-      // the edit panel, and process_for_displaying redraws from the board record, which would drop the
-      // unsaved edits (edit_manager.js process_for_displaying does not stop in edit mode). Same guard as #1427.
+      // board is what reloads; the model itself has no reload. Never in edit mode, checked before the
+      // reload and again when it lands (edit mode can start while it loads): process_for_displaying redraws
+      // from the board record and does not stop in edit mode, so it would drop unsaved edits. As in #1427.
+      var editing = function() {
+        return !!(_this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get && editManager.controller.get('edit_mode')));
+      };
       var reloadBoard = function() {
         var board = _this.get('model') && _this.get('model').board;
-        if (!board || typeof board.reload !== 'function') { return; }
-        if (_this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get && editManager.controller.get('edit_mode'))) { return; }
+        if (!board || typeof board.reload !== 'function' || editing()) { return; }
         board.reload().then(function() {
-          if (_this.get('model')) {
+          if (_this.get('model') && !editing()) {
             board.load_button_set(true);
             editManager.process_for_displaying();
           }

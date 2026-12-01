@@ -388,7 +388,7 @@ module('Unit | modal escape dismissal', function(hooks) {
     var savedStore = LingoLinq.store;
     var savedDisplay = editManager.process_for_displaying;
     var savedController = editManager.controller;
-    editManager.controller = null; // the reload is skipped while an editing controller is set (board-actions.js)
+    editManager.controller = EmberObject.create({ edit_mode: false }); // a board open in view mode (board-actions.js reloads)
     ajaxHost.ajax = function() {
       return RSVP.resolve({ board: { id: '1_9' } });
     };
@@ -425,6 +425,44 @@ module('Unit | modal escape dismissal', function(hooks) {
       editManager.controller = savedController;
     }
     assert.deepEqual(reloads, ['board', 'button-set', 'display'], 'Escape after a saved recording reloads the board the user is speaking');
+  });
+
+  // Edit mode can start while the reload loads; the redraw must not run then, or it drops the new edits.
+  test('a reload that lands after edit mode starts does not redraw the board', async function(assert) {
+    assert.expect(1);
+    var reloads = [];
+    var landReload;
+    var board = {
+      id: '1_9',
+      reload: function() { reloads.push('board'); return new RSVP.Promise(function(resolve) { landReload = function() { resolve(board); }; }); },
+      load_button_set: function() { reloads.push('button-set'); return RSVP.resolve(); }
+    };
+    var appState = this.owner.lookup('service:app-state');
+    var actions = this.owner.factoryFor('component:board-actions').create();
+    actions.set('model', { board: board });
+    actions.set('appState', appState);
+    this.dialogs.push(actions);
+    var savedDisplay = editManager.process_for_displaying;
+    var savedController = editManager.controller;
+    var wasEditing = appState.get('edit_mode');
+    var realOpen = modal.open;
+    editManager.process_for_displaying = function() { reloads.push('display'); };
+    editManager.controller = EmberObject.create({ edit_mode: false });
+    appState.set('edit_mode', false);
+    try {
+      modal.open = function() { return RSVP.reject({ reason: 'force close' }); };
+      actions.send('batch_recording');
+      await flush();
+      appState.set('edit_mode', true);
+      landReload();
+      await flush();
+    } finally {
+      modal.open = realOpen;
+      editManager.process_for_displaying = savedDisplay;
+      editManager.controller = savedController;
+      appState.set('edit_mode', wasEditing);
+    }
+    assert.deepEqual(reloads, ['board'], 'the reload ran, but nothing redrew over the edit that started meanwhile');
   });
 
   // Board actions opens from the edit panel and from the view-mode More menu. In edit mode a reload would redraw

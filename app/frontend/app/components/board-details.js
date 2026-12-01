@@ -124,8 +124,8 @@ export default Component.extend({
     },
     batch_recording() {
       const _this = this;
-      // save_to_button writes the sound before Escape rejects this promise
-      // (components/batch-recording.js). The open board still has to reload.
+      // Batch Recording can change the board's sounds (in board mode once #1427 lands), so the board
+      // refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
       var reloadBoard = function() {
         _this.get('model').reload().then(function() {
           _this.get('model').load_button_set(true);

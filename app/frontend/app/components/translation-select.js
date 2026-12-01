@@ -272,8 +272,8 @@ export default Component.extend({
         _this.set('copy_status', null);
         _this.get('modal').close({ copied: true, translated: true });
       }, function(err) {
-        // Escape on the copy dialog rejects its no-value close (#1384). A copy that is running cannot be
-        // dismissed, so this is a cancel before anything was copied: no error, and the button is ready again.
+        // Escape on the copy dialog rejects its no-value close (#1384). Nothing failed: a copy not yet started
+        // is cancelled, and one already running carries on and reports itself (copying-board), so show nothing.
         if (err && err.reason === 'force close') {
           _this.set('copy_status', null);
           return;

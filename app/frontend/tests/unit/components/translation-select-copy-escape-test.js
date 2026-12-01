@@ -6,8 +6,9 @@ import { setupTest } from '../../helpers';
 import modal from 'frontend/utils/modal';
 
 /* "TRANSLATE A COPY" WHEN THE COPY DIALOG IS CLOSED WITH ESCAPE. The copy dialog (copying-board) closes with no
- * value, so Escape now rejects with {reason: 'force close'} (#1384). That is a cancel: nothing was copied (a running
- * copy cannot be dismissed), so no error is shown and the button is ready again. A real failure still shows. */
+ * value, so Escape now rejects with {reason: 'force close'} (#1384). Nothing failed: a copy not yet started is
+ * cancelled, and one already running carries on and reports itself (copying-board), so no error is shown here and
+ * the button is ready again. A real failure still shows. */
 module('Unit | Component | translation-select copy Escape', function(hooks) {
   setupTest(hooks);
 

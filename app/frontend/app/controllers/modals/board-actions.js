@@ -84,8 +84,8 @@ export default class BoardActionsController extends modal.ModalController {
   batch_recording() {
     var _this = this;
     if(!_this || !_this.model || !_this.model.board || !_this.appState) { return; }
-    // save_to_button writes the sound before Escape rejects this promise
-    // (components/batch-recording.js). The open board still has to reload.
+    // Batch Recording can change the board's sounds (in board mode once #1427 lands), so the board
+    // refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
     var reloadBoard = function() {
       if(!_this.model) { return; }
       _this.model.reload().then(function() {
