@@ -3,6 +3,7 @@ import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
 import modalUtil from '../utils/modal';
 import editManager from '../utils/edit_manager';
+import RSVP from 'rsvp';
 
 /**
  * Board Actions Modal Component
@@ -157,26 +158,31 @@ export default Component.extend({
       const _this = this;
       const model = this.get('model');
       if (!model || !model.board || !this.get('appState')) { return; }
-      // Batch Recording can change the board's sounds (in board mode once #1427 lands), so the board
-      // refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
-      // This component's model is the options object it was opened with, {board} (init above), so the
-      // board is what reloads; the model itself has no reload. Never in edit mode, checked before the
-      // reload and again when it lands (edit mode can start while it loads): process_for_displaying redraws
-      // from the board record and does not stop in edit mode, so it would drop unsaved edits. As in #1427.
+      const board = model.board;
+      // The dialog adds the recordings' button saves to these options (batch-recording.js track_button_save).
+      const options = { user: this.appState.get('currentUser'), board: board };
+      // Outside edit mode the recordings are saved on the server board (batch-recording.js save_to_button), so
+      // show them once those saves have settled, or the reload could read the board before the last one landed.
+      // The board refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
+      // This component's model is the options object it was opened with, {board} (init above), so the board is
+      // what reloads. Never in edit mode, checked before the reload and again when it lands (edit mode can start
+      // while it loads): in edit mode the recordings went through the editor, and process_for_displaying redraws
+      // from the board record without stopping in edit mode, so it would drop the unsaved edits.
       var editing = function() {
         return !!(_this.get('appState.edit_mode') || (editManager.controller && editManager.controller.get && editManager.controller.get('edit_mode')));
       };
       var reloadBoard = function() {
-        var board = _this.get('model') && _this.get('model').board;
         if (!board || typeof board.reload !== 'function' || editing()) { return; }
-        board.reload().then(function() {
+        RSVP.allSettled(options.button_saves || []).then(function() {
+          return board.reload();
+        }).then(function() {
           if (_this.get('model') && !editing()) {
             board.load_button_set(true);
             editManager.process_for_displaying();
           }
         }, function() { /* offline or gone: the board on screen stays as it is */ });
       };
-      modalUtil.open('batch-recording', { user: this.appState.get('currentUser'), board: model.board }).then(reloadBoard, reloadBoard);
+      modalUtil.open('batch-recording', options).then(reloadBoard, reloadBoard);
     },
     // SWITCHED OFF — the board SYMBOL-LAYOUT editor, which lives on the `setup`
     // route under `mode=layout`. The setup pages are NOT deleted (decision

@@ -1,0 +1,156 @@
+import { setupRenderingTest } from 'frontend/tests/helpers';
+import { render, settled, click, waitUntil } from '@ember/test-helpers';
+import { hbs } from 'ember-cli-htmlbars';
+import * as QUnit from 'qunit';
+import EmberObject from '@ember/object';
+import RSVP from 'rsvp';
+import modalUtil from 'frontend/utils/modal';
+import editManager from 'frontend/utils/edit_manager';
+import { persistenceTarget, contentGrabbersTarget } from 'frontend/tests/helpers/service-stub';
+import { has_live_media, reset_pending_media } from 'frontend/utils/pending_media';
+
+/*
+ * Batch Recording over a board (components/batch-recording.js): a recording made for one of the
+ * board's buttons must reach that button. While the board is open in edit mode it goes through
+ * the editor and board Save waits for its upload; otherwise it is saved on the button directly.
+ * The recorder is driven the way the sound grabber drives it in recorder mode
+ * (services/content-grabbers.js select_sound_preview): model.pending_sound up, then model.sound,
+ * then model.pending_sound down.
+ */
+QUnit.module('Integration | batch-recording attaches a board recording', function(hooks) {
+  setupRenderingTest(hooks);
+
+  var saved = [];
+  var swap = function(obj, key, fn) {
+    saved.push([obj, key, obj[key]]);
+    obj[key] = fn;
+  };
+  var ajax_calls, changes, prior_controller, opened_with;
+
+  hooks.beforeEach(function() {
+    modalUtil.last_template = null;
+    modalUtil._component_based_template = null;
+    modalUtil.last_promise = null;
+    modalUtil.last_any_template = null;
+    const svc = this.owner.lookup('service:modal');
+    if (svc && svc.set) { svc.set('currentTemplate', null); }
+    // utils/content_grabbers.js is a proxy for this service (window.cg), set when it is created.
+    this.owner.lookup('service:content-grabbers');
+    ajax_calls = [];
+    changes = [];
+    prior_controller = editManager.controller;
+    swap(persistenceTarget(), 'ajax', function(url, opts) {
+      ajax_calls.push({url: url, opts: opts});
+      if (url.match(/^\/api\/v1\/boards\//)) { return RSVP.resolve({board: {id: '1_7'}}); }
+      return RSVP.resolve({});
+    });
+    swap(contentGrabbersTarget().soundGrabber, 'record_sound', function() {});
+    swap(editManager, 'change_button', function(id, opts) { changes.push({id: id, opts: opts}); });
+    swap(editManager, 'find_button', function(id) {
+      return String(id) === '3' ? EmberObject.create({id: 3}) : null;
+    });
+  });
+
+  hooks.afterEach(function() {
+    while (saved.length) {
+      var s = saved.pop();
+      s[0][s[1]] = s[2];
+    }
+    editManager.controller = prior_controller;
+    reset_pending_media();
+  });
+
+  var open_phrase = async function(owner) {
+    var board = EmberObject.create({
+      id: '1_7',
+      user_name: 'tester',
+      load_button_set: function() {
+        return RSVP.resolve({redepth: function() {
+          return [{id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'}];
+        }});
+      }
+    });
+    await render(hbs`<ModalContainer />`);
+    opened_with = {user: EmberObject.create({id: '1_1'}), board: board};
+    owner.lookup('service:modal').open('batch-recording', opened_with);
+    await settled();
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    return contentGrabbersTarget().soundGrabber.controller;
+  };
+
+  var fake_sound = function(id) {
+    return EmberObject.create({
+      id: id,
+      url: 'https://example.com/' + id + '.mp3',
+      save: function() { return RSVP.resolve(this); },
+      check_transcription: function() {}
+    });
+  };
+
+  var board_puts = function() {
+    return ajax_calls.filter(function(c) { return c.url === '/api/v1/boards/1_7'; });
+  };
+
+  QUnit.test('outside edit mode, the recording is saved on its button', async function(assert) {
+    editManager.controller = null;
+    var recorder = await open_phrase(this.owner);
+    assert.strictEqual(typeof (recorder || {}).get, 'function', 'the recorder is on screen');
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', fake_sound('s1'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.strictEqual(board_puts().length, 1, 'one save to the board');
+    assert.deepEqual(board_puts()[0].opts.data.button, {id: 3, sound_id: 's1'});
+    assert.strictEqual(changes.length, 0, 'not through the editor');
+    assert.false(has_live_media());
+    // the opener waits for this save before reloading the board (board-actions.js batch_recording)
+    assert.strictEqual((opened_with.button_saves || []).length, 1, 'the save is kept on the modal options');
+  });
+
+  QUnit.test('in edit mode on this board, Save waits for the upload and it lands through the editor', async function(assert) {
+    editManager.controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: true});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    assert.true(has_live_media(), 'board Save waits while it uploads');
+    recorder.set('model.sound', fake_sound('s2'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.false(has_live_media(), 'the wait ends when it lands');
+    assert.strictEqual(changes.length, 1, 'applied once through the editor');
+    assert.strictEqual(String(changes[0].id), '3');
+    assert.strictEqual(changes[0].opts.sound_id, 's2');
+    assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
+  // A board opened by its key keeps the key as its id and the server id on _actual_id
+  // (serializers/application.js); the button-set phrase carries the server id.
+  QUnit.test('in edit mode on a board opened by its key, the recording still lands through the editor', async function(assert) {
+    var opened_by_key = this.owner.lookup('service:store').createRecord('board', {id: 'tester/home', _actual_id: '1_7'});
+    editManager.controller = EmberObject.create({model: opened_by_key, edit_mode: true});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    assert.true(has_live_media(), 'board Save waits while it uploads');
+    recorder.set('model.sound', fake_sound('s3'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.false(has_live_media(), 'the wait ends when it lands');
+    assert.strictEqual(changes.length, 1, 'applied once through the editor');
+    assert.strictEqual(changes[0].opts.sound_id, 's3');
+    assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
+  QUnit.test('in edit mode, a failed upload ends the wait and attaches nothing', async function(assert) {
+    editManager.controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: true});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    assert.true(has_live_media());
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.false(has_live_media());
+    assert.strictEqual(changes.length, 0);
+    assert.strictEqual(board_puts().length, 0);
+  });
+});
