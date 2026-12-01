@@ -20,7 +20,7 @@ The code came in with #1180 (on staging, not on production).
 - (a) Where the value is read. CONFIRMED.
   - Both prediction endpoints resolve the communicator with `ai_prediction_communicator` and
     refuse with `ai_blocked_for_communicator?`
-    (`app/controllers/application_controller.rb:620-634`; callers
+    (`app/controllers/application_controller.rb:620-637`; callers
     `api/words_controller.rb:62-64`, `api/word_suggestions_controller.rb:26-29`).
   - The data-sharing consent is read only for the signed-in person: `ai_consent_missing?` reads
     `@api_user` (`application_controller.rb:505-507`), and `words_controller` uses the same
@@ -83,5 +83,26 @@ sessions, account isolation and billing. The PR gets the dual review (consent is
   the change the same run had exactly the two new red examples failing.
 - Falsified: with the new `ai_consent_blocks_ai_for?` term removed, `ai_consent_gate_spec` gives 2 failures (the two
   "no consent of their own" examples); restored from the commit, tree clean.
-- Run locally on Ruby 3.4.4 (the Gemfile allows `~> 3.4.3`); `develop` now pins 3.4.13, which CI uses.
+- First run locally on Ruby 3.4.4 (the Gemfile allows `~> 3.4.3`); after installing 3.4.13, the version `develop`
+  pins and CI uses, the same five files pass on it too (109 examples, 0 failures).
 - Lesson added to `learnings-archive/2026-12.md`.
+
+## Reviews
+
+- `/review-pr` (range from develop `1517debdf` to `a85a85c4a`): approve with comments, two Lows, both fixed: the line
+  range above was stale, and the positive word-suggestions example did not assert the status.
+- `/adversary-review` (same head): ship with conditions, nothing that blocks. Applied:
+  - the refusals now assert their error text, which also pins "never `ai_consent_required`";
+  - a district-managed communicator, refused without the district's authorization even with a consent of their own,
+    and allowed once the district authorizes (kills a mutant that checks only the account's own consent: 1 failure);
+  - the supervisor still needs a consent of their own when the communicator has one;
+  - comments that no longer matched: `ai_feature_gate.js` (no longer a full mirror) and the header of
+    `ai_prediction_communicator_spec.rb`; the lesson's wording about what #1180 added.
+  - Mutants on the final tests: dropping the new term gives 3 failures in `ai_consent_gate_spec`; checking only the
+    account's own consent gives 1.
+- A first version of the district example failed with correct code: it set "not called" and then "called" on the
+  predictor in one example. Split into two examples, both pass (see the lesson).
+- Not in this PR, listed in the PR body: the communicator's "Allow AI features" setting and their organization's AI
+  switch are checked by the client but not by the server (waiting on Traci, because it changes an existing #1180
+  example's setup); who the predictor treats as the person the data belongs to; the client's cache and pause do
+  not track who is being spoken for.
