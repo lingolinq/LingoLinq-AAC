@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import RSVP from 'rsvp';
+import EmberObject from '@ember/object';
 import $ from 'jquery';
 import { setupTest } from '../../helpers';
 import modal from 'frontend/utils/modal';
@@ -386,6 +387,8 @@ module('Unit | modal escape dismissal', function(hooks) {
     var savedAjax = ajaxHost.ajax;
     var savedStore = LingoLinq.store;
     var savedDisplay = editManager.process_for_displaying;
+    var savedController = editManager.controller;
+    editManager.controller = null; // the reload is skipped while an editing controller is set (board-actions.js)
     ajaxHost.ajax = function() {
       return RSVP.resolve({ board: { id: '1_9' } });
     };
@@ -419,13 +422,17 @@ module('Unit | modal escape dismissal', function(hooks) {
       ajaxHost.ajax = savedAjax;
       LingoLinq.store = savedStore;
       editManager.process_for_displaying = savedDisplay;
+      editManager.controller = savedController;
     }
     assert.deepEqual(reloads, ['board', 'button-set', 'display'], 'Escape after a saved recording reloads the board the user is speaking');
   });
 
-  // The board-actions dialog opens from the edit panel. A reload there would redraw from the board record and drop
-  // unsaved edits (edit_manager.js process_for_displaying), so closing Batch Recording in edit mode reloads nothing.
+  // Board actions opens from the edit panel and from the view-mode More menu. In edit mode a reload would redraw
+  // from the board record and drop unsaved edits (edit_manager.js process_for_displaying), so closing Batch
+  // Recording there reloads nothing; outside edit mode it still reloads (the test above). Edit mode is read from
+  // both app-state and the editing controller (board-actions.js), and each is checked here on its own.
   test('closing Batch Recording in edit mode never reloads or redraws the board', async function(assert) {
+    assert.expect(2);
     var reloads = [];
     var board = {
       id: '1_9',
@@ -438,23 +445,32 @@ module('Unit | modal escape dismissal', function(hooks) {
     actions.set('appState', appState);
     this.dialogs.push(actions);
     var savedDisplay = editManager.process_for_displaying;
+    var savedController = editManager.controller;
     var wasEditing = appState.get('edit_mode');
     var realOpen = modal.open;
     var outcomes = [function() { return RSVP.resolve(); }, function() { return RSVP.reject({ reason: 'force close' }); }];
+    var editing = [
+      { label: 'app-state edit mode', appEdit: true, controller: null },
+      { label: 'editing controller', appEdit: false, controller: EmberObject.create({ edit_mode: true }) }
+    ];
     editManager.process_for_displaying = function() { reloads.push('display'); };
-    appState.set('edit_mode', true);
     try {
-      for (var i = 0; i < outcomes.length; i++) {
-        var outcome = outcomes[i];
-        modal.open = function() { return outcome(); };
-        actions.send('batch_recording');
-        await flush();
+      for (var e = 0; e < editing.length; e++) {
+        appState.set('edit_mode', editing[e].appEdit);
+        editManager.controller = editing[e].controller;
+        for (var i = 0; i < outcomes.length; i++) {
+          var outcome = outcomes[i];
+          modal.open = function() { return outcome(); };
+          actions.send('batch_recording');
+          await flush();
+        }
+        assert.deepEqual(reloads, [], 'neither a save nor Escape reloads the board being edited (' + editing[e].label + ')');
       }
     } finally {
       modal.open = realOpen;
       editManager.process_for_displaying = savedDisplay;
+      editManager.controller = savedController;
       appState.set('edit_mode', wasEditing);
     }
-    assert.deepEqual(reloads, [], 'neither a save nor Escape reloads the board being edited');
   });
 });
