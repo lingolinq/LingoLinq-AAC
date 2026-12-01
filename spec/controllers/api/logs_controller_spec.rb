@@ -1461,6 +1461,62 @@ describe Api::LogsController, :type => :controller do
 
   end
   
+  describe "quoted earlier message on the log page" do
+    def cutoff_reply_for(supervisor)
+      communicator = User.create
+      communicator.settings['preferences']['logging_cutoff'] = 24
+      communicator.save
+      User.link_supervisor_to_user(supervisor, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'old words'}})
+      quoted.update_columns(started_at: 3.days.ago)
+      reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'old words', 'prior_contact' => {'id' => communicator.global_id, 'name' => 'Test Student'}, 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      [communicator, reply]
+    end
+
+    it "does not show a supervisor a quote of a note older than the logging cutoff in the logs list" do
+      token_user
+      communicator, reply = cutoff_reply_for(@user)
+      get :index, params: {:user_id => communicator.global_id}
+      json = assert_success_json
+      listed = json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed).to_not eq(nil)
+      expect(listed['note']['text']).to eq('my reply')
+      expect(listed['note']['prior']).to eq(nil)
+      expect(listed['note']['prior_contact']).to eq(nil)
+    end
+
+    it "does not show a supervisor a quote of a note older than the logging cutoff on the single log" do
+      token_user
+      communicator, reply = cutoff_reply_for(@user)
+      get :show, params: {:id => reply.global_id}
+      json = assert_success_json
+      expect(json['log']['note']['text']).to eq('my reply')
+      expect(json['log']['note']['prior']).to eq(nil)
+    end
+
+    it "keeps the quote on the log page for someone who may read the quoted note" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      reply = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get :show, params: {:id => reply.global_id}
+      expect(assert_success_json['log']['note']['prior']).to eq('earlier words')
+      get :index, params: {:user_id => @user.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed['note']['prior']).to eq('earlier words')
+    end
+
+    it "echoes the quote back to the person who saved a reply" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      post :create, params: {:log => {'note' => {'text' => 'my reply', 'timestamp' => Time.now.to_i, 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}}}
+      json = assert_success_json
+      expect(json['log']['note']['prior']).to eq('earlier words')
+    end
+  end
+
   describe "show" do
     it 'should require an api token' do
       get 'show', params: {id: 'asdf'}

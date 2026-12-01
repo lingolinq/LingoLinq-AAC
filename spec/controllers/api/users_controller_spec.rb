@@ -4645,6 +4645,25 @@ describe Api::UsersController, :type => :controller do
       expect(json['alert'].length).to eq(1)
       expect(json['alert'][0]['prior']).to eq(nil)
     end
+
+    it "still shows the quoted message to the communicator and to a supervisor who may read it" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => @user.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('earlier words')
+
+      communicator = User.create
+      User.link_supervisor_to_user(@user, communicator)
+      cd = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'note' => {'text' => 'readable words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'readable words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('readable words')
+    end
   end
 
   describe "GET ws_settings" do

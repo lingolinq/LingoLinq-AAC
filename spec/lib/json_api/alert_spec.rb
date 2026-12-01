@@ -86,5 +86,68 @@ describe JsonApi::Alert do
       quoted.destroy
       expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq(nil)
     end
+
+    it "drops the quote without failing when the saved record code is not text" do
+      communicator = User.create
+      d = Device.create(user: communicator)
+      [5, {'a' => 1}, true, ['LogSession:1_1']].each do |code|
+        reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'words', 'prior_record_code' => code}})
+        json = JsonApi::Alert.build_json(reply, permissions: communicator.reload)
+        expect(json['text']).to eq('my reply')
+        expect(json['prior']).to eq(nil)
+      end
+    end
+
+    it "drops a quote whose record code names anything but a note or a shared sentence" do
+      communicator = User.create
+      d = Device.create(user: communicator)
+      session = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'session', data: {})
+      ["User:#{communicator.global_id}", Webhook.get_record_code(session)].each do |code|
+        reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'words', 'prior_record_code' => code}})
+        expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq(nil)
+      end
+    end
+
+    it "drops the quoted author too, even when there is no quoted text" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      sup = User.create
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior_contact' => {'id' => 'abc', 'name' => 'Private Contact'}, 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      expect(JsonApi::Alert.build_json(reply, permissions: sup.reload)['prior_author']).to eq(nil)
+      expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior_author']['name']).to eq('Private Contact')
+    end
+
+    it "quotes a shared sentence to the communicator and to the supervisor it was shared with, not to another supervisor" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      shared = User.create
+      other = User.create
+      User.link_supervisor_to_user(shared, communicator)
+      User.link_supervisor_to_user(other, communicator)
+      d = Device.create(user: communicator)
+      sentence = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [shared.global_id]})
+      reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'want juice', 'prior_record_code' => Webhook.get_record_code(sentence)}})
+      expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq('want juice')
+      expect(JsonApi::Alert.build_json(reply, permissions: shared.reload)['prior']).to eq('want juice')
+      expect(JsonApi::Alert.build_json(reply, permissions: other.reload)['prior']).to eq(nil)
+    end
+
+    it "always shows the communicator quotes in their own inbox when they hide all logs (0-hour cutoff)" do
+      communicator = User.create
+      communicator.settings['preferences']['logging_cutoff'] = 0
+      communicator.save
+      sup = User.create
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: sup)
+      quoted = LogSession.create(user: communicator, author: sup, device: d, log_type: 'note', data: {'note' => {'text' => 'from the supervisor'}})
+      quoted.update_columns(started_at: 2.hours.ago)
+      reply = reply_quoting(communicator, quoted, d)
+      expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq('from the supervisor')
+    end
   end
 end
