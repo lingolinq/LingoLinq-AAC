@@ -119,3 +119,26 @@ no Critical or High. Self-review by the author model, so not independent.
   not someone opening that address. Deleting the object on rejection is a separate follow-up.
 - Low, noted: rejection depends on signing; if `signed_internal_url` falls back to the raw URL on
   production, every SVG upload is rejected (visible, not silent).
+
+## Independent `/review-pr` pass (2026-11-30)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1437 at e3e003026144bbdda9361398eb3b13548479f70d`, a fresh agent that read
+only the diff. Approve with comments; no Critical or High. Each finding checked against the code:
+
+- Recordings zip, failed fetch: real (pre-existing). `OBF::Utils.get_url` (gem `lib/obf/utils.rb`) returns
+  `data: nil` when the GET fails, and the zip writer stored an empty file. Fixed: the export raises
+  "A recording file could not be downloaded" (no name or URL; `Progress` stores the message for the
+  user). Red first; falsified (1 failure without the raise).
+- Zip signature mangling: not real. `get_url` skips `URI.escape` when the URL has `%` (a presigned URL
+  always does) and `sanitize_url` keeps the query string; a fake-credential run returned the signed URL
+  unchanged.
+- Google Speech now receiving real audio on production: intended; disclosed at
+  `docs/legal/2026-08-09_compliance-program-overview_draft.md:351`; still behind the consent and AI gates
+  (`button_sound.rb:45-60`).
+- Declared SVG rejected on a brief S3 failure: intended (fail closed), already in the PR text.
+- Empty object answering 416: not reachable; uploads need at least 1 byte (`content_length_range: 1..`).
+- Uploadable specs depending on credentials: not real; `s3_url` is `https://bucket.s3.amazonaws.com/...`,
+  not the uploads bucket, so signing passes it through.
+- WAV left after the last failed transcription: not a leak. It is the file the recordings export uses
+  (`button_sound.rb:202-204`) and is swept when the recording is deleted (`media_object.rb:238`).
+- Retry-counter race: not shown. Production made exactly two Google calls, matching the two-attempt limit.
