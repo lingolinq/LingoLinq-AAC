@@ -140,3 +140,26 @@ source's `local_sound_url` onto the clone after it is created (its init may set 
 Test: `tests/unit/utils/playback-sound-test.js` "overlay_button_from keeps the device copy of the sound". The fix
 was written before this test, so red was shown by reverting the fix: the test then fails, and it passes with it.
 14 of 14 green; ESLint gate new=0. Not run on a device (swipe on an iPad).
+
+## Review round 2 (Traci asked for a full /review-pr and /adversary-review, 2026-12-01)
+
+Both ran on the preflight-checked diff, REVIEWED=PR lingolinq/LingoLinq-AAC#1422 at acba57afc. No Critical or High.
+Each finding re-checked in code before acting.
+- **Online, no fallback (both reviewers, Medium).** The helper chose the device copy online too; the player's error
+  path only ends speech (`speecher.js`), so a missing or stale device copy would silence a sound that played from the
+  network before. CONFIRMED mechanism; the stale-copy trigger PLAUSIBLE. Fix: `device_sound_for` returns the device
+  copy only when `persistence.online === false`. Online behaviour is now exactly develop's (this also removes the
+  Basic-view online mp3 request noted above).
+- **Replay swallowed by the 1 s check (adversary, Medium).** `speak_audio` returns at the same-address check
+  (`speecher.js:1305`) before the collection logic, without advancing the queue. Offline, a tap and a sentence replay
+  now use the same device address, so a replay within 1 s whose first sound is that word played nothing and stayed
+  stuck. CONFIRMED in code. Fix: the check skips calls inside a collection (`!collection_id`, same line).
+  `speak_text` has the same stall for spoken words, pre-existing; left as a follow-up.
+- **Log rule not pinned where it can break (adversary, Low).** New test: a button not added to the sentence
+  (`add_vocalization: false`, so the press object itself is spoken) plays the device copy offline and logs the remote
+  address. The overlay test still uses a plain object (a real Button leaks a store read; round 1).
+- **Doc and learnings overstated "the usage log keeps the remote address" (adversary, Low).** Corrected: the press
+  object stays clean, but the sentence log, shared sentences and the #1007 no-sound fallback already carry device
+  addresses; listed as follow-ups in the PR.
+- **Swipe plays the base word's recording for an inflected word (adversary, Low).** Pre-existing online; follow-up.
+Red first: the two online tests and the replay test failed before the fix (the replay one by timing out at 15 s).
