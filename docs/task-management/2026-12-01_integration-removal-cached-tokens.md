@@ -70,7 +70,8 @@ Two findings, both checked in the code:
   `Device#revoke_all_tokens!` (`device.rb:117`) instead of `invalidate_keys!`. It writes a revoked
   marker that `check_token` reads first (`device.rb:356`); the marker lasts the token's lifetime,
   5 years for integration tokens. It also deletes the cache entry and drops each key. The
-  "can never validate again" wording above was too strong for `invalidate_keys!` alone.
+  "can never validate again" wording above was too strong for `invalidate_keys!` alone. (A request
+  in flight can still cache the token again; the marker makes `check_token` refuse it.)
 - **The delete response minted a new token.** `integrations#destroy` renders the integration
   after destroying it, and for a custom integration `JsonApi::Integration` calls `device.tokens`,
   which mints a key when there are none (`device.rb:484-486`). On develop the response already
@@ -93,7 +94,24 @@ spec: the flag survives the reload. Kept as a precaution and commented as such.
 - Affected files (user integration, integrations controller, device, integration JSON,
   webhook): 232 examples, 0 failures.
 
-## Follow-up (not changed here)
+## Dual review of the final diff (2026-12-01)
+
+- Senior-dev pass: approve with comments, nothing to fix before merge.
+- Adversary pass: ship with one condition, to pin the revoked marker in a test. Done: the model
+  spec asserts `revoked_token/<token>` exists, and swapping in `invalidate_keys!` now fails it.
+- The comment saying a request in flight "cannot re-cache" the token was corrected: it can, and
+  the marker makes `check_token` refuse it.
+
+## Follow-ups (not changed here)
+
+- If Redis refuses the marker (out of memory, or `STOP_CACHING`), `revoke_token!` only logs it
+  (`device.rb:251`, `Permissions.setex` without `required`). Making it required is shared with the
+  2FA sign-out, so it is its own change.
+- `generate_from_refresh_token!` saves the device without a lock, so a refresh already in progress
+  could write back settings without `disabled`. This predates the PR.
+- If the destroy rolls back after the markers are written (a webhook or Redis error), the
+  integration comes back with revoked tokens. That fails closed; the owner deletes it again.
+
 
 Deleting a developer-key (OAuth) device from the device list only hides it
 (`users_controller.rb:503-509`), so its tokens keep working. That has a different root cause and

@@ -383,8 +383,10 @@ describe UserIntegration, :type => :model do
       expect(after[:user]).to eq(nil)
       expect(after[:error]).not_to eq(nil)
       expect(RedisInit.permissions.get("user_token/#{token}")).to eq(nil)
-      # Access is withdrawn, not refreshed: the keys go too, so the token can never validate again.
+      # Access is withdrawn, not refreshed: the keys go too, and a revoked marker that check_token
+      # reads first stops a request already in flight from caching the token again.
       expect(device.reload.settings['keys']).to eq([])
+      expect(RedisInit.permissions.exists?("revoked_token/#{token}")).to eq(true)
     end
   end
 
