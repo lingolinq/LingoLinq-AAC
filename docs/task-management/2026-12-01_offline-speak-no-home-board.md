@@ -170,3 +170,86 @@ E2E: not run. The emucheck harness folder named in the brief is not in this sess
   controllers/user/index.js, this util); a shared builder would be a separate refactor.
 - Real-device check (Android emulator, desktop Chromium Pixel 7) of: offline cold start as a no-home account, Speak
   opens `/offline-boards`; with a saved liked board, Speak opens Boards on This Device.
+
+# Unit 2: every Speak Mode entry point (Traci, 2026-12-01: "yes for all: if this is offline, it should always go to the boards available")
+
+Scope: offline AND Speak Mode has no board to open, from any entry point: Boards on This Device for the speak-mode user
+when the unit 1 rule (`saved_for_speak`) says a board is saved for them, else `/offline-boards`. Online and has-a-board
+paths unchanged.
+
+## Fact sheet (unit 2)
+
+(a) Where the entry points end. CONFIRMED by reading each handler:
+- Top bar, communicator's single button (`templates/application.hbs:434` `toggleSpeakMode`) and the Speak menu's
+  "Speak Mode" row (`components/speak-menu.js:940` `speak_mode_toggle`, which sends `toggleSpeakMode`):
+  `controllers/application.js:1239` -> `app-state.js` `toggle_speak_mode` (:1454) -> with no board on screen
+  (`!current`, :1488) `home_in_speak_mode()` with no options.
+- "speak as me" / "model for me" (`application.hbs:410-412`, speak-menu `set_speak_mode_user`) ->
+  `controllers/application.js:1228` `set_speak_mode_user('self', false, modeling)` (`app-state.js:2337`): self
+  branch, not in speak mode -> `toggle_speak_mode()` (:2353) -> as above.
+- "speak as <student>" / "model for <student>" (top bar) -> `set_speak_mode_user(id, false, modeling)`: loads the
+  student, sets `referenced_speak_mode_user` (and `speakModeUser` unless modeling), then with no student home board
+  takes the else branch -> `toggle_speak_mode()` (:2418) -> `home_in_speak_mode()` for `currentUser`, which outside
+  speak mode is still the supporter (`set_current_user` :2748-2769). So today: the SUPPORTER's home board opens if
+  they have one (a board: unchanged); otherwise "You haven't selected a home board yet."
+- "speak as..." / "model for..." pickers (`pickSpeakModeUser` :1231) -> `components/switch-communicators.js:126`
+  `set_speak_mode_user(id, jump_home, keep_as_self)`; dashboard Model for / Speak as tiles, caseload, remote model pass
+  `jump_home` true -> `home_in_speak_mode({user: student, fallback_board_state: student home || supporter home})`;
+  with neither, "<student> does not have a home board set yet" (:1972).
+- Every path with nothing to open therefore ends in ONE place: `home_in_speak_mode`'s `!preferred` branch
+  (:1960-1977), whose only exit is `modal.warning(msg)` (:1976). That is the choke point.
+
+(b) Shapes at the choke point. CONFIRMED.
+- Who the person is: `opts.user` (jump_home paths), else `currentUser`. On the top-bar "speak as <student>" path
+  `opts.user` is absent and `currentUser` is the supporter; the student is `referenced_speak_mode_user`, set by
+  `set_speak_mode_user` for another person in both modes (:2391), nulled for 'self' (:2349), on speak-mode exit
+  (:3318) and on sign-out (:2153). The branch itself nulls it when not in speak mode (:1966), so it must be read
+  before that line.
+- View: Basic or Modern (`utils/basic_landing.js` `is_basic_viewer`).
+- Self or another person (`same_person` with `sessionUser`).
+
+(c) Cross-file claims. CONFIRMED.
+- Modern's boards page lists another person's device boards offline when the viewer may model for them
+  (`controllers/user/index.js` show_device_boards: `me !== user_name && !model.get('permissions.model')` refuses),
+  from the signed-in person's own device database, with the shared-device rule (another owner's boards only on a
+  trusted device, `utils/offline_board_list.js` opens_here).
+- Basic cannot show another person's device boards: its Boards tab lists `appState.currentUser`'s (`classic-view.js`
+  load_device_boards), and `user.boards/<other>` in Basic redirects to that person's account page
+  (`routes/user/boards.js:47-50`), whose list needs the network.
+- Basic's Boards tab from outside the home page: the pending tab handoff (`utils/basic_landing.js`
+  `hand_off_index_nav`, taken in `classic-view.js` init); a transition to `index` while already on it does not re-create
+  the component, so a mounted dashboard needs its own signal.
+- `toggle_speak_mode` callers that are not a person's tap (`app-state.js:3707` expiry, exits with 'off') always have a
+  board on screen, so never reach `!current`; start-up calls need a home board key (`routes/index.js:147,264`).
+
+## Proposal (unit 2)
+
+Choice: the offline landing becomes the DEFAULT at the choke point, for every caller, so every entry point (and any
+later one) follows Traci's rule with one copy. `when_no_board` stays as the dashboard's override (it is asked first and
+already switches Basic's tab in place); the default runs when no option took the tap. The earlier reason for opt-in
+(app-state cannot switch Basic's tab in place) is answered by a small signal the Basic dashboard watches.
+
+- Who: `opts.user || referenced_speak_mode_user || speak_mode_user`, captured before the branch clears them.
+- Self, Modern: `user.boards/<me>`. Self, Basic: the home page's Boards tab (handoff + a request counter the mounted
+  Basic dashboard observes; from another page, the handoff and a transition to `index`).
+- Another person, Modern: `user.boards/<student>` when the unit 1 rule, widened to "may model for them" as the Modern
+  page itself allows, finds a board for them on this device; else `/offline-boards`.
+- Another person, Basic: `/offline-boards` without a read (smallest correct landing: Basic has no in-place view of
+  another person's device boards, and its route for one needs the network).
+- The tap is ignored while its read runs; if the page changed meanwhile (`router.currentURL`), nothing navigates.
+- Shared core with unit 1: `utils/offline_speak_landing.js` gets one `land()` used by both the dashboard and app-state.
+
+Rejected: (B) pass `when_no_board` from each entry point (application controller, speak-menu, switch-communicators,
+caseload, remote model): five call sites, and any new one silently keeps the message. (C) keep the opt-in and add only
+the two named controls: same drift.
+Risks: every no-board path now navigates offline instead of showing a message (that is the decision); the Basic
+request counter is new state on app-state, read only by the Basic dashboard.
+Unresolved: none blocking. A supporter with their own home board who speaks as a student with none still opens the
+supporter's board (a board is available: unchanged, per scope).
+
+Tests (red first): app_state-test: offline + no board, from `toggle_speak_mode` (top bar / Speak menu row) and from
+`set_speak_mode_user` (self, and another person by jump_home and by the top-bar path) -> the landing is asked with the
+right person and no message; online and has-a-board guards. Util tests for the landing per view and person (Modern self
+saved -> user.boards; Basic self saved -> Boards tab handoff; Modern student saved -> user.boards/<student>; Basic
+student -> /offline-boards, no read; nothing saved -> /offline-boards; navigated away -> nothing). Basic dashboard test:
+the request switches a mounted dashboard to its Boards tab.
