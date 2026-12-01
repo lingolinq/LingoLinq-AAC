@@ -447,6 +447,23 @@ describe('speecher', function() {
         expect(audio.playCalled).toEqual(true);
       });
     });
+    // A sentence replay (a collection) is deliberate, not a double tap. Offline, a tap and the replay play the same
+    // device address, so the 1 s check used to swallow the replay's first sound and leave the collection stuck
+    // (review of #1422).
+    it("should play the same audio URL within 1 second when it is part of a sentence replay", function() {
+      speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3");
+      waitsFor(function() { return audio.playCalled; });
+      runs(function() {
+        audio.playCalled = false;
+        audio.lastListener = null;
+        speecher.speaking_from_collection = 'replay-1';
+        speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3", 'text', 'replay-1');
+      });
+      waitsFor(function() { return audio.playCalled; });
+      runs(function() {
+        expect(audio.playCalled).toEqual(true);
+      });
+    });
     it("should allow a different audio URL within 1 second", function() {
       speecher.speak_audio("http://sound.com/hello.mp3");
       waitsFor(function() { return audio.playCalled; });
