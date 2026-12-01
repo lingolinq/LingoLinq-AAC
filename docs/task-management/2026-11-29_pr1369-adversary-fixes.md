@@ -92,3 +92,28 @@ in the local dev database, Playwright Chromium, Firefox and WebKit.
    AuditEvent user agents for scanner signatures.
 2. **Re-attest `docs/legal/PARENTAL_CONSENT_EMAIL.md`** (Scot): it describes the GET as the
    completing click.
+
+## Third round: reviews of the follow-up commits (2026-11-30)
+
+After merging develop (bead2744e; the only conflict was this month's learnings file, both sides kept),
+`/review-pr` (fresh agent, `REVIEWED=range e4d5b7b3c ... 9bbdb85e9`) and `/adversary-review` both
+approved with comments, no Critical or High.
+
+Fixed:
+- A non-ActiveRecord error in the AI revoke after a committed withdrawal gave the parent a 500 and
+  dropped the withdrawal email (`AuditEvent` has a `before_save`, so more than AR errors can raise).
+  The helper now rescues any error and logs it; the email is queued before the AI revoke.
+- A failed AI revoke was never retried. Every submit of a withdrawn link now (re)tries it; it no-ops
+  once landed.
+- Spec gaps the adversary's mutations found: reason strings now asserted; write-freeze carve-out
+  checked against a prefixed path, a PUT and an explicit `*/*`. Red first for the two failure-path
+  examples; mutations (AR-only rescue, no retry, no leading anchor, no POST check) each red.
+- Checked and not an issue: the maintenance page has no refresh or link back to the current URL.
+
+Follow-ups, not in this PR:
+- The `ai_consent_revoke` AuditEvent carries no IP, user agent or link to the withdrawal record.
+- Consent link tokens can still appear in request logs outside Rails (details for Scot, not public).
+- A COPPA parent cannot withdraw only the AI data-sharing consent without withdrawing the account
+  (pre-existing; check support and admin tooling first).
+- `:token` also hides `tokens_sent`, `tokens_received` and `consent_token_expires_at` in `inspect`
+  output and SQL logs (accepted).
