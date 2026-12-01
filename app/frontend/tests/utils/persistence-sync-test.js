@@ -6149,6 +6149,22 @@ describe("persistence-sync", function() {
     });
   });
 
+  // Cancel pressed during the board walk, before the wait exists: cancel_sync has no wait to stop, so the wait must
+  // not start for a cancelled sync (Codex review of #1450).
+  it("should end a sync cancelled before it starts waiting for its board writes, without waiting for them", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 60000);
+      var state = syncWithQueuedBoardWrite(function() { // the device never answers; Cancel is pressed as the write starts
+        persistence.cancel_sync();
+      }, 'writing');
+      waitsFor(function() { return state.done; }, 10000);
+      runs(function() {
+        expect(persistence.get('sync_status')).toEqual(null);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
   // The sync stamps say which boards are already on the device, so after failed writes they stay as
   // they were and the next sync saves those boards again. The last sync time moves on, so automatic
   // syncs keep their usual pace instead of retrying a full download every half hour.
