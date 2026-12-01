@@ -286,3 +286,19 @@ CONFIRMED (run logs). Two items not settled:
 - One of three emulator kill runs reopened signed out (34/34 were written before the stop), so its boards could not be
   read. Probably the session not yet saved about 10 s after sign-in; cause not established.
 - The drawer's text during the wait was not read (the harness found no drawer element during the 0.1 to 2 s wait).
+
+## Review of #1450, 2026-12-01: STOPPED HERE (Rule #0.13)
+
+Two findings on the open PR, both real:
+- **RSpec `spec/templates/i18n_key_completeness_spec.rb:66` failed:** the new key `sync_board_not_saved_yet` was not in
+  `public/locales/en.json` (the plan to leave it to a batched generator run was wrong: every key must be in en.json).
+  Fixed in this commit: the entry is added after `sync_failed_notice`; the JSON parses. The spec itself was not re-run
+  locally.
+- **Codex P1:** Cancel pressed during the walk, before `await_sync_writes` creates the wait, leaves nothing for
+  `cancel_sync` to stop, so a hung write held the cancelled sync for the limit. Red test committed (ac4c961d9):
+  "should end a sync cancelled before it starts waiting for its board writes, without waiting for them" failed after
+  30.6 s. NOT YET FIXED. The intended fix, one line, same line count: in `await_sync_writes`, return at once when
+  `sync_progress.canceled` is set, next to the `root_user` check.
+Stopped after two self-inflicted errors close together (a test filter not in /regex/ form that ran nothing, then an
+edit sent before reading the file). Remaining: apply that line, run the two cancel tests plus the sync filter and the
+i18n spec, a mutation removing the check, the ESLint gate, then push, reply to the Codex thread and resolve it.

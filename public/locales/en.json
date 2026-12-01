@@ -5051,6 +5051,7 @@
   "md_hero_sub_pre": "Let's continue",
   "md_hero_sub_em": "where you left off...",
   "sync_failed_notice": "Sync failed. Some boards may not be ready to use offline.",
+  "sync_board_not_saved_yet": "Not saved on this device yet. Sync again to save it.",
   "sync_details": "Sync Details",
   "getting_started": "Getting Started",
   "on_your_way": "Finish setting up your account",
