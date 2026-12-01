@@ -11,7 +11,7 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
 | 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
 | 4. New-board wizard grid size | Done (8d3566aab test, cf49d83ca fix); dialogs checked in the running app |
-| 5. Modern empty tiles; Button Settings labels get the automatic symbol | Done (7fa0e76cb, 949d03352, review round eff7d0fb6, 478bf2513); browser-checked on Basic and Modern |
+| 5. Modern empty tiles; Button Settings labels get the automatic symbol | In progress: built and reviewed twice (7fa0e76cb, 949d03352, eff7d0fb6, 478bf2513); browser-checked on Basic and Modern after the review fixes (2026-12-01); second review's items open, see below |
 | 6 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
@@ -337,9 +337,9 @@ are not set up on dev or staging yet because they cost money; check as soon as S
   button with a picture (`edit_manager.js` `needs_check`) and section 2's `still_wanted` drops a late answer; Basic
   and Modern share the `button-settings` component (`modal-container` converted list).
 - Adversarial review of 949d03352 (adversary agent, each finding re-checked by hand): no Critical or High. Fixed:
-  the wash test read the grid cell, not the card (my test bug); a lookup during a picture still saving; a lookup
-  queued after edit mode ends (replayed on the next board edited); tests for the opening snapshot and for a blur
-  without Enter; the Enter fallback. Left as follow-ups: two older app.scss comments (~65905, ~70060) still say the
+  the wash test read the grid cell, not the card (my test bug); a lookup during a picture still saving (the lookup
+  is dropped, not delayed); a lookup queued after edit mode ends (replayed on the next board edited); a test for a
+  blur without Enter; the Enter fallback. The opening-snapshot test was written but removed (see the stop note). Left as follow-ups: two older app.scss comments (~65905, ~70060) still say the
   edit panel is light; empty tiles' field aria-label includes the internal id (`fake_0_1`), as every tile's does.
 - Browser (local, symbol search stubbed and counted): Modern edit mode shows empty tiles with "enter label";
   `kite` Enter sets the label, moves to the next empty tile and searches once. Button Settings `sun` on an empty
@@ -357,12 +357,28 @@ are not set up on dev or staging yet because they cost money; check as soon as S
 - Two self-inflicted test errors in this section (the wash test read the grid cell; a unit test called the real
   Button Settings `didInsertElement`, which needs the integrations service and more, so it threw
   "Cannot read properties of undefined (reading 'find_integration')"). Stopped here, before pushing.
-- Verified: on the fix build, 63 of 64 targeted tests passed; the 64th was that test (removed in 30431ca48, not re-run since); combined mutants (empty-tile field,
-  wash rule, pending-picture guard, edit-mode guard, board guard, the opening snapshot, the lookup moved from
-  focusout to Enter) turned 7 tests red, one per mutant; ESLint gate shows only the two known worktree artifacts.
+- Verified: on the fix build, 63 of 64 targeted tests passed; the 64th was that test, which ran and failed in its
+  setup (it was a new, never-pushed test; removed in 30431ca48, whose message wrongly says it "never ran"). Combined
+  mutants (empty-tile field, wash rule, pending-picture guard, edit-mode guard, board guard, the lookup moved from
+  focusout to Enter) turned 6 tests red for the right reason; the opening-snapshot mutant turned that test red only
+  because its setup threw, so the snapshot is not covered; ESLint gate shows only the two known worktree artifacts.
 - Gap left: no unit test ties the `label_at_open` line in `didInsertElement` to its behaviour. The browser check
   covers it (opening and closing a tile with a word searched nothing). A test needs a rendering test of the dialog
   or a smaller seam; decide before adding one.
-- Not re-run in the browser after the review fixes (the guards are unit-tested): the Modern and Basic Button
-  Settings checks. Not pushed: 7fa0e76cb, 949d03352, eff7d0fb6, 478bf2513 and the docs commit.
+- Browser checks re-run after the review fixes (2026-12-01): one search per word on Modern; Button Settings `sun`
+  searches once on close on Basic and Modern, none for an untouched open and close. Not pushed at the stop: 7fa0e76cb, 949d03352, eff7d0fb6, 478bf2513 and the docs commit.
+
+### Second adversarial review of section 5 (2026-12-01, adversary agent on ed37207ee; re-checked by hand)
+
+No Critical or High. Open, to fix next (Traci: push to #1404 first, then fix the gap carefully):
+- Medium, CONFIRMED (`edit_manager.js:2484` raises `pending_image` for automatic lookups too): the Button Settings
+  guard drops a rename made while the previous word's automatic lookup is still in flight; that answer then fails
+  `still_wanted`, so the tile is left blank. Fix: skip only for a live person-picked ('user') picture.
+- Low: drop and "thumbnail as button image" never raise the flag (their picture still wins); the board is read at
+  close, not open; the Enter fallback keeps focus, so leaving the field searches again; test gaps (the model half of
+  the pending check, the controller check, the fallback, the opening snapshot through `create({appState})`, dark
+  mode's wash, picture-only tiles keep the field).
+- Outside section 5 (section 3, PLAUSIBLE): Enter in the button stash's label field can move focus to a tile behind
+  the dialog (`_tileLabels` falls back to the whole document).
+- Commit 478bf2513's title says the lookup "waits for" the person's picture; it drops the lookup.
 
