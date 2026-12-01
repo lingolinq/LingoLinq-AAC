@@ -303,7 +303,7 @@ export default Component.extend({
         delete trans['inflections_suggestions'];
       });
     }
-    editManager.update_color_key_id();
+    Promise.resolve().then(function() { editManager.update_color_key_id(); }); // after this teardown render, which already read color_key_id
   },
 
   willDestroyElement() {

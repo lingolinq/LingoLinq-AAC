@@ -1397,19 +1397,36 @@ describe Uploadable, :type => :model do
       expect(bi.reload.settings['upload_failures']).to eq(1)
     end
 
-    # The first save during an upload (full_filename) already schedules transcoding of a file not
-    # yet in S3 (media_object.rb:83-94, :194), so a sound retried successfully must transcode again.
+    # Transcoding waits until the file is at its own S3 key (MediaObject#schedule_transcoding), so a
+    # failed post queues nothing, and the retried upload that succeeds queues it.
     it "transcodes a sound once a retried upload succeeds" do
       bs = ButtonSound.create(user: u, settings: {})
       fail_post
       bs.upload_to_remote(mp3)
       bs.reload
-      expect(bs.settings['transcoding_attempted']).to eq(true)
+      expect(bs.settings['transcoding_attempted']).to eq(nil)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0] == 'Transcoder' && a['args'][2] == bs.global_id }).to eq([])
       Worker.flush_queues
       allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
       bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
       expect(bs.reload.url).to be_present
       expect(Worker.scheduled?(Transcoder, :convert_audio, bs.global_id, anything, anything) || Resque.peek('default', 0, 100).to_a.any? { |j| j['args'][0] == 'Transcoder' && j['args'][2] == bs.global_id }).to eq(true)
+    end
+
+    # Rows that failed before transcoding waited for S3 still carry transcoding_attempted; a retried
+    # upload that succeeds clears it (uploadable.rb, the upload_failed_at branch) so they convert.
+    it "transcodes a sound left marked as attempted by an earlier failed upload once its retry succeeds" do
+      bs = ButtonSound.create(user: u, settings: {})
+      fail_post
+      bs.upload_to_remote(mp3)
+      bs.reload
+      bs.settings['transcoding_attempted'] = true
+      bs.save
+      expect(bs.reload.settings['upload_failed_at']).to be_present
+      Worker.flush_queues
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0..2] == ['Transcoder', 'convert_audio', bs.global_id] }.length).to eq(1)
     end
 
     it "retries a failed sound" do

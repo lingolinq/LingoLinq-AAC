@@ -787,6 +787,20 @@ describe ButtonSound, :type => :model do
       expect(ButtonSound.schedule_missing_transcodings).to eq(0)
     end
 
+    # A record with a file name whose url points elsewhere (a web-address sound whose S3 post
+    # failed) is due, but schedule_transcoding queues nothing for it, so it must not be counted.
+    it "should not count records whose file is not at their own S3 key" do
+      u = User.create
+      [[ButtonSound, 'https://www.example.com/source.wav', 'sounds/1/1/1_1-a.wav'],
+       [UserVideo, 'https://www.example.com/source.webm', 'videos/1/1/1_1-a.webm']].each do |klass, url, key|
+        rec = klass.create(:user => u, :url => url, :settings => {'full_filename' => key})
+        rec.settings['transcoding_in_progress'] = nil
+        rec.save
+      end
+      expect(Worker).to_not receive(:schedule)
+      expect(ButtonSound.schedule_missing_transcodings).to eq(0)
+    end
+
     it "should not schedule for videos marked as in progress" do
       u = User.create
       bs = UserVideo.create(:user => u, :url => 'asdf', :settings => {'full_filename' => 'asdf'})
