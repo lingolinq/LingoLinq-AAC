@@ -4612,6 +4612,39 @@ describe Api::UsersController, :type => :controller do
       expect(json['alert']).to_not eq(nil)
       expect(json['alert'].length).to eq(0)
     end
+
+    it "does not show a supervisor the quoted message from a privately logged communicator's log" do
+      token_user
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      User.link_supervisor_to_user(@user, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "does not show the quoted private message to an admin acting as the communicator" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      request.headers['X-As-User-Id'] = communicator.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
   end
 
   describe "GET ws_settings" do
