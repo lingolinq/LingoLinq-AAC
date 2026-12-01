@@ -77245,10 +77245,11 @@ span.md-board-detail-modeling-btn--badge {
         to read as a cell rather than a hole in the board.
      Both go in one `background:` shorthand so the !important wins
      against any earlier base rule reliably.
-     Navy (dark) wash: correct when the cell sits on a LIGHT surface — i.e. EDIT
-     mode (its board panel stays $surface-200) and the default. SPEAK mode
-     darkens the canvas, so it OVERRIDES this with a white wash (rule below) so
-     empty cells don't read as holes; dark mode does likewise. */
+     Navy (dark) wash: correct only where the cell sits on a LIGHT surface. The
+     board canvas is dark in both SPEAK and EDIT mode (edit's
+     .md-board-detail-main is rgb(55,65,81), checked 2026-12-01), so the rule
+     below gives both a white wash; without it, empty cells in edit mode were
+     invisible (#1399 section 5). Dark mode has its own rule. */
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.10) 0.8px, transparent 1.2px) 0 0 / 10px 10px,
     rgba($la-navy, 0.04) !important;
@@ -77275,11 +77276,11 @@ span.md-board-detail-modeling-btn--badge {
     linear-gradient(180deg, rgba(255, 255, 255, 0.043) 0%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.067) 100%),
     rgba(255, 255, 255, 0.08) !important;
 }
-/* SPEAK mode (light) + the create-board-new live preview: the board canvas
-   (.md-board-detail-main / .new-board-mockup-wrap) is the $brand-charcoal-dark
-   surface, so the base rule's navy wash would make empty cells read as holes.
-   Lift them with a white wash instead. Scoped to speak + light so EDIT (light
-   board panel) keeps the navy wash and dark mode keeps its own; the preview is
+/* SPEAK and EDIT mode (light) + the create-board-new live preview: the board
+   canvas (.md-board-detail-main / .new-board-mockup-wrap) is dark in all three,
+   so the base rule's navy wash would make empty cells read as holes (in edit
+   mode they could not be seen at all, #1399 section 5). Lift them with a white
+   wash instead. Scoped to light so dark mode keeps its own; the preview is
    listed explicitly because it has no .md-shell--board-detail ancestor.
    !important + higher specificity beat the base rule's !important.
 
@@ -77301,7 +77302,7 @@ span.md-board-detail-modeling-btn--badge {
    defined fill (and the "is the wash light enough" regression guard in
    e2e/create-board-new-theme.spec.js keeps working). Both modes use the same
    shape, scaled to their own alpha budget. */
-.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
+.md-shell--board-detail:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
 .new-board-mockup-wrap:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty {
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.20) 1.1px, transparent 1.6px) 0 0 / 14px 14px,

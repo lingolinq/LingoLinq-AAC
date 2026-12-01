@@ -116,7 +116,7 @@ export default Component.extend({
     this.set('safe_search', true);
     this.set('model', button);
     button.set('translations_hash', this.get('board').translations_for_button(button.id));
-    this.set('handle_updates', true);
+    this.set('handle_updates', true); this.set('label_at_open', button.get('label'));
     this.set('fresh_picture_url', null);
     contentGrabbers.setup(button, this);
     var _this = this;
@@ -312,7 +312,7 @@ export default Component.extend({
     this.onOpening = null;
     this.onClosing = null;
     if (this.get('model') && this.get('model.id')) {
-      this._runClosing();
+      this._symbol_for_new_label(); this._runClosing();
     }
   },
 
@@ -1704,6 +1704,20 @@ export default Component.extend({
         user.save();
       }
     }
+  },
+
+  /* #1399 section 5: a label typed in Button Settings gets the automatic symbol, as one typed
+   * into a tile's label field does (components/label-field.js). Only when the label changed while
+   * the dialog was open, so opening and closing an untouched button never searches;
+   * editManager.lucky_symbol itself skips a button that has a picture (utils/edit_manager.js,
+   * `needs_check`). Called from willDestroyElement BEFORE _runClosing, so nothing that fails there can
+   * skip it, and started one frame later, outside the dialog's teardown render, because the lookup
+   * sets fields on the board's button. requestAnimationFrame, as label-field.js does, not @ember/runloop. */
+  _symbol_for_new_label() {
+    var id = this.get('model.id');
+    var label = this.get('model.label');
+    if(!id || !label || label === this.get('label_at_open')) { return; }
+    requestAnimationFrame(function() { editManager.lucky_symbol(id); });
   }
 });
 

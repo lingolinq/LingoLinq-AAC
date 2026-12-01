@@ -96,8 +96,8 @@ export default class LabelFieldComponent extends Component {
   handleKeyDown(event) {
     var el = event.target;
     if (event.keyCode == 13 || event.code == 'Enter') {
-      var id = this._commit(el);
-      editManager.lucky_symbol(id);
+      this._commit(el);
+      // No lookup here: moving focus or letting go fires handleFocusOut, which starts it (one request per word).
       // Enter carries on to the next empty tile, so `cup` Enter `hat` Enter fills two tiles.
       // With no empty tile left, the field lets go, as before.
       var labels = this._tileLabels(el);
