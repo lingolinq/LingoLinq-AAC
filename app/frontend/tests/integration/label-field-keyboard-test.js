@@ -102,4 +102,22 @@ module('Integration | Component | label-field keyboard', function(hooks) {
     }
     assert.deepEqual(prevented, [false, false, true], 'only the Tab that has a tile to go to is taken over');
   });
+
+  /* #1399 section 5, found in the browser: Enter started the lookup and then moved focus (or blurred),
+   * and leaving the field started it again, so every word cost two symbol searches (develop too: Enter
+   * called lucky_symbol and then blur()). The lookup now runs once, from the focusout handler. */
+  test('Enter looks up the symbol once, whether focus moves on or lets go', async function(assert) {
+    await renderGrid();
+    input('1').focus();
+    await fillIn(input('1'), 'cup');
+    await triggerKeyEvent(input('1'), 'keydown', 'Enter');
+    assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1'], 'moved to the next empty tile');
+    this.buttons['3'].set('label', "b");
+    this.buttons['4'].set('label', "c");
+    input('3').focus();
+    await fillIn(input('3'), 'hat');
+    await triggerKeyEvent(input('3'), 'keydown', 'Enter');
+    assert.deepEqual(this.looked_up.filter((id) => id === '3'), ['3'], 'no empty tile left, the field let go');
+  });
 });
+
