@@ -1669,7 +1669,7 @@ describe("persistence-sync", function() {
         var log = persistence.get('sync_log');
         expect(log.length).toEqual(1);
         expect(log[0].user_id).toEqual('fred');
-        expect(log[0].issues).toEqual(true);
+        expect(log[0].issues).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); // item 0.1: a finished sync's entry carries its counters (utils/sync_counters.js); the boards it counts are tested through the real adapter ("a sync downloads and saves a board that was current in memory only", "records a board fetched by the batch download as answered"): this test's fixtures answer without it
         expect(log[0].statuses.length).toEqual(3); // the home board, its folder, and Crisis Vocabulary (#1221; updated 2026-11-08, approved)
         expect(log[0].statuses[0].id).toEqual('145');
         var failed = log[0].statuses.find(function(s) { return s.id == '167'; }) || {}; expect(failed.id).toEqual('167'); // found by id: Crisis Vocabulary also has an entry
@@ -1732,7 +1732,7 @@ describe("persistence-sync", function() {
 
         var log = persistence.get('sync_log');
         expect(log.length).toEqual(1);
-        expect(log[0].errored).toEqual(true);
+        expect(log[0].errored).toEqual(true); expect(typeof (log[0].counters || {}).started).toEqual('number'); // item 0.1: a failed sync's entry carries its counters too
         expect(log[0].user_id).toEqual(1340);
         cancelSyncTailWork();
         persistence.set('sync_progress', null);
@@ -4204,7 +4204,7 @@ describe("persistence-sync", function() {
       waitsFor(function() { return waitForSyncDoneAndSettled(done) && tailDone; });
       runs(function() {
         expect(warnings.some(function(w) { return w.indexOf('fiona') >= 0; })).toEqual(true);
-        expect(warnings.some(function(w) { return w.indexOf('alastar') >= 0; })).toEqual(true);
+        expect(warnings.some(function(w) { return w.indexOf('alastar') >= 0; })).toEqual(true); var fred_log = (persistence.get('sync_log') || []).filter(function(e) { return e.user_id === 'fred'; }).pop() || {}; expect(((fred_log.counters || {}).failures || {}).supervisee).toEqual(2); // review of #1371 (M3): both failed supervisees are counted
         expect(stores.indexOf('http://example.com/pic.png')).toNotEqual(-1);
         expect(stores.indexOf('http://example.com/pic2.png')).toEqual(-1);
         expect(stores.indexOf('http://example.com/pic3.png')).toEqual(-1);
@@ -4967,7 +4967,7 @@ describe("persistence-sync", function() {
     });
 
     it("should reload if peeked", function() {
-      persistence.set('sync_progress', {});
+      persistence.set('sync_progress', {sync_id: 'reload-count'}); begin_counters('reload-count'); // review of #1371: board_lookup leaves the count of a reload to the adapter
       var rec = EmberObject.create({
         fresh: true
       });
@@ -4996,7 +4996,7 @@ describe("persistence-sync", function() {
         expect(persistence.get('sync_progress.board_statuses')).toEqual([{
           id: '1_00', key: undefined, status: 're-downloaded'
         }]);
-        expect(rec.reloaded).toEqual(true);
+        expect(rec.reloaded).toEqual(true); expect((counters_finish('reload-count') || {boards: {}}).boards.fetched).toEqual(0); // the adapter counts a reload the server answers (utils/persistence.js DSExtend; tested in "a sync downloads and saves a board that was current in memory only"); counting here too would count it twice
       });
     });
 
@@ -7149,7 +7149,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; });
         runs(function() {
           expect(state.boardRequests).toEqual(1);
-          expect(homeStatus()).toEqual('re-downloaded');
+          expect(homeStatus()).toEqual('re-downloaded'); var counted = ((persistenceTarget() || persistence).get('sync_log') || []).slice(-1)[0] || {}; expect(((counted.counters || {}).boards || {}).fetched).toEqual(2); // item 0.1 (review of #1371): the reload the server answered and Crisis Vocabulary, each counted once by the adapter
           expect(homeRowOnDevice()).toEqual(true);
           endWholeSync();
         });
@@ -7248,7 +7248,7 @@ describe("persistence-sync", function() {
         runs(function() {
           var log = (persistenceTarget() || persistence).get('sync_log') || [];
           var last = log[log.length - 1] || {};
-          expect(batch_urls.length).toEqual(1);
+          expect(batch_urls.length).toEqual(1); var counted = ((persistenceTarget() || persistence).get('sync_log') || []).slice(-1)[0] || {}; expect(((counted.counters || {}).boards || {}).fetched).toEqual(2); // item 0.1 (review of #1371): 1_145 from the batch and Crisis Vocabulary from the adapter, each once
           expect(homeStatus()).toEqual('downloaded');
           expect((last.answered || []).indexOf('1_145')).not.toEqual(-1);
           endWholeSync();
@@ -8013,11 +8013,11 @@ describe("persistence-sync", function() {
       var prior = { log: svc.get('sync_log'), canceled: svc._canceled_sync_id, event_at: svc.get('last_sync_event_at') };
       try {
         svc._canceled_sync_id = 'S-part2';
-        svc.set('sync_progress', planted());
+        svc.set('sync_progress', planted()); begin_counters('S-part2', 5); // item 0.1
         expect(svc.end_canceled_sync('S-part2', 'self', 'fred', false)).toEqual(true);
         var log = svc.get('sync_log') || [];
         var last = log[log.length - 1] || {};
-        expect(last.canceled).toEqual(true);
+        expect(last.canceled).toEqual(true); expect((last.counters || {}).started).toEqual(5); // item 0.1: a cancelled sync's entry carries its counters
         expect(svc.get('sync_progress')).toEqual(null);
         var by = rows_by_key(last);
         expect((by['me/core'] || []).length).toEqual(1);
@@ -9063,3 +9063,4 @@ function restoreSyncTestGlobals() {
   if(target) { target.url_cache = {}; target.url_uncache = {}; }
   persistence.force_reload = null;
 }
+import { begin as begin_counters, finish as counters_finish } from '../../utils/sync_counters'; // item 0.1
