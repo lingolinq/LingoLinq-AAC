@@ -782,3 +782,21 @@ Sample (`/fullscreen|sync|app_state|frame_listener|remote|keyboard-activation en
 because testem prints the first failed assertion per test and the hook mutants disturbed the sync counts; then one
 build per mutant: afterEach dropped -> registration test red on "global afterEach"; the sync timer's self-removal
 dropped -> sync test 3 red on the pending-size check (2, expected 1) with its count check passing.
+
+## Full-PR /review-pr before merge (Traci asked, 2026-12-01; an extra round, her call as the responsible developer)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1420 at b87fc83ae5fea6fc1ed3ee14fb7b7d690856eca9` (PII preflight exit 0; 35 files).
+Approve with comments: 0 Critical, 0 High, 0 Medium, 5 Low (same agent as the code: checklist coverage, not
+independence). Traci: fix only what is a real problem. Each checked:
+1. boot-timers-test's 300 ms leftover timer: NOT a real problem. In every CI log on hand (#1440 v1 and v2 and v3, the
+   baseline, #1446 full serial) each test of the pair took 42 to 49 ms including hooks, so the timer is about 100 ms
+   old when the second body checks it: about 3x margin, never close.
+2. runBootTimersNow's 25-step cap is silent: NOT a real problem. Reaching it returns, and the remaining timers fire at
+   their own time, exactly as before this PR; a warning would only add a log line.
+3. The pause comment in tests/helpers/jasmine.js said as fact "some leftover work no longer runs at all before the run
+   ends" (from an early probe); the later measurement ("Item 2 measured") found nothing this PR stops from running,
+   timers only. REAL (a wrong statement): rewritten to give the probe's results and blind spots. Comment only; eslint
+   findings for the file equal its baseline rows.
+4. The retry gate matches "global failure:" anywhere in a [RETRY] line, including a test name: no test is named so; nit.
+5. Round-2 follow-ups, unchanged (log what the beforeEach cancels; sync test 3's fixed 750 ms window; QUnit reorder in
+   local watch mode).
