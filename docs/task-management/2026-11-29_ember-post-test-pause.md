@@ -665,3 +665,27 @@ Controls passed in both main shards (all three tests ok). Summaries read at 3,20
   0 on the baseline side below the cap is not evidence of absence.
 Next (step 3): classify. First verify the "no effect" reading for the stash flush (does a late flush write anywhere the
 probe does not see?), then Button, then the leftover document listeners. #1420 stays held.
+
+## Plan step 3: classification so far (2026-11-30)
+
+- Stash timers (services/stashes.js): persist_object's and flush_db_id's 500 ms `later` only act when `done` is false;
+  outside an installed app `done` is set before the timer (CONFIRMED stashes.js:279-336), so a late run is a no-op.
+  db_persist returns on a destroyed service. NOTE: stashes writes localStorage by property assignment
+  (`localStorage[key] = ...`, stashes.js:83/340), which the probe's setItem hook cannot see.
+- app-state `_domainSync` (app-state.js:263) and `check_scanning`'s 1 s timer (app-state.js:2040) return on a destroyed
+  app-state; every app-state in tests comes from a per-test owner (grep: no other instances).
+- Empirical guard check (temporary local build, never committed, reverted; probe reported whether each guard let a LATE
+  call through): owner modules app_state, persistence, CreateBoardNewComponent, capabilities, frame_listener, session,
+  pictureGrabber, Button, User, Board, app-state services: 711 tests, 0 failed. Late calls blocked / passed:
+  check_scanning 6815 / 0, persist_object 2620 / 0, db_persist 586 / 0, _domainSync 403 / 0.
+- Button (`extra_actions`, utils/button.js:1364): late update_state sets its own test's Button and runs a page-wide
+  `.button[data-id='undefined']` lookup (the tests create buttons without ids) that cannot match. The guard build did not
+  see it run late locally, so this rests on reading only.
+- account-rail document click/keydown listeners: removed in willDestroy (account-rail.js:266-267), but the tests create
+  the component with factoryFor().create() and never destroy it. Late handler returns unless that orphan's menuOpen is
+  true. Harmless, accumulates; test-side fix, separate PR.
+- MUST FIX (pre-existing, not from #1420): instance-initializers/keyboard-activation.js:58 adds a document keydown
+  handler per app-instance boot and never removes it. In tests they accumulate; each calls `el.click()` on
+  Space/Enter for a role=button/role=link/tabindex element, so a later test's key press clicks once per earlier boot.
+  Next: red test (two tests in one module, the second counts clicks from one Space), fix at source (remove the
+  listener when the app instance is destroyed), falsify. Where it lands (#1420 or its own PR): Traci to decide.
