@@ -704,3 +704,18 @@ OrganizationsController, bound-select search x2, the sentence bar hears select, 
 passed; the new test ran 41st, after 40 booting tests, and still saw one click.
 Next: probe run in CI with this fix to confirm the per-boot keydown listeners are gone; then step 4 review of what is
 left (account-rail tests' undestroyed components: separate, harmless).
+
+## Plan step 4: probe re-run with all three fixes (2026-11-30)
+
+#1440 at c8b99ef28 (this PR at d3893d2c9 plus the probe), run 46547512675, raw run-log archive. Main 3399 / pass 3368 /
+skip 30 / fail 1 (the known videoGrabber probe artifact); pool 1830 / 1818 / 7 / 0. Controls and both
+keyboard-activation tests ok. Compared with the probe run before the keyboard fix (087731017):
+- Leftover listener fires, main: 36,685 -> 221. From the keyboard-activation initializer: 7,915 -> 0.
+- account-rail and board-detail `document` click listeners (still attached; tests do not destroy their components):
+  14,036 / 11,484 / 2,552 fires -> 55 / 45 / 10. PLAUSIBLE: most of those clicks were the keyboard leak's extra
+  `el.click()` calls (one per earlier boot per Space or Enter). Their handlers return unless that orphan's menu is open.
+- Late delays with sync off: the 5 controls only (pool 0). The 3 `Button` rows did not land late in this run; timing-
+  dependent, not changed, classified harmless in step 3.
+- Late effects and late assertions: controls only. State left: unchanged (pre-existing).
+Result: no leftover work found that changes another test's state, apart from the account-rail / board-detail
+listeners (pre-existing, harmless handlers; separate change to those tests). Blind spots stay as listed in the PR body.
