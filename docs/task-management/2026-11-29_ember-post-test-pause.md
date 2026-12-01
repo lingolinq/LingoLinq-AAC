@@ -642,3 +642,26 @@ Local sample (controls, dbman, persistence*, stashes, sync, app_state): 524 test
 Not covered: IndexedDB contents a test leaves (writes by leftover work are covered), Ember singleton fields,
 postMessage between frames.
 Next (step 2): push both trial branches, read the summaries in both shards. Full serial is a separate trial.
+
+## Plan step 2: probe v2 measured in CI (2026-11-30)
+
+Runs: probe #1440 at 087731017 (#1420 + both leak fixes) run 46539885438; baseline #1442 at 199c85820 (develop
+eeb84453a) run 46539889930. Read from the RAW run-log archive (`/actions/runs/<id>/logs`): `gh run view --log` cut the
+probe's main log after test 2001. Totals: probe main 3397 / pass 3366 / skip 30 / fail 1, pool 1830 / 1818 / 7 / 0;
+baseline main 3374 / 3343 / 30 / 1, pool identical. The only failure in both is the known videoGrabber probe artifact.
+Controls passed in both main shards (all three tests ok). Summaries read at 3,200 (main) and 1,800 (pool).
+- LATE-ASSERT: controls only, both runs.
+- LATE-SCHED (delay >= 50 ms from leftover work, sync off): baseline 467 main / 266 pool; probe 8 main / 0 pool: 5
+  controls plus `Button` (backburner.later 100 ms via update_state x2, setTimeout 55 ms x1). To classify.
+- LATE-EFFECT (storage, IndexedDB, xhr, fetch, $.ajax by leftover work): controls only in the probe run; the baseline
+  adds create-board-new steppers' xhr/ajax (36), gone with #1420.
+- LATE-LISTENER: same in both (pre-existing). document click listeners left by `account-rail` and
+  `user/board-detail trial through folders` tests (Class.init) fire on later clicks (~14k / ~11k); a document keydown
+  listener added per app boot (Object.initialize, an initializer) is left by every booting test. No effects recorded.
+- STATE-LEFT: same in both (pre-existing); almost all `lingolinqStash-test` changed (stash write check), plus a few
+  persistence-sync stash keys.
+- LATE-RUN sources: what runs late without a recorded effect. With #1420 more of stashes' 500 ms persist/flush
+  `later` and the 1 s check_scanning timers run after their test. Caveat: summaries keep only the top 250 keys, so a
+  0 on the baseline side below the cap is not evidence of absence.
+Next (step 3): classify. First verify the "no effect" reading for the stash flush (does a late flush write anywhere the
+probe does not see?), then Button, then the leftover document listeners. #1420 stays held.
