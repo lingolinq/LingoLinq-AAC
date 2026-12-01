@@ -1,4 +1,4 @@
-import { set as emberSet } from '@ember/object';
+import { set as emberSet, get } from '@ember/object';
 import RSVP from 'rsvp';
 
 // Tracks every picture or sound upload still running on a board button, so board Save can wait
@@ -102,6 +102,23 @@ export function when_media_settled() {
       notify();
     }
   });
+}
+
+// True while a picture the PERSON chose for button `id` on `board` is still saving: a live 'user'
+// token for 'pending_image' (#1399 section 5; components/button-settings.js `_symbol_for_new_label` skips
+// the automatic symbol then). An automatic lookup ('auto') or a sound does not count. Ids compare
+// loosely (a number and its string). A token on another board's button with the same id does not
+// count; the drop's placeholder `{id}` (services/content-grabbers.js) has no board, so it matches on id.
+export function person_picture_pending(id, board) {
+  var found = false;
+  live.forEach(function(token) {
+    if(found || token.kind !== 'user' || token.field !== 'pending_image' || !token.button) { return; }
+    // eslint-disable-next-line eqeqeq
+    if(get(token.button, 'id') != id) { return; }
+    var token_board = get(token.button, 'board');
+    if(!token_board || token_board === board) { found = true; }
+  });
+  return found;
 }
 
 // Tests only: the registry is a module singleton.
