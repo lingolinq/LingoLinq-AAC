@@ -45,6 +45,43 @@ The code came in with #1180 (on staging, not on production).
   - The existing speak-as spec (`spec/controllers/api/ai_prediction_communicator_spec.rb`)
     includes the stubbing context, so it could not catch this. CONFIRMED.
 
+## Red tests (committed before the change)
+
+`spec/controllers/ai_consent_gate_spec.rb`, group "AI word prediction for a communicator being
+spoken for" (4 examples). It runs the real consent check (no stubbing context). The supervisor has
+consent in every example; only the communicator's record changes. Before the change: the two
+"no consent of their own" examples fail because the predictor is called; the two "consent too"
+examples pass.
+
+## Proposal
+
+- **A (chosen): add the communicator's consent to `ai_blocked_for_communicator?`.** One helper serves
+  both endpoints, so one line covers both, and the refusal is the same 403 the communicator's COPPA
+  and EU gates already give. The signed-in person's own consent check stays as it is.
+- **B: a separate check with its own error code** (for example `communicator_ai_consent_required`).
+  Rejected for now: the client treats every 403 alike (pause 30 s), and nothing reads the error
+  text. It must NOT be `ai_consent_required`: client messages for that code are written for the
+  signed-in person's consent route (`utils/article50_gate.js:186-188`), so a supervisor would be told
+  to accept AI themselves.
+- **Simplest alternative: check only the communicator's consent, dropping the supervisor's.**
+  Rejected: out of scope, and the prediction is still logged under the supervisor's account
+  (`user: @api_user`).
+- **Risks:** a communicator without consent now gets no AI predictions while spoken for, which is
+  the intent. The error text says "parental consent required" even for an adult; nothing shows it.
+- **Not resolved:** the client cannot know the communicator's consent ahead of time (the field is
+  own-record only), so the rail sends one request and pauses after the 403. Follow-up, not here.
+- **Mutation that must turn the tests red:** dropping the new `ai_consent_blocks_ai_for?` term.
+
+No separate proposal review: the fix-proposal skill requires one only for authentication or
+sessions, account isolation and billing. The PR gets the dual review (consent is on that list).
+
 ## Progress
 
-- Task log first.
+- Task log first, then the red tests, then this proposal, then the change (proposal A).
+- With the change, the five related spec files pass: `ai_consent_gate_spec`, `ai_prediction_communicator_spec`,
+  `words_controller_spec`, `word_suggestions_controller_spec`, `feature_flags_spec` (109 examples, 0 failures). Before
+  the change the same run had exactly the two new red examples failing.
+- Falsified: with the new `ai_consent_blocks_ai_for?` term removed, `ai_consent_gate_spec` gives 2 failures (the two
+  "no consent of their own" examples); restored from the commit, tree clean.
+- Run locally on Ruby 3.4.4 (the Gemfile allows `~> 3.4.3`); `develop` now pins 3.4.13, which CI uses.
+- Lesson added to `learnings-archive/2026-12.md`.
