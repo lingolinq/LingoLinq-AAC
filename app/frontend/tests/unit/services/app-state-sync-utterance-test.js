@@ -1,7 +1,8 @@
 import { module, test } from 'qunit';
 import { setupTest } from '../../helpers';
 import EmberObject from '@ember/object';
-import { settled } from '@ember/test-helpers';
+// settledAfterOwnTimers: this module sets currentUser after setup, which starts about 2 s of check_scanning timers.
+import { settledAfterOwnTimers, runBootTimersNow } from 'frontend/tests/helpers/boot-timers';
 import RSVP from 'rsvp';
 import LingoLinq from 'frontend/app';
 import sync from 'frontend/utils/sync';
@@ -48,13 +49,19 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.say = (label) => { this.stashes.persist('working_vocalization', [{ label: label }]); };
   });
 
-  hooks.afterEach(function() {
+  hooks.afterEach(async function() {
     this.svc.set('sessionUser', null);
     this.stashes.persist('working_vocalization', []);
-    sync.con = this.saved.con;
-    LingoLinq.store = this.saved.store;
-    window.persistence = this.saved.persistence;
-    sync.send_update = this.saved.send_update;
+    try {
+      // Run this test's own pending run-loop timers now (setting the user starts about 2 s of check_scanning timers),
+      // while its stubs are still in place, instead of leaving them for the next test's settled() to wait out.
+      await runBootTimersNow();
+    } finally {
+      sync.con = this.saved.con;
+      LingoLinq.store = this.saved.store;
+      window.persistence = this.saved.persistence;
+      sync.send_update = this.saved.send_update;
+    }
   });
 
   test('a changed sentence is encrypted and sent when followers are automatically allowed', async function(assert) {
@@ -64,7 +71,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     assert.strictEqual(this.encrypted[0].url, '/api/v1/users/1_1/ws_encrypt');
     assert.true(this.encrypted[0].text.includes('hello'), 'the sentence is what was encrypted');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates, [{ user_id: '1_1', extra: { utterance: 'secret' } }], 'sent to the room');
     assert.strictEqual(this.svc.get('sync_utterance.encoded'), 'secret', 'kept for the keepalive');
   });
@@ -74,7 +81,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.svc.set('pairing', { model: true, user_id: '1_2' });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }]);
   });
 
@@ -82,7 +89,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1, 'no second encrypt request');
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }, { utterance: 'secret' }]);
@@ -94,7 +101,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.say('goodbye');
     this.pending[0]({ encoded: 'old' });
     this.pending[1]({ encoded: 'new' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'new' }]);
   });
 
@@ -129,7 +136,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     window.persistence.ajax = () => RSVP.reject({ error: 'nope' });
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates, []);
   });
 
@@ -154,7 +161,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1);
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }]);
   });
 
@@ -163,7 +170,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     window.persistence.ajax = () => RSVP.reject({ error: 'nope' });
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
-    await settled();
+    await settledAfterOwnTimers();
     window.persistence.ajax = ajax;
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1);
@@ -173,7 +180,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'old' });
-    await settled();
+    await settledAfterOwnTimers();
     this.svc.set('sessionUser.preferences.remote_modeling_auto_follow', false);
     this.say('goodbye');
     assert.strictEqual(this.svc.get('sync_utterance.encoded'), undefined, 'the old copy is gone, so a keepalive cannot send it');
@@ -183,7 +190,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.strictEqual(LingoLinq.store.peekAll('utterance').length, 0);
   });
 
@@ -237,7 +244,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
       assert.deepEqual(this.logged, ['hello'], 'logged without waiting for the sound');
       assert.deepEqual(this.spoken, [], 'speech waits for the sound');
       loaded({ url: 'https://example.com/hello.mp3' });
-      await settled();
+      await settledAfterOwnTimers();
       assert.deepEqual(this.spoken, ['hello']);
     });
   });
