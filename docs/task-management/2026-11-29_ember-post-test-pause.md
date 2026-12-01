@@ -689,3 +689,18 @@ probe does not see?), then Button, then the leftover document listeners. #1420 s
   Space/Enter for a role=button/role=link/tabindex element, so a later test's key press clicks once per earlier boot.
   Next: red test (two tests in one module, the second counts clicks from one Space), fix at source (remove the
   listener when the app instance is destroyed), falsify. Where it lands (#1420 or its own PR): Traci to decide.
+
+## keyboard-activation leak fixed (Traci 2026-11-30: fold into #1420)
+
+Facts: `initialize` was called with the app instance but ignored it; nothing else imports the module (grep); Ember
+5.12 and `registerDestructor` already used the same way in instance-initializers/offline-shell.js (CONFIRMED).
+Fix (a06ca612a): `registerDestructor(appInstance, ...)` removes the handler when the instance is destroyed. Production
+keeps its one handler for the page's life.
+Test `tests/unit/instance-initializers/keyboard-activation-test.js`: test 1 boots an instance; test 2 focuses a
+role=button in #ember-testing, sends one Space keydown, expects 1 click. RED on the unfixed build: 2 (the earlier
+instance's handler); this build is also the falsification (no destructor = the old code). GREEN with the fix.
+Sweep with the fix: the new module plus every test file that mentions keydown (classic-rail-dropdown, section-menu,
+OrganizationsController, bound-select search x2, the sentence bar hears select, boards-layout-toggle): 48 tests, 48
+passed; the new test ran 41st, after 40 booting tests, and still saw one click.
+Next: probe run in CI with this fix to confirm the per-boot keydown listeners are gone; then step 4 review of what is
+left (account-rail tests' undestroyed components: separate, harmless).
