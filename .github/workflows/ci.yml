@@ -27,11 +27,57 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  rspec:
+  # ---------------------------------------------------------------------------------------
+  # THE BACKEND SUITE. On a PR to develop it runs as RSPEC_SHARDS parallel shards; on every other
+  # event (PRs to staging and main, and every push to develop, staging and main) it runs whole, in
+  # one process, exactly as before. So develop gets the full suite after every merge, and a
+  # release PR opened against staging or main runs it whole. (A PR opened against develop and later
+  # retargeted keeps its sharded result until a new run: requiring `rspec-full` on staging and main
+  # closes that; see docs/task-management/2026-11-29_ci-shard-rspec.md.)
+  # A shard is a contiguous slice of the full run's file order, cut by measured time
+  # (scripts/rspec-shard.rb, scripts/rspec-timings.json), so it loads its files in the order the
+  # full run does. rspec-coverage checks the shards were given every spec file exactly once, in
+  # order, that each file reported examples, and that each run reached its end (a sentinel spec,
+  # scripts/rspec-shard-sentinel.rb, runs last).
+  # The required check is `rspec`, the gate job below; the shard checks themselves are not required.
+  # Reproduce a shard locally: bundle exec rspec $(bundle exec ruby scripts/rspec-shard.rb select --shard 2 --of 3)
+  # ---------------------------------------------------------------------------------------
+  rspec-plan:
     runs-on: ubuntu-latest
-    # Recent runs finish in ~16 min; the 6-hour default would let a hung DB or
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - name: Decide whether RSpec runs whole or in shards
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          RSPEC_SHARDS: 3
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_REF" = "develop" ]; then
+            shards=$(seq -s, 1 "$RSPEC_SHARDS")
+            { echo "mode=shards"; echo "shards=[${shards}]"; echo "count=${RSPEC_SHARDS}"; } >> "$GITHUB_OUTPUT"
+            echo "RSpec runs in ${RSPEC_SHARDS} shards (PR to develop)."
+          else
+            { echo "mode=full"; echo 'shards=["full"]'; echo "count=1"; } >> "$GITHUB_OUTPUT"
+            echo "RSpec runs the full suite in one process (${EVENT} to ${BASE_REF:-$GITHUB_REF_NAME})."
+          fi
+
+  rspec-shard:
+    needs: rspec-plan
+    name: rspec-${{ matrix.shard == 'full' && 'full' || format('shard-{0}', matrix.shard) }}
+    runs-on: ubuntu-latest
+    # Recent full runs finish in ~16 min; the 6-hour default would let a hung DB or
     # a stuck spec hold a runner for the rest of the day.
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.rspec-plan.outputs.shards) }}
     services:
       postgres:
         image: postgres:15
@@ -148,7 +194,108 @@ jobs:
         run: scripts/tests/agent-hook-guards-test.sh
 
       - name: Run RSpec
+        if: ${{ matrix.shard == 'full' }}
         run: bundle exec rspec
+
+      - name: Run RSpec, shard ${{ matrix.shard }} of ${{ needs.rspec-plan.outputs.count }}
+        if: ${{ matrix.shard != 'full' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          COUNT: ${{ needs.rspec-plan.outputs.count }}
+        run: |
+          mkdir -p rspec-shard
+          bundle exec ruby scripts/rspec-shard.rb select --shard "$SHARD" --of "$COUNT" > "rspec-shard/shard-${SHARD}.files"
+          mapfile -t files < "rspec-shard/shard-${SHARD}.files"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::rspec shard ${SHARD} of ${COUNT} selected no spec files"
+            exit 1
+          fi
+          echo "Shard ${SHARD} of ${COUNT}: ${#files[@]} spec files, ${files[0]} to ${files[-1]}"
+          start=$(date +%s)
+          status=0
+          raw="$RUNNER_TEMP/rspec-shard-${SHARD}.json"
+          # The sentinel runs last: rspec-coverage requires it, so a run that stopped early cannot pass.
+          bundle exec rspec --format progress --format json --out "$raw" "${files[@]}" scripts/rspec-shard-sentinel.rb || status=$?
+          # Upload only what rspec-coverage reads (counts, example ids and statuses): artifacts are not
+          # secret-masked, and failure messages can quote environment values.
+          if [ -f "$raw" ]; then
+            bundle exec ruby scripts/rspec-shard.rb slim "$raw" "rspec-shard/shard-${SHARD}.json" || status=1
+          fi
+          echo "### RSpec shard ${SHARD} of ${COUNT}: ${#files[@]} files in $(( ($(date +%s) - start) / 60 )) min, exit ${status}" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload the shard's file list and results
+        if: ${{ always() && matrix.shard != 'full' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: rspec-shard-${{ matrix.shard }}
+          path: rspec-shard/
+          if-no-files-found: error
+          retention-days: 7
+          # A re-run uploads again under the same name. After a red shard use "Re-run all jobs": a
+          # partial re-run is untested, and if rspec-coverage cannot see the earlier attempt's
+          # artifacts it fails red (never green).
+          overwrite: true
+
+  # What the shards can prove without a full run: together they were given every spec file of
+  # the suite exactly once and in the full run's order, each ran only its own files, and none had
+  # a failure or a file that failed to load. Runs only when the plan chose shards.
+  rspec-coverage:
+    needs: [rspec-plan, rspec-shard]
+    if: ${{ !cancelled() && needs.rspec-plan.result == 'success' && needs.rspec-plan.outputs.mode == 'shards' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          # The script asks rspec-core for the suite's file list, so it runs through the bundle.
+          bundler-cache: true
+
+      - name: Test the shard script
+        run: bundle exec ruby scripts/rspec-shard.test.rb
+
+      - name: Download every shard's file list and results
+        uses: actions/download-artifact@v6
+        with:
+          pattern: rspec-shard-*
+          path: rspec-shard
+          merge-multiple: true
+
+      - name: Check the shards ran every spec file exactly once
+        env:
+          COUNT: ${{ needs.rspec-plan.outputs.count }}
+        run: bundle exec ruby scripts/rspec-shard.rb check --of "$COUNT" rspec-shard
+
+  # THE REQUIRED CHECK `rspec` (branch protection on develop, staging and main requires this name).
+  # Passes only if the plan ran and every RSpec job passed, and, when the suite was sharded, the
+  # coverage check passed. `always()`, not `!cancelled()`: a skipped required check counts as
+  # passing, so this must run and fail whenever anything it waits for did not succeed.
+  rspec:
+    needs: [rspec-plan, rspec-shard, rspec-coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # The decision lives in a script so scripts/tests/ci-rspec-gate-test.sh can pin every case.
+      - name: The RSpec suite passed
+        env:
+          PLAN: ${{ needs.rspec-plan.result }}
+          MODE: ${{ needs.rspec-plan.outputs.mode }}
+          RUN: ${{ needs.rspec-shard.result }}
+          COVERAGE: ${{ needs.rspec-coverage.result }}
+        run: bash scripts/ci-rspec-gate.sh
 
   # Lint gates and the Ember build. The required check is `build-and-test` (the gate job at the end of
   # this workflow), which waits for this job AND the Ember shards.
@@ -485,8 +632,9 @@ jobs:
   # single linear pass. Gated to base=staging PRs, so it is skipped on develop and main PRs, which
   # is why it is a REQUIRED check on the `staging` branch protection ONLY: requiring it on develop
   # would be pointless (a skipped job's check counts as passing, as the build-and-test note below
-  # says), never a gate there. rspec already runs the full backend suite un-sharded on every PR,
-  # so no new backend job is needed here. Honors the ember-shard-scope classifier like the rest of
+  # says), never a gate there. The backend needs no job here: `rspec` runs the full suite in one
+  # process (rspec-full) on every PR to staging or main and every protected-branch push, and only
+  # shards on PRs to develop (see rspec-plan). Honors the ember-shard-scope classifier like the rest of
   # the Ember pipeline, so a docs/audit-only promotion is not charged a full ~75 min run.
   ember-full-serial:
     needs: ember-shard-scope
@@ -816,6 +964,10 @@ jobs:
       # YAML parser and runs the classifier in Node; no PyYAML.
       - name: Run frontend-scope classifier tests
         run: python3 scripts/frontend-scope-classifier.test.py
+
+      # Pins the decision of the required `rspec` gate job (scripts/ci-rspec-gate.sh).
+      - name: Run rspec gate tests
+        run: bash scripts/tests/ci-rspec-gate-test.sh
 
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)

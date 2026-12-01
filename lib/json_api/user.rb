@@ -15,6 +15,11 @@ module JsonApi::User
     meta
   end
     
+  # True when the viewer is the account itself (a saved record with the same id).
+  def self.own_record?(user, viewer)
+    viewer.respond_to?(:id) && viewer.id.present? && viewer.id == user.id
+  end
+
   def self.build_json(user, args={})
     json = {}
     
@@ -30,7 +35,16 @@ module JsonApi::User
     
     if args.key?(:permissions)
       json['permissions'] = user.permissions_for(args[:permissions])
-      json['admin'] = true if user.admin?
+      # Sent only on the user's own record, like site_admin below. Under masquerade the acted-as user
+      # is the viewer (ApplicationController sets @api_user to them), so their record is their own.
+      json['admin'] = true if own_record?(user, args[:permissions]) && user.admin?
+      # Site admin (settings['admin']) is narrower than admin? (which also counts admin-organization
+      # managers). System Settings shows its site-wide scopes only for this; the server still
+      # enforces it (Api::SystemSettingsAccess#require_site_admin!). Sent only on the user's own
+      # record, always as true or false, so a revoked admin's cached record is overwritten.
+      if own_record?(user, args[:permissions])
+        json['site_admin'] = user.settings['admin'] == true
+      end
     end
         
     if json['permissions'] && json['permissions']['model']
@@ -533,6 +547,12 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
     # Exposed for registration (COPPA): lets the client detect pending consent even if response meta is not matched.
     json['coppa_parental_consent_pending'] = true if user.coppa_parental_consent_pending?
     json['coppa_parental_consent_revoked'] = true if user.coppa_parental_consent_revoked?
+    # A school handed this child back and no parent has consented yet (#1063): AI stays off.
+    # Sent as true or false, so a client holding an earlier true sees the block lift, and only to
+    # someone who can supervise or edit the account, since it reveals age and consent status.
+    if json['permissions'] && (json['permissions']['supervise'] || json['permissions']['edit'])
+      json['school_handoff_ai_blocked'] = !!user.school_handoff_blocks_ai?
+    end
     # EU registration / AI parental-consent flags (GDPR Art. 8 AI enablement).
     country = user.registration_country
     json['country'] = country if country.present?
@@ -577,8 +597,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
     # else is offered a way to agree while looking at this account. `route` says who
     # can give it: the account ('self'), its district ('organization') or a parent
     # or guardian ('parent').
-    viewer = args[:permissions]
-    if viewer.respond_to?(:id) && viewer.id.present? && viewer.id == user.id
+    if own_record?(user, args[:permissions])
       json['ai_consent_required'] = FeatureFlags.ai_consent_blocks_ai_for?(user)
       json['ai_consent_route'] = if Organization.ai_consent_orgs_for(user).any?
         'organization'

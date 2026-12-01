@@ -196,6 +196,13 @@ task "scheduler:dispatch" => :environment do
       "#{count} stale sessions purged"
     end
 
+    # AiFocusWordSet retention: AI-generated sets are deleted 12 months after creation, the same
+    # rule as AI request logs (#1282). See AiFocusWordSet.purge_old_sets!.
+    run_task.call("purge_old_ai_focus_word_sets") do
+      count = AiFocusWordSet.purge_old_sets!
+      "#{count} AI focus word sets purged (12-month retention)"
+    end
+
     run_task.call("redact_old_ai_api_log_ips") do
       count = AiApiLog.redact_old_ip_addresses!
       "#{count} AI log IPs redacted"

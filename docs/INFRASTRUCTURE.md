@@ -448,7 +448,7 @@ page (`/offline-shell`) and the files it loads; board data is already on the dev
 
 ## Development environment
 
-WSL2; Ruby 3.4.4 (`.ruby-version`); Node 22 (`.nvmrc`); Ember 5.12; Rails per Gemfile;
+WSL2; Ruby 3.4.13 (`.ruby-version`); Node 22 (`.nvmrc`); Ember 5.12; Rails per Gemfile;
 Bundler and npm. AI tooling: Claude Code (rules in `CLAUDE.md`), Codex (`AGENTS.md`),
 Copilot (`.github/copilot-instructions.md`); project MCP servers in `.mcp.json`.
 

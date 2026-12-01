@@ -84,7 +84,7 @@ module Uploader
       return nil
     end
     if action == 'delete_retry'
-      # Uploadable#schedule_remote_removal_if_unique (uploadable.rb:137) checked the URL was unused
+      # Uploadable#schedule_remote_removal_if_unique (uploadable.rb:148) checked the URL was unused
       # at destroy time; a retry can run months later, after a record reuses the URL.
       in_use = remote_path_in_use?(path)
       Rails.logger.warn("Uploader.retry_remote_delete: object in use again; deferred delete dropped") if in_use
@@ -611,11 +611,54 @@ module Uploader
     failed == 0
   end
 
-  def self.remote_remove(url, checksum=nil)
+  # The bucket key an uploads-bucket address names, from either S3 form or the CDN form.
+  def self.remote_key_for(url)
     remote_path = url.sub(/^https:\/\/#{ENV['UPLOADS_S3_BUCKET']}\.s3\.amazonaws\.com\//, '')
     remote_path = remote_path.sub(/^https:\/\/s3\.amazonaws\.com\/#{ENV['UPLOADS_S3_BUCKET']}\//, '')
     remote_path = remote_path.sub(/^#{ENV['UPLOADS_S3_CDN']}/, '')
-    remote_path = remote_path.sub(/^\//, '')
+    remote_path.sub(/^\//, '')
+  end
+
+  # Whether a picture, sound or video row still names the file an address names: in any form a row stores for that key
+  # (remote_path_in_use?), or by exactly this address. A row can name another row's file (any uploads-bucket address is
+  # accepted, Uploadable#process_url), so a file is in use if ANY of the three kinds still names it.
+  def self.remote_url_in_use?(url)
+    remote_path_in_use?(remote_key_for(url)) || [ButtonImage, ButtonSound, UserVideo].any? { |klass| klass.where(url: url).exists? }
+  end
+
+  # An upload key a picture, sound or video row was uploaded under (Uploadable#full_filename: the kind's folder, the
+  # row id's digits as folders, then "<global id>-<sha512>", then an extension or a transcode suffix).
+  MEDIA_KEY = /\A(images|sounds|videos)\/((?:\d\/)+)\d+_(\d+)(?:_\w+)?-\h{128}[^\/]*\z/
+  MEDIA_KEY_CLASSES = {'images' => 'ButtonImage', 'sounds' => 'ButtonSound', 'videos' => 'UserVideo'}.freeze
+
+  # The row a media key was uploaded for, as [class name, database id]; nil for any other key (extras/ files, other
+  # folders, a key whose folder digits do not match its id).
+  def self.media_key_owner(key)
+    m = key.to_s.match(MEDIA_KEY)
+    return nil unless m && m[2].delete('/') == m[3]
+    [MEDIA_KEY_CLASSES[m[1]], m[3].to_i]
+  end
+
+  # Whether destroying a row may delete the file its address names. Called inside the destroy's transaction
+  # (Uploadable#schedule_remote_removal_if_unique), where the destroyed row is already gone:
+  # - only a key in a media folder (images/, sounds/, videos/), with no dot segments, escapes or control characters:
+  #   anything else in the bucket (button sets and logs under extras/) is never deleted this way;
+  # - never a derived `.raster.png` (made from an uploaded SVG, uploadable.rb raster_url). Nothing deletes rasters
+  #   today; deleting a raster with its own upload is follow-up work, not this check;
+  # - for an upload key (media_key_owner), only when the row that uploaded it no longer exists;
+  # - and only when no picture, sound or video row still names it (remote_url_in_use?).
+  def self.removable_by_destroyed_row?(url)
+    key = remote_key_for(url)
+    return false unless key.match?(/\A(images|sounds|videos)\//)
+    return false if key.split('/').any? { |seg| seg == '.' || seg == '..' } || key.match?(/[%[:cntrl:]]/) # no key the app writes has these
+    return false if key.match?(/\.raster\.png\z/i)
+    owner = media_key_owner(key)
+    return false if owner && owner[0].constantize.where(id: owner[1]).exists?
+    !remote_url_in_use?(url)
+  end
+
+  def self.remote_remove(url, checksum=nil)
+    remote_path = remote_key_for(url)
     unless remote_path.match(/\w+\/.+\/\w+-\w+(\.\w+)?$/) || remote_path.match(/^extras/) || transcoded_thumbnail_key?(remote_path) || transcoded_output_chain_key?(remote_path)
       raise "scary delete, not a path I'm comfortable deleting: #{remote_path}"
     end
@@ -661,6 +704,20 @@ module Uploader
     url
   end
   
+  # The bucket-to-CDN prefixes fronted_url applies, as [from, to] pairs, for clients that
+  # must rewrite addresses fronted_url never saw (stored button-set files). Same ENV pairs and
+  # both address forms as fronted_url; a bucket without a CDN is left out.
+  def self.fronted_url_map
+    maps = [[ENV['UPLOADS_S3_BUCKET'], ENV['UPLOADS_S3_CDN']], [ENV['OPENSYMBOLS_S3_BUCKET'], ENV['OPENSYMBOLS_S3_CDN']]]
+    res = []
+    maps.each do |bucket, cdn|
+      next unless bucket.present? && cdn.present?
+      res << ["https://#{bucket}.s3.amazonaws.com/", cdn + "/"]
+      res << ["https://s3.amazonaws.com/#{bucket}/", cdn + "/"]
+    end
+    res
+  end
+
   def self.signed_download_url(url)
     remote_path = url.sub(/^https:\/\/#{ENV['STATIC_S3_BUCKET']}\.s3\.amazonaws\.com\//, '')
     remote_path = remote_path.sub(/^https:\/\/s3\.amazonaws\.com\/#{ENV['STATIC_S3_BUCKET']}\//, '')

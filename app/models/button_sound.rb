@@ -154,8 +154,8 @@ class ButtonSound < ApplicationRecord
         bs.settings['extra_transcoding_attempts'] ||= 0
         bs.settings['extra_transcoding_attempts'] += 1
         bs.schedule_transcoding(true)
-        # schedule_transcoding queues nothing without a full_filename (media_object.rb:85)
-        scheduled += 1 if bs.settings['full_filename']
+        # schedule_transcoding queues only once the file is at its own S3 key (MediaObject#stored_at_full_filename?)
+        scheduled += 1 if bs.stored_at_full_filename?
       end
     end
 
@@ -166,7 +166,7 @@ class ButtonSound < ApplicationRecord
         bs.settings['extra_transcoding_attempts'] ||= 0
         bs.settings['extra_transcoding_attempts'] += 1
         bs.schedule_transcoding(true)
-        scheduled += 1 if bs.settings['full_filename']
+        scheduled += 1 if bs.stored_at_full_filename?
       end
     end
     scheduled

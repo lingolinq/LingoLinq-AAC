@@ -141,12 +141,17 @@ module Uploadable
     true
   end
   
+  # Runs inside the destroy's transaction, where the destroyed row is already gone. If the job cannot be queued, the
+  # error rolls the destroy back. A job already queued is not withdrawn if a later step rolls the destroy back (as
+  # before this check existed). The file is deleted only when this row may delete it
+  # (Uploader.removable_by_destroyed_row?); a kept file is logged by the row's class and id, never by its key.
   def schedule_remote_removal_if_unique
     if self.url && self.removable
-      if self.class.where(:url => self.url).count == 0
+      if Uploader.removable_by_destroyed_row?(self.url)
         Worker.schedule(Uploader, :remote_remove, self.url)
-        true
+        return true
       end
+      Rails.logger.info("Remote removal not scheduled for #{self.class.name} #{self.global_id}: not this record's unused media upload")
     end
     false
   end
@@ -336,8 +341,8 @@ module Uploadable
         self.settings['data_uri'] = nil
         self.settings['pending_url'] = nil
         self.data = nil if self.respond_to?(:data=)
-        # A failed attempt already ran transcoding against a file that was not in S3 (MediaObject
-        # schedules it on full_filename's first save); let this save schedule it again.
+        # Records whose upload failed before transcoding waited for S3 (MediaObject#schedule_transcoding,
+        # #1242) can still carry transcoding_attempted from that attempt; let this save schedule it again.
         self.settings.delete('transcoding_attempted') if self.settings['upload_failed_at'] && self.respond_to?(:schedule_transcoding)
         clear_upload_failure
         self.save
@@ -367,6 +372,23 @@ module Uploadable
     end
   ensure
     @uploading_to_remote = false
+  end
+
+  # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
+  # (lib/embedded_image_repair.rb). Only a record still embedded (url nil) and marked failed, under the
+  # cap and past its back-off, is scheduled; the attempt is counted before the job is queued. Returns
+  # true when it scheduled the upload.
+  def retry_upload!
+    return false unless self.url.nil? && self.settings && self.settings['upload_failed_at']
+    failures = self.settings['upload_failures'].to_i
+    return false if failures >= UPLOAD_RETRY_LIMIT
+    last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
+    return false if last > ((2 ** failures).hours - 5.minutes).ago.to_i
+    self.settings['upload_failures'] = failures + 1
+    self.settings['upload_retry_at'] = Time.now.to_i
+    self.save
+    self.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
+    true
   end
 
   # New picture data starts over: a stale failure count must not hold back its upload.
@@ -649,16 +671,7 @@ module Uploadable
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
-        next unless record && record.url.nil? && record.settings && record.settings['upload_failed_at']
-        failures = record.settings['upload_failures'].to_i
-        next if failures >= UPLOAD_RETRY_LIMIT
-        last = [record.settings['upload_failed_at'].to_i, record.settings['upload_retry_at'].to_i].max
-        next if last > ((2 ** failures).hours - 5.minutes).ago.to_i
-        record.settings['upload_failures'] = failures + 1
-        record.settings['upload_retry_at'] = Time.now.to_i
-        record.save
-        record.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
-        scheduled += 1
+        scheduled += 1 if record && record.retry_upload!
       end
       scheduled
     end

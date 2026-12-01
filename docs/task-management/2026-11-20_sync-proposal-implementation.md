@@ -432,3 +432,8 @@ Kept out of the public repo; in the private notes. Adversarially reviewed 2026-1
   downloaded boards but no pictures names the boards, or it would read "Nothing new". Fixed on the way: a sounds-only
   sync said "Nothing new to download". 113 targeted tests pass; `en.json` regenerated from develop's (33 keys).
   Compression (1.4) dropped from this branch.
+- 2026-11-30: merged develop (eeb84453a) into the branch; one conflict, `entry_copy`'s key list in
+  `utils/sync_log_store.js` (develop's #1390 added `seq`, this branch `counters`): kept both. ESLint todo gate 0 new,
+  template lint clean, locale JSON valid with no key lost or changed. Lesson added to learnings-archive/2026-11.md.
+  Scope for review: the proposal, phase 0.2 (measurement) and 0.1 (counters and the summary line); phases 1 to 3
+  follow in their own PRs.

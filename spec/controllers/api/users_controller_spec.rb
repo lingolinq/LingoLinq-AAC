@@ -95,6 +95,65 @@ describe Api::UsersController, :type => :controller do
       expect(json['user']['user_token']).to_not eq(nil)
     end
     
+    it "should mark a site admin's own record with site_admin, which System Settings reads" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['site_admin']).to eq(true)
+    end
+
+    it "should send site_admin false on a non-admin's own record" do
+      token_user
+      get :show, params: {:id => 'self'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['site_admin']).to eq(false)
+    end
+
+    it "should not send site_admin when someone else reads a site admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].key?('site_admin')).to eq(false)
+    end
+
+    it "should mark an admin's own record with admin" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      json = assert_success_json
+      expect(json['user']['admin']).to eq(true)
+    end
+
+    it "should not send admin when a signed-out caller reads an admin's record" do
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
+    it "should not send admin when another signed-in user reads an admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
     it "should return self information with a limited api scope" do
       token_user
       @device.developer_key_id = 1
@@ -2250,7 +2309,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       expect(u.reload.coppa_needs_parent_email?).to eq(true)
       post :resend_parental_consent, params: {
         :client_id => 'browser',
@@ -2285,7 +2344,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       expect(u.reload.coppa_needs_parent_email?).to eq(true)
       expect(UserMailer).to receive(:schedule_parent_consent_delivery).with(:parental_consent_request, u.global_id).once
       post :submit_parental_consent_email, params: {
@@ -2319,7 +2378,7 @@ describe Api::UsersController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       post :submit_parental_consent_email, params: {
         :client_id => 'browser',
         :client_secret => token,
