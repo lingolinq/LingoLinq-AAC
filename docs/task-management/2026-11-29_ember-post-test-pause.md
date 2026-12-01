@@ -618,3 +618,89 @@ next to `capabilities.queued_db_actions` (outside `functions`, so function_maker
 - Lint: eslint on the three changed files clean; capabilities.js has no `.eslint-todo` rows, so the line shift moves
   no baseline entry. (A full `lint:js:ci` run here was polluted by a leftover local `dist-test/` folder; CI has none.)
 Next: plan step 1, probe v2 on the trial branch with both fixes cherry-picked.
+
+## Plan step 1: probe v2 (trial branches only; 2026-11-30)
+
+Probe branch `traci/test/late-work-probe` (#1440) merged #1420's local head 846d3c5f8 (both leak fixes); baseline
+`traci/test/late-work-probe-baseline` (#1442) gets the identical probe files. New in v2
+(`tests/helpers/late-work-probe.js`):
+- Ownership carried through IndexedDB, XHR, FileReader and WebSocket callbacks (on* setters and listeners).
+- LATE-LISTENER: a window/document listener an ended test left attached, when it fires (not re-owned, so jQuery's
+  single document dispatcher cannot swamp the other counts).
+- LATE-EFFECT: what leftover work does: storage writes, IndexedDB put/add/delete/clear/open/deleteDatabase,
+  xhr.send, fetch, $.ajax.
+- STATE-LEFT: localStorage, cookie and window globals at a test's start vs after its teardown.
+- Frames: the bundle has no per-module file names, so the old file filter never matched; probe frames are now
+  dropped by function name, anonymous frames kept, keys without line numbers (comparable across branches).
+- Controls (`late-work-probe control`): timer -> IndexedDB -> timer + IDB put, timer -> XHR listener -> timer +
+  xhr.send, a window listener left attached that writes storage, localStorage and a global left. All pass.
+Wrong turns, each found locally: (a) `Storage.prototype` is not the DOM class in the test page (the tests file
+failed to load, testem waited forever): the prototype now comes from `localStorage`; (b) a wrapper function around
+`$.ajax` dropped the helpers the app keeps on it (`meta_push`, `metas`, `upload_params_*`, utils/extras.js:440-522)
+and hung persistence-sync (bisected with a local `?lwpoff=` switch: only `ajax` mattered): now a transparent Proxy.
+Local sample (controls, dbman, persistence*, stashes, sync, app_state): 524 tests, 516 passed, 8 skipped, 0 failed.
+Not covered: IndexedDB contents a test leaves (writes by leftover work are covered), Ember singleton fields,
+postMessage between frames.
+Next (step 2): push both trial branches, read the summaries in both shards. Full serial is a separate trial.
+
+## Plan step 2: probe v2 measured in CI (2026-11-30)
+
+Runs: probe #1440 at 087731017 (#1420 + both leak fixes) run 46539885438; baseline #1442 at 199c85820 (develop
+eeb84453a) run 46539889930. Read from the RAW run-log archive (`/actions/runs/<id>/logs`): `gh run view --log` cut the
+probe's main log after test 2001. Totals: probe main 3397 / pass 3366 / skip 30 / fail 1, pool 1830 / 1818 / 7 / 0;
+baseline main 3374 / 3343 / 30 / 1, pool identical. The only failure in both is the known videoGrabber probe artifact.
+Controls passed in both main shards (all three tests ok). Summaries read at 3,200 (main) and 1,800 (pool).
+- LATE-ASSERT: controls only, both runs.
+- LATE-SCHED (delay >= 50 ms from leftover work, sync off): baseline 467 main / 266 pool; probe 8 main / 0 pool: 5
+  controls plus `Button` (backburner.later 100 ms via update_state x2, setTimeout 55 ms x1). To classify.
+- LATE-EFFECT (storage, IndexedDB, xhr, fetch, $.ajax by leftover work): controls only in the probe run; the baseline
+  adds create-board-new steppers' xhr/ajax (36), gone with #1420.
+- LATE-LISTENER: same in both (pre-existing). document click listeners left by `account-rail` and
+  `user/board-detail trial through folders` tests (Class.init) fire on later clicks (~14k / ~11k); a document keydown
+  listener added per app boot (Object.initialize, an initializer) is left by every booting test. No effects recorded.
+- STATE-LEFT: same in both (pre-existing); almost all `lingolinqStash-test` changed (stash write check), plus a few
+  persistence-sync stash keys.
+- LATE-RUN sources: what runs late without a recorded effect. With #1420 more of stashes' 500 ms persist/flush
+  `later` and the 1 s check_scanning timers run after their test. Caveat: summaries keep only the top 250 keys, so a
+  0 on the baseline side below the cap is not evidence of absence.
+Next (step 3): classify. First verify the "no effect" reading for the stash flush (does a late flush write anywhere the
+probe does not see?), then Button, then the leftover document listeners. #1420 stays held.
+
+## Plan step 3: classification so far (2026-11-30)
+
+- Stash timers (services/stashes.js): persist_object's and flush_db_id's 500 ms `later` only act when `done` is false;
+  outside an installed app `done` is set before the timer (CONFIRMED stashes.js:279-336), so a late run is a no-op.
+  db_persist returns on a destroyed service. NOTE: stashes writes localStorage by property assignment
+  (`localStorage[key] = ...`, stashes.js:83/340), which the probe's setItem hook cannot see.
+- app-state `_domainSync` (app-state.js:263) and `check_scanning`'s 1 s timer (app-state.js:2040) return on a destroyed
+  app-state; every app-state in tests comes from a per-test owner (grep: no other instances).
+- Empirical guard check (temporary local build, never committed, reverted; probe reported whether each guard let a LATE
+  call through): owner modules app_state, persistence, CreateBoardNewComponent, capabilities, frame_listener, session,
+  pictureGrabber, Button, User, Board, app-state services: 711 tests, 0 failed. Late calls blocked / passed:
+  check_scanning 6815 / 0, persist_object 2620 / 0, db_persist 586 / 0, _domainSync 403 / 0.
+- Button (`extra_actions`, utils/button.js:1364): late update_state sets its own test's Button and runs a page-wide
+  `.button[data-id='undefined']` lookup (the tests create buttons without ids) that cannot match. The guard build did not
+  see it run late locally, so this rests on reading only.
+- account-rail document click/keydown listeners: removed in willDestroy (account-rail.js:266-267), but the tests create
+  the component with factoryFor().create() and never destroy it. Late handler returns unless that orphan's menuOpen is
+  true. Harmless, accumulates; test-side fix, separate PR.
+- MUST FIX (pre-existing, not from #1420): instance-initializers/keyboard-activation.js:58 adds a document keydown
+  handler per app-instance boot and never removes it. In tests they accumulate; each calls `el.click()` on
+  Space/Enter for a role=button/role=link/tabindex element, so a later test's key press clicks once per earlier boot.
+  Next: red test (two tests in one module, the second counts clicks from one Space), fix at source (remove the
+  listener when the app instance is destroyed), falsify. Where it lands (#1420 or its own PR): Traci to decide.
+
+## keyboard-activation leak fixed (Traci 2026-11-30: fold into #1420)
+
+Facts: `initialize` was called with the app instance but ignored it; nothing else imports the module (grep); Ember
+5.12 and `registerDestructor` already used the same way in instance-initializers/offline-shell.js (CONFIRMED).
+Fix (a06ca612a): `registerDestructor(appInstance, ...)` removes the handler when the instance is destroyed. Production
+keeps its one handler for the page's life.
+Test `tests/unit/instance-initializers/keyboard-activation-test.js`: test 1 boots an instance; test 2 focuses a
+role=button in #ember-testing, sends one Space keydown, expects 1 click. RED on the unfixed build: 2 (the earlier
+instance's handler); this build is also the falsification (no destructor = the old code). GREEN with the fix.
+Sweep with the fix: the new module plus every test file that mentions keydown (classic-rail-dropdown, section-menu,
+OrganizationsController, bound-select search x2, the sentence bar hears select, boards-layout-toggle): 48 tests, 48
+passed; the new test ran 41st, after 40 booting tests, and still saw one click.
+Next: probe run in CI with this fix to confirm the per-boot keydown listeners are gone; then step 4 review of what is
+left (account-rail tests' undestroyed components: separate, harmless).
