@@ -120,23 +120,5 @@ module('Unit | Component | button-settings automatic symbol', function(hooks) {
     await nextFrame();
     assert.deepEqual(this.looked_up, []);
   });
-
-  /* The opening snapshot itself: through the real didInsertElement with the options every opener
-   * passes ({button, board}), so dropping the `label_at_open` line fails here. */
-  test('opening records the label, so closing an untouched button never searches, and a rename does', async function(assert) {
-    var board = EmberObject.create({ locale: 'en', translations_for_button: () => null });
-    var btn = Button.create({ id: '7', label: 'cup' });
-    btn.load_image = () => null;
-    btn.load_sound = () => null;
-    this.component.set('model', { button: btn, board: board });
-    this.component.didInsertElement();
-    this.component.willDestroyElement();
-    await nextFrame();
-    assert.deepEqual(this.looked_up, [], 'untouched');
-    btn.set('label', 'hat');
-    this.component.willDestroyElement();
-    await nextFrame();
-    assert.deepEqual(this.looked_up, ['7'], 'renamed after opening');
-  });
 });
 

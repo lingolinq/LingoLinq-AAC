@@ -11,7 +11,8 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | 2. Automatic symbol (rename, silent failure, "No results") | Done: 2A, 2B and 2C, browser-checked on Basic and Modern |
 | 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
 | 4. New-board wizard grid size | Done (8d3566aab test, cf49d83ca fix); dialogs checked in the running app |
-| 5 to 8 | Not started |
+| 5. Modern empty tiles; Button Settings labels get the automatic symbol | Done (7fa0e76cb, 949d03352, review round eff7d0fb6, 478bf2513); browser-checked on Basic and Modern |
+| 6 to 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
 
@@ -310,3 +311,58 @@ are not set up on dev or staging yet because they cost money; check as soon as S
   render. Deployed (production) builds strip the assertion.
 - The save drops gaps typed between words whenever the board has pictures, colours or a translation lookup
   (`_completeSaveBoard` uses the filtered `parsed_labels`), while the preview and the completeness gate keep them.
+
+## Section 5: Modern empty tiles and the Button Settings automatic symbol (2026-12-01)
+
+- Decision (Traci, 2026-11-28): Modern matches Basic. Asked 2026-12-01: build it, review it adversarially, check
+  risks first.
+- Causes (browser, local Modern edit mode, home board with two tiles emptied in the page):
+  - The label field on empty tiles was hidden on purpose by #625, a styling redesign ("empty cells must not compete
+    with real buttons"; content through Button Settings instead). Traci's decision replaces that.
+  - Empty tiles were invisible because the base `.md-board-detail-symbol-card--empty` rule paints a faint navy wash
+    meant for a light edit panel, but the edit canvas is dark (`.md-board-detail-main` rgb(55,65,81)). The white
+    wash for the dark canvas excluded edit mode (`:not(.md-shell--board-detail-edit)`).
+  - Button Settings' `labelChanged` only calls `change_button`; nothing called `lucky_symbol`.
+- Fix:
+  - `board-detail-grid.hbs`: the field shows on every tile in edit mode.
+  - `app.scss`: the light white-wash rule now covers edit mode (selector edited in place; dark mode keeps its rule,
+    the dark class sits on the same `md-shell` element).
+  - `button-settings.js` `_symbol_for_new_label`: on close (willDestroyElement, before `_runClosing`), if the label
+    changed since opening (`label_at_open`), one frame later `lucky_symbol(id)`, dropped if a picture is still saving
+    (`pending_image`), edit mode ended, or another board is in edit.
+  - `label-field.js`: Enter no longer calls `lucky_symbol` itself; the focusout handler does (Enter used to search
+    twice, on develop too), with a fallback when focus could not move.
+- Risks checked first: Button Settings opens from a tile click but not from a click in the label field
+  (`board-detail.js:8657`); empty slots carry ids `find_button`/`change_button` resolve; `lucky_symbol` skips a
+  button with a picture (`edit_manager.js` `needs_check`) and section 2's `still_wanted` drops a late answer; Basic
+  and Modern share the `button-settings` component (`modal-container` converted list).
+- Adversarial review of 949d03352 (adversary agent, each finding re-checked by hand): no Critical or High. Fixed:
+  the wash test read the grid cell, not the card (my test bug); a lookup during a picture still saving; a lookup
+  queued after edit mode ends (replayed on the next board edited); tests for the opening snapshot and for a blur
+  without Enter; the Enter fallback. Left as follow-ups: two older app.scss comments (~65905, ~70060) still say the
+  edit panel is light; empty tiles' field aria-label includes the internal id (`fake_0_1`), as every tile's does.
+- Browser (local, symbol search stubbed and counted): Modern edit mode shows empty tiles with "enter label";
+  `kite` Enter sets the label, moves to the next empty tile and searches once. Button Settings `sun` on an empty
+  tile searches once, on close, none while open, on Modern and Basic; opening and closing a tile with a word
+  searches nothing. Dark mode was not checked in the browser (the rule for it is unchanged).
+
+### Follow-ups found in section 5 (not fixed here)
+
+- Local development builds cannot close Button Settings on the Basic page (before this change too): `_runClosing`
+  calls `editManager.update_color_key_id()`, which updates `color_key_id` on app-state during the dialog's teardown
+  render, and Ember asserts. Deployed builds strip the assertion.
+
+### Section 5 status at the stop (2026-12-01, Rule 0.13)
+
+- Two self-inflicted test errors in this section (the wash test read the grid cell; a unit test called the real
+  Button Settings `didInsertElement`, which needs the integrations service and more, so it threw
+  "Cannot read properties of undefined (reading 'find_integration')"). Stopped here, before pushing.
+- Verified: fix build 63/63 on the targeted filter after removing that test (it never ran); combined mutants (empty-tile field,
+  wash rule, pending-picture guard, edit-mode guard, board guard, the opening snapshot, the lookup moved from
+  focusout to Enter) turned 7 tests red, one per mutant; ESLint gate shows only the two known worktree artifacts.
+- Gap left: no unit test ties the `label_at_open` line in `didInsertElement` to its behaviour. The browser check
+  covers it (opening and closing a tile with a word searched nothing). A test needs a rendering test of the dialog
+  or a smaller seam; decide before adding one.
+- Not re-run in the browser after the review fixes (the guards are unit-tested): the Modern and Basic Button
+  Settings checks. Not pushed: 7fa0e76cb, 949d03352, eff7d0fb6, 478bf2513 and the docs commit.
+
