@@ -38,4 +38,19 @@ QUnit.module('Integration | board-detail-grid empty tiles in edit mode', functio
     var bg = window.getComputedStyle(document.querySelector('.md-board-detail-symbol-card[data-id="b2"]')).backgroundColor;
     assert.strictEqual(bg, 'rgba(255, 255, 255, 0.5)', `got ${bg}`);
   });
+
+  QUnit.test('dark mode keeps its own empty-tile wash in edit mode', async function(assert) {
+    await render(hbs`
+      <div class="md-shell md-shell--board-detail md-shell--board-detail-edit md-board-detail--dark">
+        <BoardDetailGrid @board={{this.board}} @orderedButtons={{this.ordered}} @editMode={{true}} @labelsEditable={{true}} />
+      </div>`);
+    var bg = window.getComputedStyle(document.querySelector('.md-board-detail-symbol-card[data-id="b2"]')).backgroundColor;
+    assert.strictEqual(bg, 'rgba(255, 255, 255, 0.08)', `got ${bg}`);
+  });
+
+  QUnit.test('a tile with only a picture keeps its label field', async function(assert) {
+    this.set('ordered', [[{ id: 'p1', label: '', image_url: '/images/square.svg' }]]);
+    await render(hbs`<BoardDetailGrid @board={{this.board}} @orderedButtons={{this.ordered}} @editMode={{true}} @labelsEditable={{true}} />`);
+    assert.dom('[data-id="p1"] .md-board-detail-symbol-card__label-input').exists();
+  });
 });

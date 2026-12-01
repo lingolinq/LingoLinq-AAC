@@ -127,4 +127,19 @@ module('Integration | Component | label-field keyboard', function(hooks) {
     input('1').blur();
     assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1']);
   });
+
+  /* When focus cannot move to the next empty tile, the field lets go so its one focusout starts the
+   * lookup (label-field.js Enter fallback); _focusTileLabel's frame re-check then moves focus on. */
+  test('Enter when the next tile cannot take focus still looks up once', async function(assert) {
+    await renderGrid();
+    var next = input('3');
+    var realFocus = next.focus;
+    next.focus = function() {};
+    input('1').focus();
+    await fillIn(input('1'), 'cup');
+    await triggerKeyEvent(input('1'), 'keydown', 'Enter');
+    next.focus = realFocus;
+    assert.notStrictEqual(document.activeElement, input('1'), 'the field let go');
+    assert.deepEqual(this.looked_up.filter((id) => id === '1'), ['1']);
+  });
 });
