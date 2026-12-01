@@ -102,7 +102,7 @@ sessions, account isolation and billing. The PR gets the dual review (consent is
     account's own consent gives 1.
 - A first version of the district example failed with correct code: it set "not called" and then "called" on the
   predictor in one example. Split into two examples, both pass (see the lesson).
-- Not in this PR, listed in the PR body: the communicator's "Allow AI features" setting and their organization's AI
-  switch are checked by the client but not by the server (waiting on Traci, because it changes an existing #1180
-  example's setup); who the predictor treats as the person the data belongs to; the client's cache and pause do
-  not track who is being spoken for.
+- Not in this PR, by Traci's decision (2026-12-01), listed in the PR body as follow-ups: the communicator's "Allow AI
+  features" setting and their organization's AI switch are checked by the client but not by the server; who the
+  predictor treats as the person the data belongs to; the client's cache and pause do not track who is being spoken
+  for.
