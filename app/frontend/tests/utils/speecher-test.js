@@ -447,23 +447,6 @@ describe('speecher', function() {
         expect(audio.playCalled).toEqual(true);
       });
     });
-    // A sentence replay (a collection) is deliberate, not a double tap. Offline, a tap and the replay play the same
-    // device address, so the 1 s check used to swallow the replay's first sound and leave the collection stuck
-    // (review of #1422).
-    it("should play the same audio URL within 1 second when it is part of a sentence replay", function() {
-      speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3");
-      waitsFor(function() { return audio.playCalled; });
-      runs(function() {
-        audio.playCalled = false;
-        audio.lastListener = null;
-        speecher.speaking_from_collection = 'replay-1';
-        speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3", 'text', 'replay-1');
-      });
-      waitsFor(function() { return audio.playCalled; });
-      runs(function() {
-        expect(audio.playCalled).toEqual(true);
-      });
-    });
     it("should allow a different audio URL within 1 second", function() {
       speecher.speak_audio("http://sound.com/hello.mp3");
       waitsFor(function() { return audio.playCalled; });
@@ -1377,5 +1360,49 @@ describe('speecher warm_voice', function() {
     speecher.warm_voice_on_touch();
     document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
     expect(calls).toEqual(1);
+  });
+});
+
+// Placed last so the ESLint baseline rows above keep their lines.
+describe('speecher speak_audio in a sentence replay', function() {
+  var audio = null;
+  beforeEach(function() {
+    speecher.audio = {};
+    speecher.scope = window;
+    speecher.sounds = {};
+    speecher.last_spoken_audio_url = null;
+    speecher.last_spoken_audio_time = 0;
+    speecher.speaking_from_collection = null;
+    if (!capabilities.output || typeof capabilities.output.set_target !== 'function') {
+      capabilities.output = capabilities.output || {};
+    }
+    stub(capabilities.output, 'set_target', function() { return RSVP.resolve(); });
+    audio = fakeAudio();
+    stub(speecher, 'assert_audio', function() { return { audio: audio, speak_id: 1 }; });
+  });
+
+  afterEach(function() {
+    try { speecher.stop('all'); } catch (e) { /* mid-teardown */ }
+    speecher.speaking_from_collection = null;
+    speecher.audio = {};
+    speecher.sounds = {};
+  });
+
+  // A sentence replay (a collection) is deliberate, not a double tap. Offline, a tap and the replay play the same
+  // device address, so the 1 s check used to swallow the replay's first sound and leave the collection stuck
+  // (review of #1422).
+  it("should play the same audio URL within 1 second when it is part of a sentence replay", function() {
+    speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3");
+    waitsFor(function() { return audio.playCalled; });
+    runs(function() {
+      audio.playCalled = false;
+      audio.lastListener = null;
+      speecher.speaking_from_collection = 'replay-1';
+      speecher.speak_audio("filesystem:http://localhost/persistent/sound/1/hello.mp3", 'text', 'replay-1');
+    });
+    waitsFor(function() { return audio.playCalled; });
+    runs(function() {
+      expect(audio.playCalled).toEqual(true);
+    });
   });
 });
