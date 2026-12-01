@@ -16,7 +16,9 @@
 // This was previously scoped to the landing-alt route only
 // (routes/landing-alt.js#_installSpaceActivation). Globalizing it.
 
-export function initialize() {
+import { registerDestructor } from '@ember/destroyable';
+
+export function initialize(appInstance) {
   if (typeof document === 'undefined') { return; }
 
   function isActionable(el) {
@@ -56,6 +58,12 @@ export function initialize() {
   }
 
   document.addEventListener('keydown', handler);
+  // The handler ends with the instance that added it. A production instance lives as long as the page, so nothing
+  // changes there; each test boots its own instance, and a handler left by an earlier one clicked the focused control
+  // again (tests/unit/instance-initializers/keyboard-activation-test.js).
+  if (appInstance) {
+    registerDestructor(appInstance, function() { document.removeEventListener('keydown', handler); });
+  }
 }
 
 export default {

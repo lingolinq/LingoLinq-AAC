@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
 import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
@@ -11,6 +12,7 @@ import { start_talking_now, STARTER_BOARD_KEY } from 'frontend/utils/tours/start
    tour (1 min) link." The board choices are found by their ACTIONS, not their wording. */
 module('Unit | Utility | tours | communicator welcome', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var text = function(html) {
     var d = document.createElement('div'); d.innerHTML = html.replace(/<br\s*\/?>/gi, ' ');
     return d.textContent.replace(/\s+/g, ' ').trim();
