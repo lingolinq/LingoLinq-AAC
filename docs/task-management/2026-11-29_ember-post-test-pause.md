@@ -820,3 +820,26 @@ assertion; cancel_pending_messages not returning its count -> log test red on "s
 tests stayed green, as expected (the cancel still happens).
 Note: CI run 46580726999 (b87fc83ae) shows `rspec` failure only because the run was cancelled when 1e69e1e1b was
 pushed (rspec shards cancelled at 05:13, gate then failed); no test failed.
+
+## Adversarial review of the last commits (45e99c7b7..494ea29cf) and what changed (2026-12-01, UTC)
+
+PII preflight exit 0. `REVIEWED=range 45e99c7b7 (45e99c7b728dd8751b128fae6a578c729a87e6ff) ... 494ea29cf (494ea29cf84d31b83727964d451f434b28e00181) in /home/tracid/LingoLinq-AAC-2b`
+Verdict: ship, 5 Low (4 CONFIRMED, 1 PLAUSIBLE), no production change. Traci: fold them all in, then stop the rounds.
+1. The log test exercised only the sync half of the count; a fullscreen cancel returning 0 survived. Corrections to
+   this log and to commit c789a1726's message: "cancel not returning its count -> log test red" covered the sync count
+   only.
+2. The test name in the log line was not checked.
+3. speak-mode-leftovers.js said runBootTimersNow "drains" earlier timers; it skips them (boot-timers.js). The uncaught
+   window is anything an earlier test's leftover work starts after the global beforeEach, until that test's afterEach.
+   jasmine.js said the found leftover work "is stopped at its source"; only keyboard-activation is.
+4. Correction: the "900 ms deadline, the next send is due at 1,000 ms" in this log (section "Review follow-ups done
+   here") and in c789a1726's message is wrong: waitUntil's timeout sums its nominal poll intervals, not wall-clock time
+   (node_modules/@ember/test-helpers .../wait-until.js), and the next re-send is due about 500 ms after the previous one
+   ran. The outcome is safe: a slow runner fails with the timeout message or on the exact count, never passes wrongly.
+5. PLAUSIBLE: the log test assumed nothing pending at its start; it now counts from what was pending.
+Fixed together: the log test leaves a sync re-send and a fullscreen check pending, expects before + 2, both sets
+emptied, and a line ending with the current module and test name; comments reworded. Sample (same filter as before):
+796 tests, 792 passed, 4 skipped, 0 failed. Mutants, one build each, restored from copies with hashes checked:
+fullscreen cancel returning 0 -> red on "counted the pending re-send and the pending fullscreen check"; the log line
+without the test name -> red on "names the test it ran before", with the earlier assertions passing.
+By Traci's decision, no further review round on this last commit (test assertions and comments only).
