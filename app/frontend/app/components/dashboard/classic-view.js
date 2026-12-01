@@ -716,6 +716,9 @@ export default AuthenticatedView.extend({
       _this.set('deviceBoards', records);
     }, function() { /* device_board_list resolves an empty list on a failed read */ });
   }),
+  // Offline Speak with no board to open (authenticated-view.js, utils/offline_speak_landing.js): Basic's Boards on
+  // This Device is the Boards tab of this page, opened as a tab click opens it.
+  _openDeviceBoards() { this.send('set_index_nav', 'boards'); },
 });
 import { device_board_list, current_device_db_user } from '../../utils/offline_board_list'; // last, as in the controllers
 import offline_shell from '../../utils/offline_shell';

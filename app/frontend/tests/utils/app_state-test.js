@@ -3335,6 +3335,53 @@ describe('app_state', function() {
       });
     });
   });
+
+  // Offline Speak with no home board (docs/task-management/2026-12-01_offline-speak-no-home-board.md): Basic's Speak
+  // tile passes `when_no_board`. It is asked only where the person's own "no home board" message would show, and an
+  // answer of true means it took the tap, so no message. Kept at the end so the baselined lint rows do not shift.
+  describe('home_in_speak_mode when_no_board', function() {
+    var warned;
+    beforeEach(function() {
+      warned = 0;
+      stub(app_state, 'toggle_mode', function() { });
+      stub(modal, 'warning', function() { warned++; });
+      stubBoardTransition();
+      stashes.set('root_board_state', null);
+    });
+
+    it("lets the option take the tap instead of the message when there is no board to open", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      var asked = [];
+      app_state.home_in_speak_mode({ when_no_board: function(u) { asked.push(u); return true; } });
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("keeps the message when the option does not take the tap", function() {
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.home_in_speak_mode({ when_no_board: function() { return false; } });
+      expect(warned).toEqual(1);
+    });
+
+    it("never asks the option when there is a board to open", function() {
+      primeSpeakModeUser({ user_name: 'withhome', preferences: { home_board: { key: 'lingolinq/yesno' } } });
+      var asked = 0;
+      app_state.home_in_speak_mode({ when_no_board: function() { asked++; return true; } });
+      expect(asked).toEqual(0);
+      expect(app_state._testBoardTransitionKey).toEqual('lingolinq/yesno');
+    });
+
+    it("never asks the option for another person's missing home board (that message names them)", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var other = LingoLinq.store.createRecord('user', { id: 'other-user', user_name: 'communicator', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(other, 'reload', function() { return RSVP.resolve(other); });
+      var asked = 0;
+      app_state.home_in_speak_mode({ user: other, when_no_board: function() { asked++; return true; } });
+      expect(asked).toEqual(0);
+      expect(warned).toEqual(1);
+    });
+  });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).
 import teardownButtonTracker from '../../utils/raw_events';

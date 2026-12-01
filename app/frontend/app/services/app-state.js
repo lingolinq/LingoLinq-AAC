@@ -1971,7 +1971,7 @@ export default Service.extend({
       if(speak_mode_user && this.get('sessionUser') && !same_person(speak_mode_user, this.get('sessionUser'))) {
         msg = i18n.t('speak_mode_communicator_needs_home_board', "%{name} does not have a home board set yet. Set a home board for this communicator, then try Model for or Speak as again.", { name: speak_mode_user.get('user_name') || speak_mode_user.get('id') });
       } else {
-        msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet.");
+        if(opts.when_no_board && opts.when_no_board(speak_mode_user)) { return; } msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet."); // when_no_board: the caller took the tap (Basic's Speak tile offline, utils/offline_speak_landing.js)
       }
       modal.warning(msg);
       return;
