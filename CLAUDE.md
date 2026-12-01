@@ -261,6 +261,8 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
+  Cosmetic findings that change no behaviour and that no app user sees are dropped, not
+  listed (`AGENTS.md`, "Drop, don't list").
 
 The `/review-pr` pass ships the diff to an external model on an account with no BAA, so run
 the PII pre-flight first and match the form to the argument: for a PR number,
