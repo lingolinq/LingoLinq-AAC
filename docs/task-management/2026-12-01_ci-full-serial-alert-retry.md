@@ -97,3 +97,23 @@ which passes the required check; until it is fixed, a retargeted PR needs a new 
 merge. What the trials showed is above, for whoever picks it up: a skipped job's name expression is shown as raw text
 when it references `github.*`, and evaluated when it is a plain literal; a running job's evaluated name was not seen.
 Trial PR #1452 closed.
+
+## Dual review of f897bb32b and what changed (2026-12-01)
+
+PII preflight exit 0. `REVIEWED=PR lingolinq/LingoLinq-AAC#1451 at f897bb32b7d7961cbc09160a5d68cb2101d1248d`
+- /review-pr (same agent as the code): approve with comments. Medium: the alert job sat under the audit job's header
+  comment. Low: two red pushes close together could open two issues.
+- Adversarial: ship with conditions, 2 Medium, 4 Low. Checked by me before acting (Traci asked):
+  F1 (alert test checks text, not behaviour): CONFIRMED by my own mutants (|| to &&, step if: false, unquoted create
+  arguments all passed). F2 (retry tests miss cleanup order; test_wrap's options untested): CONFIRMED by reading the
+  tests. F3 (`gh issue list --label` goes through lagging search): NOT verified (gh internals), fixed as a precaution.
+  F4 (a cancelled run alerts): CONFIRMED (both gates exit 1 when an input is not success). F5 (no one assigned): design
+  gap. F6 (false read-only header, misplaced comment, "a required gate"): CONFIRMED.
+Fixed (Traci, go-ahead): see the commit. Alert test: 12 mutants, all caught (was 3 of 8 for the reviewer's). Retry loop:
+ordered event log, a cleanup that adds a failure, and "persistence-sync retry wiring" inside the existing pool module
+(the pool list is exact-name opt-in, so a new module would have run in main; a spec inside "persistence-sync" runs on
+the real retry path with no shard change). Mutant build: results () => [] -> the wiring spec red; no cleanup on hang
+-> the two hung order tests red; failures read before cleanup -> the cleanup-failure test red. Final: the retry and
+settle tests 18/18; persistence-sync module 180 tests, 0 failed, 0 [RETRY]; all CI script tests and the classifier
+tests pass; eslint findings for jasmine.js and persistence-sync-test.js equal their baseline rows.
+Follow-up, not done: close the issue automatically when develop goes green again (a job on success).
