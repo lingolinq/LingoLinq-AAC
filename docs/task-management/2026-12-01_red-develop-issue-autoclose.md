@@ -82,9 +82,35 @@ Verdicts: approve with comments; ship with conditions. No Critical or High. Each
 Mutants after the fixes: 21 of 21 caught (12 script, 9 workflow, including every survivor the adversarial pass
 listed).
 
+## Review round 2 (fresh senior-dev and adversarial passes on the whole branch)
+
+`REVIEWED=range origin/develop (dec0a6df2edd0282803132919949c91d8ea7ae88) ... HEAD
+(7be481d5450763849dc88871c4b4ab4b8fc7aa74) in /home/tracid/LingoLinq-AAC-redclose`. Verdicts: approve with comments;
+ship with conditions. No Critical or High. The adversarial pass also ran real gh 2.102.0 against a local fake API:
+query-string GET fields, the `labels[]` JSON array, raw `-f` values and the list `--jq` output match the test's fake.
+
+- A dropped label goes unnoticed (both). Fixed: the create's `--jq` returns the number and whether the label stuck
+  (expression checked with real gh on a public issue: `15101<TAB>true` / `false`); the job fails loudly if not.
+- The body told people to close the issue by hand (both). CONFIRMED; reworded, the issue closes itself.
+- Burst of pushes: only the head's run alerts, so the alert waits for the burst's last push and names that pusher
+  (adversarial Medium; 65 of 292 develop pushes since 2026-09-01 had the next push within 20 minutes). This is the
+  consequence Traci accepted with the head-check design; the script header claimed the breaker is assigned, now
+  corrected.
+- `concurrency.queue: max` exists (GitHub docs read 2026-12-01: up to 100 pending, FIFO; `single` is the default and
+  replaces the pending job). Wording in ci.yml and the lesson corrected to "by default"; the key is not added (the
+  head check already keeps stale runs out, and a key GitHub's parser rejected would invalidate all of ci.yml).
+- A failed head read skips both jobs for that push (adversarial Low): accepted, listed below; the alternative
+  (`is_head != 'false'` for the alert) lets a stale run's alert into the group when the read fails.
+- Check-then-act window between `still_head` and the write (senior L4): self-correcting, no action.
+
+Mutants after round 2: 25 of 25 caught (the 21 above, re-pointed where the create line changed, plus label guard
+removed, guard exiting 0, number keeping the flag, old body wording).
+
 ## Not covered
 
 - The real REST behaviour for an unassignable login, and whether the job token's create keeps the label, are not
   observed; the first real red and green pushes to develop after merge will show both jobs live.
 - A failed develop-head-check job skips both the alert and the close for that run (its own failure is visible in the
   run).
+- If develop's head never gets a completed CI run (a `[skip ci]` message, a cancelled run), nothing alerts or closes
+  until the next push. No develop push since 2026-09-01 carried a skip marker (adversarial pass, git log).
