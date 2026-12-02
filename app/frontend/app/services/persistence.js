@@ -2971,7 +2971,7 @@ var persistence = Service.extend({
                       board_statuses.push({id: board_json.id, key: board_json.key, status: 'downloaded'}); if(boardRevocation.view_checked(fresh_revisions)) { note_answered(_this_sync_boards.get('sync_progress'), board_record); } counters_board_fetched(counters_token(_this_sync_boards), board_json.id); // fetched from the server this sync; counted for item 0.1 (utils/sync_counters.js; a reload is counted by the adapter, utils/persistence.js DSExtend)
                       lookups[board_json.id] = RSVP.resolve(board_record);
                       lookups[board_json.key] = lookups[board_json.id]
-                      _this_sync_boards.store('board', board_json, board_json.key).then(function(str) {
+                      track_eventual_write(_this_sync_boards, _this_sync_boards.store('board', board_json, board_json.key)).then(function(str) { // tracked: the sync's result waits for this save too (await_sync_writes; utils/sync_write_drain.js)
                         next_batch(); // a written board is noted by the store's own hook (utils/sync_rollup.js note_board_written); this handler also runs on a failed write
                       }, function(err) {
                         next_batch();

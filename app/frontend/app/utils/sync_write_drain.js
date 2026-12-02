@@ -53,7 +53,9 @@ export function writes_pending(list) {
   return (list || []).some(function(o) { return queued(o) > 0 || in_flight(o).length > 0; });
 }
 
-// Drains the queues of `list`. `opts.limit_ms` is the time limit (SYNC_WRITES_MS when not given). Returns
+// Drains the queues of `list`. `opts.limit_ms` is the time limit (SYNC_WRITES_MS when not given), an idle limit: it
+// restarts each time a write settles, so a long healthy backlog (100+ boards on a slow tablet) is waited for, and only a
+// stretch with no write landing ends the wait (review of #1450). Returns
 // { promise, stop }: the promise resolves (never rejects) with { result: 'drained' | 'timed_out' | 'stopped' };
 // stop() ends the wait at once ('stopped', for Cancel). Nothing queued or in flight resolves 'drained' with no timer.
 //
@@ -75,6 +77,17 @@ export function drain_eventual_stores(list, opts) {
       resolve({ result: result });
     };
   });
+  var arm = function() {
+    if(finished) { return; }
+    if(timer) { clearTimeout(timer); }
+    timer = setTimeout(function() { finish('timed_out'); }, opts.limit_ms || SYNC_WRITES_MS);
+  };
+  var watched = [];
+  var watch = function(write) { // a write that settles, ours or the 200 ms ticker's, restarts the limit
+    if(watched.indexOf(write) !== -1) { return; }
+    watched.push(write);
+    RSVP.resolve(write).then(arm, arm);
+  };
   var step = function() {
     if(finished) { return; }
     var owner = (list || []).find(function(o) { return queued(o) > 0; });
@@ -82,12 +95,15 @@ export function drain_eventual_stores(list, opts) {
       var args = owner.eventual_store.shift();
       var write;
       try { write = owner.store.apply(owner, args); } catch(e) { write = RSVP.resolve(); }
-      RSVP.resolve(track_eventual_write(owner, write)).then(step, step);
+      track_eventual_write(owner, write);
+      watch(write);
+      RSVP.resolve(write).then(step, step);
       return;
     }
     var writing = [];
     (list || []).forEach(function(o) { writing = writing.concat(in_flight(o)); });
     if(writing.length > 0) {
+      writing.forEach(watch);
       RSVP.allSettled(writing).then(step, step);
       return;
     }
@@ -96,7 +112,7 @@ export function drain_eventual_stores(list, opts) {
   if(!writes_pending(list)) {
     finish('drained');
   } else {
-    timer = setTimeout(function() { finish('timed_out'); }, opts.limit_ms || SYNC_WRITES_MS);
+    arm();
     step();
   }
   return { promise: promise, stop: function() { finish('stopped'); } };
