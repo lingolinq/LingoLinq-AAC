@@ -12,7 +12,8 @@ Branch: `traci/fix/1399-board-editing-followups`.
 | 3. Enter / Tab on tile labels | Done (263c89036 test, ecf57c154 fix), browser-checked on Basic and Modern |
 | 4. New-board wizard grid size | Done (8d3566aab test, cf49d83ca fix); dialogs checked in the running app |
 | 5. Modern empty tiles; Button Settings labels get the automatic symbol | Done: four adversarial reviews (two on code, one on the plan, one on the follow-up), last verdict ship; 155/155 targeted; browser-checked on Basic and Modern (2026-12-01) |
-| 6 to 8 | Not started |
+| 6. Blocking browser alerts for failed uploads and media saves | Done (eec4c4f32, 7b4b0b140, review round efd9c0149, 4d1d5c0c8); browser-checked on Basic and Modern |
+| 7 and 8 | Not started |
 | 9. Feedback controls off the board pages | Done |
 | 10. Pictures on new boards | Done |
 
@@ -432,3 +433,28 @@ data-bearing gate), so one review is required; both the Codex connector review a
   Fixed in e52e78abb (test) and 1e4dd0419: no board ancestor, no tile order.
 - Compliance checklist comment (data minimization, serializer changed): the serializer change only keeps the
   board's address as the record id on a save response; no field is added. Left for Traci to tick.
+
+## Section 6: failed uploads and media saves no longer block the page (2026-12-01)
+
+- The six native `alert()`s in `services/content-grabbers.js` (picture, video, sound upload failures; picture,
+  video, sound license-settings save failures) are now the app's error toast (`modal.error` ->
+  `app_state.show_toast`; `components/app-toast.hbs`, role="status", Dismiss), kept up 8 seconds, saying what
+  happened to the button. Wording approved by Traci. The technical cause still goes to `track_error`. Each replaced
+  alert is one line, so the file's lint-baseline lines do not move; helpers at the end of the file.
+- Approved test rewrites (Traci, 2026-12-01): setup of 3 picture + 3 video upload-failure tests (window.alert ->
+  the in-app message; the video tests still check the cause via track_error); the one check in
+  `e2e/save-waits.spec.js` that expected the native alert now expects no native dialog (Playwright is not in CI).
+- Adversarial review of 7b4b0b140 (re-checked by hand), fixed in efd9c0149 / 4d1d5c0c8: labels with ' " & showed as
+  HTML entities (i18n.t escapes interpolations, the toast escapes again; the label now goes in after translation);
+  the license branches read the button at failure time (could name the next button; now captured at save start);
+  sound with no button (badge sounds, batch recorder) says "nothing was changed" (Traci); test gaps.
+- Traci's decision: when Save waits on an upload that fails, the board's "did not upload, so the board was not
+  saved" message replaces the per-button one (one toast slot); kept as is.
+- Verified: 257/259 targeted (2 skips existed before: pcs and symbolstix search); combined mutants turned the 13
+  then 5 targeted tests red. Browser (local, POST /api/v1/images answered 500 in the page): the toast shows above
+  the open Button Settings dialog on Basic and Modern, readable, still up at 6 s, gone by ~15 s; no native dialog.
+- Follow-ups: "set thumbnail as button image" still uses `alert('nope')` (components/button-settings.js ~1505,
+  controllers/button-settings.js ~980; not one of the six); the license branches also clear `pending_*` on whatever
+  button the dialog shows at failure time (already so before); the toast text is smaller than the AAC sizing rule and
+  its live region is inserted already filled (may not be announced; untested with assistive technology); the
+  drop/file alerts (~498-601, ~3140) remain; e2e/save-waits.spec.js was not run here.
