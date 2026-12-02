@@ -287,18 +287,46 @@ CONFIRMED (run logs). Two items not settled:
   read. Probably the session not yet saved about 10 s after sign-in; cause not established.
 - The drawer's text during the wait was not read (the harness found no drawer element during the 0.1 to 2 s wait).
 
-## Review of #1450, 2026-12-01: STOPPED HERE (Rule #0.13)
+## Review of #1450, 2026-12-01
 
-Two findings on the open PR, both real:
-- **RSpec `spec/templates/i18n_key_completeness_spec.rb:66` failed:** the new key `sync_board_not_saved_yet` was not in
-  `public/locales/en.json` (the plan to leave it to a batched generator run was wrong: every key must be in en.json).
-  Fixed in this commit: the entry is added after `sync_failed_notice`; the JSON parses. The spec itself was not re-run
-  locally.
-- **Codex P1:** Cancel pressed during the walk, before `await_sync_writes` creates the wait, leaves nothing for
-  `cancel_sync` to stop, so a hung write held the cancelled sync for the limit. Red test committed (ac4c961d9):
-  "should end a sync cancelled before it starts waiting for its board writes, without waiting for them" failed after
-  30.6 s. NOT YET FIXED. The intended fix, one line, same line count: in `await_sync_writes`, return at once when
-  `sync_progress.canceled` is set, next to the `root_user` check.
-Stopped after two self-inflicted errors close together (a test filter not in /regex/ form that ran nothing, then an
-edit sent before reading the file). Remaining: apply that line, run the two cancel tests plus the sync filter and the
-i18n spec, a mutation removing the check, the ESLint gate, then push, reply to the Codex thread and resolve it.
+### Codex P1 and the en.json key (after the stop)
+
+- **Cancel during the walk** (`2569ce80a`): Cancel pressed before `await_sync_writes` created the wait left nothing for
+  `cancel_sync` to stop, so a hung write held the cancelled sync for the limit. `await_sync_writes` now returns at once
+  when `sync_progress.canceled` is set, beside the `root_user` check (same line count). The red test (`ac4c961d9`,
+  "should end a sync cancelled before it starts waiting for its board writes, without waiting for them") failed after
+  30.6 s before the fix, passed with it, and went red again with the check removed.
+- **en.json** (`364015c9a`): `sync_board_not_saved_yet` added to `public/locales/en.json` (every key must be there;
+  `spec/templates/i18n_key_completeness_spec.rb:66`).
+- Runs recorded by the session that made them (coordinator report, 2026-12-01; not re-run here): the sync filter, 705
+  tests, green; after merging origin/develop (including #1371's sync counters; the end-of-file import conflicts were
+  resolved by keeping both), the widened filter `/persistence|sync|storage failures|board_verdicts|board verdicts|counters|summary/`
+  ran 767 tests: 758 pass, 9 skip, 0 fail, no test of 10 s or more.
+
+### Adversarial review: two Mediums, fixed in this unit
+
+- **M1, the batch download's saves were not waited for.** The pre-batch step in `sync_boards`
+  (`services/persistence.js`, the `need_fresh_ids.length < 100` branch) saves each board with `store()` directly, not
+  through the adapter's queue, so `await_sync_writes` never saw those saves. Each save's `.then` calls `next_batch`,
+  so in a chunk of two or more boards the FIRST save to settle resolved the batch while the others were still being
+  written. CONFIRMED by a red test first written with one board, which passed: with one board, `next_batch` runs only
+  after that board's save, so the race needs a second board. The test now batches two boards and holds the second
+  board's write 1.5 s; red on the branch: written when the result appeared = false, status 'succeeded'.
+  - Chosen: track each batched save (`track_eventual_write(_this_sync_boards, <the store promise>)`, same line), so the
+    existing wait covers it. `_this_sync_boards` is the service, which `await_sync_writes` passes as an owner.
+  - Rejected: making the batch resolve only after its chunk's saves settle. It changes the walk's timing (the walk only
+    needs the boards in memory, `lookups`), and it would still leave the result relying on the walk for writes; the
+    tracking puts every board write behind the same wait.
+- **M2, a fixed 30 s limit from the start.** A large healthy backlog (100+ boards on a slow tablet, the ticker at 5 per
+  second) could pass 30 s while writes kept landing, and turn boards into "Not saved on this device yet" errors that
+  were wrong seconds later. The limit is now an idle limit: it restarts each time a write settles (the drain's own and
+  the ticker's it is waiting on), and the wait gives up only after 30 s with nothing landing. Abandon-on-timeout and
+  `stop()` are unchanged; the never-settles unit test still expects 'timed_out'. Red: two unit tests (five 40 ms writes
+  with a 100 ms limit; three ticker writes landing every 70 ms with a 100 ms limit) got 'timed_out'.
+
+Commits: `25c3e79b9` (red tests), `4a72ef50d` (fix). Green: the 19 new or affected drain and sync tests. Mutation
+(both fixes removed in one build, their tests do not overlap): the two idle-limit unit tests and the batch test red
+(batch: "true false succeeded"), everything else green; restored from HEAD. ESLint gate: the only new findings are the
+4 `lingolinq/no-orphaned-action` warnings in `batch-recording.js`, `confirm-grow-board.js` and
+`confirm-partial-board.js`, which come from the rule reading the main checkout's older files; none is in a file this
+PR touches.
