@@ -1332,6 +1332,93 @@ describe Board, :type => :model do
       apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
       expect(apple['image_id']).to be_present
     end
+
+    # #1399 section 10. The new-board wizard sends the pictures it found as image_url and marks
+    # the words it could not picture with suggest_symbol. Those used to stay blank whenever any
+    # other button had a picture.
+    def symbol_for(word)
+      {
+        'image_url' => "https://opensymbols.s3.amazonaws.com/libraries/arasaac/#{word}.png",
+        'id' => "#{word}-1",
+        'license' => 'CC BY-NC-SA',
+        'license_url' => 'http://example.com/license',
+        'source_url' => 'http://example.com/source',
+        'author' => 'ARASAAC',
+        'author_url' => 'http://example.com/author'
+      }
+    end
+
+    it "fills the words the wizard could not picture when it sent pictures for the others" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      board = Board.process_new({
+        'name' => 'Partly pictured',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'suggest_symbol' => true, 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      expect(board).to be_persisted
+      apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(apple['image_id']).to be_present
+      expect(banana['image_id']).to be_present
+      expect(OpenSymbols).to have_received(:defaults).with(anything, ['banana'], anything)
+    end
+
+    it "leaves a button the wizard did not mark blank, even when it sent pictures for the others" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      board = Board.process_new({
+        'name' => 'Deliberately blank',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(banana['image_id']).to be_blank
+      expect(OpenSymbols).not_to have_received(:defaults)
+    end
+
+    it "fills a button whose picture from the wizard could not be saved" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'apple' => symbol_for('apple')})
+      allow(ButtonImage).to receive(:process_new).and_wrap_original do |original, params, *rest|
+        params['url'].to_s.include?('broken-apple') ? nil : original.call(params, *rest)
+      end
+      board = Board.process_new({
+        'name' => 'One picture failed',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_url' => 'https://example.com/broken-apple.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'image_url' => 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/banana.png', 'suggest_symbol' => false, 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      apple = board.settings['buttons'].find { |b| b['label'] == 'apple' }
+      expect(apple['image_id']).to be_present
+      expect(OpenSymbols).to have_received(:defaults).with(anything, ['apple'], anything)
+    end
+
+    it "leaves a blank button blank on a new board that arrives with existing pictures (a copy or import)" do
+      u = User.create
+      allow(OpenSymbols).to receive(:defaults).and_return({'banana' => symbol_for('banana')})
+      bi = ButtonImage.create(:user => u, :settings => {'url' => 'https://example.com/apple.png'})
+      board = Board.process_new({
+        'name' => 'Copied',
+        'grid' => {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]},
+        'buttons' => [
+          {'id' => 1, 'label' => 'apple', 'image_id' => bi.global_id, 'hidden' => false, 'hide_label' => false},
+          {'id' => 2, 'label' => 'banana', 'hidden' => false, 'hide_label' => false}
+        ]
+      }, {:user => u})
+      expect(board).to be_persisted
+      banana = board.settings['buttons'].find { |b| b['label'] == 'banana' }
+      expect(banana['image_id']).to be_blank
+      expect(OpenSymbols).not_to have_received(:defaults)
+    end
   end
   
   describe "private boards" do
@@ -5102,6 +5189,34 @@ describe Board, :type => :model do
         {'id' => '123'}, {'id' => '234', 'sound_id' => '12345'}
       ])
     end 
+
+    # Batch Recording's Clear Sound removes a button's sound outside edit mode by sending a blank sound_id
+    # (components/batch-recording.js clear_button_sound).
+    it "should remove the button's sound when given a blank sound_id" do
+      u = User.create
+      b = Board.create(:user => u, :settings => {
+        'buttons' => [
+          {'id' => '123', 'sound_id' => '1_1'}, {'id' => '234', 'sound_id' => '1_2'}
+        ]
+      })
+      b.process_button({'id' => '234', 'sound_id' => ''})
+      expect(b.reload.settings['buttons']).to eq([
+        {'id' => '123', 'sound_id' => '1_1'}, {'id' => '234'}
+      ])
+    end
+
+    it "should leave the button's sound alone when no sound_id is given" do
+      u = User.create
+      b = Board.create(:user => u, :settings => {
+        'buttons' => [
+          {'id' => '123'}, {'id' => '234', 'sound_id' => '1_2'}
+        ]
+      })
+      b.process_button({'id' => '234'})
+      expect(b.reload.settings['buttons']).to eq([
+        {'id' => '123'}, {'id' => '234', 'sound_id' => '1_2'}
+      ])
+    end
     
     it "should not schedule a button set update" do
       u = User.create

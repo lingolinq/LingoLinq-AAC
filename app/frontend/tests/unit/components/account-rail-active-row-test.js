@@ -23,6 +23,14 @@ import { setupTest } from '../../helpers';
  */
 module('Unit | Component | account-rail activeRow', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   /* `currentURL` is the fourth argument because ONE row's answer depends on more than the
      route name: `user.logs` is the Logs row when it was reached from the rail and the HOME
@@ -49,7 +57,9 @@ module('Unit | Component | account-rail activeRow', function(hooks) {
       currentUser: state.currentUser,
       feature_flags: state.feature_flags
     }));
-    return context.owner.factoryFor('component:account-rail').create();
+    var c = context.owner.factoryFor('component:account-rail').create();
+    created.push(c);
+    return c;
   }
 
   // A user who can see every pill the nav has.

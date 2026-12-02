@@ -36,6 +36,8 @@ module Worker
     Thread.current[:board_content_cache] = nil
     Thread.current[:word_inflection_cache] = nil
     Thread.current[:bulk_copy_in_progress] = nil
+    # Why the last symbol search came back empty (lib/uploader.rb last_find_images_error).
+    Thread.current[:uploader_find_images_error] = nil
     # PiiScrubber blocklist is per-user (configured by AiBoardGenerator,
     # AiWordPredictor) and lives in Thread.current; clearing it here prevents
     # User A's blocklist from being applied to User B's AiApiLog scrub on the
