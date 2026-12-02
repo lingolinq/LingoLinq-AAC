@@ -364,7 +364,31 @@ describe UserIntegration, :type => :model do
       device.reload
       expect(device.settings['disabled']).to eq(true)
     end
-  end 
+
+    # A token already checked is cached in Redis (Device.check_token), and a cache hit never
+    # re-reads the device, so disabling the device alone left a removed integration signed in.
+    it "should stop the integration's token working once the integration is removed, even if it was cached" do
+      u = User.create
+      ui = UserIntegration.create(:user => u)
+      device = ui.device
+      device.generate_token!
+      token = device.reload.tokens[0]
+      first = Device.check_token(token, '1.0')
+      expect(first[:user]).to eq(u)
+      expect(first[:error]).to eq(nil)
+      expect(RedisInit.permissions.get("user_token/#{token}")).not_to eq(nil)
+
+      ui.destroy
+      after = Device.check_token(token, '1.0')
+      expect(after[:user]).to eq(nil)
+      expect(after[:error]).not_to eq(nil)
+      expect(RedisInit.permissions.get("user_token/#{token}")).to eq(nil)
+      # Access is withdrawn, not refreshed: the keys go too, and a revoked marker that check_token
+      # reads first stops a request already in flight from caching the token again.
+      expect(device.reload.settings['keys']).to eq([])
+      expect(RedisInit.permissions.exists?("revoked_token/#{token}")).to eq(true)
+    end
+  end
 
   describe "placement_code" do
     it "should generate correct values" do

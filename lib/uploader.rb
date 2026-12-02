@@ -942,8 +942,13 @@ module Uploader
       OBF::Utils.build_zip(path) do |zipper|
         urls.each_with_index do |ref, idx|
           if ref['url']
-            # download the file
-            fetch = OBF::Utils.get_url(ref['url'])
+            # download the file; uploads-bucket URLs must be signed (the bucket
+            # blocks public reads). The cache key above stays on the raw URLs.
+            fetch = OBF::Utils.get_url(signed_internal_url(ref['url']))
+            # get_url returns data: nil when the GET fails; failing the export
+            # beats a zip holding an empty recording. No name or URL in the
+            # message: Progress stores it where the user can read it.
+            raise "A recording file could not be downloaded" if fetch.nil? || fetch['data'].nil?
             url_filename = ref['name']
             # add it to the zip
             zipper.add(url_filename, fetch['data'])
@@ -1159,7 +1164,20 @@ module Uploader
     {}
   end
   
+  # Why the last find_images call on this thread came back empty: :throttled, :timeout, :http or
+  # :auth when the symbol service failed, nil otherwise. find_images still returns a plain list, so
+  # its many callers are unchanged; Api::SearchController#symbols reads this to tell an outage from
+  # a word with no symbol (#1399 section 2C).
+  def self.last_find_images_error
+    Thread.current[:uploader_find_images_error]
+  end
+
+  def self.clear_find_images_error
+    Thread.current[:uploader_find_images_error] = nil
+  end
+
   def self.find_images(keyword, library, locale, user, alt_user=nil, batch=false, cache_forever=false)
+    clear_find_images_error
     return false if (keyword || '').strip.blank? || (library || '').strip.blank?
     list = nil
     transport_error = nil
@@ -1374,6 +1392,7 @@ module Uploader
         end
       end
     end
+    Thread.current[:uploader_find_images_error] = transport_error if transport_error && !(list && list[0])
     cache = library.instance_variable_get('@library_cache')
     # puts " GETTING NEW CACHE find" if !cache
     cache ||= LibraryCache.find_or_create_by(library: library, locale: locale)

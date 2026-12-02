@@ -1685,6 +1685,7 @@ describe Uploader do
         ok: false, error: :throttled, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(:throttled)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to eq(nil).or satisfy { |c| c.data['missing'].blank? || c.data['missing']['bacon'].nil? }
     end
@@ -1695,6 +1696,7 @@ describe Uploader do
         ok: false, error: :timeout, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(:timeout)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to eq(nil).or satisfy { |c| c.data['missing'].blank? || c.data['missing']['bacon'].nil? }
     end
@@ -1705,6 +1707,7 @@ describe Uploader do
         ok: true, error: nil, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(nil)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to_not eq(nil)
       expect(cache.data['missing']['bacon']).to_not eq(nil)
@@ -2242,6 +2245,35 @@ describe Uploader do
         ['file.png', 'data:image/png;base64,R0lGODdh'],
         ['file2.png', 'data:image/png;base64,R0lGODdh']
       ])
+    end
+
+    it "should fetch uploads-bucket URLs through a signed URL, keeping the cache key on the raw URL" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/sounds/1/1/sound.mp3"
+      signed = "#{raw}?X-Amz-Signature=test"
+      urls = [{ 'name' => 'sound.mp3', 'url' => raw }]
+      zipper = TestZipper.new
+      key = GoSecure.sha512(Digest::MD5.hexdigest(urls.to_json), 'url_list')
+      expect(Uploader).to receive(:check_existing_upload).with("downloads/#{key}/zippy.zip").and_return({ found: false })
+      expect(OBF::Utils).to receive(:build_zip).and_yield(zipper)
+      expect(Uploader).to receive(:remote_upload).and_return({ url: 'http://www.example.com/import.zip' })
+      expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(OBF::Utils).to receive(:get_url).with(signed).and_return({ 'data' => 'ID3' })
+      expect(Uploader.generate_zip(urls, 'zippy.zip')).to eq('http://www.example.com/import.zip')
+      expect(zipper.files).to eq([['sound.mp3', 'ID3']])
+    end
+
+    it "should fail rather than zip an empty file when a download fails" do
+      urls = [{ 'name' => 'sound.mp3', 'url' => 'http://www.example.com/sound.mp3' }]
+      zipper = TestZipper.new
+      key = GoSecure.sha512(Digest::MD5.hexdigest(urls.to_json), 'url_list')
+      expect(Uploader).to receive(:check_existing_upload).with("downloads/#{key}/zippy.zip").and_return({ found: false })
+      expect(OBF::Utils).to receive(:build_zip).and_yield(zipper)
+      # OBF::Utils.get_url returns data: nil when the GET does not succeed.
+      expect(OBF::Utils).to receive(:get_url).with('http://www.example.com/sound.mp3').and_return({ 'content_type' => nil, 'data' => nil })
+      expect(Uploader).not_to receive(:remote_upload)
+      expect { Uploader.generate_zip(urls, 'zippy.zip') }.to raise_error(/could not be downloaded/)
+      expect(zipper.files).to eq(nil)
     end
   end
   

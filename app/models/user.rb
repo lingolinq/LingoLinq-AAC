@@ -26,7 +26,7 @@ class User < ApplicationRecord
   # Keep in sync with the "Last Updated" date in the Privacy Policy
   # (app/frontend/app/templates/privacy.hbs). Bump when a material change
   # requires users to re-consent.
-  PRIVACY_POLICY_VERSION = '2026-11-23'
+  PRIVACY_POLICY_VERSION = '2026-12-01'
 
   def current_sponsor
     Organization.find_by(id: self.managing_organization_id)
@@ -913,6 +913,7 @@ class User < ApplicationRecord
           'offboarding' => offboarding,
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'declined_at' => declined_at,
           'record_id' => record_id
         },
@@ -1242,6 +1243,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'privacy_policy_version' => PRIVACY_POLICY_VERSION,
           'granted_at' => granted_at,
           'record_id' => record_id
@@ -1285,6 +1287,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id
@@ -1532,6 +1535,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'record_id' => record_id,
           'requested_features' => (requested.is_a?(Hash) ? requested : {})
@@ -1574,6 +1578,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id
@@ -3855,6 +3860,20 @@ class User < ApplicationRecord
 
   def private_logging?
     !!(self.settings && self.settings['preferences'] && self.settings['preferences']['private_logging'])
+  end
+
+  # Whether reader may read this user's logs, before any per-log time cutoff: the user themselves
+  # (with detailed-view or model access) or anyone with 'supervise', and only the user when
+  # private logging is on. true_reader is the person behind an act-as session (logs_controller
+  # passes @true_user). LogSession#readable_by? adds the cutoff; both logs#show and reply quotes
+  # (LogSession.find_reply) use it.
+  def logs_readable_by?(reader, true_reader: reader, scopes: nil)
+    return false unless reader
+    perm = lambda { |name| scopes ? self.allows?(reader, name, scopes) : self.allows?(reader, name) }
+    self_access = self == reader && (perm.call('view_detailed') || perm.call('model'))
+    return false unless self_access || perm.call('supervise')
+    return false if self.private_logging? && true_reader != self
+    true
   end
 
   def logging_cutoff_for(user, code)
