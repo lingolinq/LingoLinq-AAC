@@ -18,6 +18,9 @@ class WordData < ApplicationRecord
     privacy_special_coppa_v2
     privacy_special_ai_consent_intro
     privacy_special_ai_consent_outro
+    privacy_guarantee_thoughts
+    privacy_use_ai_logs
+    privacy_summary_changes
   ].freeze
 
   # https://www.enchantedlearning.com/wordlist/opposites.shtml
