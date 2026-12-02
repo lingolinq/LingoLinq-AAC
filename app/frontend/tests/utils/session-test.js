@@ -1045,12 +1045,16 @@ describe('session', function() {
       stub(capabilities, 'access_token', 'earlier-token');
       var done = false;
       session.confirm_authentication({access_token: 'pending-token', user_name: 'bob', user_id: '1_1', missing_2fa: true}).then(function() { done = true; });
+      // Checked as the call returns: the pending-2FA path returns before the token is touched
+      // (services/session.js confirm_authentication). Waiting first let this app instance's own startup
+      // restore(), which ends in invalidate() and clears the shared token when nobody is signed in,
+      // land on a loaded CI runner and fail the check for a reason unrelated to this test.
+      expect(capabilities.access_token).toEqual('earlier-token');
       waitsFor(function() { return done; });
       runs(function() {
         expect(persisted).toEqual(null);
         expect(stored).toEqual(null);
         expect(stashed).toEqual([]); // no auth_settings, prior_login or just_logged_in write
-        expect(capabilities.access_token).toEqual('earlier-token');
       });
     });
   });

@@ -4423,7 +4423,7 @@ export default Service.extend({
             var doSpeak = function() {
               if(speakDone) { return; }
               speakDone = true;
-              var to_speak = button_to_speak;
+              var to_speak = button_to_speak, heard = to_speak && device_sound_for(to_speak.sound, button, window.persistence); if(to_speak && heard !== to_speak.sound) { to_speak = Object.assign({}, to_speak, {sound: heard}); } // play the device copy; the logged obj keeps the remote address (utils/playback_sound.js)
               if(keyboard_letter && to_speak) {
                 to_speak = Object.assign({}, to_speak, {
                   vocalization: keyboard_letter,
@@ -5546,6 +5546,7 @@ export function logout_already_under_way(session) {
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import { board_saved_here, warn_board_not_saved } from '../utils/board_device_copy';
 import backend_user_id, { same_person, backend_id_of } from '../utils/backend_user_id';
+import { device_sound_for } from '../utils/playback_sound';
 
 /* A loaded user's feature_flags come from FeatureFlags.frontend_flags_for and already
  * follow System Settings. The window list (globals.js, fixed at asset build) and the

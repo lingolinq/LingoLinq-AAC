@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { analyze_grid } from 'frontend/utils/board_grid';
+import { analyze_grid, fit_grid } from 'frontend/utils/board_grid';
 
 /* Geometry behind the Save Board completeness guard.
  *
@@ -159,5 +159,35 @@ module('Unit | Utility | board_grid', function() {
     var res = analyze_grid({ labels: 'a\nb\nc\nd', rows: 2, columns: 2 });
     assert.strictEqual(res.filled, 4);
     assert.false(res.is_partial);
+  });
+});
+
+/* #1399 section 4. Typing no longer reshapes the grid; at Create the person is offered the near-square
+ * grid that holds their words (`fit_grid`), and words past the end of the grid are counted
+ * (`overflow`) so Create can offer to grow it instead of dropping them. */
+module('Unit | Utility | board_grid fit and overflow', function() {
+  test('fit_grid picks the near-square shape the auto-fit used to pick', function(assert) {
+    assert.deepEqual(fit_grid('cup,hat,go,eat'), { rows: 2, columns: 2 });
+    assert.deepEqual(fit_grid('a,b,c,d,e'), { rows: 2, columns: 3 });
+    assert.deepEqual(fit_grid('a\nb\nc\nd\ne\nf\ng\nh'), { rows: 3, columns: 3 });
+  });
+
+  test('fit_grid keeps typed gaps and ignores trailing blanks', function(assert) {
+    assert.deepEqual(fit_grid('a,b,,c'), { rows: 2, columns: 2 }, 'the gap is a space on the board');
+    assert.deepEqual(fit_grid('a,b,c,,,,'), { rows: 2, columns: 2 }, 'blanks after the last word are not');
+  });
+
+  test('fit_grid has nothing to offer for no words, and stops at 20 x 20', function(assert) {
+    assert.strictEqual(fit_grid(''), null);
+    assert.strictEqual(fit_grid(',,'), null);
+    var many = [];
+    for(var i = 0; i < 450; i++) { many.push('w' + i); }
+    assert.deepEqual(fit_grid(many.join(',')), { rows: 20, columns: 20 });
+  });
+
+  test('analyze_grid counts the words past the end of the grid', function(assert) {
+    assert.strictEqual(analyze_grid({ labels: 'a,b,c,d,e,f', rows: 2, columns: 2 }).overflow, 2);
+    assert.strictEqual(analyze_grid({ labels: 'a,b,c,d,,', rows: 2, columns: 2 }).overflow, 0, 'trailing blanks are not words');
+    assert.strictEqual(analyze_grid({ labels: 'a,b', rows: 2, columns: 2 }).overflow, 0);
   });
 });
