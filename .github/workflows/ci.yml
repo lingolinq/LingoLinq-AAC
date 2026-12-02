@@ -6,8 +6,8 @@ on:
   pull_request:
     branches: [ main, develop, staging ]
 
-# Every job is read-only except develop-red-alert, which may write issues (it opens or comments on the one
-# "CI is red on develop" issue); nothing here comments on or labels pull requests, or pushes.
+# Every job is read-only except develop-red-alert and develop-green-close, which may write issues (they open, comment
+# on and close the one "CI is red on develop" issue); nothing here comments on or labels pull requests, or pushes.
 permissions:
   contents: read
 
@@ -815,6 +815,37 @@ jobs:
           EMBER: ${{ needs.build-and-test.result }}
         run: bash scripts/ci-red-develop-alert.sh
 
+  # Closes the "CI is red on develop" issue when a push to develop passes both gates again, if that push is still
+  # develop's head (an older run finishing late must not close an issue a newer red push opened). Shares
+  # develop-red-alert's concurrency group so an alert and a close never interleave.
+  # Tests: scripts/tests/ci-red-develop-alert-test.sh.
+  develop-green-close:
+    needs: [rspec, build-and-test]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.rspec.result == 'success' && needs.build-and-test.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: develop-red-alert
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Close the red-develop issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RSPEC: ${{ needs.rspec.result }}
+          EMBER: ${{ needs.build-and-test.result }}
+        run: bash scripts/ci-red-develop-alert.sh close
+
   # Blocking gate for the audit/compliance system's own generated artifacts. These
   # are deterministic, stdlib-only checks (no gems, no network): render checks that
   # fail ONLY if a generated markdown drifts from its JSON source of truth, plus the
@@ -1025,8 +1056,8 @@ jobs:
       - name: Run Ember run-block tests
         run: bash scripts/tests/ci-ember-run-blocks-test.sh
 
-      # Pins scripts/ci-red-develop-alert.sh (opens or comments on the red-develop issue) and the wiring of the
-      # develop-red-alert job.
+      # Pins scripts/ci-red-develop-alert.sh (opens, comments on and closes the red-develop issue) and the wiring of
+      # the develop-red-alert and develop-green-close jobs.
       - name: Run red-develop alert tests
         run: bash scripts/tests/ci-red-develop-alert-test.sh
 
