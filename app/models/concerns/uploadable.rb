@@ -141,12 +141,17 @@ module Uploadable
     true
   end
   
+  # Runs inside the destroy's transaction, where the destroyed row is already gone. If the job cannot be queued, the
+  # error rolls the destroy back. A job already queued is not withdrawn if a later step rolls the destroy back (as
+  # before this check existed). The file is deleted only when this row may delete it
+  # (Uploader.removable_by_destroyed_row?); a kept file is logged by the row's class and id, never by its key.
   def schedule_remote_removal_if_unique
     if self.url && self.removable
-      if self.class.where(:url => self.url).count == 0
+      if Uploader.removable_by_destroyed_row?(self.url)
         Worker.schedule(Uploader, :remote_remove, self.url)
-        true
+        return true
       end
+      Rails.logger.info("Remote removal not scheduled for #{self.class.name} #{self.global_id}: not this record's unused media upload")
     end
     false
   end
@@ -335,6 +340,7 @@ module Uploadable
         self.settings['pending'] = false
         self.settings['data_uri'] = nil
         self.settings['pending_url'] = nil
+        self.settings['errored_pending_url'] = nil
         self.data = nil if self.respond_to?(:data=)
         # Records whose upload failed before transcoding waited for S3 (MediaObject#schedule_transcoding,
         # #1242) can still carry transcoding_attempted from that attempt; let this save schedule it again.
@@ -369,9 +375,42 @@ module Uploadable
     @uploading_to_remote = false
   end
 
+  # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
+  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy, and whose url
+  # is still nil or the last outside address upload_to_remote fetched (settings['source_url']), under the cap
+  # and past its back-off, is scheduled; the attempt is counted before the job is queued. A successful upload
+  # replaces url, so a protected-library cache row keyed by its lingolinq:// url (assert_cached_copy) is never
+  # retried. source_url is the last address tried, not where the copy came from: a record given a new web
+  # address drops its old copy first (drop_replaced_failed_copy), so the copy is never the one it replaced.
+  # Returns true when it scheduled the upload.
+  def retry_upload!
+    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url']) && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+    failures = self.settings['upload_failures'].to_i
+    return false if failures >= UPLOAD_RETRY_LIMIT
+    last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
+    return false if last > ((2 ** failures).hours - 5.minutes).ago.to_i
+    self.settings['upload_failures'] = failures + 1
+    self.settings['upload_retry_at'] = Time.now.to_i
+    self.save
+    self.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
+    true
+  end
+
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
+  end
+
+  # A record whose upload failed keeps its copy in data with the failure marker. When an update gives it a web
+  # address instead (process_params, while url is nil), that copy is the picture or sound being replaced: drop it
+  # with the marker, so retry_upload! never uploads it over the new choice. A failure of the new address marks
+  # the record again with its own copy, if one is kept.
+  def drop_replaced_failed_copy
+    return unless self.settings && self.settings['upload_failed_at']
+    self.data = nil if respond_to?(:data=)
+    self.settings['data_uri'] = nil
+    self.settings['errored_pending_url'] = nil
+    clear_upload_failure
   end
 
   def convert_image(path)
@@ -560,15 +599,25 @@ module Uploadable
   def verify_stored_s3_upload!(s3_url)
     return true unless file_type == 'images'
 
-    unless SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    svg_expected = SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    unless svg_expected
       sample = fetch_uploaded_object_range(s3_url)
       if sample && !sample.empty?
         return true unless SvgSanitizer.looks_like_svg?(sample)
+        svg_expected = true
       end
     end
 
-    body = fetch_uploaded_object_body(s3_url)
-    return true if body.nil? || body.empty?
+    body, unread_reason = fetch_uploaded_object_body(s3_url)
+    if body.nil?
+      # A declared or sniffed SVG that cannot be sanitized is rejected, as the
+      # link and data-URI path rejects one over MAX_BYTES (upload_to_remote).
+      # Anything else is accepted as before: no read means no evidence of SVG.
+      return true unless svg_expected
+      record_upload_rejection(s3_url, "svg_verification_failed:#{unread_reason}")
+      return false
+    end
+    return true if body.empty?
     return true unless SvgSanitizer.looks_like_svg?(body)
 
     result = SvgSanitizer.sanitize(body)
@@ -586,20 +635,24 @@ module Uploadable
 
   def fetch_uploaded_object_range(s3_url)
     last_byte = SvgSanitizer::SNIFF_BYTES - 1
-    res = Typhoeus.get(s3_url, headers: { 'Range' => "bytes=0-#{last_byte}" })
+    # The uploads bucket blocks public reads: an unsigned GET 403s and the check reads nothing
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{last_byte}" })
     return nil unless res.code == 206 || res.code == 200
 
     res.body.to_s.b.byteslice(0, SvgSanitizer::SNIFF_BYTES)
   end
 
+  # Returns [body, nil], or [nil, reason] when the body cannot be sanitized.
+  # Reads at most MAX_BYTES + 1 bytes: uploads may be up to 200 MB
+  # (Uploader::CONTENT_LENGTH_RANGE) and this runs inside upload_success.
   def fetch_uploaded_object_body(s3_url)
-    res = Typhoeus.get(s3_url)
-    return nil unless res.success?
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" })
+    return [nil, "unreadable_#{res.code}"] unless res.success?
 
     body = res.body.to_s
-    return nil if body.bytesize > SvgSanitizer::MAX_BYTES
+    return [nil, 'too_large'] if body.bytesize > SvgSanitizer::MAX_BYTES
 
-    body
+    [body, nil]
   end
 
   def replace_stored_upload_body!(bytes, content_type)
@@ -637,7 +690,7 @@ module Uploadable
   alias_method :reject_svg_upload, :record_upload_rejection
 
   module ClassMethods
-    # Retries server-side uploads that failed and were kept embedded (url nil, data present).
+    # Retries server-side uploads that failed and kept a stored copy in data: url nil, or an outside address.
     # Runs on a worker (scheduler:dispatch only enqueues it): a candidate row holds the picture
     # in data and again in settings, so records are loaded one at a time. The attempt is counted
     # when it is scheduled, so a backed-up queue does not schedule a record twice and a raise
@@ -645,20 +698,11 @@ module Uploadable
     # minutes of slack keep an hourly run from skipping a whole hour.
     def retry_failed_uploads(limit: 500)
       scheduled = 0
-      ids = self.where(url: nil).where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
+      ids = self.where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
-        next unless record && record.url.nil? && record.settings && record.settings['upload_failed_at']
-        failures = record.settings['upload_failures'].to_i
-        next if failures >= UPLOAD_RETRY_LIMIT
-        last = [record.settings['upload_failed_at'].to_i, record.settings['upload_retry_at'].to_i].max
-        next if last > ((2 ** failures).hours - 5.minutes).ago.to_i
-        record.settings['upload_failures'] = failures + 1
-        record.settings['upload_retry_at'] = Time.now.to_i
-        record.save
-        record.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
-        scheduled += 1
+        scheduled += 1 if record && record.retry_upload!
       end
       scheduled
     end

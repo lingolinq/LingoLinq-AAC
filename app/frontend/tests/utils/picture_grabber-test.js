@@ -17,6 +17,7 @@ import {
   stubNavigatorGetUserMedia
 } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
+import modal from '../../utils/modal';
 import { cancel_pending_media, when_media_settled, has_live_media, reset_pending_media } from '../../utils/pending_media';
 import contentGrabbers from '../../utils/content_grabbers';
 import editManager from '../../utils/edit_manager';
@@ -363,8 +364,10 @@ describe('pictureGrabber', function() {
       });
     });
     it('should fail creating an image if no meta information provided', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -380,11 +383,16 @@ describe('pictureGrabber', function() {
       stubRemoteUploadAjax();
       pictureGrabber.select_image_preview();
       waitsFor(function() { return alerted; });
-      runs();
+      runs(function() {
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
     });
     it('should fail creating an image if the upload fails', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -405,11 +413,35 @@ describe('pictureGrabber', function() {
       waitsFor(function() { return alerted; });
       runs(function() {
         expect(button_set).toEqual(false);
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
+    });
+    it('should name the button in the in-app message when its picture does not upload', function() {
+      var message = null;
+      stub(window, 'alert', function() { });
+      stub(modal, 'error', function(msg) { message = msg; });
+      controller.set('model.label', 'cup');
+      pictureGrabber.setup(button, controller);
+      controller.set('image_preview', tinyDataPreview);
+      queryLog.defineFixture({
+        method: 'POST',
+        type: 'image',
+        compare: function(s) { return s.get('data_url') == 'data:image/png;base64,MA=='; },
+        response: RSVP.resolve({image: {id: '123', url: null, pending: true}, meta: {remote_upload: {data_url: "/api", upload_url: "http://upload.com/", success_url: "/success", upload_params: {a: "1", b: "2"}}}})
+      });
+      stubRemoteUploadAjax({uploadReject: true});
+      pictureGrabber.select_image_preview().then(function() {}, function() {});
+      waitsFor(function() { return message; });
+      runs(function() {
+        expect(message).toEqual("The new picture for \"cup\" did not upload, so the button was not changed.");
       });
     });
     it('should fail creating an image if the confirmation step fails', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -425,7 +457,10 @@ describe('pictureGrabber', function() {
       stubRemoteUploadAjax({successResponse: {confirmed: false}});
       pictureGrabber.select_image_preview();
       waitsFor(function() { return alerted; });
-      runs();
+      runs(function() {
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
     });
     it('should send a pending image to the remote file storage', function() {
       pictureGrabber.setup(button, controller);
@@ -957,6 +992,43 @@ describe('pictureGrabber', function() {
             expect(posted.preserve).toEqual(true);
             expect(res.image && res.image.get('id')).toEqual('1_9147');
             // the placeholder is left alone, not saved as the user's choice
+            expect(res.image === placeholder).toEqual(false);
+            expect(placeholder.get('preserve_source_image')).toNotEqual(true);
+          });
+        });
+
+        // A placeholder (utils/button.js) is the only record for the URL when the picture is already
+        // shown on a loaded board. It has no content_type, and saving it would POST a record that
+        // already carries a server id, which the server refuses with a 400 (images_controller#create).
+        it('creates a new record when only a placeholder matches', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/placeholder-16.png';
+          var placeholder = LingoLinq.store.createRecord('image', {url: url});
+          placeholder.set('id', '1_9150');
+          placeholder.set('incomplete', true);
+          var posted = {};
+          queryLog.defineFixture({
+            method: 'POST',
+            type: 'image',
+            compare: function(s) {
+              if(s.get('url') == url) {
+                posted.count = (posted.count || 0) + 1;
+                posted.record = s;
+                posted.content_type = s.get('content_type');
+                return true;
+              }
+              return false;
+            },
+            response: RSVP.resolve({image: {id: '1_9151', url: url, preserve_source_image: true, permissions: {edit: true}}})
+          });
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(res.error).toEqual(undefined);
+            expect(posted.count).toEqual(1);
+            expect(posted.record === placeholder).toEqual(false);
+            expect(!!posted.content_type).toEqual(true);
+            expect(res.image && res.image.get('id')).toEqual('1_9151');
             expect(res.image === placeholder).toEqual(false);
             expect(placeholder.get('preserve_source_image')).toNotEqual(true);
           });

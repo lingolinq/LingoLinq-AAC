@@ -47,8 +47,11 @@ everything else in this file.
    log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the
    dash form is gitignored and never reaches a PR). Before starting, grep the curated
    `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
-   keywords and read the matching entries. On completion, append durable lessons to
-   `learnings-archive/YYYY-MM.md`; promotion into the curated file is a reviewed edit.
+   keywords and read the matching entries. The log and the lessons ship in the PR where
+   the work happened, never in a follow-up docs PR: the log is the branch's first commit and
+   is updated with each push, and the durable lessons are appended to
+   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
+   file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
 9. **Spawn subagents when it makes the task more efficient; do not ask first.** Fan out
    independent slices in one message with explicit file lists and the CONFIRMED versus
    PLAUSIBLE labelling rule. A subagent's report is evidence to verify, not a verified
@@ -213,7 +216,7 @@ The frontend map, hotspots, and Ember gotchas are in `app/frontend/CLAUDE.md`.
 Setup, `foreman start`, scheduled rake tasks, and troubleshooting recipes are in `README.md`
 and `docs/CODE_INVESTIGATION.md`. `bin/fresh_start` (kill everything, reset, start) and
 `bin/kill_all` are documented only in their own headers.
-Required: PostgreSQL, Redis, Ruby 3.4.4 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
+Required: PostgreSQL, Redis, Ruby 3.4.13 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
 ImageMagick, Ghostscript. Copy `.env.example` to `.env`; dev DB `lingolinq-development`,
 test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 `rake extras:desktop`.

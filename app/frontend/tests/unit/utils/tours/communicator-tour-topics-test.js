@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
 import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
 
@@ -11,6 +12,7 @@ var FORBIDDEN = /upgrade|customi[sz]e|display style|\blogs?\b|logging|reports?\b
 
 module('Unit | Utility | tours | a communicator hears no supporter tools', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var added = [];
   function put(cls) {
     var el = document.createElement('div'); el.className = cls; el.style.height = '20px';

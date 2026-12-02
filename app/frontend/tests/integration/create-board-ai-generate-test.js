@@ -191,6 +191,50 @@ QUnit.module('Integration | Component | create-board-new AI generate', function(
     assert.dom('[data-test-ai-shortfall-notice]').includesText('Empty cells left for you to fill: 2');
   });
 
+  // #1399 section 10. On dev, AI labels sat on the labels page with placeholder pictures and no
+  // symbol lookup until Save Board was pressed, while typed labels were looked up within a
+  // second. The preview must look the AI words up as soon as they arrive.
+  QUnit.test('the AI words are looked up for pictures as soon as they arrive, without Save', async function(assert) {
+    var symbolUrls = [];
+    var labelsAjax = service.ajax;
+    service.ajax = function(url) {
+      if (String(url).indexOf('/api/v1/search/symbols') !== -1) {
+        symbolUrls.push(String(url));
+        return RSVP.resolve([{ image_url: 'https://example.com/pic.png' }]);
+      }
+      return labelsAjax.apply(this, arguments);
+    };
+    await openLastAiStep();
+    await click('.nb-ai-generate__btn');
+    await waitUntil(() => seen.component.get('ai_generating'));
+    pending.resolve({ labels: 'slide, swing' });
+    await settled();
+    await waitUntil(() => symbolUrls.length >= 2, { timeout: 3000 }).catch(() => {});
+    assert.true(symbolUrls.some((u) => u.indexOf('q=slide') !== -1), 'slide was looked up');
+    assert.true(symbolUrls.some((u) => u.indexOf('q=swing') !== -1), 'swing was looked up');
+    assert.strictEqual(seen.component.get('_label_images.slide.image_url'), 'https://example.com/pic.png');
+  });
+
+  // Same cause, same symptom for the word-type colours: on dev the AI tiles stayed white.
+  QUnit.test('the AI words get their word-type colours looked up as soon as they arrive', async function(assert) {
+    var colourCalls = 0;
+    var labelsAjax = service.ajax;
+    service.ajax = function(url) {
+      if (String(url).indexOf('/api/v1/search/batch_parts_of_speech') !== -1) {
+        colourCalls++;
+        return RSVP.resolve({ results: {} });
+      }
+      return labelsAjax.apply(this, arguments);
+    };
+    await openLastAiStep();
+    await click('.nb-ai-generate__btn');
+    await waitUntil(() => seen.component.get('ai_generating'));
+    pending.resolve({ labels: 'slide, swing' });
+    await settled();
+    await waitUntil(() => colourCalls > 0, { timeout: 3000 }).catch(() => {});
+    assert.true(colourCalls > 0, 'the colour lookup ran');
+  });
+
   QUnit.test('the labels page opens once the labels arrive', async function(assert) {
     await openLastAiStep();
     await click('.nb-ai-generate__btn');

@@ -1300,9 +1300,9 @@ var speecher = EmberObject.extend({
   speak_audio: function(url, type, collection_id, opts) {
     opts = opts || {};
     var _this = this;
-    // Deduplicate rapid repeat of the same sound (mirrors speak_text guard)
+    // Deduplicate rapid repeat of the same sound (mirrors speak_text guard); not for a sentence replay (a collection), which is deliberate and would otherwise stall (#1422)
     var now = Date.now();
-    if(url && this.last_spoken_audio_url === url && (now - (this.last_spoken_audio_time || 0)) < 1000) {
+    if(url && !collection_id && this.last_spoken_audio_url === url && (now - (this.last_spoken_audio_time || 0)) < 1000) {
       return;
     }
     var already_in_collection = collection_id && this.speaking_from_collection == collection_id;

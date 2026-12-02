@@ -116,5 +116,12 @@ export default Component.extend({
       var fn = this.get('decide_on_recording');
       if (typeof fn === 'function') { fn(decision); }
     }
-  }
+  },
+  // Tells the caller (components/batch-recording.js) when an upload starts and ends: the sound
+  // grabber raises model.pending_sound before it, and lowers it after setting model.sound or on a
+  // failure (services/content-grabbers.js select_sound_preview, recorder mode).
+  report_upload: observer('model.pending_sound', function() {
+    var fn = this.get(this.get('model.pending_sound') ? 'upload_started' : 'upload_ended');
+    if (typeof fn === 'function') { fn(); }
+  })
 });

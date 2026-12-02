@@ -464,9 +464,7 @@ class ApplicationController < ActionController::Base
   # said the guard "is inert until the flag is enabled"; that was true of the code and
   # false of the running system, which is the more dangerous direction to be wrong in.
   # Do not enable it here. Gates on EuJurisdiction.disclosure_required?
-  # (true for :eu AND :unknown, fail-safe), never the retention-column jurisdiction
-  # stamp (EuJurisdiction.retention_stamp, a different fail-safe direction -- see that
-  # method's own comment). Reads server-side state only
+  # (true for :eu AND :unknown, fail-safe). Reads server-side state only
   # (@api_user.article_50_disclosure_shown?), never a request field. Returns true (call
   # site should proceed) or false after rendering the 403 itself (via +api_error+,
   # `{error: 'article_50_disclosure_required'}`), mirroring the exists?/allowed?
@@ -626,10 +624,12 @@ class ApplicationController < ActionController::Base
   end
 
   # The communicator's own AI block, on top of the signed-in person's: pending or revoked COPPA
-  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), or an EU
-  # under-16 without EU parental consent.
+  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), an EU
+  # under-16 without EU parental consent, or no current AI data-sharing consent of their own
+  # (FeatureFlags.ai_consent_blocks_ai_for?; the request carries the communicator's words).
   def ai_blocked_for_communicator?(communicator)
     return false if !communicator || communicator == @api_user
-    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator)
+    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator) ||
+      FeatureFlags.ai_consent_blocks_ai_for?(communicator)
   end
 end

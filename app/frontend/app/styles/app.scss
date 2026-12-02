@@ -17,6 +17,8 @@
 @use "reports";
 @use "classic-home";
 @use "view-switcher";
+@use "auto-symbol-status";
+@use "grid-size-choice";
 
 // All design-token variables ($brand-*, $color-*, $aac-*, $la-*, $cat-*,
 // $nav_*, $page-footer-*, $ll-bento-*) live in _variables.scss above.
@@ -59744,18 +59746,33 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   /* SUPPORT: a LIGHT, ROUND button with a DARK icon (2026-10-12, requested: "on basic view board-alt,
      make the support icon light and its bg transparent", then "actually make its bg light and its icon
      dark and make its bg round"). It was one of the glass controls listed above (a dark translucent
-     square with a dark icon on the dark bar), so it left that list. 36px: the 25px icon with room around
-     it, a comfortable target in the header row. */
+     square with a dark icon on the dark bar), so it left that list. The painted circle stays 36px.
+     The hit target is 44px: the ::after below reaches 4px past the border box. position:relative
+     makes that pseudo's containing block this link, not the fixed header. padding:0 keeps the
+     padding edge on the border edge. The <=1024px rule
+     `#inner_header .ll-bento-help-btn--support { padding: 4px }` would otherwise pull the
+     padding edge in, and the 4px slop would stop at the painted edge. The 4px horizontal
+     margin keeps that ring off the settings gear: #identity is a flex row with no gap, the
+     gear is the next sibling, and the <=1024px margin on this link is only 2px. */
   #inner_header:has(#nav_header) .ll-bento-help-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    position: relative !important;
     width: 36px !important;
     height: 36px !important;
+    margin-left: 4px !important;
+    margin-right: 4px !important;
+    padding: 0 !important;
     border-radius: 50% !important;
     background: rgba(255, 255, 255, 0.92) !important;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
     color: $la-navy !important;
+    &::after {
+      content: '';
+      position: absolute !important;
+      inset: -4px !important;
+    }
     .ll-bento-help-btn__icon,
     .ll-bento-help-btn__support-icon {
       color: $la-navy !important;
@@ -77243,10 +77260,11 @@ span.md-board-detail-modeling-btn--badge {
         to read as a cell rather than a hole in the board.
      Both go in one `background:` shorthand so the !important wins
      against any earlier base rule reliably.
-     Navy (dark) wash: correct when the cell sits on a LIGHT surface — i.e. EDIT
-     mode (its board panel stays $surface-200) and the default. SPEAK mode
-     darkens the canvas, so it OVERRIDES this with a white wash (rule below) so
-     empty cells don't read as holes; dark mode does likewise. */
+     Navy (dark) wash: correct only where the cell sits on a LIGHT surface. The
+     board canvas is dark in both SPEAK and EDIT mode (edit's
+     .md-board-detail-main is rgb(55,65,81), checked 2026-12-01), so the rule
+     below gives both a white wash; without it, empty cells in edit mode were
+     invisible (#1399 section 5). Dark mode has its own rule. */
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.10) 0.8px, transparent 1.2px) 0 0 / 10px 10px,
     rgba($la-navy, 0.04) !important;
@@ -77273,11 +77291,11 @@ span.md-board-detail-modeling-btn--badge {
     linear-gradient(180deg, rgba(255, 255, 255, 0.043) 0%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.067) 100%),
     rgba(255, 255, 255, 0.08) !important;
 }
-/* SPEAK mode (light) + the create-board-new live preview: the board canvas
-   (.md-board-detail-main / .new-board-mockup-wrap) is the $brand-charcoal-dark
-   surface, so the base rule's navy wash would make empty cells read as holes.
-   Lift them with a white wash instead. Scoped to speak + light so EDIT (light
-   board panel) keeps the navy wash and dark mode keeps its own; the preview is
+/* SPEAK and EDIT mode (light) + the create-board-new live preview: the board
+   canvas (.md-board-detail-main / .new-board-mockup-wrap) is dark in all three,
+   so the base rule's navy wash would make empty cells read as holes (in edit
+   mode they could not be seen at all, #1399 section 5). Lift them with a white
+   wash instead. Scoped to light so dark mode keeps its own; the preview is
    listed explicitly because it has no .md-shell--board-detail ancestor.
    !important + higher specificity beat the base rule's !important.
 
@@ -77299,7 +77317,7 @@ span.md-board-detail-modeling-btn--badge {
    defined fill (and the "is the wash light enough" regression guard in
    e2e/create-board-new-theme.spec.js keeps working). Both modes use the same
    shape, scaled to their own alpha budget. */
-.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
+.md-shell--board-detail:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
 .new-board-mockup-wrap:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty {
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.20) 1.1px, transparent 1.6px) 0 0 / 14px 14px,

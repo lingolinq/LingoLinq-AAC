@@ -124,7 +124,7 @@ function coppaAiBlocked(user) {
 /**
  * The AI block on the person whose words prediction sends (currentUser, the communicator in speak
  * mode): COPPA consent pending, a school hand-back with no parent consent, or an EU under-16
- * without EU consent. Mirrors ApplicationController#ai_blocked_for_communicator? (#1063).
+ * without EU consent. The server's ApplicationController#ai_blocked_for_communicator? also checks their AI consent.
  */
 function communicatorAiBlocked(appState) {
   if(!appState || typeof appState.get !== 'function') { return false; }
