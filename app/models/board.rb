@@ -2177,8 +2177,14 @@ class Board < ApplicationRecord
     raise "can't update button for a shallow clone" if @sub_id
     buttons = self.buttons
     found_button = buttons.detect{|b| b['id'].to_s == button['id'].to_s }
-    if button['sound_id']
-      found_button['sound_id'] = button['sound_id']
+    # A blank sound_id removes the button's sound (Batch Recording's Clear Sound outside edit mode,
+    # components/batch-recording.js clear_button_sound); a request without sound_id leaves it alone.
+    if button.key?('sound_id')
+      if button['sound_id'].present?
+        found_button['sound_id'] = button['sound_id']
+      else
+        found_button.delete('sound_id')
+      end
       @buttons_changed = 'button updated in-place'
     end
     self.settings['buttons'] = buttons

@@ -5102,6 +5102,34 @@ describe Board, :type => :model do
         {'id' => '123'}, {'id' => '234', 'sound_id' => '12345'}
       ])
     end 
+
+    # Batch Recording's Clear Sound removes a button's sound outside edit mode by sending a blank sound_id
+    # (components/batch-recording.js clear_button_sound).
+    it "should remove the button's sound when given a blank sound_id" do
+      u = User.create
+      b = Board.create(:user => u, :settings => {
+        'buttons' => [
+          {'id' => '123', 'sound_id' => '1_1'}, {'id' => '234', 'sound_id' => '1_2'}
+        ]
+      })
+      b.process_button({'id' => '234', 'sound_id' => ''})
+      expect(b.reload.settings['buttons']).to eq([
+        {'id' => '123', 'sound_id' => '1_1'}, {'id' => '234'}
+      ])
+    end
+
+    it "should leave the button's sound alone when no sound_id is given" do
+      u = User.create
+      b = Board.create(:user => u, :settings => {
+        'buttons' => [
+          {'id' => '123'}, {'id' => '234', 'sound_id' => '1_2'}
+        ]
+      })
+      b.process_button({'id' => '234'})
+      expect(b.reload.settings['buttons']).to eq([
+        {'id' => '123'}, {'id' => '234', 'sound_id' => '1_2'}
+      ])
+    end
     
     it "should not schedule a button set update" do
       u = User.create

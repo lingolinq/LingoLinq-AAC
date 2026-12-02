@@ -146,7 +146,34 @@ request is the reason for this review round.
    phrase from the list (seen for any phrase but the first, and later for all) shows the template's fallback branch
    (`audio-recorder.hbs:96-99`): no `sound_recording.ready` and no loaded sound. Seen locally with Chromium's fake
    microphone, on develop 0609e8912 as well. Not traced.
-2. **Batch Recording: a recording made before the person goes back and opens another phrase.** The back arrow is
-   available while a recording uploads. Check where (or whether) that recording lands; capture `button_id` at
-   `upload_started` if it can land on the newly opened phrase. From the 12-01 review (PLAUSIBLE).
+2. ~~Batch Recording: a recording made before the person goes back and opens another phrase.~~ Fixed on 12-01 in
+   this PR (below): Back is disabled while a recording uploads, and every write names its phrase.
 3. **Board Actions: a test for skipping the reload in edit mode** (`board-actions.js` `batch_recording`).
+
+## 2026-12-01: fixes from the combined #1384 review
+
+Decisions (Traci): Clear Sound takes the sound off the button too; for a recording still uploading, do what is best practice.
+
+- **A recording followed the person to the next phrase.** `attach_sound`, `save_to_button` and the decision handler read
+  `this.phrase` after `sound.save()` returned, so Accept then Next Phrase put the recording on the next phrase's button
+  (red test: a PUT to button 4). Every write now takes the phrase captured when the recording was made or decided on.
+- **Clear Sound left the sound on the button.** It only emptied the phrase. Now, when the cleared sound is the one on
+  the button (`button_sound_id`), it is removed through the editor in edit mode (`change_button` with `sound_id: null`)
+  and by a direct PUT with a blank `sound_id` otherwise. The server did not accept a blank one: `Board#process_button`
+  now removes the sound for a blank `sound_id` and leaves it alone when the key is absent (two specs in `board_spec.rb`).
+  Cancel on a suggested recording still leaves the button alone (`is_clear_sound`).
+- **Mid-upload (best practice: lock and say so).** While the recorder's upload runs (`model.pending_sound` inside
+  `audio-recorder`, its own upload flag, not the phrase's suggestion flag), the recorder shows "Uploading..." as a
+  `role="status"` line and disables Cancel, Try Again, Save This Recording and Next Phrase; Batch Recording disables Back.
+- **Two things found while testing:** the recorder's `report_upload` observer fires once when the recorder is created,
+  during render, so `upload_ended` only clears a raised flag (Ember's "updated after it was used" assertion otherwise).
+  And the recorder reports one recording twice; `save_to_button` deduplicated it only because `saved_sound_id` was set
+  one promise hop before the second call. An in-flight marker (`saving_sound_id`) makes it one save regardless of timing.
+- **Lint baseline:** the new helpers sit at the end of the component so the four baselined `ember/no-runloop` rows stay
+  on their lines (CLAUDE.md, "ESLint gate is line-anchored"); no re-baseline.
+- **Evidence:** red run on the unfixed code (tests 1 and 4 red for their reasons); one mutant build reverting the
+  phrase capture, the Clear Sound call and Back's `disabled` turned exactly those four tests red; the build without the
+  in-flight marker turned "outside edit mode, the recording is saved on its button" red (2 PUTs). Fixed build: attach
+  9/9, modal escape 9/9, board-actions 10/10, batch recording 3/3, copying-board 10/10, board-details 4/4, translation
+  33/33, session 303 pass + 1 existing todo. RSpec runs in CI (local RSpec needs the encryption key).
+

@@ -6,6 +6,7 @@ import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import modalUtil from 'frontend/utils/modal';
 import editManager from 'frontend/utils/edit_manager';
+import LingoLinq from 'frontend/app';
 import { persistenceTarget, contentGrabbersTarget } from 'frontend/tests/helpers/service-stub';
 import { has_live_media, reset_pending_media, cancel_pending_media } from 'frontend/utils/pending_media';
 
@@ -60,13 +61,14 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     reset_pending_media();
   });
 
-  var open_phrase = async function(owner) {
+  var open_phrase = async function(owner, buttons) {
+    buttons = buttons || [{id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'}];
     var board = EmberObject.create({
       id: '1_7',
       user_name: 'tester',
       load_button_set: function() {
         return RSVP.resolve({redepth: function() {
-          return [{id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'}];
+          return buttons;
         }});
       }
     });
@@ -93,6 +95,88 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
   var board_puts = function() {
     return ajax_calls.filter(function(c) { return c.url === '/api/v1/boards/1_7'; });
   };
+
+  var button_by_text = function(text) {
+    return Array.from(document.querySelectorAll('button')).find(function(b) { return b.textContent.trim() === text; });
+  };
+  var view_mode = function() {
+    // A board open in view mode still has an editing controller; only its edit_mode is off.
+    editManager.controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: false});
+  };
+  var two_phrases = [
+    {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'},
+    {id: 4, board_id: '1_7', board_key: 'tester/home', label: 'dog'}
+  ];
+
+  // Accepting a recording saves its tag, then attaches it again (decide_on_recording). Next Phrase is back on
+  // screen as soon as the upload lands, so the phrase can change before that save returns; the recording must
+  // still land on the phrase it was recorded for.
+  QUnit.test('an accepted recording lands on its own phrase even after moving to the next one', async function(assert) {
+    view_mode();
+    var recorder = await open_phrase(this.owner, two_phrases);
+    var landing = RSVP.defer();
+    var sound = fake_sound('s5');
+    sound.save = function() { return landing.promise; };
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', sound);
+    recorder.set('model.pending_sound', false);
+    await settled();
+    var next = button_by_text('Next Phrase');
+    assert.ok(next, 'Next Phrase is on screen while the tag save is still out');
+    await click(next);
+    landing.resolve(sound);
+    await settled();
+    var targets = board_puts().map(function(c) { return String(c.opts.data.button.id); });
+    assert.ok(targets.length >= 1, 'the recording was saved');
+    assert.deepEqual(targets.filter(function(id) { return id !== '3'; }), [], 'never on the next phrase\'s button');
+  });
+
+  var phrase_with_sound = [{id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat', sound_id: '1_old'}];
+  // The button's current sound loads when its phrase opens (batch-recording.js select_phrase); every other lookup
+  // still goes to the real store.
+  var with_loaded_sound = function() {
+    var store = LingoLinq.store;
+    var real = store.findRecord;
+    swap(store, 'findRecord', function(type, id) {
+      return type === 'sound' ? RSVP.resolve(fake_sound(id)) : real.apply(store, arguments);
+    });
+  };
+
+  QUnit.test('Clear Sound removes the sound from its button outside edit mode', async function(assert) {
+    view_mode();
+    with_loaded_sound();
+    await open_phrase(this.owner, phrase_with_sound);
+    await waitUntil(function() { return button_by_text('Clear Sound'); });
+    await click(button_by_text('Clear Sound'));
+    assert.deepEqual(board_puts().map(function(c) { return c.opts.data.button; }), [{id: 3, sound_id: ''}], 'the button\'s sound is removed on the server');
+    assert.strictEqual(changes.length, 0, 'not through the editor');
+  });
+
+  QUnit.test('Clear Sound removes the sound from its button through the editor in edit mode', async function(assert) {
+    editManager.controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: true});
+    with_loaded_sound();
+    await open_phrase(this.owner, phrase_with_sound);
+    await waitUntil(function() { return button_by_text('Clear Sound'); });
+    await click(button_by_text('Clear Sound'));
+    assert.strictEqual(changes.length, 1, 'applied once through the editor');
+    assert.strictEqual(String(changes[0].id), '3');
+    assert.strictEqual(changes[0].opts.sound_id, null);
+    assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
+  // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.
+  QUnit.test('while a recording uploads, Back is disabled and the recorder says it is uploading', async function(assert) {
+    view_mode();
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    await settled();
+    assert.true(document.querySelector('.la-batch-recording-back-btn').disabled, 'Back is disabled');
+    assert.true(document.body.textContent.includes('Uploading...'), 'the recorder says it is uploading');
+    recorder.set('model.sound', fake_sound('s6'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.false(document.querySelector('.la-batch-recording-back-btn').disabled, 'Back works again once it lands');
+  });
 
   QUnit.test('outside edit mode, the recording is saved on its button', async function(assert) {
     editManager.controller = null;
