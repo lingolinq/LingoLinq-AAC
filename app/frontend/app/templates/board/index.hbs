@@ -127,6 +127,7 @@
                         <img src={{path "images/spinner.gif"}} draggable='false' >
                       </div>
                     {{/if}}
+                    <AutoSymbolStatus @button={{button}} />
                     <div class={{button.action_class}}>
                       <span class="action">
                         <img src={{button.action_image}} alt={{button.action_alt}} draggable='false' >
@@ -136,7 +137,13 @@
                       {{#unless this.app_state.currentUser.hide_symbols}}
                         {{#unless button.board.text_only}}
                           {{#unless button.text_only}}
-                            <img src={{button.local_image_url}} rel={{button.original_image_url}} alt={{button.label}} draggable='false' onerror="button_broken_image(this);" style={{button.image_style}} class={{if button.hc_image "symbol hc" "symbol"}}>
+                            {{!-- Only with a picture to show, as the Speak Mode render does (utils/button.js
+                                 fast_html, `local_image_url` check). An <img> with no src never fires
+                                 onerror, so button_broken_image could not swap in its placeholder and the
+                                 tile showed the browser's broken-image icon (#1399). --}}
+                            {{#if button.local_image_url}}
+                              <img src={{button.local_image_url}} rel={{button.original_image_url}} alt={{button.label}} draggable='false' onerror="button_broken_image(this);" style={{button.image_style}} class={{if button.hc_image "symbol hc" "symbol"}}>
+                            {{/if}}
                           {{/unless}}
                         {{/unless}}
                       {{/unless}}

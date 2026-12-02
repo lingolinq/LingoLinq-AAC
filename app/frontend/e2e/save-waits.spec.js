@@ -226,12 +226,10 @@ for (const view of VIEWS) {
       await expect(page.locator(sel.waiting)).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByText('A picture or recording did not upload, so the board was not saved.')).toBeVisible({ timeout: 20_000 });
       await expect(view.editing(page), 'still editing').toBeVisible();
-      // A failed pick in settings also shows the browser's upload-failed alert. A failed drop's own
-      // "Upload failed" error shares the one error slot (utils/modal.js flash) with the message
-      // above, which replaces it and says the same thing.
-      if (view.pictureHow !== 'drop') {
-        expect(dialogs.some((m) => /upload failed/i.test(m)), 'the upload-failed alert showed').toBe(true);
-      }
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): a failed pick no longer opens the
+      // browser's blocking alert. Its in-app message shares the one error slot (utils/modal.js flash) with
+      // the message above, which replaces it and says the same thing, as a failed drop's always did.
+      expect(dialogs, 'no blocking browser alert').toEqual([]);
       expect((await savedButton(page, BOARD, 3)).image_id).toBeNull();
     });
 
