@@ -913,6 +913,7 @@ class User < ApplicationRecord
           'offboarding' => offboarding,
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'declined_at' => declined_at,
           'record_id' => record_id
         },
@@ -1242,6 +1243,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'privacy_policy_version' => PRIVACY_POLICY_VERSION,
           'granted_at' => granted_at,
           'record_id' => record_id
@@ -1285,6 +1287,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id
@@ -1532,6 +1535,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'record_id' => record_id,
           'requested_features' => (requested.is_a?(Hash) ? requested : {})
@@ -1574,6 +1578,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id

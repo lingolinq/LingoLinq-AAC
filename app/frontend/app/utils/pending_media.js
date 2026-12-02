@@ -171,6 +171,22 @@ export function land_media_in_snapshots(manager, id, options) {
   return true;
 }
 
+// True while a picture the PERSON chose for button `id` on `board` is still saving: a live 'user'
+// token for 'pending_image' (#1399 section 5; components/button-settings.js `_symbol_for_new_label` skips
+// the automatic symbol then). An automatic lookup ('auto') or a sound does not count. Ids compare
+// loosely (a number and its string). A token on another board's button with the same id does not
+// count; the drop's placeholder `{id}` (services/content-grabbers.js) has no board, so it matches on id.
+export function person_picture_pending(id, board) {
+  var found = false;
+  live.forEach(function(token) {
+    if(found || token.kind !== 'user' || token.field !== 'pending_image' || !token.button) { return; }
+    if(emberGet(token.button, 'id') != id) { return; }
+    var token_board = emberGet(token.button, 'board');
+    if(!token_board || token_board === board) { found = true; }
+  });
+  return found;
+}
+
 // Tests only: the registry is a module singleton.
 export function reset_pending_media() {
   live = new Set();

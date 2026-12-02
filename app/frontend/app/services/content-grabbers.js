@@ -1756,7 +1756,7 @@ var pictureGrabber = EmberObject.extend({
     }).then(null, function(err) {
       var errorMessage = window.cg.formatUploadError(err);
       lingoLinqExtras.track_error("upload failed: " + errorMessage);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + errorMessage));
+      media_failure_notice(picture_failure_text('upload', media_button_label(pendingButton)));
       return RSVP.reject(err);
     }).then(function() {
       _this._activeImageSavePromise = null;
@@ -1784,12 +1784,12 @@ var pictureGrabber = EmberObject.extend({
           this.controller.set('model.pending_image', false);
         }
         if(this.controller.get('model.image.permissions.edit')) {
-          this.controller.get('model.image').save().then(function() {
+          var licenseButton = this.controller.get('model'); this.controller.get('model.image').save().then(function() {
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
           }, function() {
-            alert(i18n.t('saving_image_failed', "Saving image settings failed!"));
+            media_failure_notice(picture_failure_text('license', media_button_label(licenseButton)));
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
@@ -2438,7 +2438,7 @@ var videoGrabber = EmberObject.extend({
       err = err || {};
       err.error = err.error || "unexpected error";
       lingoLinqExtras.track_error("upload failed: " + err.error);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + err.error));
+      media_failure_notice(i18n.t('video_upload_failed', "The video did not upload, so nothing was changed."));
       _this.controller.set('video_preview.saving', false);
       _this.triggerControllerAction('video_not_ready');
     });
@@ -2455,7 +2455,7 @@ var videoGrabber = EmberObject.extend({
         this.controller.get('video').save().then(function() {
           _this.controller.set('pending_video', false);
         }, function() {
-          alert(i18n.t('saving_video_failed', "Saving video settings failed!"));
+          media_failure_notice(i18n.t('video_license_save_failed', "The video's license details did not save. The video itself is unchanged."));
           _this.controller.set('pending_video', false);
         });
       }
@@ -2868,7 +2868,7 @@ var soundGrabber = EmberObject.extend({
       err = err || {};
       err.error = err.error || "unexpected error";
       lingoLinqExtras.track_error("upload failed: " + err.error);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + err.error));
+      media_failure_notice(boardButton ? sound_failure_text('upload', media_button_label(boardButton)) : i18n.t('sound_upload_failed_no_button', "The new sound did not upload, so nothing was changed."));
       if(boardButton) {
         finish_pending_media(soundToken, 'failed');
       } else if(ownsController()) {
@@ -2885,10 +2885,10 @@ var soundGrabber = EmberObject.extend({
       var original = this.controller.get('original_sound_license') || {};
       if(license.type != original.type || license.author_name != original.author_name || license.author_url != original.author_url) {
         this.controller.set('model.pending_sound', true);
-        this.controller.get('model.sound').save().then(function() {
+        var licenseButton = this.controller.get('model'); this.controller.get('model.sound').save().then(function() {
           _this.controller.set('model.pending_sound', false);
         }, function() {
-          alert(i18n.t('saving_sound_failed', "Saving sound settings failed!"));
+          media_failure_notice(sound_failure_text('license', media_button_label(licenseButton)));
           _this.controller.set('model.pending_sound', false);
         });
       }
@@ -3415,6 +3415,53 @@ function drop_spinner_show(button_id) {
 function drop_spinner_clear(button_id) {
   if(typeof document === 'undefined') { return; }
   document.querySelectorAll('.ll-drop-uploading[data-drop-for="' + drop_spinner_selector_id(button_id) + '"]').forEach(function(el) { el.remove(); });
+}
+
+
+/* #1399 section 6. A failed upload or media-settings save used to open a native alert(), which blocks
+ * the page until it is dismissed (it froze an automated test browser twice). It is now the app's error
+ * toast (utils/modal.js flash -> app_state.show_toast; components/app-toast.hbs, role="status", with a
+ * Dismiss button), kept up 8 seconds rather than 3.5, and it says what happened to the button. The
+ * technical error is still sent to lingoLinqExtras.track_error by each caller. */
+function media_failure_notice(text) {
+  try {
+    modal.error(text, false, false, { timeout: 8000 });
+  } catch(e) {
+    // modal.flash throws before the app has set up its routes; a failure report must never break the
+    // failure path around it (each caller still finishes its pending upload afterwards).
+    console.error(text);
+  }
+}
+
+function media_button_label(button) {
+  var label = button && emberGet(button, 'label');
+  return label ? String(label) : null;
+}
+
+/* i18n.t HTML-escapes every interpolated value (utils/i18n.js escapeHtmlForInterpolation) and the toast
+ * escapes its text again ({{this.app_state.toast.message}}), so a label like don't would show as
+ * don&#39;t. The label is given to i18n.t as a placeholder and put in after, so it is escaped once. */
+var LABEL_SLOT = 'LABELSLOT7f3a';
+function with_label(text, label) {
+  return String(text).split(LABEL_SLOT).join(label);
+}
+
+function picture_failure_text(what, label) {
+  if(what === 'license') {
+    return label ? with_label(i18n.t('picture_license_save_failed_for_button', "The license details for the picture on \"%{label}\" did not save. The picture itself is unchanged.", {label: LABEL_SLOT}), label) :
+      i18n.t('picture_license_save_failed_no_label', "The license details for the picture did not save. The picture itself is unchanged.");
+  }
+  return label ? with_label(i18n.t('picture_upload_failed_for_button', "The new picture for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
+    i18n.t('picture_upload_failed_no_label', "The new picture did not upload, so the button was not changed.");
+}
+
+function sound_failure_text(what, label) {
+  if(what === 'license') {
+    return label ? with_label(i18n.t('sound_license_save_failed_for_button', "The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.", {label: LABEL_SLOT}), label) :
+      i18n.t('sound_license_save_failed_no_label', "The license details for the sound did not save. The sound itself is unchanged.");
+  }
+  return label ? with_label(i18n.t('sound_upload_failed_for_button', "The new sound for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
+    i18n.t('sound_upload_failed_no_label', "The new sound did not upload, so the button was not changed.");
 }
 
 export default contentGrabbers;

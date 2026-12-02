@@ -231,6 +231,66 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
       assert.deepEqual(this.logged, ['hello']);
     });
 
+    // controllers/application.js _activateButtonWithOptions hands the press its sound as the remote address
+    // (original_sound_url), while the button already holds the device copy in local_sound_url (utils/button.js
+    // findContentLocally). Offline the remote address cannot play, so the device copy must be the one played.
+    test('with a recorded sound saved on the device plays the device copy and logs the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = false;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      const logged = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.stashes.log = (obj) => { logged.push(obj.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [device], 'the device copy is played');
+      assert.deepEqual(logged, [remote], 'the usage log keeps the remote address, never a device address');
+    });
+
+    test('with a recorded sound not saved on the device plays the remote address', function(assert) {
+      this.speakMode();
+      const remote = 'https://example.com/hello.mp3';
+      const played = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: remote },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [remote]);
+    });
+
+    // Online the remote address plays, as before this fix: a device copy that is missing or stale must not silence a
+    // sound the network would play (review of #1422).
+    test('online, with a recorded sound saved on the device plays the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = true;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [remote]);
+    });
+
+    // A button that is not added to the sentence (add_vocalization: false) is spoken from the press object itself
+    // (services/app-state.js activate_button: button_to_speak stays obj), which is also the usage-log entry. Playing
+    // the device copy must not write it into that object (review of #1422).
+    test('not added to the sentence, plays the device copy offline and still logs the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = false;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      const logged = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.stashes.log = (obj) => { logged.push(obj.sound); };
+      this.svc.activate_button({ label: 'hello', add_vocalization: false, sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [device], 'the device copy is played');
+      assert.deepEqual(logged, [remote], 'the usage log keeps the remote address');
+    });
+
     test('with a sound still loading is logged at once and spoken once it loads', async function(assert) {
       this.speakMode();
       let loaded;
