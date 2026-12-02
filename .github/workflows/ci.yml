@@ -784,8 +784,8 @@ jobs:
 
   # Runs first for the two red-develop issue jobs below: writes is_head=true when this run's commit is still develop's
   # head. Each push to develop gets its own run and runs can finish out of order, so only the head's run may alert or
-  # close. Deliberately OUTSIDE their concurrency group: a queued job replaces the group's pending one, so a stale run's
-  # job must never enter it. Read-only. Tests: scripts/tests/ci-red-develop-alert-test.sh.
+  # close. Deliberately OUTSIDE their concurrency group: by default (queue: single) a queued job replaces the group's
+  # pending one, so a stale run's job must never enter it. Read-only. Tests: scripts/tests/ci-red-develop-alert-test.sh.
   develop-head-check:
     needs: [rspec, build-and-test]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}

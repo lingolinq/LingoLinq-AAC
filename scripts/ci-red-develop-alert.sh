@@ -2,13 +2,14 @@
 #
 # ci-red-develop-alert.sh - open or update the "CI is red on develop" issue when a push to develop (a merge) leaves
 # `rspec` or `build-and-test` red, so more than whoever merged sees it (Traci's decision, 2026-12-01). One open issue at
-# a time: a later red push adds a comment to it. The issue is assigned to the person whose push turned develop red (or
-# added to the assignees of the open one). With the argument `close`, it closes that issue once both gates pass again.
+# a time: a later red push adds a comment to it. Only the run for develop's current head speaks, so the issue is
+# assigned to the pusher of the head commit that was found red (added to the assignees of an open one); when pushes
+# land close together, that can be a later pusher than the one whose merge broke develop. With the argument `close`, it closes that issue once both gates pass again.
 #
 # Called by three jobs in .github/workflows/ci.yml, all only on pushes to develop and not when the run was cancelled.
 # develop-head-check (`head`) runs first and writes is_head=true or false to $GITHUB_OUTPUT. The other two run only
 # when it said true, so a run whose commit is no longer develop's head (runs can finish out of order) never enters
-# their shared concurrency group, where it could cancel the head's pending job: develop-red-alert (no argument) when
+# their shared concurrency group, where (default queue: single) it could replace the head's pending job: develop-red-alert (no argument) when
 # one of the two gates failed, develop-green-close (`close`) when both passed. Both check the head again right before
 # acting, since it can move while a job waits. Environment: REPO (owner/name), SHA, RUN_URL, ACTOR (the pusher's login,
 # alert only), RSPEC and EMBER (the two gates' results), GH_TOKEN (the job's token). Every value comes from GitHub's
@@ -63,7 +64,7 @@ still_head() {
 }
 
 alert() {
-  local failed="" body open number status=0
+  local failed="" body open number created status=0
   [ "${RSPEC:-}" = "failure" ] && failed="${failed}rspec, "
   [ "${EMBER:-}" = "failure" ] && failed="${failed}build-and-test, "
   if [ -z "$failed" ]; then
@@ -75,7 +76,7 @@ alert() {
   [ "$status" -eq 10 ] && return 0
   [ "$status" -eq 0 ] || return 1
 
-  body="A push to develop left these required checks red: ${failed}. Commit ${SHA:0:9}, pushed by ${ACTOR:-unknown}, run ${RUN_URL}. Fix forward or revert, then close this issue once develop's run is green again."
+  body="A push to develop left these required checks red: ${failed}. Commit ${SHA:0:9}, pushed by ${ACTOR:-unknown}, run ${RUN_URL}. Fix forward or revert; this issue closes itself when a push to develop passes both again."
 
   # The label may already exist; creating it again fails, which is fine.
   gh label create "$label" --repo "$REPO" --color B60205 --description "A push to develop left rspec or build-and-test red" >/dev/null 2>&1 || true
@@ -91,8 +92,16 @@ alert() {
 
   # One REST call, so a failure means no issue was created. Not `gh issue create --assignee`: on github.com gh creates
   # the issue and then assigns it in a second call, so a failed assignment exits non-zero with the issue already open.
-  number=$(gh api -X POST "repos/$REPO/issues" -f title="$title" -f body="$body" -f "labels[]=$label" --jq .number) || return 1
+  # The create also reports whether the label stuck: REST drops labels the caller may not set, and an unlabelled issue
+  # is invisible to open_issues (every red push would open another, and none would ever close). Fail loudly then.
+  created=$(gh api -X POST "repos/$REPO/issues" -f title="$title" -f body="$body" -f "labels[]=$label" \
+    --jq "[.number, (.labels | map(.name) | index(\"$label\") != null)] | @tsv") || return 1
+  number=${created%%$'\t'*}
   assign_pusher "$number"
+  if [ "${created#*$'\t'}" != "true" ]; then
+    echo "::error::Opened issue #${number}, but GitHub dropped the label \"${label}\"; it must be labelled for the next run to find it."
+    return 1
+  fi
   echo "Opened the red-develop issue #${number}."
 }
 

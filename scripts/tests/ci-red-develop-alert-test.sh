@@ -11,7 +11,8 @@ check() { if [ "$2" -ne 0 ]; then echo "FAIL: $1"; fails=$((fails + 1)); fi; }
 
 # A fake gh. Each call is one line, its arguments joined with "|" so word splitting shows (an unquoted title or body
 # becomes many arguments). `api -X GET` (the open-issue list) answers with $FAKE_OPEN (open issue numbers, one per
-# line, or nothing); `api -X POST` (the create) answers 77; `api .../branches/develop` answers with $FAKE_HEAD. Each
+# line, or nothing); `api -X POST` (the create) answers 77 and whether the label stuck ($FAKE_LABELLED, default
+# true); `api .../branches/develop` answers with $FAKE_HEAD. Each
 # call fails when its switch is set: FAKE_LIST_FAILS, FAKE_CREATE_FAILS, FAKE_HEAD_FAILS, FAKE_ASSIGN_FAILS (issue
 # edit), FAKE_CLOSE_FAILS (issue close; a number fails only that issue's close).
 mkdir -p "$tmp/bin"
@@ -20,7 +21,7 @@ cat > "$tmp/bin/gh" <<'EOF2'
 (IFS='|'; printf '%s\n' "$*") >> "$FAKE_CALLS"
 if [ "$1" = api ]; then
   case "$*" in
-    *"-X POST"*) [ -n "${FAKE_CREATE_FAILS:-}" ] && exit 1; printf '77' ;;
+    *"-X POST"*) [ -n "${FAKE_CREATE_FAILS:-}" ] && exit 1; printf '77\t%s' "${FAKE_LABELLED:-true}" ;;
     *branches/develop*) [ -n "${FAKE_HEAD_FAILS:-}" ] && exit 1; printf '%s' "${FAKE_HEAD:-}" ;;
     *) [ -n "${FAKE_LIST_FAILS:-}" ] && exit 1; printf '%s' "${FAKE_OPEN:-}" ;;
   esac
@@ -39,14 +40,14 @@ run() { # RSPEC EMBER OPEN [ASSIGN_FAILS] -> sets calls, out, status, output (wh
   : > "$tmp/calls"; : > "$tmp/output"
   out=$(PATH="$tmp/bin:$PATH" FAKE_CALLS="$tmp/calls" FAKE_OPEN="$3" FAKE_ASSIGN_FAILS="${4:-}" GITHUB_OUTPUT="$tmp/output" \
     FAKE_CREATE_FAILS="${FAKE_CREATE_FAILS:-}" FAKE_LIST_FAILS="${FAKE_LIST_FAILS:-}" FAKE_HEAD_FAILS="${FAKE_HEAD_FAILS:-}" \
-    FAKE_CLOSE_FAILS="${FAKE_CLOSE_FAILS:-}" FAKE_HEAD="${FAKE_HEAD-0123456789abcdef}" REPO=example/repo \
+    FAKE_CLOSE_FAILS="${FAKE_CLOSE_FAILS:-}" FAKE_LABELLED="${FAKE_LABELLED:-true}" FAKE_HEAD="${FAKE_HEAD-0123456789abcdef}" REPO=example/repo \
     RUN_URL=https://github.com/example/repo/actions/runs/123 SHA=0123456789abcdef ACTOR="${ACTOR-octo-dev}" RSPEC="$1" \
     EMBER="$2" bash "$script" ${MODE:+"$MODE"} 2>&1); status=$?
   calls=$(cat "$tmp/calls"); output=$(cat "$tmp/output")
 }
-body() { echo "A push to develop left these required checks red: $1. Commit 012345678, pushed by octo-dev, run https://github.com/example/repo/actions/runs/123. Fix forward or revert, then close this issue once develop's run is green again."; }
+body() { echo "A push to develop left these required checks red: $1. Commit 012345678, pushed by octo-dev, run https://github.com/example/repo/actions/runs/123. Fix forward or revert; this issue closes itself when a push to develop passes both again."; }
 LABEL='label|create|ci: develop red|--repo|example/repo|--color|B60205|--description|A push to develop left rspec or build-and-test red'
-CREATE() { echo "api|-X|POST|repos/example/repo/issues|-f|title=CI is red on develop|-f|body=$(body "$1")|-f|labels[]=ci: develop red|--jq|.number"; }
+CREATE() { echo "api|-X|POST|repos/example/repo/issues|-f|title=CI is red on develop|-f|body=$(body "$1")|-f|labels[]=ci: develop red|--jq|[.number, (.labels | map(.name) | index(\"ci: develop red\") != null)] | @tsv"; }
 ASSIGN='issue|edit|77|--repo|example/repo|--add-assignee|octo-dev'
 BRANCH='api|repos/example/repo/branches/develop|--jq|.commit.sha'
 LIST='api|-X|GET|repos/example/repo/issues|-f|labels=ci: develop red|-f|state=open|-f|per_page=100|--jq|.[] | select(.pull_request == null) | .number'
@@ -97,6 +98,15 @@ check "both red: the body names both" "$(printf '%s' "$calls" | grep -qF "|body=
 
 run cancelled skipped ""
 check "a gate that did not fail is not red: no gh call" "$(same "$calls" "")"
+
+FAKE_LABELLED=false run failure success ""
+check "the create drops the label: exits non-zero (an unlabelled issue would never be found or closed)" "$([ "$status" -ne 0 ]; echo $?)"
+check "the create drops the label: still one create, pusher assigned (exact calls)" "$(same "$calls" "$BRANCH
+$LABEL
+$LIST
+$(CREATE rspec)
+$ASSIGN")"
+check "the create drops the label: says so" "$(printf '%s' "$out" | grep -q 'dropped the label'; echo $?)"
 
 FAKE_LIST_FAILS=1 run failure success ""
 check "the open-issue list fails: exits non-zero" "$([ "$status" -ne 0 ]; echo $?)"
