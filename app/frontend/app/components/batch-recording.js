@@ -431,15 +431,20 @@ export default Component.extend({
 
   // A recording for the board open in edit mode goes through the editor, so the board's next
   // Save includes it and nothing writes behind the editor's back; any other phrase (a linked
-  // board, or no board being edited) is saved on its button directly (save_to_button).
+  // board, or no board being edited) is saved on its button directly (save_to_button). A recording
+  // whose edit session ended while it uploaded (pending_media cancel_pending_media) lands nowhere,
+  // including on the second call decide_on_recording makes after the token is gone.
   attach_sound(sound) {
+    if (is_cancelled(this._upload_token)) {
+      this._dropped_sound_id = sound.get('id');
+      return;
+    }
+    if (sound.get('id') && sound.get('id') === this._dropped_sound_id) { return; }
     if (!this.editing_phrase_board()) {
       this.save_to_button(sound);
       this.end_upload_wait('landed');
       return;
     }
-    const token = this._upload_token;
-    if (is_cancelled(token)) { return; }
     if (sound.get('id') && this.get('phrase.saved_sound_id') === sound.get('id')) { return; }
     editManager.change_button(this.get('phrase.button_id'), {sound: sound, sound_id: sound.get('id')});
     this.set('phrase.saved_sound_id', sound.get('id'));

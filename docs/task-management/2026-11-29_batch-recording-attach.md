@@ -97,3 +97,56 @@ the next push gives a fresh run, and the result is recorded below.
 Result: on 92e9cbfae (the P1 fix plus a develop merge) CI passed, and the same `utterance` test passed at the same
 position (ok 1780), as it did on #1424's run (45c2ba12f). So the 349d16252 failure was intermittent and not caused
 by this PR. Not investigated further here (out of scope); worth a look if it recurs.
+
+## Reviews and a browser run (2026-12-01)
+
+Traci asked on 12-01 for all reviews to be completed and for the fix to be run in a browser with Playwright. That
+request is the reason for this review round.
+
+- **Senior-dev `/review-pr`:** `REVIEWED=PR lingolinq/LingoLinq-AAC#1427 at ea9bd8e4bc41b4315b879abd6948595ef2bd3716`.
+  Verdict: approve with comments, no Critical or High. Each finding was checked here:
+  - Medium (PLAUSIBLE), a recording could attach to whichever phrase is open when it lands. In the browser the
+    recorder hides Next Phrase while a recording uploads (screenshot in the run), so that path is closed. The back
+    arrow still returns to the list; that variant was not run to completion (see the recorder note below). Left as
+    a follow-up.
+  - Low (PLAUSIBLE), a late landing after the modal closed could set a property on a destroyed component: not
+    reproduced; follow-up.
+  - Low, no test for Board Actions skipping the reload in edit mode: follow-up.
+  - Low, three imports on one line: kept, for the `.eslint-todo` anchors.
+- **Codex connector** (requested 12-01) on ea9bd8e4b, two P2s:
+  - "Check cancellation before falling back to a direct save" (`batch-recording.js:439`): valid. A recording whose
+    edit session ended while it uploaded (`cancel_pending_media`: leaving edit mode, `board/index.js:254`,
+    `board-detail.js:424`, or "Save without it", `save_after_media.js:53`) took the direct save, which breaks the
+    rule that such an upload never lands (`pending_media.js` header). Test first: "in edit mode, a recording whose
+    edit session ended before it landed is not saved anywhere", red on the PR head (one board PUT). A first fix
+    (checking the token before the edit-mode branch) stayed red: `decide_on_recording('accept')` calls
+    `attach_sound` a second time after `sound.save()`, when `upload_ended` has already cleared the token. Fix: the
+    cancelled branch remembers the dropped sound id, and any later call for that sound returns. Green: the targeted
+    groups (`/batch-recording|batch recording|audio-recorder|board-actions|soundGrabber|pending media|save after
+    media|editManager/i`) 202 tests, 201 pass, 1 skip (existing), 0 fail. Lint unchanged.
+  - "Await the button-set reload before redrawing" (`board-actions.js:173`): not changed. The redraw reads the
+    board's own buttons, not the button set: `process_for_displaying` calls `board.contextualized_buttons`, which
+    reads `translated_buttons`, which reads `this.get('buttons')` (`models/board.js`), and `board.reload()` has
+    resolved before it runs. `load_button_set` only copies buttons from the set when the board has none. Replied
+    with this; the thread is left for Traci.
+- **The P1 fixed on 11-30 is not reachable from today's UI**, checked in the browser: Modern's editor holds the server
+  id (`model.id` `1_10234` on a board opened at `/<user>/board-detail/save-waits/edit`), and Basic's edit toolbar
+  offers no Board Actions (Batch Recording opens only from Board Actions; Basic shows it in the view-mode menu). The
+  fix stays: the comparison was wrong for a board opened by its key, and it costs nothing.
+- **Browser run (local stack, Playwright, Chromium's fake microphone):** in Modern edit mode, Board Actions > Other
+  Actions > Record Messages, a recording for "apple" with its upload held: it landed on the editor's button, nothing
+  was written to the server before Save, and Save wrote it. Passed three times. The test was not committed: later
+  runs stopped at the recorder's "There was an unexpected error getting ready to record audio" before recording, on
+  this code and on develop's alike (a probe opening "ball" straight from the list shows it on both). The recorder
+  state was not traced; a flaky e2e is not worth committing. The draft is kept outside the repo.
+
+### Follow-up issue drafts (not filed)
+
+1. **Batch Recording: the recorder sometimes shows "unexpected error getting ready to record audio".** Opening a
+   phrase from the list (seen for any phrase but the first, and later for all) shows the template's fallback branch
+   (`audio-recorder.hbs:96-99`): no `sound_recording.ready` and no loaded sound. Seen locally with Chromium's fake
+   microphone, on develop 0609e8912 as well. Not traced.
+2. **Batch Recording: a recording made before the person goes back and opens another phrase.** The back arrow is
+   available while a recording uploads. Check where (or whether) that recording lands; capture `button_id` at
+   `upload_started` if it can land on the newly opened phrase. From the 12-01 review (PLAUSIBLE).
+3. **Board Actions: a test for skipping the reload in edit mode** (`board-actions.js` `batch_recording`).
