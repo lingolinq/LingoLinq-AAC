@@ -6,8 +6,8 @@ on:
   pull_request:
     branches: [ main, develop, staging ]
 
-# Every job is read-only except develop-red-alert, which may write issues (it opens or comments on the one
-# "CI is red on develop" issue); nothing here comments on or labels pull requests, or pushes.
+# Every job is read-only except develop-red-alert and develop-green-close, which may write issues (they open, comment
+# on and close the one "CI is red on develop" issue); nothing here comments on or labels pull requests, or pushes.
 permissions:
   contents: read
 
@@ -782,14 +782,41 @@ jobs:
             exit 1
           fi
 
+  # Runs first for the two red-develop issue jobs below: writes is_head=true when this run's commit is still develop's
+  # head. Each push to develop gets its own run and runs can finish out of order, so only the head's run may alert or
+  # close. Deliberately OUTSIDE their concurrency group: by default (queue: single) a queued job replaces the group's
+  # pending one, so a stale run's job must never enter it. Read-only. Tests: scripts/tests/ci-red-develop-alert-test.sh.
+  develop-head-check:
+    needs: [rspec, build-and-test]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      is_head: ${{ steps.head.outputs.is_head }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check that this commit is still develop's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash scripts/ci-red-develop-alert.sh head
+
   # Opens a GitHub issue when a push to develop (a merge) leaves rspec or build-and-test red, and comments on it for each
   # later red push, assigning the pusher, so more than whoever merged sees it (Traci, 2026-12-01). Fixed text and
   # GitHub's own contexts only, no log text. !cancelled(): a cancelled run makes both gates fail, which is not red
   # develop. One at a time (concurrency), so two red pushes close together cannot each open an issue.
   # Tests: scripts/tests/ci-red-develop-alert-test.sh.
   develop-red-alert:
-    needs: [rspec, build-and-test]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && (needs.rspec.result == 'failure' || needs.build-and-test.result == 'failure') }}
+    needs: [rspec, build-and-test, develop-head-check]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.develop-head-check.outputs.is_head == 'true' && (needs.rspec.result == 'failure' || needs.build-and-test.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -814,6 +841,37 @@ jobs:
           RSPEC: ${{ needs.rspec.result }}
           EMBER: ${{ needs.build-and-test.result }}
         run: bash scripts/ci-red-develop-alert.sh
+
+  # Closes the open "CI is red on develop" issue(s) when a push to develop passes both gates again, if that push is still
+  # develop's head (develop-head-check; an older run finishing late must not close an issue a newer red push opened).
+  # Shares develop-red-alert's concurrency group so an alert and a close never interleave.
+  # Tests: scripts/tests/ci-red-develop-alert-test.sh.
+  develop-green-close:
+    needs: [rspec, build-and-test, develop-head-check]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.develop-head-check.outputs.is_head == 'true' && needs.rspec.result == 'success' && needs.build-and-test.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: develop-red-alert
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Close the red-develop issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RSPEC: ${{ needs.rspec.result }}
+          EMBER: ${{ needs.build-and-test.result }}
+        run: bash scripts/ci-red-develop-alert.sh close
 
   # Blocking gate for the audit/compliance system's own generated artifacts. These
   # are deterministic, stdlib-only checks (no gems, no network): render checks that
@@ -1025,8 +1083,8 @@ jobs:
       - name: Run Ember run-block tests
         run: bash scripts/tests/ci-ember-run-blocks-test.sh
 
-      # Pins scripts/ci-red-develop-alert.sh (opens or comments on the red-develop issue) and the wiring of the
-      # develop-red-alert job.
+      # Pins scripts/ci-red-develop-alert.sh (opens, comments on and closes the red-develop issue) and the wiring of
+      # the develop-head-check, develop-red-alert and develop-green-close jobs.
       - name: Run red-develop alert tests
         run: bash scripts/tests/ci-red-develop-alert-test.sh
 

@@ -18,6 +18,8 @@ import {
   stubNavigatorGetUserMedia
 } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
+import modal from '../../utils/modal';
+import lingoLinqExtras from '../../utils/extras';
 import contentGrabbers from '../../utils/content_grabbers';
 import editManager from '../../utils/edit_manager';
 import persistence from '../../utils/persistence';
@@ -138,7 +140,11 @@ describe('videoGrabber', function() {
     it('should fail creating a video if no meta information provided', function() {
       var alerted = false;
       var message = null;
-      stub(window, 'alert', function(msg) { message = msg; alerted = true; });
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert; the cause still goes to track_error.
+      var blocked = false, tracked = null;
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
+      stub(lingoLinqExtras, 'track_error', function(msg) { tracked = msg; });
       videoGrabber.setup(controller);
       controller.set('video_preview', {url: 'data:video/mp4;base64,MA=='});
       var button_set = false;
@@ -161,14 +167,20 @@ describe('videoGrabber', function() {
       videoGrabber.select_video_preview();
       waitsFor(function() { return alerted; });
       runs(function() {
-        expect(message).toEqual('upload failed: video calculation failed');
+        expect(tracked).toEqual('upload failed: video calculation failed');
+        expect(message).toEqual("The video did not upload, so nothing was changed.");
+        expect(blocked).toEqual(false);
       });
     });
 
     it('should fail creating a video if the upload fails', function() {
       var alerted = false;
       var message = null;
-      stub(window, 'alert', function(msg) { message = msg; alerted = true; });
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert; the cause still goes to track_error.
+      var blocked = false, tracked = null;
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
+      stub(lingoLinqExtras, 'track_error', function(msg) { tracked = msg; });
       videoGrabber.setup(controller);
       stub(videoGrabber, 'measure_duration', function() { return RSVP.resolve({duration: 12}); });
       controller.set('video_preview', {url: 'data:video/mp4;base64,MA=='});
@@ -186,14 +198,20 @@ describe('videoGrabber', function() {
       videoGrabber.select_video_preview();
       waitsFor(function() { return alerted; });
       runs(function() {
-        expect(message).toEqual('upload failed: upload failed');
+        expect(tracked).toEqual('upload failed: upload failed');
+        expect(message).toEqual("The video did not upload, so nothing was changed.");
+        expect(blocked).toEqual(false);
       });
     });
 
     it('should fail creating a video if the confirmation step fails', function() {
       var alerted = false;
       var message = null;
-      stub(window, 'alert', function(msg) { message = msg; alerted = true; });
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert; the cause still goes to track_error.
+      var blocked = false, tracked = null;
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
+      stub(lingoLinqExtras, 'track_error', function(msg) { tracked = msg; });
       videoGrabber.setup(controller);
       stub(videoGrabber, 'measure_duration', function() { return RSVP.resolve({duration: 12}); });
       controller.set('video_preview', {url: 'data:video/mp4;base64,MA=='});
@@ -215,7 +233,9 @@ describe('videoGrabber', function() {
       videoGrabber.select_video_preview();
       waitsFor(function() { return alerted; });
       runs(function() {
-        expect(message).toEqual('upload failed: upload not confirmed');
+        expect(tracked).toEqual('upload failed: upload not confirmed');
+        expect(message).toEqual("The video did not upload, so nothing was changed.");
+        expect(blocked).toEqual(false);
       });
     });
 

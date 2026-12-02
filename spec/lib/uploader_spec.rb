@@ -1685,6 +1685,7 @@ describe Uploader do
         ok: false, error: :throttled, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(:throttled)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to eq(nil).or satisfy { |c| c.data['missing'].blank? || c.data['missing']['bacon'].nil? }
     end
@@ -1695,6 +1696,7 @@ describe Uploader do
         ok: false, error: :timeout, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(:timeout)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to eq(nil).or satisfy { |c| c.data['missing'].blank? || c.data['missing']['bacon'].nil? }
     end
@@ -1705,6 +1707,7 @@ describe Uploader do
         ok: true, error: nil, results: []
       })
       expect(Uploader.find_images('bacon', 'opensymbols', 'en', nil, nil, false, true)).to eq([])
+      expect(Uploader.last_find_images_error).to eq(nil)
       cache = LibraryCache.find_by(library: 'opensymbols', locale: 'en')
       expect(cache).to_not eq(nil)
       expect(cache.data['missing']['bacon']).to_not eq(nil)

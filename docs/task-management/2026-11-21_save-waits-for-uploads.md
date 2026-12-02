@@ -232,3 +232,14 @@ Merged as c85094b49 on 2026-11-23, after two merges of develop into the branch.
     picture, in memory or on the server. A no-hop control in the same run did apply the picture.
   - "Restore the forbidden ESLint baseline edits": the 91-row re-anchor was approved by Traci on
     2026-11-21 under Rule #0 item 14 and is in the PR body; the reviewer could not see the approval.
+
+## Follow-ups assessed (2026-11-29)
+
+- **License saves do not hold Save: harmless, no fix.** The picture and sound license branches of `save_pending`
+  (`services/content-grabbers.js:1770-1806`, `:2879-2895`) PUT the image or sound record only. The board stores just
+  its id, which the PUT cannot change, and attribution and export read the record live. A failure alerts there.
+  Taking a `pending_media` token would be worse: `save_after_media` cancels a Save when a user-started upload
+  fails, so an attribution failure would then block the board save.
+- **Batch recording:** moot as stated; the real defect was that a board recording never reached its button. Fixed
+  in `2026-11-29_batch-recording-attach.md`.
+- **Undo/redo loading state:** fixed with the redo-list loss in `2026-11-29_undo-during-upload.md`.

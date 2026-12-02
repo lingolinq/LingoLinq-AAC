@@ -1406,6 +1406,141 @@ describe Uploadable, :type => :model do
       expect(upload_jobs(bi).length).to eq(1)
     end
 
+    # An outside picture keeps its address in url (check_for_pending, uploadable.rb:110-114); when the
+    # S3 post fails, the downloaded copy is kept in data (store_downloaded_file_fallback!).
+    def failed_outside_image(outside_url)
+      bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'pending_url' => outside_url})
+      Worker.flush_queues
+      bytes = Base64.decode64(png.split(',', 2)[1])
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, headers: {'Content-Type' => 'image/png'}, body: bytes))
+      allow(ImageMagickRunner).to receive(:capture).and_return('1 1')
+      fail_post
+      bi.reload.upload_to_remote(bi.url)
+      Worker.flush_queues
+      bi.reload
+    end
+
+    it "retries a failed outside picture from its stored copy" do
+      bi = failed_outside_image('https://pic.example.com/outside-1.png')
+      expect(bi.url).to eq('https://pic.example.com/outside-1.png')
+      expect(bi.data).to be_present
+      expect(bi.settings['upload_failed_at']).to be_present
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi).length).to eq(1)
+      expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq([Uploadable::UPLOAD_FROM_STORED_DATA_URI])
+      expect(bi.reload.settings['upload_failures']).to eq(1)
+    end
+
+    it "uploads a retried outside picture to S3 and clears the stored copy" do
+      bi = age(failed_outside_image('https://pic.example.com/outside-2.png'), 2)
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      expect(Typhoeus).not_to receive(:get)
+      ButtonImage.retry_failed_uploads
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).not_to eq('https://pic.example.com/outside-2.png')
+      expect(bi.data).to eq(nil)
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+    end
+
+    it "never schedules a library link, which was never uploaded" do
+      bi = ButtonImage.create(user: u, url: 'https://pic.example.com/library-1.png', data: png, settings: {'content_type' => 'image/png'})
+      Worker.flush_queues
+      bi.update_column(:updated_at, 1.hour.ago)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+    end
+
+    # retry_upload! uploads the stored copy and then sets url (uploadable.rb upload_to_remote success branch), so it
+    # must act only while url is still nil or the address the copy came from (settings['source_url']).
+    # An embedded picture whose post failed has no url, so an update may still give it one (button_image.rb
+    # process_params handles url only while url is nil); the update drops its failure marker and stored copy
+    # (Uploadable#drop_replaced_failed_copy), so the retry has nothing to upload over the new link.
+    it "never retries the old copy of a failed embedded picture that was then given a library link" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      expect(bi.data).to be_present
+      bi.process({'url' => 'https://pic.example.com/library-2.png'}, {user: u, download: false})
+      expect(bi.url).to eq('https://pic.example.com/library-2.png')
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+      expect(bi.data).to eq(nil)
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('https://pic.example.com/library-2.png')
+    end
+
+    # The image and sound update endpoints pass only the user (images_controller#update), so a new web address
+    # goes through pending_url and a server-side upload; if that upload fails before replacing the copy, url and
+    # source_url both name the new address while data still holds the picture or sound it replaced.
+    it "never retries the replaced copy when a failed embedded picture is given a web address that then fails" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      bi.process({'url' => 'https://pic.example.com/new-1.png'}, {user: u})
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).to eq('https://pic.example.com/new-1.png')
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('https://pic.example.com/new-1.png')
+    end
+
+    it "never retries the replaced copy when a failed embedded sound is given a web address that then fails" do
+      s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+      fail_post
+      s.upload_to_remote(mp3)
+      Worker.flush_queues
+      s.reload
+      expect(s.url).to eq(nil)
+      expect(s.data).to be_present
+      expect(s.settings['upload_failed_at']).to be_present
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      s.process({'url' => 'https://pic.example.com/new-1.mp3'}, {user: u})
+      Worker.process_queues
+      s.reload
+      expect(s.url).to eq('https://pic.example.com/new-1.mp3')
+      s = age(s, 2)
+      ButtonSound.retry_failed_uploads
+      expect(upload_jobs(s)).to eq([])
+      expect(s.reload.url).to eq('https://pic.example.com/new-1.mp3')
+    end
+
+    # A protected-library cache row keeps its lingolinq:// address as the lookup key (assert_cached_copy).
+    it "never retries a failed protected-library cache row, whose address is its lookup key" do
+      bi = ButtonImage.create(user: u, url: 'lingolinq://protected_image/lessonpix/1', settings: {'content_type' => 'image/png'})
+      Worker.flush_queues
+      bytes = Base64.decode64(png.split(',', 2)[1])
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, headers: {'Content-Type' => 'image/png'}, body: bytes))
+      allow(ImageMagickRunner).to receive(:capture).and_return('1 1')
+      fail_post
+      bi.upload_to_remote('https://lessonpix.example.com/drawings/1.png')
+      Worker.flush_queues
+      bi.reload
+      expect(bi.data).to be_present
+      expect(bi.settings['upload_failed_at']).to be_present
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('lingolinq://protected_image/lessonpix/1')
+    end
+
+    # A failed post of a stored copy over 512 KB keeps it in errored_pending_url (upload_to_remote failure branch);
+    # a later successful upload must not leave it there.
+    it "clears errored_pending_url when a retried upload succeeds" do
+      bi = failed_outside_image('https://pic.example.com/outside-4.png')
+      bi.settings['errored_pending_url'] = bi.data
+      bi = age(bi, 2)
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      ButtonImage.retry_failed_uploads
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).not_to eq('https://pic.example.com/outside-4.png')
+      expect(bi.settings['errored_pending_url']).to eq(nil)
+    end
+
     it "retries a failed SVG through the sweep" do
       bi = failed_image(svg, {'content_type' => 'image/svg+xml', 'data_uri' => svg})
       bi = age(bi, 2)

@@ -499,6 +499,42 @@ describe('soundGrabber', function() {
       });
     });
 
+    // #1399 section 6: the failure is the app's error toast naming the button, exactly as typed.
+    it('should name the button in the in-app message when its sound does not upload', function() {
+      var messages = [], blocked = false;
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { messages.push(msg); });
+      var state = startSound();
+      model.set('label', "don't");
+      waitsFor(function() { return uploadStarted; });
+      runs(function() { save.reject({error: 'test failure'}); });
+      waitsFor(function() { return state.done; });
+      runs(function() {
+        expect(messages).toEqual(["The new sound for \"don't\" did not upload, so the button was not changed."]);
+        expect(blocked).toEqual(false);
+      });
+    });
+
+    it('should say nothing was changed when a sound with no button does not upload', function() {
+      var messages = [];
+      stub(window, 'alert', function() { });
+      stub(modal, 'error', function(msg) { messages.push(msg); });
+      model = EmberObject.create({id: '456', findContentLocally: function() { return RSVP.resolve(true); }});
+      controller.set('model', model);
+      soundGrabber.setup(null, controller);
+      save = RSVP.defer();
+      uploadStarted = false;
+      stub(contentGrabbers, 'save_record', function() { uploadStarted = true; return save.promise; });
+      var done = false;
+      soundGrabber.select_sound_preview({url: wav_data_uri, name: 'test.wav'}).then(function() { done = true; }, function() { done = true; });
+      waitsFor(function() { return uploadStarted; });
+      runs(function() { save.reject({error: 'test failure'}); });
+      waitsFor(function() { return done; });
+      runs(function() {
+        expect(messages).toEqual(["The new sound did not upload, so nothing was changed."]);
+      });
+    });
+
     it('should report a failed upload and still resolve for the recorder', function() {
       stub(window, 'alert', function() { });
       var state = startSound();

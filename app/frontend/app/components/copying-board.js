@@ -229,7 +229,7 @@ export default Component.extend({
                 });
               }
               return RSVP.reject(i18n.t('translation_canceled', "Translation was canceled"));
-            });
+            }, function() { return RSVP.reject(i18n.t('translation_canceled', "Translation was canceled")); }); // Escape rejects the no-value close (#1384); the copy already exists
           });
         }
         // For an edit-oriented copy, AWAIT the reload so the copy's freshly-granted
