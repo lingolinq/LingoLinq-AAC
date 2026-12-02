@@ -124,6 +124,9 @@ var capabilities;
     return String(host || capabilities.fallback_host).replace(/\/$/, '');
   };
   capabilities.queued_db_actions = [];
+  // Timers of capabilities.fullscreen's pending 500 ms checks; set here, not in `functions` below, because
+  // function_maker treats a non-function entry there as a nested object of functions.
+  capabilities.pending_fullscreen_checks = new Set();
   capabilities.setup = function(stashes, tts_voices) {
     this.stashes = stashes;
     this.tts_voices = tts_voices;
@@ -2066,6 +2069,7 @@ var capabilities;
       fullscreen: function(enable) {
         var res = capabilities.mini_promise();
         var full_screened = null;
+        var check = null; // the pending 500 ms check below (cancel_pending_fullscreen_checks)
         if(enable) {
           if(window.AndroidFullScreen && window.AndroidFullScreen.isSupported()) {
             window.AndroidFullScreen.immersiveMode(function() { }, function() { });
@@ -2080,7 +2084,8 @@ var capabilities;
           } else if (document.body.webkitRequestFullscreen) {
             document.body.webkitRequestFullscreen();
           }
-          setTimeout(function() {
+          check = setTimeout(function() {
+            capabilities.pending_fullscreen_checks.delete(check);
             if(full_screened || document.fullScreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
               res.resolve();
             } else {
@@ -2106,7 +2111,8 @@ var capabilities;
               }
             } catch(e) { }
           }
-          setTimeout(function() {
+          check = setTimeout(function() {
+            capabilities.pending_fullscreen_checks.delete(check);
             if(full_screened || document.fullScreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
               res.reject();
             } else {
@@ -2114,7 +2120,17 @@ var capabilities;
             }
           }, 500);
         }
+        capabilities.pending_fullscreen_checks.add(check);
         return res;
+      },
+      // Stops every pending fullscreen check; its promise then never settles. Production never calls it: the test
+      // harness runs it before and after each test (tests/test-helper.js), so a check pending when a test ends (leaving
+      // speak mode then re-processes the buttons of the controller it captured) does not settle in a later test.
+      cancel_pending_fullscreen_checks: function() { // returns how many checks it stopped
+        var stopped = capabilities.pending_fullscreen_checks.size;
+        capabilities.pending_fullscreen_checks.forEach(function(check) { clearTimeout(check); });
+        capabilities.pending_fullscreen_checks.clear();
+        return stopped;
       },
       window_open: function(url, target) {
         // TODO: find a way to style the in-app browser better

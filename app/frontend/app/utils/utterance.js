@@ -492,7 +492,7 @@ var utterance = EmberObject.extend({
     }
   }),
   modify_button: function(original, addition) {
-    addition.mod_id = addition.mod_id || Math.round(Math.random() * 9999);
+    addition.mod_id = addition.mod_id || next_mod_id(); // unique per modifier (next_mod_id, end of file)
     if(original && original.modifications && original.modifications.find(function(m) { return addition.button_id == m.button_id && m.mod_id == addition.mod_id; })) {
       return original;
     }
@@ -1333,3 +1333,14 @@ export default utterance;
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { live_service, owner_gone } from './live_service';
 import { maybe_offer_tour } from './tours/tour_offer';
+
+// A modifier's id (modify_button). The duplicate guard there skips a modifier whose button_id and mod_id the word already
+// holds, so two different modifiers must never share an id. It was Math.round(Math.random() * 9999): about 1 in 10,000
+// modifiers was dropped ("c" "+a" "+n" ":plural" gave "can" or "cas"). Base-36 time, a per-page counter and a short random
+// part, as a string: unique on a device, and across devices unless all three match. Ids stored before this change are
+// numbers, which a string with letters and dots never equals. Task log 2026-11-30_utterance-modifier-id-collision.
+var mod_id_seq = 0;
+function next_mod_id() {
+  mod_id_seq++;
+  return 'm' + Date.now().toString(36) + '.' + mod_id_seq.toString(36) + '.' + Math.random().toString(36).slice(2, 8);
+}

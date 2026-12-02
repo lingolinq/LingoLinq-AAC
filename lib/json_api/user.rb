@@ -35,7 +35,9 @@ module JsonApi::User
     
     if args.key?(:permissions)
       json['permissions'] = user.permissions_for(args[:permissions])
-      json['admin'] = true if user.admin?
+      # Sent only on the user's own record, like site_admin below. Under masquerade the acted-as user
+      # is the viewer (ApplicationController sets @api_user to them), so their record is their own.
+      json['admin'] = true if own_record?(user, args[:permissions]) && user.admin?
       # Site admin (settings['admin']) is narrower than admin? (which also counts admin-organization
       # managers). System Settings shows its site-wide scopes only for this; the server still
       # enforces it (Api::SystemSettingsAccess#require_site_admin!). Sent only on the user's own

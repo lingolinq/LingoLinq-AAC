@@ -214,6 +214,7 @@ describe JsonApi::BoardVersion do
       renamed_idx = versions_json['boardversion'].index { |v| v['action'] == 'renamed the board' }
       expect(renamed_idx).to_not be_nil
       expect(versions_json['boardversion'][renamed_idx]['modifier']['description']).to eq('Unknown User')
+      expect(versions_json['boardversion'][renamed_idx]['modifier']['image']).to eq("#{JsonApi::Json.absolute_host}/avatars/avatar-0.png")
       expect(versions_json['boardversion'][renamed_idx]['name']).to eq('jed')
       expect(versions_json['boardversion'][-1]['action']).to eq('created')
       expect(versions_json['boardversion'][-1]['modifier']['description']).to eq('Unknown User')

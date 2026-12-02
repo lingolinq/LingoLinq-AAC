@@ -124,6 +124,36 @@ describe Api::UsersController, :type => :controller do
       expect(json['user'].key?('site_admin')).to eq(false)
     end
 
+    it "should mark an admin's own record with admin" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      json = assert_success_json
+      expect(json['user']['admin']).to eq(true)
+    end
+
+    it "should not send admin when a signed-out caller reads an admin's record" do
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
+    it "should not send admin when another signed-in user reads an admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
     it "should return self information with a limited api scope" do
       token_user
       @device.developer_key_id = 1
@@ -5649,6 +5679,31 @@ describe Api::UsersController, :type => :controller do
       post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'confirm', 'code_2fa' => code}
       assert_success_json
       expect(Device.check_token(other_token, nil)[:error]).to eq('Invalid token')
+    end
+  end
+
+  # The "Trust this Device" step sends only its answer, listed as the one preference it changes
+  # (frontend components/login-form.js login_followup). The server must keep the device's other
+  # settings and every account field it was not sent.
+  describe "update, the device-trust answer alone" do
+    it "changes the trust keys and keeps the device's other settings and the account" do
+      token_user
+      key = @device.unique_device_key
+      @user.settings['name'] = 'Test Admin'
+      @user.settings['email'] = 'test-admin@example.com'
+      @user.settings['preferences']['devices'] = {key => {'voice' => {'voice_uris' => ['voice-a']}, 'scanning' => true}}
+      @user.save!
+      put :update, params: {id: 'self', user: {preferences: {device: {long_token: true, long_token_chosen_at: Time.now.to_i, asserted: true}}, preference_keys: ['device']}}, as: :json
+      assert_success_json
+      @user.reload
+      stored = @user.settings['preferences']['devices'][key]
+      expect(stored['long_token']).to eq(true)
+      expect(stored['asserted']).to eq(true)
+      expect(stored['scanning']).to eq(true)
+      expect(stored['voice']['voice_uris']).to eq(['voice-a'])
+      expect(@user.settings['name']).to eq('Test Admin')
+      expect(@user.settings['email']).to eq('test-admin@example.com')
+      expect(@device.reload.settings['long_token']).to eq(true)
     end
   end
 end

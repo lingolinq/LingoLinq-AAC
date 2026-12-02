@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 
 /* The Save Board completeness dialogs.
  *
@@ -15,6 +16,7 @@ import { setupTest } from 'ember-qunit';
  */
 module('Integration | Component | confirm board dialogs', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
 
   function build(owner, name, model) {
     var c = owner.factoryFor('component:' + name).create();

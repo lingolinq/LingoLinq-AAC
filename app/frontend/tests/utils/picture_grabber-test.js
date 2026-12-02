@@ -997,6 +997,43 @@ describe('pictureGrabber', function() {
           });
         });
 
+        // A placeholder (utils/button.js) is the only record for the URL when the picture is already
+        // shown on a loaded board. It has no content_type, and saving it would POST a record that
+        // already carries a server id, which the server refuses with a 400 (images_controller#create).
+        it('creates a new record when only a placeholder matches', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/placeholder-16.png';
+          var placeholder = LingoLinq.store.createRecord('image', {url: url});
+          placeholder.set('id', '1_9150');
+          placeholder.set('incomplete', true);
+          var posted = {};
+          queryLog.defineFixture({
+            method: 'POST',
+            type: 'image',
+            compare: function(s) {
+              if(s.get('url') == url) {
+                posted.count = (posted.count || 0) + 1;
+                posted.record = s;
+                posted.content_type = s.get('content_type');
+                return true;
+              }
+              return false;
+            },
+            response: RSVP.resolve({image: {id: '1_9151', url: url, preserve_source_image: true, permissions: {edit: true}}})
+          });
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(res.error).toEqual(undefined);
+            expect(posted.count).toEqual(1);
+            expect(posted.record === placeholder).toEqual(false);
+            expect(!!posted.content_type).toEqual(true);
+            expect(res.image && res.image.get('id')).toEqual('1_9151');
+            expect(res.image === placeholder).toEqual(false);
+            expect(placeholder.get('preserve_source_image')).toNotEqual(true);
+          });
+        });
+
         it('updates the picture in place for someone who can edit it', function() {
           pictureGrabber.setup(button, controller);
           var url = 'https://example.com/own-3.png';

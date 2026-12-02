@@ -212,6 +212,21 @@ describe Api::IntegrationsController, :type => :controller do
       expect(json).to_not eq(nil)
       expect(json['integration']['id']).to eq(ui.global_id)
     end
+
+    # Rendering a custom integration asks its device for tokens, and Device#tokens mints one
+    # when the device has none. After removal that would give the disabled device a new key
+    # and, for an integration under a day old, return it in the response.
+    it "should not mint or return a token for the custom integration it deleted" do
+      token_user
+      ui = UserIntegration.create(:user_id => @user.id, :settings => {'custom_integration' => true})
+      ui.device.generate_token!
+      delete 'destroy', params: {'id' => ui.global_id}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['integration']['access_token']).to eq(nil)
+      expect(json['integration']['refresh_token']).to eq(nil)
+      expect(ui.device.reload.settings['keys']).to eq([])
+    end
   end
   
   describe "get 'show'" do

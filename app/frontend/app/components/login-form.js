@@ -542,7 +542,7 @@ export default Component.extend({
   // should be taken on a non-installed-app web client.
   // SPEC R1, plan 04.
   _login_spa_eligible: function() {
-    return !!this.appState.get('feature_flags.auth_spa_transition');
+    return !!this.appState.get('feature_flags.auth_spa_transition') && cached_self_is(LingoLinq.store, signed_in_user_id(this.session, this.stashes), {or_none: true}); // a cached account of someone else takes the full reload (utils/session_account.js, #1407)
   },
   // Thin wrapper so plan-07 tests can observe post-auth reload navigation without
   // overriding window.location.assign (frozen in modern Chrome / Puppeteer).
@@ -1026,23 +1026,23 @@ export default Component.extend({
           return;
         }
         
-        LingoLinq.store.findRecord('user', 'self').then(function(u) {
-          // Check if component is destroyed
+        // Only the answer and this device's own settings, read fresh for the account now signed in; never the
+        // store's cached account, which can be the previous session's (utils/trust_choice.js save_device_trust).
+        var signed_in_id = signed_in_user_id(_this.session, _this.stashes), viewing_as = _this.session && _this.session.get('as_user_id'); // a masquerading tab's read is the viewed account's (utils/extras.js X-As-User-Id): refused, nothing sent
+        (viewing_as ? RSVP.reject({ step: 'retrieve', error: 'masquerading' }) : save_device_trust(_this.persistence, LingoLinq.store, signed_in_id, choice)).then(function() {
           if (_this.isDestroyed || _this.isDestroying) {
             return;
           }
-          record_trust_choice(u, choice); // the value and the time of this explicit answer (utils/trust_choice.js)
-          u.set('preferences.device.asserted', true);
-          u.save().then(function() {
-            if (_this.isDestroyed || _this.isDestroying) {
-              return;
-            }
-            _this.send('login_success', true);
-          }, function(err) {
-            setErrorState(i18n.t('user_update_failed', "Updating login settings failed"));
-          });
+          _this.send('login_success', true);
         }, function(err) {
-          setErrorState(i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
+          if (_this.isDestroyed || _this.isDestroying) {
+            return;
+          }
+          if(err && err.step === 'retrieve') {
+            setErrorState(i18n.t('user_retrieve_failed', "Retrieving login settings failed"));
+          } else {
+            setErrorState(i18n.t('user_update_failed', "Updating login settings failed"));
+          }
         });
       }, function(error) {
         // Handle token fetch failure
@@ -1410,4 +1410,5 @@ export function device_login_flags(data, caps, win) {
   return data;
 }
 import offline_shell from '../utils/offline_shell';
-import { record_trust_choice } from '../utils/trust_choice'; // at the end so the lint baseline rows keep their lines
+import { save_device_trust } from '../utils/trust_choice'; // at the end so the lint baseline rows keep their lines
+import { cached_self_is, signed_in_user_id } from '../utils/session_account'; // at the end so the lint baseline rows keep their lines
