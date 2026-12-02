@@ -83,8 +83,8 @@ export default RESTSerializer.extend({
     // the board with global_id as id (e.g. '1_10'). Ember Data then tries to update the
     // RecordIdentifier from 'example/winter' to '1_10', which triggers "The 'id' for a
     // RecordIdentifier should not be updated once it has been set." Normalize so the primary
-    // data id matches the request; store the backend id as _actual_id for comparisons/API.
-    if (primaryModelClass.modelName === 'board' && requestType === 'findRecord' && payload && payload.board) {
+    // data id matches the request; store the backend id as _actual_id for comparisons/API. Saves of an address-loaded board keep the address too (#1399): re-keying collided with the numeric record the board cache pushes.
+    if (primaryModelClass.modelName === 'board' && (requestType === 'findRecord' || (requestType === 'updateRecord' && /\//.test(String(id)) && !/^tmp/.test(String(id)))) && payload && payload.board) {
       var boardData = payload.board;
       var boardId = boardData.id;
       if (boardId != null && String(boardId) !== String(id)) {

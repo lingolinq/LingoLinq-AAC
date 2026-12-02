@@ -240,7 +240,9 @@
     {{/unless}}
     {{#unless (is-equal this.appState.current_route "landing-alt")}}
     <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndSupport}}>{{t "Help" key="help"}}</button>
+    {{#unless this.application.hide_beta_feedback_on_boards}}
     <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndOpenBetaFeedback}}>{{t "Beta feedback" key="beta_feedback_nav"}}</button>
+    {{/unless}}
     {{!-- Display Design in the phone drawer (named as the View menu's DISPLAY item, components/view-switcher.hbs,
          2026-10-13; the navbar disc it once replaced is gone). Only relevant on the pages where the
          display-style component is mounted (home + caseload -- keep this list in
