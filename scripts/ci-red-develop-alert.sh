@@ -5,24 +5,35 @@
 # a time: a later red push adds a comment to it. The issue is assigned to the person whose push turned develop red (or
 # added to the assignees of the open one). With the argument `close`, it closes that issue once both gates pass again.
 #
-# Called by two jobs in .github/workflows/ci.yml, both only on pushes to develop and not when the run was cancelled:
-# develop-red-alert (no argument) when one of the two gates failed, develop-green-close (`close`) when both passed. They
-# share a concurrency group, so an alert and a close never interleave. Environment: REPO (owner/name), RUN_URL, SHA,
-# ACTOR (the pusher's login, alert only), RSPEC and EMBER (the two gates' results), GH_TOKEN (the job's token, issues:
-# write). Every value comes from GitHub's own contexts; no log text goes into the issue.
-# Tests: scripts/tests/ci-red-develop-alert-test.sh.
+# Called by three jobs in .github/workflows/ci.yml, all only on pushes to develop and not when the run was cancelled.
+# develop-head-check (`head`) runs first and writes is_head=true or false to $GITHUB_OUTPUT. The other two run only
+# when it said true, so a run whose commit is no longer develop's head (runs can finish out of order) never enters
+# their shared concurrency group, where it could cancel the head's pending job: develop-red-alert (no argument) when
+# one of the two gates failed, develop-green-close (`close`) when both passed. Both check the head again right before
+# acting, since it can move while a job waits. Environment: REPO (owner/name), SHA, RUN_URL, ACTOR (the pusher's login,
+# alert only), RSPEC and EMBER (the two gates' results), GH_TOKEN (the job's token). Every value comes from GitHub's
+# own contexts; no log text goes into the issue. Tests: scripts/tests/ci-red-develop-alert-test.sh.
 
 set -u
 
 label="ci: develop red"
 title="CI is red on develop"
 
-# The open labelled issue's number, or nothing. The regular issues endpoint, not `gh issue list --label` (which goes
-# through search, whose index lags, so two red pushes close together could each find nothing and open two issues).
-# Pull requests are filtered out.
-open_issue() {
+# The open labelled issues' numbers, newest first, one per line (none: no output). The regular issues endpoint, not
+# `gh issue list --label` (which goes through search, whose index lags, so two red pushes close together could each
+# find nothing and open two issues). Pull requests are filtered out.
+open_issues() {
   gh api -X GET "repos/$REPO/issues" -f labels="$label" -f state=open -f per_page=100 \
-    --jq '[.[] | select(.pull_request == null)][0].number // empty'
+    --jq '.[] | select(.pull_request == null) | .number'
+}
+
+# 0 when this run's commit is develop's head, 1 when develop has moved on, 2 when the head cannot be read. Each push to
+# develop gets its own run, so an older run can finish after a newer push; only the head's run speaks for develop.
+is_head() {
+  local head
+  head=$(gh api "repos/$REPO/branches/develop" --jq .commit.sha) || return 2
+  [ -n "$head" ] || return 2
+  [ "$head" = "$SHA" ] || return 1
 }
 
 # Best effort: assigning can fail (a bot account, say); the issue and its comment are what matter.
@@ -30,8 +41,29 @@ assign_pusher() {
   if [ -n "${ACTOR:-}" ]; then gh issue edit "$1" --repo "$REPO" --add-assignee "$ACTOR" >/dev/null 2>&1 || true; fi
 }
 
+report_head() {
+  local status=0
+  is_head || status=$?
+  case "$status" in
+    0) echo "is_head=true" >> "$GITHUB_OUTPUT"; echo "${SHA:0:9} is develop's head." ;;
+    1) echo "is_head=false" >> "$GITHUB_OUTPUT"; echo "develop has moved on from ${SHA:0:9}; the newer push's run decides." ;;
+    *) echo "Could not read develop's head." >&2; return 1 ;;
+  esac
+}
+
+# Returns 0 to go on, or ends the caller: prints why and returns 10 (not head, nothing to do) or 1 (head unreadable).
+still_head() {
+  local status=0
+  is_head || status=$?
+  case "$status" in
+    0) return 0 ;;
+    1) echo "develop has moved on from ${SHA:0:9}; the newer push's run decides."; return 10 ;;
+    *) echo "Could not read develop's head." >&2; return 1 ;;
+  esac
+}
+
 alert() {
-  local failed="" body open number
+  local failed="" body open number status=0
   [ "${RSPEC:-}" = "failure" ] && failed="${failed}rspec, "
   [ "${EMBER:-}" = "failure" ] && failed="${failed}build-and-test, "
   if [ -z "$failed" ]; then
@@ -39,13 +71,17 @@ alert() {
     return 0
   fi
   failed="${failed%, }"
+  still_head || status=$?
+  [ "$status" -eq 10 ] && return 0
+  [ "$status" -eq 0 ] || return 1
 
   body="A push to develop left these required checks red: ${failed}. Commit ${SHA:0:9}, pushed by ${ACTOR:-unknown}, run ${RUN_URL}. Fix forward or revert, then close this issue once develop's run is green again."
 
   # The label may already exist; creating it again fails, which is fine.
   gh label create "$label" --repo "$REPO" --color B60205 --description "A push to develop left rspec or build-and-test red" >/dev/null 2>&1 || true
 
-  open=$(open_issue) || return 1
+  open=$(open_issues) || return 1
+  open=${open%%$'\n'*}
   if [ -n "$open" ]; then
     gh issue comment "$open" --repo "$REPO" --body "$body" || return 1
     assign_pusher "$open"
@@ -60,30 +96,34 @@ alert() {
   echo "Opened the red-develop issue #${number}."
 }
 
-close_issue() {
-  local head open
+close_issues() {
+  local open number status=0
   if [ "${RSPEC:-}" != "success" ] || [ "${EMBER:-}" != "success" ]; then
     echo "rspec or build-and-test did not pass; nothing to close."
     return 0
   fi
-  # Each push to develop gets its own run, so an older green run can finish after a newer push turned develop red.
-  # Close only when this run's commit is still develop's head; otherwise the newer push's run decides.
-  head=$(gh api "repos/$REPO/branches/develop" --jq .commit.sha) || return 1
-  if [ "$head" != "$SHA" ]; then
-    echo "develop has moved on from ${SHA:0:9}; leaving the issue to the newer push's run."
-    return 0
-  fi
-  open=$(open_issue) || return 1
+  still_head || status=$?
+  [ "$status" -eq 10 ] && return 0
+  [ "$status" -eq 0 ] || return 1
+  open=$(open_issues) || return 1
   if [ -z "$open" ]; then
     echo "No open red-develop issue."
     return 0
   fi
-  gh issue close "$open" --repo "$REPO" --comment "develop is green again: rspec and build-and-test passed at commit ${SHA:0:9}, run ${RUN_URL}. Closing this issue." || return 1
-  echo "Closed issue #${open}."
+  # Every open one: a duplicate (or one labelled by hand) would otherwise stay open on a green develop.
+  for number in $open; do
+    if gh issue close "$number" --repo "$REPO" --comment "develop is green again: rspec and build-and-test passed at commit ${SHA:0:9}, run ${RUN_URL}. Closing this issue."; then
+      echo "Closed issue #${number}."
+    else
+      status=1
+    fi
+  done
+  return "$status"
 }
 
 case "${1:-}" in
   "") alert ;;
-  close) close_issue ;;
-  *) echo "Unknown mode: $1 (expected no argument, or close)" >&2; exit 2 ;;
+  close) close_issues ;;
+  head) report_head ;;
+  *) echo "Unknown mode: $1 (expected no argument, close or head)" >&2; exit 2 ;;
 esac
