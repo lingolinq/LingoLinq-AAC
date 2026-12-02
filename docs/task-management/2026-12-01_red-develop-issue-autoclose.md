@@ -42,8 +42,16 @@ Design (handoff item 3, plus one guard):
 
 ## Progress
 
-- [ ] script + tests (red first)
-- [ ] ci.yml job + wiring test
-- [ ] mutants
-- [ ] lesson in learnings-archive/2026-12.md
-- [ ] /pr-preflight, dual review (ci.yml)
+- [x] script + tests, red first: 12 new cases failed on the old script, including "the create fails: exits non-zero"
+  (the old fallback created a second issue). One old case's grep changed from `--body` to the REST `body=` argument
+  form (same assertion).
+- [x] ci.yml job `develop-green-close` + wiring pins (exact `if:`, shared concurrency group, permissions, step env,
+  and only these two jobs may write issues).
+- [x] mutants: 15 of 15 caught (8 script, 7 workflow; list in the PR body).
+- [x] other ci.yml tests still pass: ci-retry-gate-test.sh, ci-ember-run-blocks-test.sh,
+  frontend-scope-classifier.test.py (the new job does not read the scope decision).
+- [x] lesson in learnings-archive/2026-12.md.
+- [ ] /pr-preflight, dual review (ci.yml).
+
+Not covered: the real REST behaviour for an unassignable login is not observed (assignment is best effort either way);
+the first real red and green pushes to develop after merge will show both jobs live.
