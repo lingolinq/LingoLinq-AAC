@@ -3554,7 +3554,7 @@ var persistence = Service.extend({
                   return _this.time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object));
+                return record.save(replay_save_options(object)).then(function(saved) { return forget_refused_preserve(item.store, object, saved || record, LingoLinq.store); });
               }
             });
 
@@ -5194,5 +5194,6 @@ persistence.reopen({
 import { is_stale_item, drop_stale_head } from '../utils/url_store_queue';
 import { optional_picture, picture_ms_left } from '../utils/optional_picture';
 import { failure_cause, content_failure, settle_content, content_entry, retry_content, is_content_entry, judge_content, content_warning } from '../utils/board_content_retry';
+import { forget_refused_preserve } from '../utils/refused_preserve';
 import { begin as begin_counters, finish as finish_counters, token as counters_token, request_started as counters_request_started, request_ended as counters_request_ended, note_failure as counters_note_failure, media_saved as counters_media_saved, board_fetched as counters_board_fetched, base64_bytes } from '../utils/sync_counters'; // item 0.1
 import { eventual_owners, track_eventual_write, writes_pending, drain_eventual_stores, unsaved_board_errors, SYNC_WRITES_MS } from '../utils/sync_write_drain'; // a sync's result waits for its queued writes (#1341)

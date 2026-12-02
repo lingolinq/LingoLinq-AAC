@@ -1578,10 +1578,10 @@ var pictureGrabber = EmberObject.extend({
       // a placeholder-only match falls through to save_new_image below
 
       // The server ignores changes from someone who cannot edit an image (a library picture, or
-      // another user's; images_controller#update), so their "keep my chosen picture" goes on a
-      // record they own (copy-on-write). Decided from the permissions the server sent, never from
-      // preserve_source_image alone: the server omits that key when false (json_api/image.rb).
-      if(existing_image && !existing_image.get('isNew') && image_edit_state(existing_image) === 'not_editable') {
+      // another user's; images_controller#update), so their "keep my chosen picture" goes on a record
+      // they own (copy-on-write), decided from the permissions the server sent, never from preserve_source_image
+      // alone (omitted when false, json_api/image.rb). Offline, a record without them (loaded with a board) gets a copy too.
+      if(existing_image && !existing_image.get('isNew') && (image_edit_state(existing_image) === 'not_editable' || (image_edit_state(existing_image) === 'unknown' && !persistenceService.get('online')))) {
         return existing_image.get('preserve_source_image') ? RSVP.resolve(existing_image) : save_new_image();
       }
 

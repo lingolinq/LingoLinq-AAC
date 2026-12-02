@@ -997,6 +997,44 @@ describe('pictureGrabber', function() {
           });
         });
 
+        // Offline, a picture loaded with a board has no permissions (board.rb), and the offline save
+        // answers without them, so a refusal at sync would go unseen and drop the choice (mobile #3 F5).
+        it('offline, a picture loaded with a board gets a copy the person owns', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/offline-1.png';
+          var shared = push_image('1_9160', url);
+          // what the offline store answers an update with: the local copy, still without permissions
+          expect_put('1_9160', {id: '1_9160', url: url, preserve_source_image: true});
+          var posted = expect_post(url, '1_9161');
+          var was_online = persistence.get('online');
+          persistence.set('online', false);
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            persistence.set('online', was_online);
+            expect(res.error).toEqual(undefined);
+            expect(requests('PUT').length).toEqual(0);
+            expect(requests('POST').length).toEqual(1);
+            expect(posted.preserve).toEqual(true);
+            expect(res.image && res.image.get('id')).toEqual('1_9161');
+            expect(shared.get('preserve_source_image')).toNotEqual(true);
+          });
+        });
+
+        it('online, a picture loaded with a board is still updated in place', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/online-1.png';
+          push_image('1_9162', url);
+          expect_put('1_9162', {id: '1_9162', url: url, preserve_source_image: true, permissions: {edit: true}});
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(res.error).toEqual(undefined);
+            expect(requests('POST').length).toEqual(0);
+            expect(res.image && res.image.get('id')).toEqual('1_9162');
+          });
+        });
+
         // A placeholder (utils/button.js) is the only record for the URL when the picture is already
         // shown on a loaded board. It has no content_type, and saving it would POST a record that
         // already carries a server id, which the server refuses with a 400 (images_controller#create).
