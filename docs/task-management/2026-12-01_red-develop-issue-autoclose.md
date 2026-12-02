@@ -51,7 +51,40 @@ Design (handoff item 3, plus one guard):
 - [x] other ci.yml tests still pass: ci-retry-gate-test.sh, ci-ember-run-blocks-test.sh,
   frontend-scope-classifier.test.py (the new job does not read the scope decision).
 - [x] lesson in learnings-archive/2026-12.md.
-- [ ] /pr-preflight, dual review (ci.yml).
+- [x] /pr-preflight (P1, P3 `git diff --check`, P5 in the PR body; P2, P4, P6 do not apply). Review preflight:
+  `REVIEWED=range origin/develop (368e7fe913b03f42018728ab33a1e99e8cf1602d) ... HEAD
+  (bca82b269df711eb88ccf4dd169b5f5656fc26c3) in /home/tracid/LingoLinq-AAC-redclose`.
 
-Not covered: the real REST behaviour for an unassignable login is not observed (assignment is best effort either way);
-the first real red and green pushes to develop after merge will show both jobs live.
+## Review round 1 (senior-dev pass and adversarial pass, both fresh agents given only the preflight diff)
+
+Verdicts: approve with comments; ship with conditions. No Critical or High. Each finding re-checked here:
+
+- Shared concurrency group, out-of-order runs (both passes, Medium). CONFIRMED: ci.yml's header quotes GitHub's rule
+  that a queued job replaces the group's pending one, so a stale run's close could cancel the head's pending alert,
+  and a late alert (no head check) could open an issue on a green develop. Traci chose (2026-12-01) a head-check job:
+  `develop-head-check` (read-only, OUTSIDE the group) writes is_head; alert and close run only when it is true, and the
+  script checks the head again right before acting. This changed the alert job's pinned `if:` and needs, and the
+  alert's exact calls (head check first): a specification change Traci approved, not a loosened test.
+- Untested error branches (adversarial Low, senior Low L2). CONFIRMED: the fake gh exited 0 for every GET, so dropping
+  `|| return 1` after the list survived. Fake gh now has a failure switch per call; tests for list, head-read, close
+  failures.
+- Close handles only one issue (both, Low). CONFIRMED by reading; close mode now closes every open labelled issue (a
+  failed close still tries the rest, exits non-zero).
+- Writers pin bypassable (adversarial Low). CONFIRMED (top-level permissions, write-all, a PAT in GH_TOKEN,
+  environment were unpinned). Now pinned for all three jobs.
+- Label may be dropped on create (both, Low, PLAUSIBLE). Not a regression (the old GraphQL create had the same
+  dependency); not fixed. Watch on the first live red push.
+- Cancelled close jobs show a green develop run as cancelled (senior Medium M2). Reduced, not removed: stale runs no
+  longer enter the group, but two head-adjacent pushes can still replace a pending job. Nothing reads CI's run
+  conclusion (both passes checked: no workflow_run consumer). Accepted.
+- `gh issue close --comment` comments then closes (senior Low L4). Cosmetic; the next green push retries. Accepted.
+
+Mutants after the fixes: 21 of 21 caught (12 script, 9 workflow, including every survivor the adversarial pass
+listed).
+
+## Not covered
+
+- The real REST behaviour for an unassignable login, and whether the job token's create keeps the label, are not
+  observed; the first real red and green pushes to develop after merge will show both jobs live.
+- A failed develop-head-check job skips both the alert and the close for that run (its own failure is visible in the
+  run).
