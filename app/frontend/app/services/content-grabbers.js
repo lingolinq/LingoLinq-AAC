@@ -1784,12 +1784,12 @@ var pictureGrabber = EmberObject.extend({
           this.controller.set('model.pending_image', false);
         }
         if(this.controller.get('model.image.permissions.edit')) {
-          this.controller.get('model.image').save().then(function() {
+          var licenseButton = this.controller.get('model'); this.controller.get('model.image').save().then(function() {
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
           }, function() {
-            media_failure_notice(picture_failure_text('license', media_button_label(_this.controller && _this.controller.get('model'))));
+            media_failure_notice(picture_failure_text('license', media_button_label(licenseButton)));
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
@@ -2868,7 +2868,7 @@ var soundGrabber = EmberObject.extend({
       err = err || {};
       err.error = err.error || "unexpected error";
       lingoLinqExtras.track_error("upload failed: " + err.error);
-      media_failure_notice(sound_failure_text('upload', media_button_label(boardButton || (startController && startController.get('model')))));
+      media_failure_notice(boardButton ? sound_failure_text('upload', media_button_label(boardButton)) : i18n.t('sound_upload_failed_no_button', "The new sound did not upload, so nothing was changed."));
       if(boardButton) {
         finish_pending_media(soundToken, 'failed');
       } else if(ownsController()) {
@@ -2885,10 +2885,10 @@ var soundGrabber = EmberObject.extend({
       var original = this.controller.get('original_sound_license') || {};
       if(license.type != original.type || license.author_name != original.author_name || license.author_url != original.author_url) {
         this.controller.set('model.pending_sound', true);
-        this.controller.get('model.sound').save().then(function() {
+        var licenseButton = this.controller.get('model'); this.controller.get('model.sound').save().then(function() {
           _this.controller.set('model.pending_sound', false);
         }, function() {
-          media_failure_notice(sound_failure_text('license', media_button_label(_this.controller && _this.controller.get('model'))));
+          media_failure_notice(sound_failure_text('license', media_button_label(licenseButton)));
           _this.controller.set('model.pending_sound', false);
         });
       }
@@ -3438,21 +3438,29 @@ function media_button_label(button) {
   return label ? String(label) : null;
 }
 
+/* i18n.t HTML-escapes every interpolated value (utils/i18n.js escapeHtmlForInterpolation) and the toast
+ * escapes its text again ({{this.app_state.toast.message}}), so a label like don't would show as
+ * don&#39;t. The label is given to i18n.t as a placeholder and put in after, so it is escaped once. */
+var LABEL_SLOT = 'LABELSLOT7f3a';
+function with_label(text, label) {
+  return String(text).split(LABEL_SLOT).join(label);
+}
+
 function picture_failure_text(what, label) {
   if(what === 'license') {
-    return label ? i18n.t('picture_license_save_failed_for_button', "The license details for the picture on \"%{label}\" did not save. The picture itself is unchanged.", {label: label}) :
+    return label ? with_label(i18n.t('picture_license_save_failed_for_button', "The license details for the picture on \"%{label}\" did not save. The picture itself is unchanged.", {label: LABEL_SLOT}), label) :
       i18n.t('picture_license_save_failed_no_label', "The license details for the picture did not save. The picture itself is unchanged.");
   }
-  return label ? i18n.t('picture_upload_failed_for_button', "The new picture for \"%{label}\" did not upload, so the button was not changed.", {label: label}) :
+  return label ? with_label(i18n.t('picture_upload_failed_for_button', "The new picture for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
     i18n.t('picture_upload_failed_no_label', "The new picture did not upload, so the button was not changed.");
 }
 
 function sound_failure_text(what, label) {
   if(what === 'license') {
-    return label ? i18n.t('sound_license_save_failed_for_button', "The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.", {label: label}) :
+    return label ? with_label(i18n.t('sound_license_save_failed_for_button', "The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.", {label: LABEL_SLOT}), label) :
       i18n.t('sound_license_save_failed_no_label', "The license details for the sound did not save. The sound itself is unchanged.");
   }
-  return label ? i18n.t('sound_upload_failed_for_button', "The new sound for \"%{label}\" did not upload, so the button was not changed.", {label: label}) :
+  return label ? with_label(i18n.t('sound_upload_failed_for_button', "The new sound for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
     i18n.t('sound_upload_failed_no_label', "The new sound did not upload, so the button was not changed.");
 }
 

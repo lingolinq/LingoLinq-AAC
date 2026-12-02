@@ -9821,6 +9821,7 @@
   "picture_license_save_failed_no_label": "*** The license details for the picture did not save. The picture itself is unchanged.",
   "sound_upload_failed_for_button": "*** The new sound for \"%{label}\" did not upload, so the button was not changed.",
   "sound_upload_failed_no_label": "*** The new sound did not upload, so the button was not changed.",
+  "sound_upload_failed_no_button": "*** The new sound did not upload, so nothing was changed.",
   "sound_license_save_failed_for_button": "*** The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.",
   "sound_license_save_failed_no_label": "*** The license details for the sound did not save. The sound itself is unchanged.",
   "video_upload_failed": "*** The video did not upload, so nothing was changed.",
