@@ -3176,7 +3176,7 @@ var buttonTracker = EmberObject.extend({
 //                      target.className == 'dropdown-backdrop' ||
                       target.className == 'modal' ||
                       target.className == 'modal-dialog' ||
-                      ($target && $target.closest('.md-board-detail-color-picker, .md-folder-tab__label-input').length > 0)
+                      ($target && $target.closest('.md-board-detail-color-picker, .md-folder-tab__label-input, .auto-symbol-status').length > 0)
                     ));
     return result;
   },

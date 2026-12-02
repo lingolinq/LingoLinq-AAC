@@ -429,6 +429,31 @@ describe("persistence", function() {
         });
       });
     });
+    // Review of #1371 (Codex): a board the server sends through the adapter counts toward the running sync's boards,
+    // whichever caller asked (board_lookup's findRecord, or a reload); a picture does not.
+    it("counts a board the server sent during a sync", function() {
+      db_wait(function() {
+        var service = window.persistence;
+        var prior = service.get('sync_progress');
+        service.set('sync_progress', {sync_id: 'adapter-count'}); counters_begin('adapter-count');
+        var board = null, image = null;
+        queryLog.real_lookup = true;
+        stub($, 'realAjax', function(options) {
+          if(options.url === '/api/v1/boards/1235') { return RSVP.resolve({board: {id: '1235', name: 'Counted Board'}}); }
+          if(options.url === '/api/v1/images/1236') { return RSVP.resolve({image: {id: '1236', url: 'http://example.com/pic.png'}}); }
+          return RSVP.reject({});
+        });
+        LingoLinq.store.findRecord('board', '1235').then(function(res) { board = res; });
+        LingoLinq.store.findRecord('image', '1236').then(function(res) { image = res; });
+        waitsFor(function() { return board && image; });
+        runs(function() {
+          var counted = counters_finish('adapter-count');
+          service.set('sync_progress', prior);
+          expect(board.get('name')).toEqual('Counted Board');
+          expect((counted || {boards: {}}).boards.fetched).toEqual(1);
+        });
+      });
+    });
 
     xit("should mark retrieved attribute for sideloaded results", function() {
       db_wait(function() {
@@ -2913,3 +2938,4 @@ describe("persistence", function() {
     });
   });
 });
+import { begin as counters_begin, finish as counters_finish } from '../../utils/sync_counters'; // item 0.1 (at the end: .eslint-todo is line-keyed)
