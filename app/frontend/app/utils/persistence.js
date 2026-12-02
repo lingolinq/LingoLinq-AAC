@@ -676,7 +676,7 @@ var persistence = EmberObject.extend({
     try {
       var args = (persistence.eventual_store || []).shift();
       if(args) {
-        persistence.store.apply(persistence, args);
+        track_eventual_write(persistence, persistence.store.apply(persistence, args)); // in flight until it settles: a sync's result waits for it (utils/sync_write_drain.js)
         keepGoing = persistence.eventual_store && persistence.eventual_store.length > 0;
       } else if(persistence.refresh_after_eventual_stores.waiting) {
         persistence.refresh_after_eventual_stores.waiting = false;
@@ -757,7 +757,7 @@ var persistence = EmberObject.extend({
           resolve(obj); try { note_board_written(root, store, obj); } catch(e) { } // a written board counts as saved at a stop (utils/sync_rollup.js); never blocks the write's promise
         }, function(error) {
           root.errors = root.errors || [];
-          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key});
+          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key}); note_failed_write(root, error); // a sync counts it, as the service copy does (utils/storage_failures.js; the adapter's queued writes land here, #1341)
           // Deliberately resolve, not reject. store() has never rejected on a
           // failed write (see "should not reject (but log an error) on a failed
           // storage attempt"), and several callers fire-and-forget the returned
@@ -4654,3 +4654,6 @@ function offline_row_by_board_id(model_name, record) {
   }
 }
 export { offline_row_by_board_id }; // for tests/unit/serializers/board-key-save-test.js
+import { register_eventual_owner, track_eventual_write } from './sync_write_drain'; // a sync's result waits for this module's queued writes too (#1341)
+import { note_failed_write } from './storage_failures'; // the failure branch of store counts a failed write (#1341)
+register_eventual_owner(persistence); // the module-local instance the Ember Data adapter's findRecord queues on (utils/sync_write_drain.js)

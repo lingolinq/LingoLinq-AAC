@@ -5955,6 +5955,216 @@ describe("persistence-sync", function() {
     });
   });
 
+  // Issue #1341 (docs/task-management/2026-11-29_sync-success-after-writes.md). The Ember Data adapter saves a
+  // fetched board through the UTILS module's own store_eventually queue (utils/persistence.js findRecord), one
+  // record every 200 ms. The sync said "succeeded" while boards were still queued or being written, and closing the
+  // app then lost them. LingoLinq.sync_testing writes at once, so these tests queue the board as the app does: with
+  // sync_testing off for the call, which arms the module's 100 ms timer. `write` decides when the device write of that
+  // board answers. `walk_ends` 'writing' ends the walk once that write has started (the timer took the board off the
+  // queue and it is in flight); 'queued' holds the timer, so the board is still queued when the walk ends. The status
+  // is recorded when it leaves 'syncing', the moment the drawer shows the result.
+  function utilsModuleOwn(prop) {
+    var saved = window.persistence;
+    window.persistence = null; // the Proxy then hands back the utils module-local instance, the one the adapter calls
+    try { return persistence[prop]; } finally { window.persistence = saved; }
+  }
+  function releaseUtilsTimer() {
+    if(utilsModuleOwn('eventual_store_timer') === 'held by test') { persistence.eventual_store_timer = null; } // no set trap: lands on the module instance
+  }
+  // Board writes a test held unanswered; endQueuedWriteSync answers them, so no pending write reaches the next test.
+  var held_board_writes = [];
+  function settleHeldBoardWrites() {
+    var held = held_board_writes;
+    held_board_writes = [];
+    held.forEach(function(answer) { answer(); });
+  }
+  function syncWithQueuedBoardWrite(write, walk_ends, board_id) {
+    board_id = board_id || '1_78';
+    var board_key = 'fred/queued_' + board_id;
+    releaseUtilsTimer();
+    cancelSyncTailWork();
+    unloadSyncStoreRecords();
+    persistence.set('sync_progress', null);
+    persistence.set('sync_status', null);
+    persistence.set('sync_status_error', null);
+    persistence.set('sync_log', null);
+    var state = {done: false, board_written: false, write_started: false, at_result: null};
+    // The module's harness stubs storage.store to write settings only (primeSyncHarness); this board's write is
+    // answered here, as the device would.
+    var harness_store = lingoLinqExtras.storage.store;
+    stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+      if(store === 'board' && record && record.id === board_id) {
+        state.write_started = true;
+        return new RSVP.Promise(function(resolve, reject) {
+          var answered = false;
+          var finish = function() { if(answered) { return; } answered = true; state.board_written = true; resolve(record); };
+          var fail = function() { if(answered) { return; } answered = true; reject({error: 'error storing record in db'}); };
+          held_board_writes.push(finish);
+          write(finish, fail);
+        });
+      }
+      return harness_store.call(lingoLinqExtras.storage, store, record, key);
+    });
+    stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+    stubOnPersistence('sync_user', function() { return RSVP.resolve(); });
+    stubOnPersistence('sync_boards', function() {
+      var progress = persistence.get('sync_progress');
+      progress.board_statuses = [{id: board_id, key: board_key, status: 'downloaded'}];
+      var queue_it = utilsModuleOwn('store_eventually');
+      var was_testing = LingoLinq.sync_testing;
+      LingoLinq.sync_testing = false;
+      if(walk_ends === 'queued') { persistence.eventual_store_timer = 'held by test'; } // a timer already set: store_eventually only queues
+      try { queue_it('board', {board: {id: board_id, key: board_key, name: 'Queued'}}, null); } finally { LingoLinq.sync_testing = was_testing; }
+      if(walk_ends === 'queued') { return RSVP.resolve(); }
+      return new RSVP.Promise(function(resolve) {
+        var check = function() { if(state.write_started) { resolve(); } else { setTimeout(check, 10); } };
+        check();
+      });
+    });
+    queryLog.defineFixture({
+      method: 'GET',
+      type: 'user',
+      response: RSVP.resolve({user: {id: '1340', user_name: 'fred'}}),
+      id: "1340"
+    });
+    var observer = function() {
+      var status = persistence.get('sync_status');
+      if(status !== 'syncing' && !state.at_result) {
+        state.at_result = {status: status, board_written: state.board_written, queued: (utilsModuleOwn('eventual_store') || []).length};
+      }
+    };
+    persistence.addObserver('sync_status', observer);
+    state.stop_observing = function() { persistence.removeObserver('sync_status', observer); };
+    persistence.sync(1340).then(function() { state.done = true; }, function() { state.done = true; });
+    return state;
+  }
+  function endQueuedWriteSync(state) {
+    state.stop_observing();
+    settleHeldBoardWrites();
+    releaseUtilsTimer();
+    stashes.persist('last_sync_status', null);
+    persistence.set('sync_status_error', null);
+    cancelSyncTailWork();
+    persistence.set('sync_progress', null);
+  }
+  function lastLogRow(key) {
+    var log = persistence.get('sync_log') || [];
+    var last = log[log.length - 1] || {};
+    return {entry: last, row: (last.statuses || []).find(function(s) { return s.key === key; })};
+  }
+
+  it("should not report a sync as succeeded while a board it downloaded is still being written to the device", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 1500); }, 'writing'); // a slow device write
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.board_written).toEqual(true);
+        expect(state.at_result.queued).toEqual(0);
+        expect(state.at_result.status).toEqual('succeeded');
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should not report a sync as succeeded while a board it downloaded is still queued for the device", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 0); }, 'queued');
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.board_written).toEqual(true);
+        expect(state.at_result.queued).toEqual(0);
+        expect(state.at_result.status).toEqual('succeeded');
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should end a sync whose board write never lands within the time limit, listing the board as not saved", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 300);
+      var state = syncWithQueuedBoardWrite(function() { }, 'writing'); // the device never answers
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.status).toEqual('finished');
+        var found = lastLogRow('fred/queued_1_78');
+        expect(found.entry.issues).toEqual(true);
+        expect(!!(found.row && found.row.error)).toEqual(true);
+        expect(state.write_started).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  // An abandoned write (one that outlived a sync's whole time limit) must not hold every later sync for the full limit.
+  it("should not hold a later sync for a board write an earlier sync gave up on", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 300);
+      var first = syncWithQueuedBoardWrite(function() { }, 'writing'); // the device never answers
+      var second = null;
+      var started = null;
+      waitsFor(function() { return first.done && first.at_result; }, 5000);
+      runs(function() {
+        expect(first.at_result.status).toEqual('finished');
+        first.stop_observing();
+        stub(persistenceTarget(), 'sync_write_limit_ms', 20000);
+        started = Date.now();
+        second = syncWithQueuedBoardWrite(function(finish) { setTimeout(finish, 0); }, 'writing', '1_79');
+      });
+      waitsFor(function() { return second && second.done && second.at_result; }, 8000);
+      runs(function() {
+        expect(Date.now() - started < 5000).toEqual(true);
+        expect(second.at_result.status).toEqual('succeeded');
+        expect(second.at_result.board_written).toEqual(true);
+        endQueuedWriteSync(second);
+      });
+    });
+  });
+
+  // PR #1268 ends a sync as failed when a board write failed. The adapter's queued writes go through the UTILS store,
+  // whose failure branch did not count the failure, so a board whose queued write failed was listed as downloaded.
+  it("should not report a sync as succeeded when a board's queued write failed", function() {
+    db_wait(function() {
+      var state = syncWithQueuedBoardWrite(function(finish, fail) { setTimeout(fail, 0); }, 'writing');
+      waitsFor(function() { return state.done && state.at_result; }, 10000);
+      runs(function() {
+        expect(state.at_result.status).toEqual('failed');
+        expect(lastLogRow('fred/queued_1_78').entry.storage_failed).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  it("should end a sync cancelled while it waits for its board writes as cancelled, without waiting for them", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 60000);
+      var state = syncWithQueuedBoardWrite(function() { // the device never answers; Cancel is pressed while it waits
+        setTimeout(function() { persistence.cancel_sync(); }, 300);
+      }, 'writing');
+      waitsFor(function() { return state.done; }, 10000);
+      runs(function() {
+        expect(persistence.get('sync_status')).toEqual(null);
+        expect(lastLogRow('fred/queued_1_78').entry.canceled).toEqual(true);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
+  // Cancel pressed during the board walk, before the wait exists: cancel_sync has no wait to stop, so the wait must
+  // not start for a cancelled sync (Codex review of #1450).
+  it("should end a sync cancelled before it starts waiting for its board writes, without waiting for them", function() {
+    db_wait(function() {
+      stub(persistenceTarget(), 'sync_write_limit_ms', 60000);
+      var state = syncWithQueuedBoardWrite(function() { // the device never answers; Cancel is pressed as the write starts
+        persistence.cancel_sync();
+      }, 'writing');
+      waitsFor(function() { return state.done; }, 10000);
+      runs(function() {
+        expect(persistence.get('sync_status')).toEqual(null);
+        endQueuedWriteSync(state);
+      });
+    });
+  });
+
   // The sync stamps say which boards are already on the device, so after failed writes they stay as
   // they were and the next sync saves those boards again. The last sync time moves on, so automatic
   // syncs keep their usual pace instead of retrying a full download every half hour.
@@ -7251,6 +7461,75 @@ describe("persistence-sync", function() {
           expect(batch_urls.length).toEqual(1); var counted = ((persistenceTarget() || persistence).get('sync_log') || []).slice(-1)[0] || {}; expect(((counted.counters || {}).boards || {}).fetched).toEqual(2); // item 0.1 (review of #1371): 1_145 from the batch and Crisis Vocabulary from the adapter, each once
           expect(homeStatus()).toEqual('downloaded');
           expect((last.answered || []).indexOf('1_145')).not.toEqual(-1);
+          endWholeSync();
+        });
+      });
+    });
+
+    // Review of #1450 (M1): the batch download saves boards with store() directly, not through the adapter's queue, so
+    // the result's wait for queued writes did not see them, and the batch resolved on the first save of its last chunk.
+    // A batched board's write that lands late must still land before the result appears.
+    it("does not report the result before a board saved by the batch download is on the device", function() {
+      db_wait(function() {
+        var state = { tailDone: false, done: false, write_started: false, board_written: false, at_result: null };
+        primeBoardRevisionsSyncHarness(function() { state.tailDone = true; });
+        primeLocalSyncStorage([]);
+        var board = {id: '1_145', key: 'fred/home', full_set_revision: 'current', permissions: {}, current_revision: 'current', image_urls: {},
+          image_url: 'http://example.com/board.png', buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}};
+        // A second board the device does not have yet: the batch's chunk holds two boards, and the first save to settle
+        // used to resolve the batch while the other was still being written.
+        var other = Object.assign({}, board, {id: '1_146', key: 'fred/other'});
+        stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+        chainPersistenceAjax(function(url) {
+          if(url == '/api/v1/users/1340/board_revisions') { return RSVP.resolve({revisions: {'1_145': 'current', 'fred/home': 'current', '1_146': 'current', 'fred/other': 'current'}, revoked_ids: []}); }
+          if(url.indexOf('/api/v1/users/1340/boards?ids=') === 0) { return RSVP.resolve([board, other]); }
+        });
+        stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+        persistence.store('board', Object.assign({}, board, {current_revision: 'older', full_set_revision: 'older'}), board.id).then(function() {
+          var in_memory = LingoLinq.store.peekRecord('board', '1_145');
+          if(in_memory) { in_memory.unloadRecord(); }
+          persistence.force_reload = null;
+          LingoLinq.all_wait = true;
+          queryLog.real_lookup = true;
+          // The other batched board's write answers 1.5 s later, as a slow device would (answered one layer above dbman: this
+          // module's harness writes through primeLocalSyncStorage's storage.store).
+          var local_store = lingoLinqExtras.storage.store;
+          stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+            var raw = record && record.raw;
+            if(store === 'board' && !state.write_started && raw && raw.id === '1_146') {
+              state.write_started = true;
+              return new RSVP.Promise(function(resolve, reject) {
+                setTimeout(function() {
+                  local_store.call(lingoLinqExtras.storage, store, record, key).then(function(res) { state.board_written = true; resolve(res); }, reject);
+                }, 1500);
+              });
+            }
+            return local_store.call(lingoLinqExtras.storage, store, record, key);
+          });
+          stub(window.$, 'realAjax', function(options) {
+            if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
+            if(options.url === '/api/v1/users/1340') {
+              return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+            } else if(options.url == '/api/v1/boards/1_145') {
+              return RSVP.resolve({board: board});
+            } else if(options.url && options.url.match(/\/api\/v1\/buttonsets\//)) {
+              return RSVP.resolve({ buttonset: { buttons: [], full_set_revision: 'current' } });
+            }
+            return RSVP.reject({});
+          });
+          var observer = function() {
+            var status = persistence.get('sync_status');
+            if(status && status !== 'syncing' && !state.at_result) { state.at_result = { status: status, board_written: state.board_written }; }
+          };
+          persistence.addObserver('sync_status', observer);
+          state.stop_observing = function() { persistence.removeObserver('sync_status', observer); };
+          var finish = function() { state.done = true; };
+          persistence.sync(1340).then(finish, finish);
+        });
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone && state.at_result; }, 10000);
+        runs(function() {
+          state.stop_observing();
+          expect([state.write_started, state.at_result.board_written, state.at_result.status].join(' ')).toEqual('true true succeeded'); // started, written when the result appeared, status
           endWholeSync();
         });
       });
