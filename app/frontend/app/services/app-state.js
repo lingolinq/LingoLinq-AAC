@@ -1960,7 +1960,7 @@ export default Service.extend({
     if(preferred && speak_mode_user && speak_mode_user.get('preferences.home_board') && preferred.id == speak_mode_user.get('preferences.home_board.id')) {
       preferred = speak_mode_user.get('preferences.home_board') || preferred;
     }
-    if(!preferred) {
+    if(!preferred) { var no_board_user = opts.user || this.get('referenced_speak_mode_user') || speak_mode_user; // whom Speak was for, read before the lines below clear it (offline landing)
       if(!this.get('speak_mode')) {
         this.set('speakModeUser', null);
         this.set('referenced_speak_mode_user', null);
@@ -1971,9 +1971,9 @@ export default Service.extend({
       if(speak_mode_user && this.get('sessionUser') && !same_person(speak_mode_user, this.get('sessionUser'))) {
         msg = i18n.t('speak_mode_communicator_needs_home_board', "%{name} does not have a home board set yet. Set a home board for this communicator, then try Model for or Speak as again.", { name: speak_mode_user.get('user_name') || speak_mode_user.get('id') });
       } else {
-        msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet.");
+        if(opts.when_no_board && opts.when_no_board(speak_mode_user)) { return; } msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet."); // when_no_board: the caller took the tap (Basic's Speak tile offline, utils/offline_speak_landing.js)
       }
-      modal.warning(msg);
+      if(!offlineSpeak.landing(this, no_board_user)) { modal.warning(msg); } // offline: Boards on This Device or /offline-boards (utils/offline_speak_landing.js)
       return;
     }
     // Resolve board key for URL (route uses key, e.g. example/yesno)
@@ -5565,3 +5565,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
   });
   return fallback;
 }
+import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
