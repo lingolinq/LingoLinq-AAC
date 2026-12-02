@@ -83,6 +83,37 @@ module('Unit | Utility | sync write drain', function() {
     assert.strictEqual(outcome, 'drained');
   });
 
+  // Review of #1450 (M2): the limit is an idle limit. A healthy backlog whose writes keep landing may take longer than
+  // the limit in total; only a stretch with no write settling ends the wait.
+  test('writes that each land within the limit are all waited for, even when together they take longer', async function(assert) {
+    var o = { eventual_store: [], log: [] };
+    for(var i = 1; i <= 5; i++) { o.eventual_store.push(['board', { board: { id: 'b' + i } }, null, true]); }
+    o.store = function(store, obj) {
+      o.log.push((obj[store] || obj).id);
+      return new RSVP.Promise(function(resolve) { setTimeout(resolve, 40); });
+    };
+    var res = await drain_eventual_stores([o], { limit_ms: 100 }).promise;
+    assert.strictEqual(res.result, 'drained', 'about 200 ms in all, never 100 ms without a write landing');
+    assert.deepEqual(o.log, ['b1', 'b2', 'b3', 'b4', 'b5']);
+  });
+
+  test('a write the 200 ms ticker started that lands also restarts the limit', async function(assert) {
+    var o = owner([]);
+    var answers = [];
+    [0, 1, 2].forEach(function() { track_eventual_write(o, new RSVP.Promise(function(resolve) { answers.push(resolve); })); });
+    var outcome = null;
+    drain_eventual_stores([o], { limit_ms: 100 }).promise.then(function(res) { outcome = res.result; });
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 70); });
+    answers[0]();
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 70); });
+    answers[1]();
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 70); });
+    assert.strictEqual(outcome, null, 'still waiting at 210 ms: a write landed every 70 ms');
+    answers[2]();
+    await settle();
+    assert.strictEqual(outcome, 'drained');
+  });
+
   test('a write that never settles ends the wait at the time limit, leaving the rest queued', async function(assert) {
     var o = owner([['board', { board: { id: 'b1' } }, null, true], ['board', { board: { id: 'b2' } }, null, true]]);
     var res = await drain_eventual_stores([o], { limit_ms: 30 }).promise;

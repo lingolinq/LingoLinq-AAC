@@ -7466,6 +7466,75 @@ describe("persistence-sync", function() {
       });
     });
 
+    // Review of #1450 (M1): the batch download saves boards with store() directly, not through the adapter's queue, so
+    // the result's wait for queued writes did not see them, and the batch resolved on the first save of its last chunk.
+    // A batched board's write that lands late must still land before the result appears.
+    it("does not report the result before a board saved by the batch download is on the device", function() {
+      db_wait(function() {
+        var state = { tailDone: false, done: false, write_started: false, board_written: false, at_result: null };
+        primeBoardRevisionsSyncHarness(function() { state.tailDone = true; });
+        primeLocalSyncStorage([]);
+        var board = {id: '1_145', key: 'fred/home', full_set_revision: 'current', permissions: {}, current_revision: 'current', image_urls: {},
+          image_url: 'http://example.com/board.png', buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}};
+        // A second board the device does not have yet: the batch's chunk holds two boards, and the first save to settle
+        // used to resolve the batch while the other was still being written.
+        var other = Object.assign({}, board, {id: '1_146', key: 'fred/other'});
+        stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+        chainPersistenceAjax(function(url) {
+          if(url == '/api/v1/users/1340/board_revisions') { return RSVP.resolve({revisions: {'1_145': 'current', 'fred/home': 'current', '1_146': 'current', 'fred/other': 'current'}, revoked_ids: []}); }
+          if(url.indexOf('/api/v1/users/1340/boards?ids=') === 0) { return RSVP.resolve([board, other]); }
+        });
+        stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+        persistence.store('board', Object.assign({}, board, {current_revision: 'older', full_set_revision: 'older'}), board.id).then(function() {
+          var in_memory = LingoLinq.store.peekRecord('board', '1_145');
+          if(in_memory) { in_memory.unloadRecord(); }
+          persistence.force_reload = null;
+          LingoLinq.all_wait = true;
+          queryLog.real_lookup = true;
+          // The other batched board's write answers 1.5 s later, as a slow device would (answered one layer above dbman: this
+          // module's harness writes through primeLocalSyncStorage's storage.store).
+          var local_store = lingoLinqExtras.storage.store;
+          stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+            var raw = record && record.raw;
+            if(store === 'board' && !state.write_started && raw && raw.id === '1_146') {
+              state.write_started = true;
+              return new RSVP.Promise(function(resolve, reject) {
+                setTimeout(function() {
+                  local_store.call(lingoLinqExtras.storage, store, record, key).then(function(res) { state.board_written = true; resolve(res); }, reject);
+                }, 1500);
+              });
+            }
+            return local_store.call(lingoLinqExtras.storage, store, record, key);
+          });
+          stub(window.$, 'realAjax', function(options) {
+            if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
+            if(options.url === '/api/v1/users/1340') {
+              return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+            } else if(options.url == '/api/v1/boards/1_145') {
+              return RSVP.resolve({board: board});
+            } else if(options.url && options.url.match(/\/api\/v1\/buttonsets\//)) {
+              return RSVP.resolve({ buttonset: { buttons: [], full_set_revision: 'current' } });
+            }
+            return RSVP.reject({});
+          });
+          var observer = function() {
+            var status = persistence.get('sync_status');
+            if(status && status !== 'syncing' && !state.at_result) { state.at_result = { status: status, board_written: state.board_written }; }
+          };
+          persistence.addObserver('sync_status', observer);
+          state.stop_observing = function() { persistence.removeObserver('sync_status', observer); };
+          var finish = function() { state.done = true; };
+          persistence.sync(1340).then(finish, finish);
+        });
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone && state.at_result; }, 10000);
+        runs(function() {
+          state.stop_observing();
+          expect([state.write_started, state.at_result.board_written, state.at_result.status].join(' ')).toEqual('true true succeeded'); // started, written when the result appeared, status
+          endWholeSync();
+        });
+      });
+    });
+
     it("a sync leaves alone a board that is current in memory and already on the device", function() {
       db_wait(function() {
         var state = syncWithHomeInMemory(true);
