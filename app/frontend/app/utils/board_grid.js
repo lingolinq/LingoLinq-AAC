@@ -59,6 +59,7 @@ function whole(value) {
  *   can_trim      there is at least one whole empty row or column to remove, and removing
  *                 them still leaves a board
  *   trimmed       {rows, columns, labels} after removal, or null when `can_trim` is false
+ *   overflow      words typed past the last cell, which the save would leave off the board
  */
 export function analyze_grid(opts) {
   opts = opts || {};
@@ -154,8 +155,28 @@ export function analyze_grid(opts) {
     empty_rows: empty_rows,
     empty_columns: empty_columns,
     can_trim: can_trim,
-    trimmed: trimmed
+    trimmed: trimmed,
+    overflow: positional.slice(total).filter(function(label) { return !!label; }).length
   };
+}
+
+/**
+ * The near-square grid that holds every word in the order typed, or null when there are no
+ * words: the shape the wizard's removed auto-fit picked on every keystroke (columns >= rows,
+ * at most 20 x 20), now only offered at Create (#1399 section 4). Gaps typed between words
+ * count as spaces; blanks after the last word do not.
+ *
+ * @param {string} raw  the raw `model.grid.labels` string
+ * @returns {{rows: number, columns: number}|null}
+ */
+export function fit_grid(raw) {
+  var positional = split_labels(raw);
+  var spaces = 0;
+  positional.forEach(function(label, idx) { if(label) { spaces = idx + 1; } });
+  if(spaces === 0) { return null; }
+  var columns = Math.min(20, Math.ceil(Math.sqrt(spaces)));
+  var rows = Math.min(20, Math.ceil(spaces / columns));
+  return { rows: rows, columns: columns };
 }
 
 export default analyze_grid;

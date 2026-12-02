@@ -19,7 +19,7 @@ import { pick_aac_color } from '../utils/parts_of_speech';
 import { buttonSpacingPx, buttonBorderPx, buttonTextPx, BUTTON_SPACING_OPTIONS } from '../utils/display_prefs';
 import aiFeatureGate from '../utils/ai_feature_gate';
 import { ensureAiBoardGenerationAccess } from '../utils/ai_board_generation_access';
-import { analyze_grid } from '../utils/board_grid';
+import { analyze_grid, fit_grid } from '../utils/board_grid';
 import article50Gate from '../utils/article50_gate';
 import boardsPageListCache from '../utils/boards_page_list_cache';
 import { board_view_route } from '../utils/board_view';
@@ -1490,10 +1490,10 @@ export default Component.extend({
     return translations;
   },
 
-  /** Whenever the parsed labels change, schedule a Fitzgerald color
+  /** Whenever model.grid.labels changes, schedule a Fitzgerald color
    *  lookup for any unseen labels. Debounced so we don't hit the API on
-   *  every keystroke as the user is typing. */
-  _request_label_colors: observer('parsed_labels.[]', function() {
+   *  every keystroke as the user is typing. Observes the source string for the reason on `_request_label_images`. */
+  _request_label_colors: observer('model.grid.labels', function() {
     debounce(this, this._lookup_label_colors, 450);
   }),
 
@@ -1553,12 +1553,12 @@ export default Component.extend({
     });
   },
 
-  /** Whenever the parsed labels change, schedule a symbol-image lookup
+  /** Whenever model.grid.labels changes, schedule a symbol-image lookup
    *  for any unseen labels. Debounced longer than the color lookup
    *  (700ms vs 450ms) since image search is more expensive on the
    *  server side and the user typically pauses for at least that long
-   *  between adding labels. */
-  _request_label_images: observer('parsed_labels.[]', function() {
+   *  between adding labels. Observes the source string, not `parsed_labels`: an observer on a computed nothing has read yet never fires, which left AI words unlooked-up (#1399). */
+  _request_label_images: observer('model.grid.labels', function() {
     if(this._label_images_debounce) {
       cancel(this._label_images_debounce);
     }
@@ -1572,7 +1572,7 @@ export default Component.extend({
    *  Cached results stay across re-renders so re-typing the same word
    *  is instant; cache also caches no-match (image_url: null) so we
    *  don't re-query labels that don't have a match. */
-  _lookup_label_images() {
+  _lookup_label_images(opts) {
     var _this = this;
     if(this.isDestroyed || this.isDestroying) {
       return RSVP.resolve();
@@ -1581,7 +1581,7 @@ export default Component.extend({
       if(_this.isDestroyed || _this.isDestroying) {
         return RSVP.resolve();
       }
-      return _this._lookup_label_images_with_english();
+      return _this._lookup_label_images_with_english(opts);
     });
   },
 
@@ -1589,7 +1589,7 @@ export default Component.extend({
    *  OpenSymbols with the English word and locale=en, then caches
    *  under the authoring-language label key so the preview stays
    *  in the user's language. */
-  _lookup_label_images_with_english() {
+  _lookup_label_images_with_english(opts) {
     var _this = this;
     if(this.isDestroyed || this.isDestroying) {
       return RSVP.resolve();
@@ -1600,7 +1600,7 @@ export default Component.extend({
     var to_lookup = [];
     labels.forEach(function(l) {
       var key = (l || '').toLowerCase();
-      if(!key || seen[key] || Object.prototype.hasOwnProperty.call(cached, key)) { return; }
+      if(!key || seen[key] || (Object.prototype.hasOwnProperty.call(cached, key) && !(cached[key] && cached[key].failed && (cached[key].tries || 1) < 2 && !(opts && opts.skip_failed)))) { return; }
       seen[key] = true;
       to_lookup.push(key);
     });
@@ -1636,9 +1636,9 @@ export default Component.extend({
             var pick = (results && results.length) ? results[0] : null;
             return { word: word, image_url: (pick && (pick.image_url || pick.url)) || null, preview_only: !!(pick && !pick.image_url && pick.url) };
           }, function() {
-            // Network/permission errors → cache as null so we don't retry
-            // forever. Same pattern as `_lookup_label_colors`.
-            return { word: word, image_url: null };
+            // Network/server errors are marked failed: searched again on the next lookup
+            // pass, but not by the Save pass, which leaves them to the server (#1399).
+            return { word: word, image_url: null, failed: true };
           });
         });
         RSVP.allSettled(promises).then(function(states) {
@@ -1653,7 +1653,7 @@ export default Component.extend({
           var next_map = Object.assign({}, _this.get('_label_images') || {});
           states.forEach(function(state) {
             if(state.state === 'fulfilled' && state.value && state.value.word) {
-              next_map[state.value.word] = { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
+              next_map[state.value.word] = state.value.failed ? { image_url: null, failed: true, tries: ((next_map[state.value.word] || {}).failed ? (next_map[state.value.word].tries || 1) : 0) + 1 } : { image_url: state.value.image_url, preview_only: !!state.value.preview_only };
             }
           });
           _this.set('_label_images', next_map);
@@ -1694,9 +1694,9 @@ export default Component.extend({
     return this._ensure_label_english().then(function() {
       return RSVP.allSettled([wait_uploads, wait, _this._ensure_board_name_english()]);
     }).then(function() {
-      return _this._lookup_label_images();
+      return _this._lookup_label_images({ skip_failed: true });
     }, function() {
-      return _this._lookup_label_images();
+      return _this._lookup_label_images({ skip_failed: true });
     });
   },
 
@@ -1713,17 +1713,17 @@ export default Component.extend({
    *  important half of this: a confirmation people see on every save is one they learn to
    *  click through, which is precisely what stops the real warning from working.
    *
-   *  The trim branch writes the smaller grid back to the model BEFORE resolving, and
-   *  `_completeSaveBoard` re-reads `model.grid.*` at call time, so the shrunk board is what
-   *  gets baked and saved.
+   *  Typing never reshapes the grid (#1399 section 4), so this is where the size is settled:
+   *  fewer words than spaces offers Keep or Shrink (the near-square fit), more words than
+   *  spaces offers Grow. A chosen shape is written to the model BEFORE resolving, and
+   *  `_completeSaveBoard` re-reads `model.grid.*` at call time.
    */
-  /** Writes one grid dimension from a stepper's input event and records that the size is now
-   *  the person's own. Shared by `setGridRows` / `setGridColumns` so the two cannot drift. */
+  /** Writes one grid dimension from a stepper's input event. Shared by `setGridRows` /
+   *  `setGridColumns` so the two cannot drift. */
   _set_grid_dimension: function(path, event) {
     var el = event && event.target;
     if(!el) { return; }
     this.set(path, el.value);
-    this.set('grid_size_chosen', true);
   },
 
   _confirm_grid_completeness: function() {
@@ -1734,9 +1734,21 @@ export default Component.extend({
       columns: this.get('model.grid.columns'),
       order: this.get('model.grid.labels_order')
     });
-    if(!grid.is_empty && !grid.is_partial) { return RSVP.resolve(); }
-
+    var fit = fit_grid(this.get('model.grid.labels'));
     var cancelled = function() { return RSVP.reject({ reason: 'grid_incomplete_cancelled' }); };
+    /* More words than spaces: offer the grid that holds them, unless 20 x 20 is already full. */
+    if(grid.overflow > 0 && fit && fit.rows * fit.columns > grid.total) {
+      return modalUtil.open('confirm-grow-board', {
+        rows: grid.rows, columns: grid.columns,
+        total: grid.total,
+        words: grid.filled + grid.overflow,
+        grow_rows: fit.rows, grow_columns: fit.columns,
+        grow_cells: this._grid_cells(fit)
+      }).then(function(result) {
+        return result === 'save_grown' ? _this._resize_grid(fit) : cancelled();
+      }, cancelled);
+    }
+    if(!grid.is_empty && !grid.is_partial) { return RSVP.resolve(); }
 
     if(grid.is_empty) {
       return modalUtil.open('confirm-blank-board', {
@@ -1747,35 +1759,23 @@ export default Component.extend({
       }, cancelled);
     }
 
+    /* Fewer words than spaces: Shrink is offered only when the near-square fit is smaller. */
+    var can_fit = !!fit && fit.rows * fit.columns < grid.total;
     return modalUtil.open('confirm-partial-board', {
       rows: grid.rows,
       columns: grid.columns,
       filled: grid.filled,
       total: grid.total,
       empty_count: grid.empty_count,
-      can_trim: grid.can_trim,
-      empty_rows_count: grid.empty_rows.length,
-      empty_columns_count: grid.empty_columns.length,
-      trim_rows: grid.trimmed ? grid.trimmed.rows : grid.rows,
-      trim_columns: grid.trimmed ? grid.trimmed.columns : grid.columns
+      can_fit: can_fit,
+      fit_rows: can_fit ? fit.rows : grid.rows,
+      fit_columns: can_fit ? fit.columns : grid.columns,
+      keep_cells: grid.cells,
+      fit_cells: can_fit ? this._grid_cells(fit) : null
     }).then(function(result) {
       if(_this.isDestroyed || _this.isDestroying) { return cancelled(); }
-      if(result === 'save_trimmed' && grid.trimmed) {
-        /* ORDER MATTERS. `autoFitGrid` observes `model.grid.labels` and re-shapes the grid
-           to the tightest near-square that holds the labels, so writing the labels LAST
-           would silently overwrite the size the person just agreed to. Labels first, then
-           the size, leaves the chosen shape as the final word -- exactly how a manual
-           stepper edit holds today. */
-        _this.set('model.grid.labels', grid.trimmed.labels);
-        _this.set('model.grid.rows', grid.trimmed.rows);
-        _this.set('model.grid.columns', grid.trimmed.columns);
-        /* They were shown this size and agreed to it, so it is theirs now -- a later label
-           edit must not auto-fit it away. */
-        _this.set('grid_size_chosen', true);
-        return RSVP.resolve();
-      } else if(result === 'save_as_is') {
-        return RSVP.resolve();
-      }
+      if(result === 'save_fit' && can_fit) { return _this._resize_grid(fit); }
+      if(result === 'save_as_is') { return RSVP.resolve(); }
       return cancelled();
     }, cancelled);
   },
@@ -2094,36 +2094,37 @@ export default Component.extend({
     }
   }),
 
-  // Auto-fit grid to label count: pick the most-square shape that holds
-  // every label (cols >= rows for a slight landscape lean). Recomputes on
-  // every label change; manual stepper edits hold until the next change.
-  // Skipped while the user is mid-edit (preserves the inline-edit input).
-  /* Set the moment the person chooses a grid size for themselves -- the wizard's grid step,
-     either stepper, or agreeing to a trim. It is what `autoFitGrid` checks before it
-     re-shapes anything. Starts false, so somebody who never thinks about size still gets the
-     auto-fit that has always been there. */
-  grid_size_chosen: false,
+  /* Typing used to re-shape the grid: an `autoFitGrid` observer here set the near-square size
+     for the label count on every keystroke unless a size had been chosen, so the default
+     5 x 6 with four words typed became 2 x 2 before the person ever saw a choice (#1399
+     section 4). The size now changes only when the person picks one: the grid step, the
+     steppers, or a choice at Create (`_confirm_grid_completeness`, which uses the two
+     helpers below and `fit_grid` in utils/board_grid.js). */
 
-  autoFitGrid: observer('model.grid.labels', function() {
-    if(this.get('_editIdx') !== null && this.get('_editIdx') !== undefined) { return; }
-    /* A SIZE THE PERSON CHOSE IS NOT A SUGGESTION. Without this, every wizard user who
-       picked a grid at step 2 watched it silently change the moment they typed their first
-       word at step 3, because this observer recomputed the shape from the label count alone
-       and had no idea a choice had been made. Overflow is deliberately NOT an exception:
-       growing the board unasked is the same overrule in the other direction, and
-       `too_many_labels` already warns about it. */
-    if(this.get('grid_size_chosen')) { return; }
-    var n = (this.get('parsed_labels') || []).length;
-    if(n === 0) { return; }
-    var cols = Math.min(20, Math.max(1, Math.ceil(Math.sqrt(n))));
-    var rows = Math.min(20, Math.max(1, Math.ceil(n / cols)));
-    if(this.get('model.grid.columns') !== cols) {
-      this.set('model.grid.columns', cols);
+  /** The cells a grid of `shape` would hold, for the previews on the Create choices. It is
+   *  the layout `analyze_grid` reads, which matches the live preview grid's index mapping
+   *  (utils/board_grid.js header), in the board's own label order. */
+  _grid_cells: function(shape) {
+    return analyze_grid({
+      labels: this.get('model.grid.labels'),
+      rows: shape.rows,
+      columns: shape.columns,
+      order: this.get('model.grid.labels_order')
+    }).cells;
+  },
+
+  /** Writes the shape the person picked at Create, then lets the save go ahead. The labels
+   *  are left as typed: the picked shape holds them in the same order (up to the 20 x 20
+   *  limit, which `too_many_labels` already warns about). A component torn down while the
+   *  dialog was open saves nothing, as the partial branch has always done. */
+  _resize_grid: function(shape) {
+    if(this.isDestroyed || this.isDestroying) {
+      return RSVP.reject({ reason: 'grid_incomplete_cancelled' });
     }
-    if(this.get('model.grid.rows') !== rows) {
-      this.set('model.grid.rows', rows);
-    }
-  }),
+    this.set('model.grid.rows', shape.rows);
+    this.set('model.grid.columns', shape.columns);
+    return RSVP.resolve();
+  },
 
   speech_enabled: computed('speech', function() {
     return !!this.get('speech');
@@ -2607,7 +2608,7 @@ export default Component.extend({
         value = value + 1;
       }
       value = Math.min(Math.max(1, value), 20);
-      this.set(attribute, value); if(attribute === 'model.grid.rows' || attribute === 'model.grid.columns') { this.set('grid_size_chosen', true); } // +/- is the person's choice too, so autoFitGrid leaves it (2026-10-02)
+      this.set(attribute, value);
     },
     /* Set both dimensions at once from <GridSizePicker>. Clamped to the same 1-20
        range `plus_minus` above enforces, so the picker cannot reach a size the
@@ -2623,10 +2624,9 @@ export default Component.extend({
       if (r === null || c === null) { return; }
       this.set('model.grid.rows', r);
       this.set('model.grid.columns', c);
-      this.set('grid_size_chosen', true);
     },
     /* The row/column steppers. These replace a bare `set-field` helper, which wrote the value
-       but left no trace that a PERSON had written it -- so `autoFitGrid` undid it on the next
+       but left no trace that a PERSON had written it -- so the auto-fit then undid it on the next
        keystroke in the labels field. Bound with `eventAction`, not `ctrlAction`: the latter
        swallows the event and `event.target.value` is the whole payload here
        (utils/event_action.js). The raw string is stored rather than parsed, exactly as

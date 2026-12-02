@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage } from 'frontend/tests/helpers/jasmine';
+import { postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries } from 'frontend/tests/helpers/jasmine';
 
 /*
  * The pause tests/helpers/jasmine.js test_wrap holds after a sync-mode test before its cleanup.
@@ -77,5 +77,82 @@ module('Unit | Helper | jasmine retry message', function() {
       '[RETRY] persistence-sync - should back off :: attempt 2 hung, discarding: global failure: Error: store destroyed'
     );
     assert.strictEqual(retryMessage('persistence-sync - should back off', 1, 'hung', []), '[RETRY] persistence-sync - should back off :: attempt 1 hung');
+  });
+});
+
+// The retry loop itself (tests/helpers/jasmine.js runWithRetries), with both of its [RETRY] call sites, driven with a
+// scripted attempt per start(): 'pass', 'fail' (a failed assertion), 'global' (a discarded global failure), 'hang',
+// 'hang-global' (hung after a global failure) or 'dirty' (passes, but its cleanup, the afterEach callbacks, adds a
+// failure). Every test checks the exact order of events, so a missing or late cleanup, a retry that starts before the
+// cleanup, or failures read before the cleanup all show. test_wrap's side (its name, attempts and LIVE result buffer)
+// is checked on the real retry path by "persistence-sync retry wiring" in tests/utils/persistence-sync-test.js.
+module('Unit | Helper | jasmine retry loop', function() {
+  const PASS = { result: true, message: 'fine' };
+  const FAIL = { result: false, message: 'expected 1 to equal 2' };
+  const GLOBAL = { result: false, message: 'global failure: TypeError: boom' };
+  const NAME = 'persistence-sync - should sync';
+  function run(script) {
+    const log = { events: [], warned: [], starts: 0 };
+    let results = [];
+    let step = null;
+    runWithRetries({
+      name: NAME,
+      maxAttempts: 3,
+      start: function(onIdle, onHung) {
+        step = script[log.starts++];
+        log.events.push('start ' + log.starts);
+        results = (step === 'pass' || step === 'dirty') ? [PASS] : step === 'fail' ? [PASS, FAIL] : (step === 'global' || step === 'hang-global') ? [GLOBAL] : [];
+        if (step === 'hang' || step === 'hang-global') { onHung(); } else { onIdle(); }
+      },
+      cleanup: function() { log.events.push('cleanup'); if (step === 'dirty') { results.push(FAIL); } },
+      results: function() { return results; },
+      finalize: function(hung) { log.events.push('finalize ' + hung); },
+      warn: function(message) { log.events.push('warn'); log.warned.push(message); }
+    });
+    return log;
+  }
+
+  test('a pass on the first attempt logs nothing and reports it', function(assert) {
+    const log = run(['pass']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'finalize false']);
+    assert.deepEqual(log.warned, []);
+  });
+
+  test('a failed attempt is cleaned up, then retried, with the failed line listing what it discarded', function(assert) {
+    const log = run(['global', 'pass']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'warn', 'start 2', 'cleanup', 'finalize false']);
+    assert.deepEqual(log.warned, [`[RETRY] ${NAME} :: attempt 1 failed: global failure: TypeError: boom`]);
+  });
+
+  test('a failure its cleanup adds (an afterEach assertion) counts: the attempt is retried', function(assert) {
+    const log = run(['dirty', 'pass']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'warn', 'start 2', 'cleanup', 'finalize false']);
+    assert.deepEqual(log.warned, [`[RETRY] ${NAME} :: attempt 1 failed: expected 1 to equal 2`]);
+  });
+
+  test('a hung attempt is cleaned up, then retried, with the hung line', function(assert) {
+    const log = run(['hang', 'pass']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'warn', 'start 2', 'cleanup', 'finalize false']);
+    assert.deepEqual(log.warned, [`[RETRY] ${NAME} :: attempt 1 hung`]);
+  });
+
+  test('a hung attempt that had already recorded a global failure lists it (the retry gate fails CI on it)', function(assert) {
+    const log = run(['hang-global', 'pass']);
+    assert.deepEqual(log.warned, [`[RETRY] ${NAME} :: attempt 1 hung, discarding: global failure: TypeError: boom`]);
+  });
+
+  test('three hung attempts: two retries, then the last is reported as hung', function(assert) {
+    const log = run(['hang', 'hang', 'hang']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'warn', 'start 2', 'cleanup', 'warn', 'start 3', 'cleanup', 'finalize true']);
+    assert.deepEqual(log.warned, [`[RETRY] ${NAME} :: attempt 1 hung`, `[RETRY] ${NAME} :: attempt 2 hung`]);
+  });
+
+  test('three failed attempts: two retries, then the last failure is reported, not retried', function(assert) {
+    const log = run(['fail', 'global', 'fail']);
+    assert.deepEqual(log.events, ['start 1', 'cleanup', 'warn', 'start 2', 'cleanup', 'warn', 'start 3', 'cleanup', 'finalize false']);
+    assert.deepEqual(log.warned, [
+      `[RETRY] ${NAME} :: attempt 1 failed: expected 1 to equal 2`,
+      `[RETRY] ${NAME} :: attempt 2 failed: global failure: TypeError: boom`
+    ]);
   });
 });

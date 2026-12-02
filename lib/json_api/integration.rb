@@ -72,7 +72,9 @@ module JsonApi::Integration
         end
       end
     end
-    if obj.settings['custom_integration']
+    # A removed integration has no tokens to show: Device#tokens would mint a new one for its
+    # disabled device.
+    if obj.settings['custom_integration'] && !obj.destroyed?
       device_token, refresh_token = obj.device.tokens
       if obj.device && json['permissions'] && json['permissions']['edit']
         if obj.created_at > 24.hours.ago 
