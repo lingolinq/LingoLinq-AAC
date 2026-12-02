@@ -340,6 +340,7 @@ module Uploadable
         self.settings['pending'] = false
         self.settings['data_uri'] = nil
         self.settings['pending_url'] = nil
+        self.settings['errored_pending_url'] = nil
         self.data = nil if self.respond_to?(:data=)
         # Records whose upload failed before transcoding waited for S3 (MediaObject#schedule_transcoding,
         # #1242) can still carry transcoding_attempted from that attempt; let this save schedule it again.
@@ -375,11 +376,15 @@ module Uploadable
   end
 
   # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
-  # (lib/embedded_image_repair.rb). Only a record still embedded (url nil) and marked failed, under the
-  # cap and past its back-off, is scheduled; the attempt is counted before the job is queued. Returns
-  # true when it scheduled the upload.
+  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy, and whose url
+  # is still nil or the last outside address upload_to_remote fetched (settings['source_url']), under the cap
+  # and past its back-off, is scheduled; the attempt is counted before the job is queued. A successful upload
+  # replaces url, so a protected-library cache row keyed by its lingolinq:// url (assert_cached_copy) is never
+  # retried. source_url is the last address tried, not where the copy came from: a record given a new web
+  # address drops its old copy first (drop_replaced_failed_copy), so the copy is never the one it replaced.
+  # Returns true when it scheduled the upload.
   def retry_upload!
-    return false unless self.url.nil? && self.settings && self.settings['upload_failed_at']
+    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url']) && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
     failures = self.settings['upload_failures'].to_i
     return false if failures >= UPLOAD_RETRY_LIMIT
     last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
@@ -394,6 +399,18 @@ module Uploadable
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
+  end
+
+  # A record whose upload failed keeps its copy in data with the failure marker. When an update gives it a web
+  # address instead (process_params, while url is nil), that copy is the picture or sound being replaced: drop it
+  # with the marker, so retry_upload! never uploads it over the new choice. A failure of the new address marks
+  # the record again with its own copy, if one is kept.
+  def drop_replaced_failed_copy
+    return unless self.settings && self.settings['upload_failed_at']
+    self.data = nil if respond_to?(:data=)
+    self.settings['data_uri'] = nil
+    self.settings['errored_pending_url'] = nil
+    clear_upload_failure
   end
 
   def convert_image(path)
@@ -673,7 +690,7 @@ module Uploadable
   alias_method :reject_svg_upload, :record_upload_rejection
 
   module ClassMethods
-    # Retries server-side uploads that failed and were kept embedded (url nil, data present).
+    # Retries server-side uploads that failed and kept a stored copy in data: url nil, or an outside address.
     # Runs on a worker (scheduler:dispatch only enqueues it): a candidate row holds the picture
     # in data and again in settings, so records are loaded one at a time. The attempt is counted
     # when it is scheduled, so a backed-up queue does not schedule a record twice and a raise
@@ -681,7 +698,7 @@ module Uploadable
     # minutes of slack keep an hourly run from skipping a whole hour.
     def retry_failed_uploads(limit: 500)
       scheduled = 0
-      ids = self.where(url: nil).where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
+      ids = self.where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
