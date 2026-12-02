@@ -7,7 +7,7 @@ import RSVP from 'rsvp';
 import modalUtil from 'frontend/utils/modal';
 import editManager from 'frontend/utils/edit_manager';
 import { persistenceTarget, contentGrabbersTarget } from 'frontend/tests/helpers/service-stub';
-import { has_live_media, reset_pending_media } from 'frontend/utils/pending_media';
+import { has_live_media, reset_pending_media, cancel_pending_media } from 'frontend/utils/pending_media';
 
 /*
  * Batch Recording over a board (components/batch-recording.js): a recording made for one of the
@@ -140,6 +140,24 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(changes.length, 1, 'applied once through the editor');
     assert.strictEqual(changes[0].opts.sound_id, 's3');
     assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
+  // Leaving edit mode (or "Save without it") cancels every running upload (pending_media
+  // cancel_pending_media): one that lands afterwards is dropped, never saved behind the editor.
+  QUnit.test('in edit mode, a recording whose edit session ended before it landed is not saved anywhere', async function(assert) {
+    var controller = EmberObject.create({model: EmberObject.create({id: '1_7'}), edit_mode: true});
+    editManager.controller = controller;
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    assert.true(has_live_media());
+    cancel_pending_media();
+    controller.set('edit_mode', false);
+    recorder.set('model.sound', fake_sound('s4'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.strictEqual(board_puts().length, 0, 'no direct save to the board');
+    assert.strictEqual(changes.length, 0, 'not through the editor either');
+    assert.false(has_live_media());
   });
 
   QUnit.test('in edit mode, a failed upload ends the wait and attaches nothing', async function(assert) {
