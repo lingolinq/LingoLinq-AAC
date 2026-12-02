@@ -15,6 +15,7 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 
 - **Adding process.** Add a gate, review round, attestation or consent step only when a
   law, a signed contract or a real incident calls for it, and name which.
+- **Verify current tool guidance.** Before recommending, choosing, or setting up a model, skill, agent, MCP server, plugin, platform, or platform feature, check the current official docs, release notes, or upstream source for the facts that could change the decision. Verify compatibility with the actual version and environment (for example, WSL versus cloud). In the recommendation or task log, link the source, record when it was checked, and distinguish documented support from what was tested. Treat older notes as leads, not proof; mark what you could not verify. Prefer the simplest supported option that fits, not necessarily the newest.
 - **Diagnose before fixing; never guess.** Trace the real code path, verify the root
   cause with evidence, and never break working behaviour. Label facts CONFIRMED
   (`file:line`) or ASSUMED; nothing ASSUMED may carry a fix.

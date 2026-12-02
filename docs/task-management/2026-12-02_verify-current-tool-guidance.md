@@ -7,3 +7,5 @@ Scot asked for Codex and Claude Code to verify current tool and platform informa
 ## Scope and verification
 
 Add the same rule to `CLAUDE.md`, `AGENTS.md`, and `.github/copilot-instructions.md`. No runtime, CI, configuration, or test changes.
+
+Checked the three instructions at develop base `b666862af`. The edit is additive and the rule text matches in all three copies. Application tests are not applicable to a Markdown-only change.

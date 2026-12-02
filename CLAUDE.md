@@ -113,6 +113,8 @@ everything else in this file.
     `## Code Review Rules` section of `AGENTS.md`. A change should do one self-contained
     thing (Google's code review guide), so the fix ships without waiting on unrelated work.
 
+17. **Verify current tool guidance.** Before recommending, choosing, or setting up a model, skill, agent, MCP server, plugin, platform, or platform feature, check the current official docs, release notes, or upstream source for the facts that could change the decision. Verify compatibility with the actual version and environment (for example, WSL versus cloud). In the recommendation or task log, link the source, record when it was checked, and distinguish documented support from what was tested. Treat older notes as leads, not proof; mark what you could not verify. Prefer the simplest supported option that fits, not necessarily the newest.
+
 ## Branching (mandatory before any code change)
 
 - **Never edit on `main`, `staging`, or `develop`.** Branch from `develop` for all
