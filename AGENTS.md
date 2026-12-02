@@ -204,7 +204,15 @@ under "Judge what this diff changes" above, whichever item below it would otherw
   audit-trail gaps, disclosures) that do not meet the exposure test above.
 - Shared-device and multi-user-device issues while the stage says no shared devices.
 - Under-13 and school-account issues while the stage says adults only.
-- Polish: naming, style, a missing i18n key, extra tests for a low-risk path, refactors.
+- Polish: a missing i18n key, extra tests for a low-risk path, refactors.
+
+Drop, don't list: a finding that changes no behaviour and that no app user will see is
+not reported at all, not even as a Low follow-up. This covers wording, grammar and
+pluralization in internal text (code comments, docs, workflow and CI messages, team
+notifications such as Chat cards), naming and style preferences, and doc phrasing.
+User-facing app text, accessibility labels and i18n gaps are still follow-ups, and
+compliance or legal documents keep the compliance rules above. A review that drops any
+may say "N cosmetic nits dropped" in one line.
 
 List follow-ups as one line each. Write a full ready-to-file GitHub issue draft (a title,
 then what is wrong, where (`path:line`), why it can wait at the current stage, and the
