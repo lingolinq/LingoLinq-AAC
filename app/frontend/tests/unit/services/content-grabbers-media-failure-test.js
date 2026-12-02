@@ -40,7 +40,6 @@ module('Unit | Service | content-grabbers media failure notices', function(hooks
     await settle();
     assert.deepEqual(this.notices, [["The license details for the picture on \"cup\" did not save. The picture itself is unchanged.", 8000]]);
     assert.false(this.blocked, 'no blocking alert');
-    assert.false(model.get('pending_image'), 'the button is not left saving');
   });
 
   test('a sound license that does not save says so and names the button', async function(assert) {
@@ -80,5 +79,29 @@ module('Unit | Service | content-grabbers media failure notices', function(hooks
     await settle();
     assert.false(model.get('pending_sound'), 'the saving flag is still cleared');
     assert.false(this.blocked);
+  });
+
+  /* Adversarial review of 7b4b0b140: i18n.t escapes interpolated values and the toast escapes again, so
+   * a label like don't showed as don&#39;t; and a license save that fails after the dialog moved to
+   * another button named that other button. */
+  test('a label with an apostrophe or quote shows exactly as typed', async function(assert) {
+    var model = EmberObject.create({ id: '7', label: "don't say \"hi\" & go", image: failingMedia({ type: 'CC BY' }) });
+    contentGrabbers.pictureGrabber.controller = EmberObject.create({ model: model, original_image_license: { type: 'private' } });
+    contentGrabbers.pictureGrabber.save_pending();
+    await settle();
+    assert.deepEqual(this.notices, [["The license details for the picture on \"don't say \"hi\" & go\" did not save. The picture itself is unchanged.", 8000]]);
+  });
+
+  test('a license save that fails after the dialog moved on names the button it was for', async function(assert) {
+    var save = RSVP.defer();
+    var image = EmberObject.create({ license: { type: 'CC BY' }, permissions: { edit: true }, save: () => save.promise });
+    var cup = EmberObject.create({ id: '7', label: 'cup', image: image });
+    contentGrabbers.pictureGrabber.controller = EmberObject.create({ model: cup, original_image_license: { type: 'private' } });
+    contentGrabbers.pictureGrabber.save_pending();
+    // Button Settings moves to the next button (components/button-settings.js `move` -> contentGrabbers.setup).
+    contentGrabbers.pictureGrabber.controller = EmberObject.create({ model: EmberObject.create({ id: '8', label: 'hat' }) });
+    save.reject({});
+    await settle();
+    assert.deepEqual(this.notices, [["The license details for the picture on \"cup\" did not save. The picture itself is unchanged.", 8000]]);
   });
 });

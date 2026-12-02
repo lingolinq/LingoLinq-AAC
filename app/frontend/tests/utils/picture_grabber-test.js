@@ -417,6 +417,26 @@ describe('pictureGrabber', function() {
         expect(blocked).toEqual(false);
       });
     });
+    it('should name the button in the in-app message when its picture does not upload', function() {
+      var message = null;
+      stub(window, 'alert', function() { });
+      stub(modal, 'error', function(msg) { message = msg; });
+      controller.set('model.label', 'cup');
+      pictureGrabber.setup(button, controller);
+      controller.set('image_preview', tinyDataPreview);
+      queryLog.defineFixture({
+        method: 'POST',
+        type: 'image',
+        compare: function(s) { return s.get('data_url') == 'data:image/png;base64,MA=='; },
+        response: RSVP.resolve({image: {id: '123', url: null, pending: true}, meta: {remote_upload: {data_url: "/api", upload_url: "http://upload.com/", success_url: "/success", upload_params: {a: "1", b: "2"}}}})
+      });
+      stubRemoteUploadAjax({uploadReject: true});
+      pictureGrabber.select_image_preview().then(function() {}, function() {});
+      waitsFor(function() { return message; });
+      runs(function() {
+        expect(message).toEqual("The new picture for \"cup\" did not upload, so the button was not changed.");
+      });
+    });
     it('should fail creating an image if the confirmation step fails', function() {
       var alerted = false, blocked = false, message = null;
       // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
