@@ -23,7 +23,6 @@ state"), plus the worse bug the trace found. Traci decided 2026-11-29: fix both 
 ## Design
 
 - `pending_media.js`:
-  - every token gets an order number;
   - `rebind_pending_media(find)` raises the flag on the button undo/redo rebuilt (same id), and `lower_flag` lowers
     it there too;
   - `land_media_in_snapshots(manager, id, options)` runs when a landing passes its token as
@@ -83,3 +82,36 @@ same way after the media keys. Green: `--filter "editManager"` 134 tests, 133 pa
 `copy_board ... swap_library`), 0 fail. Lint: eslint clean on both files. The lesson in
 `learnings-archive/2026-11.md` was also corrected: it still described patching undo copies, which the 11-29 fix
 removed. Not run: a browser run (unit tests drive the same objects); the full Ember suite (CI runs it).
+
+## Reviews and a browser run (2026-12-01)
+
+Traci asked on 12-01 for all reviews to be completed and for the fix to be run in a browser with Playwright. That
+request is the reason for this review round.
+
+- **Senior-dev `/review-pr`:** `REVIEWED=PR lingolinq/LingoLinq-AAC#1424 at 9adc103a2d5d7c0423f22081e981b41fbb2b81de`.
+  Verdict: approve with comments, no Critical or High. Each finding was checked here:
+  - Medium, no test for a sound landing through redo: added, "keeps the redo list when a recording lands, and redo
+    keeps the sound". It mirrors the real call (`content-grabbers.js:2850-2853`). Green 7 of 7 in "during an upload".
+    Mutation: sound keys taken out of `MEDIA_KEYS` turned exactly this test red; restored from a copy.
+  - Low, the Design bullet "every token gets an order number" contradicted the 11-29 Codex fix: removed.
+  - Low, the drop and settings apply sites are not exercised end to end: left as is (see the browser run).
+  - Low, `token.rebound` grows by one per undo or redo during an upload: bounded and released with the token; no change.
+- **Codex connector** (requested 12-01): completed on 9adc103a2 with no findings.
+- **Browser run (local stack, Playwright):** a test for "clear a label, drop a picture, undo while it uploads, let it
+  land, redo" could not show the fix, because undo does not work in the browser for a label edit, before any upload:
+  - Basic: after Undo the label field shows "dog" again, but the editor's button keeps the cleared label, and Save
+    stores the cleared label. Same on develop's code (probe run three times on each).
+  - Modern: after Undo the editor keeps the cleared label and Save stores it.
+  - Not traced: where the restored state is lost. A suspect, not verified: `change_button` also writes each change to
+    `board.buttons` ("Sync changes to board.buttons", from c4f59b183, 2026-02), which undo does not restore.
+  So the browser test was not committed; the unit tests remain the evidence for this PR. This PR does not touch the
+  label path (the review agrees it does not make this worse).
+
+### Follow-up issue draft (not filed)
+
+**Title:** Undo in the board editor does not undo what Save stores (Basic and Modern)
+**Body:** In edit mode, change a button's label, then Undo. Basic shows the old label again, but Save stores the
+changed one; Modern keeps the changed label. Reproduced on develop 0609e8912 with the save-waits e2e users. The
+undo/redo copies (`edit_manager.js` `clone_state`) are restored to `ordered_buttons`, while each edit is also written
+to `board.buttons`, which undo does not restore (suspected, not verified). Needs a fact sheet and a red e2e test;
+the probes are in the #1424 task log.

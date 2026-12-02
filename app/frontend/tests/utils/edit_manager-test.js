@@ -1538,6 +1538,25 @@ describe('editManager', function() {
         expect(current(9307).get('empty')).toEqual(false);
       });
 
+      // services/content-grabbers.js lands a recording with {sound, sound_id, _media_landing}.
+      it("keeps the redo list when a recording lands, and redo keeps the sound", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9308, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9308, {label: 'dog'});
+        var token = begin_pending_media(current(9308), 'pending_sound', 'user');
+        editManager.undo();
+        var sound = EmberObject.create({id: 'snd_new', best_url: 'https://example.com/snd_new.mp3'});
+        editManager.change_button(9308, {sound: sound, sound_id: 'snd_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9308).get('sound_id')).toEqual('snd_new');
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.redo();
+        expect(current(9308).get('label')).toEqual('dog');
+        expect(current(9308).get('sound_id')).toEqual('snd_new');
+        expect(current(9308).get('local_sound_url')).toEqual(null);
+      });
+
       it("still clears the redo list for an ordinary edit", function() {
         editManager.setup(board);
         var b = Button.create({id: 9304, label: 'cat'});
