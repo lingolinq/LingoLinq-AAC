@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -225,7 +225,7 @@ var editManager = EmberObject.extend({
     };
   },
   overlay_button_from: function(button, board) {
-    return editManager.Button.create({
+    return with_device_sound(editManager.Button.create({ // keeps the device copy of the sound (utils/playback_sound.js)
       overlay: true,
       board: board,
       id: button.get('id'),
@@ -233,7 +233,7 @@ var editManager = EmberObject.extend({
       image_id: button.get('image_id'),
       sound_id: button.get('sound_id'),
       part_of_speech: button.get('part_of_speech')
-    });
+    }), button);
   },
   parse_rules: function(str) {
     var lines = str.split(/\n/);
@@ -1264,11 +1264,11 @@ var editManager = EmberObject.extend({
   clear_text_edit: function() {
     this.lastChange = {};
   },
-  save_state: function(details) {
+  save_state: function(details, keep_future) {
     // TODO: needs revisit
     // currently if you reset state to exactly what it was before it'll still add to undo history. this is dumb.
     // also if I change the label, then change the color on the same button, only counts as one undo event. is that dumb? unsure.
-    this.set('future', []);
+    if(!keep_future) { this.set('future', []); } // a landing upload keeps redo (pending_media land_media_in_snapshots)
     if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
       // don't add to state if it's the same as the previous edit (i.e. add'l change to label)
     } else if(details && this.lastChange && details.mode == 'paint' && details.paint_id == this.lastChange.paint_id) {
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', lastState);
+      this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', state);
+      this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1484,7 +1484,7 @@ var editManager = EmberObject.extend({
       this.save_state({
         button_id: id,
         changes: Object.keys(options)
-      });
+      }, land_media_in_snapshots(this, id, options));
     } catch(e) {
       console.warn('edit_manager: save_state failed during change_button', e);
     }
@@ -1510,7 +1510,7 @@ var editManager = EmberObject.extend({
       }
       for(var key in options) {
         if(deferImageId && key === 'image_id') { continue; }
-        if(key === '_picked_display_url') { continue; }
+        if(key === '_picked_display_url' || key === '_media_landing') { continue; }
         emberSet(button, key, options[key]);
       }
       // Sync changes to board.buttons so contextualized_buttons/fast_html see them immediately
@@ -1526,7 +1526,7 @@ var editManager = EmberObject.extend({
         for(var bi = 0; bi < boardButtons.length; bi++) {
           if(boardButtons[bi] && String(boardButtons[bi].id) === String(id)) {
             for(var key in options) {
-              if(key === '_picked_display_url') { continue; }
+              if(key === '_picked_display_url' || key === '_media_landing') { continue; }
               if(rawAttrs.indexOf(key) >= 0 && isSerializable(options[key])) {
                 boardButtons[bi][key] = options[key];
               }
@@ -3059,3 +3059,4 @@ editManager.set_auto_symbol_status = function(button, status) {
 };
 
 export default editManager;
+import { with_device_sound } from './playback_sound';

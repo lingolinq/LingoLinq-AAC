@@ -626,7 +626,7 @@ var contentGrabbers = Service.extend({
         editManager.change_button(button_id, {
           image: image,
           image_id: image.get('id'),
-          _picked_display_url: (image.get('url') || url)
+          _picked_display_url: (image.get('url') || url), _media_landing: dropToken
         });
         return image;
       });
@@ -1722,7 +1722,7 @@ var pictureGrabber = EmberObject.extend({
       editManager.change_button(button_id, {
         'image': image,
         'image_id': syncServerId,
-        '_picked_display_url': pickedDisplayUrl
+        '_picked_display_url': pickedDisplayUrl, '_media_landing': pendingToken
       });
       // Defer to afterRender so Ember Data has finished processing the save response.
       // This ensures we use the server-assigned id (not the client id) when the server
@@ -1733,7 +1733,7 @@ var pictureGrabber = EmberObject.extend({
         editManager.change_button(button_id, {
           'image': image,
           'image_id': serverId,
-          '_picked_display_url': pickedDisplayUrl
+          '_picked_display_url': pickedDisplayUrl, '_media_landing': pendingToken
         });
         var board = editManager.controller && editManager.controller.get('model');
         var imgUrl = pickedDisplayUrl || (image.get && image.get('url')) || (image.url || '');
@@ -2849,7 +2849,7 @@ var soundGrabber = EmberObject.extend({
           }
           editManager.change_button(button_id, {
             'sound': sound,
-            'sound_id': sound.id
+            'sound_id': sound.id, '_media_landing': soundToken
           });
         }
         finish_pending_media(soundToken, 'landed');
