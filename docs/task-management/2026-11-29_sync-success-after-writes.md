@@ -330,3 +330,8 @@ Commits: `25c3e79b9` (red tests), `4a72ef50d` (fix). Green: the 19 new or affect
 4 `lingolinq/no-orphaned-action` warnings in `batch-recording.js`, `confirm-grow-board.js` and
 `confirm-partial-board.js`, which come from the rule reading the main checkout's older files; none is in a file this
 PR touches.
+
+After merging origin/develop again (`1fbf2d8a0`; conflict at the end of `learnings-archive/2026-11.md`, both entries
+kept, develop's first), the widened filter ran 776 tests: 767 pass, 9 skip, 0 fail, no test of 10 s or more, no
+retries. Against the previous 767 (758 pass): +9, of which 3 are this unit's new tests; the other 6 are tests the
+develop merge added that match the filter (not itemized).
