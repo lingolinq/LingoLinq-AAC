@@ -106,7 +106,8 @@ gem 'sentry-rails'
 gem 'stripe'
 # Rack 3.x for Sinatra 4 CVE fixes (CVE-2024-21510, CVE-2025-61921)
 # GHSA-5v64-555j-wjxm, GHSA-2j8w-xcrc-x985, GHSA-wvg4-6p58-3gh3, GHSA-p8x9-v4hv-2w4g; bundler-audit minimum
-gem 'rack', '>= 3.2.8'
+# GHSA-frgv-948x-h96g, GHSA-r243-pfwh-7rpx, GHSA-58mf-c3jj-277p
+gem 'rack', '>= 3.2.9'
 gem 'rack-attack'
 gem 'rack-timeout'
 gem 'pg_search'
