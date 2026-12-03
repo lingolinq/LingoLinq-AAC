@@ -75,8 +75,10 @@
     <%= stylesheet_link_tag @domain_overrides['css'] %>
   <% end %>
   <!-- Tab icon - app logo (?v= forces cache refresh when changing favicon) -->
-  <% if tab_environment %>
-    <link rel="icon" href="/images/favicon-<%= tab_environment.downcase %>.svg" type="image/svg+xml" sizes="any" />
+  <% if tab_environment == 'DEV' %>
+    <link rel="icon" href="/images/favicon-dev.svg" type="image/svg+xml" sizes="any" />
+  <% elsif tab_environment == 'STAGING' %>
+    <link rel="icon" href="/images/favicon-staging.svg" type="image/svg+xml" sizes="any" />
   <% else %>
     <link rel="icon" href="/images/LL_Logo_Light_Muted_favicon.png?v=6" type="image/png" />
   <% end %>
