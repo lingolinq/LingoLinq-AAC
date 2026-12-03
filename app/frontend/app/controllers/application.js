@@ -317,11 +317,11 @@ export default Controller.extend({
   },
   updateTitle: function(str) {
     if(!isTesting()) {
-      if(str) {
-        document.title = str + " - " + LingoLinq.app_name;
-      } else {
-        document.title = LingoLinq.app_name;
-      }
+      // The server labels only the Dev and Staging web hosts.
+      const environment = document.documentElement.dataset.tabEnvironment;
+      const appName = LingoLinq.app_name;
+      const tabAppName = environment ? `${appName} [${environment}]` : appName;
+      document.title = str ? str + " - " + tabAppName : tabAppName;
     }
   },
   copy_source_board: function(board) {

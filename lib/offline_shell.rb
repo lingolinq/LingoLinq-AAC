@@ -54,6 +54,8 @@ module OfflineShell
     '/fonts/ArchitectsDaughter.ttf',
     # Tab and Home Screen icons (layouts/application.html.erb, the manifest).
     '/images/LL_Logo_Light_Muted_favicon.png',
+    '/images/favicon-dev.svg',
+    '/images/favicon-staging.svg',
     '/icons/logo-60.png',
     '/icons/logo-76.png',
     '/icons/logo-120.png',

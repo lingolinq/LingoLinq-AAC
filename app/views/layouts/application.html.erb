@@ -1,8 +1,14 @@
 <!DOCTYPE html>
-<html lang="<%= I18n.locale %>" <%= "itemscope itemtype='http://schema.org/Article'" if @meta_record %>>
+<%# The public request host, not Rails.env or a shared deploy setting, owns the tab label. %>
+<% tab_environment = case request.host
+   when 'dev.lingolinq.com' then 'DEV'
+   when 'staging.lingolinq.com' then 'STAGING'
+   end
+   tab_suffix = tab_environment ? " [#{tab_environment}]" : '' %>
+<html lang="<%= I18n.locale %>" <%= "itemscope itemtype='http://schema.org/Article'" if @meta_record %><% if tab_environment %> data-tab-environment="<%= tab_environment %>"<% end %>>
 <head>
   <% if @meta_record %>
-    <title><%= @meta_record.title %></title>
+    <title><%= @meta_record.title %><%= tab_suffix %></title>
     <meta name="description" content="<%= @meta_record.summary %>" />
 
     <!-- Google Authorship and Publisher Markup -->
@@ -42,7 +48,7 @@
     <meta property="fb:admins" content="Facebook numberic ID" />
     -->
   <% else %>
-    <title><%= app_name %></title>
+    <title><%= app_name %><%= tab_suffix %></title>
   <% end %>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -69,7 +75,13 @@
     <%= stylesheet_link_tag @domain_overrides['css'] %>
   <% end %>
   <!-- Tab icon - app logo (?v= forces cache refresh when changing favicon) -->
-  <link rel="icon" href="/images/LL_Logo_Light_Muted_favicon.png?v=6" type="image/png" />
+  <% if tab_environment == 'DEV' %>
+    <link rel="icon" href="/images/favicon-dev.svg" type="image/svg+xml" sizes="any" />
+  <% elsif tab_environment == 'STAGING' %>
+    <link rel="icon" href="/images/favicon-staging.svg" type="image/svg+xml" sizes="any" />
+  <% else %>
+    <link rel="icon" href="/images/LL_Logo_Light_Muted_favicon.png?v=6" type="image/png" />
+  <% end %>
   <!-- Add to Home Screen: iOS/Android read apple-touch-icon. 180x180 is the
        current iPhone size. Root-relative paths so staging matches production.
        ?v=7 busts caches after replacing the old coral/teal icons. -->
