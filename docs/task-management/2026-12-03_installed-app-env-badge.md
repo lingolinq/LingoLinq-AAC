@@ -21,3 +21,11 @@ After #1463, the Chrome tab on Dev and Staging shows a D or S badge, but an inst
 ## Limits
 
 - An installed Chrome app picks up a new icon and name only when Chrome next checks the manifest (it does this on its own schedule). iOS never updates an icon already on the Home Screen. Reinstalling shows it at once.
+
+## Implementation and validation
+
+- Icons: rendered with Chromium from each existing `public/icons/logo-<size>.png` plus the badge markup copied from the favicon SVGs (same 32-unit grid, so the badge sits where it does in the tab). Same opaque white background as the originals.
+- `ruby -c` on every changed Ruby file; the layout's ERB compiles.
+- Loaded `lib/offline_shell.rb` in plain Ruby and repeated the offline-shell spec's scan: all 23 linked static paths are in `STATIC_FILES` and every entry is a real file. `manifest('LingoLinq')` is unchanged; `manifest('LingoLinq', 'DEV')` names `LingoLinq [DEV]` with the `-dev` icons.
+- New specs (no existing spec changed): `spec/controllers/boards_controller_spec.rb` checks the tab label, favicon and touch icons on both hosts and the production markup on four other hosts, including a lookalike; `spec/controllers/offline_shell_controller_spec.rb` checks the manifest name and icons on both hosts and a lookalike.
+- Not run locally: RSpec (this machine has Ruby 3.3.6, the project needs 3.4.13). CI runs it. No live install test until this reaches Dev.

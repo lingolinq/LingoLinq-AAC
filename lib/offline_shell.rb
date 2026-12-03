@@ -61,6 +61,17 @@ module OfflineShell
     '/icons/logo-120.png',
     '/icons/logo-152.png',
     '/icons/logo-180.png',
+    # The same icons with the Dev or Staging badge (ApplicationHelper#environment_tab_label).
+    '/icons/logo-60-dev.png',
+    '/icons/logo-76-dev.png',
+    '/icons/logo-120-dev.png',
+    '/icons/logo-152-dev.png',
+    '/icons/logo-180-dev.png',
+    '/icons/logo-60-staging.png',
+    '/icons/logo-76-staging.png',
+    '/icons/logo-120-staging.png',
+    '/icons/logo-152-staging.png',
+    '/icons/logo-180-staging.png',
     # The loading skeleton's logo and the images boards/index.html.erb preloads.
     '/images/LL_Logo_Line_Bright.png',
     '/images/speak-circle-simple-dark.webp',
@@ -87,9 +98,15 @@ module OfflineShell
   ].freeze
 
   # Manifest icons: the existing Home Screen icons, largest first.
-  MANIFEST_ICONS = [180, 152, 120, 76, 60].map do |size|
-    {'src' => "/icons/logo-#{size}.png", 'sizes' => "#{size}x#{size}", 'type' => 'image/png'}
-  end.freeze
+  MANIFEST_ICON_SIZES = [180, 152, 120, 76, 60].freeze
+
+  # The Home Screen icons, or their badged copies on the Dev and Staging hosts ('DEV', 'STAGING').
+  def self.manifest_icons(label = nil)
+    suffix = label ? "-#{label.downcase}" : ''
+    MANIFEST_ICON_SIZES.map do |size|
+      {'src' => "/icons/logo-#{size}#{suffix}.png", 'sizes' => "#{size}x#{size}", 'type' => 'image/png'}
+    end
+  end
 
   # Navigations the worker never answers with the shell: paths Rails answers itself (config/routes.rb),
   # matched on the first path segment. spec/lib/offline_shell_spec.rb walks the route table so a new
@@ -186,15 +203,17 @@ module OfflineShell
     false
   end
 
-  def self.manifest(app_name)
+  # `label` is ApplicationHelper#environment_tab_label: nil on production, so its manifest is unchanged.
+  def self.manifest(app_name, label = nil)
+    name = label ? "#{app_name} [#{label}]" : app_name
     {
-      'name' => app_name,
-      'short_name' => app_name,
+      'name' => name,
+      'short_name' => name,
       'id' => '/',
       'start_url' => '/',
       'scope' => '/',
       'display' => 'standalone',
-      'icons' => MANIFEST_ICONS
+      'icons' => manifest_icons(label)
     }
   end
 end
