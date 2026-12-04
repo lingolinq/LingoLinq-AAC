@@ -122,3 +122,84 @@ thread per worker sent the OpenSymbols token POST (open_symbols.rb:334) once a m
 2. Or test the thread hypothesis on dev with a config change (for example one thread per worker, more workers)
    and watch the crash rate for a day. Infra change: dual review.
 3. Only with evidence from 1 or 2: upgrade Typhoeus/Ethon, or another fix.
+
+## 2026-12-04: Traci chose option B (dev-only thread test). Fix proposal
+
+Option B: run dev's Puma with one thread per worker and watch the crash rate. This is infra/deploy config, so
+`/fix-proposal` applies and the PR gets dual review. Nothing is pushed and no GitHub variable is set without Traci's OK.
+
+### Fact sheet
+
+- **(a) Where the values are read.** Puma reads them once at boot: `workers Integer(ENV['WEB_CONCURRENCY'] || ...)` and
+  `threads_count = Integer(ENV['MAX_THREADS'] || 5)` (`config/puma.rb:2-3`). The container runs
+  `bundle exec puma -C config/puma.rb` (`Dockerfile:123`); `bin/docker-entrypoint` only `exec "$@"` (`:17`) and passes
+  no `-w`/`-t`. CONFIRMED.
+- **Other readers.** `config/unicorn.rb:1` (unused by the image, CONFIRMED by the CMD above). `config/database.yml:56,63`
+  reads `RAILS_MAX_THREADS`, a different name, so the DB pool stays 5 per worker; pools connect lazily, so 3 single-thread
+  workers hold fewer live connections than 2 x 5 threads today (PLAUSIBLE, not load-bearing). The worker pool runs
+  `bin/docker-worker-entrypoint` (Resque), which reads neither. CONFIRMED by `git grep` on origin/develop.
+- **(b) Every shape the deployed values can hold, and their writer.** One writer: `deploy-cloudrun.yml`.
+  `WEB_CONCURRENCY=2` is a literal in `APP_ENV_VARS_STATIC` (`:457`), the same for all environments; `MAX_THREADS` is
+  never set (so 5). The web deploy (`:999`), worker pool (`:1262`) and scheduler Job (`:1290`) all use `APP_ENV_VARS`
+  with `--set-env-vars`, which replaces the whole env set, so a hand edit on the service lasts only until the next
+  deploy. Dev deploys on every develop merge and does not deploy the worker pool or scheduler (`DEPLOY_WORKER`).
+  CONFIRMED.
+- **(c) Cross-file claims.** `vars.APP_*` falls back to a repository-level variable when the environment has none
+  (stated in the workflow's own SES comment, `:744-747`; GitHub behaviour). So a variable set at repository scope would
+  reach production. CONFIRMED in the file; GitHub behaviour ASSUMED from docs, and it is why the guard below exists.
+- **Live state (read-only, 12-04).**
+  - Memory, p99 per revision per day: a fresh dev revision uses about 15% of 2 GiB (2 workers); long-lived revisions
+    reach 47-89% (dev-00482/00484 hit 0.89 on 11-30; staging-00052 0.86). No "Memory limit exceeded" log line in either
+    project since 11-15.
+  - Dev's daily p99 peak in-flight requests: 3 to 63 over 14 days (40-63 on busy days), already well above today's
+    10 Puma slots, so requests queue at peaks now.
+
+### Candidate fixes
+
+1. **(Recommended) Per-environment pass-through in the shared env build.** Add `APP_WEB_CONCURRENCY` and
+   `APP_MAX_THREADS`, read like `APP_OFFLINE_APP_SHELL` (`:660`, `:718`, `:743`). Move `WEB_CONCURRENCY=2` out of
+   `APP_ENV_VARS_STATIC` and append `WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}`; append `MAX_THREADS` only when set.
+   Shape check: digits only, 1 to 16; anything else fails the deploy before it starts. Refuse either variable in
+   `production` (same pattern as `APP_SES_EVENTS_QUEUE_URL`, `:744-753`), because a repository-scope value would
+   otherwise change production's capacity; lifting that is a deliberate later edit. With neither variable set the
+   composed env is byte-identical to today's except for the order of one entry.
+2. **Web-deploy-only override.** Build a separate `WEB_ENV_VARS` used only by the web deploy at `:999`. Narrower, but
+   it adds a second env list for no gain: the Resque worker and the rake scheduler never read these names (fact (a)).
+   Rejected.
+3. **Simplest considered: edit the dev service by hand** (`gcloud run services update --update-env-vars`). No PR, but
+   the next develop merge wipes it (fact (b)), so the test would silently end mid-run. Rejected.
+
+**Values to set on dev only:** `APP_WEB_CONCURRENCY=3`, `APP_MAX_THREADS=1`.
+
+### Risks
+
+- **Memory.** Three worker processes instead of two on 2 GiB. Today's two-worker peak is 89%. One thread per worker
+  should lower each worker's peak (fewer concurrent large responses in one heap), but that is not measured. Stop rule:
+  if dev logs a memory-limit kill, or p99 memory passes 90%, drop to `APP_WEB_CONCURRENCY=2` (two single-thread
+  workers). A memory kill shows as its own log line, not `[BUG]`, so it cannot be mistaken for the crash.
+- **Speed on busy QA days.** 3 request slots instead of 10. On 1 CPU, Ruby already runs one thread at a time per
+  process, so the loss is the overlap of waiting time (S3, database). Expect slower pages at QA peaks on dev only.
+  Staging and production are unchanged.
+- **What a clean result proves.** If the crashes stop, the cause is several threads in one process using curl, OR the
+  lower memory pressure per process that comes with it. The fix in both cases is the Ethon 0.19 upgrade (option C) or
+  keeping single threads, so the ambiguity does not change the next step.
+- **Reading the rate.** Dev had zero crashes on 7 of the 20 days since 11-15, and crashes cluster on busy days. So the
+  window is counted in busy days, not calendar days: compare only days whose peak in-flight requests reach 30 or more.
+  At least 3 such days with no crash before calling it.
+
+### Unresolved
+
+- The right worker count, until the first busy day's memory reading.
+- Whether QA will notice the slowdown enough to skew normal usage.
+
+### Test
+
+There is no test harness for the workflow's env step (CI does not run `deploy-cloudrun.yml`). Two checks:
+1. **Before the push (red first):** run the step's composition block locally with stub inputs, four cases: neither
+   variable set (expect `WEB_CONCURRENCY=2`, no `MAX_THREADS`); dev values (expect `WEB_CONCURRENCY=3,MAX_THREADS=1`);
+   `1,FOO=x` and `0` (expect refusal); either variable with `ENV_NAME=production` (expect refusal). Run it against the
+   current workflow first: case 2 must fail there. Mutation: delete the `MAX_THREADS` append line, and case 2 must go
+   red.
+2. **After deploy:** read the dev revision's env (`gcloud run services describe`) for `WEB_CONCURRENCY=3`,
+   `MAX_THREADS=1`, and Puma's boot log for 3 workers with 1 thread; read staging's next revision to confirm
+   `WEB_CONCURRENCY=2` and no `MAX_THREADS`.
