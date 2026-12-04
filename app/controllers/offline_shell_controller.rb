@@ -33,6 +33,6 @@ class OfflineShellController < ApplicationController
   def manifest
     return head(:not_found) unless OfflineShell.enabled?
     response.headers['Cache-Control'] = 'no-cache'
-    render json: OfflineShell.manifest(helpers.app_name), content_type: 'application/manifest+json'
+    render json: OfflineShell.manifest(helpers.app_name, helpers.environment_tab_label), content_type: 'application/manifest+json'
   end
 end

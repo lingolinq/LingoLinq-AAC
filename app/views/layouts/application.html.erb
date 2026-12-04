@@ -1,9 +1,6 @@
 <!DOCTYPE html>
 <%# The public request host, not Rails.env or a shared deploy setting, owns the tab label. %>
-<% tab_environment = case request.host
-   when 'dev.lingolinq.com' then 'DEV'
-   when 'staging.lingolinq.com' then 'STAGING'
-   end
+<% tab_environment = environment_tab_label
    tab_suffix = tab_environment ? " [#{tab_environment}]" : '' %>
 <html lang="<%= I18n.locale %>" <%= "itemscope itemtype='http://schema.org/Article'" if @meta_record %><% if tab_environment %> data-tab-environment="<%= tab_environment %>"<% end %>>
 <head>
@@ -84,12 +81,28 @@
   <% end %>
   <!-- Add to Home Screen: iOS/Android read apple-touch-icon. 180x180 is the
        current iPhone size. Root-relative paths so staging matches production.
-       ?v=7 busts caches after replacing the old coral/teal icons. -->
+       ?v=7 busts caches after replacing the old coral/teal icons.
+       Dev and Staging get the same icons with their D or S badge (literal paths: the offline
+       shell's static-file list is checked against the hrefs written here). -->
+  <% if tab_environment == 'DEV' %>
+  <link rel="apple-touch-icon" href="/icons/logo-180-dev.png" />
+  <link rel="apple-touch-icon" href="/icons/logo-180-dev.png" sizes="180x180" />
+  <link rel="apple-touch-icon" href="/icons/logo-152-dev.png" sizes="152x152" />
+  <link rel="apple-touch-icon" href="/icons/logo-120-dev.png" sizes="120x120" />
+  <link rel="apple-touch-icon" href="/icons/logo-76-dev.png" sizes="76x76" />
+  <% elsif tab_environment == 'STAGING' %>
+  <link rel="apple-touch-icon" href="/icons/logo-180-staging.png" />
+  <link rel="apple-touch-icon" href="/icons/logo-180-staging.png" sizes="180x180" />
+  <link rel="apple-touch-icon" href="/icons/logo-152-staging.png" sizes="152x152" />
+  <link rel="apple-touch-icon" href="/icons/logo-120-staging.png" sizes="120x120" />
+  <link rel="apple-touch-icon" href="/icons/logo-76-staging.png" sizes="76x76" />
+  <% else %>
   <link rel="apple-touch-icon" href="/icons/logo-180.png?v=7" />
   <link rel="apple-touch-icon" href="/icons/logo-180.png?v=7" sizes="180x180" />
   <link rel="apple-touch-icon" href="/icons/logo-152.png?v=7" sizes="152x152" />
   <link rel="apple-touch-icon" href="/icons/logo-120.png?v=7" sizes="120x120" />
   <link rel="apple-touch-icon" href="/icons/logo-76.png?v=7" sizes="76x76" />
+  <% end %>
   <%# Offline app shell (lib/offline_shell.rb), read per request because the setting is per
       environment: app/frontend/app/utils/offline_shell.js registers the worker when this is true
       and removes it when it is false. Not in globals.js, which is fixed at asset precompile. %>
