@@ -2311,12 +2311,12 @@ body.ll-layout-focused {
 
   // Account page — swap the New Note / Quick Assessment (actions) card with the My
   // Supervisors card. The row is a grid; `order` reorders auto-placed grid items.
-  // Children in source order: 1 Actions, 2 My device, 3 My supervisors, 4 People.
+  // Children in source order: 1 Actions, 2 My supervisors, 3 People. (The My device card that
+  // was 2nd, and hidden here, is now the View Device List link below the row: templates/user/index.hbs.)
   .md-user-summary__stats-row--supervise {
     > :nth-child(1) { order: 3 !important; }  // Actions → 3rd slot
-    > :nth-child(2) { display: none !important; }  // My device — hidden in Focused View
-    > :nth-child(3) { order: 1 !important; }  // My supervisors → 1st slot
-    > :nth-child(4) { order: 4 !important; }  // People I supervise (unchanged)
+    > :nth-child(2) { order: 1 !important; }  // My supervisors → 1st slot
+    > :nth-child(3) { order: 4 !important; }  // People I supervise (unchanged)
   }
 
   // NOTE: centering of the account stat cards on small screens is handled at the BASE
