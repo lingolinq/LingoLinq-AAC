@@ -32,7 +32,7 @@ module('Unit | Model | board reload_including_all_downstream drops the board cac
     }
     assert.strictEqual(boardDetailCache.peek('1_2'), null, 'the relinked board is gone');
     assert.strictEqual(boardDetailCache.peek('example/food'), null, 'by address too');
-    assert.strictEqual(boardDetailCache.peek('1_1'), null, 'the copied board itself is gone');
+    assert.strictEqual(boardDetailCache.peek('1_1'), null, 'the copied board itself is gone (its id is added to the list, models/board.js:1156-1158)');
     assert.ok(boardDetailCache.peek('example/other'), 'an unrelated board stays cached');
   });
 });
