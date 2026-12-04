@@ -577,7 +577,7 @@ export default {
   },
 
   // Drops a cached entry (e.g. on save or before edit-mode entry).
-  on_boards_revoked: _on_boards_revoked, invalidate: function(key_or_id) {
+  on_boards_revoked: _on_boards_revoked, invalidate_board: _invalidate_board, invalidate: function(key_or_id) {
     var entry = _lookup(key_or_id);
     if (entry) { _drop(entry); }
   },
@@ -1283,4 +1283,19 @@ function _bound_entries(keep) {
   });
   var excess = keys.length - MAX_ENTRIES;
   seen.slice(0, excess).forEach(function(e) { _drop(e); });
+}
+
+/* invalidate_board: drops a board's copies under every identity it can be cached by: its address (key), its id (the
+   address when the board was loaded by address) and its numeric id (global_id / _actual_id, models/board.js:203-207).
+   Two entries for one board can diverge (stored from different payloads), so each identity is looked up on its own.
+   Takes a board record or a plain {id, key}. Used where a board changes outside Modern's own save (Basic save,
+   edit_manager.move_button, reload_including_all_downstream after a copy). Function declaration: hoisted for the
+   default export above, placed last so the lint baseline rows keep their lines. */
+function _invalidate_board(ref) {
+  if (!ref) { return; }
+  ['key', 'id', 'global_id', '_actual_id'].forEach(function(name) {
+    var value = (typeof ref.get === 'function') ? ref.get(name) : ref[name];
+    var entry = value ? _lookup(value) : null;
+    if (entry) { _drop(entry); }
+  });
 }
