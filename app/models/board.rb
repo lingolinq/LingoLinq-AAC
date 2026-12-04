@@ -1877,6 +1877,13 @@ class Board < ApplicationRecord
           end
         end
         self.settings['source_board_id'] = parent_board.source_board.global_id
+        # EU AI Act Article 50(2): carry the parent's AI provenance marker onto this copy,
+        # as BoardCloner does for copy_for (app/cloners/board_cloner.rb). The client copy
+        # flow (models/board.js create_copy) lands here instead and cannot send the marker
+        # itself: it only holds the unsigned public view. normalized re-verifies and drops
+        # unsigned keys, so a marker that no longer verifies is not carried.
+        parent_marker = Art50Marker.normalized(parent_board.settings['ai_generated'])
+        self.settings['ai_generated'] = parent_marker if parent_marker
         BoardContent.apply_clone(parent_board, self)
       end
     end
