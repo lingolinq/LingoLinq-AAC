@@ -38,7 +38,7 @@ function time_promise(inputPromise, msg, ms) {
     });
     setTimeout(function() {
       if(!done) {
-        LingoLinq.track_error("sync promise took too long:" + msg);
+        LingoLinq.track_error("sync promise took too long:" + msg); counters_note_failure(counters_token(window.persistence), 'timeout'); // item 0.1 (utils/sync_counters.js)
         reject({error: 'promise timed out:' + msg});
       }
     }, ms);
@@ -253,7 +253,7 @@ var persistence = Service.extend({
           return;
         }
         if (extras.get && typeof extras.get === 'function' && extras.get('ready')) {
-          restore_sync_log(_this); _this.find('settings', 'lastSync').then(function(res) {
+          restore_sync_log(_this); restore_board_verdicts(_this); _this.find('settings', 'lastSync').then(function(res) {
             if (_this && _this.set) {
               _this.set('last_sync_at', res.last_sync);
               _this.set('sync_stamps', res.stamps);
@@ -269,7 +269,7 @@ var persistence = Service.extend({
             if (!service || !service.find || !service.set) {
               return;
             }
-            restore_sync_log(service); service.find('settings', 'lastSync').then(function(res) { // the sync log is read on its own (utils/sync_log_store.js), never chained onto lastSync
+            restore_sync_log(service); restore_board_verdicts(service); service.find('settings', 'lastSync').then(function(res) { // the sync log is read on its own (utils/sync_log_store.js), never chained onto lastSync
               service.set('last_sync_at', res.last_sync);
               service.set('sync_stamps', res.stamps);
             }, function() {
@@ -685,7 +685,7 @@ var persistence = Service.extend({
     try {
       var args = (_this.eventual_store || []).shift();
       if(args) {
-        _this.store.apply(_this, args);
+        track_eventual_write(_this, _this.store.apply(_this, args)); // in flight until it settles: a sync's result waits for it (utils/sync_write_drain.js)
         keepGoing = _this.eventual_store && _this.eventual_store.length > 0;
       } else if(_this.refresh_after_eventual_stores && _this.refresh_after_eventual_stores.waiting) {
         _this.refresh_after_eventual_stores.waiting = false;
@@ -766,7 +766,7 @@ var persistence = Service.extend({
           // Only report the save as complete once the local write has actually
           // landed; resolving earlier lets a find() issued by the caller race
           // the write, miss, and poison known_missing for that record.
-          resolve(obj);
+          resolve(obj); try { note_board_written(root, store, obj); } catch(e) { } // a written board counts as saved at a stop (utils/sync_rollup.js); never blocks the write's promise
         }, function(error) {
           root.errors = root.errors || [];
           root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key}); note_failed_write(root, error); // a sync counts it (utils/storage_failures.js)
@@ -1528,7 +1528,7 @@ var persistence = Service.extend({
     }
 
     var url_id = this.normalize_url(url);
-    var _this = this;
+    var _this = this; var count_token = counters_token(this); var fetched_bytes = null; // item 0.1: what this call fetched, counted once the device write resolves (utils/sync_counters.js)
     return new RSVP.Promise(function(resolve, reject) {
       var lookup = RSVP.reject();
       var parsed_json_payload = null;
@@ -1579,9 +1579,9 @@ var persistence = Service.extend({
         // back to plain xhr in order to get blob response
         lookup = lookup.then(null, function() {
           return new RSVP.Promise(function(xhr_resolve, xhr_reject) {
-            var xhr = new XMLHttpRequest();
-            xhr.addEventListener('load', function(r) {
-              if(xhr.status == 200 && !is_web_page(xhr.getResponseHeader('Content-Type'))) {
+            var xhr = new XMLHttpRequest(); var ticket = null;
+            xhr.addEventListener('load', function(r) { counters_request_ended(ticket, { status: xhr.status });
+              if(xhr.status == 200 && !is_web_page(xhr.getResponseHeader('Content-Type'))) { fetched_bytes = (xhr.response && typeof xhr.response.size === 'number') ? xhr.response.size : null;
                 contentGrabbers.read_file(xhr.response).then(function(s) {
                   xhr_resolve({
                     url: url,
@@ -1597,10 +1597,10 @@ var persistence = Service.extend({
                 xhr_reject({cors: true, error: 'URL lookup failed with ' + xhr.status});
               }
             });
-            xhr.addEventListener('error', function(e) {
+            xhr.addEventListener('error', function(e) { counters_request_ended(ticket, { status: 0 });
               xhr_reject({e:e, cors: true, error: 'URL lookup error'});
             });
-            xhr.addEventListener('abort', function() { xhr_reject({cors: true, error: 'URL lookup aborted'}); }); xhr.addEventListener('timeout', function() { xhr_reject({cors: true, error: 'URL lookup timeout'}); });
+            xhr.addEventListener('abort', function() { counters_request_ended(ticket, { failure: 'other' }); xhr_reject({cors: true, error: 'URL lookup aborted'}); }); xhr.addEventListener('timeout', function() { counters_request_ended(ticket, { failure: 'timeout' }); xhr_reject({cors: true, error: 'URL lookup timeout'}); });
 //            console.log("trying CORS request for " + url);
             // Adding the query parameter because I suspect that if a URL has already
             // been retrieved by the browser, it's not sending CORS headers on the
@@ -1609,7 +1609,7 @@ var persistence = Service.extend({
             // TODO: xhr.open('GET', encodeURI(url) + (url.match(/\?/) ? '&' : '?') + "cr=1");
             xhr.open('GET', url + (url.match(/\?/) ? '&' : '?') + "cr=1");
             xhr.responseType = 'blob'; xhr.timeout = 45000; // the limit the second copy has (utils/persistence.js)
-            xhr.send(null);
+            ticket = counters_request_started(count_token); xhr.send(null);
           });
         });
       }
@@ -1620,7 +1620,7 @@ var persistence = Service.extend({
         }
         var external_proxy = RSVP.reject();
         if(window.symbol_proxy_key) {
-          external_proxy = _this.ajax('https://www.opensymbols.org/api/v1/symbols/proxy?url=' + encodeURIComponent(url) + '&access_token=' + window.symbol_proxy_key, {type: 'GET'}).then(function(data) {
+          external_proxy = _this.ajax('https://www.opensymbols.org/api/v1/symbols/proxy?url=' + encodeURIComponent(url) + '&access_token=' + window.symbol_proxy_key, {type: 'GET'}).then(function(data) { fetched_bytes = (data && typeof data.data === 'string') ? base64_bytes(data.data) : null; // item 0.1: counted like the app's own proxy below (review of #1371)
             var object = {
               url: url,
               type: type,
@@ -1631,7 +1631,7 @@ var persistence = Service.extend({
           });
         }
         return external_proxy.then(null, function() {
-          return _this.ajax('/api/v1/search/proxy?url=' + encodeURIComponent(url), {type: 'GET'}).then(function(data) {
+          return _this.ajax('/api/v1/search/proxy?url=' + encodeURIComponent(url), {type: 'GET'}).then(function(data) { fetched_bytes = (data && typeof data.data === 'string') ? base64_bytes(data.data) : null; // item 0.1: the decoded size of the proxy's base64 answer
             var object = {
               url: url,
               type: type,
@@ -1770,7 +1770,7 @@ var persistence = Service.extend({
           }
         }
       }).then(function(object) {
-        _this.url_cache = _this.url_cache || {};
+        if(fetched_bytes !== null) { counters_media_saved(count_token, type, fetched_bytes); } _this.url_cache = _this.url_cache || {}; // item 0.1: pictures and sounds only, after the device write (utils/sync_counters.js)
         _this.url_uncache = _this.url_uncache || {};
         if(object.local_url) {
           var local_url = capabilities.storage.fix_url(object.local_url, type == 'image');
@@ -2051,7 +2051,7 @@ var persistence = Service.extend({
           sync_id: sync_id, started_at: (new Date()).getTime(), // when this sync started (utils/sync_board_fallback.js copy_from_this_sync)
           progress_for: {
           }
-        });
+        }); begin_counters(sync_id, _this_sync.get('sync_progress.started_at')); // item 0.1 (utils/sync_counters.js)
       }
 
       if(!user_id) {
@@ -2371,10 +2371,10 @@ var persistence = Service.extend({
       // sequence needed to get from A to B
       var track_buttons = _this_sync.sync_buttons(synced_boards);
 
-      var complete_sync = track_buttons.then(function() {
+      var complete_sync = track_buttons.then(function() { return _this_sync.await_sync_writes(user_id); }).then(function() { // the result waits for the boards' queued writes (await_sync_writes, last reopen below; #1341)
         var last_sync = (new Date()).getTime() / 1000;
-        if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force)) { // a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
-          var sync_stamps = _this_sync.get('sync_progress.sync_stamps'); var board_roots = _this_sync.get('sync_progress.board_roots') || {}; // which board each one was reached from, for Sync Details (utils/sync_rollup.js)
+        if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force, writes_before)) { // a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
+          var sync_stamps = _this_sync.get('sync_progress.sync_stamps'); var board_roots = _this_sync.get('sync_progress.board_roots') || {}; var answered = answered_refs(_this_sync.get('sync_progress')); // answered: boards the server really answered for (utils/sync_board_fallback.js note_answered); // which board each one was reached from, for Sync Details (utils/sync_rollup.js)
           var statuses = _this_sync.get('sync_progress.board_statuses') || [];
           if(_this_sync.get('sync_progress.last_sync_stamp')) {
             _this_sync.set('last_sync_stamp', _this_sync.get('sync_progress.last_sync_stamp'));
@@ -2384,12 +2384,12 @@ var persistence = Service.extend({
             if(error.board_key || error.board_id) {
               var status = statuses.find(function(s) { return (s.key && s.key == error.board_key); });
               if(status) {
-                status.error = error.error;
+                status.error = error.error; if(error.content) { status.content = true; } else { delete status.content; } if(error.refused) { status.refused = true; } else { delete status.refused; } // utils/sync_rollup.js content_error; refused: the walk's failure branch
               } else {
                 statuses.push({
                   id: error.board_id || error.board_key,
                   key: error.board_key || error.board_id,
-                  error: error.error
+                  error: error.error, ...(error.content ? { content: true } : {}), ...(error.refused ? { refused: true } : {})
                 });
               }
             }
@@ -2423,9 +2423,9 @@ var persistence = Service.extend({
             user_id: user_name,
             reason: sync_reason,
             manual: force,
-            issues: errors.length > 0,
+            issues: errors.length > 0, errored: storage_failed ? true : undefined, storage_failed: storage_failed ? true : undefined, answered: answered.length ? answered : undefined, // answered: read by the offline list (utils/offline_board_list.js); // the boards' writes failed: it did not finish (Sync Details, utils/sync_log_store.js partial_result)
             finished: new Date(),
-            statuses: statuses, roots: board_roots,
+            statuses: statuses, roots: board_roots, counters: finish_counters(sync_id, { storage_failures: failed_write_count(_this_sync) - writes_before }) || undefined, // item 0.1 (utils/sync_counters.js)
             summary: sync_message
           });
           _this_sync.set('sync_log', record_sync_log(_this_sync, log)); // newest 5, saved for the owner (utils/sync_log_store.js)
@@ -2436,8 +2436,8 @@ var persistence = Service.extend({
       return complete_sync;
     }, function(err) {
       if(_this_sync.get('sync_progress.root_user') == user_id) {
-        var statuses = _this_sync.get('sync_progress.board_statuses') || [];
-        var stamps = _this_sync.get('sync_progress.sync_stamps');
+        var statuses = confirmed_statuses(_this_sync.get('sync_progress.board_statuses') || [], _this_sync.get('sync_progress')); // a download not finished at the stop is not saved (utils/sync_rollup.js)
+        var stamps = _this_sync.get('sync_progress.sync_stamps'); var stopped_roots = _this_sync.get('sync_progress.board_roots') || {}; var stopped_errors = live_board_errors(_this_sync.get('sync_progress')); // kept in its log entry, for Sync Details' cards after a stop
         _this_sync.set('sync_progress', null);
         if(_this_sync._canceled_sync_id === sync_id) { if(_this_sync._active_root_sync_id === sync_id && _this_sync.sync_status_is_for_signed_in_user(user_id)) { _this_sync.set('sync_status', null); } } else if(_this_sync.sync_status_is_for_signed_in_user(user_id)) { _this_sync.set('sync_status', 'failed'); }
         // if last sync attempt ended in failure and this attempt also
@@ -2464,9 +2464,9 @@ var persistence = Service.extend({
         log.push({
           user_id: user_name,
           manual: force,
-          errored: _this_sync._canceled_sync_id !== sync_id, canceled: _this_sync._canceled_sync_id === sync_id || undefined, // a cancel that ended through this branch is still a cancel (docs/task-management/2026-11-15_persist-sync-log.md)
+          errored: _this_sync._canceled_sync_id !== sync_id, canceled: _this_sync._canceled_sync_id === sync_id || undefined, storage_failed: writes_failed_since(_this_sync, writes_before) || undefined, // a board write failed: its written rows still show, and the failed board reads not saved (utils/sync_rollup.js confirmed_statuses; utils/sync_log_store.js partial_result) // a cancel that ended through this branch is still a cancel (docs/task-management/2026-11-15_persist-sync-log.md)
           finished: new Date(),
-          statuses: statuses,
+          counters: finish_counters(sync_id, { storage_failures: failed_write_count(_this_sync) - writes_before }) || undefined, statuses: with_errors(statuses, stopped_errors), roots: stopped_roots, confirmed: true, // grouped and with the failures it recorded, as the finished sync's entry (utils/sync_rollup.js); confirmed: its rows went through confirmed_statuses (utils/sync_log_store.js partial_result)
           summary: _this_sync._canceled_sync_id === sync_id ? i18n.t('sync_canceled_summary', "Sync canceled") : i18n.t('error_syncing_user', "Error syncing %{user_id}: ", {user_id: user_name}) + message
         });
         _this_sync.set('last_sync_event_at', (new Date()).getTime());
@@ -2534,8 +2534,8 @@ var persistence = Service.extend({
       return RSVP.all_wait(list);
     });
   },
-  sync_logs: function(user) {
-    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) {
+  sync_logs: function(user) { // Known defect, left unfixed on purpose (reviewed 2026-11-24); see the notes on the lines below.
+    return this.time_promise(this.find('settings', 'bigLogs').then(function(res) { // No device can hold a 'settings'/'bigLogs' row. Its only creator, a stashes 'big_logs' observer removed in #490 (2026-07), never ran: nothing sets 'big_logs' (those setters were committed already commented out in 2017: services/stashes.js:921, utils/_stashes.js:807), and its first-row path called the misspelled RSVP.resvole, which throws. The copy of this function in utils/persistence.js also writes 'bigLogs', but only after finding a row.
       res = res || {};
       var fails = [];
       var log_promises = [];
@@ -2550,13 +2550,13 @@ var persistence = Service.extend({
         }));
       });
       return RSVP.all_wait(log_promises).then(function() {
-        return this.store('settings', {logs: []}, 'bigLogs');
+        return this.store('settings', {logs: []}, 'bigLogs'); // Defect: `this` is undefined in this callback, so this would throw. Unreachable: see the rejection handler below.
       }, function(err) {
-        return this.store('settings', {logs: fails}, 'bigLogs');
+        return this.store('settings', {logs: fails}, 'bigLogs'); // Same defect, same reason it never runs.
       });
-    }, function(err) {
+    }, function(err) { // With no 'bigLogs' record, find_one rejects with "no record found" (utils/dbman.js:247 for IndexedDB, :275 for SQLite), so this step ends here with [].
       return RSVP.resolve([]);
-    }), "syncing logs");
+    }), "syncing logs"); // A fix would change no behaviour and removing the step is a product decision; if anything writes 'bigLogs' again, fix the two calls above first.
   },
   sync_buttons: function(synced_boards) {
     return RSVP.resolve();
@@ -2627,7 +2627,7 @@ var persistence = Service.extend({
         });
         var complete = sync_supervisee.then(null, function(err) {
           console.log(err);
-          console.error("supervisee sync failed"); boardRevocation.note_failure(_this);
+          console.error("supervisee sync failed"); boardRevocation.note_failure(_this); counters_note_failure(counters_token(_this), 'supervisee'); // item 0.1: the sync log counts it (utils/sync_counters.js; item 1.9)
           modal.warning(i18n.t('supervisee_sync_failed', "Couldn't sync boards for supervisee \"" + supervisee.user_name + "\""));
           return RSVP.resolve({});
         });
@@ -2771,15 +2771,15 @@ var persistence = Service.extend({
             board_statuses.push({id: id, key: record.get('key'), status: 'cached'});
             return record;
           } else if(record.get('permissions') && fresh_board_revisions && fresh_board_revisions[id] && fresh_board_revisions[id] == record.get('current_revision') && known_on_device(_this.get('sync_progress'), record)) {
-            board_statuses.push({id: id, key: record.get('key'), status: 'cached'});
+            board_statuses.push({id: id, key: record.get('key'), status: 'cached'}); if(boardRevocation.view_checked(fresh_board_revisions)) { note_answered(_this.get('sync_progress'), record); } // the server's revision list confirmed it (a view-checked board_revisions answer lists only boards the person can view)
             return record;
           } else if(record.get('permissions') && allow_any_cached && known_on_device(_this.get('sync_progress'), record)) {
             board_statuses.push({id: id, key: record.get('key'), status: 'cached'});
             return record;
           } else {
-            return (key_for_id ? RSVP.resolve(null) : _this.board_stored_this_sync(id, record, fresh_board_revisions && fresh_board_revisions[id])).then(function(copy) { if(copy) { board_statuses.push({id: id, key: copy.get('key'), status: 'downloaded'}); copy.set('button_set_needs_reload', true); return copy; } // a parked board whose late answer this sync stored is not downloaded again (board_stored_this_sync below); a lookup by key reloads as before, and so does a copy the server's revisions list says is old
+            return (key_for_id ? RSVP.resolve(null) : _this.board_stored_this_sync(id, record, fresh_board_revisions && fresh_board_revisions[id])).then(function(copy) { if(copy) { board_statuses.push({id: id, key: copy.get('key'), status: 'downloaded'}); copy.set('button_set_needs_reload', true); note_answered(_this.get('sync_progress'), copy); return copy; } // a parked board whose late answer this sync stored is not downloaded again (board_stored_this_sync below); a lookup by key reloads as before, and so does a copy the server's revisions list says is old
             board_statuses.push({id: id, key: record.get('key'), status: 're-downloaded'}); record.set('button_set_needs_reload', true);
-            return _this.time_promise(record.reload(), "reload board", BOARD_RELOAD_MS).then(null, function(err) { return keep_stored_board(record, err, board_statuses, id, function(rec) { return _this.device_board_row(rec); }); }); }); // #1212 (utils/sync_board_fallback.js)
+            var asked = (new Date()).getTime(); return _this.time_promise(record.reload(), "reload board", BOARD_RELOAD_MS).then(function(rec) { note_answered(_this.get('sync_progress'), rec, asked); return rec; }, function(err) { return keep_stored_board(record, err, board_statuses, id, function(rec) { return _this.device_board_row(rec); }); }); }); // #1212 (utils/sync_board_fallback.js)
           }
         } else {
           board_statuses.push({id: id, key: record.get('key'), status: 'downloaded'});
@@ -2927,7 +2927,7 @@ var persistence = Service.extend({
                   var board_record = LingoLinq.store.push(json_api);
                   lookups[brd.data.raw.id] = RSVP.resolve(board_record);
                   lookups[brd.data.raw.key] = lookups[brd.data.raw.id];
-                  board_statuses.push({id: brd.data.raw.id, key: brd.data.raw.key, status: 'cached'});
+                  board_statuses.push({id: brd.data.raw.id, key: brd.data.raw.key, status: 'cached'}); if(boardRevocation.view_checked(fresh_revisions)) { note_answered(_this.get('sync_progress'), board_record); } // confirmed by the server's revision list (utils/sync_board_fallback.js note_answered)
                 }
               } else {
                 // add it to the list of boards that need to be retrieved
@@ -2968,11 +2968,11 @@ var persistence = Service.extend({
                         attributes: board_json
                       }};
                       var board_record = LingoLinq.store.push(json_api);
-                      board_statuses.push({id: board_json.id, key: board_json.key, status: 'downloaded'});
+                      board_statuses.push({id: board_json.id, key: board_json.key, status: 'downloaded'}); if(boardRevocation.view_checked(fresh_revisions)) { note_answered(_this_sync_boards.get('sync_progress'), board_record); } counters_board_fetched(counters_token(_this_sync_boards), board_json.id); // fetched from the server this sync; counted for item 0.1 (utils/sync_counters.js; a reload is counted by the adapter, utils/persistence.js DSExtend)
                       lookups[board_json.id] = RSVP.resolve(board_record);
                       lookups[board_json.key] = lookups[board_json.id]
-                      _this_sync_boards.store('board', board_json, board_json.key).then(function(str) {
-                        note_device_boards(_this_sync_boards.get('sync_progress'), [board_json]); next_batch();
+                      track_eventual_write(_this_sync_boards, _this_sync_boards.store('board', board_json, board_json.key)).then(function(str) { // tracked: the sync's result waits for this save too (await_sync_writes; utils/sync_write_drain.js)
+                        next_batch(); // a written board is noted by the store's own hook (utils/sync_rollup.js note_board_written); this handler also runs on a failed write
                       }, function(err) {
                         next_batch();
                       });
@@ -3356,7 +3356,7 @@ var persistence = Service.extend({
                 if(source) {
                    msg = msg + ", linked from " + source;
                 }
-                board_errors.push({error: msg, board_id: id, board_key: key});
+                board_errors.push(content_error(msg, id, key)); // tagged content: the board was reached (utils/sync_rollup.js)
                 schedule_sync_board_step(function() {
                   nextBoard(defer);
                 }, 75);
@@ -3370,14 +3370,14 @@ var persistence = Service.extend({
                   nextBoard(defer);
                 }, 75);
               } else {
-                unreachable_boards[id] = true; if(key) { unreachable_boards[key] = true; } note_board_root(_sync.get('sync_progress'), next, {id: id, key: key}); // TODO: if a board has been deleted
+                unreachable_boards[id] = true; if(key) { unreachable_boards[key] = true; } note_board_root(_sync.get('sync_progress'), next, {id: id, key: key}); var refused = boardRevocation.real_denial(err); // refused: read from the error as it arrived, before the unwrap below (utils/board_revocation.js real_denial; PR #1328 hides a liked board only on it). TODO: if a board has been deleted
                 if(err.error && err.error.error) {
                   err = err.error;
                 }
                 if(err && err.error == "Record not found" && err.deleted) {
-                  board_errors.push({error: "board " + (key || id) + " has been deleted, linked from " + source, board_unauthorized: board_unauthorized, board_id: id, board_key: key});
+                  board_errors.push({error: "board " + (key || id) + " has been deleted, linked from " + source, board_unauthorized: board_unauthorized, board_id: id, board_key: key, refused: true});
                 } else {
-                  board_errors.push({error: "board " + (key || id) + " failed retrieval for syncing, linked from " + source, board_unauthorized: board_unauthorized, board_id: id, board_key: key});
+                  board_errors.push({error: "board " + (key || id) + " failed retrieval for syncing, linked from " + source, board_unauthorized: board_unauthorized, board_id: id, board_key: key, ...(refused ? { refused: true } : {})});
                 }
                 schedule_sync_board_step(function() {
                   nextBoard(defer);
@@ -3554,7 +3554,7 @@ var persistence = Service.extend({
                   return _this.time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object));
+                return record.save(replay_save_options(object)).then(function(saved) { return forget_refused_preserve(item.store, object, saved || record, LingoLinq.store); });
               }
             });
 
@@ -3880,7 +3880,7 @@ var persistence = Service.extend({
         });
       });
     } else {
-      return RSVP.reject({offline: true, error: "not online", short_circuit: true});
+      counters_note_failure(counters_token(this), 'offline'); return RSVP.reject({offline: true, error: "not online", short_circuit: true}); // item 0.1 (utils/sync_counters.js)
     }
   },
   on_connect: observer('online', function() {
@@ -4978,13 +4978,13 @@ export default persistence;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../utils/board_revocation';
 import { keep_queued_keys, replay_save_options } from '../utils/preference_save';
-import { note_failed_write, failed_write_count, end_sync_if_storage_failed } from '../utils/storage_failures';
+import { note_failed_write, failed_write_count, end_sync_if_storage_failed, writes_failed_since } from '../utils/storage_failures';
 import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';
 import { is_permanent_upload_url } from '../utils/permanent_upload';
 import { on_uploads_cdn, is_web_page } from '../utils/direct_fetch';
 import { picture_kept_in_database, usable_database_copy } from '../utils/database_picture';
-import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store';
+import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';
 import { usable_copy } from '../utils/board_device_copy';
 import { reason_is_automatic, merge_follow_up } from '../utils/sync_follow_up';
 
@@ -5110,12 +5110,22 @@ persistence.reopen({
   // result and moves neither the sync clock nor the stamps (the next sync must still run). It records the event time
   // (as the failure branch does) so the automatic check does not restart a sync right after Cancel, and logs the cancel.
   // Section 22 of docs/task-management/2026-11-10_offline-followup-proposals.md. Returns true when it ended the sync.
-  end_canceled_sync: function(sync_id, user_id, user_name, force) {
+  end_canceled_sync: function(sync_id, user_id, user_name, force, writes_before) {
     if(!sync_id || this._canceled_sync_id !== sync_id) { return false; }
+    // What the cancelled sync saved and what failed, read before sync_progress is cleared: as the failure branch, only
+    // downloads that finished count as saved, and every user's recorded errors are kept with the roots (Sync Details'
+    // stopped cards; PR #1328's offline list hides another owner's liked board on its error).
+    var progress = this.get('sync_progress');
+    var reached = Utils.uniq(confirmed_statuses((progress && progress.board_statuses) || [], progress), function(s) { return s.id; });
+    var statuses = with_errors(reached, live_board_errors(progress));
+    var roots = (progress && progress.board_roots) || {};
+    // A board write failed since the sync began (`writes_before`, from sync): as the failure branch. Not told when it
+    // began, nothing is checked (the count lasts the session, utils/storage_failures.js).
+    var storage_failed = writes_before !== undefined && writes_failed_since(this, writes_before);
     this.set('sync_progress', null);
     if(this._active_root_sync_id === sync_id && this.sync_status_is_for_signed_in_user(user_id)) { this.set('sync_status', null); }
     var log = [].concat(this.get('sync_log') || []);
-    log.push({ user_id: user_name, manual: force, canceled: true, finished: new Date(), statuses: [], summary: i18n.t('sync_canceled_summary', "Sync canceled") });
+    log.push({ user_id: user_name, manual: force, canceled: true, finished: new Date(), statuses: statuses, roots: roots, confirmed: true, storage_failed: storage_failed || undefined, summary: i18n.t('sync_canceled_summary', "Sync canceled"), counters: finish_counters(sync_id, { storage_failures: writes_before !== undefined ? failed_write_count(this) - writes_before : 0 }) || undefined }); // item 0.1 (utils/sync_counters.js)
     this.set('sync_log', record_sync_log(this, log)); // utils/sync_log_store.js
     this.set('sync_log_rand', Math.random());
     this.set('last_sync_event_at', (new Date()).getTime());
@@ -5127,7 +5137,32 @@ persistence.reopen({
   cancel_sync: function() {
     this.drop_follow_up_syncs({error: "canceled"});
     if(this.get('sync_progress') && !this.get('sync_progress.canceled')) { this.pause_automatic_sync(); }
-    return this._super(...arguments);
+    var res = this._super(...arguments);
+    // A sync waiting for its queued writes stops waiting, after the cancel is recorded above, and ends as cancelled
+    // (end_canceled_sync). The writes go on in the background.
+    if(this._sync_write_drain) { this._sync_write_drain.stop(); }
+    return res;
+  },
+  // Before a root sync reports its result: wait until the records it queued for the device (the adapter's
+  // store_eventually, both persistence copies) are written, at most SYNC_WRITES_MS (`sync_write_limit_ms` in tests).
+  // The status stays 'syncing' meanwhile, so the drawer keeps saying it is saving. At the limit, each board the sync
+  // downloaded that is not yet on the device becomes an error, so the sync ends 'finished' and Sync Details lists the
+  // board as not saved. Supervisees' syncs run inside the root sync, so only the root waits; Cancel stops the wait
+  // (cancel_sync above). Issue #1341, docs/task-management/2026-11-29_sync-success-after-writes.md.
+  await_sync_writes: function(user_id) {
+    var _this = this;
+    if(this.get('sync_progress.root_user') != user_id || this.get('sync_progress.canceled')) { return RSVP.resolve(); } // cancelled during the walk: no wait for Cancel to stop (#1450 review)
+    var owners = eventual_owners(this);
+    if(!writes_pending(owners)) { return RSVP.resolve(); }
+    var drain = drain_eventual_stores(owners, { limit_ms: this.sync_write_limit_ms || SYNC_WRITES_MS });
+    this._sync_write_drain = drain;
+    return drain.promise.then(function(res) {
+      if(_this._sync_write_drain === drain) { _this._sync_write_drain = null; }
+      var progress = _this.get('sync_progress');
+      if(res.result !== 'timed_out' || !progress || progress.canceled) { return; }
+      var unsaved = unsaved_board_errors(progress, i18n.t('sync_board_not_saved_yet', "Not saved on this device yet. Sync again to save it."));
+      if(unsaved.length > 0) { _this.set('sync_progress.errors', (progress.errors || []).concat(unsaved)); }
+    });
   },
   // The device's copy of a board, when it opens offline (utils/board_device_copy.js usable_copy), or a rejection. By
   // global id: a key lookup scans every board row (#1212). Used by board_lookup's reload branch above.
@@ -5159,3 +5194,6 @@ persistence.reopen({
 import { is_stale_item, drop_stale_head } from '../utils/url_store_queue';
 import { optional_picture, picture_ms_left } from '../utils/optional_picture';
 import { failure_cause, content_failure, settle_content, content_entry, retry_content, is_content_entry, judge_content, content_warning } from '../utils/board_content_retry';
+import { forget_refused_preserve } from '../utils/refused_preserve';
+import { begin as begin_counters, finish as finish_counters, token as counters_token, request_started as counters_request_started, request_ended as counters_request_ended, note_failure as counters_note_failure, media_saved as counters_media_saved, board_fetched as counters_board_fetched, base64_bytes } from '../utils/sync_counters'; // item 0.1
+import { eventual_owners, track_eventual_write, writes_pending, drain_eventual_stores, unsaved_board_errors, SYNC_WRITES_MS } from '../utils/sync_write_drain'; // a sync's result waits for its queued writes (#1341)

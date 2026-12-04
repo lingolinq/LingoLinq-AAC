@@ -230,6 +230,13 @@ adversary, red-team, review) before merge if it touches any of:
 
 ### Gating
 
+Every review first sorts findings into "fix before merge" and "follow-up" per the
+`## Code Review Rules` section of `AGENTS.md`. Only fix-before-merge findings may be
+Critical or High; follow-ups are Medium or Low, listed one line each. A change in the diff
+that breaks or bypasses one of the safeguards `AGENTS.md` lists is fix-before-merge at any
+stage. Cosmetic findings that change no behaviour and that no app user sees are dropped,
+not listed (`AGENTS.md`, "Drop, don't list").
+
 - **Critical** or **High** finding from any review: blocks merge. Fix it in the
   PR, or get explicit sign-off to defer with a tracked follow-up issue.
 - **Medium**: surface to the approver for triage.

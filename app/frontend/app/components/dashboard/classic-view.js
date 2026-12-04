@@ -135,6 +135,7 @@ export default AuthenticatedView.extend({
     this._super(...arguments);
     try { this.update_selected(); } catch (e) { /* board list stays empty */ }
     try { this.checkForBlankSlate(); } catch (e) { /* offline list stays empty */ }
+    try { this.load_device_boards(); } catch (e) { /* "Boards on This Device" stays empty */ }
     try { this.reload_logs(); } catch (e) { /* sessions + badges stay empty */ }
     if(this._pending_index_nav) {
       var nav = this._pending_index_nav;
@@ -669,4 +670,62 @@ export default AuthenticatedView.extend({
   /* The Speak card's board picture (authenticated-view.js#speakBoardImage) is a Modern home page card;
      classic-view.hbs never shows it, so the Basic home page does not fetch that board (2026-10-13). */
   _loadSpeakBoard() {},
+
+  /* BOARDS ON THIS DEVICE (Traci, 2026-11-16; docs/task-management/2026-11-16_offline-boards-page.md): offline, the
+     Boards tab lists every board the person can open from the device (utils/offline_board_list.js), in its own
+     `deviceBoards`, not `recentOfflineBoards` (which the online Recent tab shows). Only from the signed-in person's own
+     device database (unknown is no). A list belongs to one offline spell, as on Modern's boards page
+     (controllers/user/index.js show_device_boards; Part 3): kept while offline, read again the next time the app goes
+     offline, the earlier list on screen until the new one is ready. Not cleared when `online` turns true: this branch
+     can still be on screen then (authenticated-view.js showOffline is set after a device read). On a shared device (or
+     before its trust is known) only the boards that open there are listed. The read is matched to the person by user
+     name, not by record: a cold start replaces the 'self' record (services/app-state.js find_user), and a user name that
+     arrives later starts the read. When the open database is not this person's, nothing is listed and the page says
+     so (`deviceBoardsRefused`), never "No boards are saved". Observers do not run on init, so didInsertElement calls it
+     too. */
+  device_db_user() { return current_device_db_user(); },
+  device_storage: null,
+  device_spell: 0,
+  next_device_spell: observer('persistence.online', function() {
+    if(this.get('persistence.online')) { this.incrementProperty('device_spell'); }
+  }),
+  load_device_boards: observer('persistence.online', 'appState.currentUser.user_name', function() {
+    var p = this.get('persistence');
+    if(!p || typeof p.get !== 'function' || p.get('online')) { return; }
+    var user = this.get('appState.currentUser');
+    var user_name = user && user.get && user.get('user_name');
+    if(!user_name) { return; }
+    var me = this.device_db_user();
+    if(me !== user_name) {
+      this.setProperties({ deviceBoards: null, deviceBoardsRefused: true });
+      return;
+    }
+    this.set('deviceBoardsRefused', false);
+    var spell = this.get('device_spell');
+    var shared = offline_shell.device_trust(this.get('appState.sessionUser')) !== 'trusted';
+    var prior = this.get('deviceBoards');
+    var same_person = !!(prior && prior.from_device && prior.user_name === user_name);
+    if(same_person && prior.spell === spell && prior.shared === shared) { return; }
+    var _this = this;
+    if(!same_person) { this.set('deviceBoards', { loading: true }); }
+    device_board_list(this.get('store'), user, { storage: this.get('device_storage'), sync_log: p.get('sync_log'), verdicts: function() { return p.get('board_verdicts'); }, shared: shared, me: me }).then(function(records) {
+      if(_this.isDestroyed || _this.isDestroying || _this.get('appState.currentUser.user_name') !== user_name) { return; }
+      if(records.read_failed && same_person) { return; }
+      records.user_name = user_name;
+      if(!records.read_failed) { records.spell = spell; records.shared = shared; } // a failed read is not kept: the next call reads again
+      _this.set('deviceBoards', records);
+    }, function() { /* device_board_list resolves an empty list on a failed read */ });
+  }),
+  // Offline Speak with no board to open (authenticated-view.js, utils/offline_speak_landing.js): Basic's Boards on
+  // This Device is the Boards tab of this page, opened as a tab click opens it.
+  _openDeviceBoards() { this.send('set_index_nav', 'boards'); },
+  // The same, asked by a Speak Mode control outside this page (top bar, Speak menu) while this page is already open:
+  // utils/offline_speak_landing.js hands off the Boards tab and bumps this counter; the handoff is taken here, as init
+  // takes it when the page is opened fresh.
+  take_device_boards_tab_request: observer('appState.device_boards_tab_request', function() {
+    var nav = take_pending_index_nav(this.appState);
+    if(nav && !this.isDestroyed && !this.isDestroying) { this.send('set_index_nav', nav); }
+  }),
 });
+import { device_board_list, current_device_db_user } from '../../utils/offline_board_list'; // last, as in the controllers
+import offline_shell from '../../utils/offline_shell';

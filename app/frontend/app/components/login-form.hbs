@@ -30,6 +30,11 @@
           <span class="login-btn__sub">{{t "Log me out after a period of inactivity. Won't open without internet." key="log_me_out_no_offline"}}</span>
         </button>
       </div>
+      {{#if this.login_error}}
+        <div class="login-error" role="alert">
+          {{ this.login_error }}
+        </div>
+      {{/if}}
     {{else if this.login_single_assertion}}
       <div class="la-section-header">
         <div class="la-hero-title-wrap">

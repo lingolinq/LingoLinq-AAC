@@ -41,7 +41,15 @@ class Api::SearchController < ApplicationController
     end
 
     # Use Uploader to get results (handles v2 API with OPENSYMBOLS_SECRET fallback to v1)
+    Uploader.clear_find_images_error
     results = Uploader.find_images(query, library, locale, @api_user, nil, false, false)
+
+    # The symbol service failed (lib/uploader.rb last_find_images_error): say so, rather than
+    # answering 200 [] which the browser shows as "No results found" (#1399 section 2C). Not
+    # tallied as a missing symbol.
+    if (results.blank?) && Uploader.last_find_images_error
+      return api_error 503, {error: 'symbol search failed'}
+    end
 
     # Track missing symbols
     if results.empty? && query && RedisInit.default

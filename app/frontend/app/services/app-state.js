@@ -1960,7 +1960,7 @@ export default Service.extend({
     if(preferred && speak_mode_user && speak_mode_user.get('preferences.home_board') && preferred.id == speak_mode_user.get('preferences.home_board.id')) {
       preferred = speak_mode_user.get('preferences.home_board') || preferred;
     }
-    if(!preferred) {
+    if(!preferred) { var no_board_user = opts.user || this.get('referenced_speak_mode_user') || speak_mode_user; // whom Speak was for, read before the lines below clear it (offline landing)
       if(!this.get('speak_mode')) {
         this.set('speakModeUser', null);
         this.set('referenced_speak_mode_user', null);
@@ -1971,9 +1971,9 @@ export default Service.extend({
       if(speak_mode_user && this.get('sessionUser') && !same_person(speak_mode_user, this.get('sessionUser'))) {
         msg = i18n.t('speak_mode_communicator_needs_home_board', "%{name} does not have a home board set yet. Set a home board for this communicator, then try Model for or Speak as again.", { name: speak_mode_user.get('user_name') || speak_mode_user.get('id') });
       } else {
-        msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet.");
+        if(opts.when_no_board && opts.when_no_board(speak_mode_user)) { return; } msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet."); // when_no_board: the caller took the tap (Basic's Speak tile offline, utils/offline_speak_landing.js)
       }
-      modal.warning(msg);
+      if(!offlineSpeak.landing(this, no_board_user)) { modal.warning(msg); } // offline: Boards on This Device or /offline-boards (utils/offline_speak_landing.js)
       return;
     }
     // Resolve board key for URL (route uses key, e.g. example/yesno)
@@ -2251,7 +2251,7 @@ export default Service.extend({
 
     // In-memory board JSON / ordered_buttons / image-warm state must not
     // leak across users on SPA sign-out (full reload clears module state).
-    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); /* the previous person's sync results, memory only, never saved (utils/sync_log_store.js) */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
+    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); p.set('board_verdicts', null); p._board_verdicts_unsaved = false; /* the previous person's sync results and board verdicts, cleared from memory (their saved copies stay in that person's own database: utils/sync_log_store.js, utils/board_verdicts.js) */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
     // Dashboard Boards-card preview cache (names + image urls) is module-scoped and survives the
     // component; drop it so it does not linger in memory on a shared device after sign-out.
     try { previewBoardCache.reset(); } catch(e) { /* non-critical */ }
@@ -2970,12 +2970,12 @@ export default Service.extend({
       this.stashes.persist('browse_history', hist);
     }
   },
-  feature_flags: computed('currentUser.feature_flags', function() {
-    var res = this.get('currentUser.feature_flags') || {};
-    (window.enabled_frontend_features || []).forEach(function(feature) {
-      emberSet(res, feature, true);
-    });
-    return res;
+  feature_flags: computed('currentUser.feature_flags', 'domain_settings', function() {
+    var settings = this.get('domain_settings') || {};
+    var windowList = (typeof window !== 'undefined' && window.enabled_frontend_features) || [];
+    return resolve_feature_flags(this.get('currentUser.feature_flags'),
+      windowList,
+      settings.enabled_frontend_features);
   }),
   beta_program_access: computed('currentUser.preferences.beta_program_access', function() {
     return !!this.get('currentUser.preferences.beta_program_access');
@@ -4423,7 +4423,7 @@ export default Service.extend({
             var doSpeak = function() {
               if(speakDone) { return; }
               speakDone = true;
-              var to_speak = button_to_speak;
+              var to_speak = button_to_speak, heard = to_speak && device_sound_for(to_speak.sound, button, window.persistence); if(to_speak && heard !== to_speak.sound) { to_speak = Object.assign({}, to_speak, {sound: heard}); } // play the device copy; the logged obj keeps the remote address (utils/playback_sound.js)
               if(keyboard_letter && to_speak) {
                 to_speak = Object.assign({}, to_speak, {
                   vocalization: keyboard_letter,
@@ -5546,3 +5546,23 @@ export function logout_already_under_way(session) {
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import { board_saved_here, warn_board_not_saved } from '../utils/board_device_copy';
 import backend_user_id, { same_person, backend_id_of } from '../utils/backend_user_id';
+import { device_sound_for } from '../utils/playback_sound';
+
+/* A loaded user's feature_flags come from FeatureFlags.frontend_flags_for and already
+ * follow System Settings. The window list (globals.js, fixed at asset build) and the
+ * domain_settings list (per request) apply only while nobody is signed in. An empty
+ * domain list is a real "all off", not a cue to fall back to the window list. */
+export function resolve_feature_flags(userFlags, windowList, domainList) {
+  if (userFlags) {
+    return userFlags;
+  }
+  var list = Array.isArray(domainList) ? domainList : (windowList || []);
+  var fallback = {};
+  list.forEach(function(feature) {
+    if (feature) {
+      fallback[feature] = true;
+    }
+  });
+  return fallback;
+}
+import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds

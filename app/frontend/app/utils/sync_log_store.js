@@ -1,6 +1,7 @@
 import RSVP from 'rsvp';
 import capabilities from './capabilities';
 import lingoLinqExtras from './extras';
+import { record_board_verdicts, fold_entry } from './board_verdicts';
 
 // The sync log kept on the device (docs/task-management/2026-11-15_persist-sync-log.md, Traci 2026-11-15).
 //
@@ -38,15 +39,16 @@ function defaults(deps) {
 }
 
 // What is saved of an entry: what Sync Details and the drawer read. The rows Sync Details marks up for its table
-// (components/sync-details.js `details`: idx, status flags, sorted_statuses, toggled) are left out.
+// (components/sync-details.js `details`: idx, status flags, sorted_statuses, toggled) are left out. `counters` is plain
+// JSON (utils/sync_counters.js finish), so it is kept as it is.
 export function entry_copy(entry) {
   var copy = {};
-  ['user_id', 'reason', 'manual', 'issues', 'errored', 'canceled', 'finished', 'summary', 'roots'].forEach(function(k) {
+  ['user_id', 'reason', 'manual', 'issues', 'errored', 'canceled', 'storage_failed', 'confirmed', 'answered', 'seq', 'finished', 'summary', 'roots', 'counters'].forEach(function(k) {
     if(entry[k] !== undefined) { copy[k] = entry[k]; }
   });
   copy.statuses = (Array.isArray(entry.statuses) ? entry.statuses : []).filter(function(s) { return s && typeof s === 'object'; }).map(function(s) {
     var row = {};
-    ['id', 'key', 'status', 'error', 'warning'].forEach(function(k) { if(s[k] !== undefined) { row[k] = s[k]; } });
+    ['id', 'key', 'status', 'error', 'content', 'warning', 'refused'].forEach(function(k) { if(s[k] !== undefined) { row[k] = s[k]; } }); // content: utils/sync_rollup.js content_error; warning: note_warning (saved without its picture); refused: the walk's refusal (services/persistence.js)
     return row;
   });
   return copy;
@@ -61,6 +63,7 @@ export function record_sync_log(persistence, log, deps) {
   var kept = (log || []).slice(-SYNC_LOG_KEEP);
   if(!persistence || persistence.isDestroyed || persistence.isDestroying) { return kept; }
   deps = defaults(deps);
+  record_board_verdicts(persistence, (log || [])[(log || []).length - 1], log, deps); // the newest entry's board verdicts, kept beyond this log (utils/board_verdicts.js)
   var owner = owner_for(persistence, deps);
   if(owner && deps.storage && typeof deps.storage.store === 'function') {
     var record = { raw: { owner: owner, entries: kept.map(entry_copy) }, storageId: SYNC_LOG_KEY, id: SYNC_LOG_KEY };
@@ -112,7 +115,13 @@ export function restore_sync_log(persistence, deps) {
   return RSVP.resolve(deps.storage.find('settings', SYNC_LOG_KEY)).then(function(res) {
     var raw = (res && res.raw) || res;
     if(!raw || raw.owner !== owner || persistence.isDestroyed || persistence.isDestroying) { return; }
-    persistence.set('sync_log', merge_logs(raw.entries, persistence.get('sync_log')));
+    var restored = merge_logs(raw.entries, persistence.get('sync_log'));
+    var verdicts = persistence.get('board_verdicts');
+    var folded = verdicts;
+    (Array.isArray(raw.entries) ? raw.entries : []).forEach(function(e) { folded = fold_entry(folded, e); }); // entries from before board_verdicts, kept when they leave the log
+    if(Object.keys(folded || {}).length) { persistence._board_verdicts_unsaved = true; } // saved by the next sync (utils/board_verdicts.js record_board_verdicts)
+    persistence.set('board_verdicts', folded);
+    persistence.set('sync_log', restored);
     persistence.set('sync_log_rand', Math.random());
   }, function() { });
 }
@@ -124,6 +133,23 @@ export function last_result(log) {
   for(var i = list.length - 1; i >= 0; i--) {
     var e = list[i];
     if(e && !e.errored && !e.canceled && e.statuses && e.statuses.length) {
+      return { entry: e, from_earlier: i < list.length - 1 };
+    }
+  }
+  return null;
+}
+
+// What Sync Details shows when no sync has finished (last_result is null), such as a new account whose first sync
+// failed: the newest sync that stopped (failed or cancelled) and has rows, and whether a later one came after it
+// (Traci, 2026-11-16; docs/task-management/2026-11-16_sync-details-no-percent.md). Its rows are only the boards it
+// reached, so the view says "Saved before the sync stopped" and claims nothing ready. A stop after a failed write
+// (`storage_failed`) is still this result: its rows count a board as saved only once written (utils/sync_rollup.js
+// confirmed_statuses), so it shows what was written and not the failed board.
+export function partial_result(log) {
+  var list = Array.isArray(log) ? log : [];
+  for(var i = list.length - 1; i >= 0; i--) {
+    var e = list[i];
+    if(e && (e.errored || e.canceled) && e.confirmed && e.statuses && e.statuses.length) { // confirmed: written only by the two stop paths, whose rows went through confirmed_statuses (services/persistence.js sync, end_canceled_sync); an entry the old code wrote, or a finished sync whose writes failed, has none
       return { entry: e, from_earlier: i < list.length - 1 };
     }
   }

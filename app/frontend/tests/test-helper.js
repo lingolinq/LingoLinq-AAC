@@ -12,8 +12,15 @@ import './helpers/leak-check';
 import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
+import { install_symbol_filters } from 'frontend/utils/symbol_filters';
+import { cancelLeftoverSpeakModeWork, cancelLeftoverSpeakModeWorkBeforeTest } from './helpers/speak-mode-leftovers';
 
 QUnit.config.testTimeout = 15000;
+
+// The SVG symbol filters are part of every real page before a test could look (app/utils/symbol_filters.js; the app's
+// initializer adds them on its first boot). Added here too, so the test page matches and the leak check's body
+// snapshot holds them instead of charging the first test that boots the app.
+install_symbol_filters();
 
 // Records which test queued each Ember Data fetch (so setupTest fails only the test that queued one), and
 // the opt-in fetch probe `?probeDelay=<ms>` (ember test --query "probeDelay=1500"; used by
@@ -48,6 +55,10 @@ QUnit.hooks.afterEach(function(assert) {
     assert.pushResult({ result: false, actual: 'another listener', expected: 'the harness [owner-gone] listener', message: 'this test left the owner-gone listener swapped out (restore its recorder in a finally block or afterEach); the harness listener is now back' });
   }
 });
+// Stops a test's leftover speak-mode work (sync.message re-sends, the fullscreen check): see
+// tests/helpers/speak-mode-leftovers.js for what each hook catches and its limits.
+QUnit.hooks.beforeEach(cancelLeftoverSpeakModeWorkBeforeTest);
+QUnit.hooks.afterEach(cancelLeftoverSpeakModeWork);
 QUnit.done(function() {
   // eslint-disable-next-line no-console
   console.warn(`[owner-gone] ${ownerGoneSkips.length} piece(s) of late work skipped after their app was torn down`);
@@ -172,6 +183,9 @@ import 'frontend/tests/unit/utils/dashboard-sections-test';
 import 'frontend/tests/unit/utils/session-user-wait-test';
 import 'frontend/tests/unit/routes/setup-retired-test';
 import 'frontend/tests/unit/routes/board-cold-boot-view-test';
+import 'frontend/tests/unit/controllers/application-beta-feedback-off-boards-test';
+import 'frontend/tests/unit/serializers/board-key-save-test';
+import 'frontend/tests/unit/controllers/board-save-by-address-test';
 /* eslint-enable ember/no-test-import-export */
 
 // loadTests: false — we already pre-loaded all test modules above

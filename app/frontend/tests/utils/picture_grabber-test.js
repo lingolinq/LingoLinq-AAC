@@ -17,6 +17,8 @@ import {
   stubNavigatorGetUserMedia
 } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
+import modal from '../../utils/modal';
+import { cancel_pending_media, when_media_settled, has_live_media, reset_pending_media } from '../../utils/pending_media';
 import contentGrabbers from '../../utils/content_grabbers';
 import editManager from '../../utils/edit_manager';
 import persistence from '../../utils/persistence';
@@ -362,8 +364,10 @@ describe('pictureGrabber', function() {
       });
     });
     it('should fail creating an image if no meta information provided', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -379,11 +383,16 @@ describe('pictureGrabber', function() {
       stubRemoteUploadAjax();
       pictureGrabber.select_image_preview();
       waitsFor(function() { return alerted; });
-      runs();
+      runs(function() {
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
     });
     it('should fail creating an image if the upload fails', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -404,11 +413,35 @@ describe('pictureGrabber', function() {
       waitsFor(function() { return alerted; });
       runs(function() {
         expect(button_set).toEqual(false);
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
+    });
+    it('should name the button in the in-app message when its picture does not upload', function() {
+      var message = null;
+      stub(window, 'alert', function() { });
+      stub(modal, 'error', function(msg) { message = msg; });
+      controller.set('model.label', 'cup');
+      pictureGrabber.setup(button, controller);
+      controller.set('image_preview', tinyDataPreview);
+      queryLog.defineFixture({
+        method: 'POST',
+        type: 'image',
+        compare: function(s) { return s.get('data_url') == 'data:image/png;base64,MA=='; },
+        response: RSVP.resolve({image: {id: '123', url: null, pending: true}, meta: {remote_upload: {data_url: "/api", upload_url: "http://upload.com/", success_url: "/success", upload_params: {a: "1", b: "2"}}}})
+      });
+      stubRemoteUploadAjax({uploadReject: true});
+      pictureGrabber.select_image_preview().then(function() {}, function() {});
+      waitsFor(function() { return message; });
+      runs(function() {
+        expect(message).toEqual("The new picture for \"cup\" did not upload, so the button was not changed.");
       });
     });
     it('should fail creating an image if the confirmation step fails', function() {
-      var alerted = false;
-      stub(window, 'alert', function() { alerted = true; });
+      var alerted = false, blocked = false, message = null;
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): the failure is now the app's error toast, not a blocking alert.
+      stub(window, 'alert', function() { blocked = true; });
+      stub(modal, 'error', function(msg) { message = msg; alerted = true; });
       pictureGrabber.setup(button, controller);
       controller.set('image_preview', tinyDataPreview);
       var button_set = false;
@@ -424,7 +457,10 @@ describe('pictureGrabber', function() {
       stubRemoteUploadAjax({successResponse: {confirmed: false}});
       pictureGrabber.select_image_preview();
       waitsFor(function() { return alerted; });
-      runs();
+      runs(function() {
+        expect(message).toEqual("The new picture did not upload, so the button was not changed.");
+        expect(blocked).toEqual(false);
+      });
     });
     it('should send a pending image to the remote file storage', function() {
       pictureGrabber.setup(button, controller);
@@ -488,6 +524,155 @@ describe('pictureGrabber', function() {
       pictureGrabber.select_image_preview();
       waitsFor(function() { return correct_license; });
       runs();
+    });
+
+    describe('pending_image on the button the save started from', function() {
+      var startSave = function(save, changes) {
+        pictureGrabber.setup(button, controller);
+        controller.set('image_preview', {url: 'https://example.com/test-picked.png', width: 100, height: 100});
+        stub(pictureGrabber, 'save_image_preview', function() { return save.promise; });
+        stub(editManager, 'change_button', function(id, args) { changes.push({id: id, image_id: args.image_id}); });
+        var state = {settled: false};
+        pictureGrabber.select_image_preview().then(function() { state.settled = true; }, function() { state.settled = true; });
+        return state;
+      };
+      var savedImage = function() {
+        return EmberObject.create({id: '123', url: 'https://example.com/test-picked.png'});
+      };
+
+      it('should clear pending_image after a successful save while settings stay open', function() {
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        expect(model.get('pending_image')).toEqual(true);
+        save.resolve(savedImage());
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(model.get('pending_image')).toEqual(false);
+          expect(model.get('image.id')).toEqual('123');
+          expect(changes[0]).toEqual({id: '456', image_id: '123'});
+        });
+      });
+
+      it('should clear pending_image after a failed save while settings stay open', function() {
+        stub(window, 'alert', function() { });
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        expect(model.get('pending_image')).toEqual(true);
+        save.reject({error: 'test failure'});
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(model.get('pending_image')).toEqual(false);
+          expect(changes.length).toEqual(0);
+        });
+      });
+
+      it('should clear pending_image when settings close before the save succeeds', function() {
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        expect(model.get('pending_image')).toEqual(true);
+        controller.destroy();
+        save.resolve(savedImage());
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(changes[0]).toEqual({id: '456', image_id: '123'});
+          expect(model.get('pending_image')).toEqual(false);
+        });
+      });
+
+      it('should clear pending_image when settings close before the save fails', function() {
+        stub(window, 'alert', function() { });
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        expect(model.get('pending_image')).toEqual(true);
+        controller.destroy();
+        save.reject({error: 'test failure'});
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(changes.length).toEqual(0);
+          expect(model.get('pending_image')).toEqual(false);
+        });
+      });
+
+      it('should leave the next button\'s settings alone when the first save finishes after moving on', function() {
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        var nextController = EmberObject.create({model: EmberObject.create({id: '789'})});
+        controller.destroy();
+        pictureGrabber.setup(button, nextController);
+        nextController.set('image_preview', {url: 'https://example.com/test-next.png', license: {type: 'private'}});
+        save.resolve(savedImage());
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(changes[0]).toEqual({id: '456', image_id: '123'});
+          expect(model.get('pending_image')).toEqual(false);
+          expect(nextController.get('image_preview.url')).toEqual('https://example.com/test-next.png');
+          expect(nextController.get('model.image')).toEqual(undefined);
+          expect(nextController.get('model.pending_image')).toEqual(undefined);
+        });
+      });
+
+      it('should keep pending_image set while an edited image saves', function() {
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        pictureGrabber.setup(button, controller);
+        controller.set('image_preview', {url: 'https://example.com/test-picked.png', editor: true, license: {type: 'private'}});
+        stub(pictureGrabber, 'edited_image_data', 'data:image/png;base64,MA==');
+        stub(pictureGrabber, 'save_image_preview', function() { return save.promise; });
+        stub(editManager, 'change_button', function(id, args) { changes.push({id: id, image_id: args.image_id}); });
+        var settled = false;
+        pictureGrabber.select_image_preview().then(function() { settled = true; }, function() { settled = true; });
+        expect(model.get('pending_image')).toEqual(true);
+        save.resolve(savedImage());
+        waitsFor(function() { return settled; });
+        runs(function() {
+          expect(changes[0]).toEqual({id: '456', image_id: '123'});
+          expect(model.get('pending_image')).toEqual(false);
+        });
+      });
+
+      it('should not apply a picture whose upload was cancelled', function() {
+        var save = RSVP.defer();
+        var changes = [];
+        var model = controller.get('model');
+        var state = startSave(save, changes);
+        expect(has_live_media()).toEqual(true);
+        cancel_pending_media();
+        save.resolve(savedImage());
+        waitsFor(function() { return state.settled; });
+        runs(function() {
+          expect(changes.length).toEqual(0);
+          expect(model.get('image')).toEqual(undefined);
+          expect(model.get('pending_image')).toEqual(false);
+          reset_pending_media();
+        });
+      });
+
+      it('should report a failed pick as failed and a saved pick as landed', function() {
+        stub(window, 'alert', function() { });
+        var save = RSVP.defer();
+        var changes = [];
+        var result = null;
+        var state = startSave(save, changes);
+        when_media_settled().then(function(res) { result = res; });
+        save.reject({error: 'test failure'});
+        waitsFor(function() { return state.settled && result; });
+        runs(function() {
+          expect(result.failed).toEqual(1);
+          expect(result.landed).toEqual(0);
+          reset_pending_media();
+        });
+      });
     });
 
     describe('save_image_preview', function() {
@@ -807,6 +992,81 @@ describe('pictureGrabber', function() {
             expect(posted.preserve).toEqual(true);
             expect(res.image && res.image.get('id')).toEqual('1_9147');
             // the placeholder is left alone, not saved as the user's choice
+            expect(res.image === placeholder).toEqual(false);
+            expect(placeholder.get('preserve_source_image')).toNotEqual(true);
+          });
+        });
+
+        // Offline, a picture loaded with a board has no permissions (board.rb), and the offline save
+        // answers without them, so a refusal at sync would go unseen and drop the choice (mobile #3 F5).
+        it('offline, a picture loaded with a board gets a copy the person owns', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/offline-1.png';
+          var shared = push_image('1_9160', url);
+          // what the offline store answers an update with: the local copy, still without permissions
+          expect_put('1_9160', {id: '1_9160', url: url, preserve_source_image: true});
+          var posted = expect_post(url, '1_9161');
+          var was_online = persistence.get('online');
+          persistence.set('online', false);
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            persistence.set('online', was_online);
+            expect(res.error).toEqual(undefined);
+            expect(requests('PUT').length).toEqual(0);
+            expect(requests('POST').length).toEqual(1);
+            expect(posted.preserve).toEqual(true);
+            expect(res.image && res.image.get('id')).toEqual('1_9161');
+            expect(shared.get('preserve_source_image')).toNotEqual(true);
+          });
+        });
+
+        it('online, a picture loaded with a board is still updated in place', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/online-1.png';
+          push_image('1_9162', url);
+          expect_put('1_9162', {id: '1_9162', url: url, preserve_source_image: true, permissions: {edit: true}});
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(res.error).toEqual(undefined);
+            expect(requests('POST').length).toEqual(0);
+            expect(res.image && res.image.get('id')).toEqual('1_9162');
+          });
+        });
+
+        // A placeholder (utils/button.js) is the only record for the URL when the picture is already
+        // shown on a loaded board. It has no content_type, and saving it would POST a record that
+        // already carries a server id, which the server refuses with a 400 (images_controller#create).
+        it('creates a new record when only a placeholder matches', function() {
+          pictureGrabber.setup(button, controller);
+          var url = 'https://example.com/placeholder-16.png';
+          var placeholder = LingoLinq.store.createRecord('image', {url: url});
+          placeholder.set('id', '1_9150');
+          placeholder.set('incomplete', true);
+          var posted = {};
+          queryLog.defineFixture({
+            method: 'POST',
+            type: 'image',
+            compare: function(s) {
+              if(s.get('url') == url) {
+                posted.count = (posted.count || 0) + 1;
+                posted.record = s;
+                posted.content_type = s.get('content_type');
+                return true;
+              }
+              return false;
+            },
+            response: RSVP.resolve({image: {id: '1_9151', url: url, preserve_source_image: true, permissions: {edit: true}}})
+          });
+          var res = pick(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(res.error).toEqual(undefined);
+            expect(posted.count).toEqual(1);
+            expect(posted.record === placeholder).toEqual(false);
+            expect(!!posted.content_type).toEqual(true);
+            expect(res.image && res.image.get('id')).toEqual('1_9151');
             expect(res.image === placeholder).toEqual(false);
             expect(placeholder.get('preserve_source_image')).toNotEqual(true);
           });

@@ -17,6 +17,8 @@
 @use "reports";
 @use "classic-home";
 @use "view-switcher";
+@use "auto-symbol-status";
+@use "grid-size-choice";
 
 // All design-token variables ($brand-*, $color-*, $aac-*, $la-*, $cat-*,
 // $nav_*, $page-footer-*, $ll-bento-*) live in _variables.scss above.
@@ -8740,7 +8742,7 @@ body > .popover.bottom {
 }
 
 /* Colored mode: white backing INSIDE the symbol's own outline. The
-   ll-symbol-white-backing SVG filter (index.html) floods white, clips it to
+   ll-symbol-white-backing SVG filter (utils/symbol_filters.js) floods white, clips it to
    the symbol's own alpha, then draws the symbol on top — so transparent /
    anti-aliased regions don't bleed the button fill, while white never extends
    past the symbol's outline (no halo, no square). Mirrors the board-detail
@@ -9916,6 +9918,14 @@ body.pretty_loader #loading_box {
     width: 100%;
     font-size: 25px;
     margin-bottom: 5px;
+  }
+  /* The full-width upload button cannot share a line with "Record Video", so an inline
+     .file_select_holder splits across two lines and its overlaid file input is sized from
+     the empty first fragment (0px wide). As a block it holds the button whole and the
+     input covers it, so a click opens the file picker instead of submitting the
+     surrounding note form (tests/integration/components/video-recorder-upload-test.js). */
+  .file_select_holder {
+    display: block;
   }
 }
 /* Applied in: index.hbs, dashboard/authenticated-view.hbs - main_columns class on index_view div */
@@ -33299,13 +33309,6 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   font-size: 20px;
   font-weight: 700;
 }
-.la-sync-details-summary-num {
-  font-size: 40px;
-  font-weight: 800;
-  color: $brand-verdigris-ink;
-  font-variant-numeric: tabular-nums;
-  margin-right: 6px;
-}
 .la-sync-details-summary-line {
   margin: 6px 0 0;
   font-size: 16px;
@@ -33320,10 +33323,6 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 }
 .la-sync-details-bar--thin {
   height: 6px;
-}
-/* The summary band's bar: the status line follows it, then the grey details. */
-.la-sync-details-bar--summary {
-  margin-bottom: 14px;
 }
 .la-sync-details-bar-fill {
   display: block;
@@ -33586,7 +33585,11 @@ $la-sync-ready-tint: #e3f4f1;
   font-weight: 600;
   white-space: nowrap;
 }
+/* Pinned to the head's last column on its first row, so a card without a status pill (a sync that has not finished,
+   components/sync-details.js unfinished_card) keeps the chevron at the right, as do the stacked narrow cards. */
 .la-sync-card-chevron {
+  grid-column: -2 / -1;
+  grid-row: 1;
   color: $brand-slate-blue;
   transition: transform 0.2s ease;
 }
@@ -58566,7 +58569,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     border-radius: 12px !important;
     box-shadow: 0 1px 3px rgba($indigo, 0.06);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    color: $indigo !important;
+    /* Navy by default. `--btn-label-color` is set by utils/bound_classes.js#add_rule only
+       for a fill dark enough that white is the readable text color, where navy cannot be
+       read (measured 1.0 to 1.5 to 1 on black, KAN-179). */
+    color: var(--btn-label-color, $indigo) !important;
   }
   /* Interior padding on the <a class="button"> link element, for anything that flows.
      It does NOT inset the img_holder or the button-label-holder: those are absolutely
@@ -58760,7 +58766,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
 
   .board .button .button-label {
     font-weight: 700 !important;
-    color: $indigo !important;
+    // Same variable as `.board .button` above: white on a dark fill, navy otherwise.
+    color: var(--btn-label-color, $indigo) !important;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   }
 
@@ -59739,18 +59746,33 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   /* SUPPORT: a LIGHT, ROUND button with a DARK icon (2026-10-12, requested: "on basic view board-alt,
      make the support icon light and its bg transparent", then "actually make its bg light and its icon
      dark and make its bg round"). It was one of the glass controls listed above (a dark translucent
-     square with a dark icon on the dark bar), so it left that list. 36px: the 25px icon with room around
-     it, a comfortable target in the header row. */
+     square with a dark icon on the dark bar), so it left that list. The painted circle stays 36px.
+     The hit target is 44px: the ::after below reaches 4px past the border box. position:relative
+     makes that pseudo's containing block this link, not the fixed header. padding:0 keeps the
+     padding edge on the border edge. The <=1024px rule
+     `#inner_header .ll-bento-help-btn--support { padding: 4px }` would otherwise pull the
+     padding edge in, and the 4px slop would stop at the painted edge. The 4px horizontal
+     margin keeps that ring off the settings gear: #identity is a flex row with no gap, the
+     gear is the next sibling, and the <=1024px margin on this link is only 2px. */
   #inner_header:has(#nav_header) .ll-bento-help-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    position: relative !important;
     width: 36px !important;
     height: 36px !important;
+    margin-left: 4px !important;
+    margin-right: 4px !important;
+    padding: 0 !important;
     border-radius: 50% !important;
     background: rgba(255, 255, 255, 0.92) !important;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
     color: $la-navy !important;
+    &::after {
+      content: '';
+      position: absolute !important;
+      inset: -4px !important;
+    }
     .ll-bento-help-btn__icon,
     .ll-bento-help-btn__support-icon {
       color: $la-navy !important;
@@ -60443,6 +60465,24 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   color: var(--md-muted);
   font-size: 18px;
   line-height: 1.5;
+}
+/* "Boards on This Device" status line (components/device-boards-grid.hbs). Its top margin collapses with the boards
+   header's 20px bottom margin, so -8px puts it 12px under the header's divider; 16px keeps it off the tiles. */
+.ub-boards-page__device-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: -8px 0 16px;
+  color: var(--md-muted);
+  font-size: 18px;
+  line-height: 1.5;
+}
+.ub-boards-page__device-note-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  color: var(--md-teal, $brand-verdigris);
 }
 .board-picker__tabs,
 .ub-boards-page__tabs {
@@ -74765,7 +74805,7 @@ span.md-board-detail-modeling-btn--badge {
   transition: opacity 180ms ease, filter 180ms ease;
 }
 /* Colored mode: white backing INSIDE the symbol's own outline. The
-   ll-symbol-white-backing SVG filter (index.html) floods white, clips it to
+   ll-symbol-white-backing SVG filter (utils/symbol_filters.js) floods white, clips it to
    the symbol's own alpha, then draws the symbol on top — so transparent /
    anti-aliased regions don't bleed the Fitzgerald card color, while white
    never extends past the symbol's outline (no halo, no square). Because the
@@ -77220,10 +77260,11 @@ span.md-board-detail-modeling-btn--badge {
         to read as a cell rather than a hole in the board.
      Both go in one `background:` shorthand so the !important wins
      against any earlier base rule reliably.
-     Navy (dark) wash: correct when the cell sits on a LIGHT surface — i.e. EDIT
-     mode (its board panel stays $surface-200) and the default. SPEAK mode
-     darkens the canvas, so it OVERRIDES this with a white wash (rule below) so
-     empty cells don't read as holes; dark mode does likewise. */
+     Navy (dark) wash: correct only where the cell sits on a LIGHT surface. The
+     board canvas is dark in both SPEAK and EDIT mode (edit's
+     .md-board-detail-main is rgb(55,65,81), checked 2026-12-01), so the rule
+     below gives both a white wash; without it, empty cells in edit mode were
+     invisible (#1399 section 5). Dark mode has its own rule. */
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.10) 0.8px, transparent 1.2px) 0 0 / 10px 10px,
     rgba($la-navy, 0.04) !important;
@@ -77250,11 +77291,11 @@ span.md-board-detail-modeling-btn--badge {
     linear-gradient(180deg, rgba(255, 255, 255, 0.043) 0%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.067) 100%),
     rgba(255, 255, 255, 0.08) !important;
 }
-/* SPEAK mode (light) + the create-board-new live preview: the board canvas
-   (.md-board-detail-main / .new-board-mockup-wrap) is the $brand-charcoal-dark
-   surface, so the base rule's navy wash would make empty cells read as holes.
-   Lift them with a white wash instead. Scoped to speak + light so EDIT (light
-   board panel) keeps the navy wash and dark mode keeps its own; the preview is
+/* SPEAK and EDIT mode (light) + the create-board-new live preview: the board
+   canvas (.md-board-detail-main / .new-board-mockup-wrap) is dark in all three,
+   so the base rule's navy wash would make empty cells read as holes (in edit
+   mode they could not be seen at all, #1399 section 5). Lift them with a white
+   wash instead. Scoped to light so dark mode keeps its own; the preview is
    listed explicitly because it has no .md-shell--board-detail ancestor.
    !important + higher specificity beat the base rule's !important.
 
@@ -77276,7 +77317,7 @@ span.md-board-detail-modeling-btn--badge {
    defined fill (and the "is the wash light enough" regression guard in
    e2e/create-board-new-theme.spec.js keeps working). Both modes use the same
    shape, scaled to their own alpha budget. */
-.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
+.md-shell--board-detail:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
 .new-board-mockup-wrap:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty {
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.20) 1.1px, transparent 1.6px) 0 0 / 14px 14px,
@@ -80506,6 +80547,15 @@ span.md-board-detail-modeling-btn--badge {
 }
 @media (prefers-reduced-motion: reduce) {
   .md-modal-spinner { animation: none; }
+}
+/* The board Save waiting dialog's message (components/save-waiting.hbs). Its own rule rather than
+   .md-modal-message so it can be read at AAC size (about 30% above the 16px modal default) without
+   overriding the shared modal style. */
+.save-waiting__message {
+  font-size: 21px;
+  color: $brand-charcoal-blue;
+  line-height: 1.5;
+  margin: 0 0 12px;
 }
 /* WARNING CALLOUT -- the whole message on the Save Board completeness dialogs, not a token
    inside it. This is the sentence standing between someone and an empty or half-built board,

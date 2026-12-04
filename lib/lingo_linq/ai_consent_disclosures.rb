@@ -166,7 +166,7 @@ module LingoLinq
     # Version 2 (2026-11-19, #1136). AI board suggestions and focus words are now
     # covered by this consent, so a withdrawal stops them too. Version 1 said they
     # were outside it. Everything not overridden here is unchanged from version 1:
-    # same companies, same model, same retention windows, and AI-drafted
+    # same companies and the same model, and AI-drafted
     # evaluation narration is still inactive.
     V2 = V1.merge(
       'effective_date' => '2026-11-19',
@@ -191,7 +191,19 @@ module LingoLinq
         'it is switched on in future it would be covered by this same withdrawal. ' \
         'Withdrawing consent cannot retract or delete anything already sent before the ' \
         'withdrawal; it only stops future sending. The rest of LingoLinq (boards, sync, ' \
-        'messaging) keeps working normally without AI features.'
+        'messaging) keeps working normally without AI features.',
+      # One 12-month window for every account (#1282, 2026-11-29). Shorter than what
+      # version 2 first said, so the version is not bumped (Scot, 2026-11-10); version 1
+      # keeps the text it had when version 2 replaced it. Only the window changes: the stated purpose
+      # ("kept for auditing") is what families agreed to, so it stays until a new version.
+      'retention' => V1['retention'].reject { |key, _| %w[lingolinq_general lingolinq_children lingolinq_eu].include?(key) }.merge(
+        'lingolinq_window' => {
+          'window_months' => 12,
+          'enforced' => true,
+          'note' => "LingoLinq's own record of each AI request is deleted 12 months after it " \
+            'is created, for every account, by a daily job (AiApiLog.purge_old_logs!).'
+        }.freeze
+      ).freeze
     ).freeze
 
     REGISTRY = { 1 => V1, 2 => V2 }.freeze

@@ -212,6 +212,21 @@ describe Api::IntegrationsController, :type => :controller do
       expect(json).to_not eq(nil)
       expect(json['integration']['id']).to eq(ui.global_id)
     end
+
+    # Rendering a custom integration asks its device for tokens, and Device#tokens mints one
+    # when the device has none. After removal that would give the disabled device a new key
+    # and, for an integration under a day old, return it in the response.
+    it "should not mint or return a token for the custom integration it deleted" do
+      token_user
+      ui = UserIntegration.create(:user_id => @user.id, :settings => {'custom_integration' => true})
+      ui.device.generate_token!
+      delete 'destroy', params: {'id' => ui.global_id}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['integration']['access_token']).to eq(nil)
+      expect(json['integration']['refresh_token']).to eq(nil)
+      expect(ui.device.reload.settings['keys']).to eq([])
+    end
   end
   
   describe "get 'show'" do
@@ -698,6 +713,16 @@ describe Api::IntegrationsController, :type => :controller do
     end
   end
 
+  describe "domain_settings enabled_frontend_features injection" do
+    it "sends the system default list and does not write it onto the cached domain blob" do
+      allow(SystemFeatureSettings).to receive(:default_enabled_features).and_return(['google_sso'])
+      get 'domain_settings'
+      json = JSON.parse(response.body)
+      expect(json['settings']['enabled_frontend_features']).to eq(['google_sso'])
+      expect((JsonApi::Json.current_domain['settings'] || {})).not_to have_key('enabled_frontend_features')
+    end
+  end
+
   # The layout (app/views/layouts/application.html.erb) injects window.domain_settings
   # via exactly these helpers; test them directly so the primary (server-render)
   # delivery path is covered, not only the JSON endpoint.
@@ -724,6 +749,13 @@ describe Api::IntegrationsController, :type => :controller do
     it "uses the Accept-Language header as the jurisdiction signal (no org/domain signal wired)" do
       request.headers['Accept-Language'] = 'pl-PL,pl;q=0.9'
       expect(controller.send(:jurisdiction_signal_for_request)).to eq('pl-PL,pl;q=0.9')
+    end
+  end
+
+  describe "#enabled_frontend_features_injection (layout data source)" do
+    it "returns the system default list" do
+      allow(SystemFeatureSettings).to receive(:default_enabled_features).and_return(['google_sso'])
+      expect(controller.send(:enabled_frontend_features_injection)).to eq({ 'enabled_frontend_features' => ['google_sso'] })
     end
   end
 end

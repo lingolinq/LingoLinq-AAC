@@ -1,7 +1,10 @@
 name: PR + Issue Aging Digest
 
-# Daily digest of open PRs and issues bucketed by age. Posts to Google
-# Chat. Skips silently if every bucket is empty (don't be noisy).
+# Weekly (Monday) digest of open PRs and issues bucketed by age. Posts to
+# Google Chat. Daily posting repeated a number that barely moved, and the
+# CEO daily brief email already carries a one-line PR aging count.
+# The Chat card lists PRs only; issue counts go to the step summary.
+# Skips the post when no PR is older than 7 days (don't be noisy).
 #
 # Excluded from buckets:
 #   - PRs/issues with the `wip` label
@@ -13,14 +16,20 @@ name: PR + Issue Aging Digest
 #
 # MANUAL TRIGGER:
 #   gh workflow run aging-digest.yml
+#   gh workflow run aging-digest.yml -f force=true   # post even if no PR is over 7 days
 
 on:
   schedule:
-    # Daily 08:30 America/Los_Angeles == 15:30 UTC during PDT,
+    # Mondays 08:30 America/Los_Angeles == 15:30 UTC during PDT,
     # 16:30 UTC during PST. We pick 15:30 UTC; same trade-off as the
     # weekly release workflow.
-    - cron: '30 15 * * *'
+    - cron: '30 15 * * 1'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Post the card even if no PR is older than 7 days'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -92,9 +101,10 @@ jobs:
           IS14_N=$(echo "$IS_GT14" | jq 'length')
           IS7_N=$( echo "$IS_GT7"  | jq 'length')
           IS3_N=$( echo "$IS_GT3"  | jq 'length')
-          TOTAL=$((PR14_N + PR7_N + PR3_N + IS14_N + IS7_N + IS3_N))
+          # PRs waiting over 7 days (the > 14 and > 7 buckets). Gates the post.
+          PR_ATTN=$((PR14_N + PR7_N))
 
-          echo "total=$TOTAL" >> $GITHUB_OUTPUT
+          echo "pr_attn=$PR_ATTN" >> $GITHUB_OUTPUT
           echo "pr14=$PR14_N" >> $GITHUB_OUTPUT
           echo "pr7=$PR7_N"   >> $GITHUB_OUTPUT
           echo "pr3=$PR3_N"   >> $GITHUB_OUTPUT
@@ -121,9 +131,6 @@ jobs:
           PR14_W=$(fmt_widgets "$PR_GT14")
           PR7_W=$( fmt_widgets "$PR_GT7")
           PR3_W=$( fmt_widgets "$PR_GT3")
-          IS14_W=$(fmt_widgets "$IS_GT14")
-          IS7_W=$( fmt_widgets "$IS_GT7")
-          IS3_W=$( fmt_widgets "$IS_GT3")
 
           DATE=$(date -u +%Y-%m-%d)
 
@@ -134,8 +141,8 @@ jobs:
               "cardId": "aging-digest-${DATE}",
               "card": {
                 "header": {
-                  "title": "📋 PR + Issue Aging Digest",
-                  "subtitle": "${DATE} · ${TOTAL} stale items"
+                  "title": "📋 PR Aging Digest",
+                  "subtitle": "${DATE} · ${PR_ATTN} PRs waiting over 7 days"
                 },
                 "sections": [
                   {
@@ -155,24 +162,6 @@ jobs:
                     "collapsible": true,
                     "uncollapsibleWidgetsCount": 5,
                     "widgets": ${PR3_W}
-                  },
-                  {
-                    "header": "Issues > 14 days (${IS14_N})",
-                    "collapsible": true,
-                    "uncollapsibleWidgetsCount": 5,
-                    "widgets": ${IS14_W}
-                  },
-                  {
-                    "header": "Issues > 7 days (${IS7_N})",
-                    "collapsible": true,
-                    "uncollapsibleWidgetsCount": 5,
-                    "widgets": ${IS7_W}
-                  },
-                  {
-                    "header": "Issues > 3 days (${IS3_N})",
-                    "collapsible": true,
-                    "uncollapsibleWidgetsCount": 5,
-                    "widgets": ${IS3_W}
                   }
                 ]
               }
@@ -180,14 +169,16 @@ jobs:
           }
           EOF
 
-      - name: Skip if all buckets empty
+      - name: Skip if no PR is older than 7 days
         id: gate
         run: |
-          if [ '${{ steps.build.outputs.total }}' = '0' ]; then
-            echo "::notice::No stale PRs or issues, skipping post"
-            echo "post=false" >> $GITHUB_OUTPUT
-          elif [ '${{ github.event_name }}' = 'workflow_dispatch' ]; then
+          # inputs.force is only set on a manual run; on a schedule it is empty.
+          if [ '${{ inputs.force }}' = 'true' ]; then
+            echo "::notice::Manual run with force, posting regardless of PR age"
             echo "post=true" >> $GITHUB_OUTPUT
+          elif [ '${{ steps.build.outputs.pr_attn }}' = '0' ]; then
+            echo "::notice::No PRs waiting over 7 days, skipping post"
+            echo "post=false" >> $GITHUB_OUTPUT
           else
             echo "post=true" >> $GITHUB_OUTPUT
           fi
@@ -201,8 +192,16 @@ jobs:
             echo "::warning::GOOGLE_CHAT_WEBHOOK_AUTOMATION not set, skipping post"
             exit 0
           fi
-          curl -fsS -X POST -H 'Content-Type: application/json' \
-            -d @/tmp/card.json "$WEBHOOK_URL" > /dev/null
+          # On an HTTP error, print only Google's status and message from the
+          # response body, never the raw body or the webhook URL.
+          rm -f /tmp/chat-response.json
+          if ! curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' \
+              -d @/tmp/card.json -o /tmp/chat-response.json "$WEBHOOK_URL"; then
+            MSG=$(jq -r '"\(.error.status // "UNKNOWN"): \(.error.message // "no message")"' \
+              /tmp/chat-response.json 2>/dev/null || echo "no JSON error body")
+            echo "::error::Google Chat post of the digest card failed: $MSG"
+            exit 1
+          fi
           echo "Aging digest posted"
 
       - name: Notify Google Chat -- failed
@@ -211,9 +210,19 @@ jobs:
           WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_WEBHOOK_AUTOMATION }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
+          # The post step may have hit the same webhook a moment ago; a 429
+          # followed straight after a failed post on 2026-12-01.
+          sleep 2
           RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           BODY=$(jq -n --arg text "❌ *Aging digest workflow FAILED*"$'\n'"<${RUN_URL}|View run logs>" '{text: $text}')
-          curl -fsS -X POST -H 'Content-Type: application/json' -d "$BODY" "$WEBHOOK_URL" > /dev/null
+          rm -f /tmp/chat-failure-response.json
+          if ! curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' \
+              -d "$BODY" -o /tmp/chat-failure-response.json "$WEBHOOK_URL"; then
+            MSG=$(jq -r '"\(.error.status // "UNKNOWN"): \(.error.message // "no message")"' \
+              /tmp/chat-failure-response.json 2>/dev/null || echo "no JSON error body")
+            echo "::error::Google Chat post of the failure notice failed: $MSG"
+            exit 1
+          fi
 
       - name: Summary
         if: always()

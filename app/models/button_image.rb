@@ -227,7 +227,10 @@ class ButtonImage < ApplicationRecord
         self.settings['data_uri'] = data_url
         clear_upload_failure
       end
-      process_url(params['url'], non_user_params) if params['url'] && params['url'].match(/^http/)
+      if params['url'] && params['url'].match(/^http/)
+        drop_replaced_failed_copy if data_url.blank? # the old copy is the picture being replaced (uploadable.rb)
+        process_url(params['url'], non_user_params)
+      end
       # Security: only ever store an image/* content type. Anything else
       # (text/html, application/*, …) is coerced to image/png so a client-supplied
       # type can't ride through to the S3 object's Content-Type and get served

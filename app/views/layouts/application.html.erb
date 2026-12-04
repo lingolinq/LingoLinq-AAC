@@ -1,8 +1,11 @@
 <!DOCTYPE html>
-<html lang="<%= I18n.locale %>" <%= "itemscope itemtype='http://schema.org/Article'" if @meta_record %>>
+<%# The public request host, not Rails.env or a shared deploy setting, owns the tab label. %>
+<% tab_environment = environment_tab_label
+   tab_suffix = tab_environment ? " [#{tab_environment}]" : '' %>
+<html lang="<%= I18n.locale %>" <%= "itemscope itemtype='http://schema.org/Article'" if @meta_record %><% if tab_environment %> data-tab-environment="<%= tab_environment %>"<% end %>>
 <head>
   <% if @meta_record %>
-    <title><%= @meta_record.title %></title>
+    <title><%= @meta_record.title %><%= tab_suffix %></title>
     <meta name="description" content="<%= @meta_record.summary %>" />
 
     <!-- Google Authorship and Publisher Markup -->
@@ -42,7 +45,7 @@
     <meta property="fb:admins" content="Facebook numberic ID" />
     -->
   <% else %>
-    <title><%= app_name %></title>
+    <title><%= app_name %><%= tab_suffix %></title>
   <% end %>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -61,7 +64,7 @@
   <%# window.domain_settings must be defined in <head> so it runs before application.js (deferred or dynamically inserted in boards/index). %>
   <% if @domain_overrides && @domain_overrides['settings'] %>
     <script type="text/javascript">
-      window.domain_settings = <%= (@domain_overrides['settings'] || {}).merge(coppa_consent_age_injection).to_json.html_safe %>;
+      window.domain_settings = <%= (@domain_overrides['settings'] || {}).merge(coppa_consent_age_injection).merge(enabled_frontend_features_injection).to_json.html_safe %>;
       window.domain_settings['domain'] = "<%= j((@domain_overrides['domain'].presence || @domain_overrides['host']).to_s) %>";
     </script>
   <% end %>
@@ -69,15 +72,37 @@
     <%= stylesheet_link_tag @domain_overrides['css'] %>
   <% end %>
   <!-- Tab icon - app logo (?v= forces cache refresh when changing favicon) -->
-  <link rel="icon" href="/images/LL_Logo_Light_Muted_favicon.png?v=6" type="image/png" />
+  <% if tab_environment == 'DEV' %>
+    <link rel="icon" href="/images/favicon-dev.svg" type="image/svg+xml" sizes="any" />
+  <% elsif tab_environment == 'STAGING' %>
+    <link rel="icon" href="/images/favicon-staging.svg" type="image/svg+xml" sizes="any" />
+  <% else %>
+    <link rel="icon" href="/images/LL_Logo_Light_Muted_favicon.png?v=6" type="image/png" />
+  <% end %>
   <!-- Add to Home Screen: iOS/Android read apple-touch-icon. 180x180 is the
        current iPhone size. Root-relative paths so staging matches production.
-       ?v=7 busts caches after replacing the old coral/teal icons. -->
+       ?v=7 busts caches after replacing the old coral/teal icons.
+       Dev and Staging get the same icons with their D or S badge (literal paths: the offline
+       shell's static-file list is checked against the hrefs written here). -->
+  <% if tab_environment == 'DEV' %>
+  <link rel="apple-touch-icon" href="/icons/logo-180-dev.png" />
+  <link rel="apple-touch-icon" href="/icons/logo-180-dev.png" sizes="180x180" />
+  <link rel="apple-touch-icon" href="/icons/logo-152-dev.png" sizes="152x152" />
+  <link rel="apple-touch-icon" href="/icons/logo-120-dev.png" sizes="120x120" />
+  <link rel="apple-touch-icon" href="/icons/logo-76-dev.png" sizes="76x76" />
+  <% elsif tab_environment == 'STAGING' %>
+  <link rel="apple-touch-icon" href="/icons/logo-180-staging.png" />
+  <link rel="apple-touch-icon" href="/icons/logo-180-staging.png" sizes="180x180" />
+  <link rel="apple-touch-icon" href="/icons/logo-152-staging.png" sizes="152x152" />
+  <link rel="apple-touch-icon" href="/icons/logo-120-staging.png" sizes="120x120" />
+  <link rel="apple-touch-icon" href="/icons/logo-76-staging.png" sizes="76x76" />
+  <% else %>
   <link rel="apple-touch-icon" href="/icons/logo-180.png?v=7" />
   <link rel="apple-touch-icon" href="/icons/logo-180.png?v=7" sizes="180x180" />
   <link rel="apple-touch-icon" href="/icons/logo-152.png?v=7" sizes="152x152" />
   <link rel="apple-touch-icon" href="/icons/logo-120.png?v=7" sizes="120x120" />
   <link rel="apple-touch-icon" href="/icons/logo-76.png?v=7" sizes="76x76" />
+  <% end %>
   <%# Offline app shell (lib/offline_shell.rb), read per request because the setting is per
       environment: app/frontend/app/utils/offline_shell.js registers the worker when this is true
       and removes it when it is false. Not in globals.js, which is fixed at asset precompile. %>

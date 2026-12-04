@@ -72,6 +72,14 @@ class ApplicationController < ActionController::Base
   end
   helper_method :compliance_kernel_injection
 
+  # Logged-out screens (login and register) have no user payload. This is the
+  # site default from SystemFeatureSettings, so an admin change shows up without
+  # a new asset build. Callers merge it into a fresh settings hash.
+  def enabled_frontend_features_injection
+    { 'enabled_frontend_features' => SystemFeatureSettings.default_enabled_features }
+  end
+  helper_method :enabled_frontend_features_injection
+
   # Best jurisdiction signal available for THIS request, using only signals that
   # already exist (no IP geolocation). This is best-effort BROWSER-LOCALE
   # detection: an explicit ?locale= param, then the Accept-Language header.
@@ -185,6 +193,11 @@ class ApplicationController < ActionController::Base
 
       as_user = params['as_user_id'] || request.headers['X-As-User-Id']
       if @api_user && as_user
+        # Masquerade (both branches below) needs the operator's own full sign-in (full_sign_in?).
+        if !full_sign_in?
+          api_error 400, {error: "Invalid masquerade attempt", user_id: as_user}
+          return false
+        end
         @linked_user = User.find_by_path(as_user)
         admin = Organization.admin
         if admin && admin.manager?(@api_user) && @linked_user
@@ -316,6 +329,33 @@ class ApplicationController < ActionController::Base
   def admin_support_actions_allowed?(user=@api_user)
     user && Organization.admin_manager?(user) && !user.valet_mode?
   end
+
+  # True when the request comes from the account holder's own full sign-in: a token this app
+  # issued (not one issued to a developer key or a connected integration), not a modeling (valet)
+  # sign-in, not disabled or waiting for its second-factor code, and, when the account uses 2FA,
+  # one that entered a code (Device#confirm_2fa! records last_otp). Under masquerade it checks
+  # the person acting (@true_user). It reads the device row itself because Device.check_token
+  # can answer from its token cache.
+  def full_sign_in?
+    actor = @true_user || @api_user
+    return false unless actor && @api_device_id && !actor.valet_mode?
+    device = Device.find_by_global_id(@api_device_id)
+    return false unless device && device.user_id == actor.id
+    return false if device.disabled? || (device.settings || {})['valet']
+    return false if device.user_integration_id || (device.developer_key_id || 0) != 0
+    two_factor = (device.settings || {})['2fa'] || {}
+    return false if two_factor['pending']
+    return false if actor.state_2fa[:required] && !two_factor['last_otp']
+    true
+  end
+
+  # An admin (User#admin?) acting through a full sign-in (full_sign_in?). Under masquerade the
+  # person acting (@true_user) must be an admin too. Admin pages and other admin-only entry points
+  # check this instead of the role alone.
+  def admin_sign_in?(user)
+    actor = @true_user || @api_user
+    !!(user && user.admin? && actor && actor.admin? && full_sign_in?)
+  end
   
   def api_error(status_code, hash)
     hash[:status] = status_code
@@ -424,9 +464,7 @@ class ApplicationController < ActionController::Base
   # said the guard "is inert until the flag is enabled"; that was true of the code and
   # false of the running system, which is the more dangerous direction to be wrong in.
   # Do not enable it here. Gates on EuJurisdiction.disclosure_required?
-  # (true for :eu AND :unknown, fail-safe), never the retention-column jurisdiction
-  # stamp (EuJurisdiction.retention_stamp, a different fail-safe direction -- see that
-  # method's own comment). Reads server-side state only
+  # (true for :eu AND :unknown, fail-safe). Reads server-side state only
   # (@api_user.article_50_disclosure_shown?), never a request field. Returns true (call
   # site should proceed) or false after rendering the 403 itself (via +api_error+,
   # `{error: 'article_50_disclosure_required'}`), mirroring the exists?/allowed?
@@ -571,5 +609,27 @@ class ApplicationController < ActionController::Base
   rescue => e
     Rails.logger.error('masquerade audit log failed: ' + e.class.to_s)
     :failed
+  end
+
+  # The communicator an AI word-prediction request is made for (#1063). A supervisor speaking as
+  # someone sends their id as user_id (frontend utils/ai_word_predictor.js); without it the request
+  # is for the signed-in person, as before. Renders an error and returns nil when the id is unknown
+  # or the signed-in person cannot model for that account.
+  def ai_prediction_communicator
+    return @api_user if params['user_id'].blank?
+    user = User.find_by_path(params['user_id'])
+    return nil unless exists?(user, params['user_id'])
+    return nil unless allowed?(user, 'model')
+    user
+  end
+
+  # The communicator's own AI block, on top of the signed-in person's: pending or revoked COPPA
+  # consent, a school hand-back with no parent consent (User#school_handoff_blocks_ai?), an EU
+  # under-16 without EU parental consent, or no current AI data-sharing consent of their own
+  # (FeatureFlags.ai_consent_blocks_ai_for?; the request carries the communicator's words).
+  def ai_blocked_for_communicator?(communicator)
+    return false if !communicator || communicator == @api_user
+    FeatureFlags.coppa_blocks_ai_for?(communicator) || FeatureFlags.eu_under16_blocks_ai_for?(communicator) ||
+      FeatureFlags.ai_consent_blocks_ai_for?(communicator)
   end
 end

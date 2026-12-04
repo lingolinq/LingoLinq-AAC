@@ -26,11 +26,14 @@ module JsonApi::Utterance
       end
       share_index = Utterance.from_alpha_code(args[:reply_code].match(/[A-Z]+$/)[0]) rescue nil
       if share_index && utterance.data['reply_ids'] && utterance.data['reply_ids'][share_index.to_s]
-        msg = LogSession.find_reply(utterance.data['reply_ids'][share_index.to_s], nil, utterance.user)
+        # The page is public (anyone with the link), so the quote goes only to the signed-in viewer
+        # (args[:permissions], and args[:true_user] behind an act-as session) when they may read the
+        # earlier message. Not signed in: no quote.
+        msg = LogSession.find_reply(utterance.data['reply_ids'][share_index.to_s], nil, utterance.user, args[:permissions], true_reader: args[:true_user])
         json['prior'] = {
           'text' => msg[:message],
-          'author' => msg[:contact].slice('id', 'name', 'image_url')
-        } if msg
+          'author' => msg[:contact] && DefaultAvatar.contact(msg[:contact].slice('id', 'name', 'image_url'))
+        } if msg && (msg[:message] || msg[:contact])
       end
     end
     if ((json['permissions'] && json['permissions']['edit']) || utterance.data['show_user'] || args[:reply_code]) && utterance.user

@@ -79,8 +79,8 @@ LingoLinq.User = BaseModel.extend({
   sync_stamp: attr('string'),
   settings: attr('raw'),
   is_admin: attr('boolean'),
-  /** True when User#admin? on the server (settings admin or Admin org full manager). */
-  admin: attr('boolean'),
+  /** admin: User#admin? on the server (settings admin or Admin org full manager). site_admin: settings admin only, sent on the user's own record (kept on this line so the .eslint-todo line numbers below do not move). */
+  admin: attr('boolean'), site_admin: attr('boolean'),
   authored_organization_id: attr('string'),
   terms_agree: attr('boolean'),
   name: attr('string'),
@@ -1192,13 +1192,22 @@ LingoLinq.User = BaseModel.extend({
       defer.promise.wait = true;
       find.then(function(board) {
         modal.open('swap-images', {board: board, button_set: board.get('button_set'), library: swap_library, confirmation: true}).then(function() {
-          defer.resolve();        
+          defer.resolve();
+        }, function() {
+          // Escape rejects. The swap itself happens inside the dialog, so a
+          // cancel must still release setup (application.js waits on this
+          // promise) and must not surface the swap-failed error.
+          defer.resolve();
         });  
       });
     }
 
     return defer.promise;
   },
+  /** Set by API while a school hand-back keeps AI off until a parent consents (#1063). Read with
+   *  coppa_parental_consent_pending by utils/ai_feature_gate.js. Declared here, below the
+   *  baselined lint rows, so .eslint-todo's line-anchored entries do not shift. */
+  school_handoff_ai_blocked: attr('boolean'),
   check_user_name: observer('watch_user_name_and_cookies', 'user_name', function() {
     if(this.get('watch_user_name_and_cookies')) {
       var user_name = this.get('user_name');

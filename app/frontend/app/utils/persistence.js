@@ -206,7 +206,7 @@ function time_promise(inputPromise, msg, ms) {
     });
     setTimeout(function() {
       if(!done) {
-        LingoLinq.track_error("sync promise took too long:" + msg);
+        LingoLinq.track_error("sync promise took too long:" + msg); counters_note_failure(counters_token(window.persistence), 'timeout'); // item 0.1 (utils/sync_counters.js)
         reject({error: 'promise timed out:' + msg});
       }
     }, ms);
@@ -676,7 +676,7 @@ var persistence = EmberObject.extend({
     try {
       var args = (persistence.eventual_store || []).shift();
       if(args) {
-        persistence.store.apply(persistence, args);
+        track_eventual_write(persistence, persistence.store.apply(persistence, args)); // in flight until it settles: a sync's result waits for it (utils/sync_write_drain.js)
         keepGoing = persistence.eventual_store && persistence.eventual_store.length > 0;
       } else if(persistence.refresh_after_eventual_stores.waiting) {
         persistence.refresh_after_eventual_stores.waiting = false;
@@ -754,10 +754,10 @@ var persistence = EmberObject.extend({
           // Only report the save as complete once the local write has actually
           // landed; resolving earlier lets a find() issued by the caller race
           // the write, miss, and poison known_missing for that record.
-          resolve(obj);
+          resolve(obj); try { note_board_written(root, store, obj); } catch(e) { } // a written board counts as saved at a stop (utils/sync_rollup.js); never blocks the write's promise
         }, function(error) {
           root.errors = root.errors || [];
-          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key});
+          root.errors.push({error: error, message: "Failed to store object", object: obj, store: store, key: key}); note_failed_write(root, error); // a sync counts it, as the service copy does (utils/storage_failures.js; the adapter's queued writes land here, #1341)
           // Deliberately resolve, not reject. store() has never rejected on a
           // failed write (see "should not reject (but log an error) on a failed
           // storage attempt"), and several callers fire-and-forget the returned
@@ -4376,7 +4376,7 @@ persistence.DSExtend = {
               if(record[type.modelName]) {
                 delete record[type.modelName].local_result;
                 var now = (new Date()).getTime();
-                record[type.modelName].retrieved = now;
+                record[type.modelName].retrieved = now; if(type.modelName == 'board') { counters_board_fetched(counters_token(window.persistence), record.board.id); } // item 0.1: a board the server sent (utils/sync_counters.js)
                 if(record.images) {
                   record.images.forEach(function(i) { i.retrieved = now; });
                 }
@@ -4511,7 +4511,7 @@ persistence.DSExtend = {
         }  
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
-        record[type.modelName].changed = true;
+        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record);
         keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }).then(function() {
           update_resolve(record);
         }, function() {
@@ -4639,4 +4639,21 @@ import { queue_eventual_store } from './eventual_store_queue';
 import { is_permanent_upload_url } from './permanent_upload';
 import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';
-import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
+import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
+import { token as counters_token, note_failure as counters_note_failure, board_fetched as counters_board_fetched } from './sync_counters'; // item 0.1
+
+/* An offline save of a board loaded by its address (record id '<user>/<key>', numeric id in
+   _actual_id; serializers/application.js keeps the address on saves, #1399) is stored under the
+   numeric id. The sync replays it by that id and the response overwrites the same row, so the
+   change is not left marked `changed` under the address and replayed on every later sync.
+   Lookups by address still find it through the board store's `key` index (utils/dbman.js). */
+function offline_row_by_board_id(model_name, record) {
+  var row = model_name === 'board' && record && record.board;
+  if(row && row._actual_id && /\//.test(String(row.id)) && !/^tmp/.test(String(row.id))) {
+    row.id = row._actual_id;
+  }
+}
+export { offline_row_by_board_id }; // for tests/unit/serializers/board-key-save-test.js
+import { register_eventual_owner, track_eventual_write } from './sync_write_drain'; // a sync's result waits for this module's queued writes too (#1341)
+import { note_failed_write } from './storage_failures'; // the failure branch of store counts a failed write (#1341)
+register_eventual_owner(persistence); // the module-local instance the Ember Data adapter's findRecord queues on (utils/sync_write_drain.js)

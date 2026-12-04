@@ -33,8 +33,8 @@ gem 'matrix'
 
 # CVE-2026-54904/54905/54906; bundler-audit minimum
 gem 'concurrent-ruby', '>= 1.3.7'
-# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm; bundler-audit minimum (transitive via actioncable)
-gem 'websocket-driver', '>= 0.8.2'
+# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc; bundler-audit minimum (transitive via actioncable)
+gem 'websocket-driver', '>= 0.9.0'
 # GHSA-4w5q-wg7v-w6gp, GHSA-9f42-57jx-vpp3, GHSA-j82w-28jv-3pmj, GHSA-qq38-m9mg-xjj5,
 # GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j; bundler-audit minimum (transitive via signet)
 gem 'addressable', '>= 2.9.1', require: false
@@ -88,7 +88,7 @@ gem 'http-2'
 # GHSA-5r7x-x5pm-94xj, GHSA-m39q-9jm7-xp4q, GHSA-r23w-h6cg-h95q, GHSA-r5h4-xh93-f339 (resque-web XSS and
 # CSRF; the dashboard is mounted at /jobby in config/routes.rb); the CSRF fix needs >= 3.2.0
 gem 'resque', '~> 3.2'
-gem 'puma', '~> 7.2', '>= 7.2.2' # >= 7.2.1 clears CVE-2026-47736 / CVE-2026-47737 (PROXY protocol v1 parser); >= 7.2.2 clears the 2026-11 advisories (GHSA-86xc-wrr9-xmmq and six others)
+gem 'puma', '~> 7.2', '>= 7.2.3' # >= 7.2.1 clears CVE-2026-47736 / CVE-2026-47737 (PROXY protocol v1 parser); >= 7.2.2 clears the 2026-11 advisories (GHSA-86xc-wrr9-xmmq and six others); >= 7.2.3 clears GHSA-4v6q-hvv7-49h9
 gem 'paper_trail', '~> 15.0'
 gem 'geokit'
 gem 'obf'
@@ -106,7 +106,8 @@ gem 'sentry-rails'
 gem 'stripe'
 # Rack 3.x for Sinatra 4 CVE fixes (CVE-2024-21510, CVE-2025-61921)
 # GHSA-5v64-555j-wjxm, GHSA-2j8w-xcrc-x985, GHSA-wvg4-6p58-3gh3, GHSA-p8x9-v4hv-2w4g; bundler-audit minimum
-gem 'rack', '>= 3.2.8'
+# GHSA-frgv-948x-h96g, GHSA-r243-pfwh-7rpx, GHSA-58mf-c3jj-277p
+gem 'rack', '>= 3.2.9'
 gem 'rack-attack'
 gem 'rack-timeout'
 gem 'pg_search'
@@ -123,7 +124,7 @@ gem 'faraday', '>= 2.14.3'
 
 gem 'clowne', '~> 1.4' # Declarative model cloning DSL for board copy optimization
 
-gem 'sinatra', '~> 4.2'
+gem 'sinatra', '~> 4.2', '>= 4.2.2' # >= 4.2.2 pins rack-protection 4.2.2, clearing GHSA-pf75-2v58-7mxg, GHSA-r29j-38x9-qr26, GHSA-vvhm-j6m8-64cw
 # GHSA-wgw9-qhqg-8hv5 (CSS nesting bypasses the property and protocol allowlists in <style>,
 # which Processable#process_html allows through Sanitize::Config::RELAXED); ensure >= 7.0.1.
 # GHSA-599p-54q3-ff89 and GHSA-mg79-gw37-jxx7 (both custom-config only; DEFAULT and RELAXED,

@@ -1467,6 +1467,60 @@ describe Api::LogsController, :type => :controller do
       assert_missing_token
     end
 
+    describe "on a privately logged user" do
+      def private_log_for(u)
+        u.settings['preferences']['private_logging'] = true
+        u.save
+        LogSession.process_new({
+          :events => [
+            {'timestamp' => 4.seconds.ago.to_i, 'type' => 'button', 'button' => {'label' => 'ok', 'board' => {'id' => '1_1'}}}
+          ]
+        }, {:user => u, :device => Device.create(user: u), :author => u})
+      end
+
+      it 'refuses a supervisor' do
+        token_user
+        u = User.create
+        User.link_supervisor_to_user(@user, u, nil, true)
+        log = private_log_for(u)
+        get :show, params: {:id => log.global_id}
+        assert_unauthorized
+      end
+
+      it 'refuses an admin acting as the user' do
+        token_user
+        admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+        admin_org.add_manager(@user.user_name, true)
+        u = User.create
+        log = private_log_for(u)
+        request.headers['X-As-User-Id'] = u.global_id
+        get :show, params: {:id => log.global_id}
+        assert_unauthorized
+      end
+
+      it 'shows the log to its owner' do
+        token_user
+        log = private_log_for(@user)
+        get :show, params: {:id => log.global_id}
+        json = assert_success_json
+        expect(json['log']['id']).to eq(log.global_id)
+      end
+    end
+
+    it 'refuses a log with no start time when a logging cutoff applies (it used to raise)' do
+      token_user
+      @user.settings['preferences']['logging_cutoff'] = 6
+      @user.save
+      log = LogSession.process_new({
+        :events => [
+          {'timestamp' => 4.seconds.ago.to_i, 'type' => 'button', 'button' => {'label' => 'ok', 'board' => {'id' => '1_1'}}}
+        ]
+      }, {:user => @user, :device => @device, :author => @user})
+      log.update_columns(started_at: nil)
+      get :show, params: {:id => log.global_id}
+      assert_unauthorized
+    end
+
     it 'should require a valid record' do
       token_user
       get 'show', params: {id: 'asdf'}

@@ -16,6 +16,8 @@ import Utils from '../utils/misc';
 import progress_tracker from '../utils/progress_tracker';
 import { board_view_route } from '../utils/board_view';
 import boardKeyFromInput from '../utils/board-key-from-input';
+import { begin_pending_image, finish_pending_image } from '../utils/pending_image';
+import { begin_pending_media, finish_pending_media, is_cancelled } from '../utils/pending_media';
 
 let appStateService;
 let stashesService;
@@ -607,6 +609,11 @@ var contentGrabbers = Service.extend({
     // a File (dropped image file) or {url} (image dragged from another page/tab).
     if(!button_id || !image_or_url) { return RSVP.reject(); }
     drop_spinner_show(button_id);
+    // Board Save waits for this upload (utils/save_after_media.js), and a cancelled one applies
+    // nothing (utils/pending_media.js).
+    // The token sits on a placeholder for the button: the drop shows its own spinner (not the
+    // button's pending flag), and looking the button up would tie the drop to the open board.
+    var dropToken = begin_pending_media({id: button_id}, 'pending_image', 'user');
     var url_promise = image_or_url.url ? RSVP.resolve(image_or_url.url) : window.cg.read_file(image_or_url).then(function(data) {
       return data.target.result; // data URL
     });
@@ -615,18 +622,22 @@ var contentGrabbers = Service.extend({
       var preview = { url: url, content_type: content_type, protected: false };
       return pictureGrabber.save_image_preview(preview).then(function(image) {
         if(image && image.set) { image.set('source_url', url); }
+        if(is_cancelled(dropToken)) { return image; }
         editManager.change_button(button_id, {
           image: image,
           image_id: image.get('id'),
-          _picked_display_url: (image.get('url') || url)
+          _picked_display_url: (image.get('url') || url), _media_landing: dropToken
         });
         return image;
       });
     }).then(function(image) {
       drop_spinner_clear(button_id);
+      finish_pending_media(dropToken, 'landed');
       return image;
     }, function() {
-      drop_spinner_clear(button_id); modal.error(i18n.t('upload_failed', "Upload failed"));
+      drop_spinner_clear(button_id);
+      finish_pending_media(dropToken, 'failed');
+      modal.error(i18n.t('upload_failed', "Upload failed"));
       return null; // handled here: content_dropped, the caller, does not catch
     });
   },
@@ -1553,8 +1564,8 @@ var pictureGrabber = EmberObject.extend({
       };
 
       // Check if an image with this URL already exists (saved or in-flight), preferring one the
-      // user can edit, then one of unknown ownership, then one they cannot edit, and last a
-      // placeholder made to show a button's picture before its record loads (utils/button.js)
+      // user can edit, then one of unknown ownership, then one they cannot edit. Never a placeholder
+      // (utils/button.js: an incomplete record with a server id and no content_type; saving it is a 400)
       var matching_images = forceNewRecord ? [] : LingoLinq.store.peekAll('image').filter(function(img) {
         if(img.get('isDeleted')) { return false; }
         var img_url = img.get('url');
@@ -1563,14 +1574,14 @@ var pictureGrabber = EmberObject.extend({
       });
       var existing_image = matching_images.find(function(img) { return image_edit_state(img) === 'editable'; }) ||
         matching_images.find(function(img) { return image_edit_state(img) === 'unknown' && !img.get('incomplete'); }) ||
-        matching_images.find(function(img) { return image_edit_state(img) === 'not_editable'; }) ||
-        matching_images[0];
+        matching_images.find(function(img) { return image_edit_state(img) === 'not_editable'; });
+      // a placeholder-only match falls through to save_new_image below
 
       // The server ignores changes from someone who cannot edit an image (a library picture, or
-      // another user's; images_controller#update), so their "keep my chosen picture" goes on a
-      // record they own (copy-on-write). Decided from the permissions the server sent, never from
-      // preserve_source_image alone: the server omits that key when false (json_api/image.rb).
-      if(existing_image && !existing_image.get('isNew') && image_edit_state(existing_image) === 'not_editable') {
+      // another user's; images_controller#update), so their "keep my chosen picture" goes on a record
+      // they own (copy-on-write), decided from the permissions the server sent, never from preserve_source_image
+      // alone (omitted when false, json_api/image.rb). Offline, a record without them (loaded with a board) gets a copy too.
+      if(existing_image && !existing_image.get('isNew') && (image_edit_state(existing_image) === 'not_editable' || (image_edit_state(existing_image) === 'unknown' && !persistenceService.get('online')))) {
         return existing_image.get('preserve_source_image') ? RSVP.resolve(existing_image) : save_new_image();
       }
 
@@ -1654,11 +1665,11 @@ var pictureGrabber = EmberObject.extend({
     if(this._activeImageSavePromise) {
       return this._activeImageSavePromise;
     }
-    this.controller.set('model.pending_image', true);
     var _this = this;
 
     if(this.controller.get('image_preview.editor')) {
       if(!url) {
+        // The recursive call starts the save and marks the button pending itself.
         if(_this.edited_image_data) {
           _this.select_image_preview(_this.edited_image_data);
         } else {
@@ -1667,16 +1678,27 @@ var pictureGrabber = EmberObject.extend({
           }, function() {
           });
         }
-        if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
-          _this.controller.set('model.pending_image', false);
-        }
         return this._activeImageSavePromise || RSVP.resolve();
       } else {
         emberSet(preview, 'url', url);
       }
     }
-    var save_image = this.save_image_preview(preview, force_content_type);
-    var button_id = _this.controller.get('model.id');
+    // The settings modal can close, or open another button, before this save
+    // settles (contentGrabbers.save_pending resolves first), so the pending
+    // flag and the controller writes use what this save started from.
+    var startController = this.controller;
+    var pendingButton = startController.get('model');
+    var pendingToken = begin_pending_image(pendingButton);
+    var ownsController = function() {
+      return _this.controller === startController && !startController.isDestroyed && !startController.isDestroying;
+    };
+    var save_image;
+    try {
+      save_image = this.save_image_preview(preview, force_content_type);
+    } catch(err) {
+      save_image = RSVP.reject(err);
+    }
+    var button_id = startController.get('model.id');
     this._activeImageSavePromise = save_image.then(function(image) {
       var pickedDisplayUrl = preview.save_url || preview.url || null;
       image = _this.resolveSavedImageRecord(image, pickedDisplayUrl);
@@ -1686,28 +1708,32 @@ var pictureGrabber = EmberObject.extend({
       if(image.invalidateCachedDisplayUrls) {
         image.invalidateCachedDisplayUrls();
       }
-      if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
+      // The edit session this pick belonged to ended (utils/pending_media.js cancel_pending_media):
+      // apply nothing, so a late picture never reaches a board that was discarded or saved without it.
+      if(is_cancelled(pendingToken)) { return; }
+      if(ownsController()) {
         _this.controller.set('fresh_picture_url', pickedDisplayUrl);
         _this.controller.set('model.image', image);
+        _this.clear();
       }
-      _this.clear();
       // Synchronously mirror the image onto board.buttons so persistence (which may
       // serialize before afterRender fires) sees the updated image_id immediately.
       var syncServerId = (image.get && image.get('id')) || image.id;
       editManager.change_button(button_id, {
         'image': image,
         'image_id': syncServerId,
-        '_picked_display_url': pickedDisplayUrl
+        '_picked_display_url': pickedDisplayUrl, '_media_landing': pendingToken
       });
       // Defer to afterRender so Ember Data has finished processing the save response.
       // This ensures we use the server-assigned id (not the client id) when the server
       // returns a different id (e.g. due to RecordIdentifier handling).
       schedule('afterRender', function() {
+        if(is_cancelled(pendingToken)) { return; }
         var serverId = image.get && image.get('id') || image.id;
         editManager.change_button(button_id, {
           'image': image,
           'image_id': serverId,
-          '_picked_display_url': pickedDisplayUrl
+          '_picked_display_url': pickedDisplayUrl, '_media_landing': pendingToken
         });
         var board = editManager.controller && editManager.controller.get('model');
         var imgUrl = pickedDisplayUrl || (image.get && image.get('url')) || (image.url || '');
@@ -1727,21 +1753,17 @@ var pictureGrabber = EmberObject.extend({
           }
         }
       });
-      if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
-        _this.controller.set('model.pending_image', false);
-      }
     }).then(null, function(err) {
       var errorMessage = window.cg.formatUploadError(err);
       lingoLinqExtras.track_error("upload failed: " + errorMessage);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + errorMessage));
-      if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
-        _this.controller.set('model.pending_image', false);
-      }
+      media_failure_notice(picture_failure_text('upload', media_button_label(pendingButton)));
       return RSVP.reject(err);
     }).then(function() {
       _this._activeImageSavePromise = null;
+      finish_pending_image(pendingButton, pendingToken, 'landed');
     }, function() {
       _this._activeImageSavePromise = null;
+      finish_pending_image(pendingButton, pendingToken, 'failed');
     });
     return this._activeImageSavePromise;
   },
@@ -1762,12 +1784,12 @@ var pictureGrabber = EmberObject.extend({
           this.controller.set('model.pending_image', false);
         }
         if(this.controller.get('model.image.permissions.edit')) {
-          this.controller.get('model.image').save().then(function() {
+          var licenseButton = this.controller.get('model'); this.controller.get('model.image').save().then(function() {
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
           }, function() {
-            alert(i18n.t('saving_image_failed', "Saving image settings failed!"));
+            media_failure_notice(picture_failure_text('license', media_button_label(licenseButton)));
             if(_this.controller && !_this.controller.isDestroyed && !_this.controller.isDestroying) {
               _this.controller.set('model.pending_image', false);
             }
@@ -2416,7 +2438,7 @@ var videoGrabber = EmberObject.extend({
       err = err || {};
       err.error = err.error || "unexpected error";
       lingoLinqExtras.track_error("upload failed: " + err.error);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + err.error));
+      media_failure_notice(i18n.t('video_upload_failed', "The video did not upload, so nothing was changed."));
       _this.controller.set('video_preview.saving', false);
       _this.triggerControllerAction('video_not_ready');
     });
@@ -2433,7 +2455,7 @@ var videoGrabber = EmberObject.extend({
         this.controller.get('video').save().then(function() {
           _this.controller.set('pending_video', false);
         }, function() {
-          alert(i18n.t('saving_video_failed', "Saving video settings failed!"));
+          media_failure_notice(i18n.t('video_license_save_failed', "The video's license details did not save. The video itself is unchanged."));
           _this.controller.set('pending_video', false);
         });
       }
@@ -2725,9 +2747,27 @@ var soundGrabber = EmberObject.extend({
     if(!preview || !preview.url) { return; }
     var _this = this;
 
-    if(this.controller) {
-      this.controller.set('model.pending_sound', true);
+    // A board button's sound (button settings set this.button): the settings can close, or move to
+    // the next button, and the batch recorder can take the grabber over (audio-recorder.js setup),
+    // all before this save settles. So the button and controller are captured here, the controller
+    // is written only while it is still the one this started from, and the sound is applied to the
+    // button it was recorded for. Board Save waits for it and a cancelled one applies nothing
+    // (utils/pending_media.js). A sound with no board button (the batch recorder) keeps the old
+    // direct flag.
+    var startController = this.controller;
+    var startButton = this.button;
+    var boardButton = (startButton && startController && !startController.isDestroyed && !startController.isDestroying) ?
+      (startController.get('model') || startButton) : null;
+    var ownsController = function() {
+      return !!startController && _this.controller === startController && !startController.isDestroyed && !startController.isDestroying;
+    };
+    var soundToken = null;
+    if(boardButton) {
+      soundToken = begin_pending_media(boardButton, 'pending_sound', 'user');
+    } else if(startController) {
+      startController.set('model.pending_sound', true);
     }
+    var button_id = boardButton && emberGet(boardButton, 'id');
     if(preview.url.match(/^data:/)) {
       preview.content_type = preview.content_type || preview.url.split(/;/)[0].split(/:/)[1];
     }
@@ -2796,19 +2836,29 @@ var soundGrabber = EmberObject.extend({
     });
 
     return save_sound.then(function(sound) {
-      var button_sound = {url: sound.get('url'), id: sound.id};
-      if(_this.controller) {
-        _this.controller.set('model.sound', sound);
-        _this.controller.set('model.sound_id', sound.id);
-        sound.check_transcription();
-        _this.clear_sound_work();
-        if(_this.button) {
-          editManager.change_button(_this.controller.get('model.id'), {
+      if(boardButton) {
+        if(!is_cancelled(soundToken)) {
+          if(sound.check_transcription) { sound.check_transcription(); }
+          if(ownsController()) {
+            startController.set('model.sound', sound);
+            startController.set('model.sound_id', sound.id);
+            _this.clear_sound_work();
+          } else {
+            emberSet(boardButton, 'sound', sound);
+            emberSet(boardButton, 'sound_id', sound.id);
+          }
+          editManager.change_button(button_id, {
             'sound': sound,
-            'sound_id': sound.id
+            'sound_id': sound.id, '_media_landing': soundToken
           });
         }
-        _this.controller.set('model.pending_sound', false);
+        finish_pending_media(soundToken, 'landed');
+      } else if(ownsController()) {
+        startController.set('model.sound', sound);
+        startController.set('model.sound_id', sound.id);
+        sound.check_transcription();
+        _this.clear_sound_work();
+        startController.set('model.pending_sound', false);
       }
       return {
         url: sound.get('url'),
@@ -2818,9 +2868,11 @@ var soundGrabber = EmberObject.extend({
       err = err || {};
       err.error = err.error || "unexpected error";
       lingoLinqExtras.track_error("upload failed: " + err.error);
-      alert(i18n.t('upload_failed_with_error', "upload failed: " + err.error));
-      if(_this.controller) {
-        _this.controller.set('model.pending_sound', false);
+      media_failure_notice(boardButton ? sound_failure_text('upload', media_button_label(boardButton)) : i18n.t('sound_upload_failed_no_button', "The new sound did not upload, so nothing was changed."));
+      if(boardButton) {
+        finish_pending_media(soundToken, 'failed');
+      } else if(ownsController()) {
+        startController.set('model.pending_sound', false);
       }
     });
   },
@@ -2833,10 +2885,10 @@ var soundGrabber = EmberObject.extend({
       var original = this.controller.get('original_sound_license') || {};
       if(license.type != original.type || license.author_name != original.author_name || license.author_url != original.author_url) {
         this.controller.set('model.pending_sound', true);
-        this.controller.get('model.sound').save().then(function() {
+        var licenseButton = this.controller.get('model'); this.controller.get('model.sound').save().then(function() {
           _this.controller.set('model.pending_sound', false);
         }, function() {
-          alert(i18n.t('saving_sound_failed', "Saving sound settings failed!"));
+          media_failure_notice(sound_failure_text('license', media_button_label(licenseButton)));
           _this.controller.set('model.pending_sound', false);
         });
       }
@@ -3363,6 +3415,53 @@ function drop_spinner_show(button_id) {
 function drop_spinner_clear(button_id) {
   if(typeof document === 'undefined') { return; }
   document.querySelectorAll('.ll-drop-uploading[data-drop-for="' + drop_spinner_selector_id(button_id) + '"]').forEach(function(el) { el.remove(); });
+}
+
+
+/* #1399 section 6. A failed upload or media-settings save used to open a native alert(), which blocks
+ * the page until it is dismissed (it froze an automated test browser twice). It is now the app's error
+ * toast (utils/modal.js flash -> app_state.show_toast; components/app-toast.hbs, role="status", with a
+ * Dismiss button), kept up 8 seconds rather than 3.5, and it says what happened to the button. The
+ * technical error is still sent to lingoLinqExtras.track_error by each caller. */
+function media_failure_notice(text) {
+  try {
+    modal.error(text, false, false, { timeout: 8000 });
+  } catch(e) {
+    // modal.flash throws before the app has set up its routes; a failure report must never break the
+    // failure path around it (each caller still finishes its pending upload afterwards).
+    console.error(text);
+  }
+}
+
+function media_button_label(button) {
+  var label = button && emberGet(button, 'label');
+  return label ? String(label) : null;
+}
+
+/* i18n.t HTML-escapes every interpolated value (utils/i18n.js escapeHtmlForInterpolation) and the toast
+ * escapes its text again ({{this.app_state.toast.message}}), so a label like don't would show as
+ * don&#39;t. The label is given to i18n.t as a placeholder and put in after, so it is escaped once. */
+var LABEL_SLOT = 'LABELSLOT7f3a';
+function with_label(text, label) {
+  return String(text).split(LABEL_SLOT).join(label);
+}
+
+function picture_failure_text(what, label) {
+  if(what === 'license') {
+    return label ? with_label(i18n.t('picture_license_save_failed_for_button', "The license details for the picture on \"%{label}\" did not save. The picture itself is unchanged.", {label: LABEL_SLOT}), label) :
+      i18n.t('picture_license_save_failed_no_label', "The license details for the picture did not save. The picture itself is unchanged.");
+  }
+  return label ? with_label(i18n.t('picture_upload_failed_for_button', "The new picture for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
+    i18n.t('picture_upload_failed_no_label', "The new picture did not upload, so the button was not changed.");
+}
+
+function sound_failure_text(what, label) {
+  if(what === 'license') {
+    return label ? with_label(i18n.t('sound_license_save_failed_for_button', "The license details for the sound on \"%{label}\" did not save. The sound itself is unchanged.", {label: LABEL_SLOT}), label) :
+      i18n.t('sound_license_save_failed_no_label', "The license details for the sound did not save. The sound itself is unchanged.");
+  }
+  return label ? with_label(i18n.t('sound_upload_failed_for_button', "The new sound for \"%{label}\" did not upload, so the button was not changed.", {label: LABEL_SLOT}), label) :
+    i18n.t('sound_upload_failed_no_label', "The new sound did not upload, so the button was not changed.");
 }
 
 export default contentGrabbers;
