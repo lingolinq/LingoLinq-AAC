@@ -1,0 +1,93 @@
+# Basic save, Move button and Copy board leave the board cache stale
+
+Traci, 2026-12-04: "proceed with the cache work" (recommended answers on the Board Loading Evaluation accepted, including
+"ship the Basic-save cache PR now"). Stage 6 of the evaluation, pulled ahead because it is independent of the redesign.
+Branch `traci/fix/basic-save-board-cache` from develop 298e87e53. Evaluation and research: branch
+`traci/docs/board-cache-evaluation`, task log `2026-12-04_board-cache-evaluation.md`. Sync/offline area: `/fix-proposal`.
+No feature flag (Traci, 2026-12-04; a fix restoring intended behaviour).
+
+## Learnings consulted (Rule 0.8)
+
+`learnings-archive/LEARNINGS-2026-01_to_2026-09.md`: supervisor caseload prefetch reuses board_detail_cache (:728);
+background prefetch keeps descendant images lazy (:3312); loading overlays are UX-only, Classic `board-alt` reads
+`boardDetailCache` before `findRecord` (:3332-3337). None covers saves and this cache.
+
+## Fact sheet
+
+**(a) Where is the cached copy READ?**
+- Basic open, `routes/user/board-alt.js:43-61`: `boardDetailCache.get(key) || get(lookupKey)`; on a hit it
+  `store.push`es the cached raw and returns that record. CONFIRMED.
+- Modern open, `routes/user/board-detail.js:125-149`: `boardDetailCache.get(board_key)`; on a hit (with a store record
+  for the key) it re-pushes the cached raw into the store and renders from it. CONFIRMED.
+- So a fresh entry that predates a save overwrites the saved store record with the pre-save board on the next open,
+  in either view, for up to 5 minutes (`TTL_MS`, `utils/board_detail_cache.js:27`). CONFIRMED by reading; not yet
+  reproduced in the app.
+
+**(b) All the shapes, and every writer**
+- Entry: `{key, id, raw, fetched_at, ordered_buttons, ordered_for, root_only}`, indexed in `_by_key[raw.key]` and
+  `_by_id[raw.id]` (`board_detail_cache.js:52-55`, `:529-540`). `_lookup` tries both maps (`:63-66`), so
+  `invalidate(x)` finds an entry by key or numeric id; `_drop` removes only the map slots that point at that entry
+  (`:57-61`), so two diverged entries for one board need both identifiers dropped. CONFIRMED.
+- A board record's identities: `key`; `id`, which is the address when the board was loaded by address; `global_id` =
+  `_actual_id || id` (`models/board.js:203-207`). CONFIRMED.
+- Writers of entries: sign-in prefetch (`:371`), the paged warm (`:1216-1262`), Modern route fills (`routes/user/
+  board-detail.js:178`), Modern save and other Modern force-sets (`controllers/user/board-detail.js:3029, 5812, 6385,
+  8776, 10505`). CONFIRMED by grep.
+- Invalidators today: Modern edit entry (`routes/user/board-detail/edit.js:77-78`), Modern cascade list
+  (`controllers/user/board-detail.js:6312-6319`), `set_speak_level` (`:10413-10414`), board delete (two files),
+  revocation, `clear()`. CONFIRMED by grep.
+- Not invalidating (the defect):
+  - Basic save `controllers/board/index.js:260-406` (no reference to the cache; ignores `cascade_invalidations`,
+    an attr at `models/board.js:193`, sent by `lib/json_api/board.rb:239-241`). CONFIRMED.
+  - `edit_manager.move_button` saves the target folder (`utils/edit_manager.js:1705-1707`). CONFIRMED.
+  - `copy_board` relinks boards on the server and reloads them through `reload_including_all_downstream(
+    affected_board_ids)` (`utils/edit_manager.js:2805`, `models/board.js:1154-1180`), which marks store/IndexedDB
+    reloads only. CONFIRMED.
+
+**(c) Cross-file claims**
+- "Modern repopulates after its own save": CONFIRMED (`controllers/user/board-detail.js:6379-6385`, force-set after the
+  refetch). This PR does not change Modern.
+- "edit_manager is shared by both pages": CONFIRMED (`move_button` is called from both edit pages' button actions).
+- "`board_detail_cache.js` imports `persistence`": CONFIRMED (`:20`), so a hook inside the adapter would be a circular
+  import.
+
+## Proposal
+
+**Candidate A (chosen): invalidate at each save site.** One helper in `board_detail_cache.js`,
+`invalidate_board(ref)`, drops the entry under each identity the ref carries (key, id, `global_id`/`_actual_id`, for
+records or plain `{id, key}` objects). Called:
+1. Basic save success: the saved board, and each `cascade_invalidations` entry (as Modern does).
+2. `move_button`: the target folder after its save resolves.
+3. `reload_including_all_downstream`: each affected board id (covers `copy_board` and the share-approval callers).
+The next open refetches from the server: correct, one extra request.
+
+**Candidate B (rejected for now): one central hook** where the adapter's `updateRecord` resolves for a board. Covers
+every client save, sync included, in one place, but needs a listener registry to avoid the circular import, still
+misses server-side relinks (copy_board), and changes behaviour for Modern too. Belongs to the redesign (one store keyed by
+revision), not a small fix.
+
+**Simplest alternative rejected:** `boardDetailCache.clear()` on any Basic save. It drops every prefetched board
+(home set included), so every later tap is a network fetch: it trades a stale board for slow navigation.
+
+**Also rejected:** force-setting the saved board into the cache (Modern's approach). Basic's save response is not the
+`/tree` raw shape the cache readers expect (the learning "a cache snapshot must carry every field its consumers classify
+on"), and Modern refetches to get it. Invalidation is safe; repopulating can come with the redesign.
+
+**Risks and unresolved questions**
+- In-flight race (pre-existing, Modern too): a prefetch or warm page already on the wire when the save lands can still
+  `set` and `_push_board_to_store` the pre-save copy afterwards; `cache_generation` only moves on `clear()`
+  (`board_detail_cache.js:1210-1213`). Not fixed here; revision-keyed entries (redesign stage 3) fix it. Follow-up.
+- Offline Basic save: the save resolves from the offline adapter; invalidating then means the next online open fetches
+  the server copy. Unchanged from today's Modern behaviour; the offline `changed` row in IndexedDB is untouched.
+- One extra network request on the next open of a just-edited board.
+
+**Tests (red first)**
+1. Basic save drops the saved board's cache entry under key and numeric id, and each cascade entry, and leaves an
+   unrelated entry. Mutation: remove the call in `saveButtonChanges` -> red.
+2. `move_button` drops the target folder's entry. Mutation: remove the call -> red.
+3. `reload_including_all_downstream` drops each affected board's entry. Mutation: remove the call -> red.
+4. Helper unit test: drops diverged key and id entries; ignores missing refs.
+
+## Log
+
+- 2026-12-04: worktree from develop 298e87e53; fact sheet and proposal written (above).
