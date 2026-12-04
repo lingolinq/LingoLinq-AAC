@@ -647,7 +647,8 @@ jobs:
   # expression text when the expression references a context (a plain literal like ${{ 'x' }} is evaluated even when
   # skipped; both seen on trial PR #1452). So a develop PR's skipped check does not carry the required name, and a
   # develop PR retargeted to staging (which starts no new run) has no ember-full-serial check: the merge waits for a
-  # new run instead of a skipped check counting as a pass. rspec-full closes the same gap with a matrix name that
+  # new run instead of a skipped check counting as a pass (push a commit, or close and reopen the PR; "Re-run jobs"
+  # reuses the original event, base develop, so it skips again). rspec-full closes the same gap with a matrix name that
   # exists only in full mode (see rspec-plan). A docs-only staging PR gets the required check from
   # ember-full-serial-docs-only below. Pinned by scripts/tests/ci-full-serial-name-test.sh.
   ember-full-serial:

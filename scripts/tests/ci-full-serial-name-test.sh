@@ -6,39 +6,56 @@
 #   evaluates to `ember-full-serial` (never a plain name or a plain literal expression, which skipped jobs keep);
 # - the real job runs only on staging PRs the scope classifier did not call docs-only, the docs-only job exactly on
 #   the docs-only ones (so a docs-only staging PR still gets its required check), and the docs-only job runs no tests;
-# - no other job is named so that its check could be `ember-full-serial`.
-# Run: bash scripts/tests/ci-full-serial-name-test.sh   (CI_YML=<file> to test another copy of ci.yml)
+# - both `if:` conditions are pinned exactly (a substring pin let `|| <anything>` widen the no-test job);
+# - no other job in any workflow file can report the check: none is keyed or named `ember-full-serial`, and only
+#   the known jobs carry an expression name (an expression such as format(...) could build the required name).
+# Run: bash scripts/tests/ci-full-serial-name-test.sh   (CI_YML=<file> to test another copy of ci.yml;
+#      WORKFLOWS_DIR=<dir> for the other workflow files)
 set -u
 ci_yml=${CI_YML:-"$(dirname "$0")/../../.github/workflows/ci.yml"}
+workflows_dir=${WORKFLOWS_DIR:-"$(dirname "$0")/../../.github/workflows"}
 result=$(ruby -ryaml -e '
   jobs = YAML.load_file(ARGV[0]).fetch("jobs")
   problems = []
+  full_if = "${{ !cancelled() && github.event_name == \x27pull_request\x27 && github.base_ref == \x27staging\x27 && needs.ember-shard-scope.outputs.run != \x27false\x27 }}"
+  docs_if = "${{ !cancelled() && github.event_name == \x27pull_request\x27 && github.base_ref == \x27staging\x27 && needs.ember-shard-scope.outputs.run == \x27false\x27 }}"
   expected = "${{ github.event_name && \x27ember-full-serial\x27 }}"
-  staging = "github.event_name == \x27pull_request\x27 && github.base_ref == \x27staging\x27"
   full = jobs["ember-full-serial"]
   docs = jobs["ember-full-serial-docs-only"]
   if full.nil? then problems << "no ember-full-serial job"
   else
     problems << "ember-full-serial name must be #{expected} (got #{full["name"].inspect})" unless full["name"] == expected
-    cond = full["if"].to_s
-    problems << "ember-full-serial must run only on staging PRs" unless cond.include?(staging)
-    problems << "ember-full-serial must not run for docs-only PRs" unless cond.include?("needs.ember-shard-scope.outputs.run != \x27false\x27")
+    problems << "ember-full-serial if: must be exactly #{full_if} (got #{full["if"].inspect})" unless full["if"] == full_if
     problems << "ember-full-serial must run the suite" unless full.fetch("steps").any? { |s| s["run"].to_s.include?("npx ember test") }
   end
   if docs.nil? then problems << "no ember-full-serial-docs-only job"
   else
     problems << "ember-full-serial-docs-only name must be #{expected} (got #{docs["name"].inspect})" unless docs["name"] == expected
-    cond = docs["if"].to_s
-    problems << "ember-full-serial-docs-only must run only on staging PRs" unless cond.include?(staging)
-    problems << "ember-full-serial-docs-only must run only for docs-only PRs" unless cond.include?("needs.ember-shard-scope.outputs.run == \x27false\x27")
+    problems << "ember-full-serial-docs-only if: must be exactly #{docs_if} (got #{docs["if"].inspect})" unless docs["if"] == docs_if
     problems << "ember-full-serial-docs-only must run no tests" if docs.fetch("steps").any? { |s| s["run"].to_s.include?("ember test") }
   end
-  jobs.each do |key, job|
-    next if %w[ember-full-serial ember-full-serial-docs-only].include?(key)
-    name = job["name"].to_s
-    problems << "job #{key} could report the required ember-full-serial check" if name.include?("ember-full-serial")
+  # Jobs allowed an expression name, by file and job, with the exact name: the two above, and names whose literal
+  # prefix means they can never evaluate to ember-full-serial. A new one is added here after checking that.
+  allowed = { "ci.yml|ember-full-serial" => expected, "ci.yml|ember-full-serial-docs-only" => expected,
+              "ci.yml|rspec-shard" => "rspec-${{ matrix.shard == \x27full\x27 && \x27full\x27 || format(\x27shard-{0}\x27, matrix.shard) }}",
+              "ci.yml|ember-shard" => "ember-shard-${{ matrix.shard }}",
+              "deploy-cloudrun.yml|deploy" => "Build and deploy (${{ needs.resolve.outputs.env_name || \x27skipped\x27 }})" }
+  # ci.yml is read from ARGV[0] (CI_YML may point at a copy), so the directory scan skips its own ci.yml.
+  others = Dir.glob(File.join(ARGV[1], "*.{yml,yaml}")).reject { |f| File.basename(f) == "ci.yml" }
+  ([ARGV[0]] + others).each do |file|
+    wf_jobs = (YAML.load_file(file) || {})["jobs"] || {}
+    own = file == ARGV[0]
+    wf_jobs.each do |key, job|
+      next if own && %w[ember-full-serial ember-full-serial-docs-only].include?(key)
+      name = job["name"].to_s
+      where = "#{File.basename(file)}: job #{key}"
+      problems << "#{where} could report the required ember-full-serial check" if key == "ember-full-serial" || name.include?("ember-full-serial")
+      if name.include?("${{") && allowed["#{own ? "ci.yml" : File.basename(file)}|#{key}"] != name
+        problems << "#{where} has an expression name that is not on the allowlist in this test (#{name})"
+      end
+    end
   end
   print problems.empty? ? "ok" : problems.join("; ")
-' "$ci_yml") || { echo "FAIL: could not read $ci_yml"; exit 1; }
+' "$ci_yml" "$workflows_dir") || { echo "FAIL: could not read $ci_yml"; exit 1; }
 if [ "$result" != "ok" ]; then echo "FAIL: $result"; exit 1; fi
 echo "ci-full-serial-name: all cases passed"

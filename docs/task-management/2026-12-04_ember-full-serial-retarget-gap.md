@@ -46,3 +46,30 @@ Learnings consulted: learnings-archive/2026-12.md (CI entries), the 2026-12-01 t
 3. CONFIRMED, pushed 3e69750b0 with base staging: check-runs show `ember-full-serial` in_progress (the real job, name
    evaluated) and one skipped `github.event_name && 'ember-full-serial'` (the docs-only job). The docs-only path itself
    cannot be exercised by a trial (it needs a docs-only diff against staging); it rests on the pins.
+
+### Reviews
+
+Senior-dev pass (/review-pr), REVIEWED=range origin/develop (298e87e53) ... HEAD (2c3281ed5) in this worktree:
+approve with comments. Medium: the design rests on GitHub showing a skipped job's context-referencing name as raw text
+(undocumented). Low: substring pins on `if:`; two skipped checks with the same raw name on other PRs (cosmetic).
+
+Adversarial pass (adversary agent), same REVIEWED range: ship with conditions. Each finding checked here:
+1. Medium, undocumented display behaviour; the job key equals the required name. Not changed: the key is read by
+   ci-ember-run-blocks-test.sh, ci-retry-gate-test.sh and the classifier test (Rule 14, and the handoff's constraint),
+   and both trials showed the raw expression, not the key. Follow-up: a tripwire (an always-running job that fails if
+   a skipped `ember-full-serial` check exists on the head) or the rspec-full style (a name that exists only in a
+   running job).
+2. Medium, CONFIRMED (substring pins let `|| <anything>` widen the no-test job; a `format(...)` name on another job
+   passed). Fixed: both `if:` strings pinned exactly; every job in every workflow file is checked: none keyed or
+   named `ember-full-serial`, and an expression name is allowed only by exact text from an allowlist (ci.yml's two
+   jobs and two shard matrices, deploy-cloudrun.yml `deploy`). Mutants caught: docs-only `if:` widened with
+   `|| github.event_name == 'pull_request'`; real `if:` changed to `always() || ...`; `format('ember-full-{0}',
+   'serial')` name on lint-and-build; literal `${{ 'ember-full-serial' }}` name; a job keyed `ember-full-serial` in
+   another workflow file.
+3. Low, PLAUSIBLE, existed before: "Re-run all jobs" after a retarget classifies the live PR's files against the stored
+   event. Follow-up (classify with the compare API on the event's base...head SHAs); also affects build-and-test.
+4. Low: a retargeted PR is cleared only by a push or close/reopen; a re-run reuses the original event (base develop).
+   Added to the ci.yml comment.
+5. Low: other producers of the name. Checked: staging's `ember-full-serial` requirement is bound to app 15368
+   (GitHub Actions), so a commit status from another app does not satisfy it; no other workflow names it. The pin now
+   scans every workflow file.
