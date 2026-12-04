@@ -95,6 +95,26 @@ thread per worker sent the OpenSymbols token POST (open_symbols.rb:334) once a m
   job did not have: Puma itself, concurrent web requests of every other kind, the service's long uptime and memory
   growth, and the Cloud Run request path.
 
+## All crashes since 11-15 (read-only logs, re-read 2026-12-04)
+
+`gcloud logging read 'textPayload:"[BUG]" AND timestamp>="2026-11-15"'` in both projects:
+- **66 crashes, all on dev (51) and staging (15). Production: 0.** First 2026-11-15 05:26 (dev-00384), latest
+  2026-12-03 19:43 (staging-00054). Still happening after 11-30: dev 2 on 12-02, staging 1 on 12-03.
+- Every one at `ethon-0.15.0/lib/ethon/easy/operations.rb:30`: 45 Segmentation fault, 21 Bus Error.
+- By the Ruby backtrace lines logged with each dump (matched by revision, within 3 s): **60 in
+  `app/models/concerns/extra_data.rb:253`** (the signed S3 GET of stored button data) and 6 in `lib/open_symbols.rb:334`
+  (the OpenSymbols token POST).
+- By day, dev: 11-15 2, 11-16 4, 11-17 2, 11-18 2, 11-21 1, **11-23 18**, 11-24 1, 11-25 6, 11-26 2, 11-27 1, 11-28 3,
+  11-29 7, 12-02 2. Staging: 11-20 3, 11-23 1, 11-25 3, 11-27 2, 11-29 1, 11-30 4, 12-03 1. Busy QA days have the most
+  crashes, which looks load-related (PLAUSIBLE).
+- Spread over 18 revisions (14 dev, 4 staging): not one bad deploy.
+- Config, all three services: `REMOTE_EXTRA_DATA=1`, `WEB_CONCURRENCY=2`, no `MAX_THREADS` (so 5 threads).
+  `UPLOADS_S3_CDN` is set only on production, but it does not affect this call: `Uploader.signed_internal_url` signs the
+  direct S3 URL in every environment (`lib/uploader.rb`). So production runs the same fetch, with the same workers and
+  threads. Remaining differences: traffic (dev/staging are one instance, `maxScale` 1, with QA load; production scales
+  1-20 and has little real traffic), and which commit is deployed.
+- Reading: production's zero is weak evidence. It may simply not see enough concurrent load on one instance.
+
 ## Next steps (need decisions)
 
 1. Reproduce in the real image: build it locally (Docker is not installed here) or run the stress script as a
