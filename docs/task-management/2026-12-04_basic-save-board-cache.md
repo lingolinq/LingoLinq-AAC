@@ -91,3 +91,23 @@ on"), and Modern refetches to get it. Invalidation is safe; repopulating can com
 ## Log
 
 - 2026-12-04: worktree from develop 298e87e53; fact sheet and proposal written (above).
+- 2026-12-04: red run before the fix (one build, filter `/board cache|invalidate_board/`): the 6 new tests that need
+  the fix failed on their cache assertions ("the saved board is gone by address", "the relinked board is gone", the
+  move_button peek, and `invalidate_board is not a function` for the helper tests); the failed-save test passed.
+- Fix (commit acef50a1b): `boardDetailCache.invalidate_board` (`utils/board_detail_cache.js`, end of file, exported
+  on the existing `invalidate` line); Basic save success calls `_drop_cached_copies(brd)` (board + each
+  `cascade_invalidations` entry, `controllers/board/index.js`, end of file); `move_button` drops the folder after its
+  save (`utils/edit_manager.js:1706`); `reload_including_all_downstream` drops each affected id
+  (`models/board.js:1159`). All on existing lines or at file ends: `scripts/eslint-todo-gate.js` new=0.
+- Green run (one build): 115 of 115, the 7 new tests plus the Basic save, move_button, cache, revocation and reload
+  neighbours.
+- Falsification: one build with two mutants in different tests. Removing the cascade drop turned the Basic save test red
+  on "the folder the server changed is gone". Removing `invalidate_board(this)` in the reload left its test green:
+  the board's own id is already in `affected_board_ids` (`models/board.js:1156-1158`), so the call was redundant and
+  was removed (commit c83ab38c5); re-run 5 of 5 green, lint gate new=0. Restored from the commit, not from
+  uncommitted work.
+- Trace-to-the-read: the cache is read at `routes/user/board-alt.js:43` and `routes/user/board-detail.js:125`, on
+  the next open; every drop runs when the change has resolved (save success, folder save, after the copy's server
+  relink), before any later open.
+- Not done here (follow-ups for the PR body): the in-flight prefetch race (pre-existing, Modern too); Basic save
+  repopulating the cache instead of dropping it (redesign); an in-app check that Modern shows a Basic edit at once.
