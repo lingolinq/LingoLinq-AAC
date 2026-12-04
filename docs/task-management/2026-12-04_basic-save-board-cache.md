@@ -119,3 +119,21 @@ on"), and Modern refetches to get it. Invalidation is safe; repopulating can com
   - develop: save 200, server label new, entry still cached, **Modern shows the old label ("apple")**: the defect,
     reproduced (CONFIRMED).
   - this branch: save 200, server label new, entry dropped, **Modern shows the new label**.
+- 2026-12-04: PR #1470 opened. Reviews of 08c29ea50:
+  - **Codex (automatic) P1** "keep offline saves available to the Modern route": NOT REPRODUCED. Traced: an offline
+    Basic save writes the row `changed:true`, findable by address through the `key` index
+    (`utils/persistence.js:4513-4517`, `:4644-4649`); a Modern cache miss offline goes `_after_tree_failure` ->
+    `_find_copy` -> `read_device_copy` -> `_serve_copy` (`routes/user/board-detail.js:663-671`, `:690-693`,
+    `:733-760`). Run in the app with the browser offline before Save (same script, OFFLINE=1): develop showed the OLD
+    label offline (the stale memory hit); the branch showed the NEW label from the device row.
+  - **Senior-dev pass** (`/review-pr`, fresh subagent reading only the preflight DIFF_FILE;
+    `REVIEWED=PR lingolinq/LingoLinq-AAC#1470 at 08c29ea50d4faab84e1f82b79c8ca701e04b13d5`): Approve with comments, no
+    Critical/High. Acted on: M1 (no test needed the numeric-id lookups: new test, mutant without
+    `global_id`/`_actual_id` red on "the entry only its numeric id reaches is gone"), M2 (assert the unrelated entry
+    survives), L4 (reset fixtures after each test); commit a19bba6a7, 6 of 6 green. Not changed, with reasons:
+    L1 (cascade list is an array of `{id, key}` hashes, `app/models/board.rb:2462`); M4 (other board saves checked:
+    delete paths already invalidate; create-board-new and copy sharing save new boards with no cached copy);
+    M3 (server payloads index one entry under both key and id, so a key-only diverged entry needs a rename between two
+    payloads; follow-up with the redesign); M5 (same-line additions are the file's established way to keep
+    `.eslint-todo` rows, as the end-of-file imports are); L2/L3 (existing file's cleanup pattern; peekAll is stubbed
+    so the call schedules nothing against the store).
