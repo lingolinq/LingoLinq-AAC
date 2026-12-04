@@ -747,7 +747,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       var key = typeof boardOrKey === 'string' ? boardOrKey : ((boardOrKey.get && boardOrKey.get('key')) || boardOrKey.key);
       // Keep the collection PINNED (do NOT clear board_collection_open) so the drawer
       // stays open while the chosen board loads in the grid on the left.
-      _this.set('show_options_menu', false);
+      _this.set('show_options_menu', false); _this._end_trial_for_drawer_board(key);
       if(key && _this.router) {
         var parts = key.split('/');
         if(parts.length >= 2) {
@@ -784,7 +784,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       if(!key) { return; }
       var parts = key.split('/');
       if(parts.length < 2) { return; }
-      _this.set('show_options_menu', false);
+      _this.set('show_options_menu', false); _this._end_trial_for_drawer_board(key);
       return _this.router.transitionTo('user.board-detail.edit', parts[0], parts.slice(1).join('/'));
     };
     this._closeDropdownsHandler = function(e) {
@@ -7526,7 +7526,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
        Clears the marker first: the button is gone the moment it is used, and the
        picker route re-arms its own state on entry. */
     try_back_to_picker: function() {
-      var _this = this; var back = picker_return_args(this.get('app_state.board_detail_try_origin'), this.get('app_state')); var go = function() { _this.set('app_state.board_detail_try_origin', null); _this.set('app_state.board_picker_restore', true); var router = _this.get('router'); router.transitionTo.apply(router, back); }; // the picker returns to its place (components/board-picker.js), for the person the trial was for (utils/board_picker_trials.js#picker_return_args)
+      var _this = this; var back = picker_return_args(this.get('app_state.board_detail_try_origin'), this.get('app_state')); var go = function() { _this.set('app_state.board_detail_try_origin', null); return_to_picker(_this.get('router'), _this.get('app_state'), back); }; // the picker returns to its place (components/board-picker.js), for the person the trial was for (utils/board_picker_trials.js)
       this.set('show_options_menu', false); var pin = this.get('app_state.open_speak_mode_exit_pin');
       if(typeof pin !== 'function') { go(); } else { RSVP.resolve(pin.call(this.get('app_state'), 'none')).then(function(res) { if(res && res.correct_pin) { go(); } }); } // the Speak Mode PIN when set, as Close asks (exit_to_home) (2026-10-13)
     },
@@ -10441,7 +10441,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
 // Imported last so the .eslint-todo rows above keep their lines.
 import { maybe_offer_tour } from '../../utils/tours/tour_offer';
 import { board_saved_here, usable_copy, warn_board_not_saved } from '../../utils/board_device_copy';
-import { picker_return_args } from '../../utils/board_picker_trials';
+import { picker_return_args, return_to_picker } from '../../utils/board_picker_trials';
 
 /* A TRIAL LASTS THROUGH THE TRIED BOARD'S FOLDERS (2026-10-13, see `try_origin_board` above). True on the
    tried board itself, and on any board whose trail (`board_detail_nav_history`, the boards navigated FROM)
@@ -10460,16 +10460,24 @@ BoardDetailController.reopen({
      (`_trial_home`) and the trail was the only record that the folder belonged to the trial. Each board shown while
      it is part of the trial is recorded here, for that tried board only (`key`), and `trial_includes` accepts it.
      Cleared when a trial starts (components/board-preview-overlay.js#try_board) and with the user's other state
-     (services/app-state.js#clear_user_state). Sync, so the board is recorded before anything reads the trial. */
+     (services/app-state.js#clear_user_state). Sync, so the board is recorded before anything reads the trial.
+     Only the board that is loaded: the route sets the model, then the owner, then the board name, so in between the
+     two halves name no board (routes/user/board-detail.js#setupController); a failed load has no key at all. */
   _recordTrialBoard: observer({ dependentKeys: ['app_state.board_detail_try_origin', 'user.user_name', 'boardname', 'app_state.board_detail_nav_history.[]'], sync: true, fn: function() {
     var origin = this.get('try_origin_board');
     if(!origin || !origin.key) { return; }
     var here = (this.get('user.user_name') || '') + '/' + (this.get('boardname') || '');
+    var model = this.get('model'); if(model && this.get('model.key') !== here) { return; }
     var reached = this.get('app_state.board_detail_trial_boards');
     var boards = (reached && reached.key === origin.key) ? (reached.boards || []) : [];
     if(boards.indexOf(here) !== -1) { return; }
     this.set('app_state.board_detail_trial_boards', { key: origin.key, boards: boards.concat([here]).slice(-50) });
   } }),
+  // A board opened from the Board Collection drawer (speak or edit) leaves any trial, as a sidebar board does (decided
+  // 2026-11-24). The drawer also lists the board on screen: choosing that one opens nothing, so the trial stays.
+  _end_trial_for_drawer_board: function(key) {
+    if(key && key !== this.get('model.key')) { this.set('app_state.board_detail_try_origin', null); }
+  },
   // Home during a trial goes to the tried board's main page, not the user's own home board, and the trail
   // starts again there. Returns true when it handled Home. Board lock is checked first, as go_home does.
   // Also while a home board chosen with the trial bar's "Use this board" is still being copied

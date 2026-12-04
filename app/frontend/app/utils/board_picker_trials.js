@@ -41,3 +41,12 @@ export function picker_return_args(trial, appState) {
   if (!id || !appState || same_person(id, appState.get('currentUser'), appState.get('sessionUser'))) { return ['board-picker']; }
   return ['board-picker', { queryParams: { user_id: id } }];
 }
+
+/* Goes there (`args`, from picker_return_args; the caller has ended the trial). The picker returns to its place
+   (`board_picker_restore`, components/board-picker.js), and the options dialog for that person stays dismissed
+   (`board_picker_options_seen_for`, used up by the next picker entry: routes/board-picker.js#setupController). */
+export function return_to_picker(router, appState, args) {
+  appState.set('board_picker_restore', true);
+  appState.set('board_picker_options_seen_for', args[1] ? args[1].queryParams.user_id : null);
+  router.transitionTo.apply(router, args);
+}

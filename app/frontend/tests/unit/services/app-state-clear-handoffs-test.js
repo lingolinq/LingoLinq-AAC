@@ -48,6 +48,14 @@ module('Unit | Service | app-state clear_user_state handoffs', function(hooks) {
     });
   });
 
+  test('the return to a communicator\'s picker and the boards a trial reached are cleared', function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    appState.setProperties({ board_picker_options_seen_for: '1_40', board_detail_trial_boards: { key: 'x/y', boards: ['x/y'] } });
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.strictEqual(appState.get('board_picker_options_seen_for'), null);
+    assert.strictEqual(appState.get('board_detail_trial_boards'), null);
+  });
+
   /* FINAL REVIEW (2026-11-11): load_images (utils/board_device_copy.js) keeps device-copy pictures, data URIs
      included, in persistence.url_cache and copy_image_urls; on a shared device the previous person's pictures stayed
      in memory after an SPA sign-out. */
