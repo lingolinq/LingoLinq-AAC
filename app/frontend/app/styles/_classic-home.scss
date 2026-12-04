@@ -138,7 +138,8 @@ body.ll-view-basic .md-shell--system-settings {
   flex-direction: row !important;
   align-items: flex-start;
   gap: 24px;
-  padding: 80px 28px 24px !important;
+  /* The sides also clear a sideways phone's notch, as on `.ch-page` (0 in a browser and upright). */
+  padding: 80px calc(28px + var(--safe-right)) 24px calc(28px + var(--safe-left)) !important;
 }
 body.ll-view-basic .md-shell--org-directory > .md-workspace,
 body.ll-view-basic .md-shell--board-picker > .md-workspace,
@@ -261,8 +262,9 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
      (app.scss ~44344). Classic has no equivalent inner wrapper, so the inset lives here.
      Bottom stays tight at 24 (requested 2026-09-02): the last card carries its own
      margin, so a large bottom pad just adds dead space above the footer.
-     Sides are overridden below 767px (see the max-width: 767px block). */
-  padding: 80px 28px 24px;
+     Sides are overridden below 767px (see the max-width: 767px block). Each side also clears a
+     sideways phone's notch or Dynamic Island (--safe-left/right, app.scss; 0 in a browser and upright). */
+  padding: 80px calc(28px + var(--safe-right)) 24px calc(28px + var(--safe-left));
   box-sizing: border-box;
 }
 
@@ -4339,8 +4341,8 @@ button.ch-tile--silver:focus-visible {
   // below 900 (requested 2026-09-02, after content was seen jumping); using the
   // shorthand would silently reset the top to 0 and reintroduce exactly that.
   .ch-page {
-    padding-right: 22px;
-    padding-left: 22px;
+    padding-right: calc(22px + var(--safe-right));
+    padding-left: calc(22px + var(--safe-left));
     padding-bottom: 28px;
     gap: 16px;
   }
@@ -4604,9 +4606,10 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) {
      has no horizontal padding of its own, where `.ch-page` (the Basic home page) carries 28px.
      28 is that same figure, so the rail starts on the same line as the home page's does.
      The VERTICAL padding is deliberately left alone: the account page's top spacing in Basic
-     was not part of this request, and the shorthand would have silently reset it. */
-  padding-left: 28px !important;
-  padding-right: 28px !important;
+     was not part of this request, and the shorthand would have silently reset it.
+     Plus a sideways phone's notch, as on `.ch-page` (0 in a browser and upright). */
+  padding-left: calc(28px + var(--safe-left)) !important;
+  padding-right: calc(28px + var(--safe-right)) !important;
   /* AND DOWN FROM THE TOP OF THE PAGE (2026-09-25, requested). This shell had only the 30px
      `--ll-nav-clearance`, which put the rail at y=76 with the fixed header's bottom edge at 70
      -- six pixels of daylight under the navbar at 1280, and at 1024, where that clearance is 0,
@@ -4667,8 +4670,8 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main
 /* Sides narrow with `.ch-page`'s at the same width, for the same reason. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell:has(> .ch-rail--account) {
-    padding-left: 22px !important;
-    padding-right: 22px !important;
+    padding-left: calc(22px + var(--safe-left)) !important;
+    padding-right: calc(22px + var(--safe-right)) !important;
   }
 }
 

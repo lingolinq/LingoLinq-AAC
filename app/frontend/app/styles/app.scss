@@ -41711,8 +41711,10 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
      the Beta feedback pill, but `top: max(var(--topbar-height), 70px)` above already puts the
      panel below the bar -- this was breathing room on top of clearance, and it was the last
      14px keeping an eleven-row menu from fitting a 768px-tall viewport without scrolling.
-     Uniform 10px now, matching the other three sides. */
+     Uniform 10px now, matching the other three sides. The left side also clears a sideways phone's
+     notch, which `--ll-rail-width` adds to the panel's width (0 in a browser and upright). */
   padding: 10px;
+  padding-left: calc(10px + var(--safe-left));
   /* SQUARE (2026-09-18). The 20px radius was right while this was a floating card inset in
      the page; flush against the window edge a rounded corner reads as a rendering fault, and
      the left border is on an edge nobody can see. Kept on the right, which is the only edge
@@ -42207,7 +42209,7 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
      controllers/application.js. (0,2,0), so it beats the base `.ll-appshell` value on
      specificity rather than source order -- the same arrangement as `--ll-nav-clearance`. */
   .ll-appshell:has(> .ll-appshell__main > .md-acct-rail--collapsed) {
-    --ll-rail-width: 124px;
+    --ll-rail-width: calc(124px + var(--safe-left)); /* + the sideways notch, as on `.ll-appshell` */
   }
 
   /* STRADDLES THE PANEL'S RIGHT BORDER, fixed to the app frame. `.ch-rail__toggle` (reused from
@@ -98020,6 +98022,7 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
    lives in. It needs an opaque background or the content scrolls visibly underneath it. */
 .ll-appshell__main {
   margin-left: var(--ll-rail-width);
+  padding-right: var(--safe-right);   /* a sideways phone's notch on the right; 0 elsewhere */
   min-width: 0;   /* a flex/grid child with long content would otherwise force the page wider */
 }
 .ll-appshell__main {
@@ -98093,8 +98096,10 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
   /* THE RAIL'S WIDTH, stated once (2026-09-28). Read by `.md-acct-rail` (its width),
      `.ll-appshell__main` (margin-left) and the fixed `.ll-appshell__navbar` (left), which were
      three separate 208px literals until the rail became collapsible and had to be able to
-     change all three at once. The collapsed value is set in THE COLLAPSED RAIL block. */
-  --ll-rail-width: var(--dn-rail-width, 208px);
+     change all three at once. The collapsed value is set in THE COLLAPSED RAIL block.
+     PLUS --safe-left: a phone held sideways puts its notch or Dynamic Island on that side, and the
+     rail's own padding takes the same amount, so its rows keep their width clear of it. 0 elsewhere. */
+  --ll-rail-width: calc(var(--dn-rail-width, 208px) + var(--safe-left));
 }
 .ll-appshell.ll-appshell--no-nav {
   /* The value the base `.md-shell` rule gives a shell with no nav floating over it -- 3rem,
