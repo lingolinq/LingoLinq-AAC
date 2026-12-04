@@ -116,7 +116,7 @@ export default Component.extend({
     this.set('safe_search', true);
     this.set('model', button);
     button.set('translations_hash', this.get('board').translations_for_button(button.id));
-    this.set('handle_updates', true);
+    this.set('handle_updates', true); this.set('label_at_open', button.get('label'));
     this.set('fresh_picture_url', null);
     contentGrabbers.setup(button, this);
     var _this = this;
@@ -312,7 +312,7 @@ export default Component.extend({
     this.onOpening = null;
     this.onClosing = null;
     if (this.get('model') && this.get('model.id')) {
-      this._runClosing();
+      this._symbol_for_new_label(); this._runClosing();
     }
   },
 
@@ -1704,7 +1704,37 @@ export default Component.extend({
         user.save();
       }
     }
+  },
+
+  /* #1399 section 5: a label typed in Button Settings gets the automatic symbol, as one typed
+   * into a tile's label field does (components/label-field.js). Only when the label changed while
+   * the dialog was open, so opening and closing an untouched button never searches;
+   * editManager.lucky_symbol itself skips a button that has a picture (utils/edit_manager.js,
+   * `needs_check`) once that picture is on the button. Called from willDestroyElement BEFORE
+   * _runClosing, so nothing that fails there can skip it, and started one frame later, outside the
+   * dialog's teardown render, because the lookup sets fields on the board's button
+   * (requestAnimationFrame, as label-field.js does, not @ember/runloop). At that frame it is dropped:
+   * - while a picture the person chose is still saving (utils/pending_media.js
+   *   person_picture_pending: a picked or dropped picture, not an automatic lookup still running,
+   *   so a rename made during one still gets its symbol); the automatic one would show over theirs
+   *   until theirs lands, or stay if theirs fails;
+   * - once edit mode ended or another board is in edit (Back closes the dialog, then leaves edit
+   *   mode): lucky_symbol would queue the id and replay it on whichever board is edited next. */
+  _symbol_for_new_label() {
+    var id = this.get('model.id');
+    var label = this.get('model.label');
+    if(!id || !label || label === this.get('label_at_open')) { return; }
+    var controller = editManager.controller;
+    var board = controller && controller.get && controller.get('model');
+    requestAnimationFrame(function() {
+      var app_state = editManager.get_app_state && editManager.get_app_state();
+      if(!app_state || !app_state.get('edit_mode') || editManager.controller !== controller) { return; }
+      if(!controller || !controller.get || controller.get('model') !== board) { return; }
+      if(person_picture_pending(id, board)) { return; }
+      editManager.lucky_symbol(id);
+    });
   }
 });
 
 import backend_user_id from '../utils/backend_user_id';
+import { person_picture_pending } from '../utils/pending_media';

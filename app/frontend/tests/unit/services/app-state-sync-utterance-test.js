@@ -1,7 +1,8 @@
 import { module, test } from 'qunit';
 import { setupTest } from '../../helpers';
 import EmberObject from '@ember/object';
-import { settled } from '@ember/test-helpers';
+// settledAfterOwnTimers: this module sets currentUser after setup, which starts about 2 s of check_scanning timers.
+import { settledAfterOwnTimers } from 'frontend/tests/helpers/boot-timers';
 import RSVP from 'rsvp';
 import LingoLinq from 'frontend/app';
 import sync from 'frontend/utils/sync';
@@ -64,7 +65,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     assert.strictEqual(this.encrypted[0].url, '/api/v1/users/1_1/ws_encrypt');
     assert.true(this.encrypted[0].text.includes('hello'), 'the sentence is what was encrypted');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates, [{ user_id: '1_1', extra: { utterance: 'secret' } }], 'sent to the room');
     assert.strictEqual(this.svc.get('sync_utterance.encoded'), 'secret', 'kept for the keepalive');
   });
@@ -74,7 +75,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.svc.set('pairing', { model: true, user_id: '1_2' });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }]);
   });
 
@@ -82,7 +83,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1, 'no second encrypt request');
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }, { utterance: 'secret' }]);
@@ -94,7 +95,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.say('goodbye');
     this.pending[0]({ encoded: 'old' });
     this.pending[1]({ encoded: 'new' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'new' }]);
   });
 
@@ -129,7 +130,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     window.persistence.ajax = () => RSVP.reject({ error: 'nope' });
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates, []);
   });
 
@@ -154,7 +155,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1);
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.updates.map((u) => u.extra), [{ utterance: 'secret' }]);
   });
 
@@ -163,7 +164,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     window.persistence.ajax = () => RSVP.reject({ error: 'nope' });
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
-    await settled();
+    await settledAfterOwnTimers();
     window.persistence.ajax = ajax;
     this.svc.sync_send_utterance();
     assert.strictEqual(this.encrypted.length, 1);
@@ -173,7 +174,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'old' });
-    await settled();
+    await settledAfterOwnTimers();
     this.svc.set('sessionUser.preferences.remote_modeling_auto_follow', false);
     this.say('goodbye');
     assert.strictEqual(this.svc.get('sync_utterance.encoded'), undefined, 'the old copy is gone, so a keepalive cannot send it');
@@ -183,7 +184,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
     this.communicator({ remote_modeling: true, remote_modeling_auto_follow: true });
     this.say('hello');
     this.pending[0]({ encoded: 'secret' });
-    await settled();
+    await settledAfterOwnTimers();
     assert.strictEqual(LingoLinq.store.peekAll('utterance').length, 0);
   });
 
@@ -230,6 +231,66 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
       assert.deepEqual(this.logged, ['hello']);
     });
 
+    // controllers/application.js _activateButtonWithOptions hands the press its sound as the remote address
+    // (original_sound_url), while the button already holds the device copy in local_sound_url (utils/button.js
+    // findContentLocally). Offline the remote address cannot play, so the device copy must be the one played.
+    test('with a recorded sound saved on the device plays the device copy and logs the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = false;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      const logged = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.stashes.log = (obj) => { logged.push(obj.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [device], 'the device copy is played');
+      assert.deepEqual(logged, [remote], 'the usage log keeps the remote address, never a device address');
+    });
+
+    test('with a recorded sound not saved on the device plays the remote address', function(assert) {
+      this.speakMode();
+      const remote = 'https://example.com/hello.mp3';
+      const played = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: remote },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [remote]);
+    });
+
+    // Online the remote address plays, as before this fix: a device copy that is missing or stale must not silence a
+    // sound the network would play (review of #1422).
+    test('online, with a recorded sound saved on the device plays the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = true;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.svc.activate_button({ label: 'hello', sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [remote]);
+    });
+
+    // A button that is not added to the sentence (add_vocalization: false) is spoken from the press object itself
+    // (services/app-state.js activate_button: button_to_speak stays obj), which is also the usage-log entry. Playing
+    // the device copy must not write it into that object (review of #1422).
+    test('not added to the sentence, plays the device copy offline and still logs the remote address', function(assert) {
+      this.speakMode();
+      window.persistence.online = false;
+      const remote = 'https://example.com/hello.mp3';
+      const device = 'filesystem:http://localhost/persistent/sound/1/hello.mp3';
+      const played = [];
+      const logged = [];
+      utterance.speak_button = (button) => { played.push(button.sound); };
+      this.stashes.log = (obj) => { logged.push(obj.sound); };
+      this.svc.activate_button({ label: 'hello', add_vocalization: false, sound_id: '1_9', sound_url: remote, original_sound_url: remote, local_sound_url: device },
+        { label: 'hello', button_id: 1, board: { id: '1_1', key: 'a/b' }, type: 'speak', sound: remote });
+      assert.deepEqual(played, [device], 'the device copy is played');
+      assert.deepEqual(logged, [remote], 'the usage log keeps the remote address');
+    });
+
     test('with a sound still loading is logged at once and spoken once it loads', async function(assert) {
       this.speakMode();
       let loaded;
@@ -237,7 +298,7 @@ module('Unit | Service | app-state sync_send_utterance', function(hooks) {
       assert.deepEqual(this.logged, ['hello'], 'logged without waiting for the sound');
       assert.deepEqual(this.spoken, [], 'speech waits for the sound');
       loaded({ url: 'https://example.com/hello.mp3' });
-      await settled();
+      await settledAfterOwnTimers();
       assert.deepEqual(this.spoken, ['hello']);
     });
   });

@@ -458,7 +458,7 @@ describe AiBoardGenerator do
     end
   end
 
-  describe "Article 50 jurisdiction + disclosure stamping" do
+  describe "Article 50 disclosure stamping (no jurisdiction stamp)" do
     let(:complete) { "WORDS: apple, banana, carrot, drink\nNAME: Snacks\nDESCRIPTION: Snack words." }
 
     before do
@@ -467,28 +467,26 @@ describe AiBoardGenerator do
       allow(FeatureFlags).to receive(:eu_under16_blocks_ai_for?).and_return(false)
     end
 
-    it "stamps jurisdiction 'EU' + article_50_disclosure_shown false for a confirmed EU user" do
+    # The jurisdiction stamp was removed with the EU five-year purge (2026-11-08): no call
+    # passes a `jurisdiction` key, whatever the user's jurisdiction resolves to.
+    it "stamps article_50_disclosure_shown false and no jurisdiction for a confirmed EU user" do
       eu_user = User.new(settings: { 'preferences' => { 'jurisdiction' => 'FR' } })
 
       described_class.generate_words(prompt: 'snacks', rows: 2, columns: 2, user: eu_user)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: 'EU', article_50_disclosure_shown: false
-      ))
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
 
-    it "leaves jurisdiction nil for a non-EU/unknown user (D-01 retention fail-safe)" do
-      # An authoritative US signal AND an :unknown user must both stamp nil, never 'EU' --
-      # stamping an unsure row 'EU' would put it in a purge that cannot be undone.
+    it "stamps article_50_disclosure_shown false and no jurisdiction for non-EU and unknown users" do
       non_eu_user = User.new(settings: { 'preferences' => { 'jurisdiction' => 'US' } })
       unknown_user = User.new(settings: { 'preferences' => { 'locale' => 'en' } })
 
       described_class.generate_words(prompt: 'snacks', rows: 2, columns: 2, user: non_eu_user)
       described_class.generate_words(prompt: 'snacks', rows: 2, columns: 2, user: unknown_user)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: nil, article_50_disclosure_shown: false
-      )).twice
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).twice
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).twice
     end
   end
 end
