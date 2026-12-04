@@ -14,7 +14,7 @@
 set -u
 ci_yml=${CI_YML:-"$(dirname "$0")/../../.github/workflows/ci.yml"}
 workflows_dir=${WORKFLOWS_DIR:-"$(dirname "$0")/../../.github/workflows"}
-result=$(ruby -ryaml -e '
+result=$(ruby -ryaml -rdate -e '
   jobs = YAML.load_file(ARGV[0]).fetch("jobs")
   problems = []
   full_if = "${{ !cancelled() && github.event_name == \x27pull_request\x27 && github.base_ref == \x27staging\x27 && needs.ember-shard-scope.outputs.run != \x27false\x27 }}"
@@ -40,10 +40,19 @@ result=$(ruby -ryaml -e '
               "ci.yml|rspec-shard" => "rspec-${{ matrix.shard == \x27full\x27 && \x27full\x27 || format(\x27shard-{0}\x27, matrix.shard) }}",
               "ci.yml|ember-shard" => "ember-shard-${{ matrix.shard }}",
               "deploy-cloudrun.yml|deploy" => "Build and deploy (${{ needs.resolve.outputs.env_name || \x27skipped\x27 }})" }
-  # ci.yml is read from ARGV[0] (CI_YML may point at a copy), so the directory scan skips its own ci.yml.
-  others = Dir.glob(File.join(ARGV[1], "*.{yml,yaml}")).reject { |f| File.basename(f) == "ci.yml" }
+  # ci.yml is read from ARGV[0] (CI_YML may point at a copy), so the directory scan skips its own ci.yml. Every
+  # .yml/.yaml file, dotfiles and any letter case included; Dir.children, so the path is not read as a glob.
+  others = Dir.children(ARGV[1]).select { |f| f.match?(/\.ya?ml\z/i) && f != "ci.yml" }.sort.map { |f| File.join(ARGV[1], f) }
+  problems << "no other workflow files found in #{ARGV[1]}" if others.empty?
   ([ARGV[0]] + others).each do |file|
-    wf_jobs = (YAML.load_file(file) || {})["jobs"] || {}
+    # Aliases and dates are valid workflow YAML; a file that still cannot be read is named, not blamed on ci.yml.
+    begin
+      wf = YAML.load_file(file, aliases: true, permitted_classes: [Date, Time])
+    rescue StandardError => e
+      problems << "#{File.basename(file)}: could not read (#{e.class}: #{e.message.lines.first.to_s.strip})"
+      next
+    end
+    wf_jobs = (wf.is_a?(Hash) && wf["jobs"].is_a?(Hash)) ? wf["jobs"] : {}
     own = file == ARGV[0]
     wf_jobs.each do |key, job|
       next if own && %w[ember-full-serial ember-full-serial-docs-only].include?(key)

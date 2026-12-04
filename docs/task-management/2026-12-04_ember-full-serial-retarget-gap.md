@@ -72,4 +72,14 @@ Adversarial pass (adversary agent), same REVIEWED range: ship with conditions. E
    Added to the ci.yml comment.
 5. Low: other producers of the name. Checked: staging's `ember-full-serial` requirement is bound to app 15368
    (GitHub Actions), so a commit status from another app does not satisfy it; no other workflow names it. The pin now
-   scans every workflow file.
+   scans every workflow file's job keys and names. Limit: a check run or status a workflow creates through the API
+   with its token also belongs to GitHub Actions, and the name scan cannot see that; today no workflow grants
+   `checks: write` or `statuses: write` (round-2 adversarial pass). Follow-up: pin that.
+
+Round 2 (range 2c3281ed5 ... 9b3720c97). Senior-dev pass: approve. Adversarial pass: ship, four Lows, each checked:
+- The scan crashed on valid YAML (an anchor/alias, an unquoted date) and blamed ci.yml. CONFIRMED by a repro. Fixed:
+  each file loads with aliases and Date/Time permitted, and a file that still fails is named.
+- The glob skipped dotfiles and upper-case extensions and read `[..]` in a path as glob syntax. Fixed: Dir.children with
+  a case-insensitive .yml/.yaml match; the test fails if no other workflow file is found.
+- API-created checks by a workflow token: limit written into item 5 above; follow-up.
+- The learnings entry stated the skipped-name behaviour as documented fact: reworded as observed, with the tripwire.
