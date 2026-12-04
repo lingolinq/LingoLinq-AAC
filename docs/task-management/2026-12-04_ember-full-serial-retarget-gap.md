@@ -43,4 +43,6 @@ Learnings consulted: learnings-archive/2026-12.md (CI entries), the 2026-12-01 t
 2. CONFIRMED, retargeted to staging (REST PATCH base=staging; no new run): staging's required checks include
    `ember-full-serial`; check-runs on 9b1655aef with check_name=ember-full-serial: total_count 0. mergeable_state
    blocked (other required checks were also still pending, so the zero count is the evidence, not the state alone).
-3. Pending: this commit, pushed with base staging, must run the real job under the name `ember-full-serial`.
+3. CONFIRMED, pushed 3e69750b0 with base staging: check-runs show `ember-full-serial` in_progress (the real job, name
+   evaluated) and one skipped `github.event_name && 'ember-full-serial'` (the docs-only job). The docs-only path itself
+   cannot be exercised by a trial (it needs a docs-only diff against staging); it rests on the pins.
