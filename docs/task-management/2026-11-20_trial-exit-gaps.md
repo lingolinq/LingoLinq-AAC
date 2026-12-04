@@ -127,3 +127,17 @@ One `adversary-local` pass, before any edit. P1 accepted. P2 and P3 accepted wit
 - Live (Elena, trial for Oliver): after "Try another" the dialog stays dismissed; a fresh visit offers it; in the
   "places" folder, choosing the current board in the drawer keeps the bar, another board ends the trial. No page
   errors. The edit drawer, Basic's exit and the PIN path were checked by unit test only.
+
+### Before the PR (2026-12-03)
+- Merged develop (90 commits; the only conflict was the end of `learnings-archive/2026-11.md`, both sections kept).
+- Full frontend suite on the merged branch: 5522 tests, 5480 pass, 37 skip, 5 todo, 0 fail.
+- Live, after the merge: with a Speak Mode PIN set, "Try another" asks for it, cancelling keeps the trial and
+  leaves no one-shot, and the right PIN returns to Oliver's picker with the dialog closed; in Basic view, "Try
+  another" returns to Oliver's picker with the dialog closed; in the editor, a board chosen from the edit drawer
+  ends a trial (marker set by hand on Elena's own board, since a trial board is not normally editable in place).
+  Elena's preferences were put back afterwards.
+- `/review-pr` (canonical senior-dev pass; REVIEWED=range origin/develop (4588dc0b4) ... origin/traci/fix/trial-exit-gaps
+  (44b1357e4)): approve with follow-ups, nothing blocking. Its first follow-up (the reached list survives a trial
+  started some other way) does not hold: `board-preview-overlay.js#try_board` is the only writer of a trial marker,
+  and it clears the list. The others are the Low items already listed above. `/adversary-review` was not run:
+  this is a normal (single-review) PR under root CLAUDE.md "Before a PR".
