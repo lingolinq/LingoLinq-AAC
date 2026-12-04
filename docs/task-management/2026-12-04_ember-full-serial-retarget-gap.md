@@ -83,3 +83,15 @@ Round 2 (range 2c3281ed5 ... 9b3720c97). Senior-dev pass: approve. Adversarial p
   a case-insensitive .yml/.yaml match; the test fails if no other workflow file is found.
 - API-created checks by a workflow token: limit written into item 5 above; follow-up.
 - The learnings entry stated the skipped-name behaviour as documented fact: reworded as observed, with the tripwire.
+
+Verification of the findings left as follow-ups (2026-12-04, after round 2):
+- API-created checks: CONFIRMED no workflow grants `checks: write`, `statuses: write` or `write-all`; every workflow
+  file has a top-level `permissions:` block; the repo's default workflow token is `read`
+  (`GET actions/permissions/workflow`). The one `statuses: write` is the data-bearing App token
+  (data-bearing-paths.yml:129, app 5280806), which posts only `data-bearing-paths/<base>`; staging binds
+  `ember-full-serial` to app 15368. NOT verified: whether a check created with the Actions token would satisfy a
+  15368-bound requirement (testing it needs a write grant). No exposure today; applies to every required check alike.
+- Re-run reclassification (round 1, item 3): CONFIRMED the scope step reads the live PR file list
+  (`github.rest.pulls.listFiles`, ci.yml ~426) with the event's `changed_files` as a count guard. NOT verified by a
+  run: that a re-run keeps the original base_ref (GitHub's documentation). Existed before this PR; follow-up.
+- Tripwire for a change in how GitHub names skipped checks: the one real long-term risk; follow-up in the PR body.
