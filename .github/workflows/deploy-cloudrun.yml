@@ -643,9 +643,9 @@ jobs:
         # WEB_CONCURRENCY and MAX_THREADS are Puma's worker and thread counts (config/puma.rb:2-3).
         # WEB_CONCURRENCY is always set: GitHub var APP_WEB_CONCURRENCY, or 2 when blank. MAX_THREADS
         # (GitHub var APP_MAX_THREADS) is omitted when blank, so Puma uses 5. Both are refused in
-        # production: they exist for the dev-only libcurl crash test
+        # every environment but dev: they exist for the dev-only libcurl crash test
         # (docs/task-management/2026-11-29_libcurl-worker-crash.md), and a repository-level value
-        # would otherwise fall back into production and change its capacity.
+        # would otherwise fall back into staging and production and change their capacity.
         # Omission matters: REMOTE_EXTRA_DATA is a presence check in Ruby, and
         # config/initializers/resque.rb only falls through to its default namespace when
         # REDIS_NAMESPACE_SUFFIX is UNSET, not when it is empty.
@@ -765,7 +765,7 @@ jobs:
           for pair in "APP_WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-}" "APP_MAX_THREADS=${V_MAX_THREADS:-}"; do
             val="${pair#*=}"
             [ -n "$val" ] || continue
-            if [ "$ENV_NAME" = "production" ]; then
+            if [ "$ENV_NAME" != "dev" ]; then
               echo "::error::GitHub variable ${pair%%=*} resolved to a value in environment '$ENV_NAME'. It is for the dev-only crash test; set it in the dev environment only (never at repository scope)."
               exit 1
             fi

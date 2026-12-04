@@ -5,7 +5,7 @@ Found while diagnosing the 503s Scot saw on dev during the #1399 click-test (PR 
 
 ## Status
 
-Diagnosis in progress. No code changed.
+Option B (dev-only thread test) implemented locally on this branch; reviews in progress, not pushed. The counts in the next section are from 11-29/11-30 and are superseded by the 12-04 census below (66 crashes, 60 in `extra_data.rb:253`).
 
 ## Evidence (CONFIRMED from logs, read-only)
 
@@ -224,3 +224,19 @@ Remaining: dual review (`/review-pr` with the PII preflight, `/adversary-review`
 and open the PR, then an admin sets `APP_WEB_CONCURRENCY=3` and `APP_MAX_THREADS=1` on the GitHub dev environment only,
 then the post-deploy readback and the daily crash count. Stopped here under Rule #0.13: the local harness needed three
 attempts (quoting, a missing stub, a mutation pattern that did not match), all harness errors, none in the change.
+
+### Review round 1 (`/review-pr`, fresh agent, diff only; Approve with comments)
+
+`REVIEWED=range 298e87e53f807c06e58fb7866ce1cebc05bd0fc1 (298e87e53f807c06e58fb7866ce1cebc05bd0fc1) ... HEAD (734c9045e337fe9351903ed0977e7d95788789d5) in /home/tracid/LingoLinq-AAC-curl-crash`
+
+Each finding re-checked at file:line before acting:
+- **Medium, applied:** the guard refused only production, so a repository-scope value would silently change staging.
+  Now refused in every environment but `dev` (`env_name` is `production`, `staging` or `dev`, `deploy-cloudrun.yml:281-283`).
+- **Low, not real:** "other readers of `APP_ENV_VARS_STATIC`": its only reader is the env build (`:737`).
+- **Low, not real:** "`ENV_NAME` may be unset": it is job-level env (`:325`).
+- **Low, not applied:** `[ -n ... ] && ...` under `set -e`: the same form every optional append in the step uses.
+- **Low, applied:** the Status line said "No code changed"; updated, and the early counts marked superseded.
+
+Re-run after the change: the 7 earlier cases plus whitespace and newline values (refused), a staging value (refused),
+staging and production with nothing set (`WEB_CONCURRENCY=2` only). Mutant: the old production-only guard lets the
+staging value through. Staging-shaped inputs with nothing set still give the same env list as develop.
