@@ -141,3 +141,11 @@ One `adversary-local` pass, before any edit. P1 accepted. P2 and P3 accepted wit
   started some other way) does not hold: `board-preview-overlay.js#try_board` is the only writer of a trial marker,
   and it clears the list. The others are the Low items already listed above. `/adversary-review` was not run:
   this is a normal (single-review) PR under root CLAUDE.md "Before a PR".
+
+### After the device link (2026-12-04)
+- `/review-pr` (canonical senior-dev pass; REVIEWED=PR lingolinq/LingoLinq-AAC#1468 at
+  2aec8022dd0f32289b1314c14e681a8f121386e0): approve with follow-ups, nothing blocking. Its follow-ups were checked:
+  CI is green at that commit, the desktop layout was checked live, the personas are the local seed accounts, and the
+  link stays visible in Focused View (decided by Traci). The Codex connector review covered d7b9f89a7, before this
+  commit, with no findings.
+- Live: "View Device List" shows in Gentle and Focused View at 1280 and 390 px and opens "My Devices"; no page errors.
