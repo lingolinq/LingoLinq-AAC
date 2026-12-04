@@ -24,3 +24,23 @@ job with the same name runs for them. Traci re-approved (Rule 14) adding it to
 Learnings consulted: learnings-archive/2026-12.md (CI entries), the 2026-12-01 task log above.
 
 ## Log
+
+### Change (9b1655aef)
+
+- `.github/workflows/ci.yml`: `ember-full-serial` gets `name: ${{ github.event_name && 'ember-full-serial' }}`; new job
+  `ember-full-serial-docs-only` with the same name, `if:` staging PR and `needs.ember-shard-scope.outputs.run ==
+  'false'`, `permissions: {}`, one echo step, no tests. CI runs the new pin test in the script-tests job.
+- `scripts/frontend-scope-classifier.test.py`: the new job added to the pinned scope readers (approved).
+- `scripts/tests/ci-full-serial-name-test.sh` (new): both names, both conditions, the real job runs the suite, the
+  docs-only job runs none, no other job's name contains `ember-full-serial`. Mutants caught (each fails the test):
+  plain name `ember-full-serial`; literal expression `${{ 'ember-full-serial' }}`; docs-only job removed (key
+  renamed); docs-only condition flipped to `!= 'false'`. All six CI script tests pass locally.
+
+### Trial PR #1472 (draft, same commits on traci/test/ember-full-serial-name-trial)
+
+1. CONFIRMED, develop base at 9b1655aef: both jobs' checks are `github.event_name && 'ember-full-serial'`, skipped.
+   No check named `ember-full-serial`.
+2. CONFIRMED, retargeted to staging (REST PATCH base=staging; no new run): staging's required checks include
+   `ember-full-serial`; check-runs on 9b1655aef with check_name=ember-full-serial: total_count 0. mergeable_state
+   blocked (other required checks were also still pending, so the zero count is the evidence, not the state alone).
+3. Pending: this commit, pushed with base staging, must run the real job under the name `ember-full-serial`.
