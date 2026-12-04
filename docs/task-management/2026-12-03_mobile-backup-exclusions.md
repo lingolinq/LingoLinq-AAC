@@ -45,3 +45,21 @@ the comment on #4.
   contain the words filtered on). Only the full suite caught it.
 - The local Rails rate limiter answers "Retry later" when two browser probes run at once; run probes one
   at a time.
+
+## Local adversary review (2026-12-03, `/adversary-review-local`; not the canonical pass)
+
+`traci/fix/sign-in-overlay` (9b8d0aa2f): no Critical, High or Medium.
+- Low, CONFIRMED and fixed (7a09f63ff): a failed account load reloaded with no log; the website path warns.
+- Low, CONFIRMED and fixed (7a09f63ff): the comment said every logout waits. Only the no-dialog logout sets
+  `logout_without_dialog` (`services/session.js` `force_logout`); the dialog logout clears the stored login, so
+  the reload lands on the sign-in page, as on the website.
+- Note: the tests cover `reload_once_settled` only, not its call in `login_success`.
+
+`traci/fix/capacitor-media-paths`: no Critical, High or Medium.
+- Low, CONFIRMED, pre-existing on Cordova, open: `store_url`'s early return hands back the row's raw `local_url`
+  (`services/persistence.js` dataCache lookup), and `utils/button.js` `store_key` sets it as the image source. Only
+  reached when the repaired location also fails and the device is offline.
+- Low, PLAUSIBLE, open: if `getUri` takes longer than the 3-second limit, `url_cache` is filled with the old
+  container's paths for that session. `getUri` is a local native call.
+- REFUTED: "the shell may install `window.resolveLocalFileSystemURL`". lingolinq_mobile has no
+  cordova-plugin-file, and on the iPhone the stored-file failures went from 6 to 0 with the fix.
