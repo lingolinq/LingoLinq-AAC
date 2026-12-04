@@ -1416,9 +1416,11 @@ import { cached_self_is, signed_in_user_id } from '../utils/session_account'; //
 // The installed app's reload after sign-in, once: when the account loads, when that fails, or when it
 // takes too long. Only the reload removes the full-screen overlay login_success puts up, so it happens
 // even if the form has been torn down meanwhile (templates/board.hbs does that at every sign-in). A
-// failure that is `signing_out` the person clears this device and reloads itself, so that one waits for
-// the time limit. Longer than the website's 6 seconds: a reload here is a cold start of the app, and a
-// slow phone's good sign-in should finish.
+// failure while `signing_out` waits for the time limit, because that logout reloads by itself; this is
+// only the no-dialog logout (services/session.js force_logout). The dialog logout clears the stored
+// login, so the reload here lands on the sign-in page, as the website's does (_login_dispatch_after_wait).
+// Longer than the website's 6 seconds: a reload here is a cold start of the app, and a slow phone's good
+// sign-in should finish.
 export function reload_once_settled(wait, reload, signing_out, limit_ms) {
   var done = false;
   var go = function() {
@@ -1428,7 +1430,8 @@ export function reload_once_settled(wait, reload, signing_out, limit_ms) {
     reload();
   };
   var timer = setTimeout(go, limit_ms || 20000);
-  wait.then(go, function() {
+  wait.then(go, function(err) {
+    console.warn('[login_success] User fetch failed, reloading', err && (err.error || err.message));
     if(!signing_out()) { go(); }
   });
 }
