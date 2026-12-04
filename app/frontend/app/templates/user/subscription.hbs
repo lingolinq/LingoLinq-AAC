@@ -235,7 +235,7 @@
               </div>
             </div>
           {{/if}}
-          <SubscriptionForm @user={{this.model}} @subscription={{this.subscription}} @subscription_error="subscription_error" @subscription_success="subscription_success" />
+          <SubscriptionForm @user={{this.model}} @subscription={{this.subscription}} @subscription_error={{this.ctrlAction "subscription_error"}} @subscription_success={{this.ctrlAction "subscription_success"}} />
         {{/if}}
       {{/unless}}
     {{/if}}

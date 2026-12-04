@@ -1,11 +1,12 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 
 /* The Save Board completeness dialogs.
  *
  * These cover the text the dialogs assemble in JS rather than in the template: the grid
- * label and, on the partial dialog, the plain-language summary of which rows and columns are
- * empty. Both are built in code because they interpolate numbers into translated strings, so
+ * labels for the size the person has and the size they are offered (#1399 section 4). They are
+ * built in code because they interpolate numbers into translated strings, so
  * a regression in either shows up as a sentence that reads wrongly rather than as an
  * exception -- exactly the kind of thing no other check would catch.
  *
@@ -15,6 +16,7 @@ import { setupTest } from 'ember-qunit';
  */
 module('Integration | Component | confirm board dialogs', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
 
   function build(owner, name, model) {
     var c = owner.factoryFor('component:' + name).create();
@@ -32,37 +34,18 @@ module('Integration | Component | confirm board dialogs', function(hooks) {
     assert.strictEqual(c.get('grid_label'), '0 × 0');
   });
 
-  test('the partial dialog reports the chosen size and the trimmed one separately', function(assert) {
+  test('the partial dialog reports the chosen size and the fitted one separately', function(assert) {
     var c = build(this.owner, 'confirm-partial-board', {
-      rows: 3, columns: 3, filled: 5, total: 9,
-      can_trim: true, trim_rows: 2, trim_columns: 5
+      rows: 5, columns: 6, filled: 4, total: 30,
+      can_fit: true, fit_rows: 2, fit_columns: 2
     });
-    assert.strictEqual(c.get('grid_label'), '3 × 3', 'the size the person chose');
-    assert.strictEqual(c.get('trim_label'), '2 × 5', 'the size trimming would produce');
+    assert.strictEqual(c.get('grid_label'), '5 × 6', 'the size the person has');
+    assert.strictEqual(c.get('fit_label'), '2 × 2', 'the near-square size that holds their words');
   });
 
-  test('one empty row is described in the singular', function(assert) {
-    var c = build(this.owner, 'confirm-partial-board', { empty_rows_count: 1, empty_columns_count: 0 });
-    assert.strictEqual(c.get('empty_summary'), '1 empty row');
-  });
-
-  test('several empty rows are described in the plural', function(assert) {
-    var c = build(this.owner, 'confirm-partial-board', { empty_rows_count: 3, empty_columns_count: 0 });
-    assert.strictEqual(c.get('empty_summary'), '3 empty rows');
-  });
-
-  test('empty columns are described on their own when no row is empty', function(assert) {
-    var c = build(this.owner, 'confirm-partial-board', { empty_rows_count: 0, empty_columns_count: 4 });
-    assert.strictEqual(c.get('empty_summary'), '4 empty columns');
-  });
-
-  test('empty rows and columns are joined into one phrase, each pluralised on its own', function(assert) {
-    var c = build(this.owner, 'confirm-partial-board', { empty_rows_count: 2, empty_columns_count: 1 });
-    assert.strictEqual(c.get('empty_summary'), '2 empty rows and 1 empty column');
-  });
-
-  test('nothing empty produces an empty summary rather than a stray "and"', function(assert) {
-    var c = build(this.owner, 'confirm-partial-board', { empty_rows_count: 0, empty_columns_count: 0 });
-    assert.strictEqual(c.get('empty_summary'), '');
+  test('the grow dialog reports the current size and the one that holds every word', function(assert) {
+    var c = build(this.owner, 'confirm-grow-board', { rows: 2, columns: 2, total: 4, words: 10, grow_rows: 3, grow_columns: 4 });
+    assert.strictEqual(c.get('grid_label'), '2 × 2');
+    assert.strictEqual(c.get('grow_label'), '3 × 4');
   });
 });

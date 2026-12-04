@@ -134,12 +134,14 @@ describe Worker do
       Thread.current[:board_content_cache] = {'a' => 1}
       Thread.current[:word_inflection_cache] = {'b' => 2}
       Thread.current[:bulk_copy_in_progress] = true
+      Thread.current[:uploader_find_images_error] = :timeout
       PiiScrubber.configure_blocklist(['Alice', 'Bob'])
       expect(PiiScrubber.blocklist).to eq(['Alice', 'Bob'])
       Worker.clear_request_thread_caches
       expect(Thread.current[:board_content_cache]).to be_nil
       expect(Thread.current[:word_inflection_cache]).to be_nil
       expect(Thread.current[:bulk_copy_in_progress]).to be_nil
+      expect(Thread.current[:uploader_find_images_error]).to be_nil
       expect(PiiScrubber.blocklist).to eq([])
       expect(Thread.current[:pii_scrubber_blocklist_pattern]).to be_nil
     end

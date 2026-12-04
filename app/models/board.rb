@@ -1425,22 +1425,39 @@ class Board < ApplicationRecord
       # processing fails.
     ensure
       @client_supplied_image_urls = nil
+      # For process_suggested_symbols (same save, next before_save): this save baked
+      # client pictures, and these buttons' pictures could not be saved.
+      @client_images_supplied = true
+      @client_image_failed_ids = pending.select { |b| b['image_id'].blank? }.map { |b| b['id'].to_s }
     end
   end
 
   def process_suggested_symbols
     # Process buttons with suggest_symbol flag by fetching default symbols from OpenSymbols.
     # Primary path: labels-only create (populate_buttons_from_labels).
-    # Fallback: only for brand-new boards whose changed buttons still have no
-    # assigned images at all. If some client-supplied images were already
-    # processed, skip the fallback to avoid partial OpenSymbols lookups.
+    # Fallback: brand-new boards whose changed buttons still have no assigned
+    # images at all.
+    # Partial fallback (#1399): a brand-new board where this save turned client
+    # image_urls into pictures (the create-board-new wizard). It fills only the
+    # buttons the client marked suggest_symbol (words it could not picture) and
+    # buttons whose client picture could not be saved. Copies and imports send
+    # image_id, not image_url, so their deliberately blank buttons stay blank.
     buttons = self.settings['buttons'] || []
     from_labels = @buttons_changed == 'populated_from_labels'
     has_existing_button_images = buttons.any? { |b| b['image_id'].present? }
     from_new_baked = @brand_new && !!@buttons_changed && !from_labels && !has_existing_button_images
-    return unless from_labels || from_new_baked
+    wanted_ids = (@client_suggest_symbol_ids || {}).keys + (@client_image_failed_ids || [])
+    from_partial_bake = @brand_new && !!@client_images_supplied && !from_labels && has_existing_button_images
+    # Per-save state: clear it before any return so a later save on this object starts clean.
+    @client_suggest_symbol_ids = nil
+    @client_image_failed_ids = nil
+    @client_images_supplied = nil
+    return unless from_labels || from_new_baked || from_partial_bake
 
     suggested_buttons = buttons.select { |b| b['label'].present? && b['image_id'].blank? }
+    if from_partial_bake && !from_new_baked
+      suggested_buttons = suggested_buttons.select { |b| wanted_ids.include?(b['id'].to_s) }
+    end
     return if suggested_buttons.empty?
 
     # Get user's preferred library. 'original' means "keep the board's
@@ -1860,6 +1877,13 @@ class Board < ApplicationRecord
           end
         end
         self.settings['source_board_id'] = parent_board.source_board.global_id
+        # EU AI Act Article 50(2): carry the parent's AI provenance marker onto this copy,
+        # as BoardCloner does for copy_for (app/cloners/board_cloner.rb). The client copy
+        # flow (models/board.js create_copy) lands here instead and cannot send the marker
+        # itself: it only holds the unsigned public view. normalized re-verifies and drops
+        # unsigned keys, so a marker that no longer verifies is not carried.
+        parent_marker = Art50Marker.normalized(parent_board.settings['ai_generated'])
+        self.settings['ai_generated'] = parent_marker if parent_marker
         BoardContent.apply_clone(parent_board, self)
       end
     end
@@ -2177,8 +2201,14 @@ class Board < ApplicationRecord
     raise "can't update button for a shallow clone" if @sub_id
     buttons = self.buttons
     found_button = buttons.detect{|b| b['id'].to_s == button['id'].to_s }
-    if button['sound_id']
-      found_button['sound_id'] = button['sound_id']
+    # A blank sound_id removes the button's sound (Batch Recording's Clear Sound outside edit mode,
+    # components/batch-recording.js clear_button_sound); a request without sound_id leaves it alone.
+    if button.key?('sound_id')
+      if button['sound_id'].present?
+        found_button['sound_id'] = button['sound_id']
+      else
+        found_button.delete('sound_id')
+      end
       @buttons_changed = 'button updated in-place'
     end
     self.settings['buttons'] = buttons
@@ -2264,6 +2294,12 @@ class Board < ApplicationRecord
       if button['image_url'].present? && button['image_id'].blank?
         @client_supplied_image_urls ||= {}
         @client_supplied_image_urls[button['id'].to_s] = button['image_url']
+      end
+      # suggest_symbol is not in the whitelist below either; process_suggested_symbols
+      # reads these ids for the partial fallback on a brand-new wizard board (#1399).
+      if button['suggest_symbol'].to_s == 'true' && button['image_id'].blank?
+        @client_suggest_symbol_ids ||= {}
+        @client_suggest_symbol_ids[button['id'].to_s] = true
       end
       trans = button['translations'] || translations[button['id']] || translations[button['id'].to_s] || (BoardContent.load_content(self, 'translations') || {})[button['id'].to_s]
       button = button.slice('id', 'hidden', 'link_disabled', 'image_id', 'sound_id', 'label', 'vocalization',

@@ -129,15 +129,20 @@ describe ButtonSound, :type => :model do
     expect(b.settings['a']).to eq(1)
   end
   
-  it "should remove from remote storage if no longer in use" do
-    u = User.create
-    i = ButtonSound.create(:user => u)
-    i.removable = true
-    i.url = "asdf"
-    i.settings['full_filename'] = "asdf"
-    expect(Uploader).to receive(:remote_remove).with("asdf")
-    i.destroy
-    Worker.process_queues
+  env_wrap('UPLOADS_S3_BUCKET' => 'lingolinq-dev-uploads') do
+    it "should remove from remote storage if no longer in use" do
+      u = User.create
+      i = ButtonSound.create(:user => u)
+      # The row's own upload address (a destroyed row deletes only media-folder files, Uploader.removable_by_destroyed_row?;
+      # was "asdf", changed with Traci's approval 2026-11-23).
+      url = "https://lingolinq-dev-uploads.s3.amazonaws.com/sounds/#{i.id.to_s.split(//).join('/')}/#{i.global_id}-#{'a' * 128}.png"
+      i.removable = true
+      i.url = url
+      i.settings['full_filename'] = url
+      expect(Uploader).to receive(:remote_remove).with(url)
+      i.destroy
+      Worker.process_queues
+    end
   end
   
   describe "remove_connections" do
@@ -391,7 +396,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -418,7 +423,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -453,7 +458,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -481,7 +486,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -509,7 +514,7 @@ describe ButtonSound, :type => :model do
       })
       expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
       expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({
-        body: 'asdf'
+        success?: true, code: 200, body: 'asdf'
       }))
       ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
       expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
@@ -528,6 +533,39 @@ describe ButtonSound, :type => :model do
       expect(bs.settings['transcription_errors']).to eq(1)
     end
     
+    it "should download the WAV through a signed URL, since the uploads bucket blocks public reads" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/sounds/1/1/sound.wav"
+      signed = "#{raw}?X-Amz-Signature=test"
+      bs = ButtonSound.new(:settings => {})
+      expect(bs).to receive(:secondary_url).and_return(raw).at_least(1).times
+      expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(Typhoeus).to receive(:get).with(signed).and_return(OpenStruct.new(success?: true, code: 200, body: 'asdf'))
+      ENV['GOOGLE_TRANSLATE_TOKEN'] = 'tokeny'
+      expect(Typhoeus).to receive(:post).with("https://speech.googleapis.com/v1/speech:recognize?key=tokeny", {
+        body: {config: {encoding: 'LINEAR16', sampleRateHertz: 44100, languageCode: 'en', profanityFilter: true}, audio: {content: 'YXNkZg'}}.to_json,
+        headers: { 'Accept-Encoding' => 'application/json', 'Content-Type' => 'application/json'}
+      }).and_return(OpenStruct.new({
+        body: {results: [{alternatives: [transcript: 'ahem', confidence: 0.45]}]}.to_json
+      }))
+      expect(Uploader).to receive(:remote_remove).with(raw).and_return(true)
+      bs.schedule_transcription(true)
+      expect(bs.settings['transcription']).to eq('ahem')
+    end
+
+    it "should not send a failed download to Google, and should retry through the error path" do
+      u = User.create
+      bs = ButtonSound.create(:user => u, :settings => {})
+      expect(bs).to receive(:secondary_url).and_return("http://www.example.com/sound.wav").at_least(1).times
+      expect(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new(success?: false, code: 403, body: '<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>'))
+      expect(Typhoeus).to_not receive(:post)
+      expect(Uploader).to_not receive(:remote_remove)
+      bs.schedule_transcription(true)
+      expect(bs.settings['transcription']).to eq(nil)
+      expect(bs.settings['transcription_errors']).to eq(1)
+      expect(Worker.scheduled?(ButtonSound, :perform_action, {:id => bs.id, :method => 'schedule_transcription', :arguments => [true]})).to eq(true)
+    end
+
     it "should do nothing if too many attempts have been made" do
       bs = ButtonSound.new(:settings => {
         'transcription_errors' => 3
@@ -821,7 +859,7 @@ describe ButtonSound, :type => :model do
     end
 
     def stub_recognize(*responses)
-      allow(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({body: 'asdf'}))
+      allow(Typhoeus).to receive(:get).with("http://www.example.com/sound.wav").and_return(OpenStruct.new({success?: true, code: 200, body: 'asdf'}))
       configs = []
       allow(Typhoeus).to receive(:post) do |url, opts|
         configs << JSON.parse(opts[:body])['config']

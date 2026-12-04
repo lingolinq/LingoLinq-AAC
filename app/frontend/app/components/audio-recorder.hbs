@@ -1,5 +1,10 @@
 <div class="row">
   <div class='col-sm-12'>
+  {{! While a recording uploads (the sound grabber raises model.pending_sound), say so and hold the
+      controls that would drop it or move to another phrase; Batch Recording's Back waits too. }}
+  {{#if this.model.pending_sound}}
+    <p class='text-muted' role='status' style='text-align: center;'>{{t "Uploading..." key="uploading"}}</p>
+  {{/if}}
   {{#if this.browse_audio}}
     <AudioBrowser @audio_selected={{this.ctrlAction "audio_selected"}} @prompt={{this.text}} />
     <button class='btn btn-default' {{on "click" (this.ctrlAction "clear_sound_work")}}>{{t "Stop Browsing" key="stop_browsing"}}</button>
@@ -26,13 +31,13 @@
         <PickLicense @license={{this.sound_preview.license}} />
       </div>
       <div>
-        <button {{on "click" (this.ctrlAction "clear_sound_work")}} class='btn btn-default'>{{t "Cancel" key="cancel"}}</button>
+        <button {{on "click" (this.ctrlAction "clear_sound_work")}} class='btn btn-default' disabled={{this.model.pending_sound}}>{{t "Cancel" key="cancel"}}</button>
         {{#if this.sound_preview.from_recording}}
-          <button {{on "click" (this.ctrlAction "record_sound")}} class='btn btn-default'>
+          <button {{on "click" (this.ctrlAction "record_sound")}} class='btn btn-default' disabled={{this.model.pending_sound}}>
             {{t "Try Again" key="try_again"}}
           </button>
         {{/if}}
-        <button {{on "click" (this.ctrlAction "select_sound_preview")}} class='btn btn-primary'>{{t "Save This Recording" key="save_this_recording"}}</button>
+        <button {{on "click" (this.ctrlAction "select_sound_preview")}} class='btn btn-primary' disabled={{this.model.pending_sound}}>{{t "Save This Recording" key="save_this_recording"}}</button>
       </div>
     </div>
   {{else}}
@@ -104,6 +109,6 @@
 </div>
 {{#if this.show_next_phrase}}
   <div style='text-align: right; position: relative; top: -50px; height: 0;'>
-    <button class='btn btn-default' {{on "click" (this.ctrlAction "select_phrase" this.next_phrase.id)}} style='margin-left: 5px; height: 50px;'>{{t "Next Phrase" key="next_phrase"}}</button>
+    <button class='btn btn-default' disabled={{this.model.pending_sound}} {{on "click" (this.ctrlAction "select_phrase" this.next_phrase.id)}} style='margin-left: 5px; height: 50px;'>{{t "Next Phrase" key="next_phrase"}}</button>
   </div>
 {{/if}}

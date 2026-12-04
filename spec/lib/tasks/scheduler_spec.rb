@@ -46,6 +46,11 @@ describe 'scheduler:dispatch rake task' do
       stub_daily_collaborators
     end
 
+    it 'invokes the 12-month AI focus word set purge' do
+      expect(AiFocusWordSet).to receive(:purge_old_sets!).and_return(0)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
     it 'invokes AiApiLog.redact_old_ip_addresses! to scrub IPs older than 90 days' do
       expect(AiApiLog).to receive(:redact_old_ip_addresses!).and_return(0)
       Rake::Task['scheduler:dispatch'].invoke
@@ -112,6 +117,39 @@ describe 'scheduler:dispatch rake task' do
     it 'exits zero when every task succeeds' do
       expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
     end
+
+    it 'invokes the 12-month AI log purge' do
+      expect(AiApiLog).to receive(:purge_old_logs!).and_return(0)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
+    it 'invokes the 12-month location cluster purge' do
+      expect(ClusterLocation).to receive(:purge_unused!).and_return(0)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
+    # The pause switch (lib/retention_purge_pause.rb): a paused purge is not called at all, the
+    # other one still runs, and the run still exits zero.
+    it 'skips only the AI focus word set purge while it is paused' do
+      RetentionPurgePause.pause!('ai_focus_word_sets')
+      expect(AiFocusWordSet).not_to receive(:purge_old_sets!)
+      expect(AiApiLog).to receive(:purge_old_logs!).and_return(0)
+      expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
+    end
+
+    it 'skips only the AI log purge while it is paused' do
+      RetentionPurgePause.pause!('ai_api_logs')
+      expect(AiApiLog).not_to receive(:purge_old_logs!)
+      expect(ClusterLocation).to receive(:purge_unused!).and_return(0)
+      expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
+    end
+
+    it 'skips only the location cluster purge while it is paused' do
+      RetentionPurgePause.pause!('cluster_locations')
+      expect(ClusterLocation).not_to receive(:purge_unused!)
+      expect(AiApiLog).to receive(:purge_old_logs!).and_return(0)
+      expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
+    end
   end
 
   context 'when run outside the 6 AM UTC daily window' do
@@ -120,8 +158,19 @@ describe 'scheduler:dispatch rake task' do
       stub_hourly_collaborators
     end
 
+    it 'does not invoke the AI focus word set purge' do
+      expect(AiFocusWordSet).not_to receive(:purge_old_sets!)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
     it 'does not invoke AiApiLog.redact_old_ip_addresses!' do
       expect(AiApiLog).not_to receive(:redact_old_ip_addresses!)
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
+    it 'does not invoke the AI log or location cluster purges' do
+      expect(AiApiLog).not_to receive(:purge_old_logs!)
+      expect(ClusterLocation).not_to receive(:purge_unused!)
       Rake::Task['scheduler:dispatch'].invoke
     end
 

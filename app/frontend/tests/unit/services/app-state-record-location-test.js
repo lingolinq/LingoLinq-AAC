@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import { settled } from '@ember/test-helpers';
 import EmberObject from '@ember/object';
 
@@ -10,6 +11,7 @@ import EmberObject from '@ember/object';
    saved resume point was always one page behind. The record has to read the router once it settles. */
 module('Unit | Service | app-state | records the page the user lands on', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
 
   test('finish_global_transition saves the route the router reports once the transition settles', async function(assert) {
     assert.expect(2);
