@@ -130,6 +130,8 @@ Option B: run dev's Puma with one thread per worker and watch the crash rate. Th
 
 ### Fact sheet
 
+`deploy-cloudrun.yml` line numbers in this section are at develop 298e87e53, before this change.
+
 - **(a) Where the values are read.** Puma reads them once at boot: `workers Integer(ENV['WEB_CONCURRENCY'] || ...)` and
   `threads_count = Integer(ENV['MAX_THREADS'] || 5)` (`config/puma.rb:2-3`). The container runs
   `bundle exec puma -C config/puma.rb` (`Dockerfile:123`); `bin/docker-entrypoint` only `exec "$@"` (`:17`) and passes
