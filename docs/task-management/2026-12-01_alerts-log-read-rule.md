@@ -97,3 +97,36 @@ Two slips in a row (Edit calls refused because the file had not been read). Comm
      `LogSession.saved_quote_readable?(log, args[:viewer] || args[:permissions], true_reader: args[:true_user])`.
      The two log-page tests (`logs_controller_spec:1477`, `:1489`) fail until then.
   2. The related suites, the mutation runs, then the PR.
+
+## Status (2026-12-04): fix complete, merged with develop, tests and mutations run
+
+- Log-page gate added in `lib/json_api/log.rb` (drops `prior` and `prior_contact` unless
+  `saved_quote_readable?` passes for `args[:viewer] || args[:permissions]`). Merged `origin/develop` (no rebase).
+- The local test DB needed develop's `20261108120000_add_updated_at_index_to_cluster_locations` migration (Traci
+  approved); the `db/schema.rb` dump diff it produced was Postgres formatting only and was discarded.
+- Related suites (alert, log, utterance JSON; users, logs, utterances controllers; log_session, utterance,
+  remote_target models; user_mailer), Ruby 3.4.13: **965 examples, 0 failures, 10 pending** (baseline 958 on #1423's
+  head; +7 tests from this branch).
+
+### Mutation checks (one at a time, restored from the commit; 8 related spec files, 896 examples)
+
+| Mutant | Failing tests |
+|---|---|
+| no `is_a?(String)` check | alert_spec:90 (record code not text) |
+| `Webhook.find_record` instead of the allow-list | alert_spec:101 (code names anything but a note or sentence) |
+| drop the Alert gate | 9: alert_spec:36, 54, 81, 90, 101, 111, 124; users_controller_spec "privately logged" and "admin acting as the communicator" |
+| drop the Log gate | logs_controller_spec:1477, 1489 |
+| Alert gate keyed on `prior` only | alert_spec:111 (quoted author without text) |
+| no `owner_sees_at_zero` | alert_spec:140 (communicator at a 0-hour cutoff) |
+| `users#alerts` passes no viewer | users_controller_spec "still shows the quoted message ..." |
+| `users#alerts` passes `@true_user \|\| @api_user` | **survived (0 failures)**, then caught by a new test |
+
+The survivor was a real gap, not an equivalent mutant: `@true_user` is set only under act-as
+(`application_controller.rb:210,228`), and an admin-org manager holds `'supervise'` on every account
+(`user.rb:87`, `Organization.manager_for?`). Judging by the operator would show an admin acting as supervisor S the
+quote of a note on co-supervisor T's own log, which S may not read. New test: users_controller_spec "judges the quote
+by the supervisor an admin acts as, not by the admin" (asserts first that the admin alone would be allowed it). It
+passes on the fix and fails on the mutant (got "co-supervisor words").
+
+Left: `/pr-preflight`, open the PR to develop (Traci's go-ahead), then `/review-pr` and `/adversary-review` plus the
+Codex connector review.

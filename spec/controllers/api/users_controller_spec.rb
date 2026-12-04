@@ -4646,6 +4646,28 @@ describe Api::UsersController, :type => :controller do
       expect(json['alert'][0]['prior']).to eq(nil)
     end
 
+    it "judges the quote by the supervisor an admin acts as, not by the admin" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      supervisor = User.create
+      co_supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(co_supervisor, communicator)
+      cd = Device.create(user: communicator)
+      td = Device.create(user: co_supervisor)
+      quoted = LogSession.create(user: co_supervisor, author: co_supervisor, device: td, log_type: 'note', data: {'note' => {'text' => 'co-supervisor words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'co-supervisor words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      expect(LogSession.saved_quote_readable?(LogSession.last, @user.reload)).to eq(true)
+      request.headers['X-As-User-Id'] = supervisor.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
     it "still shows the quoted message to the communicator and to a supervisor who may read it" do
       token_user
       d = @user.devices[0]
