@@ -286,10 +286,11 @@ build's 21 boards were deleted before the regular set went in, so the keys staye
 - **Long names on the 15-across f-block board** will wrap or clip under the tile at small sizes.
   The spoken name is unaffected.
 - **Row-column scanning** reaches the navigation row last, since it is at the bottom.
-- **The pictures are CC0, the boards are private.** Every picture carries the public-domain
-  license (CC0 1.0) and credits LingoLinq, so the symbols can be shared or donated freely. The
-  boards themselves are still marked private. Change `LICENSE` in the generator before
-  publishing them as shared library boards.
+- **Licenses: the pictures are CC0, the boards are CC BY 4.0.** Every picture carries the
+  public-domain license (CC0 1.0) and credits LingoLinq, so the symbols can be shared or donated
+  freely. The boards (layout, labels and speech) are CC BY 4.0, like OpenAAC's Quick Core and
+  Sequoia sets: anyone may copy, change and share them, with credit to LingoLinq. The license is
+  `LICENSE` in the generator.
 - **The app tints near-white inside pictures.** LingoLinq's symbol filter shifts channel values
   above 0.9, so the light ink in the high-contrast pictures can read slightly off-white.
 - **English only.** Labels and speech are in one table in the generator, so a Spanish set is a

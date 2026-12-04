@@ -46,7 +46,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FORMAT = "open-board-0.1"
 MAX_BUTTONS = 112          # LingoLinq's largest standard grid (Quick Core 112)
 TEXT = "#111111"           # ink on the regular tiles
-LICENSE = {"type": "private", "author_name": "LingoLinq", "author_url": "https://www.lingolinq.com"}   # the boards
+# The boards are CC BY 4.0, like OpenAAC's Quick Core and Sequoia sets: anyone may copy, change and share them
+# with credit to LingoLinq. "CC By" is LingoLinq's id for it.
+LICENSE = {"type": "CC By", "copyright_notice_url": "https://creativecommons.org/licenses/by/4.0/",
+           "author_name": "LingoLinq", "author_url": "https://www.lingolinq.com"}
 # The pictures are dedicated to the public domain (CC0 1.0). "public domain" is LingoLinq's id for it.
 IMAGE_LICENSE = {"type": "public domain", "copyright_notice_url": "https://creativecommons.org/publicdomain/zero/1.0/",
                  "author_name": "LingoLinq", "author_url": "https://www.lingolinq.com"}
