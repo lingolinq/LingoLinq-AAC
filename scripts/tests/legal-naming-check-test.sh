@@ -46,7 +46,7 @@ expect_fail() {
   out="$(ruby "$CHECK" --register "$reg" --check 2>&1)"
   if [ $? -eq 0 ]; then
     fail "$name (checker exited 0; it should have refused)"
-  elif ! printf '%s' "$out" | grep -qi -- "$needle"; then
+  elif ! grep -qi -- "$needle" <<<"$out"; then
     fail "$name (refused, but not for the expected reason; wanted /$needle/)"
     printf '%s\n' "$out" | sed 's/^/         /' | head -5
   else
@@ -333,7 +333,7 @@ expect_fail_git() {
          --base-ref base --repo-root "$GITFX" --check 2>&1)"
   if [ $? -eq 0 ]; then
     fail "$name (checker exited 0; it should have refused)"
-  elif ! printf '%s' "$out" | grep -qi -- "$needle"; then
+  elif ! grep -qi -- "$needle" <<<"$out"; then
     fail "$name (refused, but not for the expected reason; wanted /$needle/)"
   else
     pass "$name"
@@ -372,7 +372,7 @@ fi
 # Unverifiable baseline must REFUSE, not skip.
 out="$(ruby "$CHECK" --register "$GITFX/audit-reports/DOCUMENT-REGISTER.json" \
        --base-ref no-such-ref --repo-root "$GITFX" --check 2>&1)"
-if [ $? -ne 0 ] && printf '%s' "$out" | grep -qi "cannot be verified as\|cannot read"; then
+if [ $? -ne 0 ] && grep -qi "cannot be verified as\|cannot read" <<<"$out"; then
   pass "an unreadable base revision refuses rather than skipping"
 else
   fail "an unreadable base revision refuses rather than skipping"
