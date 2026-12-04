@@ -472,10 +472,14 @@ class FrontendScopeClassifierTest(unittest.TestCase):
             if "ember-shard-scope" in json.dumps(job)
         }
         # ember-full-serial (the staging-only full suite) reads the scope decision so a
-        # docs/audit-only develop->staging promotion is not charged a full serial run.
+        # docs/audit-only develop->staging promotion is not charged a full serial run;
+        # ember-full-serial-docs-only reads it to report that required check for such a PR
+        # (a skipped job does not carry the required name; see ci.yml). Traci approved
+        # adding it, 2026-12-04.
         self.assertEqual(
             readers,
-            {"lint-and-build", "ember-shard", "ember-shard-coverage", "build-and-test", "ember-full-serial"},
+            {"lint-and-build", "ember-shard", "ember-shard-coverage", "build-and-test", "ember-full-serial",
+             "ember-full-serial-docs-only"},
         )
 
     def test_the_gate_passes_only_when_everything_required_passed(self):
