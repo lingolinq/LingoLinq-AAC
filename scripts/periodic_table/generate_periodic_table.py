@@ -3,7 +3,7 @@
 
 Usage (from the repo root):
     python3 scripts/periodic_table/generate_periodic_table.py
-    python3 scripts/periodic_table/generate_periodic_table.py --out output/periodic_table
+    python3 scripts/periodic_table/generate_periodic_table.py --out /tmp/pt --packages /tmp/pt
 
 Standard library only. Output is deterministic: the same inputs give byte-identical files.
 
@@ -21,13 +21,16 @@ Inputs
         Letter shapes from Atkinson Hyperlegible (SIL Open Font License 1.1), read by
         build_symbol_pack.py, which draws every picture. The pictures are CC0.
 
-Outputs (in --out, default output/periodic_table)
-    the two .obz files      boards + SVG pictures + manifest
+Outputs
+    the two .obz files      boards + SVG pictures + manifest, in --packages (default public/system-boards,
+                            where the app's curated board catalog imports them from)
+    and in --out (default scripts/periodic_table/build):
     board_map.json          one row per board: set, id, name, grid, button counts, links
     elements_speech.csv     per element: label, spoken name, spoken fact sentence
     validation_report.txt   result of the built-in checks (the script exits 1 if any fail)
 
-Nothing here talks to a database or a LingoLinq account. Importing an .obz is a separate step.
+Nothing here talks to a database or a LingoLinq account. Importing an .obz is a separate step
+(rake lingolinq:import_curated_vocabularies ONLY=periodic-table, and ONLY=periodic-table-hc).
 """
 import argparse
 import csv
@@ -689,18 +692,20 @@ def write_obz(path, boards, images, obfs, root):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(HERE, "elements_pubchem.csv"))
-    ap.add_argument("--out", default=os.path.join(os.getcwd(), "output", "periodic_table"))
+    ap.add_argument("--out", default=os.path.join(HERE, "build"))
+    ap.add_argument("--packages", default=os.path.join(HERE, "..", "..", "public", "system-boards"))
     args = ap.parse_args()
 
     elements = load_elements(args.data)
     os.makedirs(args.out, exist_ok=True)
+    os.makedirs(args.packages, exist_ok=True)
     summary, board_map, failed = [], [], 0
     for theme, t in THEMES.items():
         boards, images = build(elements, theme)
         obfs = {i: b.to_obf(images) for i, b in boards.items()}
         problems, lines = validate(elements, boards, images, obfs, theme)
         failed += len(problems)
-        digest, size = write_obz(os.path.join(args.out, t["file"]), boards, images, obfs, t["root"])
+        digest, size = write_obz(os.path.join(args.packages, t["file"]), boards, images, obfs, t["root"])
         for i in sorted(boards, key=lambda k: (k != t["root"], k)):
             b = boards[i]
             btns = b.buttons()

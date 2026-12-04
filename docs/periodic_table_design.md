@@ -12,10 +12,10 @@ periodic table lesson, and get back to the same navigation buttons in the same p
 board.
 
 - Packages (Open Board Format, about 220 KB each):
-  - `output/periodic_table/periodic-table.obz`, the regular set
-  - `output/periodic_table/periodic-table-high-contrast.obz`, the same 21 boards in high contrast
+  - `public/system-boards/periodic-table.obz`, the regular set
+  - `public/system-boards/periodic-table-high-contrast.obz`, the same 21 boards in high contrast
 - Generator: `scripts/periodic_table/generate_periodic_table.py` (Python 3, standard library only).
-  One run writes both packages.
+  One run writes both packages, and its review files to `scripts/periodic_table/build/`.
 - Pictures: drawn by `scripts/periodic_table/build_symbol_pack.py`, which also writes the
   standalone CC0 symbol pack to `output/periodic_table_symbols/` (572 SVG files, regular and
   high contrast, with a zip beside it)
@@ -160,7 +160,7 @@ the shape marker, the family named in the facts sentence, and the family boards.
 applied, on purpose: LingoLinq uses on-device voices, they differ by device, and a respelling
 that fixes one voice can break another. None of this was tested against a real voice. The 41
 names most likely to need a listen are marked `tts_review` in
-`output/periodic_table/elements_speech.csv`. The usual suspects: praseodymium, ytterbium,
+`scripts/periodic_table/build/elements_speech.csv`. The usual suspects: praseodymium, ytterbium,
 dysprosium, molybdenum, protactinium, rutherfordium, darmstadtium, roentgenium, tennessine,
 oganesson, and "lead" (a voice may say it like "leed"). To fix one, add it to
 `SPEECH_OVERRIDES` in the generator and re-run.
@@ -186,7 +186,7 @@ oganesson, and "lead" (a voice may say it like "leed"). To fix one, add it to
 
 ## Validation (Step 4)
 
-Run by the generator on every build (`output/periodic_table/validation_report.txt`), all pass:
+Run by the generator on every build (`scripts/periodic_table/build/validation_report.txt`), all pass:
 
 - 118 elements, atomic numbers 1 to 118, no gaps, no duplicate symbols or names
 - Each of the 118 appears exactly once across: Full Table + f-block board; their facts
@@ -213,7 +213,7 @@ version the app imports with:
   recommended") for the text-only word and phrase buttons
 - The repo's `scripts/inspect_obz.rb`: no issues found
 
-Not run: the repo's RSpec suite (nothing in the app changed).
+Covered by RSpec in CI: `spec/lib/curated_vocabulary_sources_spec.rb` (the catalog entries and the bundled import path).
 
 ## How to import
 
@@ -221,9 +221,15 @@ Not run: the repo's RSpec suite (nothing in the app changed).
   `periodic-table-high-contrast.obz`. The menu board opens when it finishes. Boards arrive
   private to the importing account. In the "Import for" step, leave only your own name checked
   unless you mean to give a full copy to each checked user.
-- **As a system set:** copy it to `public/system-boards/` and follow the
-  `SystemBoardSources.ensure_crisis_vocabulary!` pattern. That is a code change and should go
-  through a PR.
+- **As a built-in set (how they ship):** both packages are entries in the curated board catalog
+  (`lib/curated_vocabulary_sources.rb`, ids `periodic-table` and `periodic-table-hc`), read from
+  `public/system-boards/` rather than S3 because they are small. On each environment, run once:
+  `bundle exec rake lingolinq:import_curated_vocabularies ONLY=periodic-table` and
+  `ONLY=periodic-table-hc`. The boards land in the system board account as
+  `lingolinq/periodic-table` and `lingolinq/periodic-table-hc`: the menu board is public and
+  listed, the other 20 boards in each set are public and unlisted, as for every curated set.
+  The import skips a set whose menu board already exists, so a changed package needs the old
+  set removed first.
 
 ## What the live import showed
 
@@ -292,10 +298,10 @@ build's 21 boards were deleted before the regular set went in, so the keys staye
 ## Re-running
 
 ```
-python3 scripts/periodic_table/generate_periodic_table.py            # writes both .obz files to output/periodic_table/
-ruby scripts/periodic_table/check_with_obf_gem.rb output/periodic_table/periodic-table.obz
-ruby scripts/periodic_table/check_with_obf_gem.rb output/periodic_table/periodic-table-high-contrast.obz
-python3 scripts/periodic_table/make_preview.py output/periodic_table/periodic-table.obz
+python3 scripts/periodic_table/generate_periodic_table.py            # writes both .obz files to public/system-boards/
+ruby scripts/periodic_table/check_with_obf_gem.rb public/system-boards/periodic-table.obz
+ruby scripts/periodic_table/check_with_obf_gem.rb public/system-boards/periodic-table-high-contrast.obz
+python3 scripts/periodic_table/make_preview.py public/system-boards/periodic-table.obz
 python3 scripts/periodic_table/build_symbol_pack.py                  # writes the CC0 symbol pack
 python3 scripts/periodic_table/extract_glyphs.py                     # only if the font files change (needs fonttools)
 ```

@@ -1,5 +1,5 @@
 Periodic Table: 21 boards, 168 picture files, 734 buttons
-periodic-table.obz: 223077 bytes, sha256 7aff3f0ab821f144776305483671ce893a62c0320ff95f689ee6d8b602cdd246
+periodic-table.obz: 223468 bytes, sha256 e66e22072f34792ac5afc3797c63150e6865319a1527d6fea3fa025c0f76fc4f
 
 PASS  dataset has exactly 118 elements, atomic numbers 1 to 118, no gaps or duplicates
 PASS  118 unique symbols and 118 unique names
@@ -47,7 +47,7 @@ PASS  no live text in any picture: every letter is an outline
 PASS  10 categories, each with its own color and its own shape marker
 
 Periodic Table (High Contrast): 21 boards, 168 picture files, 734 buttons
-periodic-table-high-contrast.obz: 222662 bytes, sha256 bb58f4d179d17cc4ae01d0cae365a06bda892cba1a16f0967850f1a2398e1e83
+periodic-table-high-contrast.obz: 223098 bytes, sha256 6c933d0fa384c82070bdf6f6cfad96efef30e504b9bf90c555b7be1645be015f
 
 PASS  dataset has exactly 118 elements, atomic numbers 1 to 118, no gaps or duplicates
 PASS  118 unique symbols and 118 unique names
