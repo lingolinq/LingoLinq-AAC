@@ -111,3 +111,11 @@ on"), and Modern refetches to get it. Invalidation is safe; repopulating can com
   relink), before any later open.
 - Not done here (follow-ups for the PR body): the in-flight prefetch race (pre-existing, Modern too); Basic save
   repopulating the cache instead of dropping it (redesign); an in-app check that Modern shows a Basic edit at once.
+- 2026-12-04: in-app check (Playwright, scratch script, local Rails :5001; Ember from this branch on :8191 and from
+  plain develop 298e87e53 on :8192; synthetic user `e2e_save_waits_basic`, re-seeded before each run with
+  `app/frontend/e2e/support/users-save-waits.rb`). Flow: sign in, open the board on Modern (fills the cache), go to
+  Basic in-app (no reload: a reload empties the memory cache), Edit Board, Button Settings > General, new label,
+  Save, then open the same board on Modern in-app.
+  - develop: save 200, server label new, entry still cached, **Modern shows the old label ("apple")**: the defect,
+    reproduced (CONFIRMED).
+  - this branch: save 200, server label new, entry dropped, **Modern shows the new label**.
