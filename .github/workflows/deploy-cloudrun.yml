@@ -454,7 +454,7 @@ jobs:
       # out untagged, and the lingolinq-transactional configuration set's SNS->SQS event
       # destination (verified live, 1 confirmed subscription) receives nothing -- so there is no
       # per-message delivery/bounce/complaint record for any real user email.
-      APP_ENV_VARS_STATIC: BEDROCK_EXPECTED_AWS_ACCOUNT=239044785114,AWS_REGION=us-west-2,SES_REGION=us-west-2,SES_CONFIGURATION_SET=lingolinq-transactional,UPLOADS_S3_NO_ACL=1,RAILS_LOG_TO_STDOUT=true,RAILS_SERVE_STATIC_FILES=true,RUBY_YJIT_ENABLE=1,WEB_CONCURRENCY=2
+      APP_ENV_VARS_STATIC: BEDROCK_EXPECTED_AWS_ACCOUNT=239044785114,AWS_REGION=us-west-2,SES_REGION=us-west-2,SES_CONFIGURATION_SET=lingolinq-transactional,UPLOADS_S3_NO_ACL=1,RAILS_LOG_TO_STDOUT=true,RAILS_SERVE_STATIC_FILES=true,RUBY_YJIT_ENABLE=1
       # REDIS_TLS_VERIFY_HOSTNAME=false is set on every deploy below: Memorystore is reached by
       # private IP and its server cert is issued for the instance, not the IP, so hostname
       # matching cannot pass. CA-chain verification (VERIFY_PEER against REDIS_CA_CERT) stays on.
@@ -640,6 +640,12 @@ jobs:
         # SES_EVENTS_QUEUE_URL (GitHub var APP_SES_EVENTS_QUEUE_URL) turns on SesEventsWorker in
         # the scheduler Job. Set it in the production environment ONLY: staging sends use the same
         # SES configuration set and land on the same queue, and two consumers would split it.
+        # WEB_CONCURRENCY and MAX_THREADS are Puma's worker and thread counts (config/puma.rb:2-3).
+        # WEB_CONCURRENCY is always set: GitHub var APP_WEB_CONCURRENCY, or 2 when blank. MAX_THREADS
+        # (GitHub var APP_MAX_THREADS) is omitted when blank, so Puma uses 5. Both are refused in
+        # production: they exist for the dev-only libcurl crash test
+        # (docs/task-management/2026-11-29_libcurl-worker-crash.md), and a repository-level value
+        # would otherwise fall back into production and change its capacity.
         # Omission matters: REMOTE_EXTRA_DATA is a presence check in Ruby, and
         # config/initializers/resque.rb only falls through to its default namespace when
         # REDIS_NAMESPACE_SUFFIX is UNSET, not when it is empty.
@@ -659,6 +665,8 @@ jobs:
           V_SNS_REGION: ${{ vars.APP_SNS_REGION }}
           V_OFFLINE_APP_SHELL: ${{ vars.APP_OFFLINE_APP_SHELL }}
           V_SES_EVENTS_QUEUE_URL: ${{ vars.APP_SES_EVENTS_QUEUE_URL }}
+          V_WEB_CONCURRENCY: ${{ vars.APP_WEB_CONCURRENCY }}
+          V_MAX_THREADS: ${{ vars.APP_MAX_THREADS }}
         run: |
           set -euo pipefail
           missing=""
@@ -752,6 +760,24 @@ jobs:
             fi
             ev="$ev,SES_EVENTS_QUEUE_URL=$V_SES_EVENTS_QUEUE_URL"
           fi
+          # Puma sizing. Whole numbers 1-16 only: config/puma.rb passes them to Integer(), and any
+          # other value would crash-loop the revision instead of failing here.
+          for pair in "APP_WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-}" "APP_MAX_THREADS=${V_MAX_THREADS:-}"; do
+            val="${pair#*=}"
+            [ -n "$val" ] || continue
+            if [ "$ENV_NAME" = "production" ]; then
+              echo "::error::GitHub variable ${pair%%=*} resolved to a value in environment '$ENV_NAME'. It is for the dev-only crash test; set it in the dev environment only (never at repository scope)."
+              exit 1
+            fi
+            case "$val" in
+              [1-9]|1[0-6]) ;;
+              *)
+                echo "::error::GitHub variable ${pair%%=*} in environment '$ENV_NAME' must be a whole number from 1 to 16."
+                exit 1 ;;
+            esac
+          done
+          ev="$ev,WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}"
+          [ -n "${V_MAX_THREADS:-}" ]            && ev="$ev,MAX_THREADS=$V_MAX_THREADS"
           echo "APP_ENV_VARS=$ev" >> "$GITHUB_ENV"
           # The migrate Job keeps its boot-only env, plus the workers' namespace suffix: operators
           # run one-off rake tasks through it, and without the suffix every job they enqueued in

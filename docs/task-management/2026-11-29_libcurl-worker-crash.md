@@ -203,3 +203,22 @@ There is no test harness for the workflow's env step (CI does not run `deploy-cl
 2. **After deploy:** read the dev revision's env (`gcloud run services describe`) for `WEB_CONCURRENCY=3`,
    `MAX_THREADS=1`, and Puma's boot log for 3 workers with 1 thread; read staging's next revision to confirm
    `WEB_CONCURRENCY=2` and no `MAX_THREADS`.
+
+### Implemented (2026-12-04, local commit, not pushed)
+
+Traci OK'd the proposal and 3 workers x 1 thread. `deploy-cloudrun.yml`: `WEB_CONCURRENCY=2` moved out of
+`APP_ENV_VARS_STATIC` into the env build as `WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}`; `MAX_THREADS` appended only
+when `APP_MAX_THREADS` is set; both must be 1-16 and are refused in production.
+
+Test: the "Assemble APP_ENV_VARS" step's `run:` block, pulled out of the YAML and run locally with `gcloud` stubbed.
+- Red, on the workflow before the change: dev values gave `WEB_CONCURRENCY=2` and no `MAX_THREADS`; comma, `0` and
+  production values were accepted (ignored).
+- Green: unset -> `WEB_CONCURRENCY=2` only; dev values -> `WEB_CONCURRENCY=3`, `MAX_THREADS=1`; `1,FOO=x`, `0`, `17`
+  -> refused; `APP_MAX_THREADS` in production -> refused; production with neither set -> `WEB_CONCURRENCY=2`.
+- With neither variable set, staging-shaped inputs give the same env list (sorted) before and after the change.
+- Mutation: removing the `MAX_THREADS` append line makes the dev case lose `MAX_THREADS=1`.
+
+Remaining: dual review (`/review-pr` with the PII preflight, `/adversary-review`), `/pr-preflight`, Traci's OK to push
+and open the PR, then an admin sets `APP_WEB_CONCURRENCY=3` and `APP_MAX_THREADS=1` on the GitHub dev environment only,
+then the post-deploy readback and the daily crash count. Stopped here under Rule #0.13: the local harness needed three
+attempts (quoting, a missing stub, a mutation pattern that did not match), all harness errors, none in the change.
