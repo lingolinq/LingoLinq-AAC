@@ -37,6 +37,7 @@ module('Unit | Controller | board Save drops the board cache copy', function(hoo
   });
 
   hooks.afterEach(function() {
+    queryLog.fixtures = [];
     boardDetailCache.clear();
     descriptors.reverse().forEach(function(d) {
       if(d.desc) { Object.defineProperty(d.obj, d.name, d.desc); } else { delete d.obj[d.name]; }

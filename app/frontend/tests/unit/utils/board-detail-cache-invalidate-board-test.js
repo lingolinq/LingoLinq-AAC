@@ -25,6 +25,20 @@ module('Unit | Utility | board_detail_cache invalidate_board', function(hooks) {
     assert.strictEqual(boardDetailCache.peek('1_20'), null, 'gone by numeric id');
     assert.ok(boardDetailCache.peek('example/other'), 'an unrelated board stays');
     assert.ok(boardDetailCache.peek('1_99'), 'an unrelated board stays by id too');
+    assert.ok(boardDetailCache.peek('example/apples-old'), 'an entry matching none of its identities stays');
+  });
+
+  test('a board loaded by address also loses the entry only its numeric id reaches', function(assert) {
+    // Loaded by address, so id and key are both the address. A second entry, stored under the old address before a
+    // rename, is reachable only through the numeric id (global_id / _actual_id).
+    boardDetailCache.set({ id: '1_20', key: 'example/apples-before-rename', buttons: [] });
+    boardDetailCache.set({ id: '1_77', key: 'example/apples', buttons: [] });
+    var record = EmberObject.create({ id: 'example/apples', key: 'example/apples', _actual_id: '1_20', global_id: '1_20' });
+
+    boardDetailCache.invalidate_board(record);
+
+    assert.strictEqual(boardDetailCache.peek('example/apples'), null, 'the entry under its address is gone');
+    assert.strictEqual(boardDetailCache.peek('1_20'), null, 'the entry only its numeric id reaches is gone');
   });
 
   test('drops diverged entries for the key and the numeric id', function(assert) {
