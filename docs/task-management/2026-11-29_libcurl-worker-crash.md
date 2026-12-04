@@ -187,6 +187,7 @@ Option B: run dev's Puma with one thread per worker and watch the crash rate. Th
   keeping single threads, so the ambiguity does not change the next step.
 - **Reading the rate.** Dev had zero crashes on 7 of the 20 days since 11-15, and crashes cluster on busy days. So the
   window is counted in busy days, not calendar days: compare only days whose peak in-flight requests reach 30 or more.
+  (Superseded in review round 2: fewer slots inflate the in-flight count, so the rate is measured per request instead.)
   At least 3 such days with no crash before calling it.
 
 ### Unresolved
@@ -196,7 +197,9 @@ Option B: run dev's Puma with one thread per worker and watch the crash rate. Th
 
 ### Test
 
-There is no test harness for the workflow's env step (CI does not run `deploy-cloudrun.yml`). Two checks:
+Correction (review round 2): this was wrong. `spec/config/deploy_cloudrun_offline_shell_env_spec.rb` runs this exact
+step with a stub `gcloud`, and CI runs it with the rest of RSpec. The committed test is now there; see "Review round 2".
+As first planned, two checks:
 1. **Before the push (red first):** run the step's composition block locally with stub inputs, four cases: neither
    variable set (expect `WEB_CONCURRENCY=2`, no `MAX_THREADS`); dev values (expect `WEB_CONCURRENCY=3,MAX_THREADS=1`);
    `1,FOO=x` and `0` (expect refusal); either variable with `ENV_NAME=production` (expect refusal). Run it against the
@@ -210,7 +213,8 @@ There is no test harness for the workflow's env step (CI does not run `deploy-cl
 
 Traci OK'd the proposal and 3 workers x 1 thread. `deploy-cloudrun.yml`: `WEB_CONCURRENCY=2` moved out of
 `APP_ENV_VARS_STATIC` into the env build as `WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}`; `MAX_THREADS` appended only
-when `APP_MAX_THREADS` is set; both must be 1-16 and are refused in production.
+when `APP_MAX_THREADS` is set; both must be 1-16 and are refused in production (narrowed to "refused everywhere but
+dev" in review round 1).
 
 Test: the "Assemble APP_ENV_VARS" step's `run:` block, pulled out of the YAML and run locally with `gcloud` stubbed.
 - Red, on the workflow before the change: dev values gave `WEB_CONCURRENCY=2` and no `MAX_THREADS`; comma, `0` and
@@ -240,3 +244,42 @@ Each finding re-checked at file:line before acting:
 Re-run after the change: the 7 earlier cases plus whitespace and newline values (refused), a staging value (refused),
 staging and production with nothing set (`WEB_CONCURRENCY=2` only). Mutant: the old production-only guard lets the
 staging value through. Staging-shaped inputs with nothing set still give the same env list as develop.
+
+### Review round 2 (`/adversary-review`, Ship with conditions; no Critical or High)
+
+`REVIEWED=range 298e87e53f807c06e58fb7866ce1cebc05bd0fc1 (298e87e53f807c06e58fb7866ce1cebc05bd0fc1) ... HEAD (70b503032a619ea1acb8f463924e859230f96ae2) in /home/tracid/LingoLinq-AAC-curl-crash`
+
+Each finding re-checked before acting:
+- **Medium, applied: the change had no committed test, and this log wrongly said no harness existed.**
+  `spec/config/deploy_cloudrun_offline_shell_env_spec.rb` already runs the assemble step. It now has a
+  "Puma sizing variables (dev only)" block: unset or blank in dev, staging and production gives exactly
+  `WEB_CONCURRENCY=2` and no `MAX_THREADS`; dev values pass; either value is refused in staging and production;
+  `0`, `17`, `03`, `1,X=1`, `1 `, a newline and `two` are refused. The helper gained an optional `extra:` hash (default
+  empty), so the existing examples run unchanged. Results: 12 examples, 0 failures. Red: on develop's workflow, 5 of the
+  new examples fail; with the old production-only guard, the staging/production refusal fails; with the `MAX_THREADS`
+  append removed, the dev example fails. The 7 existing examples pass in every run.
+- **Medium, applied: the busy-day rule is skewed by the change it measures.** CONFIRMED by reasoning: with 3 slots
+  instead of 10, requests wait longer, so the same traffic shows a higher in-flight peak. The rule is replaced (below).
+- **Medium, applied: the stop rule named no working rollback.** CONFIRMED: the workflow leaves traffic pinned to a named
+  revision after every deploy (`deploy-cloudrun.yml:1183-1186`), so a hand `gcloud run services update` makes a revision
+  that serves 0%. Rollback written out below.
+
+### How the result is read (replaces the busy-day rule)
+
+- **Measure crashes per request, not per day.** Before the dev variables are set, compute dev's baseline: `[BUG]` crashes
+  divided by dev's request count (`run.googleapis.com/request_count`) over 11-15 to the start date. During the test, the
+  same ratio on dev.
+- **Staging is the control.** It keeps 2 workers x 5 threads. Its crash rate per request over the same window shows
+  whether the crash is still occurring on the old settings while dev runs the new ones.
+- **Call it** only when dev has served enough requests that the baseline rate predicts at least 5 crashes and has had
+  none. Under a Poisson model, 0 observed when 5 are expected happens by chance less than 1% of the time.
+  If staging also shows none in the window, the result is inconclusive (the crash may simply be quiet), not "fixed".
+
+### Rollback (memory stop rule, or any other reason)
+
+Trigger: a dev memory-limit kill in the logs, or dev p99 memory above 90%. Checked daily together with the crash count.
+1. An admin changes `APP_WEB_CONCURRENCY` on the GitHub **dev** environment (to `2` for the smaller step, or deletes
+   both variables to undo the test).
+2. Redeploy dev: run the "Deploy to Cloud Run" workflow (`workflow_dispatch`) on `develop`. This deploys develop's
+   current head, including any pending migrations against the shared nonprod database, the same as any develop merge.
+Do not use `gcloud run services update` on the service: the revision it makes gets no traffic.
