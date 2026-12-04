@@ -137,3 +137,19 @@ on"), and Modern refetches to get it. Invalidation is safe; repopulating can com
     payloads; follow-up with the redesign); M5 (same-line additions are the file's established way to keep
     `.eslint-todo` rows, as the end-of-file imports are); L2/L3 (existing file's cleanup pattern; peekAll is stubbed
     so the call schedules nothing against the store).
+
+## Scope widened (Traci, 2026-12-04): the remaining cache work on this PR, "fully functioning and tested"
+
+Estimate given: about 25 to 40 hours over several sessions. Each stage: fact sheet, red test first, falsified, an
+in-app Playwright check on develop vs the branch, one commit series. Sync work (the shared download queue with
+move-to-front and dedupe, the single device store writes, the manifest) stays with the E2E session (Traci,
+2026-12-04); the stages below are the cache side and plug into that queue when it lands.
+
+| Stage | Requirement | What changes | Depends on |
+|---|---|---|---|
+| A | 4 (and done) | Edits drop the stale copy | done (this PR, first part) |
+| B | 4, "server says it changed" | Entries in the home, sidebar and starred sets stay valid until `GET /users/:id/board_revisions` reports a new `current_revision` (live read, `users_controller.rb:767-823`); checked at sign-in, on return to the tab, and every 5 minutes while open. Boards outside those sets keep today's 5-minute rule. | none |
+| C | 1 | Entering a top board from outside a board page loads the whole set before showing it, with one loading message; folder taps inside a loaded set show no overlay, no loading page and make no request | B |
+| D | 2 | At sign-in the home board and all its sub-boards load in full before liked, owned or public boards | B, C; scheduling moves into E2E's queue when it lands |
+| E | instant use | A board on the device paints at once on both pages, then is checked against the server | E2E's single store for writes; the read side can land first |
+| F | measurement | Time a full home-set load and taps on production (read-only) and dev | none |
