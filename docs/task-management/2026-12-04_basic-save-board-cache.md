@@ -184,3 +184,29 @@ move-to-front and dedupe, the single device store writes, the manifest) stays wi
 - Baseline (Rule 11): the slow tests in the green run (board-detail acceptance 2.6 s, Speak Mode sidebar 4.6 s,
   device-copy route 1.2 s, persistence-sync 2.2 s) take the same time on develop 298e87e53. "Basic Support tap target"
   was 1.5 s on the branch and 0.4 s alone on develop; it renders static HTML and reaches no changed code (run order).
+
+### Stage D: the home set first at sign-in (commit 9bcf83519)
+
+- Fact: phase 1 of `_run_prefetch_pipeline` fetched the home board alone (`/tree?root_only=1`); the supervisor caseload
+  pipeline reuses the same function (`prefetch_caseload_for_user`). CONFIRMED.
+- Red: the pipeline order was "home root, liked root". First green run: 5 existing pipeline and caseload tests failed
+  because they record every `/tree` request; one showed the caseload pipeline would also load up to ten communicators'
+  whole sets. Changed the design (not the tests): only the signed-in user's own pipeline asks for the home set
+  (`prefetch_for_user` passes `home_set`), so the caseload and the pipeline's own tests keep their behaviour. A test
+  covers that the sign-in entry point asks for it. Green 110 of 110, no existing test changed. Lint gate new=0.
+- Falsified (one build): phase 1 ignoring `home_set` -> red on "the home set, every page, then the liked board";
+  `prefetch_for_user` not asking -> red on "prefetch_for_user asks for the whole home set". Restored.
+
+### In-app check of stages B, C and D (Playwright, local stack, develop 298e87e53 on :8192 vs the branch on :8191)
+
+Synthetic users seeded by a scratch script (not committed): `e2e_cache_modern` and `e2e_cache_basic`, each with a home
+board linking to three folders. Requests for the user's own boards per phase (background library prefetch on both
+builds left out):
+- Basic sign-in: develop fetched the home board and each folder alone; the branch fetched the whole home set
+  (`tree?offset=0`).
+- Basic entering home: develop 1 request; branch 0. Basic each folder tap: develop 2 (`/boards/<id>` reload + the
+  folder's tree); branch 0.
+- Modern folder taps: 0 on both. Tap 6 minutes later (page clock shifted): develop re-fetched the folder (2 requests);
+  branch 0, plus one `board_revisions` check. Basic, 6 minutes later: branch 0 plus the check.
+- No loading message on any tap; taps 26 to 95 ms on both. The entry wait itself was not reached in this flow (the
+  set was already loaded by sign-in); it is covered by the unit tests.
