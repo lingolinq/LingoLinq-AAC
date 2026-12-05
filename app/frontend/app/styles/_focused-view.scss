@@ -1385,74 +1385,12 @@ body.ll-layout-focused {
   //    exists on that header purely as a style hook and had no rules before this.
   .md-shell--caseload .md-caseload__hero { display: none !important; }
 
-  // 3. MOVE `.md-caseload` UP. It has no top margin of its own — the space above it
-  //    is entirely inherited chrome, reclaimed a layer at a time. Each override sits
-  //    one level deeper than the base it beats, because every base already uses
-  //    !important:
-  //      #content         topbar + 1rem               (app.scss:58736-58740)
-  //      .md-shell        padding-top: 3rem           (app.scss:43771)
-  //      .md-workspace    margin 40px / padding 40px  (app.scss:43832-43834)
-  //      .md-pillnav      margin-top: 42px            (app.scss:44094)
-  //      .md-card--sup    padding: 2rem 0 4rem        (app.scss:57739)
-  .md-shell--caseload { padding-top: 0 !important; }
-
-  // #content LAYER — this is what left the caseload pill-nav sitting 16px BELOW
-  // every other focused page's. `content_class` (controllers/application.js) gives
-  // the caseload route `modern-dashboard`, NOT `index`, so it takes
-  // `#content.modern-dashboard { padding-top: calc(topbar + 1rem) }`
-  // (app.scss:58736-58740) and never matches the focused reset at app.scss:51013,
-  // which is scoped `#content.index.with_user:has(.md-shell--layout-focused)` and
-  // drops the extra space to `topbar` alone. This is that same reset, re-aimed at
-  // the caseload shell so the two pages agree.
-  //
-  // Scoped through `:has(.md-shell--caseload)` rather than the bare
-  // `.modern-dashboard` class because that class is not caseload-exclusive, and
-  // gated by the enclosing `body.ll-layout-focused` so GENTLE caseload keeps its
-  // current spacing untouched. Lands at (2,3,1), beating both the base rule and
-  // its ≤1024px counterpart at (2,1,0) — matching the focused dashboard, which
-  // likewise resolves to `topbar` at every width.
-  #within_ember #content.modern-dashboard:has(.md-shell--caseload) {
-    padding-top: var(--topbar-height) !important;
-  }
-
-  .md-shell--caseload > .md-workspace {
-    padding-top: 32px !important;
-    margin-top: 16px !important;
-    // MATCHES the focused dashboard's own ≤950px step (app.scss ~62111). That rule is
-    // scoped to `.md-shell--layout-focused`, a class the caseload shell never carries
-    // (it renders its own static shell), so without this the caseload kept a 16px top
-    // margin the dashboard had already dropped — measured as the caseload pill-nav
-    // sitting exactly 16px lower than the dashboard's at every width below 950px.
-    @media (max-width: 950px) {
-      margin-top: 0 !important;
-    }
-  }
-
-  .md-shell--caseload .md-workspace > .md-pillnav {
-    margin-top: 48px !important;
-  }
-
-  // 3b. …then give the list itself 32px back. Step 3 above reclaims the inherited
-  //     chrome so the whole PAGE sits higher; this re-opens a deliberate gap
-  //     between the pill-nav and the roster so the list doesn't crowd the nav.
-  //     Deliberately on `.md-caseload` alone rather than by growing one of the
-  //     chrome overrides above — those sit on shared ancestors and would push the
-  //     pill-nav down with it.
-  //     The base `.md-caseload` sets `margin: 0 auto` (_caseload.scss) with no
-  //     !important, and this lands at (0,3,1) vs its (0,1,0), so it wins on
-  //     specificity alone — no !important needed, and Gentle is untouched.
+  // 3. THE LIST STARTS THE PAGE.
   .md-shell--caseload .md-caseload {
-    /* 32px -> 44px -> 56px. TWO separate +12 requests on 2026-09-21, the second worded the
-       same as the first ("add 12px to md-caseload's top margin") and made after the first had
-       landed, so it is read as a further increment from the value then on screen rather than
-       as a repeat. Edited here rather than answered with a new rule elsewhere: this is the
-       declaration that owns the value, and a second one would have had to outrank it. */
-    margin-top: 56px;
+    // The page starts at the app shell's line (app.scss, "WHERE EVERY MODERN PAGE STARTS").
+    margin-top: 0;
+    padding-top: 0;
   }
-
-  // The article wrapping the hero + list adds another 2rem above the now-hidden
-  // header. Bottom padding is left alone so the list keeps its footer breathing room.
-  .md-shell--caseload .md-card--sup { padding-top: 0 !important; }
 
   // 4. BUTTONS 30% DARKER, 25% MORE SATURATED. Every quick-action fill is an ALPHA
   //    TINT of a source colour layered over the light row, so both moves have to
@@ -3505,28 +3443,6 @@ body.ll-layout-focused .md-shell--caseload > .md-workspace {
   body.ll-layout-focused .md-shell--caseload > .md-workspace {
     padding-left: 28px !important;
     padding-right: 28px !important;
-  }
-}
-
-// A further 12px on the caseload list below 950 (requested 2026-09-21: "on 950px and smaller,
-// focused view md-caseload top margin needs to be 12px more"). 56px -> 68px. Its own band
-// rather than a change to the 56px above, which is the value from 951 up.
-@media (max-width: 950px) {
-  body.ll-layout-focused .md-shell--caseload .md-caseload {
-    margin-top: 68px;
-  }
-}
-
-// ...AND NONE AT ALL BELOW 900 (requested 2026-09-21: "on focused view 900px and smaller,
-// remove this top margin"). The 68px above therefore lives in a 51px window, 901-950, which
-// looks odd written down but is what was asked for at each width in turn: 56px from 951 up,
-// 68px through the 901-950 step, nothing below it. Kept as its own band rather than by
-// narrowing the rule above, so each request stays legible as its own line.
-// Same selector as the rule above and later in the file, so it wins on order without needing
-// extra weight.
-@media (max-width: 900px) {
-  body.ll-layout-focused .md-shell--caseload .md-caseload {
-    margin-top: 0;
   }
 }
 
