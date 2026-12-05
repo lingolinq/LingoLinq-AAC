@@ -1063,7 +1063,7 @@ export default Service.extend({
       var isDark = true;
       var themeMode = _this.get('themeMode');
       if(themeMode === 'light' || themeMode === 'midDay' || themeMode === 'default') { isDark = false; }
-      paint_view_switch_overlay({ routerSvc: router, isDark: isDark });
+      paint_view_switch_overlay({ routerSvc: router, isDark: isDark, subtitle: i18n.t('loading_boards_title', "Loading boards") }); // the one loading message, on both pages
     }, 200);
   },
   // Public entry point for flows that navigate to a board via a DIRECT transitionTo

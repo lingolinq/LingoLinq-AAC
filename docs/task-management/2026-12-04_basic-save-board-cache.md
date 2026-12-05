@@ -1,0 +1,212 @@
+# Basic save, Move button and Copy board leave the board cache stale
+
+Traci, 2026-12-04: "proceed with the cache work" (recommended answers on the Board Loading Evaluation accepted, including
+"ship the Basic-save cache PR now"). Stage 6 of the evaluation, pulled ahead because it is independent of the redesign.
+Branch `traci/fix/basic-save-board-cache` from develop 298e87e53. Evaluation and research: branch
+`traci/docs/board-cache-evaluation`, task log `2026-12-04_board-cache-evaluation.md`. Sync/offline area: `/fix-proposal`.
+No feature flag (Traci, 2026-12-04; a fix restoring intended behaviour).
+
+## Learnings consulted (Rule 0.8)
+
+`learnings-archive/LEARNINGS-2026-01_to_2026-09.md`: supervisor caseload prefetch reuses board_detail_cache (:728);
+background prefetch keeps descendant images lazy (:3312); loading overlays are UX-only, Classic `board-alt` reads
+`boardDetailCache` before `findRecord` (:3332-3337). None covers saves and this cache.
+
+## Fact sheet
+
+**(a) Where is the cached copy READ?**
+- Basic open, `routes/user/board-alt.js:43-61`: `boardDetailCache.get(key) || get(lookupKey)`; on a hit it
+  `store.push`es the cached raw and returns that record. CONFIRMED.
+- Modern open, `routes/user/board-detail.js:125-149`: `boardDetailCache.get(board_key)`; on a hit (with a store record
+  for the key) it re-pushes the cached raw into the store and renders from it. CONFIRMED.
+- So a fresh entry that predates a save overwrites the saved store record with the pre-save board on the next open,
+  in either view, for up to 5 minutes (`TTL_MS`, `utils/board_detail_cache.js:27`). CONFIRMED by reading; not yet
+  reproduced in the app.
+
+**(b) All the shapes, and every writer**
+- Entry: `{key, id, raw, fetched_at, ordered_buttons, ordered_for, root_only}`, indexed in `_by_key[raw.key]` and
+  `_by_id[raw.id]` (`board_detail_cache.js:52-55`, `:529-540`). `_lookup` tries both maps (`:63-66`), so
+  `invalidate(x)` finds an entry by key or numeric id; `_drop` removes only the map slots that point at that entry
+  (`:57-61`), so two diverged entries for one board need both identifiers dropped. CONFIRMED.
+- A board record's identities: `key`; `id`, which is the address when the board was loaded by address; `global_id` =
+  `_actual_id || id` (`models/board.js:203-207`). CONFIRMED.
+- Writers of entries: sign-in prefetch (`:371`), the paged warm (`:1216-1262`), Modern route fills (`routes/user/
+  board-detail.js:178`), Modern save and other Modern force-sets (`controllers/user/board-detail.js:3029, 5812, 6385,
+  8776, 10505`). CONFIRMED by grep.
+- Invalidators today: Modern edit entry (`routes/user/board-detail/edit.js:77-78`), Modern cascade list
+  (`controllers/user/board-detail.js:6312-6319`), `set_speak_level` (`:10413-10414`), board delete (two files),
+  revocation, `clear()`. CONFIRMED by grep.
+- Not invalidating (the defect):
+  - Basic save `controllers/board/index.js:260-406` (no reference to the cache; ignores `cascade_invalidations`,
+    an attr at `models/board.js:193`, sent by `lib/json_api/board.rb:239-241`). CONFIRMED.
+  - `edit_manager.move_button` saves the target folder (`utils/edit_manager.js:1705-1707`). CONFIRMED.
+  - `copy_board` relinks boards on the server and reloads them through `reload_including_all_downstream(
+    affected_board_ids)` (`utils/edit_manager.js:2805`, `models/board.js:1154-1180`), which marks store/IndexedDB
+    reloads only. CONFIRMED.
+
+**(c) Cross-file claims**
+- "Modern repopulates after its own save": CONFIRMED (`controllers/user/board-detail.js:6379-6385`, force-set after the
+  refetch). This PR does not change Modern.
+- "edit_manager is shared by both pages": CONFIRMED (`move_button` is called from both edit pages' button actions).
+- "`board_detail_cache.js` imports `persistence`": CONFIRMED (`:20`), so a hook inside the adapter would be a circular
+  import.
+
+## Proposal
+
+**Candidate A (chosen): invalidate at each save site.** One helper in `board_detail_cache.js`,
+`invalidate_board(ref)`, drops the entry under each identity the ref carries (key, id, `global_id`/`_actual_id`, for
+records or plain `{id, key}` objects). Called:
+1. Basic save success: the saved board, and each `cascade_invalidations` entry (as Modern does).
+2. `move_button`: the target folder after its save resolves.
+3. `reload_including_all_downstream`: each affected board id (covers `copy_board` and the share-approval callers).
+The next open refetches from the server: correct, one extra request.
+
+**Candidate B (rejected for now): one central hook** where the adapter's `updateRecord` resolves for a board. Covers
+every client save, sync included, in one place, but needs a listener registry to avoid the circular import, still
+misses server-side relinks (copy_board), and changes behaviour for Modern too. Belongs to the redesign (one store keyed by
+revision), not a small fix.
+
+**Simplest alternative rejected:** `boardDetailCache.clear()` on any Basic save. It drops every prefetched board
+(home set included), so every later tap is a network fetch: it trades a stale board for slow navigation.
+
+**Also rejected:** force-setting the saved board into the cache (Modern's approach). Basic's save response is not the
+`/tree` raw shape the cache readers expect (the learning "a cache snapshot must carry every field its consumers classify
+on"), and Modern refetches to get it. Invalidation is safe; repopulating can come with the redesign.
+
+**Risks and unresolved questions**
+- In-flight race (pre-existing, Modern too): a prefetch or warm page already on the wire when the save lands can still
+  `set` and `_push_board_to_store` the pre-save copy afterwards; `cache_generation` only moves on `clear()`
+  (`board_detail_cache.js:1210-1213`). Not fixed here; revision-keyed entries (redesign stage 3) fix it. Follow-up.
+- Offline Basic save: the save resolves from the offline adapter; invalidating then means the next online open fetches
+  the server copy. Unchanged from today's Modern behaviour; the offline `changed` row in IndexedDB is untouched.
+- One extra network request on the next open of a just-edited board.
+
+**Tests (red first)**
+1. Basic save drops the saved board's cache entry under key and numeric id, and each cascade entry, and leaves an
+   unrelated entry. Mutation: remove the call in `saveButtonChanges` -> red.
+2. `move_button` drops the target folder's entry. Mutation: remove the call -> red.
+3. `reload_including_all_downstream` drops each affected board's entry. Mutation: remove the call -> red.
+4. Helper unit test: drops diverged key and id entries; ignores missing refs.
+
+## Log
+
+- 2026-12-04: worktree from develop 298e87e53; fact sheet and proposal written (above).
+- 2026-12-04: red run before the fix (one build, filter `/board cache|invalidate_board/`): the 6 new tests that need
+  the fix failed on their cache assertions ("the saved board is gone by address", "the relinked board is gone", the
+  move_button peek, and `invalidate_board is not a function` for the helper tests); the failed-save test passed.
+- Fix (commit acef50a1b): `boardDetailCache.invalidate_board` (`utils/board_detail_cache.js`, end of file, exported
+  on the existing `invalidate` line); Basic save success calls `_drop_cached_copies(brd)` (board + each
+  `cascade_invalidations` entry, `controllers/board/index.js`, end of file); `move_button` drops the folder after its
+  save (`utils/edit_manager.js:1706`); `reload_including_all_downstream` drops each affected id
+  (`models/board.js:1159`). All on existing lines or at file ends: `scripts/eslint-todo-gate.js` new=0.
+- Green run (one build): 115 of 115, the 7 new tests plus the Basic save, move_button, cache, revocation and reload
+  neighbours.
+- Falsification: one build with two mutants in different tests. Removing the cascade drop turned the Basic save test red
+  on "the folder the server changed is gone". Removing `invalidate_board(this)` in the reload left its test green:
+  the board's own id is already in `affected_board_ids` (`models/board.js:1156-1158`), so the call was redundant and
+  was removed (commit c83ab38c5); re-run 5 of 5 green, lint gate new=0. Restored from the commit, not from
+  uncommitted work.
+- Trace-to-the-read: the cache is read at `routes/user/board-alt.js:43` and `routes/user/board-detail.js:125`, on
+  the next open; every drop runs when the change has resolved (save success, folder save, after the copy's server
+  relink), before any later open.
+- Not done here (follow-ups for the PR body): the in-flight prefetch race (pre-existing, Modern too); Basic save
+  repopulating the cache instead of dropping it (redesign); an in-app check that Modern shows a Basic edit at once.
+- 2026-12-04: in-app check (Playwright, scratch script, local Rails :5001; Ember from this branch on :8191 and from
+  plain develop 298e87e53 on :8192; synthetic user `e2e_save_waits_basic`, re-seeded before each run with
+  `app/frontend/e2e/support/users-save-waits.rb`). Flow: sign in, open the board on Modern (fills the cache), go to
+  Basic in-app (no reload: a reload empties the memory cache), Edit Board, Button Settings > General, new label,
+  Save, then open the same board on Modern in-app.
+  - develop: save 200, server label new, entry still cached, **Modern shows the old label ("apple")**: the defect,
+    reproduced (CONFIRMED).
+  - this branch: save 200, server label new, entry dropped, **Modern shows the new label**.
+- 2026-12-04: PR #1470 opened. Reviews of 08c29ea50:
+  - **Codex (automatic) P1** "keep offline saves available to the Modern route": NOT REPRODUCED. Traced: an offline
+    Basic save writes the row `changed:true`, findable by address through the `key` index
+    (`utils/persistence.js:4513-4517`, `:4644-4649`); a Modern cache miss offline goes `_after_tree_failure` ->
+    `_find_copy` -> `read_device_copy` -> `_serve_copy` (`routes/user/board-detail.js:663-671`, `:690-693`,
+    `:733-760`). Run in the app with the browser offline before Save (same script, OFFLINE=1): develop showed the OLD
+    label offline (the stale memory hit); the branch showed the NEW label from the device row.
+  - **Senior-dev pass** (`/review-pr`, fresh subagent reading only the preflight DIFF_FILE;
+    `REVIEWED=PR lingolinq/LingoLinq-AAC#1470 at 08c29ea50d4faab84e1f82b79c8ca701e04b13d5`): Approve with comments, no
+    Critical/High. Acted on: M1 (no test needed the numeric-id lookups: new test, mutant without
+    `global_id`/`_actual_id` red on "the entry only its numeric id reaches is gone"), M2 (assert the unrelated entry
+    survives), L4 (reset fixtures after each test); commit a19bba6a7, 6 of 6 green. Not changed, with reasons:
+    L1 (cascade list is an array of `{id, key}` hashes, `app/models/board.rb:2462`); M4 (other board saves checked:
+    delete paths already invalidate; create-board-new and copy sharing save new boards with no cached copy);
+    M3 (server payloads index one entry under both key and id, so a key-only diverged entry needs a rename between two
+    payloads; follow-up with the redesign); M5 (same-line additions are the file's established way to keep
+    `.eslint-todo` rows, as the end-of-file imports are); L2/L3 (existing file's cleanup pattern; peekAll is stubbed
+    so the call schedules nothing against the store).
+
+## Scope widened (Traci, 2026-12-04): the remaining cache work on this PR, "fully functioning and tested"
+
+Estimate given: about 25 to 40 hours over several sessions. Each stage: fact sheet, red test first, falsified, an
+in-app Playwright check on develop vs the branch, one commit series. Sync work (the shared download queue with
+move-to-front and dedupe, the single device store writes, the manifest) stays with the E2E session (Traci,
+2026-12-04); the stages below are the cache side and plug into that queue when it lands.
+
+| Stage | Requirement | What changes | Depends on |
+|---|---|---|---|
+| A | 4 (and done) | Edits drop the stale copy | done (this PR, first part) |
+| B | 4, "server says it changed" | Entries in the home, sidebar and starred sets stay valid until `GET /users/:id/board_revisions` reports a new `current_revision` (live read, `users_controller.rb:767-823`); checked at sign-in, on return to the tab, and every 5 minutes while open. Boards outside those sets keep today's 5-minute rule. | none |
+| C | 1 | Entering a top board from outside a board page loads the whole set before showing it, with one loading message; folder taps inside a loaded set show no overlay, no loading page and make no request | B |
+| D | 2 | At sign-in the home board and all its sub-boards load in full before liked, owned or public boards | B, C; scheduling moves into E2E's queue when it lands |
+| E | instant use | A board on the device paints at once on both pages, then is checked against the server | E2E's single store for writes; the read side can land first |
+| F | measurement | Time a full home-set load and taps on production (read-only) and dev | none |
+
+### Stage B: revision-checked entries (commit 7e7f7034c)
+
+- Facts: every age decision reads `_is_fresh` (`utils/board_detail_cache.js:48-50`, 11 readers); every board payload
+  carries `current_revision` (`lib/json_api/board.rb:143`, before the lite cut at `:169`); `board_revisions` is a live
+  SELECT of id and key -> current_revision for the home, sidebar and starred sets (`users_controller.rb:767-823`; the
+  30-minute cache there applies only to share permissions, not to revisions). CONFIRMED.
+- Red: 8 of 8 failed (`check_revisions is not a function`). Green: 332 of 332 (cache, both board routes, overlay and
+  prefetch modules). Lint gate new=0.
+- Falsified: no confirmation in `_is_fresh` -> red on "still served 30 minutes later" and "still confirmed"; no drop ->
+  red on "the changed board is gone"; no sign-out generation guard (own build) -> red on "the old answer confirmed
+  nothing". Restored from the commit.
+- Known limit: a board on screen whose revision changes is dropped from memory but not redrawn until the next open
+  (update in place is stage E). A non-forced `set` still keeps a confirmed entry until the next check drops it (at most
+  5 minutes, as before).
+
+### Stage C: whole set on entry, no reload on cached Basic taps, one message (commit 390670cc9)
+
+- Facts: the Modern model waits are visible as the `board-detail-loading` substate ("Loading boards",
+  `templates/user/board-detail-loading.hbs:39`); the Basic overlay is only painted when a board load takes over 200 ms
+  (`services/app-state.js:1036-1068`), and its subtitle said "Loading the modern board layout" on both pages
+  (`utils/view_switch_overlay.js:118`); Basic draws first and then reloads from the server on every online tap
+  (`routes/user/board-alt/index.js:130-160`). CONFIRMED.
+- Red: set-entry 5 of 6 (offline guard passed), wording and reload-skip 3 of 4 (the "reload" guard passed). Green: 380
+  of 380 (board, cache, both routes, overlays, view switch, prefetch, jump_to_board, save). Lint gate new=0.
+- Falsified (one build, four mutants in different tests): no set tracking -> set tests red; every route an entry ->
+  red on "a Modern folder tap"; overlay ignores the subtitle -> both wording tests red; reload skip ignores the
+  revision -> red on "the record differs". Restored from the commit.
+- Baseline (Rule 11): the slow tests in the green run (board-detail acceptance 2.6 s, Speak Mode sidebar 4.6 s,
+  device-copy route 1.2 s, persistence-sync 2.2 s) take the same time on develop 298e87e53. "Basic Support tap target"
+  was 1.5 s on the branch and 0.4 s alone on develop; it renders static HTML and reaches no changed code (run order).
+
+### Stage D: the home set first at sign-in (commit 9bcf83519)
+
+- Fact: phase 1 of `_run_prefetch_pipeline` fetched the home board alone (`/tree?root_only=1`); the supervisor caseload
+  pipeline reuses the same function (`prefetch_caseload_for_user`). CONFIRMED.
+- Red: the pipeline order was "home root, liked root". First green run: 5 existing pipeline and caseload tests failed
+  because they record every `/tree` request; one showed the caseload pipeline would also load up to ten communicators'
+  whole sets. Changed the design (not the tests): only the signed-in user's own pipeline asks for the home set
+  (`prefetch_for_user` passes `home_set`), so the caseload and the pipeline's own tests keep their behaviour. A test
+  covers that the sign-in entry point asks for it. Green 110 of 110, no existing test changed. Lint gate new=0.
+- Falsified (one build): phase 1 ignoring `home_set` -> red on "the home set, every page, then the liked board";
+  `prefetch_for_user` not asking -> red on "prefetch_for_user asks for the whole home set". Restored.
+
+### In-app check of stages B, C and D (Playwright, local stack, develop 298e87e53 on :8192 vs the branch on :8191)
+
+Synthetic users seeded by a scratch script (not committed): `e2e_cache_modern` and `e2e_cache_basic`, each with a home
+board linking to three folders. Requests for the user's own boards per phase (background library prefetch on both
+builds left out):
+- Basic sign-in: develop fetched the home board and each folder alone; the branch fetched the whole home set
+  (`tree?offset=0`).
+- Basic entering home: develop 1 request; branch 0. Basic each folder tap: develop 2 (`/boards/<id>` reload + the
+  folder's tree); branch 0.
+- Modern folder taps: 0 on both. Tap 6 minutes later (page clock shifted): develop re-fetched the folder (2 requests);
+  branch 0, plus one `board_revisions` check. Basic, 6 minutes later: branch 0 plus the check.
+- No loading message on any tap; taps 26 to 95 ms on both. The entry wait itself was not reached in this flow (the
+  set was already loaded by sign-in); it is covered by the unit tests.

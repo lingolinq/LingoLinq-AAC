@@ -30,7 +30,7 @@ export default function paint_view_switch_overlay(opts) {
   var routerSvc = opts.routerSvc;
   var transition = opts.transition;
   var isDark = !!opts.isDark;
-  var accentLight = !!opts.accentLight;
+  var accentLight = !!opts.accentLight; var subtitle = opts.subtitle; // subtitle: a board load passes "Loading boards" (services/app-state.js _debounceBoardLoadOverlay)
 
   // Fallback: no DOM, no overlay — still run the transition.
   if(typeof document === 'undefined' || !document.body) {
@@ -115,7 +115,7 @@ export default function paint_view_switch_overlay(opts) {
   title.appendChild(titleAccent);
   var sub = document.createElement('p');
   sub.className = 'll-premium-progress__sub';
-  sub.textContent = i18n.t('loading_board_layout', "Loading the modern board layout");
+  sub.textContent = subtitle || i18n.t('loading_board_layout', "Loading the modern board layout");
   var bar = document.createElement('div');
   bar.className = 'll-premium-progress__bar';
   bar.setAttribute('aria-hidden', 'true');

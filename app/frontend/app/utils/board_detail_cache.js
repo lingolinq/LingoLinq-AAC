@@ -46,7 +46,7 @@ var _warmed_urls = {};
 function _now() { return Date.now(); }
 
 function _is_fresh(entry) {
-  return entry && (_now() - entry.fetched_at) < TTL_MS;
+  return entry && ((_now() - entry.fetched_at) < TTL_MS || _revision_confirmed(entry)); // _revision_confirmed: end of file
 }
 
 function _index(entry) {
@@ -577,7 +577,7 @@ export default {
   },
 
   // Drops a cached entry (e.g. on save or before edit-mode entry).
-  on_boards_revoked: _on_boards_revoked, invalidate: function(key_or_id) {
+  on_boards_revoked: _on_boards_revoked, invalidate_board: _invalidate_board, invalidate: function(key_or_id) {
     var entry = _lookup(key_or_id);
     if (entry) { _drop(entry); }
   },
@@ -797,7 +797,7 @@ export default {
             return RSVP.resolve();
           }
           return _process_roots_sequentially(_this, lookups, warm_opts, gapMs, { respectBoardsPage: true, app: pipeline_opts.app }).then(function(completed) {
-            _complete_phase_if_done(phaseDone, 'phase1', completed);
+            _complete_phase_if_done(phaseDone, 'phase1', completed); return pipeline_opts.home_set ? _load_home_sets(_this, lookups, pipeline_opts.app) : null; // the signed-in user's own sign-in (prefetch_for_user): the whole home set before phase 2, see _load_home_sets
           }, function() {
             delete phaseDone.phase1;
           });
@@ -926,7 +926,7 @@ export default {
     var _this = this, pipeline_app = LingoLinq.appState; // the app whose user change started this chain, if any (destroyed already: the chain stops)
     _this._prefetch_pipeline_running = _this._prefetch_pipeline_running || {};
     if (_this._prefetch_pipeline_running[user_id]) { return; }
-    _this._prefetch_pipeline_running[user_id] = true;
+    _this._prefetch_pipeline_running[user_id] = true; _check_revisions(user, { force: true }); // sign-in, restore, reconnect: see _check_revisions
 
     var warm_opts = {
       skin: user.get('preferences.skin'),
@@ -934,7 +934,7 @@ export default {
     };
 
     runLater(function() {
-      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app }).then(function() {
+      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app, home_set: true }).then(function() {
         delete _this._prefetch_pipeline_running[user_id];
       }, function() {
         delete _this._prefetch_pipeline_running[user_id];
@@ -1172,6 +1172,21 @@ export default {
   peek: function(key_or_id) {
     var entry = _lookup(key_or_id);
     return entry ? entry.raw : null;
+  },
+
+  // Asks the server which boards of the user's home, sidebar and starred sets changed; see _check_revisions.
+  check_revisions: function(user, opts) {
+    return _check_revisions(user, opts);
+  },
+
+  // Whether every board of the set under this top board is cached and usable; see _load_set.
+  set_loaded: function(key) {
+    return _set_loaded(key);
+  },
+
+  // Loads the whole set under this top board into the cache; see _load_set.
+  load_set: function(key) {
+    return _load_set(this, key);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1210,11 +1225,12 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; }
 
-function _warm_tree_pages(cache, key) {
+function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
-  var max_pages = capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES;
+  var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
+  var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
   var offset = state.resume || 0;
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
@@ -1224,6 +1240,7 @@ function _warm_tree_pages(cache, key) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
     delete _warm_state[key];
+    if (!partial && generation === _cache_generation) { _loaded_sets[key] = members; }
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
     return res;
@@ -1239,6 +1256,7 @@ function _warm_tree_pages(cache, key) {
         if (root_raw) {
           // Keeps the root-only mark: a page is not yet the whole tree.
           cache.set(root_raw, { force: false, root_only: true });
+          members.push(root_raw.key || root_raw.id);
           _push_board_to_store(root_raw);
         }
       }
@@ -1246,6 +1264,7 @@ function _warm_tree_pages(cache, key) {
         var sub_raw = normalize_board_payload(wrapped);
         if (!sub_raw) { return; }
         cache.set(sub_raw);
+        members.push(sub_raw.key || sub_raw.id);
         _push_board_to_store(sub_raw);
         count += 1;
       });
@@ -1283,4 +1302,122 @@ function _bound_entries(keep) {
   });
   var excess = keys.length - MAX_ENTRIES;
   seen.slice(0, excess).forEach(function(e) { _drop(e); });
+}
+
+/* invalidate_board: drops a board's copies under every identity it can be cached by: its address (key), its id (the
+   address when the board was loaded by address) and its numeric id (global_id / _actual_id, models/board.js:203-207).
+   Two entries for one board can diverge (stored from different payloads), so each identity is looked up on its own.
+   Takes a board record or a plain {id, key}. Used where a board changes outside Modern's own save (Basic save,
+   edit_manager.move_button, reload_including_all_downstream after a copy). Function declaration: hoisted for the
+   default export above, placed last so the lint baseline rows keep their lines. */
+function _invalidate_board(ref) {
+  if (!ref) { return; }
+  ['key', 'id', 'global_id', '_actual_id'].forEach(function(name) {
+    var value = (typeof ref.get === 'function') ? ref.get(name) : ref[name];
+    var entry = value ? _lookup(value) : null;
+    if (entry) { _drop(entry); }
+  });
+}
+
+/* REVISION-CHECKED ENTRIES (stage B, docs/task-management/2026-12-04_basic-save-board-cache.md). A cached board stays
+   usable past TTL_MS while the server's last answer gives it the same current_revision as the copy (_is_fresh above).
+   GET /api/v1/users/:id/board_revisions is a live read of id and key -> current_revision for every board in the
+   user's home, sidebar and starred sets (app/controllers/api/users_controller.rb:767-823); current_revision hashes the
+   grid, buttons, visibility and translations (app/models/board.rb:968-974), so a copy with the same value has the
+   same buttons. A board whose revision changed is dropped, so the next open fetches it. Boards the server did not
+   report, and copies with no revision, keep the 5-minute rule. One answer replaces the last; a failed check keeps
+   it. clear() (sign-out) empties it through _clear_warm_state, and an answer that arrives after that is ignored. */
+var REVISIONS_CHECK_GAP_MS = TTL_MS;
+var _confirmed_revisions = {};
+var _revisions_checked_at = 0;
+var _revisions_check = null;
+function _revision_confirmed(entry) {
+  var rev = entry && entry.raw && entry.raw.current_revision;
+  if (!rev) { return false; }
+  return _confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev;
+}
+function _check_revisions(user, opts) {
+  opts = opts || {};
+  var user_id = user && (typeof user.get === 'function' ? user.get('id') : user.id);
+  if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  if (_revisions_check) { return _revisions_check; }
+  if (!opts.force && (_now() - _revisions_checked_at) < REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  var owner = LingoLinq.appState;
+  var generation = _cache_generation;
+  var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
+    if (owner_gone(owner) || generation !== _cache_generation) { return { checked: false, dropped: [] }; }
+    var revisions = (res && typeof res === 'object' && !Array.isArray(res)) ? res : {};
+    var dropped = [];
+    var seen = [];
+    Object.keys(_by_key).concat(Object.keys(_by_id)).forEach(function(k) {
+      var entry = _by_key[k] || _by_id[k];
+      if (!entry || seen.indexOf(entry) !== -1) { return; }
+      seen.push(entry);
+      var known = revisions[entry.id] || revisions[entry.key];
+      if (known && known !== (entry.raw && entry.raw.current_revision)) {
+        _drop(entry);
+        dropped.push(entry.id || entry.key);
+      }
+    });
+    _confirmed_revisions = revisions;
+    _revisions_checked_at = _now();
+    return { checked: true, dropped: dropped };
+  }, function() {
+    return { checked: false, dropped: [] };
+  });
+  _revisions_check = check;
+  var done = function() { if (_revisions_check === check) { _revisions_check = null; } };
+  check.then(done, done);
+  return check;
+}
+
+/* WHOLE SETS (stage C, requirement 1 in docs/task-management/2026-12-04_basic-save-board-cache.md). A set is a top
+   board and every board under it, as GET /api/v1/boards/:key/tree?offset=N serves them (the root on page 0,
+   downstream_board_ids after it, app/controllers/api/boards_controller.rb). _warm_tree_pages records the boards it
+   stored once the last page has arrived (_loaded_sets); a set counts as loaded only while each of those boards is
+   still usable (_is_fresh, which stage B extends to revision-confirmed boards), so a board dropped by a save or a
+   revision change makes the set load again. _load_set shares the in-flight warm with warm_full_tree_if_root_only
+   ('full-tree:' + key) and allows SET_MAX_PAGES pages, enough for the server's 500-board cap at 100 per page. */
+var SET_MAX_PAGES = 10;
+var _loaded_sets = {};
+function _set_loaded(key) {
+  var members = key && _loaded_sets[key];
+  if (!members || !members.length) { return false; }
+  return members.every(function(k) { return !!_is_fresh(_lookup(k)); });
+}
+function _load_set(cache, key) {
+  if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
+  if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
+  var inflight_key = 'full-tree:' + key;
+  var start = function() {
+    var req = _inflight[inflight_key];
+    if (!req) {
+      req = _warm_tree_pages(cache, key, SET_MAX_PAGES);
+      _inflight[inflight_key] = req;
+      var _clear = function() { if (_inflight[inflight_key] === req) { delete _inflight[inflight_key]; } };
+      req.then(_clear, _clear);
+    }
+    return req;
+  };
+  var running = _inflight[inflight_key];
+  // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
+  var first = running ? running.then(function() { return _set_loaded(key) ? null : start(); }) : start();
+  return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
+}
+
+/* THE HOME SET FIRST (stage D, requirement 2, Traci 2026-12-04): at sign-in the home board and every board under it
+   load in full before any liked, owned or public board. Only for the signed-in user's own pipeline (prefetch_for_user
+   passes home_set); the supervisor caseload pipeline keeps fetching each communicator's home board alone, so a
+   supervisor's sign-in does not download up to ten whole sets. Phase 1 of _run_prefetch_pipeline fetches the home board
+   (/tree?root_only=1); this then loads the rest of its set through _load_set, which shares the in-flight warm with a
+   home board being opened at the same time, so the two are one download. Stops if the app that started the pipeline
+   is gone, the tab is hidden or the connection drops; never rejects, so the later phases still run. */
+function _load_home_sets(cache, lookups, app) {
+  return (lookups || []).reduce(function(chain, lookup) {
+    return chain.then(function() {
+      if (!_pipeline_app_alive({ app: app }) || _document_hidden() || !_is_online()) { return null; }
+      var root = _lookup(lookup);
+      return _load_set(cache, (root && root.key) || lookup);
+    });
+  }, RSVP.resolve()).then(null, function() { return null; });
 }
