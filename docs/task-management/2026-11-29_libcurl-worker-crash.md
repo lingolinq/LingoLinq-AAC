@@ -373,3 +373,21 @@ They had not been, beyond re-checking facts. Challenging them with dev's real re
   (63) is under Cloud Run's 80, so 429s are unlikely. The path filter was unverified. Denominator corrected above.
 - **Finding 3 kept.** The 126% projection is a straight-line guess (preload_app shares memory between workers), but
   leaving out restart days costs little.
+
+### Baseline before the dev variables are set (read-only, 2026-12-04)
+
+Request counts from `run.googleapis.com/request_count`, crashes from the `[BUG]` census, 2026-11-15 to 2026-12-04:
+
+| Service | Requests | Crashes | Per 10k requests | Median requests/day | Expected crashes on a median day |
+|---|---|---|---|---|---|
+| dev (`lingolinq-web-dev`) | 93,605 | 51 | 5.45 | 3,774 | 2.06 |
+| staging (`lingolinq-web-staging`) | 55,618 | 15 | 2.70 | 1,482 | 0.40 |
+
+- Dev's day-to-day spread against its own traffic is 1.45 times Poisson, so a day's expected count is its requests x
+  0.000545, and three typical days with no crash would happen by chance about 0.6% of the time.
+- Staging is a weak control on its own: about 0.4 crashes a day, so a week with none happens by chance about 6% of
+  the time. If staging has none during the window, extend the window rather than read dev's zero as a result.
+- Staging's rate per request is half of dev's. The traffic mix differs (QA on dev), so the two rates are not compared
+  with each other; each is compared with its own baseline.
+- Dev had several near-idle days (11-30 to 12-03: 364 to 1,011 requests). Such days add little expected count and are
+  not counted toward the "3 typical days" condition.
