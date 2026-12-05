@@ -149,5 +149,35 @@ describe JsonApi::Alert do
       reply = reply_quoting(communicator, quoted, d)
       expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq('from the supervisor')
     end
+
+    it "gives only the communicator that exemption: a supervisor gets no quote at a 0-hour cutoff" do
+      communicator = User.create
+      communicator.settings['preferences']['logging_cutoff'] = 0
+      communicator.save
+      sup = User.create
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'child words'}})
+      quoted.update_columns(started_at: 2.hours.ago)
+      reply = reply_quoting(communicator, quoted, d)
+      expect(JsonApi::Alert.build_json(reply, permissions: sup.reload)['prior']).to eq(nil)
+      expect(JsonApi::Log.build_json(reply, viewer: sup)['note']['prior']).to eq(nil)
+      expect(LogSession.reply_quote_readable?(quoted, communicator, sup)).to eq(false)
+    end
+
+    it "holds the communicator to a cutoff other than 0, as the logs list does" do
+      communicator = User.create
+      communicator.settings['preferences']['logging_cutoff'] = 24
+      communicator.save
+      sup = User.create
+      User.link_supervisor_to_user(sup, communicator)
+      d = Device.create(user: sup)
+      quoted = LogSession.create(user: communicator, author: sup, device: d, log_type: 'note', data: {'note' => {'text' => 'from the supervisor'}})
+      quoted.update_columns(started_at: 3.days.ago)
+      reply = reply_quoting(communicator, quoted, d)
+      expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq(nil)
+      quoted.update_columns(started_at: 1.hour.ago)
+      expect(JsonApi::Alert.build_json(reply, permissions: communicator.reload)['prior']).to eq('from the supervisor')
+    end
   end
 end
