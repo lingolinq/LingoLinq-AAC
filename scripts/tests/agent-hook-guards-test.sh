@@ -40,7 +40,7 @@ run_case() {
   total=$((total + 1))
   payload=$(printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$(json_escape "$cmd")")
   out=$(printf '%s' "$payload" | bash "$hook" 2>&1)
-  if printf '%s' "$out" | grep -q '"permissionDecision":"deny"'; then verdict=DENY; else verdict=ALLOW; fi
+  if grep -q '"permissionDecision":"deny"' <<<"$out"; then verdict=DENY; else verdict=ALLOW; fi
   if [ "$verdict" = "$expect" ]; then
     printf '  ok   %-5s %s\n' "$verdict" "$cmd"
   else
@@ -181,7 +181,7 @@ write_case() {
   total=$((total + 1))
   payload=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$(json_escape "$path")")
   out=$(printf '%s' "$payload" | bash "$CO" 2>&1)
-  if printf '%s' "$out" | grep -q '"permissionDecision":"deny"'; then verdict=DENY; else verdict=ALLOW; fi
+  if grep -q '"permissionDecision":"deny"' <<<"$out"; then verdict=DENY; else verdict=ALLOW; fi
   if [ "$verdict" = "$expect" ]; then printf '  ok   %-5s Write %s\n' "$verdict" "$path"; else printf '  FAIL %-5s (expected %s) Write %s\n' "$verdict" "$expect" "$path"; fails=$((fails + 1)); fi
 }
 write_case DENY 'audit-reports/FINDINGS.json'

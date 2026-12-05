@@ -42547,6 +42547,31 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
   margin-top: 6px;
   font-size: 14px;
 }
+/* View Device List: a small link under the supervise row (templates/user/index.hbs). Full width so it sits on
+   its own line when the row's container is a wrapping flex box (the ≤768px rules below). */
+.md-user-summary__device-link {
+  flex-basis: 100%;
+  margin-top: 10px;
+  text-align: center;
+}
+.md-user-summary__device-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: $brand-teal; /* as the row's other links (.ub-boards-page__stat-link) */
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.md-user-summary__device-link-btn:hover,
+.md-user-summary__device-link-btn:focus-visible {
+  background: $surface-200;
+}
 .md-user-summary .ub-boards-page__filter-label {
   font-size: 14px; /* 1.15rem * 1.10 */
 }
