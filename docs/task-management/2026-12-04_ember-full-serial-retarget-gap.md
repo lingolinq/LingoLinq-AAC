@@ -4,10 +4,18 @@
 
 The gap this log set out to close was already closed. Staging has required `rspec-full` since 2026-11-30 (#1406), and
 every PR to develop runs RSpec in shards (`rspec-plan`: `mode=shards` whenever the event is `pull_request` and the
-base is develop), so a develop PR has no `rspec-full` check. A develop PR retargeted to staging is therefore blocked by
-the missing `rspec-full` until a new run with base staging, and that run also runs `ember-full-serial` for real.
+base is develop), so a develop PR's own run never produces an `rspec-full` check. A develop PR retargeted to staging is
+therefore blocked by the missing `rspec-full` until a new run with base staging, and that run also runs
+`ember-full-serial` for real (unless the scope classifier marks the PR docs-only: then it is skipped under the required
+name, as intended). Source for the date: staging's required list read 2026-12-01 includes `rspec-full`
+(2026-12-01_ci-full-serial-alert-retry.md, item 1); it was added 2026-11-30 after #1406 merged.
 CONFIRMED: open develop PRs #1476 and #1462 carry `rspec-shard-1/2/3` and no `rspec-full`; on trial #1472 after the
 retarget, `rspec-full` was missing alongside `ember-full-serial`.
+One narrow exception, PLAUSIBLE and not verified: a push run to main, develop or staging (mode full) attaches
+`rspec-full` and a skipped `ember-full-serial` to that commit. A develop PR whose head is such a commit, such as a
+merge-back PR from main after a hotfix, would carry both; retargeting it to staging might then be blocked only by
+`data-bearing-paths/staging` (not checked). Retargeting a main merge-back to staging is not a real workflow, so this
+was recorded, not acted on.
 
 The ci.yml change (name expression, docs-only stand-in job, pin test, classifier-test reader) was therefore reverted
 before merge; PR #1474 ships this log and the lesson only. Nothing in CI changes. Found by red-teaming the round-3
@@ -31,7 +39,8 @@ What stays useful from this work (CONFIRMED on trials #1452 and #1472):
 - Staging's `ember-full-serial` and `rspec-full` requirements are bound to app 15368 (GitHub Actions). Main and develop
   require neither; the three rulesets require no status checks.
 
-The sections below are the history as it happened, kept for the record.
+The sections below are the history as it happened, superseded by the Outcome above; none of the ci.yml or scripts
+changes they describe shipped.
 
 Branch: traci/fix/ember-full-serial-retarget-gap (off origin/develop 298e87e53). Item 1 of
 ~/ci-speed-handoff/NEXT-SESSION-open-items-2026-12-01.md. Background and the two disproved designs:
