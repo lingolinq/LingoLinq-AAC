@@ -1217,7 +1217,7 @@ var persistence = EmberObject.extend({
             })  
           });
         } else {
-          return persistence.ajax(storage.local_url, {type: 'GET', dataType: 'text'}).then(function(res) {
+          return persistence.ajax(capabilities.storage.fix_url(storage.local_url), {type: 'GET', dataType: 'text'}).then(function(res) {
             return persistence.bg_parse_json(res.text);
           }, function(err) {
             if(err && err.message == 'error' && err.fakeXHR && err.fakeXHR.status == 0) {
