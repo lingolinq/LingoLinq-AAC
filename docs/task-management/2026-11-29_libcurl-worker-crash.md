@@ -5,7 +5,7 @@ Found while diagnosing the 503s Scot saw on dev during the #1399 click-test (PR 
 
 ## Status
 
-Option B (dev-only thread test) implemented locally on this branch; reviews in progress, not pushed. The counts in the next section are from 11-29/11-30 and are superseded by the 12-04 census below (66 crashes, 60 in `extra_data.rb:253`).
+Option B (dev-only thread test): PR #1476 open, three review rounds done. The dev variables are not set yet. The counts in the next section are from 11-29/11-30 and are superseded by the 12-04 census below (66 crashes, 60 in `extra_data.rb:253`).
 
 ## Evidence (CONFIRMED from logs, read-only)
 
@@ -209,7 +209,7 @@ As first planned, two checks:
    `MAX_THREADS=1`, and Puma's boot log for 3 workers with 1 thread; read staging's next revision to confirm
    `WEB_CONCURRENCY=2` and no `MAX_THREADS`.
 
-### Implemented (2026-12-04, local commit, not pushed)
+### Implemented (2026-12-04)
 
 Traci OK'd the proposal and 3 workers x 1 thread. `deploy-cloudrun.yml`: `WEB_CONCURRENCY=2` moved out of
 `APP_ENV_VARS_STATIC` into the env build as `WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}`; `MAX_THREADS` appended only
@@ -283,3 +283,33 @@ Trigger: a dev memory-limit kill in the logs, or dev p99 memory above 90%. Check
 2. Redeploy dev: run the "Deploy to Cloud Run" workflow (`workflow_dispatch`) on `develop`. This deploys develop's
    current head, including any pending migrations against the shared nonprod database, the same as any develop merge.
 Do not use `gcloud run services update` on the service: the revision it makes gets no traffic.
+
+### Pushed and PR opened (2026-12-04)
+
+PR #1476 against develop, after merging develop (no overlap with this change). CI green at e3a8e92, including RSpec.
+The Codex connector reviewed e3a8e92: completed, no findings. Locally, `spec/config/` shows 6 failures in
+`deploy_cloudrun_migrate_env_spec.rb` from `jq: command not found`; the same 6 fail on develop's unmodified workflow,
+and CI (which has `jq`) passes them.
+
+### Review round 3 (`/review-pr` on the PR, fresh agent, diff only; Approve with comments)
+
+Reason for a third round: Traci asked for it (2026-12-04). Rounds 1 and 2 read earlier heads, before the spec, the log
+changes and the develop merge; only the Codex connector had read the final head.
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1476 at e3a8e92e1ffd05201fe5b150b68d74f9d2c1a33f`
+
+No Critical, High or Medium. Lows, each re-checked:
+- Applied: the `1[0-6]` branch was untested. Added an example where 10 and 16 are accepted.
+- Applied: refusal examples did not say which error fired. They now match "set it in the dev environment only" and
+  "must be a whole number from 1 to 16".
+- Applied: no case for only the thread count set. Added: dev with `APP_MAX_THREADS=1` alone gives `WEB_CONCURRENCY=2`
+  and `MAX_THREADS=1`.
+- Applied: the "unset" case could inherit `V_*` from the runner, since `Open3.capture2e(env, ...)` keeps the parent env
+  (spec `:41`). It now passes `nil`, which unsets them in the child.
+- Applied: stale Status line.
+- Noted for reading the result: with 3 Puma slots under Cloud Run concurrency 80, requests queue inside Puma at peaks.
+  When reading each day, also check for container restarts from failed health probes, which would show as 503s
+  without a `[BUG]` line.
+
+Results: 14 examples, 0 failures. Red: with the pattern narrowed to `[1-9]`, the 10/16 example fails; with the default
+changed to 3, the unset and thread-only examples fail.

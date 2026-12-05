@@ -111,7 +111,8 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
 
     it 'keeps two workers and leaves the thread count out when both are unset or blank' do
       %w[dev staging production].each do |env_name|
-        [{}, { 'V_WEB_CONCURRENCY' => '', 'V_MAX_THREADS' => '' }].each do |extra|
+        # nil unsets the variable in the child even if the runner's own environment has it.
+        [{ 'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => nil }, { 'V_WEB_CONCURRENCY' => '', 'V_MAX_THREADS' => '' }].each do |extra|
           ok, out, vars = assemble(nil, env_name: env_name, extra: extra)
           expect(ok).to eq(true), out
           expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
@@ -127,12 +128,29 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
       expect(vars.grep(/\AMAX_THREADS=/)).to eq(['MAX_THREADS=1'])
     end
 
+    it 'keeps two workers when only the thread count is set in dev' do
+      ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => '1' })
+      expect(ok).to eq(true), out
+      expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
+      expect(vars.grep(/\AMAX_THREADS=/)).to eq(['MAX_THREADS=1'])
+    end
+
+    it 'accepts the two-digit values up to 16' do
+      %w[10 16].each do |value|
+        ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_WEB_CONCURRENCY' => value, 'V_MAX_THREADS' => value })
+        expect(ok).to eq(true), out
+        expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(["WEB_CONCURRENCY=#{value}"])
+        expect(vars.grep(/\AMAX_THREADS=/)).to eq(["MAX_THREADS=#{value}"])
+      end
+    end
+
     it 'refuses either one in staging and production' do
       %w[staging production].each do |env_name|
         dev_sizing.each do |name, value|
           ok, out, = assemble(nil, env_name: env_name, extra: { name => value })
           expect(ok).to eq(false), "#{name} in #{env_name} was accepted"
           expect(out).to include(name.sub('V_', 'APP_'))
+          expect(out).to include('set it in the dev environment only')
         end
       end
     end
@@ -143,6 +161,7 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
           ok, out, = assemble(nil, env_name: 'dev', extra: { name => value })
           expect(ok).to eq(false), "#{name}=#{value.inspect} was accepted"
           expect(out).to include(name.sub('V_', 'APP_'))
+          expect(out).to include('must be a whole number from 1 to 16')
         end
       end
     end
