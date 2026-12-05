@@ -1,0 +1,89 @@
+# Device addresses in the usage log, shared sentences and live updates (2026-12-04)
+
+Branch `traci/fix/device-addresses-in-logs`, from develop `dbe7c17bf`. Follow-up left in PR #1422's description and in
+`learnings-archive/2026-11.md` ("A button press object is the usage-log entry"). Traci chose it first on 2026-12-04,
+with the usage-log picture address folded in.
+
+Learnings consulted: `learnings-archive/2026-11.md` "A button press object is the usage-log entry: play from a copy,
+never write device addresses into it" (no entry in the curated `LEARNINGS.md` matches `local_sound_url`, `data:`,
+`assert_remote_urls` or `stashes.log`).
+
+## Fact sheet
+
+### (a) Where the value is read
+
+- The usage log: `utils/_stashes.js` `log_event` puts the whole object in the entry (`button: obj` for a press,
+  `utterance: obj` with `obj.buttons` for a sentence) and persists it to `usage_log`, which `push_log` uploads.
+  CONFIRMED (`utils/_stashes.js:488-503`).
+- The server keeps the raw events (`log.data['events']`). The public JSON drops `image` and `sound`
+  (`app/models/log_session.rb:2174-2193` `extra_data_public_transform`), but the OBL export writes the press object's
+  picture as the event's `image_url` (`lib/exporter.rb:290`). CONFIRMED.
+- A shared sentence: the client calls `assert_remote_urls` before saving (`components/share-utterance.js:85`,
+  `controllers/share-utterance.js:29`, `components/confirm-notify-user.js:189`, `controllers/confirm-notify-user.js:135`,
+  `services/app-state.js:1859`); the server takes the first button's `image` as the share's `image_url`
+  (`app/models/utterance.rb:23-25`). CONFIRMED.
+- Live updates to people following the communicator: `services/app-state.js:4514`
+  `sync.send_update(user, {button: obj})` sends the same press object. CONFIRMED.
+
+### (b) Every shape, with its writer
+
+Press object (`controllers/application.js` `_activateButtonWithOptions`):
+- `image`: `local_image_url` first (`controllers/application.js:1967-1970`), a device address whenever the picture is
+  saved on the device, online too. Then `image.best_url` (`models/image.js:130-132`, which is `data_url` first) or a
+  personalized remote address. CONFIRMED.
+- `sound`: the remote address since #1422 (`controllers/application.js:1993`). CONFIRMED.
+- `sound` on the not-added branch: the #1007 fallback writes `local_sound_url` into `button_to_speak`, which is the
+  press object itself when the button is not added to the sentence (`services/app-state.js:4330`, `:4446-4453`).
+  CONFIRMED.
+
+Sentence entries (`utils/utterance.js` `add_button`, stored in `rawButtonList` and `working_vocalization`):
+- `image` = `image.best_url` and `sound` = `sound.best_url` (`utils/utterance.js:601`, `:610`): `data_url` first
+  (`models/image.js:131`, `models/sound.js:143`). The sentence box shows these, so they must stay on the device copy.
+  CONFIRMED.
+
+Device address forms: `persistence.find_url` returns `capabilities.storage.fix_url(local_url)` (file,
+`capacitor://localhost/_capacitor_file_/`, `http://localhost:<port>/local-filesystem/`, `cdvfile:`) or, on a device
+with no file storage, the stored `data_uri` (`services/persistence.js:1233-1262`). `persistence.url_cache` maps remote
+to device addresses but never holds `data:` URIs (learnings 2026-11). CONFIRMED.
+
+### (c) Claims checked
+
+- `assert_remote_urls` maps pictures only and its guard is always true: it calls `LingoLinq.remote_url(!image)`, a
+  boolean (`models/utterance.js:31`, `:35`). Its reverse lookup cannot map a `data:` URI. CONFIRMED.
+- `LingoLinq.remote_url` treats every `http://localhost` address as not remote (`app.js:112-114`), so it would also
+  strip dev's own `http://localhost:5000` addresses: not usable as the device-address test. CONFIRMED.
+- The press object is used after logging: `notify_observers(obj)` (`utils/_stashes.js:503`), `send_update`, and the
+  #1007 fallback's later `doSpeak` reads `button_to_speak.sound`. So the log must get a copy, never a mutated
+  original. CONFIRMED.
+
+## Proposal
+
+Diagnosis: three writers put device addresses into objects that leave the device (press-object picture, #1007 sound
+fallback, sentence entries), and the one boundary that tries to clean them (`assert_remote_urls`) misses sounds and
+`data:` URIs. The UI needs the device copies, so the writers are right for display; the boundaries are wrong.
+
+Candidate A (chosen): clean at the boundaries. One helper module `utils/device_address.js`:
+`is_device_address(url)` (the forms above; not `http://localhost:5000`), `shareable_address(url, persistence)` (a
+remote address unchanged; a device address mapped back through `persistence.url_cache`, else `null`), and
+`without_device_addresses(entry, persistence)` (a copy with `image` and `sound` cleaned, a field dropped when it maps
+to nothing). Used in `log_event` (button and utterance entries), `send_update`'s press object, and
+`assert_remote_urls` (which also gets `sound` and the boolean bug fixed).
+
+Candidate B (rejected): fix each writer to keep the remote address. Sentence entries are what the sentence box draws
+offline, and the press picture feeds `add_button`'s first draw, so this would show blank pictures offline (the trap
+the #1422 learning describes), and every future writer would have to remember.
+
+Risks: an event whose picture was only ever a `data:` copy loses its picture in the OBL export (better than shipping a
+whole picture or recording in every entry). Live followers lose a picture that maps to nothing, where today they get
+an address their device cannot open anyway.
+
+Unresolved: whether events already on the server with device addresses need a clean-up (not in scope; noted as a
+follow-up for the PR).
+
+Tests: unit tests for the helper; `log_event` given a press object and a sentence with `data:` and capacitor addresses
+logs none of them and leaves the original untouched; `assert_remote_urls` maps a sound and drops a `data:` picture.
+Mutation that must fail them: `log_event` logging `obj` itself instead of the cleaned copy.
+
+## Progress
+
+- 2026-12-04: worktree, fact sheet, proposal.
