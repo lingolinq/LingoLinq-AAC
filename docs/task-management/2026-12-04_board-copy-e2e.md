@@ -15,11 +15,12 @@ rest of `app/frontend/e2e`.
 
 | Test | Fix it covers | Undo check |
 |---|---|---|
-| Basic, More > Make a Copy on a board opened directly: the dialog names that board, the full set is copied, "Copy created!" shows, no error | fa506d8fa, 7ac3b1876 (#1094) | Old top-page regex: the dialog offered "Copy of Copy Source Things at Home" (red). Notice line removed: "Copy created!" not found (red). |
+| Basic, More > Make a Copy on a board opened directly: the dialog names that board, the full set is copied, "Copy created!" shows, no error | fa506d8fa, 7ac3b1876 (#1094) | Old top-page regex: the dialog offered "Copy of Copy Source Things at Home" (red). Notice line removed (`copying-board.js:318`): "Copy created!" not recorded (red). |
 | Basic and Modern, Make a Copy dismissed by Escape or a backdrop click: nothing copied, dialog does not reopen | 205582d6a, 782c61808 (#1094), and #1384 | See below (red once every layer is undone). |
 | Modern, Make a Copy of a Spanish board with no translations: the copy is `es` | #1283 | Controller exemption removed: the copy came out `en` (red). |
 
-Final run on unchanged develop code (7c9022a42): 6 passed, 2.8 min.
+First run at develop 7c9022a42: 6 passed, 2.8 min. After the review fixes below, rebased on
+4fb78681b: 6 passed, 2.8 min, and the notice undo check redone against the new assertion (red).
 
 ## What the undo checks showed
 
@@ -50,3 +51,32 @@ Ember. To leave a running stack alone, this run used Rails on 5088 with
 
 The supporters matter. A communicator account opens boards in Speak Mode, which has no More menu.
 Modern also hides Share & Print, where Make a Copy lives, from a communicator-only account.
+
+## Local adversary review (2026-12-04, PR #1477)
+
+This was the local substitute (`/adversary-review-local`), with two slices. The canonical
+`/adversary-review` did not run. It found nothing Critical or High. Findings after verification:
+
+- FIXED (project `timeout: 180_000`). Medium, CONFIRMED: the copy wait never gets its full 120s, because the project keeps the
+  config-wide 60s test timeout (`playwright.config.js:38`) and nothing raises it. A slow worker
+  looks like a hang.
+- FIXED (comment reworded). Medium, CONFIRMED: the Basic test's comment says it covers 809b4af59 ("no error"), and this log
+  says it does not. The old `recordErrors` only wrapped `modal.error`. The dialog's own error and the
+  809b4af59 TypeError do not go through it.
+- FIXED (`recordFlashes` records `modal.success` when shown). Medium, PLAUSIBLE: "Copy created!" fades after 1500ms (`services/modal.js:193`), and the test
+  waits for the board key to update before it checks for the notice. A slow route load could miss it.
+- FIXED (`toHaveLength(2)` plus `arrayContaining`). Low, CONFIRMED: the ordered `made` check fails on `_N` keys, because `-` sorts before `_`.
+  This only happens when the spec runs twice without re-seeding.
+- Low, PLAUSIBLE: a seed rerun after a hand-deleted library board, or while an aborted run's copy
+  is still in flight, gives a false red.
+- Low, PLAUSIBLE (mitigated): the dismissal checks rely on networkidle to give a reopen time to
+  show. A timer-only reopen would slip past them.
+
+Verified clean: the local-only guards, the destroy scope (only the two synthetic supporters), the
+data-bearing scan (the path is not gated, there are no emails or phones), every SHA and PR claim
+in this log, and the learnings rebase merge (no develop entry lost).
+
+Round 2 (whole PR, with the fixes): all four fixes hold. `recordFlashes` wraps the same object
+`copying-board.js` calls (`utils/modal.js:717`), and no other "Copy created!" goes through
+`modal.success`, so the check fails only if line 318 is gone. Its findings were this log being stale
+(the run and commit above, and these resolutions), now updated.

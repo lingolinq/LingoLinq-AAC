@@ -17,13 +17,17 @@ const SOURCE = 'e2e_copy_library/copy-source';
 const SPANISH = 'e2e_copy_library/fuente-copia';
 const COPY_TIMEOUT = 120_000;
 
-// Every error the app reports, so a copy that finishes but says it failed is caught.
-async function recordErrors(page) {
+// Every error and success flash the app shows. Recorded when shown, since a success flash fades
+// after 1.5s, which can be before the copy's board has loaded.
+async function recordFlashes(page) {
   await page.evaluate(() => {
     window.__errors = [];
+    window.__successes = [];
     const m = window.modal;
-    const error = m.error.bind(m);
-    m.error = function(text) { window.__errors.push(String(text)); return error.apply(m, arguments); };
+    for (const [type, list] of [['error', window.__errors], ['success', window.__successes]]) {
+      const original = m[type].bind(m);
+      m[type] = function(text) { list.push(String(text)); return original.apply(m, arguments); };
+    }
   });
 }
 
@@ -75,7 +79,7 @@ test.describe('Basic', () => {
 
   test('Make a Copy on a board opened directly copies that board and its set, and says so', async ({ page }) => {
     await openBoard(page, SOURCE);
-    await recordErrors(page);
+    await recordFlashes(page);
     const before = await ownBoardKeys(page);
     await openCopyDialog.basic(page);
 
@@ -84,16 +88,19 @@ test.describe('Basic', () => {
     await expect(dialog.locator('.md-modal-board-name')).toHaveText('Copy of Copy Source');
     await dialog.getByRole('button', { name: 'Copy the Full Board Set' }).click();
 
-    // The copy opens when the job is done, with the notice (7ac3b1876) and no error (809b4af59).
+    // The copy opens when the job is done, with the notice (7ac3b1876) and no error flash. This
+    // does not cover 809b4af59: its error needs a copied board the store has not loaded, and here
+    // the linked board is already loaded.
     await waitForBoard(page, /^e2e_copy_basic\/copy-source(_\d+)?$/);
-    await expect(page.getByText('Copy created!')).toBeVisible();
+    expect(await page.evaluate(() => window.__successes)).toContain('Copy created!');
     expect(await page.evaluate(() => window.__errors)).toEqual([]);
 
     const made = (await ownBoardKeys(page)).filter((k) => !before.includes(k));
-    expect(made).toEqual([
+    expect(made).toHaveLength(2);
+    expect(made).toEqual(expect.arrayContaining([
       expect.stringMatching(/^e2e_copy_basic\/copy-source(_\d+)?$/),
       expect.stringMatching(/^e2e_copy_basic\/copy-source-things-at-home(_\d+)?$/),
-    ]);
+    ]));
   });
 });
 
@@ -141,7 +148,7 @@ test.describe('Modern', () => {
 
   test('a copy of a Spanish board with no translations stays Spanish', async ({ page }) => {
     await openBoard(page, SPANISH);
-    await recordErrors(page);
+    await recordFlashes(page);
     await openCopyDialog.modern(page);
     await copyDialog(page).getByRole('button', { name: 'Copy Just This Board' }).click();
 

@@ -88,10 +88,12 @@ module.exports = defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // Board copying: the #1094 copy fixes and #1283's copy language. Signs in as its own
-    // synthetic users (e2e/support/users-copy.rb), so it needs no setup project.
+    // synthetic users (e2e/support/users-copy.rb), so it needs no setup project. Sign-in plus a
+    // board-set copy (a background job) can pass the 60s default.
     {
       name: 'board-copy',
       testMatch: /board-copy\.spec\.js/,
+      timeout: 180_000,
       use: { ...devices['Desktop Chrome'] },
     },
     // Goal-chart date labels outside UTC (#1172). Signs in as its own synthetic user
