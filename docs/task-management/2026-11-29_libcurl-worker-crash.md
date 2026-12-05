@@ -342,9 +342,10 @@ unchanged when unset). Its findings are about reading the result. Each re-checke
 ### How the result is read (replaces the per-request rule above)
 
 Before the dev variables are set:
-1. **Denominator:** requests Puma answered (leave out 429, 503 without a `[BUG]` line, and 504) on the board and
-   button-set API paths, counted from dev's request logs. Compute it per day from 11-15 to the start date, with the
-   `[BUG]` count per day.
+1. **Denominator:** dev's request count per day (`run.googleapis.com/request_count`), leaving out 429s if any appear.
+   504s stay in: they reach Puma and can run the S3 fetch. (Corrected after the challenge pass below: an earlier
+   version also dropped 504s and counted only board and button-set paths, which was never checked against the
+   callers of `extra_data.rb:253`.)
 2. **Baseline model:** fit the per-request crash rate and its day-to-day spread (negative binomial if the spread is
    wider than Poisson). Record the expected crash count for each day of the window from that day's denominator.
 
@@ -357,3 +358,18 @@ gems in `Gemfile.lock`.
 observed zero (or near zero); staging, unchanged, still crashed during the window; and at least 3 counted days had a
 denominator at or above the baseline median. If that bar is not reached within 14 days, the result is **inconclusive**,
 and the next step is option C (the Ethon 0.19 upgrade) on its own, read the same way.
+
+### Challenge pass on round 4 (2026-12-04, Traci asked whether the findings were adversarially reviewed)
+
+They had not been, beyond re-checking facts. Challenging them with dev's real request counts
+(`run.googleapis.com/request_count`, 11-15 to 12-04):
+- **Finding 1 mostly does not hold per request.** 93,605 requests, 51 crashes: 5.45 per 10k. Against the crashes
+  expected from each day's requests, the spread is 1.45 times Poisson (per day it was 6.4). The clustering mostly
+  follows traffic: 11-23 had 18 crashes and 21,337 requests, 11.6 expected. A typical day (median 3,774 requests)
+  expects about 2 crashes; with that spread, three typical days with no crash happen by chance about 0.6% of the time.
+  So the bar is reachable in days, not weeks. The model-based rule stays (it is right in any case); the 31% figure
+  applied only to counting by day.
+- **Finding 2 was partly wrong.** 504s reach Puma, so dropping them would hide exposure, and dev's peak concurrency
+  (63) is under Cloud Run's 80, so 429s are unlikely. The path filter was unverified. Denominator corrected above.
+- **Finding 3 kept.** The 126% projection is a straight-line guess (preload_app shares memory between workers), but
+  leaving out restart days costs little.
