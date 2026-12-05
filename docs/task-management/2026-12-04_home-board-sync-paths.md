@@ -55,8 +55,8 @@ section 27 notes, the "dialog skips onDone once closed" lesson).
   and moves the setup forward). Without that, its sync 1000 ms later would run a second full sync after a fast first
   one.
 - `start_talking.js`: after `copyAsHome` resolves (only the no-home-board branch), call
-  `sync_after_home_change(persistence)` when `user` is the signed-in person. Take `persistence` from `opts` with a
-  default, as the file already does for `findBoard` and `copyAsHome`.
+  `sync_after_home_change(persistence)` when `user` is the signed-in person. Take `persistence` from `opts`, which the only
+  caller (`guided-tour.js`) now passes. When it is missing, `sync_after_home_change` returns early (`home_board.js:77`).
 
 **Candidate B (rejected): sync from the two openers on `res.updated`, as application.js does.** It's smaller, but
 it misses the case where the dialog closes before the save or copy finishes. #1268's review found that exact gap.
@@ -116,6 +116,19 @@ Mutations, each restored from a copy and each red:
 | Dialog starts no sync | own set, own copy, real-id, closed-mid-save (4) |
 | Dialog syncs for anyone | supervisee, set and copy |
 | No destroyed-dialog guard | closed mid-save (assertion) |
+| Who and where read when the save resolves, not when it starts (the first attempt) | closed mid-save (no sync recorded) |
 | application.js ignores `already_synced` | no second sync, still says so |
 | Tour starts no sync | Start talking now syncs once |
 | Tour syncs for anyone | no sync when nothing set, copy failed, or someone else's |
+
+## Senior-dev review (2026-12-05)
+
+`REVIEWED=range origin/develop (4e8300d6e5fe3759b68482fa66091e2b3ad8dda9) ... traci/fix/home-board-sync-paths (dde584fb864ea0b272524bb3f666e27c22b85fec)`
+
+Approve with follow-ups, with nothing blocking. I checked all three Low follow-ups:
+- "A click event could reach `done` as `synced`." Refuted: the template never calls `done`, and the only caller is
+  `_home_saved`.
+- "A missing `opts.persistence` could throw." Refuted: `sync_after_home_change` returns early when it's missing. The
+  proposal's wording about a default was corrected above.
+- "No mutation for reading the target late." That was the first attempt, and it failed the closed-mid-save test. It's
+  now in the table.
