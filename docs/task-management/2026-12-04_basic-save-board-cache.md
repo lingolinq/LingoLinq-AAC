@@ -168,3 +168,19 @@ move-to-front and dedupe, the single device store writes, the manifest) stays wi
 - Known limit: a board on screen whose revision changes is dropped from memory but not redrawn until the next open
   (update in place is stage E). A non-forced `set` still keeps a confirmed entry until the next check drops it (at most
   5 minutes, as before).
+
+### Stage C: whole set on entry, no reload on cached Basic taps, one message (commit 390670cc9)
+
+- Facts: the Modern model waits are visible as the `board-detail-loading` substate ("Loading boards",
+  `templates/user/board-detail-loading.hbs:39`); the Basic overlay is only painted when a board load takes over 200 ms
+  (`services/app-state.js:1036-1068`), and its subtitle said "Loading the modern board layout" on both pages
+  (`utils/view_switch_overlay.js:118`); Basic draws first and then reloads from the server on every online tap
+  (`routes/user/board-alt/index.js:130-160`). CONFIRMED.
+- Red: set-entry 5 of 6 (offline guard passed), wording and reload-skip 3 of 4 (the "reload" guard passed). Green: 380
+  of 380 (board, cache, both routes, overlays, view switch, prefetch, jump_to_board, save). Lint gate new=0.
+- Falsified (one build, four mutants in different tests): no set tracking -> set tests red; every route an entry ->
+  red on "a Modern folder tap"; overlay ignores the subtitle -> both wording tests red; reload skip ignores the
+  revision -> red on "the record differs". Restored from the commit.
+- Baseline (Rule 11): the slow tests in the green run (board-detail acceptance 2.6 s, Speak Mode sidebar 4.6 s,
+  device-copy route 1.2 s, persistence-sync 2.2 s) take the same time on develop 298e87e53. "Basic Support tap target"
+  was 1.5 s on the branch and 0.4 s alone on develop; it renders static HTML and reaches no changed code (run order).
