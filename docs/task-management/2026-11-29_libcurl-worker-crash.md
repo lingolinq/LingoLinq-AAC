@@ -25,7 +25,7 @@ Option B (dev-only thread test): PR #1476 open, three review rounds done. The de
 - Revision config differences, staging-00048 vs prod-00048 (same-day releases): `maxScale` 1 (staging; dev also
   runs one instance) vs 20 (prod); prod sets `UPLOADS_S3_CDN` (CloudFront), nonprod signs direct S3 URLs. Same
   cpu (1), memory (2Gi), containerConcurrency (80), `WEB_CONCURRENCY` (2 on dev), threads 5.
-- Dev crashes began on `lingolinq-web-dev-00384` (2026-11-15 00:46 UTC), which differs from the previous
+- Dev crashes began on `lingolinq-web-dev-00384` (first crash 2026-11-15 05:26 UTC, re-read 12-04; an earlier "00:46" here was not the crash time), which differs from the previous
   revision only by `OFFLINE_APP_SHELL=on` (same image). Staging revision 00048 crashed with the shell OFF
   (11-20, 11-23), so the flag is not the cause; the shell's extra board traffic may raise the rate.
 
@@ -271,7 +271,7 @@ Each finding re-checked before acting:
   same ratio on dev.
 - **Staging is the control.** It keeps 2 workers x 5 threads. Its crash rate per request over the same window shows
   whether the crash is still occurring on the old settings while dev runs the new ones.
-- **Call it** only when dev has served enough requests that the baseline rate predicts at least 5 crashes and has had
+- **Call it** (superseded in review round 4: the Poisson figure ignores clustering) only when dev has served enough requests that the baseline rate predicts at least 5 crashes and has had
   none. Under a Poisson model, 0 observed when 5 are expected happens by chance less than 1% of the time.
   If staging also shows none in the window, the result is inconclusive (the crash may simply be quiet), not "fixed".
 
@@ -317,3 +317,43 @@ No Critical, High or Medium. Lows, each re-checked:
 
 Results: 14 examples, 0 failures. Red: with the pattern narrowed to `[1-9]`, the 10/16 example fails; with the default
 changed to 3, the unset and thread-only examples fail.
+
+### Review round 4 (`/adversary-review` of the whole PR, Ship with conditions; no Critical or High)
+
+Requested by Traci (2026-12-04), after round 3's fixes had been checked without a challenge pass.
+
+`REVIEWED=range a3f344c41b814f085cf39d44b9f6047448be75f6 (a3f344c41b814f085cf39d44b9f6047448be75f6) ... HEAD (d89c1b25e09498632da0aec5867cd1ae7d588b4f) in /home/tracid/LingoLinq-AAC-curl-crash`
+
+The reviewer found nothing wrong in the workflow code or the tests (all its mutants were caught; staging and production
+unchanged when unset). Its findings are about reading the result. Each re-checked:
+- **Medium, CONFIRMED: the "under 1% by chance" rule ignores clustering.** Dev's daily counts (20 days, 51 crashes):
+  mean 2.55, variance/mean 6.4, far from Poisson's 1. A negative binomial fitted to them gives a 31% chance of a zero
+  when 5 are expected (the reviewer's 19% is the figure at 15 expected). Per day, a clean stretch proves little.
+  Some of the clustering is probably load (busy QA days), which a per-request rate removes, but that is not measured.
+- **Medium, PLAUSIBLE, adopted: all requests are the wrong denominator.** Requests Cloud Run refuses or times out never
+  reach Puma or the S3 fetch, and develop merges during the window can change how often `extra_data.rb:253` runs.
+- **Medium, PLAUSIBLE, adopted: memory restarts with 3 workers could confound the result.** A restart resets uptime
+  and drops in-flight requests, so fewer crashes could come from restarts rather than threads.
+- **Low, checked: the variables must not already exist outside dev, or the first staging or production deploy after
+  merge fails.** Read 12-04: neither `APP_WEB_CONCURRENCY` nor `APP_MAX_THREADS` exists at repository scope or in the
+  dev, staging or production environments. Organization scope could not be read (403; it needs an org admin).
+- **Low, fixed:** the first dev crash time. The logs say 2026-11-15 05:26 UTC; an early line said 00:46.
+
+### How the result is read (replaces the per-request rule above)
+
+Before the dev variables are set:
+1. **Denominator:** requests Puma answered (leave out 429, 503 without a `[BUG]` line, and 504) on the board and
+   button-set API paths, counted from dev's request logs. Compute it per day from 11-15 to the start date, with the
+   `[BUG]` count per day.
+2. **Baseline model:** fit the per-request crash rate and its day-to-day spread (negative binomial if the spread is
+   wider than Poisson). Record the expected crash count for each day of the window from that day's denominator.
+
+During the test, every day: `[BUG]` count, denominator, 504 count, instance starts and peak memory for dev, and the same
+`[BUG]` count for staging. Leave out any day with a memory-limit restart, and the first 24 hours after the deploy that
+carries the variables. List every develop merge in the window that touches `extra_data`, button-set loading or the HTTP
+gems in `Gemfile.lock`.
+
+**Call "threads are the trigger"** only when all of these hold: the fitted model gives less than a 5% chance of the
+observed zero (or near zero); staging, unchanged, still crashed during the window; and at least 3 counted days had a
+denominator at or above the baseline median. If that bar is not reached within 14 days, the result is **inconclusive**,
+and the next step is option C (the Ethon 0.19 upgrade) on its own, read the same way.
