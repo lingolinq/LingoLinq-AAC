@@ -307,9 +307,13 @@ No Critical, High or Medium. Lows, each re-checked:
 - Applied: the "unset" case could inherit `V_*` from the runner, since `Open3.capture2e(env, ...)` keeps the parent env
   (spec `:41`). It now passes `nil`, which unsets them in the child.
 - Applied: stale Status line.
-- Noted for reading the result: with 3 Puma slots under Cloud Run concurrency 80, requests queue inside Puma at peaks.
-  When reading each day, also check for container restarts from failed health probes, which would show as 503s
-  without a `[BUG]` line.
+- Noted for reading the result, corrected after checking: with 3 Puma slots under Cloud Run concurrency 80, requests
+  queue inside Puma at peaks. Dev has no liveness probe, only a TCP startup probe at boot (read 12-04), so queuing
+  cannot restart the container. The risk is the 300 s request timeout: watch dev's daily 504 count alongside `[BUG]`.
+- Round-3 follow-up: the first fix for the inherited-variable finding was only per example. With `V_WEB_CONCURRENCY` and
+  `V_MAX_THREADS` set where the suite runs, 5 examples failed (the 4 offline-shell and email-events examples, and one
+  refusal example). The helper now unsets both for every example; 14 pass with and without them set where the suite
+  runs. CI sets neither (`ci.yml`).
 
 Results: 14 examples, 0 failures. Red: with the pattern narrowed to `[1-9]`, the 10/16 example fails; with the default
 changed to 3, the unset and thread-only examples fail.

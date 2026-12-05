@@ -30,6 +30,9 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
         'GITHUB_ENV' => github_env, 'ENV_NAME' => env_name, 'GCP_PROJECT_ID' => 'p',
         'BOOT_SECRETS' => 'A=a:latest', 'NON_BOOT_SECRETS' => 'B=b:latest',
         'APP_ENV_VARS_STATIC' => 'X=1',
+        # Child processes inherit this process's environment; nil unsets the Puma sizing
+        # variables so a value set where the suite runs cannot change any example.
+        'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => nil,
         'V_UPLOADS_S3_BUCKET' => 'u', 'V_STATIC_S3_BUCKET' => 's', 'V_SENTRY_ENVIRONMENT' => 'e'
       }
       env['V_OFFLINE_APP_SHELL'] = value unless value.nil?
@@ -111,8 +114,7 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
 
     it 'keeps two workers and leaves the thread count out when both are unset or blank' do
       %w[dev staging production].each do |env_name|
-        # nil unsets the variable in the child even if the runner's own environment has it.
-        [{ 'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => nil }, { 'V_WEB_CONCURRENCY' => '', 'V_MAX_THREADS' => '' }].each do |extra|
+        [{}, { 'V_WEB_CONCURRENCY' => '', 'V_MAX_THREADS' => '' }].each do |extra|
           ok, out, vars = assemble(nil, env_name: env_name, extra: extra)
           expect(ok).to eq(true), out
           expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
@@ -129,7 +131,7 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
     end
 
     it 'keeps two workers when only the thread count is set in dev' do
-      ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => '1' })
+      ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_MAX_THREADS' => '1' })
       expect(ok).to eq(true), out
       expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
       expect(vars.grep(/\AMAX_THREADS=/)).to eq(['MAX_THREADS=1'])
