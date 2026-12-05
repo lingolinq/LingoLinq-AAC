@@ -87,3 +87,13 @@ Mutation that must fail them: `log_event` logging `obj` itself instead of the cl
 ## Progress
 
 - 2026-12-04: worktree, fact sheet, proposal.
+- Red run (`--filter "/device_address|log_event|Utterance/"`): 108 pass, 1 fail, the new `log_event` test, failing on
+  the device addresses in the logged entry. The helper test could not load (no module yet). The `assert_remote_urls`
+  test did not run under that filter; its red evidence comes from the falsification step instead.
+- Built: `utils/device_address.js`; `log_event` logs cleaned copies (`utils/_stashes.js`); `send_update` sends a cleaned
+  copy (`services/app-state.js`); `assert_remote_urls` covers sounds and `data:`, fixes the boolean guard, and returns
+  copies. All edits are line-neutral above `.eslint-todo` rows; `node scripts/eslint-todo-gate.js` new=0.
+- Found while tracing: `services/app-state.js:1855` builds the sentence-room record from the live
+  `working_vocalization` array, and the old `assert_remote_urls` changed those entries in place (`emberSet`), so it also
+  swapped the sentence box's own device copies for remote addresses. The new version copies, so the live sentence keeps
+  its device copies.

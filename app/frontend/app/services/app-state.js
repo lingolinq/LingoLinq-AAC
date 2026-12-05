@@ -4511,7 +4511,7 @@ export default Service.extend({
     obj.access = this.get('currentUser.access_method');
     obj.overlay = !!overlay;
     this.stashes.log(obj);
-    sync.send_update(this.get('referenced_user.id') || this.get('currentUser.id'), {button: obj});
+    sync.send_update(this.get('referenced_user.id') || this.get('currentUser.id'), {button: without_device_addresses(obj)}); // followers get no device address (utils/device_address.js)
     var _this = this;
 
     // highlight the button that if highlights are enabled
@@ -5566,3 +5566,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
   return fallback;
 }
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
+import { without_device_addresses } from '../utils/device_address';

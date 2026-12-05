@@ -548,7 +548,7 @@ export default Service.extend({
           timestamp: timestamp,
           user_id: user_id,
           geo: geo,
-          utterance: obj
+          utterance: Object.assign({}, obj, {buttons: (obj.buttons || []).map(function(b) { return without_device_addresses(b); })}) // no device addresses leave the device (utils/device_address.js)
         };
       } else if(obj.button_id) {
         log_event = {
@@ -556,7 +556,7 @@ export default Service.extend({
           timestamp: timestamp,
           user_id: user_id,
           geo: geo,
-          button: obj
+          button: without_device_addresses(obj) // a copy: the press object keeps its device copies (utils/device_address.js)
         };
         this.notify_observers(obj);
       } else if(obj.tallies || (obj.assessment && obj.assessment.tallies)) {
@@ -947,3 +947,4 @@ function keep_offline_goal_fields(log_event, obj) {
   return log_event;
 }
 import { same_person } from '../utils/backend_user_id';
+import { without_device_addresses } from '../utils/device_address';

@@ -66,4 +66,33 @@ describe('Utterance', function() {
       }
     });
   });
+
+  // A shared sentence is stored and shown to other people (app/models/utterance.rb takes the first button's picture
+  // as the share's picture), so it must carry no device address: not a picture's, not a sound's, and never a whole
+  // picture or recording as a data: URI.
+  it('should assert_remote_urls for pictures and sounds, dropping what maps to nothing', function() {
+    stub(persistence, 'url_cache', {
+      'https://example.com/cat.png': 'capacitor://localhost/_capacitor_file_/pics/cat.png',
+      'https://example.com/cat.mp3': 'capacitor://localhost/_capacitor_file_/sounds/cat.mp3'
+    });
+    var u = LingoLinq.store.createRecord('utterance', {
+      image_url: 'capacitor://localhost/_capacitor_file_/pics/cat.png',
+      button_list: [
+        {label: 'cat', image: 'capacitor://localhost/_capacitor_file_/pics/cat.png', sound: 'capacitor://localhost/_capacitor_file_/sounds/cat.mp3'},
+        {label: 'dog', image: 'data:image/png;base64,AAAA', sound: 'data:audio/mpeg;base64,AAAA'},
+        {label: 'run', image: 'https://example.com/run.png'}
+      ]
+    });
+    u.assert_remote_urls();
+    expect(u.get('image_url')).toEqual('https://example.com/cat.png');
+    expect(u.get('button_list')).toEqual([
+      {label: 'cat', image: 'https://example.com/cat.png', sound: 'https://example.com/cat.mp3'},
+      {label: 'dog'},
+      {label: 'run', image: 'https://example.com/run.png'}
+    ]);
+    u.set('image_url', 'data:image/png;base64,AAAA');
+    u.assert_remote_urls();
+    expect(u.get('image_url')).toEqual(null);
+    u.unloadRecord();
+  });
 });

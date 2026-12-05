@@ -1136,6 +1136,38 @@ describe('stashes', function() { afterEach(restoreStashesPushLog); // first, so 
         modeling: true
       });
     });
+
+    // The entry is uploaded as is (push_log), so a device copy's address, or a whole picture or recording as a
+    // data: URI, must not be in it. The press object and the sentence entries keep their device copies: the
+    // sentence box draws them, and the press object is still read after logging (notify_observers, send_update).
+    it("should log no device addresses, and leave the logged object as it was", function() {
+      var target = stashesTarget();
+      stub(target, 'geo', {});
+      stub(target, 'push_log', function() {});
+      var last_event = null;
+      stub(target, 'persist', function(key, val) {
+        if(key == 'last_event') { last_event = val; }
+      });
+      var cache = {'https://example.com/cat.png': 'capacitor://localhost/_capacitor_file_/pics/cat.png'};
+      stub(window, 'persistence', {url_cache: cache});
+
+      var press = {button_id: 9, label: 'cat', image: 'capacitor://localhost/_capacitor_file_/pics/cat.png', sound: 'data:audio/mpeg;base64,AAAA'};
+      target.log_event(press, 'asdf');
+      expect(last_event.button).toEqual({button_id: 9, label: 'cat', image: 'https://example.com/cat.png'});
+      expect(press.image).toEqual('capacitor://localhost/_capacitor_file_/pics/cat.png');
+      expect(press.sound).toEqual('data:audio/mpeg;base64,AAAA');
+
+      var sentence = {text: 'cat dog', buttons: [
+        {label: 'cat', image: 'data:image/png;base64,AAAA', sound: 'filesystem:http://localhost/persistent/sound/cat.mp3'},
+        {label: 'dog', image: 'https://example.com/dog.png', sound: 'https://example.com/dog.mp3'}
+      ]};
+      target.log_event(sentence, 'asdf');
+      expect(last_event.utterance).toEqual({text: 'cat dog', buttons: [
+        {label: 'cat'},
+        {label: 'dog', image: 'https://example.com/dog.png', sound: 'https://example.com/dog.mp3'}
+      ]});
+      expect(sentence.buttons[0].image).toEqual('data:image/png;base64,AAAA');
+    });
   });
 });
 
