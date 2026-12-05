@@ -641,18 +641,7 @@ jobs:
   # process (rspec-full) on every PR to staging or main and every protected-branch push, and only
   # shards on PRs to develop (see rspec-plan). Honors the ember-shard-scope classifier like the rest of
   # the Ember pipeline, so a docs/audit-only promotion is not charged a full ~75 min run.
-  #
-  # The name is an expression on purpose, and it must reference a context. GitHub evaluates a job's name when the job
-  # runs, so the running check is `ember-full-serial`, the name staging requires. A SKIPPED job's check shows the raw
-  # expression text when the expression references a context (a plain literal like ${{ 'x' }} is evaluated even when
-  # skipped; both seen on trial PR #1452). So a develop PR's skipped check does not carry the required name, and a
-  # develop PR retargeted to staging (which starts no new run) has no ember-full-serial check: the merge waits for a
-  # new run instead of a skipped check counting as a pass (push a commit, or close and reopen the PR; "Re-run jobs"
-  # reuses the original event, base develop, so it skips again). rspec-full closes the same gap with a matrix name that
-  # exists only in full mode (see rspec-plan). A docs-only staging PR gets the required check from
-  # ember-full-serial-docs-only below. Pinned by scripts/tests/ci-full-serial-name-test.sh.
   ember-full-serial:
-    name: ${{ github.event_name && 'ember-full-serial' }}
     needs: ember-shard-scope
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'staging' && needs.ember-shard-scope.outputs.run != 'false' }}
     runs-on: ubuntu-latest
@@ -819,22 +808,6 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: bash scripts/ci-red-develop-alert.sh head
-
-  # The required `ember-full-serial` check for a staging PR that ember-shard-scope classified as docs-only: the real
-  # job skips such a PR, and its skipped check does not carry the required name (see ember-full-serial above), so this
-  # job reports the check without running the suite. The two jobs never both run. Same name expression, so its own
-  # skipped check (every other PR) does not carry the required name either. Pinned by
-  # scripts/tests/ci-full-serial-name-test.sh.
-  ember-full-serial-docs-only:
-    name: ${{ github.event_name && 'ember-full-serial' }}
-    needs: ember-shard-scope
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'staging' && needs.ember-shard-scope.outputs.run == 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Docs-only change, the full serial suite is not needed
-        run: echo "ember-shard-scope classified this staging PR as docs-only; the full serial Ember suite does not run."
 
   # Opens a GitHub issue when a push to develop (a merge) leaves rspec or build-and-test red, and comments on it for each
   # later red push, assigning the pusher, so more than whoever merged sees it (Traci, 2026-12-01). Fixed text and
@@ -1109,11 +1082,6 @@ jobs:
       # banner fires only for a real timing finding, even near the start of a long log.
       - name: Run Ember run-block tests
         run: bash scripts/tests/ci-ember-run-blocks-test.sh
-
-      # Pins how the required ember-full-serial check is named (ember-full-serial and ember-full-serial-docs-only):
-      # only a running job may carry the required name, so a develop PR retargeted to staging is not let through.
-      - name: Run ember-full-serial naming tests
-        run: bash scripts/tests/ci-full-serial-name-test.sh
 
       # Pins scripts/ci-red-develop-alert.sh (opens, comments on and closes the red-develop issue) and the wiring of
       # the develop-head-check, develop-red-alert and develop-green-close jobs.

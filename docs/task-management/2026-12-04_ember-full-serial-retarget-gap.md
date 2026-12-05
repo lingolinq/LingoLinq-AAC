@@ -1,4 +1,37 @@
-# ember-full-serial retarget gap: option A (2026-12-04)
+# ember-full-serial retarget gap: option A, withdrawn (2026-12-04)
+
+## Outcome (read first)
+
+The gap this log set out to close was already closed. Staging has required `rspec-full` since 2026-11-30 (#1406), and
+every PR to develop runs RSpec in shards (`rspec-plan`: `mode=shards` whenever the event is `pull_request` and the
+base is develop), so a develop PR has no `rspec-full` check. A develop PR retargeted to staging is therefore blocked by
+the missing `rspec-full` until a new run with base staging, and that run also runs `ember-full-serial` for real.
+CONFIRMED: open develop PRs #1476 and #1462 carry `rspec-shard-1/2/3` and no `rspec-full`; on trial #1472 after the
+retarget, `rspec-full` was missing alongside `ember-full-serial`.
+
+The ci.yml change (name expression, docs-only stand-in job, pin test, classifier-test reader) was therefore reverted
+before merge; PR #1474 ships this log and the lesson only. Nothing in CI changes. Found by red-teaming the round-3
+findings (Traci asked "did you adversarially review the findings?"): finding 4 claimed older develop PRs could still be
+retargeted and merged, which `rspec-full` already prevents, and the same reasoning applies to the whole gap.
+
+Why it was missed: the gap was written up on 2026-12-01 (#1451), a day after `rspec-full` became required on staging,
+and the handoff listed `rspec-full` among staging's required checks but reasoned about `ember-full-serial` alone. This
+session acted on that without checking whether another required check already blocked the case (Rule #0 item 10), and
+three review rounds did not catch it either.
+
+If staging ever stops requiring `rspec-full`, or develop PRs start producing an `rspec-full` check, the gap reopens.
+The design below was proven on trial #1472 and can be reused then, with the review findings applied.
+
+What stays useful from this work (CONFIRMED on trials #1452 and #1472):
+- A skipped job whose `name:` expression references a context shows the raw expression text as its check name; a
+  plain literal expression (`${{ 'x' }}`) is evaluated even when skipped; a running job's name is evaluated.
+  Observed, not documented.
+- Retargeting a PR starts no run; "Re-run jobs" reuses the original event; a push or close and reopen runs again
+  against the new base.
+- Staging's `ember-full-serial` and `rspec-full` requirements are bound to app 15368 (GitHub Actions). Main and develop
+  require neither; the three rulesets require no status checks.
+
+The sections below are the history as it happened, kept for the record.
 
 Branch: traci/fix/ember-full-serial-retarget-gap (off origin/develop 298e87e53). Item 1 of
 ~/ci-speed-handoff/NEXT-SESSION-open-items-2026-12-01.md. Background and the two disproved designs:
@@ -105,9 +138,8 @@ Round 3, adversarial pass (Traci asked), REVIEWED=PR #1474 at 0b01dbc9c: ship. F
    names case-insensitively is not documented. Fixed: case-insensitive compare. Mutants caught: both variants.
 3. YAML Psych reads differently from GitHub (duplicate keys, `<<` merge keys, multiple documents) passes the test, but
    GitHub rejects such files ("is already defined", "The workflow is not valid"), so they fail closed. Follow-up.
-4. CONFIRMED: check runs belong to a commit, so an open develop PR whose head ran CI before this merges keeps a skipped
-   check named exactly `ember-full-serial` and can still be retargeted to staging and merged without the suite, until
-   it is pushed again. At 2026-12-04 that is #1476 and #1462. Rollout step in the PR body: after merge, do not
-   retarget an older develop PR to staging without a push or close and reopen first.
+4. Older develop PRs keep a skipped check named exactly `ember-full-serial` (#1476 and #1462 at the time). WRONG as
+   first recorded ("can still be retargeted and merged without the suite"): those PRs have no `rspec-full`, which
+   staging requires, so a retarget blocks anyway. This correction led to the outcome at the top.
 5. Checked: main and develop require no `ember-full-serial` (branch protection), and the three rulesets require no
    status checks at all, so only staging is affected.
