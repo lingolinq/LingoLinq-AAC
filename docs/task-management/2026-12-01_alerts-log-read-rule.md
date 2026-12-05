@@ -130,3 +130,30 @@ passes on the fix and fails on the mutant (got "co-supervisor words").
 
 Left: `/pr-preflight`, open the PR to develop (Traci's go-ahead), then `/review-pr` and `/adversary-review` plus the
 Codex connector review.
+
+## Adversarial review (2026-12-04) and fixes
+
+`/adversary-review` on 7a6a0c45e: approve with conditions, no Critical or High. Each finding was then re-tested
+(probes and mutants), and all five held:
+1. Medium: nothing pinned that the 0-hour exemption is owner-only (a mutant dropping
+   `reader == self.user && true_reader == reader` passed all 897 related examples). Test added (alert_spec:153).
+2. Medium: the owner at a non-zero cutoff loses quotes of notes older than the cutoff in their own inbox. Traci
+   (2026-12-04): follow best practice. Decision: **the owner is exempt only at a 0-hour cutoff**, the one rule the
+   logs list (`logs_controller.rb:87`), the reply page and reply emails already use. This corrects the 2026-12-01
+   wording "the owner always sees them": that was about the 0-hour case. Pinned (alert_spec:168).
+3. Low (pre-existing, broader reach than reported): the log page hid the quote but kept `prior_record_code`. Through
+   the ordinary reply flow (`LogSession.message`), a co-supervisor's log JSON carried a shared sentence's code with its
+   nonce, and `utterances#show` serves that sentence without sign-in (`utterance.rb:16`, `:71`). Fixed: the code is
+   dropped with the quote (`lib/json_api/log.rb`); red test first (logs_controller_spec:1519 got the code).
+4. Low: logs#update echo and log-page act-as were untested (two mutants passed 123 examples). Tests added
+   (logs_controller_spec:1534, :1543).
+5. Low: PR-body rows corrected (the quoting email is `utterance_share`, `user.rb:4840` is the in-app notification).
+
+Slip (recorded): the first mutation rerun ran with the log.rb fix uncommitted, and the script's `git checkout`
+restore erased it, contaminating every later mutant. Fix re-applied and committed (8436a0855); the script now refuses
+to run on uncommitted changes; everything rerun clean.
+
+Runs at 8436a0855: related suites **971 examples, 0 failures, 10 pending**. All 13 mutants caught, each by its
+targeted test (902 examples per run): the 8 above plus owner exemption without the reader check (alert_spec:153),
+owner exempt at any cutoff (alert_spec:168), log page keeps `prior_record_code` (logs_controller_spec:1519),
+logs#update without viewer (:1534), logs#index judged by the operator (:1543).
