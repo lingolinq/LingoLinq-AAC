@@ -133,7 +133,7 @@ export default Route.extend({
       LingoLinq.log.track('considering reload');
       _this.set('load_state', { not_local: true });
       var reload = RSVP.resolve(model);
-      if (_this.persistence && _this.persistence.get('online') && !model.get('local_only')) {
+      if (_this.persistence && _this.persistence.get('online') && !model.get('local_only') && (insufficient_data || !cached_and_current(boardDetailCache, model, _this.appState.get('speak_mode')))) { // cached_and_current: utils/board_set_entry.js
         var force_fetch = !_this.appState.get('speak_mode');
         if (_this.persistence && _this.persistence.get('syncing') && !insufficient_data) { force_fetch = false; }
         _this.set('load_state', { remote_reload: true });
@@ -254,3 +254,5 @@ export default Route.extend({
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../../../utils/board_revocation';
+import { cached_and_current } from '../../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
+import boardDetailCache from '../../../utils/board_detail_cache'; // last, so the lint baseline rows above keep their lines

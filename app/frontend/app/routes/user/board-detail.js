@@ -656,7 +656,7 @@ export default Route.extend({
   // Network first with a timeout, then the device copy (#1213), all in order. Each step has ended before
   // the next starts, so no answer for this board can arrive after the page has moved on. `nav` stands
   // for this navigation: a superseded one may still be running, and must change nothing.
-  model: function(params) {
+  model: function(params, transition) {
     var _this = this;
     var board_key = this.modelFor('user').get('user_name') + '/' + params.boardname;
     // Read first: boardDetailCache.get treats an expired entry as gone.
@@ -673,6 +673,11 @@ export default Route.extend({
       if(_this._board_nav === nav) { _this._mark_device_copy(nav.served); }
       if(nav.answered) { delete _this._refused()[board_key]; }
       return result;
+    }).then(function(result) {
+      // Entering a top board holds the loading page until its whole set is cached (utils/board_set_entry.js), so
+      // folder taps after it need no request. Not for a copy served from the device, an error, or a board-to-board hop.
+      if(!result || result.error || nav.served || _this._board_nav !== nav || !is_set_entry(transition)) { return result; }
+      return wait_for_set(boardDetailCache, board_key).then(function() { return result; });
     });
   },
   // One attempt that ends itself. A new object each time: $.ajax changes the options it is given.
@@ -834,3 +839,4 @@ import { DEVICE_COPY_WAIT_MS, DEVICE_READ_WAIT_MS, remaining_wait, board_kept_on
 import offline_shell from '../../utils/offline_shell';
 import { DEFAULT_WAIT_MS, wait_for_session_user } from '../../utils/session_user_wait';
 import { no_connection } from '../../utils/board_owner';
+import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, like the imports above, so the lint baseline rows keep their lines

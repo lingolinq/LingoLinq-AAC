@@ -12,7 +12,7 @@ export default Route.extend({
   appState: service('app-state'),
   templateName: 'board',
   controllerName: 'board',
-  model: function(params) {
+  model: function(params, transition) {
     var _this = this;
     var parentParams = this.paramsFor('user');
     var user_id = parentParams && parentParams.user_id;
@@ -110,7 +110,12 @@ export default Route.extend({
         }
       });
     };
-    return find_board(true);
+    // Entering a top board holds the page until its whole set is cached (utils/board_set_entry.js); a board-to-board
+    // hop and an error page do not wait.
+    return find_board(true).then(function(record) {
+      if (!record || !record.get || record.get('id') === 'bad' || !is_set_entry(transition)) { return record; }
+      return wait_for_set(boardDetailCache, record.get('key') || key).then(function() { return record; });
+    });
   },
   // Offline with nothing to show, and the server did not refuse it: never a dead end.
   session: service('session'),
@@ -164,3 +169,4 @@ import boardRevocation from '../../utils/board_revocation';
 import { DEVICE_READ_WAIT_MS, leave_unsaved_board, load_copy_images, within } from '../../utils/board_device_copy';
 import { no_connection } from '../../utils/board_owner';
 import { getOwner } from '@ember/application';
+import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines

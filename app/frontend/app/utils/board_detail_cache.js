@@ -1177,6 +1177,16 @@ export default {
   // Asks the server which boards of the user's home, sidebar and starred sets changed; see _check_revisions.
   check_revisions: function(user, opts) {
     return _check_revisions(user, opts);
+  },
+
+  // Whether every board of the set under this top board is cached and usable; see _load_set.
+  set_loaded: function(key) {
+    return _set_loaded(key);
+  },
+
+  // Loads the whole set under this top board into the cache; see _load_set.
+  load_set: function(key) {
+    return _load_set(this, key);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1215,11 +1225,12 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; }
 
-function _warm_tree_pages(cache, key) {
+function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
-  var max_pages = capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES;
+  var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
+  var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
   var offset = state.resume || 0;
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
@@ -1229,6 +1240,7 @@ function _warm_tree_pages(cache, key) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
     delete _warm_state[key];
+    if (!partial && generation === _cache_generation) { _loaded_sets[key] = members; }
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
     return res;
@@ -1244,6 +1256,7 @@ function _warm_tree_pages(cache, key) {
         if (root_raw) {
           // Keeps the root-only mark: a page is not yet the whole tree.
           cache.set(root_raw, { force: false, root_only: true });
+          members.push(root_raw.key || root_raw.id);
           _push_board_to_store(root_raw);
         }
       }
@@ -1251,6 +1264,7 @@ function _warm_tree_pages(cache, key) {
         var sub_raw = normalize_board_payload(wrapped);
         if (!sub_raw) { return; }
         cache.set(sub_raw);
+        members.push(sub_raw.key || sub_raw.id);
         _push_board_to_store(sub_raw);
         count += 1;
       });
@@ -1355,4 +1369,38 @@ function _check_revisions(user, opts) {
   var done = function() { if (_revisions_check === check) { _revisions_check = null; } };
   check.then(done, done);
   return check;
+}
+
+/* WHOLE SETS (stage C, requirement 1 in docs/task-management/2026-12-04_basic-save-board-cache.md). A set is a top
+   board and every board under it, as GET /api/v1/boards/:key/tree?offset=N serves them (the root on page 0,
+   downstream_board_ids after it, app/controllers/api/boards_controller.rb). _warm_tree_pages records the boards it
+   stored once the last page has arrived (_loaded_sets); a set counts as loaded only while each of those boards is
+   still usable (_is_fresh, which stage B extends to revision-confirmed boards), so a board dropped by a save or a
+   revision change makes the set load again. _load_set shares the in-flight warm with warm_full_tree_if_root_only
+   ('full-tree:' + key) and allows SET_MAX_PAGES pages, enough for the server's 500-board cap at 100 per page. */
+var SET_MAX_PAGES = 10;
+var _loaded_sets = {};
+function _set_loaded(key) {
+  var members = key && _loaded_sets[key];
+  if (!members || !members.length) { return false; }
+  return members.every(function(k) { return !!_is_fresh(_lookup(k)); });
+}
+function _load_set(cache, key) {
+  if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
+  if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
+  var inflight_key = 'full-tree:' + key;
+  var start = function() {
+    var req = _inflight[inflight_key];
+    if (!req) {
+      req = _warm_tree_pages(cache, key, SET_MAX_PAGES);
+      _inflight[inflight_key] = req;
+      var _clear = function() { if (_inflight[inflight_key] === req) { delete _inflight[inflight_key]; } };
+      req.then(_clear, _clear);
+    }
+    return req;
+  };
+  var running = _inflight[inflight_key];
+  // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
+  var first = running ? running.then(function() { return _set_loaded(key) ? null : start(); }) : start();
+  return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
 }
