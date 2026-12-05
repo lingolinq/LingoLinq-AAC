@@ -45,23 +45,26 @@ result=$(ruby -ryaml -rdate -e '
   others = Dir.children(ARGV[1]).select { |f| f.match?(/\.ya?ml\z/i) && f != "ci.yml" }.sort.map { |f| File.join(ARGV[1], f) }
   problems << "no other workflow files found in #{ARGV[1]}" if others.empty?
   ([ARGV[0]] + others).each do |file|
-    # Aliases and dates are valid workflow YAML; a file that still cannot be read is named, not blamed on ci.yml.
+    # Aliases, dates and :symbol-looking scalars (`TAG: :latest`) are valid workflow YAML. A file that still cannot be
+    # read or walked is named, not blamed on ci.yml.
     begin
-      wf = YAML.load_file(file, aliases: true, permitted_classes: [Date, Time])
+      wf = YAML.load_file(file, aliases: true, permitted_classes: [Date, Time, Symbol])
+      wf_jobs = (wf.is_a?(Hash) && wf["jobs"].is_a?(Hash)) ? wf["jobs"] : {}
+      own = file == ARGV[0]
+      wf_jobs.each do |key, job|
+        next if own && %w[ember-full-serial ember-full-serial-docs-only].include?(key)
+        name = job.is_a?(Hash) ? job["name"].to_s : ""
+        where = "#{File.basename(file)}: job #{key}"
+        # Case-insensitive: whether GitHub matches required check names regardless of case is not documented.
+        if key.to_s.casecmp?("ember-full-serial") || name.downcase.include?("ember-full-serial")
+          problems << "#{where} could report the required ember-full-serial check"
+        end
+        if name.include?("${{") && allowed["#{own ? "ci.yml" : File.basename(file)}|#{key}"] != name
+          problems << "#{where} has an expression name that is not on the allowlist in this test (#{name})"
+        end
+      end
     rescue StandardError => e
       problems << "#{File.basename(file)}: could not read (#{e.class}: #{e.message.lines.first.to_s.strip})"
-      next
-    end
-    wf_jobs = (wf.is_a?(Hash) && wf["jobs"].is_a?(Hash)) ? wf["jobs"] : {}
-    own = file == ARGV[0]
-    wf_jobs.each do |key, job|
-      next if own && %w[ember-full-serial ember-full-serial-docs-only].include?(key)
-      name = job["name"].to_s
-      where = "#{File.basename(file)}: job #{key}"
-      problems << "#{where} could report the required ember-full-serial check" if key == "ember-full-serial" || name.include?("ember-full-serial")
-      if name.include?("${{") && allowed["#{own ? "ci.yml" : File.basename(file)}|#{key}"] != name
-        problems << "#{where} has an expression name that is not on the allowlist in this test (#{name})"
-      end
     end
   end
   print problems.empty? ? "ok" : problems.join("; ")

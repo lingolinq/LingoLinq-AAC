@@ -95,3 +95,19 @@ Verification of the findings left as follow-ups (2026-12-04, after round 2):
   (`github.rest.pulls.listFiles`, ci.yml ~426) with the event's `changed_files` as a count guard. NOT verified by a
   run: that a re-run keeps the original base_ref (GitHub's documentation). Existed before this PR; follow-up.
 - Tripwire for a change in how GitHub names skipped checks: the one real long-term risk; follow-up in the PR body.
+
+Round 3, adversarial pass (Traci asked), REVIEWED=PR #1474 at 0b01dbc9c: ship. Five Lows, each checked:
+1. CONFIRMED by a repro: `permitted_classes: [Date, Time]` (2e0fe21e0) dropped Psych's default Symbol, so a scalar
+   like `TAG: :latest` failed the test on unrelated PRs; a null job value still crashed outside the rescue. Fixed:
+   Symbol permitted, and the whole per-file walk is inside the rescue. Passes on Ruby 3.4.4 and system Ruby 3.2.3
+   (CI's codex-review-tests job uses system Ruby).
+2. Case variants (`Ember-Full-Serial`, `EMBER-FULL-SERIAL`) passed the scan; whether GitHub matches required check
+   names case-insensitively is not documented. Fixed: case-insensitive compare. Mutants caught: both variants.
+3. YAML Psych reads differently from GitHub (duplicate keys, `<<` merge keys, multiple documents) passes the test, but
+   GitHub rejects such files ("is already defined", "The workflow is not valid"), so they fail closed. Follow-up.
+4. CONFIRMED: check runs belong to a commit, so an open develop PR whose head ran CI before this merges keeps a skipped
+   check named exactly `ember-full-serial` and can still be retargeted to staging and merged without the suite, until
+   it is pushed again. At 2026-12-04 that is #1476 and #1462. Rollout step in the PR body: after merge, do not
+   retarget an older develop PR to staging without a push or close and reopen first.
+5. Checked: main and develop require no `ember-full-serial` (branch protection), and the three rulesets require no
+   status checks at all, so only staging is affected.
