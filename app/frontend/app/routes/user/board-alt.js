@@ -114,6 +114,8 @@ export default Route.extend({
     // hop and an error page do not wait.
     return find_board(true).then(function(record) {
       if (!record || !record.get || record.get('id') === 'bad' || !is_set_entry(transition)) { return record; }
+      // The server gave no answer (an owner found on the device, as revoked_or reads it below): do not load a set over it.
+      if (!(_this.persistence && _this.persistence.get('online')) || getOwner(_this).lookup('route:user').get('owner_stand_in')) { return record; }
       return wait_for_set(boardDetailCache, record.get('key') || key).then(function() { return record; });
     });
   },

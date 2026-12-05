@@ -6,6 +6,7 @@ import LingoLinq from 'frontend/app';
 import { setupTest } from '../../helpers';
 import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
 import { restoreStubs, stub } from '../../helpers/jasmine';
+import { waitUntil } from '@ember/test-helpers';
 
 /* Stage D of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md, requirement 2, Traci
  * 2026-12-04): at sign-in the home board AND every board under it load in full before any liked, owned or public
@@ -86,8 +87,30 @@ module('Unit | Utility | board_detail_cache home set first at sign-in', function
     stub(boardDetailCache, '_run_prefetch_pipeline', function(user, warm_opts, opts) { seen.push(opts || {}); return RSVP.resolve(); });
     var user = { get: function(k) { return k === 'id' ? '1_50' : null; } };
     boardDetailCache.prefetch_for_user(user);
-    await new Promise(function(resolve) { setTimeout(resolve, 500); });
+    await waitUntil(function() { return seen.length > 0; }, { timeout: 3000 }).catch(function() {});
     assert.strictEqual(seen.length, 1, 'the pipeline ran once');
     assert.true(seen[0].home_set, 'prefetch_for_user asks for the whole home set');
+  });
+
+  test('a home set that is slow to load does not hold up the rest of sign-in', async function(assert) {
+    var order = [];
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?root_only=1/.test(url)) { order.push('home root'); return RSVP.resolve({ root: { board: { id: '1_1', key: 'user/home', buttons: [] } } }); }
+      if (/\/boards\/user\/home\/tree\?offset=/.test(url)) { order.push('home page'); return new RSVP.Promise(function() {}); }
+      if (/\/boards\/user\/liked\/tree\?root_only=1/.test(url)) { order.push('liked root'); return RSVP.resolve({ root: { board: { id: '1_9', key: 'user/liked', buttons: [] } } }); }
+      if (/\/api\/v1\/boards\?/.test(url)) { return RSVP.resolve([]); }
+      return undefined;
+    });
+    var user = {
+      get: function(k) {
+        if (k === 'feature_flags') { return { background_board_prefetch: true }; }
+        if (k === 'id') { return '1_50'; }
+        if (k === 'preferences.home_board') { return { key: 'user/home', id: '1_1' }; }
+        if (k === 'stats.starred_board_refs') { return [{ key: 'user/liked' }]; }
+        return null;
+      }
+    };
+    await boardDetailCache._run_prefetch_pipeline(user, {}, { gapMs: 0, home_set: true, home_set_budget_ms: 50 });
+    assert.deepEqual(order.slice(0, 3), ['home root', 'home page', 'liked root'], 'the liked board still loads');
   });
 });

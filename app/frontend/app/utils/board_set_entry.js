@@ -44,3 +44,10 @@ export function cached_and_current(cache, record, speak_mode) {
   var raw = rev && cache.get(record.get('key'));
   return !!(raw && raw.current_revision === rev);
 }
+
+// Whether Basic reloads the board from the server after drawing it: always when the record lacks data Basic needs
+// (routes/user/board-alt/index.js insufficient_data), otherwise unless cached_and_current says the server's copy is
+// the one already drawn.
+export function server_reload_needed(cache, record, speak_mode, insufficient_data) {
+  return !!insufficient_data || !cached_and_current(cache, record, speak_mode);
+}

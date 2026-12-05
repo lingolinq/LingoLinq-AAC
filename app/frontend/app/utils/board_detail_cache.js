@@ -797,7 +797,7 @@ export default {
             return RSVP.resolve();
           }
           return _process_roots_sequentially(_this, lookups, warm_opts, gapMs, { respectBoardsPage: true, app: pipeline_opts.app }).then(function(completed) {
-            _complete_phase_if_done(phaseDone, 'phase1', completed); return pipeline_opts.home_set ? _load_home_sets(_this, lookups, pipeline_opts.app) : null; // the signed-in user's own sign-in (prefetch_for_user): the whole home set before phase 2, see _load_home_sets
+            _complete_phase_if_done(phaseDone, 'phase1', completed); return pipeline_opts.home_set ? _load_home_sets(_this, lookups, pipeline_opts) : null; // the signed-in user's own sign-in (prefetch_for_user): the whole home set before phase 2, see _load_home_sets
           }, function() {
             delete phaseDone.phase1;
           });
@@ -1225,12 +1225,13 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; }
 
 function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
   var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
   var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
+  if (max_pages_override) { state.pages = 0; state.failures = 0; state.resume = 0; } // a set load records the whole set, so it starts at page 0
   var offset = state.resume || 0;
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
@@ -1241,6 +1242,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
     if (e) { e.root_only = false; }
     delete _warm_state[key];
     if (!partial && generation === _cache_generation) { _loaded_sets[key] = members; }
+    if (max_pages_override && generation === _cache_generation) { _set_attempted[key] = true; } // finished, whole or at the page limit: the next entry does not wait for it again
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
     return res;
@@ -1327,13 +1329,17 @@ function _invalidate_board(ref) {
    same buttons. A board whose revision changed is dropped, so the next open fetches it. Boards the server did not
    report, and copies with no revision, keep the 5-minute rule. One answer replaces the last; a failed check keeps
    it. clear() (sign-out) empties it through _clear_warm_state, and an answer that arrives after that is ignored. */
-var REVISIONS_CHECK_GAP_MS = TTL_MS;
+// A check every 4 minutes at most while boards are opened, so an active session renews before a confirmation lapses
+// (TTL_MS after the last successful check: never staler than the 5-minute rule); a minute after a failed one.
+var REVISIONS_CHECK_GAP_MS = TTL_MS - 60 * 1000;
+var REVISIONS_RETRY_MS = 60 * 1000;
+var _revisions_next_at = 0;
 var _confirmed_revisions = {};
 var _revisions_checked_at = 0;
 var _revisions_check = null;
 function _revision_confirmed(entry) {
   var rev = entry && entry.raw && entry.raw.current_revision;
-  if (!rev) { return false; }
+  if (!rev || (_now() - _revisions_checked_at) >= TTL_MS) { return false; } // a confirmation lasts TTL_MS after the last successful check
   return _confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev;
 }
 function _check_revisions(user, opts) {
@@ -1341,18 +1347,18 @@ function _check_revisions(user, opts) {
   var user_id = user && (typeof user.get === 'function' ? user.get('id') : user.id);
   if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
   if (_revisions_check) { return _revisions_check; }
-  if (!opts.force && (_now() - _revisions_checked_at) < REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  if (!opts.force && _now() < _revisions_next_at) { return RSVP.resolve({ checked: false, dropped: [] }); }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
   var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
     if (owner_gone(owner) || generation !== _cache_generation) { return { checked: false, dropped: [] }; }
     var revisions = (res && typeof res === 'object' && !Array.isArray(res)) ? res : {};
     var dropped = [];
-    var seen = [];
+    var seen = new Set();
     Object.keys(_by_key).concat(Object.keys(_by_id)).forEach(function(k) {
       var entry = _by_key[k] || _by_id[k];
-      if (!entry || seen.indexOf(entry) !== -1) { return; }
-      seen.push(entry);
+      if (!entry || seen.has(entry)) { return; }
+      seen.add(entry);
       var known = revisions[entry.id] || revisions[entry.key];
       if (known && known !== (entry.raw && entry.raw.current_revision)) {
         _drop(entry);
@@ -1361,8 +1367,11 @@ function _check_revisions(user, opts) {
     });
     _confirmed_revisions = revisions;
     _revisions_checked_at = _now();
+    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS;
     return { checked: true, dropped: dropped };
   }, function() {
+    // A failed check confirms nothing new and does not extend the last answer; try again in a minute, not on every open.
+    if (generation === _cache_generation) { _revisions_next_at = _now() + REVISIONS_RETRY_MS; }
     return { checked: false, dropped: [] };
   });
   _revisions_check = check;
@@ -1379,7 +1388,10 @@ function _check_revisions(user, opts) {
    revision change makes the set load again. _load_set shares the in-flight warm with warm_full_tree_if_root_only
    ('full-tree:' + key) and allows SET_MAX_PAGES pages, enough for the server's 500-board cap at 100 per page. */
 var SET_MAX_PAGES = 10;
+var SET_MAX_PAGES_MOBILE = 5; // phones and tablets keep a lower page limit (capabilities.mobile), as the background warm does
+var SET_REFRESH_ALONE_MAX = 20; // up to this many missing boards of a loaded set are fetched one by one, not as the whole tree
 var _loaded_sets = {};
+var _set_attempted = {};
 function _set_loaded(key) {
   var members = key && _loaded_sets[key];
   if (!members || !members.length) { return false; }
@@ -1389,10 +1401,19 @@ function _load_set(cache, key) {
   if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
   if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
   var inflight_key = 'full-tree:' + key;
+  var max_pages = capabilities.mobile ? SET_MAX_PAGES_MOBILE : SET_MAX_PAGES;
+  var members = _loaded_sets[key];
+  // Loaded once this session: fetch only what is missing, in the background, and do not hold the entry.
+  if (members) {
+    if (members.length <= MAX_ENTRIES) { _refresh_members(cache, key, members, max_pages); }
+    return RSVP.resolve({ complete: false, refreshing: true });
+  }
+  // Already tried and stopped at the page limit (or too big for the cache): do not hold the entry again.
+  if (_set_attempted[key] && !_inflight[inflight_key]) { return RSVP.resolve({ complete: false, attempted: true }); }
   var start = function() {
     var req = _inflight[inflight_key];
     if (!req) {
-      req = _warm_tree_pages(cache, key, SET_MAX_PAGES);
+      req = _warm_tree_pages(cache, key, max_pages);
       _inflight[inflight_key] = req;
       var _clear = function() { if (_inflight[inflight_key] === req) { delete _inflight[inflight_key]; } };
       req.then(_clear, _clear);
@@ -1412,12 +1433,47 @@ function _load_set(cache, key) {
    (/tree?root_only=1); this then loads the rest of its set through _load_set, which shares the in-flight warm with a
    home board being opened at the same time, so the two are one download. Stops if the app that started the pipeline
    is gone, the tab is hidden or the connection drops; never rejects, so the later phases still run. */
-function _load_home_sets(cache, lookups, app) {
+var HOME_SET_BUDGET_MS = 30000; // past this the later phases go on; the home set keeps loading in the background
+function _load_home_sets(cache, lookups, pipeline_opts) {
+  var opts = pipeline_opts || {};
   return (lookups || []).reduce(function(chain, lookup) {
     return chain.then(function() {
-      if (!_pipeline_app_alive({ app: app }) || _document_hidden() || !_is_online()) { return null; }
+      if (!_pipeline_app_alive({ app: opts.app }) || _document_hidden() || !_is_online()) { return null; }
       var root = _lookup(lookup);
-      return _load_set(cache, (root && root.key) || lookup);
+      return wait_for_set(cache, (root && root.key) || lookup, { budget_ms: opts.home_set_budget_ms || HOME_SET_BUDGET_MS });
     });
   }, RSVP.resolve()).then(null, function() { return null; });
+}
+import { wait_for_set } from './board_set_entry'; // last, so the lint baseline rows above keep their lines
+
+/* The boards of a loaded set that are missing or no longer usable (dropped by a save or a revision change, or expired),
+   fetched in the background: one by one (GET /api/v1/boards/:key, into the cache and the store, as a page of the warm
+   stores them) when there are few, otherwise the whole tree again. Shares _inflight, so a board already on the way is
+   not asked for twice; stops if the app that asked is gone or the cache was cleared. */
+function _refresh_members(cache, key, members, max_pages) {
+  var missing = members.filter(function(k) { return !_is_fresh(_lookup(k)); });
+  if (!missing.length) { return; }
+  var full_key = 'full-tree:' + key;
+  if (missing.length > SET_REFRESH_ALONE_MAX) {
+    if (!_inflight[full_key]) {
+      var req = _warm_tree_pages(cache, key, max_pages);
+      _inflight[full_key] = req;
+      var _clear = function() { if (_inflight[full_key] === req) { delete _inflight[full_key]; } };
+      req.then(_clear, _clear);
+    }
+    return;
+  }
+  var owner = LingoLinq.appState;
+  var generation = _cache_generation;
+  missing.forEach(function(k) {
+    if (_inflight[k]) { return; }
+    var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
+      if (owner_gone(owner) || generation !== _cache_generation) { return; }
+      var raw = normalize_board_payload(data);
+      if (raw) { cache.set(raw); _push_board_to_store(raw); }
+    }, function() { });
+    _inflight[k] = p;
+    var _clear = function() { if (_inflight[k] === p) { delete _inflight[k]; } };
+    p.then(_clear, _clear);
+  });
 }

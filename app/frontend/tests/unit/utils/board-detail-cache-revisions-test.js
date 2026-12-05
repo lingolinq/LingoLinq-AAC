@@ -40,15 +40,18 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
   function later(minutes) { Date.now = function() { return real_now() + minutes * 60 * 1000; }; }
   var user = EmberObject.create({ id: '1_5', user_name: 'example' });
 
-  test('a board the server confirmed stays usable after 5 minutes', async function(assert) {
+  test('a confirmed board stays usable past its own 5 minutes while the last check is under 5 minutes old', async function(assert) {
     boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
     answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    later(4);
     await boardDetailCache.check_revisions(user, { force: true });
-    later(30);
-    assert.ok(boardDetailCache.get('example/home'), 'still served 30 minutes later, by address');
+    later(8);
+    assert.ok(boardDetailCache.get('example/home'), '8 minutes after it was fetched, 4 after the check: served, by address');
     assert.ok(boardDetailCache.get('1_20'), 'and by id');
     assert.strictEqual(requests.length, 1, 'one request');
     assert.ok(/\/api\/v1\/users\/1_5\/board_revisions/.test(requests[0]), 'asks about this user\'s sets');
+    later(10);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'no check for 6 minutes: the confirmation has lapsed');
   });
 
   test('a board whose revision changed leaves the cache, even inside 5 minutes', async function(assert) {
@@ -92,14 +95,26 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(boardDetailCache.get('example/home'), null, 'the old answer confirmed nothing');
   });
 
-  test('a failed check keeps what the last one confirmed', async function(assert) {
+  test('a failed check does not extend the last confirmation', async function(assert) {
     boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
     answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
     await boardDetailCache.check_revisions(user, { force: true });
+    later(3);
     answer = function() { return RSVP.reject({ status: 500 }); };
     await boardDetailCache.check_revisions(user, { force: true });
-    later(30);
-    assert.ok(boardDetailCache.get('example/home'), 'still confirmed');
+    assert.ok(boardDetailCache.get('example/home'), 'still confirmed 3 minutes after the last good check');
+    later(6);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'lapsed 6 minutes after it, despite the failed check');
+  });
+
+  test('after a failed check, the next one waits a minute', async function(assert) {
+    answer = function() { return RSVP.reject({ status: 500 }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 1, 'no second request straight after a failure');
+    later(2);
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 2, 'asks again after a minute');
   });
 
   test('without force, one check per 5 minutes', async function(assert) {

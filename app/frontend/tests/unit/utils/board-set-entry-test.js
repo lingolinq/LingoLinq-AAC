@@ -4,7 +4,9 @@ import boardDetailCache from 'frontend/utils/board_detail_cache';
 import { is_set_entry, wait_for_set } from 'frontend/utils/board_set_entry';
 import { setupTest } from '../../helpers';
 import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
-import { restoreStubs } from '../../helpers/jasmine';
+import { restoreStubs, stub } from '../../helpers/jasmine';
+import { waitUntil } from '@ember/test-helpers';
+import capabilities from 'frontend/utils/capabilities';
 
 /* Stage C of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md, requirement 1):
  * entering a top board (from a page that is not a board, or on a fresh load) waits until the whole set is in the
@@ -71,15 +73,68 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.deepEqual(requests, [], 'nothing fetched');
   });
 
-  test('a set with a board missing again is loaded again', async function(assert) {
+  test('after one load, a missing board is fetched on its own and the entry does not wait for it', async function(assert) {
     await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
     boardDetailCache.invalidate('ex/feelings');
     assert.false(boardDetailCache.set_loaded('ex/home'), 'no longer loaded');
     requests = [];
+    var shows = [];
+    var release;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/feelings$/.test(url)) {
+        shows.push(url);
+        return new RSVP.Promise(function(resolve) { release = function() { resolve({ board: { id: '1_4', key: 'ex/feelings', buttons: [] } }); }; });
+      }
+      return undefined;
+    });
     var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
-    assert.true(result.complete);
-    assert.ok(requests.length > 0, 'fetched again');
-    assert.ok(boardDetailCache.get('ex/feelings'), 'the missing board is back');
+    assert.false(result.complete, 'answered before the board is back: no hold');
+    assert.deepEqual(requests, [], 'no tree pages fetched again');
+    assert.strictEqual(shows.length, 1, 'only the missing board is fetched');
+    release();
+    await waitUntil(function() { return !!boardDetailCache.get('ex/feelings'); }, { timeout: 2000 });
+    assert.true(boardDetailCache.set_loaded('ex/home'), 'loaded again once it arrives');
+  });
+
+  test('a set that stopped at the page limit does not hold the next entry', async function(assert) {
+    pages = {};
+    for (var i = 0; i < 12; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.strictEqual(requests.length, 10, 'stopped at 10 pages');
+    requests = [];
+    var started = Date.now();
+    var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.false(result.complete);
+    assert.deepEqual(requests, [], 'no second attempt on entry');
+    assert.ok(Date.now() - started < 1000, 'answered at once');
+  });
+
+  test('phones and tablets load at most 5 pages of a set', async function(assert) {
+    stub(capabilities, 'mobile', true);
+    pages = {};
+    for (var i = 0; i < 8; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.strictEqual(requests.length, 5, '5 pages');
+  });
+
+  test('a set load after a failed page starts again from the first page', async function(assert) {
+    var failed_once = false;
+    chainPersistenceAjax(function(url) {
+      if (/tree\?offset=2/.test(url) && !failed_once) { failed_once = true; requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    var first = await boardDetailCache.load_set('ex/home');
+    assert.false(first.complete, 'the first attempt failed on page 2');
+    requests = [];
+    var second = await boardDetailCache.load_set('ex/home');
+    assert.deepEqual(requests, [0, 2], 'from the first page, not from page 2');
+    assert.true(second.complete);
   });
 
   test('the budget ends the wait; the loading carries on', async function(assert) {
