@@ -19,7 +19,7 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
 
   # `env_name` and `ses` default to the staging run the offline-shell examples use; production needs the values it
   # requires (UPLOADS_S3_CDN, REMOTE_EXTRA_DATA, MEDIACONVERT_QUEUE_ARN).
-  def assemble(value, env_name: 'staging', ses: nil)
+  def assemble(value, env_name: 'staging', ses: nil, extra: {})
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, 'gcloud'), "#!/bin/bash\necho projects/p/secrets/x/versions/1\n")
       File.chmod(0o755, File.join(dir, 'gcloud'))
@@ -30,10 +30,14 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
         'GITHUB_ENV' => github_env, 'ENV_NAME' => env_name, 'GCP_PROJECT_ID' => 'p',
         'BOOT_SECRETS' => 'A=a:latest', 'NON_BOOT_SECRETS' => 'B=b:latest',
         'APP_ENV_VARS_STATIC' => 'X=1',
+        # Child processes inherit this process's environment; nil unsets the Puma sizing
+        # variables so a value set where the suite runs cannot change any example.
+        'V_WEB_CONCURRENCY' => nil, 'V_MAX_THREADS' => nil,
         'V_UPLOADS_S3_BUCKET' => 'u', 'V_STATIC_S3_BUCKET' => 's', 'V_SENTRY_ENVIRONMENT' => 'e'
       }
       env['V_OFFLINE_APP_SHELL'] = value unless value.nil?
       env['V_SES_EVENTS_QUEUE_URL'] = ses unless ses.nil?
+      env.merge!(extra)
       if env_name == 'production'
         env.merge!('V_UPLOADS_S3_CDN' => 'cdn.example.com', 'V_REMOTE_EXTRA_DATA' => 'true', 'V_MEDIACONVERT_QUEUE_ARN' => 'arn:aws:mediaconvert:us-west-2:000000000000:queues/example')
       end
@@ -93,6 +97,75 @@ describe 'deploy-cloudrun.yml offline app shell setting' do
       expect(ok).to eq(true), out
       expect(vars).to include("SES_EVENTS_QUEUE_URL=#{queue}")
       expect(vars).to include('OFFLINE_APP_SHELL=on')
+    end
+  end
+
+  # Puma's worker and thread counts (config/puma.rb:2-3) for the dev-only libcurl crash test
+  # (docs/task-management/2026-11-29_libcurl-worker-crash.md). Unset, every environment keeps
+  # WEB_CONCURRENCY=2 and Puma's default of 5 threads. A value is refused outside dev, because a
+  # repository-level variable is the fallback for every environment.
+  describe 'with the Puma sizing variables (dev only)' do
+    let(:dev_sizing) { { 'V_WEB_CONCURRENCY' => '3', 'V_MAX_THREADS' => '1' } }
+
+    it 'reads both from the GitHub environment variables' do
+      expect(assemble_step['env']['V_WEB_CONCURRENCY']).to eq('${{ vars.APP_WEB_CONCURRENCY }}')
+      expect(assemble_step['env']['V_MAX_THREADS']).to eq('${{ vars.APP_MAX_THREADS }}')
+    end
+
+    it 'keeps two workers and leaves the thread count out when both are unset or blank' do
+      %w[dev staging production].each do |env_name|
+        [{}, { 'V_WEB_CONCURRENCY' => '', 'V_MAX_THREADS' => '' }].each do |extra|
+          ok, out, vars = assemble(nil, env_name: env_name, extra: extra)
+          expect(ok).to eq(true), out
+          expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
+          expect(vars.grep(/\AMAX_THREADS=/)).to eq([])
+        end
+      end
+    end
+
+    it 'passes both to the service in dev' do
+      ok, out, vars = assemble(nil, env_name: 'dev', extra: dev_sizing)
+      expect(ok).to eq(true), out
+      expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=3'])
+      expect(vars.grep(/\AMAX_THREADS=/)).to eq(['MAX_THREADS=1'])
+    end
+
+    it 'keeps two workers when only the thread count is set in dev' do
+      ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_MAX_THREADS' => '1' })
+      expect(ok).to eq(true), out
+      expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(['WEB_CONCURRENCY=2'])
+      expect(vars.grep(/\AMAX_THREADS=/)).to eq(['MAX_THREADS=1'])
+    end
+
+    it 'accepts the two-digit values up to 16' do
+      %w[10 16].each do |value|
+        ok, out, vars = assemble(nil, env_name: 'dev', extra: { 'V_WEB_CONCURRENCY' => value, 'V_MAX_THREADS' => value })
+        expect(ok).to eq(true), out
+        expect(vars.grep(/\AWEB_CONCURRENCY=/)).to eq(["WEB_CONCURRENCY=#{value}"])
+        expect(vars.grep(/\AMAX_THREADS=/)).to eq(["MAX_THREADS=#{value}"])
+      end
+    end
+
+    it 'refuses either one in staging and production' do
+      %w[staging production].each do |env_name|
+        dev_sizing.each do |name, value|
+          ok, out, = assemble(nil, env_name: env_name, extra: { name => value })
+          expect(ok).to eq(false), "#{name} in #{env_name} was accepted"
+          expect(out).to include(name.sub('V_', 'APP_'))
+          expect(out).to include('set it in the dev environment only')
+        end
+      end
+    end
+
+    it 'refuses anything but a whole number from 1 to 16' do
+      ['0', '17', '03', '1,X=1', '1 ', "1\nX=1", 'two'].each do |value|
+        %w[V_WEB_CONCURRENCY V_MAX_THREADS].each do |name|
+          ok, out, = assemble(nil, env_name: 'dev', extra: { name => value })
+          expect(ok).to eq(false), "#{name}=#{value.inspect} was accepted"
+          expect(out).to include(name.sub('V_', 'APP_'))
+          expect(out).to include('must be a whole number from 1 to 16')
+        end
+      end
     end
   end
 end
