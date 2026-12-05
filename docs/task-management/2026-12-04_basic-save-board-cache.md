@@ -153,3 +153,18 @@ move-to-front and dedupe, the single device store writes, the manifest) stays wi
 | D | 2 | At sign-in the home board and all its sub-boards load in full before liked, owned or public boards | B, C; scheduling moves into E2E's queue when it lands |
 | E | instant use | A board on the device paints at once on both pages, then is checked against the server | E2E's single store for writes; the read side can land first |
 | F | measurement | Time a full home-set load and taps on production (read-only) and dev | none |
+
+### Stage B: revision-checked entries (commit 7e7f7034c)
+
+- Facts: every age decision reads `_is_fresh` (`utils/board_detail_cache.js:48-50`, 11 readers); every board payload
+  carries `current_revision` (`lib/json_api/board.rb:143`, before the lite cut at `:169`); `board_revisions` is a live
+  SELECT of id and key -> current_revision for the home, sidebar and starred sets (`users_controller.rb:767-823`; the
+  30-minute cache there applies only to share permissions, not to revisions). CONFIRMED.
+- Red: 8 of 8 failed (`check_revisions is not a function`). Green: 332 of 332 (cache, both board routes, overlay and
+  prefetch modules). Lint gate new=0.
+- Falsified: no confirmation in `_is_fresh` -> red on "still served 30 minutes later" and "still confirmed"; no drop ->
+  red on "the changed board is gone"; no sign-out generation guard (own build) -> red on "the old answer confirmed
+  nothing". Restored from the commit.
+- Known limit: a board on screen whose revision changes is dropped from memory but not redrawn until the next open
+  (update in place is stage E). A non-forced `set` still keeps a confirmed entry until the next check drops it (at most
+  5 minutes, as before).
