@@ -210,3 +210,21 @@ builds left out):
   branch 0, plus one `board_revisions` check. Basic, 6 minutes later: branch 0 plus the check.
 - No loading message on any tap; taps 26 to 95 ms on both. The entry wait itself was not reached in this flow (the
   set was already loaded by sign-in); it is covered by the unit tests.
+
+### Full review of #1470 at 444012f0c (fresh senior-dev pass): Request changes; findings checked by trying to disprove each
+
+- Correction: the stage D in-app note said the entry wait "is covered by the unit tests". It was not: only the helpers
+  were tested, never a route's model hook (finding H2).
+- H1 holds (High): `_revision_confirmed` has no age; the route reads the cache before its background check returns;
+  Modern never reloads and Basic Speak Mode skips its reload, so after an idle period the first open can show a board
+  changed elsewhere, and a failing check kept confirmations for the session.
+- H2 holds (High): no test drives either route's `model()`.
+- H3 partly holds: re-downloading a whole set after one edit is a cost, not a defect (Medium); a set over
+  `MAX_ENTRIES` 400 (`board_detail_cache.js:1274`) can never count as loaded while set loads allow 500 boards, so every
+  entry waits the budget (High, rare); set loads bypassed the mobile page cap (holds).
+- H4 holds, different mechanism: Basic reads the device copy first even online (`start_with_local = true`,
+  `utils/persistence.js:4252`), so before this PR a Basic entry on a bad connection was instant; now it can wait 8 s.
+  Basic's "server gave no answer" signal is `owner_stand_in` (`routes/user/board-alt.js:148-150`).
+- M1 holds (no backoff). M3 holds: a failed page leaves `state.resume` (`board_detail_cache.js:1280`), so a later set
+  load starts mid-set. M4 overstated: requests time out (8 or 20 s, `utils/extras.js:186-190`) and a warm stops after
+  2 failures, so the worst case is a delay, not a stall (Low). M2, M5, M6, L1-L3 hold as written.
