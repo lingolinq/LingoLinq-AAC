@@ -181,25 +181,28 @@ export default Component.extend({
     copy_as_home() {
       const _this = this;
       const for_user_id = this.get('currently_selected_id') || 'self';
+      const target = this._sync_target(for_user_id);
       _this.set('status', { copying: true });
       const library = this.get('symbol_library') || 'original';
       const board = _this.get('model.board');
       LingoLinq.store.findRecord('user', for_user_id).then(function(user) {
         editManager.copy_board(board, 'links_copy_as_home', user, false, library).then(function() {
-          _this.send('done');
+          _this._home_saved(target);
         }, function() {
-          _this.set('status', { errored: true });
+          _this._failed();
         });
       }, function() {
-        _this.set('status', { errored: true });
+        _this._failed();
       });
     },
-    done() {
+    // `synced`: this dialog started the home-board sync, so controllers/application.js#setAsHome skips its own.
+    done(synced) {
       this.set('status', null);
-      this.get('modal').close({ updated: true });
+      this.get('modal').close({ updated: true, synced: !!synced });
     },
     set_as_home() {
       const for_user_id = this.get('currently_selected_id') || 'self';
+      const target = this._sync_target(for_user_id);
       const _this = this;
       const board = this.get('model.board');
       const appState = this.get('appState');
@@ -214,14 +217,35 @@ export default Component.extend({
           key: board.get('key')
         });
         user.save().then(function() {
-          _this.send('done');
+          _this._home_saved(target);
         }, function() {
-          _this.set('status', { errored: true });
+          _this._failed();
         });
       }, function() {
-        _this.set('status', { errored: true });
+        _this._failed();
       });
     }
+  },
+
+  /* A home board is on the device only after a sync saves it, so the signed-in person's own new home board starts that
+     sync here, where the save or copy resolved (utils/home_board.js#sync_after_home_change, as the picker and the Boards
+     page do; #1312). Cancel stays enabled while this works and closing destroys the dialog, so the sync starts first and
+     the dialog is told only while it still exists; a late `done` would otherwise close whatever modal is open by then.
+     `same_person`: the session user may be keyed 'self' or by its real id (utils/backend_user_id.js). Who and where are
+     read when the save starts (`_sync_target`): a destroyed dialog's services are gone. */
+  persistence: service('persistence'),
+  _sync_target(for_user_id) {
+    const me = this.get('appState.sessionUser');
+    return { own: same_person(for_user_id, me, me), persistence: this.get('persistence') };
+  },
+  _home_saved(target) {
+    if (target.own) { sync_after_home_change(target.persistence); }
+    if (this.isDestroyed || this.isDestroying) { return; }
+    this.send('done', target.own);
+  },
+  _failed() {
+    if (this.isDestroyed || this.isDestroying) { return; }
+    this.set('status', { errored: true });
   },
 
   didInsertElement() {
@@ -233,3 +257,5 @@ export default Component.extend({
 },
 
 });
+import { sync_after_home_change } from '../utils/home_board';
+import { same_person } from '../utils/backend_user_id';
