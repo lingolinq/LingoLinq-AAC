@@ -228,3 +228,17 @@ builds left out):
 - M1 holds (no backoff). M3 holds: a failed page leaves `state.resume` (`board_detail_cache.js:1280`), so a later set
   load starts mid-set. M4 overstated: requests time out (8 or 20 s, `utils/extras.js:186-190`) and a warm stops after
   2 failures, so the worst case is a delay, not a stall (Low). M2, M5, M6, L1-L3 hold as written.
+
+### Review fixes (commit dc0bd9c32, not pushed until the adversarial review is dealt with)
+
+- Red (one build): 11 of 35 failed for the expected reasons. The two route-level entry tests also failed at first; cause
+  found in the harness, not the app: the stand-in app-state was not on `LingoLinq.appState`, so the warm's
+  `owner_gone` guard stopped at once (the repo rule for stand-ins, `.claude/rules/testing-frontend.md` section 5).
+  With the global pointed at the stand-in, both routes' entry waits work (7 of 8; the 8th was H4, red, 8 s hold).
+- Green: 448 of 448 (cache, both routes, overlays, view switch, prefetch, caseload, jump_to_board, save, device copy).
+  Lint gate new=0. The Modern hop test was strengthened to require a prompt resolution (it would have passed after
+  an 8 s wait).
+- Falsified, two builds, 13 mutants each on its own test: lapse removed (2 tests red), single-board refetch removed,
+  Basic no-answer skip removed, home-set budget removed (timed out), Basic reload decision ignoring incomplete data,
+  Modern entry rule removed (hop red); backoff removed, set attempt not recorded, mobile cap removed, set load
+  resuming mid-set, Modern error / device-copy / superseded guards removed (3 tests red). Restored from the commit.
