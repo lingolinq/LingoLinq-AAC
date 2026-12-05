@@ -797,7 +797,7 @@ export default {
             return RSVP.resolve();
           }
           return _process_roots_sequentially(_this, lookups, warm_opts, gapMs, { respectBoardsPage: true, app: pipeline_opts.app }).then(function(completed) {
-            _complete_phase_if_done(phaseDone, 'phase1', completed);
+            _complete_phase_if_done(phaseDone, 'phase1', completed); return pipeline_opts.home_set ? _load_home_sets(_this, lookups, pipeline_opts.app) : null; // the signed-in user's own sign-in (prefetch_for_user): the whole home set before phase 2, see _load_home_sets
           }, function() {
             delete phaseDone.phase1;
           });
@@ -934,7 +934,7 @@ export default {
     };
 
     runLater(function() {
-      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app }).then(function() {
+      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app, home_set: true }).then(function() {
         delete _this._prefetch_pipeline_running[user_id];
       }, function() {
         delete _this._prefetch_pipeline_running[user_id];
@@ -1403,4 +1403,21 @@ function _load_set(cache, key) {
   // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
   var first = running ? running.then(function() { return _set_loaded(key) ? null : start(); }) : start();
   return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
+}
+
+/* THE HOME SET FIRST (stage D, requirement 2, Traci 2026-12-04): at sign-in the home board and every board under it
+   load in full before any liked, owned or public board. Only for the signed-in user's own pipeline (prefetch_for_user
+   passes home_set); the supervisor caseload pipeline keeps fetching each communicator's home board alone, so a
+   supervisor's sign-in does not download up to ten whole sets. Phase 1 of _run_prefetch_pipeline fetches the home board
+   (/tree?root_only=1); this then loads the rest of its set through _load_set, which shares the in-flight warm with a
+   home board being opened at the same time, so the two are one download. Stops if the app that started the pipeline
+   is gone, the tab is hidden or the connection drops; never rejects, so the later phases still run. */
+function _load_home_sets(cache, lookups, app) {
+  return (lookups || []).reduce(function(chain, lookup) {
+    return chain.then(function() {
+      if (!_pipeline_app_alive({ app: app }) || _document_hidden() || !_is_online()) { return null; }
+      var root = _lookup(lookup);
+      return _load_set(cache, (root && root.key) || lookup);
+    });
+  }, RSVP.resolve()).then(null, function() { return null; });
 }
