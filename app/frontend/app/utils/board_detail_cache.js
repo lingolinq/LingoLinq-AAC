@@ -46,7 +46,7 @@ var _warmed_urls = {};
 function _now() { return Date.now(); }
 
 function _is_fresh(entry) {
-  return entry && (_now() - entry.fetched_at) < TTL_MS;
+  return entry && ((_now() - entry.fetched_at) < TTL_MS || _revision_confirmed(entry)); // _revision_confirmed: end of file
 }
 
 function _index(entry) {
@@ -926,7 +926,7 @@ export default {
     var _this = this, pipeline_app = LingoLinq.appState; // the app whose user change started this chain, if any (destroyed already: the chain stops)
     _this._prefetch_pipeline_running = _this._prefetch_pipeline_running || {};
     if (_this._prefetch_pipeline_running[user_id]) { return; }
-    _this._prefetch_pipeline_running[user_id] = true;
+    _this._prefetch_pipeline_running[user_id] = true; _check_revisions(user, { force: true }); // sign-in, restore, reconnect: see _check_revisions
 
     var warm_opts = {
       skin: user.get('preferences.skin'),
@@ -1172,6 +1172,11 @@ export default {
   peek: function(key_or_id) {
     var entry = _lookup(key_or_id);
     return entry ? entry.raw : null;
+  },
+
+  // Asks the server which boards of the user's home, sidebar and starred sets changed; see _check_revisions.
+  check_revisions: function(user, opts) {
+    return _check_revisions(user, opts);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1210,7 +1215,7 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; }
 
 function _warm_tree_pages(cache, key) {
   var state = _warm_state_for(key);
@@ -1298,4 +1303,56 @@ function _invalidate_board(ref) {
     var entry = value ? _lookup(value) : null;
     if (entry) { _drop(entry); }
   });
+}
+
+/* REVISION-CHECKED ENTRIES (stage B, docs/task-management/2026-12-04_basic-save-board-cache.md). A cached board stays
+   usable past TTL_MS while the server's last answer gives it the same current_revision as the copy (_is_fresh above).
+   GET /api/v1/users/:id/board_revisions is a live read of id and key -> current_revision for every board in the
+   user's home, sidebar and starred sets (app/controllers/api/users_controller.rb:767-823); current_revision hashes the
+   grid, buttons, visibility and translations (app/models/board.rb:968-974), so a copy with the same value has the
+   same buttons. A board whose revision changed is dropped, so the next open fetches it. Boards the server did not
+   report, and copies with no revision, keep the 5-minute rule. One answer replaces the last; a failed check keeps
+   it. clear() (sign-out) empties it through _clear_warm_state, and an answer that arrives after that is ignored. */
+var REVISIONS_CHECK_GAP_MS = TTL_MS;
+var _confirmed_revisions = {};
+var _revisions_checked_at = 0;
+var _revisions_check = null;
+function _revision_confirmed(entry) {
+  var rev = entry && entry.raw && entry.raw.current_revision;
+  if (!rev) { return false; }
+  return _confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev;
+}
+function _check_revisions(user, opts) {
+  opts = opts || {};
+  var user_id = user && (typeof user.get === 'function' ? user.get('id') : user.id);
+  if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  if (_revisions_check) { return _revisions_check; }
+  if (!opts.force && (_now() - _revisions_checked_at) < REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  var owner = LingoLinq.appState;
+  var generation = _cache_generation;
+  var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
+    if (owner_gone(owner) || generation !== _cache_generation) { return { checked: false, dropped: [] }; }
+    var revisions = (res && typeof res === 'object' && !Array.isArray(res)) ? res : {};
+    var dropped = [];
+    var seen = [];
+    Object.keys(_by_key).concat(Object.keys(_by_id)).forEach(function(k) {
+      var entry = _by_key[k] || _by_id[k];
+      if (!entry || seen.indexOf(entry) !== -1) { return; }
+      seen.push(entry);
+      var known = revisions[entry.id] || revisions[entry.key];
+      if (known && known !== (entry.raw && entry.raw.current_revision)) {
+        _drop(entry);
+        dropped.push(entry.id || entry.key);
+      }
+    });
+    _confirmed_revisions = revisions;
+    _revisions_checked_at = _now();
+    return { checked: true, dropped: dropped };
+  }, function() {
+    return { checked: false, dropped: [] };
+  });
+  _revisions_check = check;
+  var done = function() { if (_revisions_check === check) { _revisions_check = null; } };
+  check.then(done, done);
+  return check;
 }

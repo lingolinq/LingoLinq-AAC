@@ -23,7 +23,7 @@ export default Route.extend({
       res.set('error', { never_existed: true });
       return RSVP.resolve(res);
     }
-    var key = user_id + '/' + boardname;
+    var key = user_id + '/' + boardname; boardDetailCache.check_revisions(_this.appState.get('currentUser')); // background: utils/board_detail_cache.js _check_revisions
     var find_board = function(allow_retry) {
       var params_key = key;
       if (_this.appState.get('referenced_user.preferences.home_board.key') == params_key) {

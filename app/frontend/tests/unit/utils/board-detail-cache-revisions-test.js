@@ -1,0 +1,122 @@
+import { module, test } from 'qunit';
+import RSVP from 'rsvp';
+import EmberObject from '@ember/object';
+import boardDetailCache from 'frontend/utils/board_detail_cache';
+import { setupTest } from '../../helpers';
+import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
+import { restoreStubs } from '../../helpers/jasmine';
+
+/* Stage B of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md): a cached board in the
+ * home, sidebar or starred sets stays usable until the server reports a new current_revision for it
+ * (GET /api/v1/users/:id/board_revisions, app/controllers/api/users_controller.rb:767-823, a live read of id and key ->
+ * current_revision). Boards the server did not report keep the 5-minute rule. The check runs in the background; its
+ * answer is dropped if the cache was cleared (sign-out) while it was on the way. */
+module('Unit | Utility | board_detail_cache revisions', function(hooks) {
+  setupTest(hooks);
+
+  var requests, answer, real_now;
+  hooks.beforeEach(function() {
+    boardDetailCache.clear();
+    requests = [];
+    answer = function() { return RSVP.resolve({}); };
+    real_now = Date.now;
+    var target = persistenceTarget();
+    var priorGet = (target && typeof target.get === 'function') ? target.get.bind(target) : null;
+    stubOnPersistence('get', function(key) {
+      if (key === 'online') { return true; }
+      return priorGet ? priorGet(key) : undefined;
+    });
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) { requests.push(url); return answer(url); }
+      return undefined;
+    });
+  });
+  hooks.afterEach(function() {
+    Date.now = real_now;
+    boardDetailCache.clear();
+    restoreStubs();
+  });
+
+  function later(minutes) { Date.now = function() { return real_now() + minutes * 60 * 1000; }; }
+  var user = EmberObject.create({ id: '1_5', user_name: 'example' });
+
+  test('a board the server confirmed stays usable after 5 minutes', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(30);
+    assert.ok(boardDetailCache.get('example/home'), 'still served 30 minutes later, by address');
+    assert.ok(boardDetailCache.get('1_20'), 'and by id');
+    assert.strictEqual(requests.length, 1, 'one request');
+    assert.ok(/\/api\/v1\/users\/1_5\/board_revisions/.test(requests[0]), 'asks about this user\'s sets');
+  });
+
+  test('a board whose revision changed leaves the cache, even inside 5 minutes', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    boardDetailCache.set({ id: '1_21', key: 'example/food', current_revision: 'f1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r2', 'example/home': 'r2', '1_21': 'f1', 'example/food': 'f1' }); };
+    var result = await boardDetailCache.check_revisions(user, { force: true });
+    assert.strictEqual(boardDetailCache.peek('example/home'), null, 'the changed board is gone');
+    assert.ok(boardDetailCache.get('example/food'), 'the unchanged board stays');
+    assert.deepEqual(result.dropped, ['1_20'], 'the result names what was dropped');
+  });
+
+  test('a board the server did not report keeps the 5-minute rule', async function(assert) {
+    boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(4);
+    assert.ok(boardDetailCache.get('public/other'), 'served inside 5 minutes');
+    later(6);
+    assert.strictEqual(boardDetailCache.get('public/other'), null, 'expired after 5 minutes');
+  });
+
+  test('a copy with no revision is never confirmed', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(6);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'falls back to the 5-minute rule');
+  });
+
+  test('a check answered after a sign-out changes nothing', async function(assert) {
+    var release;
+    answer = function() { return new RSVP.Promise(function(resolve) { release = resolve; }); };
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    var pending = boardDetailCache.check_revisions(user, { force: true });
+    boardDetailCache.clear();
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    release({ '1_20': 'r1', 'example/home': 'r1' });
+    await pending;
+    later(6);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'the old answer confirmed nothing');
+  });
+
+  test('a failed check keeps what the last one confirmed', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    answer = function() { return RSVP.reject({ status: 500 }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(30);
+    assert.ok(boardDetailCache.get('example/home'), 'still confirmed');
+  });
+
+  test('without force, one check per 5 minutes', async function(assert) {
+    answer = function() { return RSVP.resolve({}); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 1, 'the second call inside 5 minutes makes no request');
+    later(6);
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 2, 'after 5 minutes it asks again');
+  });
+
+  test('offline, no request is made', async function(assert) {
+    restoreStubs();
+    stubOnPersistence('get', function(key) { return key === 'online' ? false : undefined; });
+    chainPersistenceAjax(function(url) { if (/board_revisions/.test(url)) { requests.push(url); return RSVP.resolve({}); } return undefined; });
+    await boardDetailCache.check_revisions(user, { force: true });
+    assert.strictEqual(requests.length, 0);
+  });
+});
