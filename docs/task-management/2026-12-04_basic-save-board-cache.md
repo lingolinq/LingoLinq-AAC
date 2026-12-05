@@ -242,3 +242,47 @@ builds left out):
   Basic no-answer skip removed, home-set budget removed (timed out), Basic reload decision ignoring incomplete data,
   Modern entry rule removed (hop red); backoff removed, set attempt not recorded, mobile cap removed, set load
   resuming mid-set, Modern error / device-copy / superseded guards removed (3 tests red). Restored from the commit.
+
+### Adversarial review of the review fixes (dc0bd9c32): BLOCK. Stopped here under Rule #0.13
+
+The adversary agent read the fix commit through `git show` (the working tree was being mutated). Each finding was
+re-checked by hand before writing it down here.
+
+- **A1 (High, CONFIRMED):** a page-limited set holds Modern entries again. `_load_set` honours `_set_attempted` only
+  when nothing is in flight (`board_detail_cache.js:1412`), and the `running.then` path starts a set load without
+  re-checking it (`:1425`). Modern always has its own background warm in flight at entry (`routes/user/board-detail.js`
+  handleRoot + warmFullTreeInBackground), so the mark never applies there. Server pages also stop at 1 MB, so the page
+  limit is reached far sooner than 100 boards a page on heavy sets (dev: almost every set).
+- **A2 (High, CONFIRMED):** a set whose load fails is retried, with a hold, on every entry. The M3 change resets
+  `state.failures` with the page counter (`:1234`), so a set load fails at most once per run, never reaches
+  `finish(true)` and is never marked attempted. With the server silent but `navigator.onLine` true, both pages wait up
+  to 8 s on every entry. The Basic H4 guard only covers a cold start: `owner_stand_in` is set only when the user route
+  itself got no answer (`routes/user.js:171`). Modern has no equivalent.
+- **A3 (Medium, CONFIRMED):** a background warm that resumed partway writes only its own boards to `_loaded_sets`
+  (`:1235`, `:1244`), so the set can count as loaded while its root and earlier pages are gone.
+- **A4 (Medium, CONFIRMED order):** both routes start the revision check and read the cache before it answers; after
+  a lapse `_load_set` sees every member missing and re-downloads (Basic: the whole tree when more than 20 are missing;
+  Modern: the root and its background warm), although the answer one round trip later would have confirmed them.
+- Low: set membership fixed at first load (403/404 members and new folders); a backward clock jump extends
+  confirmations; the 5 minutes start when the answer arrives. Pre-existing, not in this diff: `_process_roots_sequentially`
+  / `_ingest_tree_response` have no generation or owner check, so a root fetched before a sign-out can be cached for the
+  next person (shared-device follow-up). Test gaps: no timing assert on the refresh test; the 4-minute renewal is
+  untested; no test for a second set-load failure or for A1/A2.
+- Checked and fine (adversary): sign-out resets every new map; late answers are dropped by the generation checks;
+  speak-as stays within one session and the server reports revisions only for viewable boards; no new cross-account
+  path; no PII, auth, AI or external call; no test leaks.
+
+**State:** commits dc0bd9c32 (fixes) and 6e8762a49 (record) are local only; the PR is at 11e87d03a (develop merged,
+stages A-D before the review fixes). The fix commit improves H1-H4 but does not meet its own claims for A1/A2.
+
+**Next steps (next session, one unit at a time, each red-first with a route-level timing assert under 1 s):**
+1. A1: return `{attempted: true}` whenever `_set_attempted[key]` is set, and skip `start()` in the `running.then`
+   path when it is set. Test: a 12-page set, a second entry while a default warm is in flight resolves at once.
+2. A2: reset only `pages` and `resume` for set loads (keep `failures`), record a per-key failure time and do not hold
+   entries for a few minutes after a failed or still-hanging set load (loading for longer than the entry budget).
+   Tests: a failing page, two entries, the second under 1 s with no new page request; a hanging page, an entry after
+   the budget does not wait.
+3. A3: write `_loaded_sets` only from a warm that started at offset 0. A4: `_load_set` waits for an in-flight
+   revision check (inside the entry budget) before working out what is missing.
+4. Lows: treat a negative age as lapsed; timing assert on the refresh test; a 4-minute renewal test.
+5. Then green run with the wide neighbour filter, mutants, a second adversarial pass on the delta, and only then push.
