@@ -510,3 +510,53 @@ to stay under the round cap.
   alone.
 - Full frontend suite at c9726a001, run alone: 5,562 tests, 0 failed, 37 skipped, 5 todo. These are the same skip and
   todo counts as every earlier run.
+
+## Cut-off labels on 5-column Basic boards (2026-12-06)
+
+Traci, asked to choose between one size per board, shrinking only that label, an ellipsis, or leaving it: "Shrink only
+that label". Android is tabled for a new session (no device).
+
+- **Cause, pre-existing (develop has the same rule).** `.button span.button-label` (`app.scss` ~9550) is one line at the
+  board's size: `white-space: nowrap; overflow: hidden`, no ellipsis. Shrink-to-fit for labelled buttons was removed
+  on purpose on 2026-09-15 (`utils/button.js`) and 2026-10-02 (`models/board.js`, speak mode), so a word wider than
+  its button was chopped.
+- **Measured at 393px**, CommuniKate home, 5 columns: dining room needs 82px with 66px of room, utility room 79,
+  play room 68, downstairs 76.
+- **Fix: shrink only the label that does not fit**, the same idea as the Modern board.
+  - `labelFit.applyClassic(boardEl)` (`utils/label_fit.js`) clears earlier fits and measures each
+    `.button span.button-label`. Where the text is wider than its box, it writes `floor(size * room / needed)` (9px
+    floor, label_fit's `MIN_FONT_PX`), then steps down what still overflows.
+  - It skips text-only buttons (`.no_image`, fitted when built) and the edit-mode `input.button-label`.
+  - New `{{fit-classic-labels}}` modifier on the board container. It runs on insert, on child and text changes in the
+    board, on class changes of the container (the text-size classes), and on resize, once per animation frame.
+- **My mistake, caught by measuring:** I first put the modifier in `templates/user/board-alt/index.hbs`, but the Basic
+  route renders `board/index` (`routes/user/board-alt/index.js:18`, `templateName`). The probe showed it never
+  installed. That edit was reverted (no diff left), and the modifier is in `templates/board/index.hbs`, which draws
+  both the Basic board and the older board page.
+- **After, at 393px:** nothing cut, in speak and normal mode. Shrunk: dining room 11px, utility room 11px, play room
+  13px, downstairs 12px; the rest stay at 14px. At 375x667: nothing cut, smallest 10px.
+- **Tests, written first:**
+  - `tests/unit/utils/label-fit-classic-test.js` (5) and `tests/integration/modifiers/fit-classic-labels-test.js` (2).
+  - The first fixtures were wrong: the button was not positioned, so labels never overflowed. Fixed to match the app's
+    layout, with a precondition that the label overflows. The modifier tests also require that an inline size was
+    written.
+  - Falsified with a no-op `applyClassic`: the fitting tests fail; keep-size and text-only pass, as they should.
+- Seen, not changed: on "Top Page" the folder-corner marker covers the last letter. The label fits; the marker
+  overlaps it.
+- **Local adversary review of the label fit: nothing Critical or High.**
+  - Fixed: a downloaded font (OpenDyslexic, Architects Daughter) can arrive after the first fit, so the modifier now
+    also refits on `document.fonts` `loadingdone`. Not measured in a probe.
+  - Fixed: the comments that said labels never shrink (`utils/button.js`, `models/board.js`, the `app.scss` label
+    rule) now describe the new behaviour. The two JS blocks kept their length, so the lint anchors hold. The
+    `label_fit.js` header and the `applyClassic` note about `.no_image` labels are corrected (hidden-symbol and
+    text-only-board labels are not clipped, `overflow: visible`).
+  - Fixed: the "added later" modifier test could pass without the observer, because the insert-time frame was still
+    pending. It now waits two frames first, and a text-change test is added. Falsified by removing `observe`: both
+    fail; with it, 3 of 3 pass.
+  - Open, Traci's call: `scripts/speak-label-size-qa.mjs`, a manual check, asserts no labelled button carries an
+    inline font size and all labels render at one size. It now fails by design under the new decision.
+  - Low, not changed: a shrunk label sits at the top of its fixed-height box, a little higher than its neighbours. A
+    label 1px over (`FIT_TOLERANCE_PX`) stays 1px clipped. A board shown by a class change on a parent, with no
+    resize, would not refit; no concrete path was found.
+  - Accessibility note: the 9px floor is below the 14px cited for the old rule. It matches label_fit's Modern floor
+    and only applies to a label that would otherwise be cut.

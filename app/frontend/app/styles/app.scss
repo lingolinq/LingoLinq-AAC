@@ -9561,9 +9561,12 @@ body.pretty_loader #loading_box {
      the word the user is selecting, a silently mangled word is worse than a visibly
      clipped one.
 
-     The label now keeps its declared size and clips horizontally instead. No
-     `text-overflow: ellipsis` on purpose: an ellipsis spends two or three characters of
-     an already narrow button to say something the hard edge already says.
+     The label keeps to one line. Since 2026-12-06 (Traci's decision) a word too long for its
+     button is no longer clipped at full size: it is shrunk, only that label and to a 9px floor,
+     until it fits (utils/label_fit.js#applyClassic, run by modifiers/fit-classic-labels.js), and
+     `overflow: hidden` only clips what is still too long at the floor. No `text-overflow:
+     ellipsis` on purpose: an ellipsis spends two or three characters of an already narrow
+     button to say something the hard edge already says.
 
      Classic board grid only — the modern board (templates/user/board-detail.hbs) does
      not use this class. Both Classic render paths do share it: the template and the

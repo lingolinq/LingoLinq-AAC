@@ -1,5 +1,5 @@
 // label_fit — per-label, content-aware "shrink to fit" for the
-// board-detail grid.
+// board-detail grid, and (applyClassic, at the end) the Basic board's labels.
 //
 // Runs unconditionally for every label in the grid. Each label is
 // independently checked: if its text would overflow its box at the
@@ -745,5 +745,39 @@ export default {
     if(!el) { return; }
     var basePx = gridEl ? readBaseSizePx(gridEl) : 15;
     applyOne(el, basePx);
+  },
+
+  // The Basic (classic) board: `.button span.button-label` is one line at the board's text size,
+  // clipped (app.scss), so a single word wider than its button read as another word ("downsta").
+  // Shrink only the labels that do not fit, to MIN_FONT_PX at the least; the rest keep the board's
+  // size. Labels in a `.no_image` holder are left alone: a text-only button is fitted to its tile
+  // when it is built (utils/button.js, models/board.js); on a text-only board or with symbols hidden
+  // the label is not clipped (`overflow: visible` in app.scss) and keeps its existing behaviour.
+  // The edit-mode label inputs are left alone too (span-only selector).
+  // Called by modifiers/fit-classic-labels.js whenever the buttons are redrawn.
+  applyClassic: function(boardEl) {
+    if(!boardEl) { return; }
+    var spans = boardEl.querySelectorAll('.button span.button-label');
+    var labels = [];
+    // Writes first (back to the board's size), then one read pass, so layout runs once, not per label.
+    for(var i = 0; i < spans.length; i++) {
+      if(spans[i].closest('.no_image')) { continue; }
+      clearFont(spans[i]);
+      labels.push(spans[i]);
+    }
+    var work = [];
+    for(var j = 0; j < labels.length; j++) {
+      var el = labels[j];
+      var room = el.clientWidth, needed = el.scrollWidth;
+      if(room > 0 && needed > room + FIT_TOLERANCE_PX) {
+        work.push({ el: el, size: Math.max(MIN_FONT_PX, Math.floor(parseFloat(window.getComputedStyle(el).fontSize) * room / needed)) });
+      }
+    }
+    for(var k = 0; k < work.length; k++) { setFontPx(work[k].el, work[k].size); }
+    // Text width is close to proportional to size, not exact (kerning, rounding): step down what still overflows.
+    for(var pass = 0; pass < 4 && work.length; pass++) {
+      work = work.filter(function(w) { return w.size > MIN_FONT_PX && w.el.scrollWidth > w.el.clientWidth + FIT_TOLERANCE_PX; });
+      for(var m = 0; m < work.length; m++) { work[m].size = work[m].size - 1; setFontPx(work[m].el, work[m].size); }
+    }
   }
 };
