@@ -1531,6 +1531,26 @@ describe Api::LogsController, :type => :controller do
       expect(assert_success_json['log']['note']['prior_record_code']).to eq(Webhook.get_record_code(quoted))
     end
 
+    it "drops the record code of a reply that saved only the code, its quote refused at save time" do
+      token_user
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(@user, communicator)
+      Device.create(user: supervisor)
+      sentence = Utterance.create(user: supervisor, data: {'sentence' => 'supervisor words', 'share_user_ids' => []})
+      reply = LogSession.message(recipient: communicator.reload, sender: supervisor.reload, reply_id: Webhook.get_record_code(sentence), message: 'reply text')
+      expect(reply).to be_truthy
+      reply.reload
+      expect(reply.data['note']['prior']).to eq(nil)
+      expect(reply.data['note']['prior_record_code']).to eq(Webhook.get_record_code(sentence))
+      get :index, params: {:user_id => communicator.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed).to_not eq(nil)
+      expect(listed['note']['text']).to eq('reply text')
+      expect(listed['note']['prior_record_code']).to eq(nil)
+    end
+
     it "echoes the quote back after an update" do
       token_user
       d = @user.devices[0]
