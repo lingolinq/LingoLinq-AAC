@@ -63,3 +63,267 @@ the comment on #4.
   container's paths for that session. `getUri` is a local native call.
 - REFUTED: "the shell may install `window.resolveLocalFileSystemURL`". lingolinq_mobile has no
   cordova-plugin-file, and on the iPhone the stored-file failures went from 6 to 0 with the fix.
+
+## Local adversary review of the merged branch (2026-12-04, `/adversary-review-local`; not the canonical pass)
+
+`traci/fix/mobile-ui-issues` (the four branches merged onto develop 4fb78681b) and lingolinq_mobile
+`traci/fix/app-icon-and-avatars`, in four slices. No Critical or High. Each item below was checked in the code.
+
+Medium:
+- **CONFIRMED: Display Design has no way in.** 00d2f7eb6 removed the phone drawer's Display Design link because
+  "the View menu holds it", but that menu item is a disabled "Coming Soon" placeholder
+  (`components/view-switcher.hbs:118`), and the Edit Dashboard card is retired (`utils/dashboard_sections.js:71`).
+  On develop the drawer link was the only working entry.
+- **CONFIRMED in the cascade, not seen on a device: sideways on a phone 900px wide or narrower, the app-shell content
+  is not inset.** At 900px and below `.ll-appshell__main { margin-left: 0 }`, the later `.md-acct-rail { padding: 0 16px }`
+  overrides the new `padding-left: calc(10px + var(--safe-left))`, and with the pill nav `.ll-appshell__main` is
+  `display: contents`, which drops its `padding-right`. Most iPhones held sideways are 844 to 874px wide. The landscape
+  probe used 932px (a Pro Max), so the fix covers only the Pro Max and Plus phones. Already like this before the
+  branch.
+- **CONFIRMED in the cascade, not seen on a device: the Basic board toolbar in normal mode sits under the status bar.**
+  `#within_ember.board-alt-view header:has(#normal_mode) #inner_header { padding: 0 18px !important }` (app.scss ~2445)
+  overrides the new `#inner_header { padding-top: var(--safe-top) }` (~2403).
+- **CONFIRMED: Rule #0 item 7.** The branch adds 96 `!important` lines and removes 90. The new ones include the
+  "WHERE EVERY MODERN PAGE STARTS" block (it replaces older override blocks but is the same pattern), the Basic speak
+  bar "ONE HEIGHT" block (it leaves the original 60px rules unused), the 767px gear rule (app.scss ~21251), and
+  `_view-switcher.scss:75` (the comment there says it beats app.scss's `padding: 0 !important`).
+
+Low:
+- PLAUSIBLE: `login-form.js` `reload_once_settled` skips the immediate reload during a sign-out but keeps the 20-second
+  timer. If the "session expired" alert stays open past 20 seconds, the timer can reload while `invalidate` is still
+  flushing, and the stored login may survive. Fix: re-arm the timer while `signing_out()` is true.
+- PLAUSIBLE: `sidebar-tease.hbs` dropped its `sidebar_relegated` gate. Other speak-mode boards narrower than 750px may
+  show the tab in its old place, and Basic now has two Show Sidebar controls.
+- PLAUSIBLE: `_search.scss:63` sets the Search Boards title to `height: 40px`. A wrapped title (large text, a longer
+  translation) overlaps the subtitle.
+- PLAUSIBLE: the moved page-start spacing applies only under `body.ll-view-modern`, so Basic with the Focused layout
+  on the caseload page may sit lower.
+- PLAUSIBLE: `controllers/board/index.js:707` parses `--topbar-height` with `parseFloat`. Without `@property` support it
+  reads a `calc()` string and gets NaN.
+- CONFIRMED: the System Settings intro is split into two translation keys, and its title animation ignores reduced
+  motion. Both match the house pattern.
+- CONFIRMED, pre-existing: a device that ran the old shim keeps that media in Documents and drops it from the app's
+  view (testers reinstall).
+- lingolinq_mobile, CONFIRMED: `bin/package_from_lingolinq:34` skips a missing `public/avatars` folder without a
+  message and never clears files removed upstream, as every other copy line there does.
+
+Clean:
+- No test was weakened.
+- Each new test fails with its fix reverted. The call in `login_success` itself still has no test.
+- The startup wait passes straight through off iOS.
+- The App Store icon is 1024x1024 with no alpha.
+- `PrivacyInfo.xcprivacy` lints, and its pbxproj IDs are unique and in Resources once.
+- The required-reason reasons are correct, and no other category was found in the plugin sources (PLAUSIBLE until an
+  Xcode privacy report confirms it).
+- The manifest makes no data-collection claim.
+
+### Second round: each finding put to a reviewer told to disprove it (2026-12-04)
+
+Each verdict below was spot-checked in the code.
+
+Still standing:
+- **Display Design, CONFIRMED and narrowed.** On develop the drawer link showed only at 640px and below
+  (develop app.scss 24719-24721), so the loss is phone-width access on the Modern home and caseload pages. Nothing
+  else opens the page, and nothing records it as retired.
+- **Basic board toolbar, CONFIRMED in the cascade.**
+  - The header is `position: fixed; top: 0` (app.scss ~1277) and its `::before` is hidden.
+  - The `padding: 0 18px !important` rule wins, so `#nav_header` is centred at y≈7-77, under a 47-59px status bar,
+    on an upright phone too.
+  - Not seen on a device.
+- **Sideways at 900px or narrower, CONFIRMED for page content, REFUTED for the rail and pill nav.** Below 900px both
+  are centred. Page content starts 16px (Gentle pages with the pill nav) or 32px (account pages) from the edge,
+  inside a 47-62px inset. Basic is fine there.
+- **Rule #0 item 7, CONFIRMED, Low.**
+  - Of the 96 added `!important` lines, about 50 edit existing ones and about 46 are new, mostly the Basic speak bar
+    block.
+  - The "ONE HEIGHT" block wins by specificity (`:not(.md-eval-header)`), which leaves the 60px rules alive only in
+    eval mode.
+  - The 767px gear rule leaves the 58->48px edit in force only at exactly 768px.
+  - The `_view-switcher.scss:75` comment cites a `padding: 0 !important` pin that could not be found.
+- **`--topbar-height` on iOS 15.0 to 16.3, PLAUSIBLE, Low.**
+  - It is registered with `@property` (app.scss:484-488), but the shell's minimum is iOS 15.0 (Podfile), and
+    WKWebView before 16.4 has no `@property`.
+  - `controllers/board/index.js:707` then parses NaN and falls back to `header_height`, the speak-bar size
+    preference, which shifts the sidebar offset in speak mode.
+  - On develop `:root` held a plain 68px.
+- **Search Boards title, PLAUSIBLE, Low:** fits in English at 320px; overlaps only when the title wraps.
+- **System Settings, CONFIRMED, Low:**
+  - There is no global reduced-motion rule.
+  - The new intro copy also drops "for your organization", and leaves `system_settings_intro` unused.
+- **lingolinq_mobile packaging, CONFIRMED, Low.**
+
+Refuted:
+- **Sign-in timer.**
+  - `utils/extras.js:416` runs `force_logout` before the request's rejection.
+  - `_tear_down_dead_session` (session.js:723-743) writes the stored login as `{}` to localStorage synchronously
+    before the alert.
+  - At installed-app sign-in, `modal.route` is set, so the dialog branch runs and `signing_out()` is false.
+  - The installed app's `invalidate` reloads by itself.
+- **Old-shim media.** Shipped shells install their own `file_storage` bridge on `LIBRARY_NO_CLOUD`, so the Ember shim
+  exits (`capacitor_filesystem_shim.js:221`). Logout never deleted media before either: `capabilities.storage.clear`
+  has no callers.
+- **Basic Focused caseload spacing.** `routes/caseload.js:38` sends Basic viewers to the home page, and the deleted
+  rules were Modern Focused only.
+- **Sidebar tab, mostly.** Basic moves it on purpose and Modern board-detail hides it. What is left: boards with no
+  `user/` key path, in speak mode below 750px, now show it where develop already showed it at 750px and wider.
+- **`PrivacyInfo.xcprivacy` incomplete.** Nothing undeclared was found in the app, the plugins or IONFilesystemLib
+  (`nm -u`). CA92.1 and C617.1 are the right reasons.
+
+## Canonical reviews (2026-12-04)
+
+The `/review-pr` senior-dev pass and the `/adversary-review` pass were run from `~/ai-company-brain` (47719bc), each in
+a fresh agent, after `review-preflight.sh range` exited 0 for both targets.
+
+- `REVIEWED=range origin/develop (dbe7c17bf5b51e473c0c18d0d32398f523ebbbe1) ... traci/fix/mobile-ui-issues (60c67cca5c9a4470c987421a0bcab596a3e4153a) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+  - `/review-pr`: Approve with follow-ups.
+  - `/adversary-review`: ship with follow-ups.
+  - Neither found anything to fix before merge.
+- `REVIEWED=range origin/master (43750a4ea055c49269ffb9e3c2ecfc5e164dea92) ... traci/fix/app-icon-and-avatars (a958c6abcc02bd86488c91211c56f93b99da8d5f) in /Users/traciday/Documents/GitHub/lingolinq/lingolinq_mobile-app-icon`
+  - `/review-pr`: Approve with follow-ups.
+  - `/adversary-review`: ship, no findings.
+
+Follow-ups raised, after checking each one:
+- Display Design entry (both passes):
+  - Both passes assumed the home page's Edit Dashboard card is still a way in. It is not: it is hidden by
+    `available: false` (`utils/dashboard_sections.js:71`). So the finding is phone-width access on home and caseload,
+    as found earlier.
+- New, CONFIRMED, Low: `closeDrawerAndHomeTour` (`app-navbar-authenticated-inner.js:132`) has no rejection handler on
+  `transitionTo`.
+- New, Low: there is no acceptance test for the drawer Home Tour from `/`.
+- "Speak bar newest word hidden" (senior-dev, unverified): mostly refuted. `align_button_list`
+  (`services/app-state.js:2885`) observes `button_list.length` and `insertion.index` and scrolls `#button_list` to the
+  newest word on every change.
+- Already known: the split System Settings intro (it drops "for your organization"), `@property` on iOS 15.0 to 16.3,
+  the untested `login_success` call site, and the privacy manifest's coverage (checked complete in the earlier
+  round).
+
+Not caught by either canonical pass:
+- They checked the CSS statically.
+- They did not catch the Basic board toolbar under the status bar, or sideways content under the notch at 900px and
+  narrower. Both were CONFIRMED in the cascade by the local rounds above.
+- The red-team pass dropped the Rule #0 item 7 `!important` additions as nits that change nothing a user sees.
+
+### Falsification of the canonical-round findings (2026-12-05)
+
+- **Home Tour transition without a rejection handler: REFUTED.**
+  - Ember 5.12's RSVP error filter (`ember-source/.../runtime/lib/ext/rsvp.js:26-40`) drops `TransitionAborted`
+    and falsy reasons, so an abort or a bare `RSVP.reject()` in `routes/user/home.js` raises nothing.
+  - The `index` branch is all but unreachable, because `routes/index.js` always moves a signed-in user on.
+- **No acceptance test for the drawer Home Tour from `/`: CONFIRMED, Low.** Only the unit test mentions
+  `start_home_tour`. `guided-tour.js` `_manualStartWatcher` (410-419) has no test.
+- **"Newest word hidden by the one-row speak bar": refutation CONFIRMED.**
+  - `#button_list` is the scroller (`overflow-y: auto !important`, app.scss ~2930).
+  - `utils/utterance.js:312` always sets a new `button_list` array, so `align_button_list` fires on every add path.
+  - Gap, PLAUSIBLE and Low: nothing re-scrolls on rotation. Turning landscape to portrait with two or more rows can
+    leave the newest row out of view until the next word.
+- **"The Edit Dashboard card is a way into Display Design": REFUTED.** The card is hidden for every user and layout:
+  `dashboard_sections.js` `available: false` -> `availableHomeSections` -> `layoutPresentation` -> `cardHideStyle`
+  inline `display: none !important`. That retirement is from #1141 and is not part of this branch.
+
+### Correction: Display Design is retired, not lost (2026-12-05)
+
+- The finding "Display Design has no way in" is WITHDRAWN.
+- `components/view-switcher.hbs:110-114` records the retirement. Since 2026-10-13 the View menu item has been a disabled
+  "Coming Soon" placeholder, and `open_display_style` is kept as "dormant wiring for when the page is re-enabled".
+- The phone drawer link on develop was the one entry left over from before that change. Removing it in 00d2f7eb6 brings
+  phones into line with every other screen size.
+- My earlier line "nothing records it as retired" was wrong. No fix needed.
+
+### iPhone 18 Pro Max check, hotel Wi-Fi (2026-12-05)
+
+- The installed app showed the marketing landing page instead of sign-in.
+  - CONFIRMED cause, from the phone console: a sign-in saved by an earlier test install, and every request to the Mac
+    failing (`ajax error: 0`). `routes/index.js:58` fetches `users/self`, which fails, so `hasCurrentUser` is false and
+    `templates/index.hbs:14` falls to `LandingAltPage` (the shell sets `full_domain: true`).
+  - `login_modal` (`services/app-state.js:442`) applies only with no saved sign-in. In a signed-out iPhone-app browser
+    probe it does show the full-screen sign-in.
+  - Open product question (Traci: the app should land on sign-in, never the landing page): the app with a saved sign-in
+    whose account cannot load still shows the landing page.
+- CONFIRMED by measurement, new: the landing page top sits under the navbar in the app.
+  - With `--safe-top: 62px` the header grows from 82px to 133px, but the hero title stays at y=120.
+  - `.la-main` (`app.scss:25064`) does not allow for the inset. It shows only in the app, where `--safe-top` is non-zero.
+
+## Fixes for the device-check findings (2026-12-05)
+
+All measured in Chromium with the app's `--safe-*` variables set to an iPhone's values. Browsers report 0 for
+`env(safe-area-inset-*)`, so each change is zero-width outside the installed app by construction.
+
+1. **Landing page heading under the navbar.**
+   - `.hero-background` (`app.scss`, the only rule setting the hero's top padding) adds `var(--safe-top)` at both widths.
+   - Heading at 440px with a 62px status bar: y=120 under a 133px navbar before, y=182 after. 1180px: clear before and after.
+   - The other website pages already leave about 90px and were measured clear, so the shared wrapper is unchanged.
+2. **Basic board toolbar under the status bar.** Three parts, in lockstep:
+   - The toolbar rule's existing values change in place: `padding: var(--safe-top) 18px 0`,
+     `min-height: calc(84px + var(--safe-top))`. Its `!important` was already there.
+   - `#within_ember.board-alt-view #content` padding-top adds `var(--safe-top)`, at the base value and at `<=1200px`.
+   - `computeHeight` (`controllers/board/index.js`) subtracts `safe_top_px()` on `user.board-alt.index` outside speak
+     mode. The new `utils/safe_area.js` measures `--safe-top` in pixels. Speak mode already measures the real header.
+   - Measured at 440x956 with a 59px status bar:
+     - Toolbar controls under the status bar: 9 before, 0 after.
+     - Top-row labels under the toolbar: 0. The board is 59px shorter, and the last row ends at 957 (956 with no status bar).
+     - With no status bar, every number is the same as before.
+     - Speak mode is unchanged in both cases.
+3. **Sideways at 900px or narrower, page content under the notch.**
+   - `.ll-appshell__main` in the existing `max-width: 900px` block gets `padding-left: var(--safe-left)`.
+   - On pill-nav pages (`__main` is `display: contents`), the existing `__content { order: 3 }` rule gets both side insets.
+   - At 844x390 with 47px insets, Boards, Account, Subscription, History and Search each had content at x=31 to 41 before.
+   - After: none of 9 Modern pages has content inside the inset.
+4. **The installed app never shows the landing page.**
+   - `controllers/index.js` `hasFullDomain` becomes `showLandingPage`, false when `capabilities.installed_app`. It had one
+     use (`templates/index.hbs`).
+   - The login overlay's "Find out more" link (which reveals the landing page) uses the same flag.
+   - `full_domain` stays on in the app for sign-up and pricing.
+   - Red test first: `tests/unit/controllers/index-landing-page-installed-app-test.js`. Falsified by removing the app
+     check (test 2 fails), then restored.
+
+Checks:
+- `lint:js:ci`: OK, no new findings. `controllers/board/index.js` keeps its line count so the `.eslint-todo` rows stay
+  put: one blank line was dropped and the comment above `header_base` was rewritten to the same length.
+- Template lint on `index.hbs`: clean.
+- Related tests: 11 of 11 pass. The older `IndexController`/`BoardController` describe modules matched no tests.
+- Not yet checked on a device: the hotel Wi-Fi blocks the phone from reaching the Mac.
+
+### On the iPhone 18 (2026-12-05, hotel Wi-Fi)
+
+- Fix 4 CONFIRMED on the device: with the same unloadable saved sign-in, the app opened on Sign in, not the landing page.
+- So the landing page no longer shows in the app, and fix 1 cannot be seen there. It still covers a home-screen web app.
+- Traci: the sign-in page needs no logo of its own, since the navbar carries one.
+  - Removed the `<AppLogo />` above `<LoginForm />` in the index fallback branch (`templates/index.hbs`).
+  - On the phone that logo did not show in the band above the card; the cause was not measured.
+  - The navbar renders on index in every case: `hide_header` is true only for `demo.speak` and full-screen routes.
+  - `#login_overlay` covers the navbar (`z-index: 9999`), so it keeps its logo.
+  - This edit came after the full-suite build started, so that run does not include it.
+
+### Local adversary review of the device-check fixes (2026-12-05)
+
+Two read-only reviewers, one for the layout insets and one for the sign-in change. Each finding was checked against the code.
+
+- **Sign-in, Medium, CONFIRMED and fixed: two sign-in forms with the same ids.**
+  - The installed app signed out on a phone has `login_modal` set (`services/app-state.js:442`), so `#login_overlay` renders.
+  - With the landing page gone, the fallback `<LoginForm />` rendered underneath it: two `#login_form`, `#identification`
+    and `#password`, and labels pointing at hidden fields.
+  - Fix: the fallback renders only `unless app_state.login_modal`.
+  - Probe, installed app signed out: one form, the overlay's.
+- **Sign-in, Medium, CONFIRMED and fixed: the logo removal left no logo when signed out in the app.**
+  - `components/app-navbar.hbs:9` hides the navbar brand signed out when `installed_app`, `embedded` or `no_linky`.
+  - New `showOwnLogo` (controllers/index.js) shows the page's logo only in those cases, signed out. It reads the same
+    `applicationController.isSessionAuthenticated` as the navbar.
+  - A saved sign-in (Traci's case) still gets the navbar's logo only.
+  - Four red-first unit tests: they failed before the computed existed, and pass now.
+- **Sign-in, Low, pre-existing:** a saved sign-in whose account cannot load has no retry state. Follow-up.
+- **Sign-in, Low:** the test covers the computeds, not the template wiring. Follow-up.
+- **Layout, Low, CONFIRMED and fixed:** two older comments on the Basic toolbar rule still said its vertical padding is
+  0. Reworded.
+- **Layout, Low, PLAUSIBLE, follow-up:** the identity dropdown cap `max-height: calc(100vh - 80px)` (`app.scss` ~19672)
+  ignores the taller Basic toolbar in the app. It only matters for a menu taller than about 600px on a small phone.
+- **Layout, Low, negligible:** `safe_top_px()` forces one layout per `computeHeight` run on the Basic board.
+- Layout found clean: JS and CSS add the inset in exactly the same states (route and speak test), including edit mode.
+  No new `!important`. Lint anchors unchanged.
+
+A probe of a saved sign-in with the API blocked rendered an empty `#index_view` and an unhandled `"error"` rejection.
+The previous template did the same, so it is not caused by this change. It most likely comes from the probe's synthetic
+session. The real phone in that state showed the form. Unverified.
+
+Checks:
+- Full suite on the four fixes, before the logo and overlay changes: 5,540 tests, 0 failed, 37 skipped, 5 todo.
+- After the last changes: `lint:js:ci` OK, template lint clean, 17 of 17 related tests pass.

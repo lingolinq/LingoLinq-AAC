@@ -2440,12 +2440,14 @@ header:has(#normal_mode) #inner_header {
    (right cluster) are SIBLING flex children of this element, not nested, so padding on
    the shared parent moves them inward symmetrically — one rule instead of a left inset
    here and a right inset on `#identity`, which is global and would have shifted the
-   avatar on every other page too. Vertical padding stays 0: `min-height` above owns the
-   header's height, and adding vertical padding on top of it would grow the bar. */
+   avatar on every other page too. Vertical padding is only the status bar's (--safe-top, below):
+   `min-height` owns the header's height and includes that inset, so the bar keeps its 84px of controls. */
 #within_ember.board-alt-view header:has(#normal_mode) #inner_header {
-  min-height: 84px !important;
+  min-height: calc(84px + var(--safe-top)) !important;
   height: auto !important;
-  padding: 0 18px !important;
+  /* Top: the status bar in the installed app (0 in a browser); the bar's 84px of controls sit below it, and
+     #content's padding and the board's height (controllers/board/index.js computeHeight) give up the same room. */
+  padding: var(--safe-top) 18px 0 !important;
 
   /* 4px GUTTERS AT <=1024px (requested 2026-09-22), so the header spends its width on the
      action cluster rather than on padding once the bar gets tight.
@@ -2453,8 +2455,8 @@ header:has(#normal_mode) #inner_header {
      (0,2,2) with `:has()` and `!important` -- a separate `#within_ember.board-alt-view
      #inner_header` rule is (0,2,1) and loses to it no matter where it sits in the file or
      how many `!important`s it carries. That was tried first and measured as a no-op.
-     Left/right only: `min-height` above owns the bar's height and the base rule's vertical
-     0 is deliberate, so only the horizontal values move. */
+     Left/right only: `min-height` above owns the bar's height and the base rule's top padding
+     is the status bar's, so only the horizontal values move. */
   @media (max-width: 1024px) {
     padding-left: 4px !important;
     padding-right: 4px !important;
@@ -9132,7 +9134,7 @@ body > .popover.bottom {
   padding-top: var(--topbar-height, 70px) !important;
 }
 #within_ember.board-alt-view #content {
-  padding-top: calc(58px + var(--speak-bar-extra, 0px));
+  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px)); /* --safe-top: the toolbar clears the status bar */
   overflow-x: hidden;
   overflow-y: auto;
   /* A FLOOR AS WELL AS A CAP. This element paints the slate speak-mode background
@@ -9173,7 +9175,7 @@ body > .popover.bottom {
    Applied at both <=1200px and <=1024px (1024 inherits the same value). */
 @media (max-width: 1200px) {
   #within_ember.board-alt-view #content {
-    padding-top: calc(64px + var(--speak-bar-extra, 0px));
+    padding-top: calc(64px + var(--safe-top) + var(--speak-bar-extra, 0px));
   }
 }
 /* Default: allow page scroll. Do not apply when bento footer layout is active (so full-height chain rules can take effect). */
@@ -25146,11 +25148,13 @@ header #identity #identity_button.btn::after {
   transition: background 0.25s ease;
 }
 
+/* The navbar grows by --safe-top in the installed app (its status bar); the hero's padding grows with it so its
+   heading stays below the navbar. --safe-top is 0 in a browser. */
 .hero-background {
-  padding-top: 0; /* 2rem less than previous 2rem */
+  padding-top: var(--safe-top); /* 2rem less than previous 2rem */
 
   @media (max-width: 1024px) {
-    padding-top: 6rem; /* 2rem less than previous 8rem */
+    padding-top: calc(6rem + var(--safe-top)); /* 2rem less than previous 8rem */
   }
 
   // Bottom curve removed — hero has flat bottom
@@ -42500,7 +42504,12 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
     margin-bottom: 0 !important;
   }
   .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .md-acct-rail { order: 2; margin-top: 8px; }
-  .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .ll-appshell__content { order: 3; }
+  /* `__main` has no box here, so its notch insets (`.ll-appshell__main` rules) move to the page itself. */
+  .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .ll-appshell__content {
+    order: 3;
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
   .md-acct-rail__menu-chevron { flex: 0 0 auto; transition: transform 0.18s ease; }
   .md-acct-rail__menu-trigger[aria-expanded="true"] .md-acct-rail__menu-chevron { transform: rotate(180deg); }
   .md-acct-rail__rows {
@@ -98205,6 +98214,7 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
 @media (max-width: 900px) {
   .ll-appshell__main {
     margin-left: 0;
+    padding-left: var(--safe-left);   /* the notch on a sideways phone, which the rail cleared above 900px; 0 elsewhere */
   }
   /* THE PILLS SIT 16px LOWER BELOW 900 (requested 2026-09-21, both Gentle and Focused:
      "the pillnav needs to be pushed down 16px (while keeping the bottom content bg above
