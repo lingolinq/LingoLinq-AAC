@@ -468,3 +468,26 @@ to stay under the round cap.
   - Clean: the route test matches the only source of the `board-alt-view` class (`controllers/application.js:185-187`),
     the `safe_top_px` refactor is behaviour-identical, there is no `viewport-fit=cover` on the web pages so browsers
     stay at 0, and the tests do not leak.
+
+### Canonical reviews, round 3, and the legacy-page sidebar fix (2026-12-05)
+
+- `REVIEWED=range origin/develop (835da73f0a5ca6180e6a5dad5027cfbfc52a5fc1) ... traci/fix/mobile-ui-issues (ae91617eed1aefc52a8baf0c90ae4b27f809a387) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+  - `/review-pr`: Approve with follow-ups.
+  - `/adversary-review`: approve.
+  - Neither found anything to fix before merge. The Home Tour rejection handler came up again; it was already refuted.
+- Both passes raised, and a falsification reviewer CONFIRMED: **on the legacy board page held sideways, the inset
+  `#sidebar` covered the grid's right column.** This was a regression from 004eca4b0 / acb65027a.
+  - The base `#sidebar { right: var(--safe-right) }` was unscoped, but `board.index` neither pads `#content` nor
+    subtracts the insets.
+  - That page serves obf/ keys (Liked Boards `obf/stars-<id>`, emergency boards), id-only keys and integrations/ keys.
+  - Fix: the base rule goes back to develop's `right: 0`. `right: var(--safe-right)` moves into the existing
+    `#within_ember.board-alt-view #sidebar` rule.
+  - Basic, measured at 932x430 with 47px insets in speak mode: the sidebar is `right: 47px` at 785-885, flush with the
+    grid's 782.
+- Added an iOS case to `board-index-side-insets-test`: a padded stand-in header, width 600. It fails at 558 when the
+  subtraction is moved out of the else-if (mutation run). It is a placement guard, not a red test; develop passes it too.
+- Local adversary review of this change: nothing above Low.
+  - Pre-existing, as on develop: on the legacy page a right-side Android navigation bar can sit over the sidebar. The
+    real fix is to make `board.index` inset-aware like Basic. Follow-up.
+  - PLAUSIBLE: on Basic, the sidebar tease is inset only when the header has `#speak`.
+  - Fixed: a stale `app.scss:9929` reference in a `board/index.js` comment.

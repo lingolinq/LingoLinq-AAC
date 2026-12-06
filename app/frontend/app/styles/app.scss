@@ -9299,7 +9299,7 @@ body.pretty_loader #loading_box {
   top: 0;
   margin-top: calc(100px - 3.75rem + var(--safe-top) + var(--speak-bar-extra, 0px)) !important; /* override header + #content + #sidebar { margin-top } from legacy header_sizing.scss */
   position: absolute;
-  right: var(--safe-right);
+  right: 0;
   /* Width is published by board/index.js computeHeight as --sidebar-width: it
      tracks the button size when buttons are small (~10% wider than a button,
      capped at 100px). Fallback 100px = the pre-JS / non-skinny width. The JS
@@ -9319,6 +9319,9 @@ body.pretty_loader #loading_box {
   padding-bottom: 16px;
 }
 #within_ember.board-alt-view #sidebar {
+  /* Clear of a sideways phone's notch or side navigation bar, as the Basic board is (its grid gives up the same
+     insets: controllers/board/index.js computeHeight). The older board page is not inset, so its sidebar stays at 0. */
+  right: var(--safe-right);
   background: $brand-charcoal-blue;
   /* #6b737d measured 1.70:1 on this slate — below the 3:1 non-text floor, and these
      borders are the only thing marking the boundary between #content and #sidebar,

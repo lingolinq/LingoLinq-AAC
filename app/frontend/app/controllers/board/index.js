@@ -541,7 +541,7 @@ export default Controller.extend(prefClasses, {
       var sidebar_width = Math.min(Math.max(Math.round(column_width * 1.1), 44), sidebar_cap);
       document.documentElement.style.setProperty('--sidebar-width', sidebar_width + 'px');
       // Reserve the width whenever the sidebar is VISIBLE, not merely when it is pinned.
-      // #sidebar is position:absolute (app.scss:9929), so this subtraction is the only
+      // #sidebar is position:absolute (app.scss, the `#sidebar` rule), so this subtraction is the only
       // thing that makes room for it. Gating it on a narrower condition than the one that
       // RENDERS the sidebar (services/app-state.js:3823) left every show-without-pinning
       // path -- the sidebar tease, and the speak-menu "Show Sidebar" item at

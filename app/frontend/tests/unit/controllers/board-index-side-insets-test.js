@@ -43,6 +43,7 @@ module('Unit | Controller | board/index side insets on the Basic board', functio
   });
   hooks.afterEach(function() {
     if(this.controller) { this.controller.destroy(); this.controller = null; }
+    if(this.header) { this.header.remove(); this.header = null; }
     restoreStubs();
     ['--safe-left', '--safe-right', '--sidebar-width'].forEach(function(v) { document.documentElement.style.removeProperty(v); });
   });
@@ -59,6 +60,21 @@ module('Unit | Controller | board/index side insets on the Basic board', functio
     this.controller = build('user.board-alt.index');
     layout(this.controller);
     assert.strictEqual(this.controller.get('width'), window.innerWidth);
+  });
+
+  /* iOS sizes the grid from the header's inner width, which already leaves the padding out (jQuery
+     `.width()` is the content width). A padded header stands in for the real one; subtracting the
+     insets again would give 558. */
+  test('iOS, Basic board, side insets: the header\'s inner width, not reduced a second time', function(assert) {
+    stub(capabilities, 'system', 'iOS');
+    document.documentElement.style.setProperty('--safe-left', '30px');
+    document.documentElement.style.setProperty('--safe-right', '12px');
+    this.header = document.createElement('header');
+    this.header.style.cssText = 'width: 600px; box-sizing: content-box; padding: 0 12px 0 30px;';
+    document.body.appendChild(this.header);
+    this.controller = build('user.board-alt.index');
+    layout(this.controller);
+    assert.strictEqual(this.controller.get('width'), 600);
   });
 
   test('Android, the older board page (not padded): the full window width', function(assert) {
