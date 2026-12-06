@@ -926,7 +926,7 @@ export default {
     var _this = this, pipeline_app = LingoLinq.appState; // the app whose user change started this chain, if any (destroyed already: the chain stops)
     _this._prefetch_pipeline_running = _this._prefetch_pipeline_running || {};
     if (_this._prefetch_pipeline_running[user_id]) { return; }
-    _this._prefetch_pipeline_running[user_id] = true; _check_revisions(user, { force: true }); // sign-in, restore, reconnect: see _check_revisions
+    _this._prefetch_pipeline_running[user_id] = true; _check_revisions(user); // not forced: a new app (reload) and a sign-in after clear() start with no gap, and sign-in starts this twice (id 'self', then the record id)
 
     var warm_opts = {
       skin: user.get('preferences.skin'),

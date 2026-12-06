@@ -6,7 +6,7 @@ import LingoLinq from 'frontend/app';
 import { setupTest } from '../../helpers';
 import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
 import { restoreStubs, stub } from '../../helpers/jasmine';
-import { waitUntil } from '@ember/test-helpers';
+import { settled, waitUntil } from '@ember/test-helpers';
 
 /* Stage D of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md, requirement 2, Traci
  * 2026-12-04): at sign-in the home board AND every board under it load in full before any liked, owned or public
@@ -90,6 +90,23 @@ module('Unit | Utility | board_detail_cache home set first at sign-in', function
     await waitUntil(function() { return seen.length > 0; }, { timeout: 3000 }).catch(function() {});
     assert.strictEqual(seen.length, 1, 'the pipeline ran once');
     assert.true(seen[0].home_set, 'prefetch_for_user asks for the whole home set');
+  });
+
+  // In the app, sign-in starts prefetch_for_user under the placeholder id 'self' and again under the record id once the
+  // user record loads (app-state on_user_change); the check answers for the signed-in user either way, so it runs once.
+  test('sign-in asks for revisions once when the user changes from its placeholder id to its record id', async function(assert) {
+    var checks = [];
+    chainPersistenceAjax(function(url) {
+      if (/board_revisions/.test(url)) { checks.push(url); return RSVP.resolve({}); }
+      return undefined;
+    });
+    stub(boardDetailCache, '_run_prefetch_pipeline', function() { return RSVP.resolve(); });
+    boardDetailCache.prefetch_for_user({ get: function(k) { return k === 'id' ? 'self' : null; } });
+    await waitUntil(function() { return checks.length > 0; }, { timeout: 3000 }).catch(function() {});
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    boardDetailCache.prefetch_for_user({ get: function(k) { return k === 'id' ? '1_50' : null; } });
+    await settled();
+    assert.strictEqual(checks.length, 1, 'one revisions request for the two starts');
   });
 
   test('a home set that is slow to load does not hold up the rest of sign-in', async function(assert) {

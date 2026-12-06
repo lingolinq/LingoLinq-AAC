@@ -421,3 +421,31 @@ claims another page follows; every page answers 503; every page never answers.
 - First run's request filter matched usernames only and hid the checks (they use the user id); fixed and the branch
   re-entry runs repeated.
 - CI on 549e40b8f: 18 passed, 4 skipped, none failed.
+
+### The sign-in revisions checks (Traci 2026-12-06: fix here if needed)
+
+- Correction: the step 8 note said develop makes no `board_revisions` requests at sign-in; that run's filter matched
+  usernames only and hid every check on both builds, so it was not measured. Traced now (init-script trace across the
+  post-sign-in reload, XHR stacks and `prefetch_for_user` calls): all three requests came from this PR's forced check in
+  `prefetch_for_user` (`board_detail_cache.js` pipeline start). 1: the app on the login page starts the pipeline after
+  the device choice, then the page reloads (answer discarded). 2: the reloaded app, user id `self`. 3: `currentUser`
+  changes from `self` to the record id, and the pipeline guard is per id, so it starts again and forces again. Develop
+  baseline: the same `prefetch_for_user` calls, no requests.
+- Fix: the pipeline's check is no longer forced. A reload starts a fresh module and a sign-in after `clear()` resets the
+  gap, so the check still runs at every sign-in; a reconnect inside the 4-minute gap keeps valid confirmations.
+- Red: new test "sign-in asks for revisions once when the user changes from its placeholder id to its record id" got 2
+  (the forced version, also the mutant). Green: wide neighbour filter 471 of 471. In the app: 2 requests (one per app
+  instance; the login page's reload is develop's behaviour), down from 3.
+
+### Does this PR stop the reload on every sub-board tap? (in-app, 2026-12-06, `cache-flow-check.js`)
+
+| Taps (own boards' requests) | develop | branch |
+|---|---|---|
+| Basic: enter, each folder tap | 1 + 1 per tap (`tree?offset=0`) | 0 |
+| Basic: tap 6 minutes later | 0 | 0 |
+| Modern: enter, each folder tap | 0 | 0 |
+| Modern: tap 6 minutes later (idle, page clock) | root + tree of that folder | **root + tree of that folder (same as develop)** |
+
+The Modern idle case changed since the stage B-D check (which showed 0): the H1 fix ends confirmations 5 minutes after
+the last check, and Modern reads the cache before the tap's background check answers. Active sessions renew every 4
+minutes on board opens, so taps stay request-free; the first tap after more than 5 idle minutes fetches that folder.
