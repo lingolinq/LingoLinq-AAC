@@ -491,3 +491,22 @@ to stay under the round cap.
     real fix is to make `board.index` inset-aware like Basic. Follow-up.
   - PLAUSIBLE: on Basic, the sidebar tease is inset only when the header has `#speak`.
   - Fixed: a stale `app.scss:9929` reference in a `board/index.js` comment.
+
+### Canonical reviews, round 4 (2026-12-06)
+
+- `REVIEWED=range origin/develop (835da73f0a5ca6180e6a5dad5027cfbfc52a5fc1) ... traci/fix/mobile-ui-issues (c9726a0016bb01725173c88455014f85c5660155) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+  - `/review-pr`: Approve with follow-ups.
+  - `/adversary-review`: ship.
+  - Neither found anything to fix before merge.
+- No new findings. The follow-ups are already recorded:
+  - The legacy board page is not inset-aware, as on develop.
+  - The System Settings intro is split across two keys.
+  - The keyboard-skip check, as on iPhone.
+  - The 750px breakpoints.
+- `/review-pr` also showed that the "tease inset only with #speak" note does not hold: the tease renders only in speak
+  mode (`application.hbs:1712`), where the inset rule applies. Dropped.
+- The full-suite run started on ae91617ee aborted after 71 and 56 tests: a browser timeout caused by filtered
+  `ember test` runs I started alongside it. It says nothing about the code; the suite is re-running on c9726a001
+  alone.
+- Full frontend suite at c9726a001, run alone: 5,562 tests, 0 failed, 37 skipped, 5 todo. These are the same skip and
+  todo counts as every earlier run.
