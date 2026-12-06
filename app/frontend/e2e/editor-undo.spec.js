@@ -1,0 +1,115 @@
+// Board editor Undo and Redo change what Save stores (docs/task-management/2026-12-06_editor-undo-save.md).
+// Before the fix, Modern brought an undone label edit straight back (its shift observer relabels the
+// buttons from board.buttons, which undo did not put back), and an undone CLEARED label made Save drop
+// the button. Basic is covered as a guard. LOCAL dev stack only; users are synthetic.
+// Seed first:  DB_USER=... bin/rails runner app/frontend/e2e/support/users-save-waits.rb
+// Run:         cd app/frontend && npx playwright test --project=editor-undo
+
+const { test, expect } = require('@playwright/test');
+const { assertLocalStack, signIn } = require('./support/local-session');
+
+test.beforeAll(assertLocalStack);
+
+const VIEWS = [
+  {
+    name: 'Modern',
+    user: 'e2e_save_waits_modern',
+    async openEdit(page) {
+      await page.goto(`/${this.user}/board-detail/save-waits/edit`);
+      await expect(page.locator('.md-board-edit-session')).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator(this.button(4))).toBeVisible({ timeout: 90_000 });
+    },
+    button: (id) => `.md-board-detail-symbol-card[data-id="${id}"]`,
+    label: (id) => `.md-board-detail-symbol-card[data-id="${id}"] input.md-board-detail-symbol-card__label-input`,
+    async undo(page) {
+      const toggle = page.locator('[data-bd-action="toggle_right_panel"]');
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') { await toggle.click(); }
+      await page.locator('[data-bd-action="undo_edit"]:visible').first().click();
+    },
+    async redo(page) {
+      await page.locator('[data-bd-action="redo_edit"]:visible').first().click();
+    },
+    async save(page) {
+      await page.locator('.md-board-edit-session button', { hasText: /^\s*Save\s*$/ }).first().click();
+      const confirm = page.locator('.modal', { hasText: /save your changes/i });
+      await expect(confirm).toBeVisible({ timeout: 10_000 });
+      await confirm.getByRole('button', { name: 'Save', exact: true }).click();
+    },
+  },
+  {
+    name: 'Basic',
+    user: 'e2e_save_waits_basic',
+    async openEdit(page) {
+      await page.goto(`/${this.user}/board/save-waits`);
+      const editBoard = page.locator('a:visible', { hasText: 'Edit Board' });
+      await expect.poll(async () => (await editBoard.count()) || (await page.evaluate(() => !!window.LingoLinq.appState.get('speak_mode'))),
+        { timeout: 60_000 }).toBeTruthy();
+      if (!(await editBoard.count())) {
+        await page.locator('#identity_button').click();
+        await page.locator('.dropdown-menu a', { hasText: 'Exit Speak Mode' }).click();
+      }
+      await editBoard.first().click();
+      await expect(page.locator('button.btn-primary', { hasText: /^\s*Save\s*$/ })).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator(this.button(4))).toBeVisible({ timeout: 90_000 });
+    },
+    button: (id) => `.button[data-id="${id}"]`,
+    label: (id) => `.button[data-id="${id}"] input.button-label`,
+    async undo(page) {
+      await page.locator('button:visible', { hasText: /^\s*More\s*$/ }).first().click();
+      await page.locator('a[role="menuitem"]:visible', { hasText: /^\s*Undo\s*$/ }).first().click();
+    },
+    async redo(page) {
+      await page.locator('button:visible', { hasText: /^\s*More\s*$/ }).first().click();
+      await page.locator('a[role="menuitem"]:visible', { hasText: /^\s*Redo\s*$/ }).first().click();
+    },
+    async save(page) {
+      await page.locator('button.btn-primary', { hasText: /^\s*Save\s*$/ }).first().click();
+    },
+  },
+];
+
+async function savedLabel(page, view) {
+  return page.evaluate(async (key) => {
+    const res = await window.persistence.ajax(`/api/v1/boards/${key}`, { type: 'GET' });
+    const btn = (res.board.buttons || []).find((b) => String(b.id) === '4');
+    return btn ? (btn.label || '') : 'button missing';
+  }, `${view.user}/save-waits`);
+}
+
+async function editLabel(page, view, typed) {
+  // Modern clears the undo history once more shortly after edit mode opens (editManager.clear_history);
+  // an edit made before that is not undoable. Let the page settle first, as a person would.
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1500);
+  const field = page.locator(view.label(4));
+  await field.click();
+  await field.fill(typed);
+  await field.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.editManager.get('history').length)).toBe(1);
+}
+
+for (const view of VIEWS) {
+  for (const typed of ['dogx', '']) {
+    test(`${view.name}: Undo of a label changed to "${typed}" is what Save stores`, async ({ page }) => {
+      await signIn(page, view.user, 'users-save-waits.rb');
+      await view.openEdit(page);
+      await editLabel(page, view, typed);
+      await view.undo(page);
+      await expect(page.locator(view.label(4))).toHaveValue('dog');
+      await view.save(page);
+      await expect.poll(() => savedLabel(page, view), { timeout: 20_000 }).toBe('dog');
+    });
+  }
+
+  test(`${view.name}: Redo after Undo is what Save stores`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await editLabel(page, view, 'dogx');
+    await view.undo(page);
+    await expect(page.locator(view.label(4))).toHaveValue('dog');
+    await view.redo(page);
+    await expect(page.locator(view.label(4))).toHaveValue('dogx');
+    await view.save(page);
+    await expect.poll(() => savedLabel(page, view), { timeout: 20_000 }).toBe('dogx');
+  });
+}
