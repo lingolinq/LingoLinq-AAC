@@ -80188,7 +80188,10 @@ span.md-board-detail-modeling-btn--badge {
    EDGE TO EDGE (2026-12-04, requested: the board preview details "should expand to fit the whole
    page" at every screen size, with no page background behind it). The insets were 12px, which
    left a frame of page showing round the card; they are 0 now, and the content box below drops
-   the rounded corners, border and shadow that only made sense on a floating card. */
+   the rounded corners, border and shadow that only made sense on a floating card. The installed
+   iOS app draws under the status bar (viewport-fit=cover), so the content box pads by the safe-area
+   insets to keep the close button and the action row clear of the status bar and home indicator;
+   the insets are 0 in a browser. */
 .md-board-details-modal__dialog.md-board-details-modal__dialog {
   position: fixed !important;
   top: 0 !important;
@@ -80208,6 +80211,8 @@ span.md-board-detail-modeling-btn--badge {
      Body scrolls when content exceeds the available height. */
   height: 100%;
   max-height: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   border-radius: 0;
   border: 0;
   background: #fff;

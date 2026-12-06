@@ -212,3 +212,26 @@ Ran the canonical `/adversary-review` (ai-company-brain `agents/adversary.md`, r
 - **H, 320px Basic overflow: fixed.** The <=400px label rule (app.scss, `.md-home-boards-picker__category-label` in the `max-width: 400px` block) gained `overflow-wrap: break-word` and `hyphens: auto` (plus `-webkit-`). Measured on injected tile markup with the real CSS: at 320 and 340 in Basic the spill is gone (the long word wraps inside the tile); 360, 375 and 400 in Basic, and every width in Modern, are unchanged (no new breaks). Headless Chromium showed the break without a hyphen ("Communicati / on"); its build lacks hyphenation dictionaries. Whether iOS Safari and Android Chrome show "Communi-cation" was NOT checked (WebKit would not launch here); the no-hyphen break is the fallback.
 - **C, Beta tab hide: moved into the tab's own rules.** The `.app-navbar__inner > ...` hides near the phone navbar block are gone; `.beta-feedback-drawer-tab--navbar` now nests `@media (max-width: 900px) { display: none }` and `--classic-top` nests the same at 767px. Only the base `.beta-feedback-drawer-tab { display: inline-flex }` sets display on the tab, earlier in source at the same weight, and both variants are only ever direct children of `.app-navbar__inner` (components/app-navbar.hbs:70), so behaviour is unchanged. Re-measured signed in: Modern tab hidden 767-900, shown 901+; Basic hidden at 767, shown 768+; drawer at 850 lists Beta feedback in both.
 - **Probe flaw found and corrected:** tabchk.js judged visibility by `offsetParent`, which is null for the fixed-position Basic tab, so it reported "none" in Basic at every width. The earlier "Basic is unchanged" note rested on that probe. Re-measured with display plus on-screen size, and checked overlap directly: the Basic tab hits no navbar control at 768, 800, 850, 900, 1024 or 1280 on /board-picker, /example and /search/core.
+
+## PR #1483 reviews (2026-12-06)
+
+- Senior-dev `/review-pr`: `REVIEWED=PR lingolinq/LingoLinq-AAC#1483 at a85b64525cdc559f556eaef333ada73f058edec3`, approve with follow-ups.
+- Codex connector: one P1, "Keep preview controls below the iOS safe area" (app.scss:80194).
+- Each finding re-verified by a separate agent; spot-checked by the session:
+  - **Close button under the iOS status bar: UPHELD as worse in this PR, blocking.** The dialog insets went 12px -> 0 and the content border was dropped, so the 48px close button moved from y=31-79 to y=18-66. No Ember CSS uses `env(safe-area-inset-top)`. The installed app draws under the status bar (`viewport-fit=cover` in every lingolinq_mobile `ios/App/App/public/index.html:8`; no `contentInset`). Clear area below the inset, before -> after: notched (47px) 32 -> 19px, with the centre now covered; Dynamic Island (59px) 20 -> 7px. During loading the overlay covers the action row, and the PR lengthens loading on phones, so the X is often the only exit. Issue #1202 (safe area) is pre-existing, and its branch's `.modal` padding would not move this fixed dialog.
+  - Refuted: a stale `start_home_tour` firing on another page (gates equivalent; a classic observer does not fire on mount); `.modal-dialog > .ember-view` rounding (0 matches in the live DOM; corners square); leftover `include_canvas` readers (none).
+  - #1484 lower-specificity padding: refuted. All 438 compiled `!important` padding selectors were tested live against the shell; only (0,1,0) and (0,2,0) rules match.
+- CI green on both PRs (full Ember and RSpec shards).
+
+### Close button fix (2026-12-06, Traci: "proceed with 1483's fix")
+
+- `app.scss`, the original `.md-board-details-modal__content` rule: `padding-top: env(safe-area-inset-top, 0px)` and
+  `padding-bottom: env(safe-area-inset-bottom, 0px)`. Padding on the white content box, not a dialog offset, so the
+  white still runs under the status bar. The bottom inset is the same class (the 12px inset also cleared the home
+  indicator a little).
+- Verified with Playwright (scratchpad `bp/safe.js`), preview open on /board-picker:
+  - No inset (any browser), 390x844 and 1280x800: content padding 0, close button y=18-66, action rows at the same
+    y as before; no horizontal scroll. Web unchanged.
+  - Simulated iPhone inset through CDP `Emulation.setSafeAreaInsetsOverride` (top 59, bottom 34): header starts at
+    59, close button y=77-125 (fully below the status bar), last action row ends at 766 of 810 usable.
+- Not checked on a device.
