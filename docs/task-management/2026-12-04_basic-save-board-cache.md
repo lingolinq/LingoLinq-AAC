@@ -399,3 +399,25 @@ file:line before fixing.
   came from develop's #1483; this branch does not touch that file. PR body updated (stages, review-fix table, fix
   status, Not covered, follow-up drafts). CI started on 549e40b8f. Left: step 8 (in-app check after the fixes) and a
   review covering the new commits (Codex reviews on an `@codex review` comment: ask Traci first).
+
+### In-app check after the review fixes (step 8, 2026-12-06; branch 549e40b8f on :8191, develop baseline on :8192)
+
+Scratch script `~/lingolinq-handoff/2026-12-05-board-cache/entry-check.js` (not committed), synthetic users from the
+seed script, three entries per run after a 10 s sign-in, entry time = board's first card visible. The page-limit and
+failure cases use Playwright route rewrites of `/tree?offset=N` (a 4-board seed set cannot reach 10 pages): every page
+claims another page follows; every page answers 503; every page never answers.
+
+| Scenario | Branch, Modern | Branch, Basic | develop |
+|---|---|---|---|
+| Re-entry 6 minutes later (page clock) | 67 ms; 1 revisions check + root + whole tree again (known follow-up) | 94 ms; 1 revisions check, no board request | Modern same downloads; Basic none |
+| Set over the page limit | sign-in 14 pages (4 warm + 10 set); entries 25-36 ms, no page request | sign-in 10 pages; entries 17-42 ms, none | no set loads |
+| Every page 503 | entries 23-46 ms; one page on entry 1, none after | same | similar |
+| Pages never answer | entries 21-35 ms; no hold | 14-29 ms; no hold | no holds |
+
+- No entry on the branch was held in any scenario (the A1 and A2 symptoms are gone in the app). Modern shows the
+  "Loading" substate for a moment on a 6-minute re-entry on both builds (pre-existing).
+- Observation: sign-in makes 3 `board_revisions` checks within about 10 s on the branch (none on develop): the forced
+  sign-in check plus route opens. Light requests; listed as a follow-up, not changed here.
+- First run's request filter matched usernames only and hid the checks (they use the user id); fixed and the branch
+  re-entry runs repeated.
+- CI on 549e40b8f: 18 passed, 4 skipped, none failed.
