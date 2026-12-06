@@ -138,8 +138,9 @@ Codex connector review.
 1. Medium: nothing pinned that the 0-hour exemption is owner-only (a mutant dropping
    `reader == self.user && true_reader == reader` passed all 897 related examples). Test added (alert_spec:153).
 2. Medium: the owner at a non-zero cutoff loses quotes of notes older than the cutoff in their own inbox. Traci
-   (2026-12-04): follow best practice. Decision: **the owner is exempt only at a 0-hour cutoff**, the one rule the
-   logs list (`logs_controller.rb:87`), the reply page and reply emails already use. This corrects the 2026-12-01
+   (2026-12-04): follow best practice. Decision: **the owner is exempt only at a 0-hour cutoff**, the rule the
+   logs list uses (`logs_controller.rb:87`). This PR extends it to the reply page and reply emails, which on develop
+   applied the cutoff to the owner with no exemption (corrected 2026-12-06 after red-team round 2). This corrects the 2026-12-01
    wording "the owner always sees them": that was about the 0-hour case. Pinned (alert_spec:168).
 3. Low (pre-existing, broader reach than reported): the log page hid the quote but kept `prior_record_code`. Through
    the ordinary reply flow (`LogSession.message`), a co-supervisor's log JSON carried a shared sentence's code with its
@@ -170,3 +171,38 @@ same ten files on develop gave 949, 0; a second full run on the branch gave **97
 The test depends on a queued job not running yet (lines 3710-3712); the cause of the one failure is not established
 (no other rspec or worker process was running at the second run). It touches board sharing, not quotes. Recorded as
 an unexplained one-off, not a regression.
+
+## PR #1486: CI failure, red-team round 2 and fixes (2026-12-06)
+
+- **CI `rspec-shard-3` failed on three `spec/models/user_spec.rb` tests** (`:4080` avatar URL on a contact note,
+  `:4146` reply avatars, `:4165` malformed `prior_contact`). They built alert and log JSON with no viewer and no
+  `prior_record_code`, which the fix now hides. My local related set had never included `user_spec.rb`; it is in the
+  set from now on. **Traci approved (2026-12-06) a setup-only change**: each test now names a real quoted note and
+  passes the owner as the viewer; every assertion is unchanged.
+- **Red-team round 2** (`/adversary-review` at 26dbea903): approve with conditions, no Critical or High. All five
+  round-1 fixes verified. New findings, each re-checked at file:line:
+  1. Medium, fixed: a reply whose quote is refused at save time keeps only `prior_record_code`
+     (`log_session.rb:1243`, saved at `:1364`); no test covered that shape, so dropping
+     `|| json['note']['prior_record_code']` from the log-page gate passed every test. New test
+     (logs_controller_spec "drops the record code of a reply that saved only the code"); the mutant now fails it (got
+     the sentence code).
+  2. Low, follow-up: a text-valued per-supervisor cutoff (`logging_permissions[id]['cutoff']` stored as a String)
+     raises in `readable_by?` (`cutoff.hours`). logs#index already failed on the same data; this PR makes the inbox
+     reach it for quoted alerts. Not fixed here.
+  3. Low, follow-up: on the log page, passing `true_user` through (logs#index, logs#show, `log.rb`) and the
+     `true_reader == reader` half of the owner exemption are not pinned. No leak today (act-as is refused on a private
+     containing log before the gate). Not fixed here.
+  4. Low, fixed: the 0-hour wording said the reply page and emails "already use" the exemption; on develop they did not
+     (`readable_by?` with no exemption, develop `log_session.rb:1280`). This PR extends it to them. Corrected above and
+     in the PR body.
+- **Runs at cd4abae67** (related set plus `user_spec.rb`): 1466 examples, 11 failures, 17 pending. The 11 are
+  `add_premium_voice` and `track_protected_source` tests asserting `AuditEvent.count` (got 2 or 3); `audit_events` is
+  empty outside a run, and `user_spec.rb:5094` fails the same way alone on develop (b58bf1c12). A local-environment
+  difference, not this PR; CI ran the file with only the three quote failures above. The three changed tests and the new
+  code-only test pass.
+- **Lint report on develop (`closeDrawerAndStartTour`, from #1483): not a develop problem.** Develop's CI ESLint gate
+  at b58bf1c12 reported no new findings. The action is wired (phone drawer "Take a tour" ->
+  `onCloseDrawerAndStartTour` -> `send('closeDrawerAndStartTour')`). `lingolinq/no-orphaned-action` indexes the
+  `app/` tree beside the rule file, so run from a checkout behind develop (the main checkout was 11 commits behind) it
+  flags the action. No change made.
+- Slip (recorded): a stray `cat >>` with no input hung one command; it created an empty file, which was removed.
