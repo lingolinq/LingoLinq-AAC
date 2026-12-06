@@ -449,3 +449,22 @@ claims another page follows; every page answers 503; every page never answers.
 The Modern idle case changed since the stage B-D check (which showed 0): the H1 fix ends confirmations 5 minutes after
 the last check, and Modern reads the cache before the tap's background check answers. Active sessions renew every 4
 minutes on board opens, so taps stay request-free; the first tap after more than 5 idle minutes fetches that folder.
+
+### Modern idle tap (Traci 2026-12-06: fix it, only if it is real)
+
+- Real: with a real 6 min 10 s idle (no clock shift; `REAL_IDLE=370` in `cache-flow-check.js`), the first Modern
+  folder tap made a revisions check and fetched the folder again (`tree?root_only=1`, `tree?offset=0`).
+- Facts: the route reads `boardDetailCache.get(board_key)` (`routes/user/board-detail.js` `_model_from_cache_or_server`),
+  which treats a lapsed entry as missing, right after `check_revisions` starts the check in `model` (CONFIRMED). Entry
+  shapes: fresh; lapsed and named at its revision by the last answer; lapsed and not named; no revision; missing. Only
+  the second can be confirmed by the answer.
+- Fix: `boardDetailCache.await_confirmation(key)` returns a promise that waits for the in-flight check (at most
+  `REVISIONS_WAIT_MS`, 1 s) only for that shape, otherwise null; the Modern model waits on it before reading the cache.
+  `_named_at_revision` is shared with `_answer_can_confirm`.
+- Red 4 of 4 (route: the folder fetched again; util: no such function). First green run: 489 of 490, the develop test
+  "two overlapping navigations: an abandoned board cannot paint over the next one" failed: an always-on promise step
+  started navigation A's request a tick late, after the test's stand-in changed. Not edited (Rule #0.14); the code now
+  returns null when nothing waits, so the request starts in the same turn as before. Green: 490 of 490 (filter plus
+  `device copy`). Mutants: route not waiting (route test), named rule removed (not-named test, timed out), cap removed
+  (cap test, timed out): each red on its own test.
+- In the app after the fix (real 6 min 10 s idle): the tap made only the revisions check, no board request, 81 ms.
