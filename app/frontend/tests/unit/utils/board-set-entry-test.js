@@ -112,6 +112,43 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.ok(Date.now() - started < 1000, 'answered at once');
   });
 
+  // A1 (adversarial review of the review fixes): Modern starts its own background warm on every entry whose root is
+  // not cached (routes/user/board-detail.js requestTree, then warmFullTreeInBackground), so the "already tried" mark
+  // has to hold while that warm is in flight too.
+  test('a set that stopped at the page limit does not hold an entry while a background warm runs', async function(assert) {
+    pages = {};
+    for (var i = 0; i < 12; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.strictEqual(requests.length, 10, 'the first entry stopped at 10 pages');
+    requests = [];
+    // The root comes back root-only (as Modern's /tree?root_only=1 stores it) and its background warm hangs on page 0.
+    boardDetailCache.set({ id: '1_1', key: 'ex/home', buttons: [] }, { force: true, root_only: true });
+    chainPersistenceAjax(function(url) {
+      var m = url.match(/\/api\/v1\/boards\/ex\/home\/tree\?offset=(\d+)/);
+      if (m) { requests.push(Number(m[1])); return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    boardDetailCache.warm_full_tree_if_root_only('ex/home');
+    var started = Date.now();
+    var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.ok(Date.now() - started < 1000, 'answered at once');
+    assert.true(result.attempted, 'the earlier attempt is honoured');
+    assert.deepEqual(requests, [0], 'only the background warm asked for a page; no second set load');
+  });
+
+  test('two entries during one page-limited set load start only one set load', async function(assert) {
+    pages = {};
+    for (var i = 0; i < 12; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    await RSVP.all([boardDetailCache.load_set('ex/home'), boardDetailCache.load_set('ex/home')]);
+    assert.strictEqual(requests.length, 10, '10 pages, not a second run of 10 after the first');
+  });
+
   test('phones and tablets load at most 5 pages of a set', async function(assert) {
     stub(capabilities, 'mobile', true);
     pages = {};
@@ -132,9 +169,52 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     var first = await boardDetailCache.load_set('ex/home');
     assert.false(first.complete, 'the first attempt failed on page 2');
     requests = [];
-    var second = await boardDetailCache.load_set('ex/home');
-    assert.deepEqual(requests, [0, 2], 'from the first page, not from page 2');
-    assert.true(second.complete);
+    // A2: right after a failure an entry does not try again (test below), so this one comes after the retry gap.
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 3 * 60 * 1000; };
+    try {
+      var second = await boardDetailCache.load_set('ex/home');
+      assert.deepEqual(requests, [0, 2], 'from the first page, not from page 2');
+      assert.true(second.complete);
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  // A2 (adversarial review of the review fixes): with the server failing or silent, entries stop waiting for the set.
+  test('a set whose load failed does not hold the next entry and is not asked for again at once', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    var first = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.false(first.complete, 'the first entry gave up on the failed page');
+    requests = [];
+    var started = performance.now();
+    var second = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.false(second.complete);
+    assert.ok(performance.now() - started < 1000, 'answered at once');
+    assert.deepEqual(requests, [], 'no page asked for again');
+  });
+
+  test('a set load still hanging after the entry budget does not hold the next entry', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    var first = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 50 });
+    assert.true(first.timed_out, 'the first entry ran out of budget');
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 9000; };
+    try {
+      var started = performance.now();
+      var second = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.false(second.complete);
+      assert.ok(performance.now() - started < 1000, 'answered at once');
+    } finally {
+      Date.now = real_now;
+    }
+    assert.deepEqual(requests, [0, 2], 'no new page request');
   });
 
   test('the budget ends the wait; the loading carries on', async function(assert) {

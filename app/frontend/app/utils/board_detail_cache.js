@@ -1225,18 +1225,19 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; }
 
 function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
   var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
   var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
-  if (max_pages_override) { state.pages = 0; state.failures = 0; state.resume = 0; } // a set load records the whole set, so it starts at page 0
+  if (max_pages_override) { state.pages = 0; state.resume = 0; } // a set load records the whole set, so it starts at page 0; failures carry over, so a set that keeps failing reaches the stop below
   var offset = state.resume || 0;
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
+  var started_at = _warm_started_at[key] = _now();
   var finish = function(partial) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
@@ -1280,11 +1281,15 @@ function _warm_tree_pages(cache, key, max_pages_override) {
       if (generation !== _cache_generation) { return { warmed: false }; }
       state.failures += 1;
       state.resume = offset;
+      _warm_failed_at[key] = _now();
       if (state.failures >= TREE_WARM_MAX_FAILURES) { return finish(true); }
       return { warmed: false };
     });
   };
-  return step();
+  var run = step();
+  var settle = function() { if (_warm_started_at[key] === started_at && generation === _cache_generation) { delete _warm_started_at[key]; } };
+  run.then(settle, settle);
+  return run;
 }
 import capabilities from './capabilities'; // at the end, like the imports above it, so the lint baseline rows keep their lines
 
@@ -1392,6 +1397,20 @@ var SET_MAX_PAGES_MOBILE = 5; // phones and tablets keep a lower page limit (cap
 var SET_REFRESH_ALONE_MAX = 20; // up to this many missing boards of a loaded set are fetched one by one, not as the whole tree
 var _loaded_sets = {};
 var _set_attempted = {};
+/* A SILENT SERVER DOES NOT HOLD EVERY ENTRY (A2 in the task log). A page warm records when it started and when one of
+   its pages last failed; an entry does not wait, and starts no set load, while a warm for the key failed within
+   SET_RETRY_GAP_MS or has been running for longer than the entry budget (a request that hangs: persistence.ajax can
+   take up to 45 s to give up). The board shows from what is cached and the folders load on tap, as before stage C. */
+var SET_RETRY_GAP_MS = 2 * 60 * 1000;
+var _warm_started_at = {};
+var _warm_failed_at = {};
+function _set_unreachable(key, inflight_key) {
+  var now = _now();
+  var failed = _warm_failed_at[key];
+  if (failed && now >= failed && now - failed < SET_RETRY_GAP_MS) { return true; }
+  var started = _inflight[inflight_key] && _warm_started_at[key];
+  return !!(started && now - started >= SET_ENTRY_BUDGET_MS);
+}
 function _set_loaded(key) {
   var members = key && _loaded_sets[key];
   if (!members || !members.length) { return false; }
@@ -1409,7 +1428,8 @@ function _load_set(cache, key) {
     return RSVP.resolve({ complete: false, refreshing: true });
   }
   // Already tried and stopped at the page limit (or too big for the cache): do not hold the entry again.
-  if (_set_attempted[key] && !_inflight[inflight_key]) { return RSVP.resolve({ complete: false, attempted: true }); }
+  if (_set_attempted[key]) { return RSVP.resolve({ complete: false, attempted: true }); } // whether or not a warm is in flight: Modern starts one on every uncached entry
+  if (_set_unreachable(key, inflight_key)) { return RSVP.resolve({ complete: false, unreachable: true }); }
   var start = function() {
     var req = _inflight[inflight_key];
     if (!req) {
@@ -1422,7 +1442,7 @@ function _load_set(cache, key) {
   };
   var running = _inflight[inflight_key];
   // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
-  var first = running ? running.then(function() { return _set_loaded(key) ? null : start(); }) : start();
+  var first = running ? running.then(function() { return (_set_loaded(key) || _set_attempted[key] || _set_unreachable(key, inflight_key)) ? null : start(); }) : start();
   return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
 }
 
@@ -1444,7 +1464,7 @@ function _load_home_sets(cache, lookups, pipeline_opts) {
     });
   }, RSVP.resolve()).then(null, function() { return null; });
 }
-import { wait_for_set } from './board_set_entry'; // last, so the lint baseline rows above keep their lines
+import { wait_for_set, SET_ENTRY_BUDGET_MS } from './board_set_entry'; // last, so the lint baseline rows above keep their lines
 
 /* The boards of a loaded set that are missing or no longer usable (dropped by a save or a revision change, or expired),
    fetched in the background: one by one (GET /api/v1/boards/:key, into the cache and the store, as a page of the warm

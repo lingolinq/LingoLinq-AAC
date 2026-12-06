@@ -135,6 +135,52 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // A1 (adversarial review of the review fixes): a set larger than the page limit is held for once, not on every entry,
+  // although every entry whose root is not cached starts Modern's own background warm.
+  test('a set that stopped at the page limit is not held for again on the next entry', async function(assert) {
+    var hang = false;
+    this.handlers.push(function(url) {
+      if (/\/boards\/me\/board\/tree\?root_only=1/.test(url)) { return RSVP.resolve({ root: { board: board('me/board', '1_7') } }); }
+      var m = url.match(/\/boards\/me\/board\/tree\?offset=(\d+)/);
+      if (!m) { return undefined; }
+      if (hang) { return new RSVP.Promise(function() {}); }
+      var n = Number(m[1]);
+      var page = { descendants: [{ board: board('me/p' + n, '3_' + n) }], next_offset: n + 1 };
+      if (n === 0) { page.root = { board: board('me/board', '1_7') }; }
+      return RSVP.resolve(page);
+    });
+    await this.route.model({ boardname: 'board' }, ENTRY);
+    await settled();
+    assert.false(boardDetailCache.set_loaded('me/board'), 'the set is larger than the page limit');
+    boardDetailCache.invalidate('me/board');
+    hang = true;
+    var done = false;
+    var model = this.route.model({ boardname: 'board' }, ENTRY).then(function(r) { done = true; return r; });
+    await wait(1000);
+    assert.true(done, 'the second entry resolved within a second');
+    var record = await model;
+    assert.strictEqual(record ? record.get('key') : null, 'me/board');
+  });
+
+  // A2 (adversarial review of the review fixes): with the set's pages failing, later entries neither wait nor load it.
+  test('a set whose pages fail is not held for again on the next entry', async function(assert) {
+    this.handlers.push(function(url) {
+      if (/\/boards\/me\/board\/tree\?root_only=1/.test(url)) { return RSVP.resolve({ root: { board: board('me/board', '1_7') } }); }
+      if (/\/boards\/me\/board\/tree\?offset=/.test(url)) { return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    await this.route.model({ boardname: 'board' }, ENTRY);
+    await settled();
+    boardDetailCache.invalidate('me/board');
+    var before = pages(this);
+    var started = performance.now();
+    var record = await this.route.model({ boardname: 'board' }, ENTRY);
+    assert.ok(performance.now() - started < 1000, 'the second entry resolved within a second');
+    await settled();
+    assert.strictEqual(record ? record.get('key') : null, 'me/board');
+    assert.ok(pages(this) - before <= 1, 'at most Modern\'s own background warm asked for a page; no set load');
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {
