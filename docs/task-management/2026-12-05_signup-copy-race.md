@@ -220,3 +220,27 @@ Every follow-up was checked. Traci's rule (2026-12-05) is to change only real, r
     (`board-selection-tool.js:374`) and the simple header's "Make This my Home Board" (`application.js:1042`). So
     picking Vocal Flair 60 there duplicates the signup copy whatever the timing. Traci (2026-12-06): fix it in #1102
     unit B, which reworks these callers. It's posted on #1143.
+
+## Correction (2026-12-06): the `copy_home_board` duplicate path is unreachable
+
+The "setup's board choice and Make This my Home Board duplicate the signup copy" finding, recorded above as
+CONFIRMED-ERROR from the review verification, was wrong. That path can't be reached:
+- `/setup` redirects in `beforeModel`: the wizard was retired on 2026-08-15 (`routes/setup.js:10-21`, `:42`).
+- `/search/home` redirects to the board picker in `beforeModel` (`routes/home-boards.js:14-16`).
+- "Make This my Home Board" renders only under `simple_board_header`. That's set to true only in those two routes'
+  `setupController` (`routes/setup.js:57`, `routes/home-boards.js:19`), which never runs. Every other write sets it
+  false (`services/app-state.js:797`, `controllers/application.js:1015`).
+- So both callers of `user.copy_home_board` (`board-selection-tool.js:374`, `application.js:1042`) are dead code.
+
+The verifier that called it reachable missed the route guards. It was caught by a later verification of the C1
+review's findings.
+
+Outcome (Traci, 2026-12-06):
+- #1482 stays as it was already pushed and reviewed: the signup-race fix, which closes #1143, since the setup path
+  isn't live.
+- Parts 2 and 3 and C1 are kept off the PR, on these local backup branches:
+  - `backup/1482-reuse-swap-146268505`: reuse plus swap, blocked by review
+  - `backup/1482-home-copy-question-0272cf624`: the question
+  - `backup/1482-copy-home-board-reuse-56c1f889d`: C1, `copy_home_board` reuses as is, reviewed and approved
+  - If the setup wizard is ever revived, C1 is the piece to bring back.
+- The two #1143 comments that called the path found, then fixed, are corrected on the issue.
