@@ -81,15 +81,21 @@ module('Unit | Component | copy-board home copies copy the whole set', function(
     component.destroy();
   });
 
-  test('copying the current home board as a new home board: no choice, whole set', async function(assert) {
+  // On the current home board the dialog offers both "Copy as New Home Board" and, under More Options, a plain "Copy
+  // Board & All Linked Boards" (copy-just-this-board.hbs). The choice stays for the plain copy; the home copy ignores
+  // it and copies the whole set, and a deselected top board never blocks it.
+  test('copying the current home board: the choice stays for the plain copy; the home copy is the whole set', async function(assert) {
     var component = await dialog(this.owner, RSVP.resolve(hierarchyWithChildDeselected()));
     // Set as the user lookup sets it (copy-board.js user_board); that observer does not run for the value init sets.
     component.set('home_board', true);
-    assert.false(component.get('show_copy_hierarchy'));
+    assert.true(component.get('show_copy_hierarchy'), 'the choice is offered (it applies to the plain copy)');
     component.send('tweakBoard', 'links_copy_as_home');
     await settled();
-    assert.true(this.closed[0].skip_hierarchy_picker);
-    assert.strictEqual(this.closed[0].board_ids_to_copy, undefined);
+    assert.true(this.closed[0].skip_hierarchy_picker, 'home copy: no second picker');
+    assert.strictEqual(this.closed[0].board_ids_to_copy, undefined, 'home copy: the whole set');
+    component.send('tweakBoard', 'links_copy');
+    await settled();
+    assert.deepEqual(this.closed[1].board_ids_to_copy, ['root-board'], 'plain copy: the selection');
     component.destroy();
   });
 

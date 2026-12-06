@@ -107,3 +107,20 @@ Every unit is traced from a live entry point before it's built:
 the home copy isn't blocked. A mutation removing `copy_full_set_disabled`'s `home_copy` term turns it red.
 copy-board 22 of 22, copying-board 10 of 10, `lint:js:ci` passes. Rebased on develop `f7aece0e3` (which includes
 #1481 and #1482).
+
+### Unit A review (senior-dev, `REVIEWED=range origin/develop (f7aece0e3) ... traci/fix/home-copy-whole-set (61f9a4f1d)`)
+
+Approve with follow-ups, nothing blocking. Each follow-up was checked against the code before any change:
+- **CONFIRMED, real, fixed.** On the current home board, More Options offers a plain "Copy Board & All Linked Boards"
+  (`links_copy`, `copy-just-this-board.hbs:7-8`). Hiding the board choice whenever `home_board` was true took the
+  choice away from that plain copy. The fix: `home_copy` is `set_as_home` only, where the home copy is the only
+  full-set copy. On the current home board the choice stays, the home button ignores it (`tweakBoard`), and that
+  button no longer takes `copy_full_set_disabled` (`copy-board.hbs:197`). My own new test for that case was
+  corrected to pin this (red before the fix: "the choice is offered"), and now also pins that the plain copy keeps the
+  selection.
+- Refuted: the linked-copy hint text doesn't refer to a choice below (`copy_downstream_board_links`).
+- Refuted: the whole-set payload loses nothing compared with an untouched selection. The copy dialog loads its tree
+  with no options that leave boards out (`copy_hierarchy_loader.js:67-70`). Only duplicate links are marked disabled.
+- Test gaps (polling in the test helper, no untick test, `home_board` set directly), recorded, not changed.
+
+copy-board 22 of 22, copying-board 10 of 10, `lint:js:ci` and `lint:hbs` pass.

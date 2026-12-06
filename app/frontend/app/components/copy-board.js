@@ -138,10 +138,13 @@ export default Component.extend({
     return !this.get('home_copy') && !!this.get('show_board_picker') && !!this.get('hierarchy.root_deselected');
   }),
 
-  // A home-board copy copies the whole set (#1102, Traci 2026-10-01): its only full-set button is the home one, so the
-  // board choice is hidden, and a selection made before "Set as My Home Board" was ticked neither applies nor disables it.
-  home_copy: computed('set_as_home', 'home_board', function() {
-    return !!this.get('set_as_home') || !!this.get('home_board');
+  // A home-board copy copies the whole set (#1102, Traci 2026-10-01). With "Set as My Home Board" ticked the home copy is
+  // the only full-set copy offered (copy-board.hbs), so the board choice is hidden, and a selection made before it was
+  // ticked neither applies nor disables it. On the current home board (`home_board`) the choice stays, because More
+  // Options also offers a plain "Copy Board & All Linked Boards" it applies to (copy-just-this-board.hbs); there the
+  // home button ignores it (tweakBoard) and is never disabled by it (copy-board.hbs).
+  home_copy: computed('set_as_home', function() {
+    return !!this.get('set_as_home');
   }),
 
   // Show the linked-board picker under the copy-set hint. Hidden while the
