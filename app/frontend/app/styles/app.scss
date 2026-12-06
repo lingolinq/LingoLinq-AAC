@@ -65253,15 +65253,20 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   padding-top: 0;
   position: relative;
 }
-.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) {
+.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit) {
   padding-top: 2px !important;
   /* Published for .md-board-detail-layout's min-height calc below. That calc sizes
      the layout to the full viewport, but the layout sits INSIDE this padding — so
      without subtracting it the page is always exactly this much taller than the
      screen and scrolls by 2px. Declared here, next to the padding it mirrors, so
-     the two cannot drift apart. Unset (→ 0px fallback) in edit/dark, which have
-     padding-top: 0. */
+     the two cannot drift apart. Unset (→ 0px fallback) in edit mode.
+     DARK SPEAK MODE TOO (2026-12-04): this rule used to skip dark mode along with
+     the background below. The app-wide `.md-shell { padding-top: 3rem !important }`
+     (30px, the root font is 10px) then won in dark mode, and the layout's height
+     calc did not subtract it, so the bottom 30px of the board ran off the screen. */
   --bd-shell-pad-top: 2px;
+}
+.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) {
   /* SPEAK mode: flatten the atmospheric shell gradient (defined on
      .md-shell--board-detail below) to the SAME flat surface as
      .md-board-detail-main. The main is now $brand-charcoal-dark (design pass) —
