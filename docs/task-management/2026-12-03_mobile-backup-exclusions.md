@@ -583,3 +583,99 @@ that label". Android is tabled for a new session (no device).
       10 words and button widths 18 to 60px: no label was left clipped above 9px.
     - Not changed. The unit test added for it passes on the current code, so it is kept as a guard, not a red test.
 - `scripts/speak-label-size-qa.mjs` is still waiting on Traci: rewrite it to the new rule, or retire it.
+
+### Folder-corner markers over labels: work in progress, NOT committed (2026-12-06)
+
+Traci: "make sure the labels shrink to show regardless of folder corners". The corner marker (`.action_container` on
+folder, link, app, integration and webhook buttons, `position: absolute` top-right) covers a label drawn on top.
+
+**Uncommitted in this worktree:** `utils/label_fit.js` (corner room plus Range-based text width, scale-corrected)
+and three corner tests in `tests/unit/utils/label-fit-classic-test.js`.
+- The red run on the committed code fails tests 5 and 6 for the right reason; with the change, 9 of 9 pass and the
+  modifier tests pass.
+- The probe on the real Basic board at 375, 393 and 440px: no label cut, no text under a marker. "Top Page" got padR
+  14px at 11px.
+
+**Not committed, because the local adversary review found:**
+1. **High, CONFIRMED in code and CSS, pixel figures computed not measured.** `cornerInsets` decides the side by
+   comparing the marker with the label's midpoint.
+   - Markers are always pinned right (`.button .action_container { right: 2px }`). A 30px link or app marker on a
+     button about 58px wide crosses the label's midpoint and is treated as a left marker: about 51px of left padding
+     on a 52px label, and the word disappears at the 9px floor.
+   - Fix: take the side from the marker's position in the BUTTON, or always the right given the CSS, and add a narrow
+     button test.
+2. **Medium.** The highlight clone (`services/app-state.js` ~4737, jQuery `.clone()`) copies the inline padding but not
+   the `_lf_corner` expando, so the padding doubles. Fix: record the reserved room in a `data-` attribute that survives
+   cloning, and clear by it.
+3. **Low to Medium.** The padding is `existing + inset`; it should be `max(existing, inset)`, since the inset is
+   measured from the border edge. Dense grids over-shrink.
+4. **Low.** In edit mode `.action` (padding and border) paints below `.action_container`'s box. Include child rects in
+   the marker's area.
+5. **Low.** One style recalc per cornered label: read the padding in the read pass. Stale padding if `link_disabled`
+   is added after render (unverified).
+
+**Also this stretch**, the reason for stopping (Rule #0 item 13):
+- my test fixtures were wrong twice (an unpositioned button; a label at the bottom where I assumed the top);
+- a zsh word-splitting slip, twice;
+- `8a15401bc` was committed without running `lint:js:ci`, which flagged its padded-loop test (`qunit/require-expect`).
+  The fix, `assert.expect`, is in the uncommitted test file.
+
+**Next session:**
+- apply fixes 1 to 4 with red tests, including the narrow button, the clone and padding plus marker;
+- probe the real board at 6 columns with link and app markers;
+- local review, commit;
+- full suite, round 6 of the required reviews;
+- install on the phone.
+
+Still waiting on Traci: delete `scripts/speak-label-size-qa.mjs`.
+
+### Folder-corner markers: finished, slowly (2026-12-06)
+
+Traci: "proceed with the three smaller fixes and implementing the folder-corner fix correctly. move slowly so you don't
+introduce flaws." Each step below had its own test written first and run red before its change, and a run after.
+Runs that collided with another session's tests on port 7357 (`EADDRINUSE`, worktree `LingoLinq-AAC-image-finding`)
+were retried; none is counted.
+
+**Fixes (label_fit.js `applyClassic`)**
+1. Marker side.
+   - The first fix, marker centre against button centre, still failed below about 34px: the third-round review
+     found it, and the 32px test proved it red.
+   - Markers are now always right-hand. Every `.action_container` rule anchors with `right:`; there is no left
+     placement and no RTL board layout. The unreachable left-side code is removed.
+2. Clone doubling. Corner room is marked with a `data-lf-corner` attribute, which `cloneNode` and jQuery `.clone()`
+   carry, and clearing goes by the attribute. The first clone test passed for the wrong reason once fix 3 landed, so
+   it was rewritten: the clone's marker shrinks, and its padding must follow. Falsified with clearing disabled: fails.
+3. `max(own, inset)` instead of `own + inset`.
+4. The marker area is the container rect plus its visible descendants (the edit-mode `.action` paints below the box).
+5. A reach that covers the whole label (room 0 or less) used to skip the label. Now
+   `text > room + FIT_TOLERANCE_PX` applies at any room, and the estimate reaches the 9px floor.
+6. Clearing before the text-only check, and only what the fit wrote: font-size writes are marked `data-lf-size`.
+   - The review's literal suggestion (clear the font unconditionally first) would have wiped every text-only label's
+     build-time size (`capabilities.fit_text`). A new test pins that, and it fails with the unconditional clear.
+
+**Traci's decision for words that cannot fit beside the corner even at 9px: "allow under the corner".**
+- First implemented as "release the room and refit to the full width". Measured on Quick Core 60 at 393px, that grew
+  the words and pushed their last letters under the marker: "help" 12px, 8.6px under; "who" 13px, 9.1px under.
+- Keeping the room and the floor (the word starts at the left edge, the overflow runs under the marker) left less
+  under: "help" 9px, 2.3px; "who" 9px, 1.4px.
+- The release step was removed. The test now asserts 9px, room kept, and starting at the left edge.
+
+**Measured on the real Basic board (Chromium, the app's `--safe-*` unset, insets 0):**
+- CommuniKate, 5 columns, 375/393/440px: nothing cut, nothing under a corner. "Top Page" at 11px beside its marker.
+- Quick Core 60 (10 columns) and 84 (12 columns) at 393px:
+  - no label left-padded;
+  - no word above 9px under a corner by more than 1px (the 1px fit tolerance allows a measured 0.3-0.45px graze);
+  - every floor word starts at the left edge;
+  - 19 and 35 words still overrun a corner at 9px: they cannot fit in about 27px even at the floor.
+
+**Tests:** 18 unit and 3 integration, all passing. `lint:js:ci` OK. The uncommitted `assert.expect` fix for
+`8a15401bc`'s padded-loop test is included.
+
+**Reviews:** three local adversary passes on this change. Nothing Critical, High or Medium is left; earlier rounds
+found two Highs, both fixed above.
+
+Low, left as is:
+- In edit mode on `really_small_text` boards all markers are visible, including talk, so labels shrink a little more
+  than in speak mode.
+- A bottom label whose top only just touched a marker may keep room after shrinking.
+- A shrunk label sits at the top of its fixed-height box.
