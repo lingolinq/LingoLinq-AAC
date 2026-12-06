@@ -4,6 +4,7 @@ import persistence from './persistence';
 import editManager from './edit_manager';
 import i18n from './i18n';
 import { saveHomeBoard } from './home_board';
+import progress_tracker from './progress_tracker';
 
 /* Resolve the current user's already-owned copy of `board`, or null when there
    isn't one we can POSITIVELY confirm.
@@ -82,6 +83,41 @@ export function findExistingUserCopy(board, user) {
 
 export default findExistingUserCopy;
 
+/* WAIT FOR THE SIGNUP COPY OF `board` (#1143). Signup queues a copy job for each library board
+   (lib/user_board_provisioner.rb). Making one of them a home board while its job ran made a second copy: each side
+   checked for a copy, found none, and copied. The server lists the signup copies still running on the person's
+   record and on their supervisors' view of it (`pending_signup_copies`: source board key => status_url;
+   lib/signup_copies.rb), so a caller waits here, then looks for the copy as before and reuses it.
+   Always resolves: when the job finishes or errors, when it cannot be read (progress_tracker gives up after its
+   retries), at `opts.timeout` (default 60 s), or as soon as `opts.isCancelled()` is true. The poll is always
+   stopped. Resolves `true` when it waited, and `false` at once when nothing is pending for this board. */
+export var SIGNUP_COPY_WAIT_MS = 60000;
+export function wait_for_signup_copy(board, user, opts) {
+  opts = opts || {};
+  var key = board && board.get && board.get('key');
+  var pending = (user && user.get && user.get('pending_signup_copies')) || {};
+  var status_url = key && pending[key];
+  if (!status_url) { return RSVP.resolve(false); }
+  var isCancelled = typeof opts.isCancelled === 'function' ? opts.isCancelled : function() { return false; };
+  return new RSVP.Promise(function(resolve) {
+    var finished = false;
+    var track_id = null;
+    var timer = null;
+    var finish = function() {
+      if (finished) { return; }
+      finished = true;
+      if (timer) { window.clearTimeout(timer); }
+      progress_tracker.untrack(track_id);
+      resolve(true);
+    };
+    timer = window.setTimeout(finish, opts.timeout || SIGNUP_COPY_WAIT_MS);
+    track_id = progress_tracker.track({ status_url: status_url }, function(event) {
+      if (progress_tracker.is_terminal(event) || isCancelled()) { finish(); }
+    });
+    if (finished) { progress_tracker.untrack(track_id); }
+  });
+}
+
 /* MAKE `board` THE USER'S HOME BOARD, as the board picker's "Pick this Board" does (moved here
    from components/board-preview-overlay.js#pick_for_home on 2026-09-30 so the Basic board page's
    "Set as Home Board" can do exactly the same). Reuses the user's own confirmed copy when there is
@@ -135,16 +171,21 @@ export function copy_or_reuse_as_home(board, user, locale, opts) {
       return made;
     }, copyFailed);
   };
-  return findExistingUserCopy(board, user).then(function(existing) {
-    if (!existing) { return copy(); }
-    // Theirs already: a cancel here changes nothing and deletes nothing.
-    if (isCancelled && isCancelled()) { return RSVP.reject({ cancelled: true, session_user_id: startedFor }); }
-    return saveHomeBoard(user, existing, locale).then(function() { return existing; }, function() {
-      return RSVP.reject(i18n.t('set_as_home_failed', "Home board update failed unexpectedly"));
+  // A signup copy of this board still running is waited for and then reused (#1143); nothing is made meanwhile, so
+  // a cancel during that wait just stops. With no wait, cancelling works as it always has (the skip_home path).
+  return wait_for_signup_copy(board, user, { isCancelled: isCancelled }).then(function(waited) {
+    if (waited && isCancelled && isCancelled()) { return RSVP.reject({ cancelled: true, session_user_id: startedFor }); }
+    return findExistingUserCopy(board, user).then(function(existing) {
+      if (!existing) { return copy(); }
+      // Theirs already: a cancel here changes nothing and deletes nothing.
+      if (isCancelled && isCancelled()) { return RSVP.reject({ cancelled: true, session_user_id: startedFor }); }
+      return saveHomeBoard(user, existing, locale).then(function() { return existing; }, function() {
+        return RSVP.reject(i18n.t('set_as_home_failed', "Home board update failed unexpectedly"));
+      });
+    }, function() {
+      // The lookup itself failed: copy, so the user is never blocked (a duplicate beats a dead end).
+      return copy();
     });
-  }, function() {
-    // The lookup itself failed: copy, so the user is never blocked (a duplicate beats a dead end).
-    return copy();
   });
 }
 

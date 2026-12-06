@@ -2,6 +2,28 @@ require 'spec_helper'
 
 describe Progress, :type => :model do
   describe "permissions" do
+    let(:owner) { User.create }
+    def owned(method)
+      Progress.create(settings: {'class' => 'User', 'method' => method, 'for_user_global_id' => owner.global_id})
+    end
+
+    it "lets the user it was scheduled for view it, and nobody else" do
+      p = owned('generate_export')
+      expect(p.allows?(owner, 'view')).to eq(true)
+      expect(p.allows?(User.create, 'view')).to eq(false)
+      expect(p.allows?(nil, 'view')).to eq(false)
+    end
+
+    # #1143: a supervisor setting a new communicator's home board waits for that board's signup copy. Only the copy
+    # job: its progress carries state and a true/false result. Exports and the like stay the owner's alone.
+    it "lets a supervisor view the communicator's signup copy job, and only that kind of job" do
+      sup = User.create
+      User.link_supervisor_to_user(sup, owner, nil, 'edit')
+      owner.reload
+      expect(owned('copy_board_to_library').allows?(sup, 'view')).to eq(true)
+      expect(owned('generate_export').allows?(sup, 'view')).to eq(false)
+      expect(owned('copy_board_to_library').allows?(User.create, 'view')).to eq(false)
+    end
   end
   
   describe "global_id (overrides standard global_id)" do

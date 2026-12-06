@@ -10,12 +10,20 @@ class Progress < ApplicationRecord
   # `for_user:` keyword on Progress.schedule). Legacy progresses without an
   # owner remain world-readable for backward-compat with in-flight records;
   # all new sensitive callers (downloads, exports, billing) now pass for_user.
+  # One exception (#1143): a supervisor of that user may view their signup board-copy job, to wait for it before
+  # setting the new account's home board (SignupCopies). Only that kind of job: its JSON carries state, timing and a
+  # true/false result (JsonApi::Progress).
   add_permissions('view', ['*']) do |user|
     owner = settings.is_a?(Hash) ? settings['for_user_global_id'] : nil
     if owner.nil?
       true
+    elsif user && user.respond_to?(:global_id) && user.global_id == owner
+      true
+    elsif user && settings['method'].to_s == 'copy_board_to_library'
+      owner_user = User.find_by_global_id(owner)
+      !!(owner_user && owner_user.allows?(user, 'supervise'))
     else
-      user && user.respond_to?(:global_id) && user.global_id == owner
+      false
     end
   end
   

@@ -3,7 +3,7 @@ import LingoLinq from '../app';
 import i18n from './i18n';
 import modal from './modal';
 import editManager from './edit_manager';
-import { findExistingUserCopy } from './board-copy';
+import { findExistingUserCopy, wait_for_signup_copy } from './board-copy';
 import { saveHomeBoard } from './home_board';
 import { STARTER_BOARD_KEY, STARTER_BOARD_NAME, STARTER_BOARD_SLUG } from './starter_board';
 
@@ -113,7 +113,10 @@ export function assignStarterBoardAsHome(user, options) {
     }
 
     var lib = copyLibraryForUser(user);
-    return findExistingUserCopy(board, user).then(function(existing) {
+    // The signup copy of the starter, if still running, is waited for and then reused (#1143, utils/board-copy.js).
+    return wait_for_signup_copy(board, user).then(function() {
+      return findExistingUserCopy(board, user);
+    }).then(function(existing) {
       if (existing) {
         return saveHomeBoard(user, existing, locale).then(function() {
           if (onSuccess) { onSuccess(existing); }
