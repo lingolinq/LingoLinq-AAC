@@ -393,3 +393,9 @@ file:line before fixing.
     hanging); the updated tests and the P2-3 test passed. Wide neighbour filter: **470 of 470**. Mutants (one build,
     restored after): named-revision rule removed, the 1 s cap removed, the `running.then` generation check removed
     (timed out), the per-page stamp removed: each red on its own test.
+- **Pushed 2026-12-06** as 549e40b8f (merge of develop b58bf1c12; only conflict the learnings archive, both kept;
+  this session's lesson added there). Wide neighbour filter on the merged head: 470 of 470. Lint gate on the merged
+  head: new=1, in `components/app-navbar-authenticated-inner.js` (`closeDrawerAndStartTour` never referenced), which
+  came from develop's #1483; this branch does not touch that file. PR body updated (stages, review-fix table, fix
+  status, Not covered, follow-up drafts). CI started on 549e40b8f. Left: step 8 (in-app check after the fixes) and a
+  review covering the new commits (Codex reviews on an `@codex review` comment: ask Traci first).
