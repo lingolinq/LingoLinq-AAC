@@ -40,6 +40,10 @@ The likely shape for B is the existing copy-progress drawer (`services/copy-prog
 or fail, with an "Open Board" card). It shows progress without blocking setup, which advances right away. That's
 to be settled in B's proposal.
 
+B also fixes a duplicate found in #1482's review (2026-12-06, posted on #1143): `user.copy_home_board`
+(`models/user.js:1041-1085`) always copies fresh, so setup's board choice and the simple header's "Make This my Home
+Board" duplicate a signup copy of the same board. It must reuse the existing copy, as `copy_or_reuse_as_home` does.
+
 Before B changes anything in setup, add the setup and picker Playwright click-throughs (the Oct 1 plan's requirement
 6).
 
