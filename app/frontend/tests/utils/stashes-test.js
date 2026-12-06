@@ -1168,6 +1168,24 @@ describe('stashes', function() { afterEach(restoreStashesPushLog); // first, so 
       ]});
       expect(sentence.buttons[0].image).toEqual('data:image/png;base64,AAAA');
     });
+
+    // Offline, a share is queued as a 'share' event, and the server builds the shared sentence from it
+    // (app/models/log_session.rb), so assert_remote_urls never sees it: log_event cleans it.
+    it("should log a queued share with no device addresses, and leave the sentence as it was", function() {
+      var target = stashesTarget();
+      stub(target, 'geo', {});
+      stub(target, 'push_log', function() {});
+      var last_event = null;
+      stub(target, 'persist', function(key, val) {
+        if(key == 'last_event') { last_event = val; }
+      });
+      stub(window, 'persistence', {url_cache: {}});
+      var raw = [{label: 'cat', image: 'data:image/png;base64,AAAA', remote_image: 'https://example.com/cat.png', sound: 'capacitor://localhost/_capacitor_file_/sounds/cat.mp3'}];
+      target.log_event({share: true, utterance: raw, sentence: 'cat', recipient_id: '1_2'}, 'asdf');
+      expect(last_event.share).toEqual({share: true, utterance: [{label: 'cat', image: 'https://example.com/cat.png'}], sentence: 'cat', recipient_id: '1_2'});
+      expect(raw[0].image).toEqual('data:image/png;base64,AAAA');
+      expect(raw[0].remote_image).toEqual('https://example.com/cat.png');
+    });
   });
 });
 

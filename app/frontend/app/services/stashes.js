@@ -596,7 +596,7 @@ export default Service.extend({
           type: 'share',
           timestamp: timestamp,
           user_id: user_id,
-          share: obj
+          share: Array.isArray(obj.utterance) ? Object.assign({}, obj, {utterance: obj.utterance.map(function(b) { return without_device_addresses(b); })}) : obj // a queued share builds a shared sentence on the server
         };
       } else if(obj.alert) {
         log_event = {

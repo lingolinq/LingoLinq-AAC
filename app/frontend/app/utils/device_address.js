@@ -30,22 +30,34 @@ export function shareable_address(url, persistence) {
   return null;
 }
 
-var ADDRESS_FIELDS = ['image', 'sound'];
+var ADDRESS_FIELDS = ['image', 'sound', 'suggestion_image'];
+// The online address a sentence entry keeps beside its device copy (utils/utterance.js add_button). It is shared in
+// place of a device copy, which matters most for a data: copy: url_cache never maps one back.
+export var REMOTE_FIELDS = { image: 'remote_image', sound: 'remote_sound' };
+// Entries nest earlier entries: a modifier's additions, and the words an auto-substitution replaced.
+var NESTED_LISTS = ['modifications', 'pre_substitution'];
 
 /**
- * A copy of a button entry (a press object, or a sentence's button) with its picture and sound made shareable; a
- * field with nothing to share is left out. The entry itself is not changed. `persistence` defaults to
- * window.persistence, which services/persistence.js sets.
+ * A copy of a button entry (a press object, or a sentence's button, with its nested entries) whose pictures and sounds
+ * are shareable: a device copy becomes the entry's remote_image / remote_sound, else its url_cache remote address,
+ * else it is left out. The remote_* fields themselves never leave the device. The entry itself is not changed.
+ * `persistence` defaults to window.persistence, which services/persistence.js sets.
  */
 export function without_device_addresses(entry, persistence) {
   if(!entry || typeof entry !== 'object') { return entry; }
   persistence = persistence || (typeof window !== 'undefined' && window.persistence) || null;
-  var copy = null;
+  var copy = Object.assign({}, entry);
   ADDRESS_FIELDS.forEach(function(field) {
+    var remote = REMOTE_FIELDS[field] && entry[REMOTE_FIELDS[field]];
+    if(REMOTE_FIELDS[field]) { delete copy[REMOTE_FIELDS[field]]; }
     if(!is_device_address(entry[field])) { return; }
-    copy = copy || Object.assign({}, entry);
-    var shared = shareable_address(entry[field], persistence);
+    var shared = (typeof remote === 'string' && remote && !is_device_address(remote)) ? remote : shareable_address(entry[field], persistence);
     if(shared) { copy[field] = shared; } else { delete copy[field]; }
   });
-  return copy || Object.assign({}, entry);
+  NESTED_LISTS.forEach(function(list) {
+    if(Array.isArray(entry[list])) {
+      copy[list] = entry[list].map(function(nested) { return without_device_addresses(nested, persistence); });
+    }
+  });
+  return copy;
 }

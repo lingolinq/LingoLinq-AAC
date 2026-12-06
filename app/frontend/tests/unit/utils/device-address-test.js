@@ -11,6 +11,7 @@ module('Unit | Utility | device_address', function() {
     'filesystem:http://localhost/persistent/sound/cat.mp3',
     'capacitor://localhost/_capacitor_file_/pics/cat.png',
     'http://localhost/_capacitor_file_/data/pics/cat.png',
+    'https://localhost/_capacitor_file_/data/pics/cat.png', // Android production (androidScheme: https)
     'http://localhost:8080/local-filesystem/Library/pics/cat.png'
   ];
   // Dev serves real addresses from http://localhost:5000, so localhost alone does not make a device address.
@@ -43,6 +44,21 @@ module('Unit | Utility | device_address', function() {
     assert.notStrictEqual(clean, entry);
     assert.strictEqual(entry.image, device[5], 'the original keeps its device copy');
     assert.strictEqual(entry.sound, device[0]);
+  });
+
+  test('a kept online address is shared in place of a device copy, and never leaves itself', function(assert) {
+    const entry = { label: 'cat', image: device[0], remote_image: shared[0], sound: device[5], remote_sound: device[0] };
+    assert.deepEqual(without_device_addresses(entry, {}), { label: 'cat', image: shared[0] },
+      'the kept image address is shared; a kept address that is itself a device copy is not');
+    assert.deepEqual(without_device_addresses({ label: 'dog', image: shared[1], remote_image: shared[0] }, {}),
+      { label: 'dog', image: shared[1] }, 'a shareable image stays as it is');
+  });
+
+  test('nested entries and suggestion_image are cleaned too', function(assert) {
+    const entry = { label: 'cats', modifications: [{ label: 's', image: device[0] }], pre_substitution: [{ label: 'cat', sound: device[2], remote_sound: shared[0] }], suggestion_image: device[1] };
+    assert.deepEqual(without_device_addresses(entry, {}),
+      { label: 'cats', modifications: [{ label: 's' }], pre_substitution: [{ label: 'cat', sound: shared[0] }] });
+    assert.strictEqual(entry.modifications[0].image, device[0], 'nested originals keep their device copies');
   });
 
   test('an entry with nothing to clean comes back unchanged', function(assert) {

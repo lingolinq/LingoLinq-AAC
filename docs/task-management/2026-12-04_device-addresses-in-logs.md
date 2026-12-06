@@ -22,8 +22,16 @@ never write device addresses into it" (no entry in the curated `LEARNINGS.md` ma
   `controllers/share-utterance.js:29`, `components/confirm-notify-user.js:189`, `controllers/confirm-notify-user.js:135`,
   `services/app-state.js:1859`); the server takes the first button's `image` as the share's `image_url`
   (`app/models/utterance.rb:23-25`). CONFIRMED.
-- Live updates to people following the communicator: `services/app-state.js:4514`
-  `sync.send_update(user, {button: obj})` sends the same press object. CONFIRMED.
+- Live updates to people following the communicator: `services/app-state.js:4514` passes the press object to
+  `sync.send_update`, but `utils/sync.js:489` copies only `button_id`, `board.id` and `source` into
+  `current_action`, so no picture or sound goes over the wire. CORRECTED 2026-12-06: this was first marked CONFIRMED
+  as "sends the same press object", which was wrong; the red-team review caught it and the change there was dropped.
+- A share queued offline: `components/confirm-notify-user.js:127` and `controllers/confirm-notify-user.js:73` call
+  `stashes.log_event({share: true, utterance: <raw sentence>})`, and the server builds the shared sentence from
+  `event['share']['utterance']` (`app/models/log_session.rb:1148-1166`). `assert_remote_urls` never runs there.
+  CONFIRMED (found by the red-team review).
+- The `image_failed` usage-log event sends the failing `image.src` (`utils/button.js:1229-1236`); only `data:` is
+  excluded upstream. CONFIRMED (red-team review).
 
 ### (b) Every shape, with its writer
 
@@ -97,3 +105,40 @@ Mutation that must fail them: `log_event` logging `obj` itself instead of the cl
   `working_vocalization` array, and the old `assert_remote_urls` changed those entries in place (`emberSet`), so it also
   swapped the sentence box's own device copies for remote addresses. The new version copies, so the live sentence keeps
   its device copies.
+- Green run of the first version: 74/74 under `--filter "/device_address|stashes|assert_remote_urls|best_image_url|share-utterance|confirm-notify-user|playback_sound/"`,
+  22/22 in `Unit | Service | app-state sync_send_utterance`. Falsification: develop's `services/stashes.js` and
+  `models/utterance.js` with the new tests, 2/2 red.
+
+## Red-team review (2026-12-06)
+
+`adversary` agent on 0e23090d1. No Critical or High. Findings, each re-checked at the cited lines before acting:
+
+1. Nested entries were not cleaned: a modifier's additions (`utils/utterance.js:507` `modifications`), the words an
+   auto-substitution replaced (`:91`, `:119`, `:764` `pre_substitution`), and `suggestion_image` (`:589`). Fixed: the
+   helper recurses into both lists and cleans `suggestion_image`.
+2. A share queued offline skipped every guard (fact sheet above). Fixed: `log_event`'s `share` branch cleans
+   `obj.utterance`, in both stashes copies.
+3. The live-update change did nothing (fact sheet above). Dropped.
+4. Shared sentences lost every picture and recorded voice on browsers with no file storage (Safari, Firefox): the
+   device copy there is a `data:` URI, which `url_cache` never maps back, so the first version dropped it. Before this
+   branch those `data:` copies showed on the share page. Traci chose (2026-12-06) to keep them working. Fixed: where a
+   sentence entry takes its device copy (`add_button`, the substitution entries, the entry-replace path) it also keeps
+   the online address in `remote_image` / `remote_sound` (the picture's `personalized_url`, the sound's `url`, which is
+   `best_url` without `data_url`). The helper shares that address in place of a device copy and never sends the
+   `remote_*` fields themselves. On the device nothing changes: the sentence box and playback still use `image` and
+   `sound`.
+5. Tests: no Android `https://localhost/_capacitor_file_/` form, no check that `assert_remote_urls` leaves the live
+   entries alone. Both added, with tests for nested entries, the kept online address, the queued share and
+   `add_button` keeping the online address.
+6. `image_failed` logged device paths. Fixed: its `url` goes through `shareable_address`. Not changed: the TrackJS
+   `track_error` calls in `utils/button.js:1180-1212` send `image.src` and the app's data directory on purpose, as
+   device diagnostics; whether TrackJS is on in production is unverified. Left as a follow-up.
+7. Saved phrases and journal entries upload the raw sentence (`services/app-state.js:2522-2533`), so device paths
+   sync to the user's other devices. Already true before this branch. Left as a follow-up.
+
+Still dropped by design: a press object's picture that is only a `data:` copy (the press object has no online address
+beside it) leaves the usage-log entry without a picture.
+
+- 2026-12-06, after the review fixes: 115/115 under `--filter "/device_address|stashes|assert_remote_urls|best_image_url|share-utterance|confirm-notify-user|playback_sound|add_button|sync_send_utterance/"`;
+  `node scripts/eslint-todo-gate.js` new=0. Falsification: the first version's app files (0e23090d1) with the new
+  tests, 5/5 red (nested entries, kept online address x2, queued share, add_button keeping the online address).

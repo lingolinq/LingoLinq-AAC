@@ -95,4 +95,25 @@ describe('Utterance', function() {
     expect(u.get('image_url')).toEqual(null);
     u.unloadRecord();
   });
+
+  // A spelled or inflected word nests the entries it was built from, and a data: copy can only be shared through the
+  // online address its entry kept. The live sentence must keep its own device copies.
+  it('should assert_remote_urls in nested entries, share a kept online address, and leave the sentence as it was', function() {
+    stub(persistence, 'url_cache', {});
+    var spelled = {label: 'cats', image: 'data:image/png;base64,AAAA', remote_image: 'https://example.com/cat.png',
+      modifications: [{label: 's', image: 'capacitor://localhost/_capacitor_file_/pics/s.png', sound: 'data:audio/mpeg;base64,AAAA', remote_sound: 'https://example.com/s.mp3'}],
+      pre_substitution: [{label: 'cat', image: 'data:image/png;base64,BBBB'}],
+      suggestion_image: 'data:image/png;base64,CCCC'};
+    var list = [spelled];
+    var u = LingoLinq.store.createRecord('utterance', {button_list: list});
+    u.assert_remote_urls();
+    expect(u.get('button_list')).toEqual([{label: 'cats', image: 'https://example.com/cat.png',
+      modifications: [{label: 's', sound: 'https://example.com/s.mp3'}],
+      pre_substitution: [{label: 'cat'}]}]);
+    expect(list[0]).toBe(spelled);
+    expect(spelled.image).toEqual('data:image/png;base64,AAAA');
+    expect(spelled.modifications[0].image).toEqual('capacitor://localhost/_capacitor_file_/pics/s.png');
+    expect(spelled.suggestion_image).toEqual('data:image/png;base64,CCCC');
+    u.unloadRecord();
+  });
 });

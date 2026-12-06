@@ -1230,7 +1230,7 @@ Button.broken_image = function(image, skip_server_reattempt) {
             var error = {
               error: 'image_failed',
               type: 'image_failed',
-              url: bad_src,
+              url: shareable_address(bad_src, persistence), // no device path in the usage log (utils/device_address.js)
               sync_stale: now - persistence.get('last_sync_at')
             };
             stashes.log(error);
@@ -2268,3 +2268,4 @@ window.button_broken_image = Button.broken_image;
 export default Button;
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { owner_gone } from './live_service';
+import { shareable_address } from './device_address';
