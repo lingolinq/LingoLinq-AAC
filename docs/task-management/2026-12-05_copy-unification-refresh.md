@@ -124,3 +124,30 @@ Approve with follow-ups, nothing blocking. Each follow-up was checked against th
 - Test gaps (polling in the test helper, no untick test, `home_board` set directly), recorded, not changed.
 
 copy-board 22 of 22, copying-board 10 of 10, `lint:js:ci` and `lint:hbs` pass.
+
+### Unit A full review at the PR head (at Traci's request)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1485 at d8581fbea4b53932da08eb03cf75b257da5efb77`: approve with follow-ups,
+nothing blocking. Checked before any change:
+- "Another full-set button while Set as My Home Board is ticked": refuted. That template branch shows only Cancel and
+  the home copy (`copy-board.hbs:189-194`), with no More Options.
+- No rendering test of the template change, the helper's clock polling: test gaps.
+- On the current home board the visible choice doesn't apply to the home button: a UX note, worth a hint only if
+  testers trip on it.
+
+No code change.
+
+## Unit C (Traci, 2026-12-06): recorded as known, uncommon behaviour, not built
+
+The trace found unit C reachable:
+- A signup with an org or supporter start code always gets a shared ("shallow") home board
+  (`organization.rb:2140-2150`; the shallow-clone checkbox is commented out).
+- Editing it goes straight into the editor with no "Edit a Copy" prompt, because it looks like the person's own board
+  (`board-detail.js:7478-7485`, `board.rb:91`).
+- Saving makes it their own copy on the server, with the same id and key and no notice (`boards_controller.rb:871`,
+  `board.rb:843-850`). After that, the board no longer receives the organization's changes to the original.
+- Three background jobs make that copy the same way, silently: privacy change, picture swap, language slicing
+  (`board.rb:2900-2902`, `:3014-3016`, `relinking.rb:130-132`).
+
+Uncommon in beta (start-code signups that then edit their home board). Traci chose to record it rather than build the
+notice. With units A (#1485) and B (#1487), that completes #1102.
