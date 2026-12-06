@@ -380,12 +380,12 @@ export default Controller.extend({
       this.set('preview_error', false);
       this.set('preview_loading', true);
       this.set('preview_board', board);
-      // If the user has scrolled down, bring them back to the top so the newly
-      // selected board's preview is in view.
+      // Bring the newly selected board's preview (and its Open Board) into view. Stacked (<=900px, _search.scss) it is
+      // below the whole list, so scroll to it, clear of the fixed navbar; side by side it is beside the list, so go to the top.
       try {
-        var content = document.getElementById('content');
-        if(content) { content.scrollTop = 0; }
-        if(typeof window !== 'undefined' && window.scrollTo) { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+        var content = document.getElementById('content'), preview = document.querySelector('.ub-find-board__preview'), header = document.querySelector('#within_ember > header');
+        if(preview && preview.scrollIntoView && window.matchMedia && window.matchMedia('(max-width: 900px)').matches) { preview.style.scrollMarginTop = ((header ? header.getBoundingClientRect().bottom : 0) + 12) + 'px'; preview.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+        else { if(content) { content.scrollTop = 0; } if(typeof window !== 'undefined' && window.scrollTo) { window.scrollTo({ top: 0, behavior: 'smooth' }); } }
       } catch(e) { /* non-critical */ }
       // Mirror components/board-preview.js: reload the board so it ships with its
       // buttons + image_urls, then hand it to <board-preview-canvas> (the SAME

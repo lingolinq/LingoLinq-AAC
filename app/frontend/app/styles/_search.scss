@@ -60,8 +60,12 @@
 .ub-find-board__page-header .la-hero-title {
   margin-bottom: 0;
   line-height: 1.05;
-  height: 40px; /* the bare h1's 60px, less the 20px of padding that was above the title; where the
-                   page starts is the app shell's (app.scss, "WHERE EVERY MODERN PAGE STARTS") */
+  height: 40px; /* the bare h1's 60px, less the 20px of padding that was above the title */
+  /* The 20px above the title, outside its 40px. In Modern the app shell sets where the page starts and its
+     `.ub-boards-page__page-header .la-hero-title` rule zeroes this (app.scss, "WHERE EVERY MODERN PAGE STARTS");
+     Basic and signed-out pages have no app shell, so they keep the gap that clears the navbar. */
+  box-sizing: content-box;
+  padding-top: 20px;
 }
 .ub-find-board__page-header .ub-find-board__subtitle {
   margin: 0;

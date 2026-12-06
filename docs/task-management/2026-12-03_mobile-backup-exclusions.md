@@ -327,3 +327,80 @@ session. The real phone in that state showed the form. Unverified.
 Checks:
 - Full suite on the four fixes, before the logo and overlay changes: 5,540 tests, 0 failed, 37 skipped, 5 todo.
 - After the last changes: `lint:js:ci` OK, template lint clean, 17 of 17 related tests pass.
+
+### iPhone 18 over Personal Hotspot (2026-12-05)
+
+- Mac joined the iPhone hotspot (172.20.10.2) and the app was rebuilt for it; sign-in works.
+- Basic speak mode on the home board: Home and the message bar sit below the status bar, and the top row is visible.
+- Basic home page: the navbar sits below the status bar.
+- The offline banner said "4 of 5" and later "99 of 100 boards are ready offline. 2 boards and folders didn't save".
+  This is offline sync over the hotspot, not something this branch changes. Not investigated.
+- **Basic Search Boards: the heading is under the navbar's bottom edge. PRE-EXISTING, also in a browser.**
+  - Probe at 440px, `/search/en/_`: navbar bottom 93 and heading 91 with no status bar; 141 and 139 with 59px.
+  - `#content` padding is `var(--topbar-height) + 3rem` (`#within_ember #content`). Here `--topbar-height` is the
+    signed-in default `calc(16px + var(--safe-top))` (`app.scss:514`), not the navbar's height.
+  - CONFIRMED cause: the rule meant for navbar-only headers (`app.scss:525`, `--topbar-height: calc(70px + ...)`) nests
+    `:has()` inside `:has()`. Chromium's `Element.matches` throws "is not a valid selector" on it, so the rule never
+    applies.
+  - Every navbar-only page falls back to the 16px default.
+  - A fix changes the top spacing of every such page, so it is its own change. Awaiting Traci's call.
+
+### Correction: the Basic Search Boards heading is a regression from this branch (2026-12-05)
+
+- The entry above called it PRE-EXISTING. That was wrong: the probe measured the h1's box, which starts at the same place
+  either way, and that measurement was taken on this branch, not on develop.
+- `a0247f5db` ("every page in the app shell starts at one height") replaced `_search.scss`'s
+  `.ub-find-board__page-header .la-hero-title { padding-top: 20px }` with `height: 40px`. The page's start was handed to
+  the app shell. Basic view has no app shell, so in Basic the 20px gap above the title is simply gone.
+- Heading text top, measured with a Range on the text node:
+  - No status bar: branch 85 against navbar 93 (under); develop's rule 105 (clear).
+  - 59px status bar: branch 133 against 141 (under); develop's rule 153 (clear).
+- The invalid nested `:has()` 70px rule is real and pre-existing, but it is not what moved this heading.
+
+### Basic Search Boards: tapping a board does nothing visible (PRE-EXISTING, 2026-12-05)
+
+- Reproduced in a browser at 440px; the same on the phone. A row calls `select_preview_board`
+  (`templates/search.hbs:128`, `controllers/search.js:377`), which sets `preview_board`, loads it, and scrolls to the top.
+- At phone width `.ub-find-board` is one column and `.ub-find-board__preview` is `order: 2` (`_search.scss:155`). The
+  preview, with its Open Board button, renders below the whole list (measured top 1986px). The scroll to the top then
+  moves the user away from it, so nothing seems to happen.
+- The branch does not touch that layout (`_search.scss`'s only change on this branch is the title rule above).
+
+### Fixes: Search Boards heading and opening a board on a phone (2026-12-05)
+
+1. **Heading under the navbar in Basic, the regression from `a0247f5db`.**
+   - `_search.scss` `.ub-find-board__page-header .la-hero-title` keeps `height: 40px` and adds `box-sizing: content-box`
+     and `padding-top: var(--ll-page-title-pad, 20px)`.
+   - The Modern app shell's existing page-start rule (`app.scss`, `.md-shell, .ub-find-board-page { padding-top:
+     var(--ll-page-start) }`) sets `--ll-page-title-pad: 0px`.
+   - Heading text top, before and after (probe `search_title.js`):
+
+     | Case | Navbar | Basic before | Basic after | Modern before and after |
+     |---|---|---|---|---|
+     | 440px, no status bar | 93 | 85 | 105 | 182 |
+     | 440px, 59px status bar | 141 | 133 | 153 | 230 |
+     | 1280px | 70 | 61 | 81 | 99 |
+2. **Tapping a board did nothing visible on a phone (pre-existing).**
+   - `controllers/search.js` `select_preview_board`: in the stacked layout (`matchMedia('(max-width: 900px)')`, the
+     `_search.scss` breakpoint) it sets the preview's `scroll-margin-top` to the fixed header's bottom plus 12px, then
+     `scrollIntoView`. Side by side it keeps the old scroll to the top.
+   - A preview-first layout was rejected: before a pick it would put the empty "Select a board to preview" card, at
+     least 320px tall, above the list.
+   - Red test first: `tests/unit/controllers/search-preview-scroll-test.js`. Stacked failed before the change and passes
+     now; side by side passes.
+   - Probe, Basic at 440px: after tapping Quick Core 24, Open Board is at y=644, below the navbar (93), in a 956px
+     viewport.
+   - The edited lines keep `search.js`'s line count, so its `.eslint-todo` rows (406, 409) stay put. `lint:js:ci` OK.
+   - Search-related tests: 74 run, 71 pass, 2 skipped, 0 failed.
+- Local adversary review of these two fixes found nothing above Low:
+  - CONFIRMED and fixed: the `--ll-page-title-pad: 0px` line did nothing. The app shell's existing
+    `.ub-boards-page__page-header .la-hero-title { padding-top: 0 !important }` already zeroes the title's padding in
+    Modern. The variable is removed, the title uses a plain `padding-top: 20px`, and its comment names that rule.
+    Re-measured all six cases: identical.
+  - Pre-existing, follow-up: a wrapped or text-scaled title overflows its fixed 40px onto the subtitle. Develop's box
+    was the same size.
+  - Low: the scroll test does not pin the header clearance or the `block` value.
+  - PLAUSIBLE: picking from the header dropdown on a phone scrolls to the preview while focus stays at the top.
+  - Found clean: the title selector exists only on `search.hbs`, the signed-out search page gets its 20px back too,
+    the JS breakpoint is the same string as the only stacking rule, the preview's position does not move when its
+    content loads, and `#content` is the scroller.
