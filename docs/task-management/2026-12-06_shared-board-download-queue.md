@@ -106,3 +106,25 @@ Open questions for Traci (recorded, not decided):
 2. PR split (proposed): (a) queue module + adapter `join_download` routed through it + sync walk on its pool +
    sign-out `reset` (plan 1.1's slot, the off-by-one); (b) server nearest-first `/tree`; (c) the Cache session routes
    its call sites in `board_detail_cache.js` once (a) is on develop (they own that file).
+- 2026-12-06 Traci decided open question 1: NO. A board someone only browses online is NOT written to the device
+  database; only boards the sync saves (the person's own and chosen boards) go there. The queue's online answers
+  stay in the cache's memory only.
+- 2026-12-06 Traci: this session takes PR 3 too (routing board_detail_cache.js's downloads through the queue), starting
+  only after #1470 merges. Order: PR 2 (server nearest-first /tree), PR 1 (queue + sync), PR 3 (cache routing).
+  Cache session told; stage E stays theirs.
+
+## PR 3 constraints from the Cache session (2026-12-06; re-read #1470 at merge, these spots may still change)
+
+Keep in board_detail_cache.js when routing through the queue:
+- Budgets: wait_for_set holds a route at most 8 s (SET_ENTRY_BUDGET_MS); sign-in home set 30 s (HOME_SET_BUDGET_MS);
+  both pass budget_ms via load_set(key, {budget_ms}) into _set_unreachable. Lane 1 + reserved slot must fit.
+- Hang measure: _warm_started_at[key] restamped on every arriving page; hanging only when nothing arrived for longer
+  than the caller's budget. Queue wait must not count as wire time.
+- Failure rules: page failure stamps _warm_failed_at; no hold/start for 2 min (SET_RETRY_GAP_MS); two failed set
+  loads in 10 min (SET_FAILURE_WINDOW_MS) mark the set attempted (_set_attempted); page-limited sets marked attempted.
+- _loaded_sets written only by a warm that started at page 0 and finished whole; the same moment clears the
+  root-only mark on every member (new in #1470).
+- Generation guards (_cache_generation) in _load_set's deferred step and the running.then follow-on.
+- Revision waits (await_confirmation, _answer_can_confirm, REVISIONS_WAIT_MS 1 s) are checks, not downloads: no lane.
+Pending in #1470 (Traci's decision): behaviour when a set lapses after 5 idle minutes; three review findings on the
+1 s wait. The Cache session will message if the final shape differs.
