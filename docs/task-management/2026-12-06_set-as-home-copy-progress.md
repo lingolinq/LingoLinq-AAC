@@ -47,3 +47,13 @@ Part of the KAN-29 copy work.
 Two test-setup mistakes, both in my own new tests and both fixed:
 - `board-actions` takes its model from the modal service's settings in `init`.
 - The existing #1481 test needed `modal.success` stubbed once the closed-dialog message existed.
+
+## Review (senior-dev, `REVIEWED=range origin/develop (b58bf1c12) ... traci/fix/set-as-home-copy-progress (28ae4d610)`)
+
+Approve with follow-ups, nothing blocking. Each follow-up was checked against the code before any change, and none
+is a real error:
+- "Long decimals in the percent": refuted. `copy_board` rounds to one decimal before reporting
+  (`edit_manager.js:2675`), the same figure the copying window shows.
+- "Is `set_as_home_failed` a real key": refuted. It's in `public/locales/en.json:627`.
+- The live region appears with its first line, and there's no rendering test of the template branch: an
+  accessibility refinement and a test gap. Recorded, not changed.
