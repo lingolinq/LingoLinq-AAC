@@ -188,10 +188,10 @@ export default Component.extend({
        can minimise mid-copy: the modal reads `copy_percent`, the drawer reads the service.
        `progress.token` is null until minimise() runs, and the service ignores a null token,
        so the pre-minimise calls are harmless no-ops rather than needing a guard here. */
-    const on_progress = function(pct) {
+    const on_progress = function(pct, detail) {
       if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
-      _this.set('copy_percent', pct);
-      copyProgress.progress(progress.token, pct);
+      _this.set('copy_percent', pct); _this.set('copy_status_text', copy_status_text(detail)); // what it is doing, in words (KAN-31)
+      copyProgress.progress(progress.token, pct, detail);
     };
     editManager.copy_board(board, model.action, model.user, model.make_public, model.symbol_library, model.new_owner, model.disconnect, { on_progress: on_progress }).then(function(copiedBoard) {
       console.debug('[copying-board] copy_board resolved', copiedBoard && copiedBoard.get && copiedBoard.get('id'));
@@ -431,3 +431,4 @@ export default Component.extend({
 });
 
 import backend_user_id from '../utils/backend_user_id';
+import { copy_status_text } from '../utils/copy_status_text';
