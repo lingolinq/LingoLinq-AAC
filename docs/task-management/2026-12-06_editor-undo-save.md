@@ -84,8 +84,8 @@ drop the `board.buttons` restore from `undo`.
   b58bf1c12): Modern red on both undo cases. After: 6 of 6 pass.
 - **E2E falsified:** `restore_board_buttons` made a no-op in the running app (grep confirmed the built asset had the
   mutant): all three Modern tests red at the field check. Restored with `git checkout` of the committed file.
-- **Test settle:** Modern clears the undo history once more shortly after edit mode opens, so an edit made in the
-  first moment is not undoable; the spec waits for network idle plus 1.5 s before editing. Observed, not traced.
+- **Test settle:** in Modern, a label edit made right after edit mode opens left `editManager.history` empty (3 of
+  3 tests in one run), so it was not undoable; the spec waits for network idle plus 1.5 s before editing. Observed, not traced.
 - **Unit test correction (my own new test, before it ever passed):** "does not share objects" first assumed a
   second label edit after undo makes its own undo step. `save_state` merges it into the previous step because
   `lastChange` still matches; in the browser the label field's focus calls `clear_text_edit()` first

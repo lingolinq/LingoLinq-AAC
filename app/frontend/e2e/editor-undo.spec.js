@@ -77,8 +77,8 @@ async function savedLabel(page, view) {
 }
 
 async function editLabel(page, view, typed) {
-  // Modern clears the undo history once more shortly after edit mode opens (editManager.clear_history);
-  // an edit made before that is not undoable. Let the page settle first, as a person would.
+  // In Modern, an edit made right after edit mode opens left the undo history empty (cause not traced;
+  // docs/task-management/2026-12-06_editor-undo-save.md). Let the page settle first, as a person would.
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1500);
   const field = page.locator(view.label(4));
