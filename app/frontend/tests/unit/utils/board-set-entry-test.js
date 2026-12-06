@@ -259,6 +259,28 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.deepEqual(requests, [], 'no page asked for again');
   });
 
+  test('a set that fails again after the retry gap is marked as tried and not held for again', async function(assert) {
+    assert.expect(3);
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    var real_now = Date.now;
+    try {
+      await boardDetailCache.load_set('ex/home');
+      Date.now = function() { return real_now() + 3 * 60 * 1000; };
+      await boardDetailCache.load_set('ex/home');
+      assert.deepEqual(requests, [0, 2, 0, 2], 'two attempts, one before and one after the gap');
+      requests = [];
+      Date.now = function() { return real_now() + 6 * 60 * 1000; };
+      var third = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.true(third.attempted, 'two failures in a row end the attempts for this session');
+      assert.deepEqual(requests, [], 'no third attempt');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
   test('a set load still hanging after the entry budget does not hold the next entry', async function(assert) {
     assert.expect(4);
     chainPersistenceAjax(function(url) {

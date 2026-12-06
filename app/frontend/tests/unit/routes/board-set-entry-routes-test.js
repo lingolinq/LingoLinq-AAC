@@ -171,6 +171,7 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     });
     await this.route.model({ boardname: 'board' }, ENTRY);
     await settled();
+    assert.strictEqual(pages(this), 1, 'the first entry: Modern\'s own warm failed, so no set load was started after it');
     boardDetailCache.invalidate('me/board');
     var before = pages(this);
     var started = performance.now();
