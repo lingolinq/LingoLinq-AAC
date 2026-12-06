@@ -36,3 +36,73 @@ in-app sign-out.
 ## Log
 
 - 2026-12-06: worktree created; code maps of the sync walk (develop) and of #1470's cache call sites started.
+- 2026-12-06: cache-side map of #1470 (head 8261c4094) received; key claims re-checked by hand:
+  - CONFIRMED `upstream_downstream.rb:111-129` (develop): the code groups closer descendants first, then
+    `downs.uniq.sort` sorts the list as strings, so `/tree` pages come in global-id text order, not nearest-first.
+    Requirement 4 (nearest folders first) needs a server-side order; the stored list's sorted form is also what
+    `downstream_ids_changed` compares, so the order must be computed for `/tree`, not stored differently.
+  - CONFIRMED `board_detail_cache.js:711-719` (#1470): `prefetch_linked` deletes `_inflight[lookup]` without checking
+    the entry is its own; same pattern at 759/766 (per map).
+  - CONFIRMED `board_detail_cache.js:1512-1520`: `_load_home_sets` captures no generation; `_index` (52-55) keys by
+    both key and id, but `_inflight` is keyed by the raw lookup string, so key and id requests for one board are not
+    deduped; Basic warms with `lookupKey` (`board-alt.js:58`), which can be the numeric id.
+  - Per map (not re-checked yet): the route's own cache-miss requests (`routes/user/board-detail.js:242, 275`) bypass
+    `_inflight`; the cache writes memory + Ember Data only, never IndexedDB; `/tree` pages are 100 ids / 1 MB;
+    `prefetch_all` has no callers outside tests.
+- 2026-12-06: sync-side map (develop) received; re-checked by hand:
+  - CONFIRMED `services/persistence.js:2945`: the "100-board cap" is a threshold: under 100 stale ids the sync
+    batch-fetches 25 at a time; at 100 or more it skips batching and fetches one board at a time.
+  - CONFIRMED `utils/board_download.js:34-36` + `utils/persistence.js:4370`: `join_download` slots are
+    `'board_' + id_or_key + '#' + identity`, so an id request and a key request for one board download twice.
+  - CONFIRMED `services/persistence.js:3403`: `active_board_threads > n_threads` (n + 1 threads run).
+  - CONFIRMED: the sync service defines no `clear_user_state` (only a comment at `:5093`); app-state's sign-out
+    (`services/app-state.js:2254`) drops follow-up syncs but nothing cancels a RUNNING sync.
+  - Per map (not re-checked yet): the utils copy's `sync`/`sync_boards` is a diverged copy that does not run (the
+    Proxy forwards `sync` to the service); the adapter's writes use the utils `store_eventually`; two eventual-store
+    tickers (services `:677`, utils `:670`) plus the batch path's direct `store` at `:2974`.
+
+## Interface draft v1 (2026-12-06; NOT final; shared with the Cache session for comment)
+
+New module `app/frontend/app/utils/board_download_queue.js` (a module singleton, so it sits outside the
+`.eslint-todo` baseline in `services/persistence.js`). One scheduler for every board download, sync and online.
+
+Entry points:
+- `request(lookup, {lane, generation})` returns a promise of the board JSON. `lookup` is a key or an id; both
+  resolve through one alias map (filled from every response and from buttons' `load_board.{id,key}`), so key and id
+  requests share one download. The in-flight mark is set synchronously, before any `.then` (2026-12 learning).
+  A second request for a queued board joins it, and moves it up if its lane is higher.
+- `request_set(root, {lane})` queues a set: the root, then each `/tree?offset=N` page as its OWN item, so a
+  foreground request can run between pages.
+- `promote(root)` moves a board and its queued sub-boards to the front (opening a board, entering a set).
+- `invalidate(id_or_key)` stamps the board; any answer to a request SENT before the stamp is not committed
+  (closes #1470's "a page on the wire when a save lands restores the old copy"). Called from the save paths that
+  already call `invalidate_board`.
+- `reset(reason)` at sign-out: bumps the generation, rejects everything queued, and marks in-flight answers as not
+  to be committed. Called from `services/app-state.js` `clear_user_state` (the path sign-out actually reaches).
+- `note_board(json)` registers key, id and `current_revision` from any board JSON a caller already has.
+
+Lanes (highest first): 0 the board on screen (route cache miss), 1 entering a set / the home set at sign-in,
+2 tap and drawer prefetch, 3 the offline sync walk, 4 background prefetch phases.
+
+Concurrency: one pool shared by every caller (replaces the sync's `n_threads` and fixes its off-by-one), with one
+slot always kept free for lanes 0 and 1, so the route's 1 s and set entry's 8 s budgets are not spent waiting
+behind sync. Time spent waiting in the queue is reported separately from time on the wire (so #1470's
+`_warm_started_at` hang measure does not count queue waits as hangs). This is also plan item 1.1's "one batch slot
+per device"; the sync's batch request (`/users/:id/boards?ids=`) becomes one item whose ids are each deduped.
+
+Commit: the queue never writes. Each answer passes one commit gate (same generation, not invalidated since the
+request was sent, `current_revision` not older than what is held), then goes to the caller's writer: the sync's
+device writes stay behind `track_eventual_write` (2026-12 "count writers, not paths"); the cache keeps its memory
+maps. Skips: a board whose `current_revision` already matches the device copy is never fetched (requirements 3, 5).
+
+Server: `/tree` pages come in global-id text order (`upstream_downstream.rb:129` sorts away the nearest-first
+grouping). Nearest-first (requirement 4) needs `/tree` to order by depth from the root at request time; the stored
+sorted list stays as is (`downstream_ids_changed` compares it). Separate small server PR; older clients ignore order.
+
+Open questions for Traci (recorded, not decided):
+1. Online loads saved to the device: requirement 6 says one store. Should a board someone only BROWSED online also
+   be written to the device database (so sync skips it later), or only boards the person syncs? Browsing public
+   boards would then leave copies on shared devices.
+2. PR split (proposed): (a) queue module + adapter `join_download` routed through it + sync walk on its pool +
+   sign-out `reset` (plan 1.1's slot, the off-by-one); (b) server nearest-first `/tree`; (c) the Cache session routes
+   its call sites in `board_detail_cache.js` once (a) is on develop (they own that file).
