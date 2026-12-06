@@ -560,3 +560,26 @@ that label". Android is tabled for a new session (no device).
     resize, would not refit; no concrete path was found.
   - Accessibility note: the 9px floor is below the 14px cited for the old rule. It matches label_fit's Modern floor
     and only applies to a label that would otherwise be cut.
+
+### Canonical reviews, round 5, and the falsification of their findings (2026-12-06)
+
+- `REVIEWED=range origin/develop (835da73f0a5ca6180e6a5dad5027cfbfc52a5fc1) ... traci/fix/mobile-ui-issues (6a153198859f16693e81684979937dd32dcb8377) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+  - `/review-pr`: Approve with follow-ups.
+  - `/adversary-review`: ship with follow-ups.
+  - Neither found anything to fix before merge.
+- Full suite at 6a1531988, run alone: 5,570 tests, 0 failed, 37 skipped, 5 todo.
+- A reviewer told to disprove the three new Lows found:
+  - **Edit-mode labels not refitted when buttons resize in place: REFUTED in practice.**
+    - Edit mode draws `LabelField` inputs (skipped) unless the grid is very dense (`editModeNormalText`,
+      `controllers/board/index.js:1291-1293`).
+    - Every live width change in edit mode re-renders: rows and columns, the `really_small_text` branch flip,
+      `hide_label`. Window resize is handled, and the sidebar is speak-mode only.
+  - **The highlighted-button clone triggers two fits per press: CONFIRMED, negligible, opt-in**
+    (`highlighted_buttons`, default 'none').
+    - The fit on append is needed: the clone carries its button's fitted size but shows the override label.
+    - Not changed. The modifier comment now says why.
+  - **The 4-pass step-down: CONFIRMED in theory, NOT REPRODUCED.**
+    - A temporary sweep (not committed) used the app's real `.really_small_text` rule (padding 10px, 14px base) over
+      10 words and button widths 18 to 60px: no label was left clipped above 9px.
+    - Not changed. The unit test added for it passes on the current code, so it is kept as a guard, not a red test.
+- `scripts/speak-label-size-qa.mjs` is still waiting on Traci: rewrite it to the new rule, or retire it.

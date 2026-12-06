@@ -15,6 +15,11 @@ import labelFit from '../utils/label_fit';
  * watch `style`, so its own font-size writes do not retrigger it, and button-level class changes
  * (a press) are ignored. Fits are coalesced to one per animation frame.
  *
+ * The highlighted-button clone (services/app-state.js highlight_selected_button) is appended to
+ * this container and removed a few seconds later, so each opt-in highlight runs a fit. That is
+ * deliberate on append: the clone carries its button's fitted size but shows the override label
+ * (e.g. "went" for "go"), which the fit corrects.
+ *
  * Usage: <div class={{this.display_class}} {{fit-classic-labels}}> … buttons … </div>
  */
 export default modifier(function fitClassicLabels(element) {

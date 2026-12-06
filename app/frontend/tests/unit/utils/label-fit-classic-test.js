@@ -60,6 +60,23 @@ module('Unit | Utility | label_fit classic board labels', function(hooks) {
     assert.strictEqual(fontPx(label), 9);
   });
 
+  /* Dense grids give the label horizontal padding (`.really_small_text span.button-label`, padding
+     3px 10px). The first estimate scales by width including that padding, so it lands too large and
+     the fit has to keep stepping down; a short word can need more than a fixed number of steps. */
+  test('a padded label on a dense grid keeps stepping down until it fits or reaches the floor', function(assert) {
+    var widths = [26, 28, 30, 32, 34, 36, 38, 40, 42];
+    for(var i = 0; i < widths.length; i++) {
+      var label = addButton(this.board, 'Ill', widths[i]);
+      label.style.padding = '3px 10px';
+      label.style.fontSize = '';
+      label.closest('.button').style.fontSize = '14px';
+      labelFit.applyClassic(this.board);
+      var fitted = label.scrollWidth <= label.clientWidth + 1 || fontPx(label) === 9;
+      assert.true(fitted, widths[i] + 'px button: fits or stops at 9px (now ' + fontPx(label) + 'px, needs ' + label.scrollWidth + ' of ' + label.clientWidth + ')');
+      label.closest('.button').remove();
+    }
+  });
+
   test('text-only buttons are left to their own fitting', function(assert) {
     var label = addButton(this.board, 'downstairs', 50, 'button-label-holder no_image');
     assert.ok(label.scrollWidth > label.clientWidth + 1, 'precondition: it would be shrunk if it were a labelled button');
