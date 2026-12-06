@@ -201,6 +201,42 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // Modern idle tap (Traci 2026-12-06, seen in the app after a real 6-minute idle): the tap's own revision check answers
+  // in time and confirms the copy, so the folder is not fetched again.
+  test('a tap after more than 5 idle minutes uses the cached copy once the check confirms it', async function(assert) {
+    assert.expect(3);
+    var user = EmberObject.create({ id: '1_5', user_name: 'me' });
+    this.appState.set('currentUser', user);
+    var checks = 0;
+    this.handlers.push(function(url) {
+      if (/\/board_revisions/.test(url)) {
+        checks += 1;
+        if (checks === 1) { return RSVP.resolve({ '1_7': 'r1', 'me/board': 'r1' }); }
+        return new RSVP.Promise(function(resolve) { setTimeout(function() { resolve({ '1_7': 'r1', 'me/board': 'r1' }); }, 100); });
+      }
+      return undefined;
+    });
+    var raw = board('me/board', '1_7');
+    raw.current_revision = 'r1';
+    boardDetailCache.set(raw);
+    var store = this.owner.lookup('service:store');
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    await boardDetailCache.check_revisions(user, { force: true });
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      var before = this.requests.length;
+      var record = await this.route.model({ boardname: 'board' }, HOP_MODERN);
+      var fetched = this.requests.slice(before).filter(function(u) { return /\/boards\/me\/board(\/tree|$|\?)/.test(u); });
+      assert.strictEqual(checks, 2, 'the tap started a check');
+      assert.deepEqual(fetched, [], 'the folder was not fetched again');
+      assert.strictEqual(record ? record.get('key') : null, 'me/board', 'served from the cache');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

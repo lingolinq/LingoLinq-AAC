@@ -149,6 +149,49 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(requests.length, 2, 'the next check is not put off by the jump');
   });
 
+  // Modern idle tap (Traci 2026-12-06): after more than 5 idle minutes a tap found the board lapsed before the check
+  // it starts could answer, and fetched it again. await_confirmation lets the route wait (1 s at most) for that answer.
+  test('await_confirmation: a lapsed board the last answer named is usable once the check on the way confirms it', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(6);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'lapsed after 6 idle minutes');
+    var release;
+    answer = function() { return new RSVP.Promise(function(resolve) { release = function() { resolve({ '1_20': 'r1', 'example/home': 'r1' }); }; }); };
+    boardDetailCache.check_revisions(user);
+    var waiting = boardDetailCache.await_confirmation('example/home');
+    release();
+    await waiting;
+    assert.ok(boardDetailCache.get('example/home'), 'confirmed again: served from the cache');
+  });
+
+  test('await_confirmation: a lapsed board the last answer did not name does not wait', async function(assert) {
+    boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(6);
+    answer = function() { return new RSVP.Promise(function() {}); };
+    boardDetailCache.check_revisions(user);
+    var started = performance.now();
+    await boardDetailCache.await_confirmation('public/other');
+    assert.ok(performance.now() - started < 300, 'answered at once: the check cannot confirm it');
+  });
+
+  test('await_confirmation: a check that does not answer is waited for about a second at most', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(6);
+    answer = function() { return new RSVP.Promise(function() {}); };
+    boardDetailCache.check_revisions(user);
+    var started = performance.now();
+    await boardDetailCache.await_confirmation('example/home');
+    var took = performance.now() - started;
+    assert.ok(took >= 800, 'waited for the check (' + Math.round(took) + ' ms)');
+    assert.ok(took < 2000, 'then gave up after about a second');
+  });
+
   test('offline, no request is made', async function(assert) {
     restoreStubs();
     stubOnPersistence('get', function(key) { return key === 'online' ? false : undefined; });

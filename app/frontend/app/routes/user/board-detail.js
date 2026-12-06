@@ -663,7 +663,7 @@ export default Route.extend({
     var nav = { board_key: board_key, memory_raw: boardDetailCache.peek(board_key), failures: [], served: false };
     this._board_nav = nav;
     boardDetailCache.check_revisions(this.appState.get('currentUser')); // background, at most once per 5 minutes: utils/board_detail_cache.js _check_revisions
-    return this._model_from_cache_or_server(params, nav).then(function(result) {
+    var confirming = boardDetailCache.await_confirmation(board_key); return (confirming ? confirming.then(function() { return _this._model_from_cache_or_server(params, nav); }) : this._model_from_cache_or_server(params, nav)).then(function(result) { // after idle minutes, the check just started can confirm the cached copy (1 s at most); otherwise the request starts in this turn, as before
       if(!result || !result.error) {
         // A memory hit with no connection is a copy too, as far as its pictures go.
         return (nav.answered || persistence.get('online') !== false) ? result : within(load_copy_images(_this.persistence, _this.get('_raw_board_data') || {}), _this.device_read_wait).then(function() { return result; });

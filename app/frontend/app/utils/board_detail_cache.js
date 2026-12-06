@@ -1187,6 +1187,12 @@ export default {
   // Loads the whole set under this top board into the cache; see _load_set.
   load_set: function(key, opts) {
     return _load_set(this, key, opts);
+  },
+
+  // A promise that waits (1 s at most) for an in-flight revision check that can confirm this lapsed board, or null when
+  // there is nothing to wait for; see _await_confirmation.
+  await_confirmation: function(key_or_id) {
+    return _await_confirmation(key_or_id);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1440,12 +1446,21 @@ var REVISIONS_WAIT_MS = 1000;
 function _answer_can_confirm(key) {
   var members = _loaded_sets[key];
   if (!members || _set_loaded(key)) { return false; }
-  return members.every(function(k) {
-    var entry = _lookup(k);
-    if (_is_fresh(entry)) { return true; }
-    var rev = entry && entry.raw && entry.raw.current_revision;
-    return !!rev && (_confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev);
-  });
+  return members.every(function(k) { var entry = _lookup(k); return _is_fresh(entry) || _named_at_revision(entry); });
+}
+// Whether the last revisions answer named this cached board at the revision its copy still has.
+function _named_at_revision(entry) {
+  var rev = entry && entry.raw && entry.raw.current_revision;
+  return !!rev && (_confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev);
+}
+/* MODERN IDLE TAP (Traci 2026-12-06; seen in the app after a real 6-minute idle). After more than TTL_MS without a
+   check, a tap found its board lapsed: the route reads the cache right after starting the check (routes/user/
+   board-detail.js model), so the folder was fetched again although the answer, a moment later, confirms it. The route
+   waits on this first: at most REVISIONS_WAIT_MS, and only when the check can confirm the board. */
+function _await_confirmation(key_or_id) {
+  var entry = key_or_id && _lookup(key_or_id);
+  if (!entry || !_revisions_check || !_is_online() || _is_fresh(entry) || !_named_at_revision(entry)) { return null; } // nothing to wait for: the caller goes on in the same turn, as before
+  return _settled_within(_revisions_check, REVISIONS_WAIT_MS);
 }
 function _settled_within(promise, ms) {
   return new RSVP.Promise(function(resolve) {
