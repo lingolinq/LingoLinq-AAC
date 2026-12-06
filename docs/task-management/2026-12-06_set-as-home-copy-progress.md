@@ -57,3 +57,15 @@ is a real error:
 - "Is `set_as_home_failed` a real key": refuted. It's in `public/locales/en.json:627`.
 - The live region appears with its first line, and there's no rendering test of the template branch: an
   accessibility refinement and a test gap. Recorded, not changed.
+
+## Full review at the PR head (at Traci's request)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1487 at d69c0a93b759e923a61534361da453086043fe22`: approve with follow-ups,
+nothing blocking. Checked before any change:
+- "A closed dialog skips the opener's post-success steps": refuted. Basic's opener (`application.js:1013-1031`) clears
+  `simple_board_header` (set only by retired routes), starts a delayed sync (the dialog starts it itself for your own
+  home board, `_home_saved`), calls `setup_go` (only with the retired setup footer), and shows the message (the dialog
+  shows it itself). Cancel closes with no result, so no opener doubles the message.
+- Live-region announcements and no rendering test of the percent branch: a refinement and a test gap.
+
+No code change.
