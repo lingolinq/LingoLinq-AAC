@@ -6364,6 +6364,7 @@
   "setting_home_failed": "Setting home board failed, please try again.",
   "updating_user_settings": "Updating user settings...",
   "copying_boards": "Copying boards...",
+  "copying_boards_percent": "Copying boards... %{percent}%",
   "selecting_buttons_header": "Selecting Buttons",
   "access_selection": "How will this communicator be selecting buttons?",
   "touching_or_clicking": "Touching or Clicking",
