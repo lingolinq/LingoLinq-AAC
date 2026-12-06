@@ -4187,7 +4187,7 @@
   "goals_explainer_2": "Chun do chéad sprioc a shocrú, buail an cnaipe 'Sprioc Nua' thíos agus cuir tús leis. Is féidir leat sprioc atá ann cheana féin a aimsiú nó ceann de do chuid féin a shocrú. Is féidir leat fiú an córas a rianú go huathoibríoch dul chun cinn i dtreo na sprice, agus suaitheantais a bhronnadh ar an cumarsáide mar a théann siad ar aghaidh! [[ To set your first goal, hit the 'New Goal' button below and get started. You can find an existing goal or set one of your own. You can even have the system automatically track progress toward the goal, and award badges to the communicator as they progress!",
   "loading_badge_details": "Sonraí suaitheantais á lódáil [[ Loading badge details",
   "error_loading_badge_details": "Earráid agus sonraí suaitheantais á lódáil [[ Error loading badge details",
-  "level_n2": "Leibhéal %{n} [[ Level %{n}",
+  "level_n2": "Leibhéal %{level} [[ Level %{level}",
   "earned_lower": "tuillte [[ earned",
   "to_earn_user_had_to": "Chun an suaitheantas seo a thuilleamh, bhí ar %{user}: [[ To earn this badge, %{user} had to:",
   "to_earn_user_needs_to": "Chun an suaitheantas seo a thuilleamh, ní mór do %{user}: [[ To earn this badge, %{user} needs to:",
