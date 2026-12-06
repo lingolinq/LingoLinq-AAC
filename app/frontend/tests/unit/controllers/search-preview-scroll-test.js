@@ -1,40 +1,47 @@
 import { module, test } from 'qunit';
 import { setupTest } from '../../helpers';
+import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 
 /* Search Boards: picking a board in the list fills the preview pane, which holds Open Board.
  * Side by side (wider than 900px) the preview sits beside the list, so the page scrolls to the
  * top. Stacked (900px and narrower, _search.scss) the preview is below the whole list, so it is
- * scrolled into view instead; otherwise a pick looks like it did nothing.
+ * scrolled into view instead, clear of the fixed navbar; otherwise a pick looks like it did nothing.
  */
 module('Unit | Controller | search preview scrolls into view when stacked', function(hooks) {
   setupTest(hooks);
 
   hooks.beforeEach(function() {
-    this.matchMedia = window.matchMedia;
     this.preview = document.createElement('div');
     this.preview.className = 'ub-find-board__preview';
     this.scrolled = [];
     this.preview.scrollIntoView = (opts) => { this.scrolled.push(opts); };
     document.body.appendChild(this.preview);
+    this.window_scrolls = [];
+    stub(window, 'scrollTo', (opts) => { this.window_scrolls.push(opts); });
   });
   hooks.afterEach(function() {
-    window.matchMedia = this.matchMedia;
+    restoreStubs();
     this.preview.remove();
   });
 
   function stacked(is_stacked) {
-    window.matchMedia = (query) => ({ matches: is_stacked && query === '(max-width: 900px)', media: query });
+    stub(window, 'matchMedia', (query) => ({ matches: is_stacked && query === '(max-width: 900px)', media: query }));
   }
 
-  test('stacked: the preview is scrolled into view', function(assert) {
+  test('stacked: the preview is scrolled into view below the navbar, not the page to the top', function(assert) {
     stacked(true);
     this.owner.lookup('controller:search').send('select_preview_board', { name: 'Test Board' });
     assert.strictEqual(this.scrolled.length, 1);
+    assert.strictEqual(this.scrolled[0].block, 'start');
+    assert.strictEqual(this.preview.style.scrollMarginTop, '12px', 'header bottom (none here) plus 12px');
+    assert.strictEqual(this.window_scrolls.length, 0);
   });
 
-  test('side by side: the preview is not scrolled into view', function(assert) {
+  test('side by side: the page goes back to the top, and the preview is not scrolled into view', function(assert) {
     stacked(false);
     this.owner.lookup('controller:search').send('select_preview_board', { name: 'Test Board' });
     assert.strictEqual(this.scrolled.length, 0);
+    assert.strictEqual(this.window_scrolls.length, 1);
+    assert.strictEqual(this.window_scrolls[0].top, 0);
   });
 });

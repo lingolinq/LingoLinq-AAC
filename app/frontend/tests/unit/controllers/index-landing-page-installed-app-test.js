@@ -2,6 +2,7 @@ import { module, test } from 'qunit';
 import Service from '@ember/service';
 import { setupTest } from '../../helpers';
 import capabilities from 'frontend/utils/capabilities';
+import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 
 /* With no loaded user, templates/index.hbs shows the marketing landing page on the full
  * website and the sign-in form otherwise. The installed app ships `full_domain: true` (it
@@ -11,11 +12,8 @@ import capabilities from 'frontend/utils/capabilities';
 module('Unit | Controller | index landing page in the installed app', function(hooks) {
   setupTest(hooks);
 
-  hooks.beforeEach(function() {
-    this.installed = capabilities.installed_app;
-  });
   hooks.afterEach(function() {
-    capabilities.installed_app = this.installed;
+    restoreStubs();
   });
 
   function controllerWith(context, domain_settings) {
@@ -25,17 +23,17 @@ module('Unit | Controller | index landing page in the installed app', function(h
   }
 
   test('the full website shows the landing page', function(assert) {
-    capabilities.installed_app = false;
+    stub(capabilities, 'installed_app', false);
     assert.true(!!controllerWith(this, { full_domain: true }).get('showLandingPage'));
   });
 
   test('the installed app never shows the landing page', function(assert) {
-    capabilities.installed_app = true;
+    stub(capabilities, 'installed_app', true);
     assert.false(!!controllerWith(this, { full_domain: true }).get('showLandingPage'));
   });
 
   test('a site without the full domain never shows it', function(assert) {
-    capabilities.installed_app = false;
+    stub(capabilities, 'installed_app', false);
     assert.false(!!controllerWith(this, { full_domain: false }).get('showLandingPage'));
   });
 

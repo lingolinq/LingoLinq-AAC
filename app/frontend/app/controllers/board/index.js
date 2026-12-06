@@ -8,7 +8,7 @@ import editManager, { fastHtmlHasRenderableContent } from '../../utils/edit_mana
 import LingoLinq from '../../app';
 import capabilities from '../../utils/capabilities';
 import { buttonSpacingScaledHalfPx, buttonBorderPx } from '../../utils/display_prefs';
-import { safe_top_px } from '../../utils/safe_area';
+import { safe_top_px, safe_sides_px } from '../../utils/safe_area';
 import { inject as service } from '@ember/service';
 import i18n from '../../utils/i18n';
 import modal from '../../utils/modal';
@@ -516,7 +516,7 @@ export default Controller.extend(prefClasses, {
       var height = window.innerHeight;
       if(capabilities.system == 'iOS') {
         inner_width = $("header").width() || window.innerWidth;
-      }
+      } else if(this.appState.get('current_route') === 'user.board-alt.index') { inner_width = inner_width - safe_sides_px(); } // Basic's notch padding (app.scss, "held sideways"); iOS's header width already leaves it out
       var width = inner_width;
       // Sidebar width tracks the buttons when they are small. "Small" is measured
       // by column_width (full width / columns) — the same signal skinny_sidebar

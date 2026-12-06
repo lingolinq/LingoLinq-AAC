@@ -404,3 +404,67 @@ Checks:
   - Found clean: the title selector exists only on `search.hbs`, the signed-out search page gets its 20px back too,
     the JS breakpoint is the same string as the only stacking rule, the preview's position does not move when its
     content loads, and `#content` is the scroller.
+
+## Canonical reviews, round 2 (2026-12-05)
+
+`review-preflight.sh range` exited 0. Each pass reviewed only that DIFF_FILE, in a fresh agent, following
+`~/ai-company-brain` (afdd5da) `commands/review-pr.md` and `commands/adversary-review.md` with `agents/adversary.md`.
+
+- `REVIEWED=range origin/develop (835da73f0a5ca6180e6a5dad5027cfbfc52a5fc1) ... traci/fix/mobile-ui-issues (71122e9f7b90277e2124697e506836051c8f0a41) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+  - `/review-pr`: Approve with follow-ups. Nothing to fix before merge. Three Lows, all raised by the local reviews
+    already: `safe_top_px()` forces a layout per `computeHeight`, the search title's fixed 40px height, and the search
+    test calls the real `window.scrollTo`.
+  - `/adversary-review`: ship with follow-ups. Nothing to fix before merge.
+    - Medium, PLAUSIBLE: on Android in landscape with a cutout, the Basic board may be wider than its container.
+      - CONFIRMED in code. `app.scss:1290` (from 004eca4b0) pads the Basic header and `#content` by `--safe-left`
+        and `--safe-right` on every platform. `computeHeight` uses the header's content width only on iOS
+        (`controllers/board/index.js:517`) and `window.innerWidth` elsewhere.
+      - If an Android WebView reports side insets (WebView 140 or newer), the grid is that much wider than
+        `#content` (`overflow-x: hidden`), so the right column may be clipped.
+      - 0 in a browser. Android is not tested on a device. Check on an Android cutout phone before an Android build
+        reaches testers; if confirmed, it blocks that build.
+    - Low: the phone drawer's Display Design link was removed. Intended: the page is retired (see the correction above).
+- Mobile repo `traci/fix/app-icon-and-avatars` is unchanged since its round-1 review at a958c6abc.
+- These were round 2 of 2. Any further code change needs Scot's OK for a third round.
+
+### Falsification of the round-2 findings, and the Android width fix (2026-12-05)
+
+Traci: "we can conduct as many reviews as we see fit", so a confirmed finding is fixed and reviewed again, not deferred
+to stay under the round cap.
+
+- **Android landscape board width: CONFIRMED regression from 004eca4b0.** A reviewer told to disprove it could not
+  break any link:
+  - The shell has `viewport-fit=cover` (`www/index.html:8`). Capacitor 8.5.3 `SystemBars.java:194-213` passes cutout
+    and system-bar side insets to WebView 140+. `targetSdk` 36.
+  - The grid is fixed pixels (`controllers/board/index.js:815`, `:979-983`, `utils/button.js:986-992`).
+  - `#content` is `overflow-x: hidden` (`app.scss:1303`).
+  - Android never takes the header-width path (`utils/platform_detect.js:37-39`).
+  - `develop` has no `--safe-left` rule.
+  - The right column loses about 30 to 50px on Android 15+ held sideways: cutout phones, and probably 3-button
+    navigation. Not seen on a device.
+- **Fix:** in `computeHeight`'s non-iOS branch, on `user.board-alt.index`, the width gives up `safe_sides_px()` (new in
+  `utils/safe_area.js`).
+  - iOS is unchanged: the header width already excludes the padding.
+  - Browsers are unchanged: the insets are 0.
+  - The two lines were edited in place, so the `.eslint-todo` anchors hold. `lint:js:ci` OK.
+  - Red test first: `tests/unit/controllers/board-index-side-insets-test.js`. The Android inset case failed before and
+    passes now; no insets, and the older board page, keep the full width.
+  - Falsified by removing the line (case 1 fails), then restored. Helper tests: 4 of 4. Sidebar-width tests: 4 of 4.
+- **review-pr Lows:**
+  - `safe_top_px` layout cost: PLAUSIBLE, negligible. Down to Info.
+  - The title's 40px: REFUTED as a regression; develop had the same 40px content box.
+  - Search test: CONFIRMED weak. Tightened: it asserts `block: 'start'`, the scroll margin, and `window.scrollTo({top:
+    0})` side by side, using the `stub` helper.
+  - `index-landing-page-installed-app-test` also moved from a hand-rolled restore to `stub`/`restoreStubs`.
+- **Full suite at 71122e9f7** (before this fix): 5,556 tests, 0 failed, 37 skipped, 5 todo.
+- Local adversary review of the Android width fix: nothing above Low.
+  - Fixed: the side insets now round up (`Math.ceil`), so a fractional Android inset cannot leave the grid a sliver
+    wider than `#content`.
+  - Follow-up, same as iPhone: `appState.window_inner_width` is now the inset-adjusted width, so the keyboard-skip
+    check (`components/button-listener.js:31`) no longer matches on Android landscape with insets. Opening the keyboard
+    redraws the board there, as it already does on iPhone.
+  - Follow-up, same as iPhone, arguably correct: small Android phones held sideways can drop below the 750px layout
+    breakpoints (`sidebar_relegated`, `text_style`).
+  - Clean: the route test matches the only source of the `board-alt-view` class (`controllers/application.js:185-187`),
+    the `safe_top_px` refactor is behaviour-identical, there is no `viewport-fit=cover` on the web pages so browsers
+    stay at 0, and the tests do not leak.
