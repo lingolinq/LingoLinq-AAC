@@ -747,3 +747,13 @@ delete `scripts/speak-label-size-qa.mjs`, which asserted the retired "labels nev
 - A scan of every line this branch adds under `styles/` for a comment opened and not closed before a declaration
   found only this one.
 - Lesson: never retype a line from a truncated display. Take it from the file (`git show origin/develop:<path>`).
+- `/adversary-review` round 6 (same REVIEWED line): one finding, the same unclosed comment (High, CONFIRMED by
+  compiling it with the repo's `sass`). Verdict: "Once that line is fixed, ship." Otherwise clean:
+  - develop's one-row navbar and "Take a tour" are intact;
+  - "Home Tour" and Display Design are fully removed, with no orphaned handler, variable or rule;
+  - the navbar clears the status bar, and Basic's Beta tab hides at 767px and below and tucks under the notch above;
+  - develop's #1484 dark-board fix is intact;
+  - the label fit cannot hide a word or loop;
+  - sign-in, offline/media and board sizing are untouched since the round-5 approval.
+- Both round-6 passes asked for the same fix, ` */` back on app.scss:1301. 50dd0a84b makes exactly that change; its
+  only app change against bb0df7bfc is that line, and the compiled CSS has `overflow-x: hidden !important` back.
