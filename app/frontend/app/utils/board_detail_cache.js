@@ -1185,8 +1185,8 @@ export default {
   },
 
   // Loads the whole set under this top board into the cache; see _load_set.
-  load_set: function(key) {
-    return _load_set(this, key);
+  load_set: function(key, opts) {
+    return _load_set(this, key, opts);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1231,7 +1231,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
   var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
   var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
-  if (max_pages_override) { state.pages = 0; state.resume = 0; } // a set load records the whole set, so it starts at page 0; failures carry over, so a set that keeps failing reaches the stop below
+  if (max_pages_override) { state.pages = 0; state.resume = 0; if (!_failed_within(key, SET_FAILURE_WINDOW_MS)) { state.failures = 0; } } // a set load records the whole set, so it starts at page 0; failures within SET_FAILURE_WINDOW_MS carry over, so a set that keeps failing reaches the stop below
   var offset = state.resume || 0; var from_start = offset === 0; // only a warm that started at page 0 knows the whole set (A3)
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
@@ -1253,7 +1253,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
     return persistence.ajax('/api/v1/boards/' + key + '/tree?offset=' + offset, { type: 'GET' }).then(function(data) {
       if (generation !== _cache_generation) { return { warmed: false }; }
       if (!data || (offset === 0 && !(data.root && data.root.board))) { return { warmed: false }; }
-      state.pages += 1;
+      state.pages += 1; started_at = _warm_started_at[key] = _now(); // the hang measure counts from the last page that arrived, so a slow warm still making progress is not hanging
       if (offset === 0) {
         var root_raw = normalize_board_payload(data.root);
         if (root_raw) {
@@ -1403,14 +1403,19 @@ var _set_attempted = {};
    SET_RETRY_GAP_MS or has been running for longer than the entry budget (a request that hangs: persistence.ajax can
    take up to 45 s to give up). The board shows from what is cached and the folders load on tap, as before stage C. */
 var SET_RETRY_GAP_MS = 2 * 60 * 1000;
+var SET_FAILURE_WINDOW_MS = 10 * 60 * 1000; // two failed set loads count as two in a row (the stop) only this close together (F3)
 var _warm_started_at = {};
 var _warm_failed_at = {};
-function _set_unreachable(key, inflight_key) {
-  var now = _now();
+function _failed_within(key, ms) {
   var failed = _warm_failed_at[key];
-  if (failed && now >= failed && now - failed < SET_RETRY_GAP_MS) { return true; }
+  var now = _now();
+  return !!(failed && now >= failed && now - failed < ms);
+}
+// budget_ms: the caller's own wait (the sign-in home set allows 30 s), so a warm counts as hanging only past it (F4).
+function _set_unreachable(key, inflight_key, budget_ms) {
+  if (_failed_within(key, SET_RETRY_GAP_MS)) { return true; }
   var started = _inflight[inflight_key] && _warm_started_at[key];
-  return !!(started && now - started >= SET_ENTRY_BUDGET_MS);
+  return !!(started && _now() - started >= (budget_ms || SET_ENTRY_BUDGET_MS));
 }
 function _set_loaded(key) {
   var members = key && _loaded_sets[key];
@@ -1420,13 +1425,39 @@ function _set_loaded(key) {
 /* A4: the routes start the revision check just before the entry reads the cache (check_revisions, then model); after a
    lapse its answer usually confirms the set again, so the entry waits for it (wait_for_set's budget still bounds the
    wait) instead of fetching every member again. _check_revisions never rejects. */
-function _load_set(cache, key) {
-  var pending = key && _is_online() && _revisions_check;
-  var go = function() { return _load_set_now(cache, key); };
-  return pending ? pending.then(go, go) : go();
+function _load_set(cache, key, opts) {
+  // Only a set loaded before whose boards are no longer usable can be confirmed by the answer; nothing else waits (F1).
+  var pending = (key && _is_online() && _revisions_check && _answer_can_confirm(key)) ? _revisions_check : null;
+  var generation = _cache_generation;
+  var go = function() { return generation === _cache_generation ? _load_set_now(cache, key, opts) : { complete: false }; }; // not across a sign-out (F2)
+  return pending ? _settled_within(pending, REVISIONS_WAIT_MS).then(go, go) : go();
 }
-function _load_set_now(cache, key) {
+/* P2-1 (third red-team pass): the answer can confirm a lapsed board only if the last answer named it at the revision
+   the copy still has (a board dropped by a save or a revision change, or outside the home, sidebar and starred sets,
+   stays missing whatever the answer says). Even then the entry waits at most REVISIONS_WAIT_MS, so a silent server
+   costs about a second, not 8. */
+var REVISIONS_WAIT_MS = 1000;
+function _answer_can_confirm(key) {
+  var members = _loaded_sets[key];
+  if (!members || _set_loaded(key)) { return false; }
+  return members.every(function(k) {
+    var entry = _lookup(k);
+    if (_is_fresh(entry)) { return true; }
+    var rev = entry && entry.raw && entry.raw.current_revision;
+    return !!rev && (_confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev);
+  });
+}
+function _settled_within(promise, ms) {
+  return new RSVP.Promise(function(resolve) {
+    var timer = setTimeout(function() { timer = null; resolve(); }, ms);
+    var done = function() { if (timer) { clearTimeout(timer); timer = null; resolve(); } };
+    promise.then(done, done);
+  });
+}
+function _load_set_now(cache, key, opts) {
   if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
+  var budget_ms = opts && opts.budget_ms;
+  var generation = _cache_generation;
   if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
   var inflight_key = 'full-tree:' + key;
   var max_pages = capabilities.mobile ? SET_MAX_PAGES_MOBILE : SET_MAX_PAGES;
@@ -1438,7 +1469,7 @@ function _load_set_now(cache, key) {
   }
   // Already tried and stopped at the page limit (or too big for the cache): do not hold the entry again.
   if (_set_attempted[key]) { return RSVP.resolve({ complete: false, attempted: true }); } // whether or not a warm is in flight: Modern starts one on every uncached entry
-  if (_set_unreachable(key, inflight_key)) { return RSVP.resolve({ complete: false, unreachable: true }); }
+  if (_set_unreachable(key, inflight_key, budget_ms)) { return RSVP.resolve({ complete: false, unreachable: true }); }
   var start = function() {
     var req = _inflight[inflight_key];
     if (!req) {
@@ -1451,7 +1482,7 @@ function _load_set_now(cache, key) {
   };
   var running = _inflight[inflight_key];
   // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
-  var first = running ? running.then(function() { return (_set_loaded(key) || _set_attempted[key] || _set_unreachable(key, inflight_key)) ? null : start(); }) : start();
+  var first = running ? running.then(function() { return (generation !== _cache_generation || _set_loaded(key) || _set_attempted[key] || _set_unreachable(key, inflight_key, budget_ms)) ? null : start(); }) : start();
   return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
 }
 

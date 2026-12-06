@@ -312,3 +312,84 @@ stages A-D before the review fixes). The fix commit improves H1-H4 but does not 
   - Red (one build): 3 of 40 failed as expected (A3 recorded the set; A4 re-fetched the members; the clock test kept
     the confirmation); the renewal test and the refresh timing passed before the fix (coverage, not defects); A1 and
     A2 tests all green.
+- **Green and mutants (step 5).** Wide neighbour filter at 08f176e49: 458 of 458. Two coverage tests added
+  (7644622e5): a set that fails again after the retry gap is marked tried; a failing first Modern entry asks for one
+  page. Mutants, two builds (set-entry and revisions modules), restored from the commit after each:
+  - Build 1 (7 of 41 red, each on its intended test): attempted mark ignored while a warm runs (route + util A1);
+    failure count reset on set loads ("fails again"); budget part of `_set_unreachable` removed (hanging page);
+    `from_start` removed (A3); negative age kept (clock test, first assert); 5-minute check gap (renewal test).
+    **Survived:** the `_set_unreachable` check in the `running.then` path. The route test's warm fails before the
+    model reaches the wait, so the top-level guard catches it. New util test: the warm's page fails while the entry
+    waits on it; one page, no set load after it.
+  - Build 2 (5 of 41 red): attempted check removed from `running.then` (two entries); failure window removed
+    (util + route A2); A4 wait removed (A4); clock-back gap check removed (clock test, second assert).
+
+### Second adversarial pass on the A1 to A4 delta (c9bd78bef..7644622e5): PASS, four findings, all re-checked and fixed
+
+The adversary agent read the commits through `git show` while the mutant builds ran. Each finding was re-checked at
+file:line before fixing.
+- **F1 (Medium, CONFIRMED):** the A4 wait ran before `_load_set_now`'s early answers, so an entry into an attempted,
+  unreachable or loaded set (and a first load, and the sign-in home set) waited for an in-flight revision check: one
+  round trip, or the whole 8 s budget with a slow or silent server. Not seen by the route tests because their stand-in
+  `currentUser` is null, so no check is ever started. Fix: wait only when `_loaded_sets[key]` exists and the set is not
+  loaded (the one case the answer can change).
+- **F2 (Low, CONFIRMED):** the deferred `_load_set_now` had no generation check, so a sign-out during the check could
+  start the previous person's set load in the next session (the same gap existed in stage C's `running.then`
+  follow-on). Fix: both compare `_cache_generation` captured at the start.
+- **F3 (Low, CONFIRMED):** "two failures in a row" had no time limit. Fix: failures carry over into a set load only
+  when the last one is under 10 minutes old (`SET_FAILURE_WINDOW_MS`).
+- **F4 (Low, CONFIRMED by reading):** `_set_unreachable` used the 8 s entry budget for every caller. Fix:
+  `wait_for_set` passes its budget through `load_set(key, { budget_ms })`, so the sign-in home set (30 s) waits for
+  its warm.
+- Red (one build): 6 of 37 failed as expected (route entry held 8 s; first load timed out; attempted set held 3 s;
+  sign-out loaded the old set in full; failures 11 minutes apart marked it tried; the 30 s caller got `unreachable` at
+  once). The new test for the surviving `running.then` mutant passed on the real code.
+- **Green run of the F fixes FAILED (2 of 466), mutants 5 of 5 caught.** The A4 test and the F2 test failed with
+  `pending.then is not a function`: the F1 line `var pending = key && ... && !_set_loaded(key)` evaluates to a boolean,
+  not the check's promise (my error). Fixed in the commit below to
+  `var pending = (key && _is_online() && _loaded_sets[key] && !_set_loaded(key)) ? _revisions_check : null;`, which is
+  NOT yet run. Mutant build (code mutated, so not affected by the bug's path except as noted): F1 condition removed (route
+  entry 8 s, first load, attempted set), F2 generation removed (sign-out), F3 window removed (failures far apart), F4
+  budget ignored (30 s caller), `running.then` unreachable check removed (the new test, timed out) - each red on its
+  intended test. Re-run the F2 mutant after the fix: in that build the F2 test may have been red for the boolean bug
+  as well as for the mutant.
+
+**Stopped here under Rule #0.13** (two self-inflicted errors close together: F1, then the boolean `pending`).
+
+**RESUME HERE (next session):**
+1. Wide neighbour green run at the WIP commit (must be all green; last 464 of 466 with the two failures above).
+2. Re-run the F2 mutant alone (go() without the generation check) to confirm the sign-out test fails for the mutant.
+3. If both are good, reword the WIP commit message (local, not pushed) to a normal fix message.
+4. Then step 7 of the handoff: merge develop (3 commits behind as of 2026-12-06), push, update the PR body (stages
+   A-D, review fixes, A1-A4, F1-F4, Not covered, follow-ups), check CI; ask Traci before any `@codex review`.
+5. Step 8: in-app check (re-entry 6 minutes later, a set over the page limit, pages failing with the server silent).
+
+### Resumed 2026-12-06 at Traci's request (after the Rule #0.13 stop)
+
+- Wide neighbour filter at 5ba56c697: **466 of 466**. F2 mutant alone (go() without the generation check): only the
+  sign-out test red, `complete` true (the previous set loaded in full); restored from the commit.
+- A third adversarial pass was run on what had none: the F1-F4 findings themselves and their fixes
+  (7644622e5..5ba56c697).
+- **Third adversarial pass: PASS.** Part 1 (the F findings): F1 holds (Medium for a silent server, overstated
+  elsewhere, and its suggested fix incomplete); F2, F3, F4 hold as Low. Missed by the second pass: the hang measure
+  counted from the warm's start, not its last page. Part 2 (the F fixes), each re-checked at file:line:
+  - **P2-1 (Medium, CONFIRMED):** the narrowed F1 wait still held a lapsed loaded set for the whole check, including
+    boards no answer can restore and a silent server (Basic serves the record from the store and then waits: an 8 s
+    hold every entry a minute or more apart). Fix: wait only when every lapsed member is still cached and the last
+    answer named it at the same revision (`_answer_can_confirm`), and at most `REVISIONS_WAIT_MS` 1 s
+    (`_settled_within`). A `_failed_within` clause first added there was dropped before the green run: untested, and
+    the cap already bounds that case.
+  - **Hang measure (Low, CONFIRMED):** each arriving page restarts `_warm_started_at`.
+  - **P2-3 (Low, CONFIRMED):** new test for a sign-out while an entry waits on a running warm.
+  - **P2-2 (Low):** the 10-minute failure window trades one edge case for another (a page that always fails, entries
+    more than 10 minutes apart; or two blips 2-10 minutes apart marking the set for the session). Not changed here (it
+    would be the third redesign of that rule in this PR); listed as a follow-up with the reviewer's suggestion (a
+    doubling retry gap, and failure marks that expire).
+  - **P2-4 (Low):** a home-set load can start after a sign-out during phase 1 of the sign-in prefetch; belongs with
+    the known `_process_roots_sequentially` follow-up, added to it.
+  - Test changes (tests added in this PR; the specification changed): the A4 and F2 tests now first get an answer
+    naming their boards, since an entry waits only for boards the last answer named.
+  - Red (one build): 3 of 41 as expected (not-named set waited 3 s; unanswered check held 3 s; slow warm counted as
+    hanging); the updated tests and the P2-3 test passed. Wide neighbour filter: **470 of 470**. Mutants (one build,
+    restored after): named-revision rule removed, the 1 s cap removed, the `running.then` generation check removed
+    (timed out), the per-page stamp removed: each red on its own test.

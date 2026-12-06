@@ -30,7 +30,7 @@ export function wait_for_set(cache, key, opts) {
       if (timer) { clearTimeout(timer); timer = null; }
       resolve(res || { complete: false });
     };
-    RSVP.resolve(cache.load_set(key)).then(done, function() { done({ complete: false }); });
+    RSVP.resolve(cache.load_set(key, { budget_ms: budget })).then(done, function() { done({ complete: false }); });
   });
 }
 

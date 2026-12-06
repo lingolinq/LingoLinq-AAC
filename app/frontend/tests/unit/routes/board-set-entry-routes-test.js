@@ -182,6 +182,25 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     assert.ok(pages(this) - before <= 1, 'at most Modern\'s own background warm asked for a page; no set load');
   });
 
+  // F1 (second red-team pass): with a signed-in user the route starts a revision check before the entry; a check that
+  // has not answered does not hold the entry.
+  test('a revision check on the way does not hold the entry', async function(assert) {
+    this.appState.set('currentUser', EmberObject.create({ id: '1_5', user_name: 'me' }));
+    var checks = 0;
+    this.handlers.push(function(url) {
+      if (/\/board_revisions/.test(url)) { checks += 1; return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    serve_set(this, RSVP.resolve());
+    var started = performance.now();
+    var record = await this.route.model({ boardname: 'board' }, ENTRY);
+    assert.ok(performance.now() - started < 1000, 'resolved within a second');
+    assert.strictEqual(checks, 1, 'the check was on the way');
+    assert.strictEqual(record ? record.get('key') : null, 'me/board');
+    assert.true(boardDetailCache.set_loaded('me/board'), 'the set is cached');
+    await settled();
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

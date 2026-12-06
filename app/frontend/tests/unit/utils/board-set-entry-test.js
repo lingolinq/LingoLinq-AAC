@@ -189,11 +189,18 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     requests = [];
     var shows = [];
     var answer;
+    var checks = 0;
     chainPersistenceAjax(function(url) {
-      if (/\/api\/v1\/users\/1_9\/board_revisions/.test(url)) { return new RSVP.Promise(function(resolve) { answer = resolve; }); }
+      if (/\/api\/v1\/users\/1_9\/board_revisions/.test(url)) {
+        checks += 1;
+        if (checks === 1) { return RSVP.resolve({ '1_1': 'h', '1_2': 'f' }); }
+        return new RSVP.Promise(function(resolve) { answer = resolve; });
+      }
       if (/\/api\/v1\/boards\/ex\/(home|food)$/.test(url)) { shows.push(url); return new RSVP.Promise(function() {}); }
       return undefined;
     });
+    // P2-1: an entry waits only for boards the last answer named, so there is an answer from before the lapse.
+    await boardDetailCache.check_revisions({ id: '1_9' }, { force: true });
     var real_now = Date.now;
     Date.now = function() { return real_now() + 6 * 60 * 1000; };
     try {
@@ -205,6 +212,229 @@ module('Unit | Utility | board_set_entry', function(hooks) {
       assert.true(result.complete, 'the answer confirmed the set');
       assert.deepEqual(shows, [], 'no board fetched again');
       assert.deepEqual(requests, [], 'no tree page fetched again');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  // F1 to F4 (second red-team pass on the A1 to A4 fixes).
+  test('a revision check on the way does not hold a first load or a loaded set', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    boardDetailCache.check_revisions({ id: '1_9' });
+    var first = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.true(first.complete, 'the first load ran without waiting for the check');
+    var started = performance.now();
+    var again = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.true(again.complete, 'loaded');
+    assert.ok(performance.now() - started < 1000, 'answered at once');
+  });
+
+  test('a revision check on the way does not hold an entry into a set tried before', async function(assert) {
+    pages = {};
+    for (var i = 0; i < 12; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    boardDetailCache.check_revisions({ id: '1_9' });
+    requests = [];
+    var started = performance.now();
+    var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.true(result.attempted, 'the earlier attempt is honoured');
+    assert.ok(performance.now() - started < 1000, 'answered at once');
+    assert.deepEqual(requests, [], 'nothing fetched');
+  });
+
+  test('a sign-out while an entry waits for the revision check starts nothing for the next session', async function(assert) {
+    assert.expect(3);
+    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
+      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    requests = [];
+    var shows = [];
+    var answer;
+    var checks = 0;
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) {
+        checks += 1;
+        if (checks === 1) { return RSVP.resolve({ '1_1': 'h', '1_2': 'f' }); }
+        return new RSVP.Promise(function(resolve) { answer = resolve; });
+      }
+      if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { shows.push(url); return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    await boardDetailCache.check_revisions({ id: '1_9' }, { force: true }); // P2-1: the last answer named these boards
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      boardDetailCache.check_revisions({ id: '1_9' });
+      var entry = boardDetailCache.load_set('ex/home');
+      boardDetailCache.clear();
+      answer({});
+      var result = await entry;
+      assert.false(result.complete);
+      assert.deepEqual(requests, [], 'no tree page for the old set');
+      assert.deepEqual(shows, [], 'no board for the old set');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  // P2-1, P2-3 and the hang measure (third red-team pass).
+  test('a lapsed set the last answer did not name does not wait for a check on the way', async function(assert) {
+    assert.expect(2);
+    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
+      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) { return new RSVP.Promise(function() {}); }
+      if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      boardDetailCache.check_revisions({ id: '1_9' });
+      var started = performance.now();
+      var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.ok(performance.now() - started < 500, 'answered at once: no answer can confirm boards it never named');
+      assert.true(result.refreshing, 'the lapsed boards are fetched in the background');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  test('a check that does not answer holds a lapsed set for about a second at most', async function(assert) {
+    assert.expect(3);
+    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
+      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    var checks = 0;
+    chainPersistenceAjax(function(url) {
+      if (/\/board_revisions/.test(url)) {
+        checks += 1;
+        return checks === 1 ? RSVP.resolve({ '1_1': 'h', '1_2': 'f' }) : new RSVP.Promise(function() {});
+      }
+      if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    await boardDetailCache.check_revisions({ id: '1_9' }, { force: true });
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      boardDetailCache.check_revisions({ id: '1_9' });
+      assert.strictEqual(checks, 2, 'a second check is on the way and never answers');
+      var started = performance.now();
+      var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.ok(performance.now() - started < 2000, 'not the whole 3 s budget');
+      assert.true(result.refreshing, 'then the lapsed boards are fetched in the background');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  test('a sign-out while an entry waits on a background warm starts nothing after it', async function(assert) {
+    var release;
+    var first_pages = 0;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=0/.test(url)) {
+        first_pages += 1;
+        return new RSVP.Promise(function(resolve) { release = function() { resolve(pages[0]); }; });
+      }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_1', key: 'ex/home', buttons: [] }, { force: true, root_only: true });
+    boardDetailCache.warm_full_tree_if_root_only('ex/home');
+    var entry = boardDetailCache.load_set('ex/home');
+    boardDetailCache.clear();
+    release();
+    var result = await entry;
+    assert.false(result.complete);
+    assert.strictEqual(first_pages, 1, 'no set load for the previous session after the warm');
+  });
+
+  test('a slow warm that is still receiving pages does not count as hanging', async function(assert) {
+    assert.expect(2);
+    var release;
+    var held = false;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=0/.test(url) && !held) {
+        held = true;
+        return new RSVP.Promise(function(resolve) { release = function() { resolve(pages[0]); }; });
+      }
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_1', key: 'ex/home', buttons: [] }, { force: true, root_only: true });
+    boardDetailCache.warm_full_tree_if_root_only('ex/home');
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 9000; };
+    try {
+      release(); // page 0 arrives 9 s after the warm started; page 2 is now on the way
+      await new RSVP.Promise(function(resolve) { setTimeout(resolve, 50); });
+      var done = false;
+      var entry = wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 1000 }).then(function(r) { done = true; return r; });
+      await new RSVP.Promise(function(resolve) { setTimeout(resolve, 300); });
+      assert.false(done, 'still waiting: the last page arrived just now');
+      var result = await entry;
+      assert.true(result.timed_out, 'the entry budget ends the wait as usual');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  test('failures far apart do not end the attempts for the session', async function(assert) {
+    assert.expect(2);
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    var real_now = Date.now;
+    try {
+      await boardDetailCache.load_set('ex/home');
+      Date.now = function() { return real_now() + 11 * 60 * 1000; };
+      await boardDetailCache.load_set('ex/home');
+      requests = [];
+      Date.now = function() { return real_now() + 14 * 60 * 1000; };
+      var third = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.notOk(third.attempted, 'two failures 11 minutes apart are not two in a row');
+      assert.deepEqual(requests, [0, 2], 'tried again');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  test('a caller with a longer budget still waits for a background warm past 8 s', async function(assert) {
+    assert.expect(2);
+    var release;
+    var held = false;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=0/.test(url) && !held) {
+        held = true;
+        requests.push(0);
+        return new RSVP.Promise(function(resolve) { release = function() { resolve(pages[0]); }; });
+      }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_1', key: 'ex/home', buttons: [] }, { force: true, root_only: true });
+    boardDetailCache.warm_full_tree_if_root_only('ex/home');
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 9000; };
+    try {
+      var done = false;
+      var entry = wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 30000 }).then(function(r) { done = true; return r; });
+      await new RSVP.Promise(function(resolve) { setTimeout(resolve, 300); });
+      assert.false(done, 'still waiting: the sign-in home set has 30 s, not 8');
+      release();
+      var result = await entry;
+      assert.true(result.complete, 'the set loaded');
     } finally {
       Date.now = real_now;
     }
@@ -279,6 +509,24 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     } finally {
       Date.now = real_now;
     }
+  });
+
+  test('an entry waiting on a background warm whose page fails does not start a set load after it', async function(assert) {
+    var fail_page;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=0/.test(url)) {
+        requests.push(0);
+        return new RSVP.Promise(function(resolve, reject) { fail_page = function() { reject({ fakeXHR: { status: 503 } }); }; });
+      }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_1', key: 'ex/home', buttons: [] }, { force: true, root_only: true });
+    boardDetailCache.warm_full_tree_if_root_only('ex/home');
+    var entry = boardDetailCache.load_set('ex/home');
+    fail_page();
+    var result = await entry;
+    assert.false(result.complete);
+    assert.deepEqual(requests, [0], 'only the background warm\'s page; no set load after its failure');
   });
 
   test('a set load still hanging after the entry budget does not hold the next entry', async function(assert) {
