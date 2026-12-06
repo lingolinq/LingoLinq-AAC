@@ -440,6 +440,28 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     }
   });
 
+  // Traci's expectation check, 2026-12-06: the sign-in prefetch caches each owned board alone (root-only); a set load
+  // kept those marks, so every folder tap in the set fetched that folder's tree again (no message, but a download).
+  test('a whole set load clears the root-only mark on every board of the set', async function(assert) {
+    boardDetailCache.set({ id: '1_2', key: 'ex/food', buttons: [] }, { root_only: true });
+    boardDetailCache.set({ id: '1_5', key: 'ex/places', buttons: [] }, { root_only: true });
+    var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.true(result.complete, 'the whole set arrived');
+    assert.false(boardDetailCache.is_root_only('ex/food'), 'a folder from the first page no longer needs its own tree');
+    assert.false(boardDetailCache.is_root_only('ex/places'), 'nor one from the last page');
+  });
+
+  test('a set load stopped at the page limit leaves the root-only marks', async function(assert) {
+    pages = {};
+    for (var i = 0; i < 12; i++) {
+      pages[i] = { descendants: [{ board: { id: '2_' + i, key: 'ex/p' + i, buttons: [] } }], next_offset: i + 1 };
+    }
+    pages[0].root = { board: { id: '1_1', key: 'ex/home', buttons: [] } };
+    boardDetailCache.set({ id: '2_3', key: 'ex/p3', buttons: [] }, { root_only: true });
+    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
+    assert.true(boardDetailCache.is_root_only('ex/p3'), 'its own sub-boards may be on pages that never loaded');
+  });
+
   test('phones and tablets load at most 5 pages of a set', async function(assert) {
     stub(capabilities, 'mobile', true);
     pages = {};

@@ -468,3 +468,31 @@ minutes on board opens, so taps stay request-free; the first tap after more than
   `device copy`). Mutants: route not waiting (route test), named rule removed (not-named test, timed out), cap removed
   (cap test, timed out): each red on its own test.
 - In the app after the fix (real 6 min 10 s idle): the tap made only the revisions check, no board request, 81 ms.
+
+### Traci's expectation check (2026-12-06) and the root-only marks
+
+Expectation: one loading the first time a top board is opened in a session (none if already instant), covering the
+board and all sub-boards; after that every tap is instant with no loading message. Scratch scripts (not committed):
+`seed-cache-second.rb` (a second top board, neither home nor starred: cache-second -> toys -> blocks, -> games) and
+`expectation-check.js` (both views; per step: shown, loading message, own-board requests; Modern "shown" read from
+`appState.currentBoardState`, Basic from the label text; the first runs matched lowercase text and mis-timed Modern).
+
+- Found: every tap in the second set fetched that folder's tree again (no message, instant, but a download), on both
+  views and on develop. Cause (CONFIRMED in the sign-in requests): the sign-in owned-roots phase caches each owned
+  board root-only (`/tree?root_only=1`); the set load stores members with a bare `set()`, which keeps a fresh entry and
+  its mark, so each tap ran `warm_full_tree_if_root_only`. Fix: a warm that finished the whole set from page 0 clears
+  the mark on every member (`_clear_root_only`); a page-limited stop leaves the marks. Red: 1 of 2 (the guard passed).
+  Green: 492 of 492. Mutant (clear on a page-limited stop too): the guard test red.
+- After the fix, in the app (branch): home open and taps, the second set's first open (Modern: one loading message;
+  Basic: none, it loaded under the 200 ms overlay delay), taps two levels deep, back, re-open: all instant, no message,
+  no request.
+- Still not meeting the expectation, after more than 5 idle minutes (page clock), Modern only: re-entering the home set
+  shows the loading page while it waits up to 1 s for the revisions check (no download); re-entering the second set
+  shows it and downloads the set again, because `board_revisions` covers only the home, sidebar and starred sets
+  (`users_controller.rb` `board_revisions`). Basic shows no message in either case (it refreshes the second set's
+  boards one by one in the background). Decision asked of Traci.
+- Independent review of 26d6c530b (third-pass delta), b6b379bee, 7e1b80c5b, 549e40b8f: approve, no Critical/High;
+  F1 (Medium, CONFIRMED): the deferred cache-hit branch of the Modern model lacks the `_board_nav === nav` guard the
+  miss branch has; F2 (Medium): when the 1 s cap ends before a slow check, the set is downloaded again; F3-F5 (Low):
+  a fresh 1 s per waiter, the per-page restamp can hold a re-entry again, a reconnect within a minute of a failed check
+  starts no check. Merge 549e40b8f changed no code. Held pending the decision above (option A removes the 1 s waits).

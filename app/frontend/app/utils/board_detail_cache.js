@@ -1248,7 +1248,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
     delete _warm_state[key];
-    if (!partial && from_start && generation === _cache_generation) { _loaded_sets[key] = members; }
+    if (!partial && from_start && generation === _cache_generation) { _loaded_sets[key] = members; _clear_root_only(members); } // the whole set arrived, so every member's own sub-boards did too
     if (max_pages_override && generation === _cache_generation) { _set_attempted[key] = true; } // finished, whole or at the page limit: the next entry does not wait for it again
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
@@ -1447,6 +1447,12 @@ function _answer_can_confirm(key) {
   var members = _loaded_sets[key];
   if (!members || _set_loaded(key)) { return false; }
   return members.every(function(k) { var entry = _lookup(k); return _is_fresh(entry) || _named_at_revision(entry); });
+}
+// A whole set from page 0 holds every member's own sub-boards, so none of them needs its own tree warm on a tap. An earlier
+// root-only copy (the sign-in prefetch caches each owned board alone) kept its mark, because a bare set() keeps a fresh
+// entry, and every folder tap in the set then fetched that folder's tree again.
+function _clear_root_only(members) {
+  members.forEach(function(k) { var entry = _lookup(k); if (entry) { entry.root_only = false; } });
 }
 // Whether the last revisions answer named this cached board at the revision its copy still has.
 function _named_at_revision(entry) {
