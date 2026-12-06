@@ -183,10 +183,16 @@ export default Component.extend({
       const for_user_id = this.get('currently_selected_id') || 'self';
       const target = this._sync_target(for_user_id);
       _this.set('status', { copying: true });
+      _this.set('copy_percent', null);
       const library = this.get('symbol_library') || 'original';
       const board = _this.get('model.board');
+      // The server's measured percent, as the copying window shows it (editManager.copy_board opts.on_progress, #1102).
+      const on_progress = function(pct) {
+        if (_this.isDestroyed || _this.isDestroying) { return; }
+        _this.set('copy_percent', pct);
+      };
       LingoLinq.store.findRecord('user', for_user_id).then(function(user) {
-        editManager.copy_board(board, 'links_copy_as_home', user, false, library).then(function() {
+        editManager.copy_board(board, 'links_copy_as_home', user, false, library, undefined, undefined, { on_progress: on_progress }).then(function() {
           _this._home_saved(target);
         }, function() {
           _this._failed();
@@ -238,13 +244,21 @@ export default Component.extend({
     const me = this.get('appState.sessionUser');
     return { own: same_person(for_user_id, me, me), persistence: this.get('persistence') };
   },
+  // Closed while it worked (Cancel stays enabled): nobody is left to hear `done` or see the error line, so the outcome
+  // is said here, with the messages the openers use (#1102 unit B).
   _home_saved(target) {
     if (target.own) { sync_after_home_change(target.persistence); }
-    if (this.isDestroyed || this.isDestroying) { return; }
+    if (this.isDestroyed || this.isDestroying) {
+      modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
+      return;
+    }
     this.send('done', target.own);
   },
   _failed() {
-    if (this.isDestroyed || this.isDestroying) { return; }
+    if (this.isDestroyed || this.isDestroying) {
+      modal.error(i18n.t('set_as_home_failed', "Home board update failed unexpectedly"));
+      return;
+    }
     this.set('status', { errored: true });
   },
 

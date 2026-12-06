@@ -5,6 +5,7 @@ import { setupTest } from '../../helpers';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import LingoLinq from 'frontend/app';
 import editManager from 'frontend/utils/edit_manager';
+import modal from 'frontend/utils/modal';
 
 /* THE SET-AS-HOME DIALOG SAVES THE NEW HOME BOARD ON THE DEVICE (#1312).
  *
@@ -77,7 +78,11 @@ module('Unit | Component | set-as-home starts the home-board sync', function(hoo
     t.comp.destroy();
   });
 
+  // Updated with Traci's approval (2026-12-06, #1102 unit B): a dialog closed mid-copy now reports how the copy ended,
+  // so the home-board message is stubbed and asserted; the existing assertions are unchanged.
   test('closed before the save finishes: the sync still starts, and nothing is sent to the closed dialog', async function(assert) {
+    var successes = [];
+    stub(modal, 'success', function(m) { successes.push(m); });
     var t = dialog(this.owner, { pending: true });
     t.comp.send('copy_as_home');
     await settle();
@@ -87,6 +92,7 @@ module('Unit | Component | set-as-home starts the home-board sync', function(hoo
     await settle();
     assert.deepEqual(t.syncs, [HOME_SYNC], 'synced');
     assert.deepEqual(t.closes, [], 'no late close of whatever modal is open by then');
+    assert.deepEqual(successes, ["Great! This is now the user's home board!"], 'says the home board is set');
   });
 
   test("a supervisee's home board: no sync of yours, by set or by copy", async function(assert) {
