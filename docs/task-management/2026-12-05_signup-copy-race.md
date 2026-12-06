@@ -170,3 +170,28 @@ Mutations, each restored from a copy and each red:
 | Poll never stopped | 4 tests (untrack asserted) |
 | Cancel ignored | cancelled while waiting |
 | No timeout | past the bound |
+
+## Reviews of the diff (2026-12-05): both passes, since this widens Progress 'view'
+
+`REVIEWED=range origin/develop (4e8300d6e5fe3759b68482fa66091e2b3ad8dda9) ... traci/fix/start-talking-signup-copy-race (41513f6b713b1a479ba2cec93defa00ad31d06e9)`
+
+- **Senior-dev (`/review-pr`): Approve with follow-ups.** Nothing blocking.
+- **Adversary: ship with follow-ups.** Nothing blocking. It confirmed:
+  - the only caller of Progress 'view' is `ProgressController#progress`
+  - only `UserBoardProvisioner` schedules `copy_board_to_library`
+  - 'supervise' excludes valet sessions and modeling-only supervisors (`user.rb:56`, `:71`, `:87`)
+  - the redis-namespace and redis gem APIs match the calls
+  - with nothing pending, the client behaves exactly as before
+
+Every follow-up was checked. Traci's rule (2026-12-05) is to change only real, reachable errors, so nothing changed:
+- "Cancel only when the job ends": refuted. The tracker calls back on every poll (`progress_tracker.js:95`), so
+  cancel takes effect within about 2.5 s. That's slower than ideal, and not an error.
+- "Errored is assumed": refuted. `error!` sets `finished_at` (`progress.rb:81`).
+- "The Redis spec leaves keys": refuted. The test namespaces are cleared before every example (`spec_helper.rb:105`).
+- "`track` could throw": there's no reachable path, because persistence is set up at boot
+  (`routes/application.js:87`). Not changed.
+- "A Redis read per user JSON": an optimisation, not an error. Not changed.
+- "A lost signup job waits 60 s per attempt for up to 6 h": it needs a dropped job or a dead worker (not reproduced),
+  and it ends in today's behaviour (a copy). Not changed.
+- "No test pins the modeling-only and valet denial": a test gap, and the behaviour is correct. Not changed.
+- The 60 s wait when the queue is backed up is the trade-off Traci chose.
