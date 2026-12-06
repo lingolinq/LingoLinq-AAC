@@ -134,15 +134,21 @@ export default Component.extend({
   // Only block a full-set copy after the user opens the picker and deselects
   // the root board. A collapsed picker means "copy all", so the primary button
   // stays enabled even if hierarchy.root.selected is briefly unset.
-  copy_full_set_disabled: computed('show_board_picker', 'hierarchy.root_deselected', function() {
-    return !!this.get('show_board_picker') && !!this.get('hierarchy.root_deselected');
+  copy_full_set_disabled: computed('show_board_picker', 'hierarchy.root_deselected', 'home_copy', function() {
+    return !this.get('home_copy') && !!this.get('show_board_picker') && !!this.get('hierarchy.root_deselected');
+  }),
+
+  // A home-board copy copies the whole set (#1102, Traci 2026-10-01): its only full-set button is the home one, so the
+  // board choice is hidden, and a selection made before "Set as My Home Board" was ticked neither applies nor disables it.
+  home_copy: computed('set_as_home', 'home_board', function() {
+    return !!this.get('set_as_home') || !!this.get('home_board');
   }),
 
   // Show the linked-board picker under the copy-set hint. Hidden while the
   // destination-user lookup is in flight so it appears with that hint rather
-  // than jumping in above "Checking user...".
-  show_copy_hierarchy: computed('linked', 'loading', 'error', 'hierarchy', 'hierarchy_loading', function() {
-    if (!this.get('linked') || this.get('loading') || this.get('error')) {
+  // than jumping in above "Checking user...". Not for a home copy (home_copy).
+  show_copy_hierarchy: computed('linked', 'loading', 'error', 'hierarchy', 'hierarchy_loading', 'home_copy', function() {
+    if (!this.get('linked') || this.get('loading') || this.get('error') || this.get('home_copy')) {
       return false;
     }
     return !!(this.get('hierarchy') || this.get('hierarchy_loading'));
@@ -355,9 +361,12 @@ export default Component.extend({
       // When the hierarchy loaded on this modal, the second screen can skip
       // its picker and copy the already-selected ids. keep_links / remove_links
       // never use the picker. If load is still in flight or failed, omit the
-      // skip flag so copying-board keeps its existing fallback UI.
+      // skip flag so copying-board keeps its existing fallback UI. A home copy is the whole set with no picker on
+      // either screen, loaded tree or not (#1102).
       const hierarchy = this.get('hierarchy');
-      if (copies_linked_boards(decision) && hierarchy && typeof hierarchy.selected_board_ids === 'function') {
+      if (decision === 'links_copy_as_home') {
+        payload.skip_hierarchy_picker = true;
+      } else if (copies_linked_boards(decision) && hierarchy && typeof hierarchy.selected_board_ids === 'function') {
         payload.skip_hierarchy_picker = true;
         payload.board_ids_to_copy = hierarchy.selected_board_ids();
         payload.expand_selected_board_ids_to_copy = !!hierarchy.get('live_links_incomplete');

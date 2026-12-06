@@ -1,0 +1,85 @@
+# 2026-12-05 #1102 copy unification: plan refreshed against current code
+
+Why: #1102 is the last open KAN-29 copy issue. Its plan (`2026-10-01_copy-progress-unification.md`) was written on
+Oct 1 and hadn't been touched since. This refresh re-derives the inventory from develop `4e8300d6e`, using three
+read-only searches, with the key rows checked by hand.
+
+## What changed since Oct 1
+
+- **Most home-board copies now have their own designed feedback**, built after Oct 1:
+  - the Boards page and Basic Assign dialog (`confirm-home-board-copy`), with a real Cancel that stops the copy and
+    deletes what it made (`components/confirm-home-board-copy.js:183`, `utils/board-copy.js` `skip_home`)
+  - the trial bar's background copy, which swaps the board in when done (`components/trial-bar.js:137`, `:163`)
+  - the picker's "Preparing your Board" screen (`components/board-preview-overlay.js:363`)
+  - Start talking now's loading screen (`utils/tours/start_talking.js:32`)
+- **Gone:** the Basic try-home button (S1, removed in #1141; the trial bar replaced it) and the setup footer
+  (`application.hbs:1723`).
+- **No home copy goes through the copying window today**, except the Make a Copy dialog's "Copy as New Home Board".
+  The copying window still navigates on its own on the foreground path (`components/copying-board.js:273-318`), can't
+  report a failure to its caller (`utils/modal.js`), has no Cancel, is covered by the "Preparing your Board" overlay
+  (z-index `2147483646`, `utils/view_switch_overlay.js:54`), and closes on any route change (`app-state.js:749`).
+- **The home board is saved inside `edit_manager.copy_board` itself** (`done_callback`, `:2772-2785`), whatever any
+  window does. So a UI change here can't lose a home board.
+- **Shared org boards:** saving one makes the person's own copy on the server (`boards_controller.rb:871-872`,
+  `board.rb:846`), but the response keeps the same id and key and carries no "copied" flag (`json_api/board.rb:14-16`).
+  The app can't tell today.
+- **Nothing tests setup or the picker's copy end to end** (no e2e or acceptance test visits `/setup` or Pick this Board).
+
+## Decision (Traci, 2026-12-05): fill the real gaps
+
+Keep the flows that already show progress, and fix what's left. Each unit gets its own fact sheet, red test,
+proposal review and PR.
+
+| Unit | Gap | Where |
+|---|---|---|
+| A | Home copies from the Make a Copy dialog copy the whole set, with no linked-boards choice | `components/copy-board.js`, `components/copying-board.js` |
+| B | Home copies that show nothing, or a bare line, get visible progress and a done or failed message | simple header "Set as Home Board" (`application.js:1041-1045`); setup's board choice and `/search/home` (`components/board-selection-tool.js:374`); the set-as-home dialog's "Copying boards..." (`components/set-as-home.hbs`), whose board-page and Board Actions openers show nothing after |
+| C | Saving a shared org board says it made your own copy | server flag in `boards_controller.rb` `update`; message in `controllers/board/index.js` `saveButtonChanges` (`:384-401`) |
+
+The likely shape for B is the existing copy-progress drawer (`services/copy-progress.js`: progress, then complete
+or fail, with an "Open Board" card). It shows progress without blocking setup, which advances right away. That's
+to be settled in B's proposal.
+
+Before B changes anything in setup, add the setup and picker Playwright click-throughs (the Oct 1 plan's requirement
+6).
+
+## Not in scope (kept as designed)
+
+The confirm-home-board-copy dialog, the trial bar, the picker overlay, Start talking now, the sidebar editor's
+overlay, button-settings' "Copying board..." line, and swap-or-drop's single-board copy.
+
+## Unit A: home copies from the Make a Copy dialog copy the whole set (in progress, 2026-12-05)
+
+Fact sheet:
+- READ: the home copy is `tweakBoard('links_copy_as_home')`. It passed `skip_hierarchy_picker` plus the dialog's
+  selection only when the board tree had loaded (`components/copy-board.js` tweakBoard). Otherwise the copying window
+  showed its own picker (`components/copying-board.js:103-108`). CONFIRMED.
+- SHAPES: "Set as My Home Board" ticked (`set_as_home`), or the board is the current home board (`home_board`). In
+  both, the only full-set button is the home one (`copy-board.hbs:189-199`). The tree is loaded, loading, or failed.
+- CLAIMS: the copying window copies the whole set when it's given `skip_hierarchy_picker` and no
+  `board_ids_to_copy` (`copying-board.js:153-165`). CONFIRMED.
+
+Change (`components/copy-board.js`):
+- `home_copy`, which hides the board choice (`show_copy_hierarchy`) and keeps a stale deselection from disabling the
+  home button (`copy_full_set_disabled`).
+- `tweakBoard` always sends `skip_hierarchy_picker` with no selection for `links_copy_as_home`.
+
+Tests:
+- `tests/unit/components/copy-board-home-whole-set-test.js` (4, new). Red first: 3 failed, and the plain-copy control
+  passed.
+- One existing assertion changed **with Traci's approval (2026-12-05)**, `copy-board-hierarchy-test.js:225`: "board
+  picker stays visible when set-as-home is checked" is now "is hidden". The test's other three checks are unchanged.
+- copy-board 21/21 and copying-board 10/10 pass, timing-strict. `npm run lint:js:ci` passes.
+
+Mutations (restored from a copy, both red):
+- Board choice shown for home copies: 3 red, including the approved assertion.
+- Home copy keeps the selection or the second picker: 3 red.
+
+**Remaining for unit A:**
+- A test for the stale-deselection case: open the choice, deselect the top board, then tick Set as My Home Board,
+  and the button stays enabled. `copy_full_set_disabled`'s `home_copy` term has no test yet.
+- Then `/pr-preflight`, one review, and the PR.
+
+I paused after two test-setup mistakes close together (Rule #0, item 13). The first was waiting on `loading`, which
+the user-lookup observer never clears in an unrendered unit test (`user_board` observes `currently_selected_id`, and
+init-time values don't fire observers). The fix sets `home_board` directly.
