@@ -33,16 +33,14 @@ proposal review and PR.
 | Unit | Gap | Where |
 |---|---|---|
 | A | Home copies from the Make a Copy dialog copy the whole set, with no linked-boards choice | `components/copy-board.js`, `components/copying-board.js` |
-| B | Home copies that show nothing, or a bare line, get visible progress and a done or failed message | simple header "Set as Home Board" (`application.js:1041-1045`); setup's board choice and `/search/home` (`components/board-selection-tool.js:374`); the set-as-home dialog's "Copying boards..." (`components/set-as-home.hbs`), whose board-page and Board Actions openers show nothing after |
+| B | The set-as-home dialog's "Make a New Copy" shows only a bare "Copying boards..." line, and its board-page and Board Actions openers show nothing after. It gets visible progress and a done or failed message | `components/set-as-home.js`, `set-as-home.hbs`; openers `controllers/user/board-detail.js:8448`, `components/board-actions.js:231`, `controllers/application.js:1034` |
 | C | Saving a shared org board says it made your own copy | server flag in `boards_controller.rb` `update`; message in `controllers/board/index.js` `saveButtonChanges` (`:384-401`) |
 
 The likely shape for B is the existing copy-progress drawer (`services/copy-progress.js`: progress, then complete
 or fail, with an "Open Board" card). It shows progress without blocking setup, which advances right away. That's
 to be settled in B's proposal.
 
-B also fixes a duplicate found in #1482's review (2026-12-06, posted on #1143): `user.copy_home_board`
-(`models/user.js:1041-1085`) always copies fresh, so setup's board choice and the simple header's "Make This my Home
-Board" duplicate a signup copy of the same board. It must reuse the existing copy, as `copy_or_reuse_as_home` does.
+(Removed 2026-12-06: the `copy_home_board` duplicate this paragraph described is unreachable; see Reachability below.)
 
 Before B changes anything in setup, add the setup and picker Playwright click-throughs (the Oct 1 plan's requirement
 6).
@@ -87,3 +85,25 @@ Mutations (restored from a copy, both red):
 I paused after two test-setup mistakes close together (Rule #0, item 13). The first was waiting on `loading`, which
 the user-lookup observer never clears in an unrendered unit test (`user_board` observes `currently_selected_id`, and
 init-time values don't fire observers). The fix sets `home_board` directly.
+
+## Reachability check (2026-12-06), per the #1482 lesson
+
+Every unit is traced from a live entry point before it's built:
+- **Unit A, reachable.** The Make a Copy dialog (`copy-board`) opens from Basic's "Make a Copy" (`application.hbs:630`)
+  and Modern's actions menu and edit panel (`board-detail.hbs:425`, `:1183`). The #1477 browser tests drive it.
+- **Unit B, narrowed.** Two of its three original flows are dead code. Setup's board choice
+  (`board-selection-tool.js:374`) and the simple header's "Make This my Home Board" (`application.js:1042`) sit
+  behind `/setup` and `/search/home`, which redirect in `beforeModel` (`routes/setup.js:42`,
+  `routes/home-boards.js:14-16`), and `simple_board_header` is only set in those routes' `setupController`. What's
+  left is the set-as-home dialog's "Make a New Copy", which is reachable from Modern's board actions menu
+  (`board-detail.hbs:1034`), Board Actions (`board-actions.hbs:176`) and Basic's "Set as Home"
+  (`application.hbs:544`, `:604`).
+- **Unit C:** to be traced before it's built (org shallow-clone boards: who has them in beta, and how they're
+  edited).
+
+### Unit A: remaining test added
+
+`copy-board-home-whole-set-test.js`, "top board deselected in the open choice, then Set as My Home Board ticked":
+the home copy isn't blocked. A mutation removing `copy_full_set_disabled`'s `home_copy` term turns it red.
+copy-board 22 of 22, copying-board 10 of 10, `lint:js:ci` passes. Rebased on develop `f7aece0e3` (which includes
+#1481 and #1482).

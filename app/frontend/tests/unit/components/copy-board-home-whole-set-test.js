@@ -110,4 +110,14 @@ module('Unit | Component | copy-board home copies copy the whole set', function(
     assert.deepEqual(this.closed[0].board_ids_to_copy, ['root-board'], 'the selection');
     component.destroy();
   });
+
+  test('top board deselected in the open choice, then Set as My Home Board ticked: the home copy is not blocked', async function(assert) {
+    var component = await dialog(this.owner, RSVP.resolve(hierarchyWithChildDeselected()));
+    component.set('show_board_picker', true);
+    component.set('hierarchy.root_deselected', true);
+    assert.true(component.get('copy_full_set_disabled'), 'a plain full-set copy is blocked with no top board');
+    component.set('set_as_home', true);
+    assert.false(component.get('copy_full_set_disabled'), 'the home copy is not: it copies the whole set');
+    component.destroy();
+  });
 });
