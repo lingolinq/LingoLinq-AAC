@@ -135,6 +135,68 @@ describe 'Board Art.50(2) marker persistence' do
     end
   end
 
+  # The client's copy flow (models/board.js create_copy) does not go through copy_for: it
+  # creates the copy with a parent_board_id param, handled in Board#process_params. The
+  # marker must ride onto that copy too, with the same verify-and-normalize rules.
+  describe 'propagation through a parent_board_id create (client copy)' do
+    def copy_with_parent(src, u, extra = {})
+      Board.process_new({
+        'parent_board_id' => src.global_id, 'name' => 'copy',
+        'buttons' => src.buttons, 'grid' => src.settings['grid'], 'public' => false
+      }.merge(extra), {user: u, author: u})
+    end
+
+    def source_with(u, marker)
+      src = Board.create(user: u, public: true)
+      src.settings['ai_generated'] = marker
+      src.save
+      src
+    end
+
+    it 'carries a valid marker onto the copy' do
+      u = User.create
+      copy = copy_with_parent(source_with(u, valid_marker), u)
+      expect(copy.persisted?).to eq(true)
+      expect(copy.parent_board_id).to be_present
+      expect(copy.reload.settings['ai_generated']).to eq(valid_marker)
+      expect(Art50Marker.marked?(copy.settings)).to eq(true)
+    end
+
+    it 'leaves the copy unmarked when the source has no marker' do
+      u = User.create
+      src = Board.create(user: u, public: true)
+      copy = copy_with_parent(src, u)
+      expect(copy.reload.settings).not_to have_key('ai_generated')
+    end
+
+    it 'normalizes on copy: unsigned keys on an at-rest marker do not propagate' do
+      u = User.create
+      copy = copy_with_parent(source_with(u, valid_marker.merge('evil' => 'x')), u)
+      expect(copy.reload.settings['ai_generated']).to eq(valid_marker)
+    end
+
+    it 'does not propagate an at-rest marker that no longer verifies' do
+      u = User.create
+      copy = copy_with_parent(source_with(u, valid_marker.merge('model' => 'tampered')), u)
+      expect(copy.reload.settings['ai_generated']).to be_nil
+    end
+
+    it 'keeps the carried marker when the client sends only the public view' do
+      # After a board read the client holds only Art50Marker.public_view (no signature),
+      # which process_params rejects; that rejection must not drop the carried marker.
+      u = User.create
+      src = source_with(u, valid_marker)
+      copy = copy_with_parent(src, u, 'ai_generated' => Art50Marker.public_view(valid_marker))
+      expect(copy.reload.settings['ai_generated']).to eq(valid_marker)
+    end
+
+    it 'keeps the marker when the copy is disconnected from its parent' do
+      u = User.create
+      copy = copy_with_parent(source_with(u, valid_marker), u, 'disconnect' => true)
+      expect(copy.reload.settings['ai_generated']).to eq(valid_marker)
+    end
+  end
+
   describe 'content offload round-trip (BoardContent)' do
     it 'keeps the marker inline and valid after offloading buttons/grid/etc.' do
       u = User.create

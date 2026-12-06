@@ -317,11 +317,11 @@ export default Controller.extend({
   },
   updateTitle: function(str) {
     if(!isTesting()) {
-      if(str) {
-        document.title = str + " - " + LingoLinq.app_name;
-      } else {
-        document.title = LingoLinq.app_name;
-      }
+      // The server labels only the Dev and Staging web hosts.
+      const environment = document.documentElement.dataset.tabEnvironment;
+      const appName = LingoLinq.app_name;
+      const tabAppName = environment ? `${appName} [${environment}]` : appName;
+      document.title = str ? str + " - " + tabAppName : tabAppName;
     }
   },
   copy_source_board: function(board) {
@@ -1010,11 +1010,11 @@ export default Controller.extend({
           var board_user_name = emberGet(board, 'key').split(/\//)[0]; // the OWNER is before the slash (was [1], the slug, 2018-2026)
           var preferred_symbols = user.get('preferences.preferred_symbols') || 'original';
           var needs_confirmation = user.get('supervisees') || preferred_symbols != 'original' || board_user_name != user.get('user_name');
-          var done = function(sync) {
+          var done = function(sync, already_synced) { // already_synced: the set-as-home dialog started the home-board sync (components/set-as-home.js#_home_saved)
             if(sync && _this && _this.get && _this.get('persistence') && _this.get('persistence').get('online') && _this.get('persistence').get('auto_sync')) {
               _this.set('simple_board_header', false);
               runLater(function() {
-                if(_this && _this.get && _this.get('persistence') && _this.get('persistence').get('auto_sync')) {
+                if(!already_synced && _this && _this.get && _this.get('persistence') && _this.get('persistence').get('auto_sync')) {
                   console.debug('syncing because home board changes');
                   _this.get('persistence').sync('self', null, null, 'home_board_changed').then(null, function() { });
                 }
@@ -1033,7 +1033,7 @@ export default Controller.extend({
           if(needs_confirmation && !option) {
             modal.open('set-as-home', {board: board, user_id: _this.get('setup_user_id')}).then(function(res) {
               if(res && res.updated) {
-                done(true);
+                done(true, res.synced);
               }
             }, function() { });
           } else {
