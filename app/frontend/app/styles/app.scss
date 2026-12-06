@@ -547,14 +547,14 @@ body.ll-layout-focused #within_ember .md-card--attention .md-attention__all:focu
 #within_ember.board-alt-view:has(#inner_header #speak) {
   --topbar-height: calc(129px + var(--safe-top));
 }
-/* Landing navbar: target height 88–96px; footer 50% taller and content vertically centered */
+/* Signed-out pages: compact top offset; footer 50% taller and content vertically centered.
+   44px whether or not the bar carries the landing links (2026-12-05). It was 92px without them,
+   i.e. in the installed app (and embedded / no_linky), where the bar is empty: the sign-in card
+   sat 48px lower there than on the web for the same 70-82px bar. One value, so the app's
+   signed-out pages lay out exactly as the web's do. */
 #within_ember:has(header.header--unauthenticated) {
-  --topbar-height: calc(92px + var(--safe-top));
-  --bottombar-height: 88.5px; /* 59px × 1.5 for unauthenticated footer */
-}
-/* Unauthenticated header with landing nav (index or /landing-alt): compact height and padding */
-#within_ember:has(header.header--unauthenticated .la-topbar-nav) {
   --topbar-height: calc(44px + var(--safe-top));
+  --bottombar-height: 88.5px; /* 59px × 1.5 for unauthenticated footer */
 }
 header.header--unauthenticated:has(.la-topbar-nav) {
   min-height: 56px;
@@ -1298,7 +1298,7 @@ body.md-home-focused #content > .ember-view:empty {
 
 }
 #within_ember #content {
-  margin-top: var(--ll-navbar-extra, 0px) !important; /* override header + #content { margin-top: 50–200px } from legacy header_sizing.scss (Rails asset); !important needed to beat .speaking.tiny/.medium/.large/.huge variants. 0 except when the navbar grows to clear the Beta feedback tab at <=767px (_view-switcher.scss); then the page moves down with it. */
+  margin-top: 0 !important; /* override header + #content { margin-top: 50–200px } from legacy header_sizing.scss (Rails asset); !important needed to beat .speaking.tiny/.medium/.large/.huge variants.
   overflow-x: hidden !important; /* Kill horizontal scroll on authenticated pages at small widths; no element inside should ever need to scroll the whole page horizontally. */
   padding-top: calc(var(--topbar-height) + 3rem + var(--speak-bar-extra, 0px)); /* content below fixed header; extra grows when speak bar wraps */
 }
@@ -3785,7 +3785,7 @@ h1 a:hover {
    ring stays tight around just the logo content.
    Also: position: relative so .la-topbar-nav can be absolute-centered below. */
 .app-navbar .app-navbar__inner {
-  padding-left: calc(32px - var(--ll-navbar-left-pull, 0px)) !important; /* Modern, <=767px: _view-switcher.scss */
+  padding-left: 32px !important;
   position: relative !important;
 }
 
@@ -5574,6 +5574,13 @@ tr.accuracy_non_mastered {
 }
 .md-card--board-picker .board-picker-page__assign {
   margin-bottom: clamp(28px, 4vh, 40px);
+  /* Phone widths: the divider and everything below it sit 12px higher (2026-12-04,
+     requested, phones only). 4px of that comes from the stacked buttons' row gap (above);
+     this is the other 8px. 480px because the two buttons stack below about 510px, so the
+     whole 12px applies wherever this does. */
+  @media (max-width: 480px) {
+    margin-bottom: calc(clamp(28px, 4vh, 40px) - 8px);
+  }
 }
 .md-card--board-picker .board-picker-page__divider {
   margin-bottom: 0;
@@ -5663,6 +5670,15 @@ tr.accuracy_non_mastered {
     max-width: calc(100% - 40px) !important;
     padding-left: 20px !important;
     padding-right: 20px !important;
+  }
+}
+/* No top padding where the pill nav is hidden (2026-12-04, requested: on small screens the Pick
+   Your Home Board card should fill the space above it). The 32px above is the room above that
+   nav, and `.md-pillnav` is `display: none` at 460px and below, so on a phone it was only a strip
+   of panel above the card. */
+@media (max-width: 460px) {
+  .md-shell--board-picker > .md-workspace {
+    padding-top: 0 !important;
   }
 }
 .md-shell--board-picker .md-card--home-boards__picker {
@@ -5853,6 +5869,54 @@ tr.accuracy_non_mastered {
   font-size: 16px;
   line-height: 1.25;
   text-align: left;
+}
+/* PHONE WIDTHS: TWO COLUMNS OF COMPACT TILES (2026-12-04, requested). Stacked one per
+   row, the eight tall tiles pushed the boards most of a screen down. Two columns keep
+   every category visible and one tap away, with the same icon, border and active
+   accent; only the size steps down. The rail is full width here (see the <=1024
+   block's nav max-width). */
+@media (max-width: 600px) {
+  .md-shell--board-picker .md-home-boards-picker__categories {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category--iconic {
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 10px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category-label {
+    font-size: 15px;
+  }
+}
+/* Below 400px a half-width tile leaves under 80px beside the icon, and single long
+   words ("Vocabularies", "Communication", "Keyboards") were clipped, measured at 375
+   and 320. The icon moves above the label, which gets the tile's full width. */
+@media (max-width: 400px) {
+  .md-shell--board-picker .md-home-boards-picker__category--iconic {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+  /* Basic keeps wider side gutters, so below 360px its tiles are 115px and a single long word
+     ("Communication", "Comunicación") spilled about 13px past the tile border (2026-12-05,
+     measured at 320 and 340). Such a word now breaks inside the tile, hyphenated where the browser
+     can; it changes nothing that already fit (checked 320-400, Basic and Modern). */
+  .md-shell--board-picker .md-home-boards-picker__category-label {
+    flex: 0 0 auto;
+    width: 100%;
+    font-size: 14px;
+    text-align: center;
+    overflow-wrap: break-word;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
 }
 
 /* ---------- Available boards: layout (nav + content), category menu, board grid ---------- */
@@ -6519,7 +6583,9 @@ tr.accuracy_non_mastered {
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  /* 12px between the rows once the two buttons stack on a narrow card (2026-12-04,
+     requested: "Create My Own Board" 4px higher); 16px between them side by side. */
+  gap: 12px 16px;
   margin: 0 0 clamp(28px, 4vh, 40px);
 }
 
@@ -6542,8 +6608,14 @@ tr.accuracy_non_mastered {
 .board-picker-page__divider-line--right {
   background: linear-gradient(90deg, rgba($brand-dusty-denim, 0.7) 55%, transparent 100%);
 }
+/* Shrinks and wraps, centred, when the row is narrow (2026-12-04, requested: no horizontal
+   overflow on small screens). With `flex-shrink: 0` the label held its one-line width, about
+   270px, so below roughly 384px of card the right-hand line and then the label itself ran past
+   the edge. */
 .board-picker-page__divider-label {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -18951,29 +19023,29 @@ body:-ms-fullscreen {
   overflow: visible !important;
 
 }
-/* Authenticated pages (no board bar): header, inner_header, and navbar all 70px, plus --ll-navbar-extra at <=767px, to clear the Beta feedback tab (_view-switcher.scss) */
+/* Authenticated pages (no board bar): header, inner_header, and navbar all 70px (the View button shares the row at every width, _view-switcher.scss) */
 #within_ember > header.header-index-with-dark-toggle:not(.header--unauthenticated):has(.app-navbar):not(:has(#speak)):not(:has(#nav_header)) {
-  height: calc(70px + var(--ll-navbar-extra, 0px) + var(--safe-top)) !important;
+  height: calc(70px + var(--safe-top)) !important;
 
-  min-height: calc(70px + var(--ll-navbar-extra, 0px) + var(--safe-top)) !important;
+  min-height: calc(70px + var(--safe-top)) !important;
 
 }
 /* The header and inner_header also hold the status bar (--safe-top, inner_header's padding); the navbar does not. */
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) {
-  height: calc(70px + var(--ll-navbar-extra, 0px) + var(--safe-top)) !important;
+  height: calc(70px + var(--safe-top)) !important;
 
-  min-height: calc(70px + var(--ll-navbar-extra, 0px) + var(--safe-top)) !important;
+  min-height: calc(70px + var(--safe-top)) !important;
 
-  max-height: calc(70px + var(--ll-navbar-extra, 0px) + var(--safe-top)) !important;
+  max-height: calc(70px + var(--safe-top)) !important;
 
 }
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) .app-navbar,
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) .app-navbar__inner {
-  height: calc(70px + var(--ll-navbar-extra, 0px)) !important;
+  height: 70px !important;
 
-  min-height: calc(70px + var(--ll-navbar-extra, 0px)) !important;
+  min-height: 70px !important;
 
-  max-height: calc(70px + var(--ll-navbar-extra, 0px)) !important;
+  max-height: 70px !important;
 
 }
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header .app-navbar {
@@ -18985,6 +19057,10 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 #within_ember > header.header-index-with-dark-toggle.header--unauthenticated:has(.app-navbar) {
   min-height: 82px !important;
 
+  /* Phone: the signed-out bar matches the signed-in one (70px), brand centred in it. */
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 }
 /* Board page: header needs solid background so two-row bar is visible */
 #within_ember > header.header-index-with-dark-toggle:has(#inner_header #speak),
@@ -19009,10 +19085,17 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 .header--unauthenticated .app-navbar__inner {
   min-height: 82px !important;
 
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 }
 .header--unauthenticated .app-navbar {
   padding-bottom: 0 !important;
 
+  /* Phone: no top padding either; it pushed the brand below the bar's centre. */
+  @media (max-width: 767px) {
+    padding-top: 0 !important;
+  }
 }
 /* Single baseline for authenticated nav inner (index + modern-dashboard). Content and styling shared; Modern Dashboard link shown only on index via @showModernDashboardLink. */
 .app-navbar .app-navbar-authenticated-inner {
@@ -19614,7 +19697,7 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
   .app-navbar-authenticated-inner > .identity-with-dark-toggle {
     position: absolute !important;
     right: 16px !important;
-    top: calc(50% + var(--ll-navbar-row-pad, 0px) / 2) !important; /* the row's centre (_view-switcher.scss) */
+    top: 50% !important;
     transform: translateY(-50%) !important;
     display: flex !important;
     align-items: center !important;
@@ -20094,6 +20177,10 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   height: auto !important;
 
   min-height: 82px !important;
+
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 
   overflow: visible !important;
 
@@ -21256,13 +21343,6 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
    instead, giving the same full-width coordinate system as ≥768px. The icon
    positioning rules above (right: 152/108/58px) then work correctly.
    Scoped to ≤766 so the existing 767/768 layouts are untouched. */
-@media (max-width: 767px) {
-  /* The gear's positioning ancestor ends 16px further in at these widths; level with the menu button's bars. */
-  #within_ember:not(.board-alt-view) header #inner_header .ll-header-settings-btn {
-    right: calc(32px - var(--ll-navbar-gear-pull, 0px)) !important;
-    transform: translateY(calc(-50% + 1px)) !important;
-  }
-}
 @media (max-width: 766px) {
   #within_ember:not(.board-alt-view) header #inner_header .app-navbar__nav-header,
   #within_ember:not(.board-alt-view) header #inner_header .app-navbar__quick-actions {
@@ -24778,6 +24858,23 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   margin: 12px 0;
 }
 
+/* PHONE NAVBAR: ONE ROW, WITH THE VIEW BUTTON IN IT (2026-12-04, requested: "if there are buttons
+   to the left of the hamburger menu (or to the right of the brand), put those items inside the
+   hamburger menu and hide them on the navbar"). At <=767px the row holds the brand, the View
+   button (_view-switcher.scss) and the menu button, and nothing else:
+     - the tour disc (Modern) -> the drawer's "Take a tour" (shown only where the disc would be;
+       the disc's own hide is with the Display Style disc's, "<=767px: the tour disc too" below);
+     - the Settings gear (Gentle) -> the drawer's "Settings";
+     - the Beta feedback tab -> the drawer's existing "Beta feedback" entry (the tab's hide is in
+       its own rules, `.beta-feedback-drawer-tab--navbar` and `--classic-top`).
+   The two new drawer entries carry `--phone` so they appear only at this width, where the
+   navbar copies are gone, the same pairing as the Display Style entry above.
+   The legacy board header (#inner_header) is not this navbar and is untouched. */
+.la-mobile-drawer__link.la-mobile-drawer__link--phone { display: none; }
+@media (max-width: 767px) {
+  .la-mobile-drawer__link.la-mobile-drawer__link--phone { display: block; }
+  .app-navbar-authenticated-inner #identity .ll-header-settings-btn { display: none; }
+}
 /* Modern divider — brand verdigris→navy gradient hairline (fades at both ends),
    matching the app's modern dividers. Used to separate the user's quick links from
    the rest of the drawer. */
@@ -25655,10 +25752,6 @@ body.md-ds-active .app-navbar__home-actions { display: none !important; }
     border-radius: 50% !important;
     padding: 0 !important;
   }
-  /* The home page's tour is in the menu button's drawer here ("Home Tour"), so no disc. */
-  .app-navbar__home-actions--home .md-tour__trigger {
-    display: none;
-  }
   /* Left-align the discs immediately to the right of the brand. At <=1024 the
      nav-header is `display:contents`, so its children (brand, search, discs)
      flatten into the inner-header flex row; the brand `h1` is kept content-width
@@ -25667,12 +25760,19 @@ body.md-ds-active .app-navbar__home-actions { display: none !important; }
      the far right. */
   .app-navbar .app-navbar__nav-header:has(.app-navbar__home-actions) .app-navbar__home-actions {
     order: -1 !important;
-    margin-left: calc(12px - var(--ll-navbar-tour-pull, 0px)) !important;
+    margin-left: 12px !important;
   }
 }
 /* <=640px: drop the Display Style disc from the inner header. */
 @media (max-width: $aac-breakpoint-sm) {
   .app-navbar__home-actions .md-display-style__trigger { display: none !important; }
+}
+/* <=767px: the tour disc too (2026-12-04), into the drawer's "Take a tour", so the View button fits
+   in the one-row phone navbar (see "PHONE NAVBAR: ONE ROW" by the drawer rules). `!important` and
+   this position for the same reason as the rule above: the disc's display is `inline-flex
+   !important` at the same weight earlier in this file. */
+@media (max-width: 767px) {
+  .app-navbar__home-actions .md-tour__trigger { display: none !important; }
 }
 .md-display-style__trigger-icon {
   display: block;
@@ -35050,10 +35150,12 @@ $la-sync-ready-tint: #e3f4f1;
   }
 }
 
-/* Modern modal rounding — apply to all modal containers */
-.modal-dialog,
+/* Modern modal rounding — apply to all modal containers, except the board preview details, which
+   fills the whole screen edge to edge (2026-12-04; see `.md-board-details-modal__dialog`). In
+   `:where()` so every other modal keeps the weight it had. */
+.modal-dialog:where(:not(.md-board-details-modal__dialog)),
 .modal-dialog > .ember-view,
-.modal-content {
+.modal-content:where(:not(.md-board-details-modal__content)) {
   border-radius: 18px !important;
   overflow: hidden;
 }
@@ -35785,9 +35887,9 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header .app-navbar .app-navbar-auth-nav--mobile {
     position: fixed !important;
 
-    top: calc(12px + var(--safe-top) + var(--ll-navbar-row-drop, 0px)) !important;
+    top: calc(12px + var(--safe-top)) !important;
 
-    right: calc(16px - var(--ll-navbar-right-pull, 0px) + var(--safe-right)) !important;
+    right: calc(16px + var(--safe-right)) !important;
 
     z-index: 1100 !important;
 
@@ -35803,7 +35905,7 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header #header_search {
     position: fixed !important;
 
-    top: calc(18px + var(--safe-top) + var(--ll-navbar-row-drop, 0px)) !important;
+    top: calc(18px + var(--safe-top)) !important;
 
     right: 100px !important;
 
@@ -35815,7 +35917,7 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header .app-navbar .app-navbar-auth-nav--desktop .ll-bento-help-btn--support {
     position: fixed !important;
 
-    top: calc(16px + var(--safe-top) + var(--ll-navbar-row-drop, 0px)) !important;
+    top: calc(16px + var(--safe-top)) !important;
 
     right: 64px !important;
 
@@ -37909,10 +38011,6 @@ $la-sync-ready-tint: #e3f4f1;
   .register-card {
     padding: $aac-spacing-20 $aac-spacing-16;
     border-radius: 16px;
-  }
-
-  .login-page {
-    padding-top: 3rem;
   }
 
   .login-card {
@@ -55396,7 +55494,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
 #within_ember #content.modern-dashboard {
   background: var(--md-bg);
 }
-#within_ember #content:has(.md-shell) {
+/* Not the board picker (2026-12-04): this fill covered the full-viewport mesh that page paints on
+   `#within_ember`, so the strip above its shell showed a second background. See _board_picker.scss
+   section 0. In `:where()` so the rule keeps the weight the rules after it were written against. */
+#within_ember #content:has(.md-shell):where(:not(:has(.md-shell--board-picker))) {
   background: var(--md-bg);
 }
 #within_ember #content.stats-page {
@@ -57247,8 +57348,11 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
      dropping the workspace's 40px side padding (base rule, app.scss ~43647).
      The category column + board grid are already inset by the card and panel
      padding inside, so the outer gutter is dead space here. Vertical padding
-     is left alone. */
+     is left alone. The max-width goes too (2026-12-04, requested: the card should "fully extend
+     to the right" on small screens): the <=1280 rule's `calc(100% - 40px)` held the workspace
+     40px short, and with no auto margins the whole 40px sat on the right. */
   .md-shell--board-picker > .md-workspace {
+    max-width: 100% !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
@@ -57267,6 +57371,12 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
      holds "Functional Communication" on two lines. */
   .md-shell--board-picker .md-home-boards-picker__nav {
     max-width: 249px;
+    /* At phone widths the results column has already wrapped below the rail, so
+       the cap only left half the card empty; the categories become a two-column
+       grid there (see the <=600 block by the category tile rules). */
+    @media (max-width: 600px) {
+      max-width: none;
+    }
   }
   /* The small-screen `.md-shell` background override was REMOVED here (2026-08-16).
      It swapped the base linear gradient from the desktop stone ramp to a near-white
@@ -65402,14 +65512,16 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   position: relative;
 }
 .md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit) {
-  /* Dark boards too: they were left with the app shell's 3rem (`.md-shell`, !important), a gap at the
-     top that the layout height below did not subtract, so the last row fell off the screen. */
   padding-top: 2px !important;
   /* Published for .md-board-detail-layout's min-height calc below. That calc sizes
      the layout to the full viewport, but the layout sits INSIDE this padding — so
      without subtracting it the page is always exactly this much taller than the
      screen and scrolls by 2px. Declared here, next to the padding it mirrors, so
-     the two cannot drift apart. Unset (→ 0px fallback) in edit. */
+     the two cannot drift apart. Unset (→ 0px fallback) in edit mode.
+     DARK SPEAK MODE TOO (2026-12-04): this rule used to skip dark mode along with
+     the background below. The app-wide `.md-shell { padding-top: 3rem !important }`
+     (30px, the root font is 10px) then won in dark mode, and the layout's height
+     calc did not subtract it, so the bottom 30px of the board ran off the screen. */
   --bd-shell-pad-top: 2px;
 }
 .md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) {
@@ -80201,13 +80313,20 @@ span.md-board-detail-modeling-btn--badge {
    surrounding `#within_ember` ancestor uses `position: fixed; inset: 0`
    under some routes (bento layout) which makes the auto-centered
    sizing fragile. Pinning directly to the viewport is deterministic
-   and survives both layouts. */
+   and survives both layouts.
+   EDGE TO EDGE (2026-12-04, requested: the board preview details "should expand to fit the whole
+   page" at every screen size, with no page background behind it). The insets were 12px, which
+   left a frame of page showing round the card; they are 0 now, and the content box below drops
+   the rounded corners, border and shadow that only made sense on a floating card. The installed
+   iOS app draws under the status bar (viewport-fit=cover), so the content box pads by the safe-area
+   insets to keep the close button and the action row clear of the status bar and home indicator;
+   the insets are 0 in a browser. */
 .md-board-details-modal__dialog.md-board-details-modal__dialog {
   position: fixed !important;
-  top: 12px !important;
-  left: 12px !important;
-  right: 12px !important;
-  bottom: 12px !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
   width: auto !important;
   max-width: none !important;
   height: auto !important;
@@ -80217,14 +80336,16 @@ span.md-board-detail-modeling-btn--badge {
   z-index: 1051; /* above the .modal-backdrop (1040) and the .modal (1050) */
 }
 .md-board-details-modal__content {
-  /* Fill the dialog box (which is sized to nearly the full viewport).
+  /* Fill the dialog box (which is sized to the full viewport).
      Body scrolls when content exceeds the available height. */
   height: 100%;
   max-height: 100%;
-  border-radius: 22px;
-  border: 1px solid rgba($la-navy, 0.08);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 0;
+  border: 0;
   background: #fff;
-  box-shadow: 0 24px 64px rgba($la-navy, 0.22);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -87187,6 +87308,14 @@ blockquote small {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
+  /* HIDDEN UP TO 900px (2026-12-05). The phone navbar is one row (see "PHONE NAVBAR" near the
+     drawer's `--phone` links), and at 768-849 this tab sat over the View button wherever the tour
+     disc pushes View right (board picker, search); a longer translated View label would reach it
+     on other pages too. The menu button shows up to 1024px, and its drawer lists "Beta feedback",
+     so the entry is still one tap away. */
+  @media (max-width: 900px) {
+    display: none;
+  }
 }
 /* Compact sizing through the 721-820 band as well as below 720 (that narrower
    breakpoint lives in the @media block further down and keeps its other rules).
@@ -87225,7 +87354,13 @@ blockquote small {
    base rule's `left: 50%` + `translateX(-50%)`.
    Card View is unaffected: it keeps the `--navbar` corner anchor (D10). */
 .beta-feedback-drawer-tab--classic-top {
-  top: calc(var(--safe-top) - var(--ll-feedback-tab-rise));
+  top: calc(var(--safe-top) - var(--ll-feedback-tab-rise)); /* tucked under a notch, as the other tabs */
+  /* Hidden on phones (2026-12-05): the one-row phone navbar holds only the brand, View and the
+     menu button, whose drawer lists "Beta feedback". The 768-849 overlap that keeps the Modern
+     tab hidden to 900px was not seen in Basic, so Basic keeps the tab from 768px. */
+  @media (max-width: 767px) {
+    display: none;
+  }
 }
 
 .beta-feedback-drawer-tab--speak {

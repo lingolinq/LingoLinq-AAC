@@ -15,7 +15,7 @@
          The `{{#unless @isDevicePage}}` wrapper went with it: it existed only to
          hide the search field on the device page and had nothing else inside. --}}
     {{#if this.appState.empty_header}}
-      <span class="app-navbar__home-actions {{if this.onHomePage "app-navbar__home-actions--home"}}">
+      <span class="app-navbar__home-actions">
         {{!-- MOUNTED IN CLASSIC TOO, with its button suppressed (fixed 2026-09-14).
              This was `{{#unless this.isClassic}}…<GuidedTour />…{{/unless}}`, which hid the
              navbar trigger in classic — correct, since the classic page offers the tour from
@@ -220,6 +220,14 @@
   </span>
   <LaMobileDrawer @isOpen={{this.isDrawerOpen}} @onClose={{this.onCloseDrawer}}>
     <div class="la-mobile-drawer__header">{{this.appState.currentUser.display_name}}</div>
+    {{!-- EACH SECTION IS IN ALPHABETICAL ORDER (2026-12-04, requested: "each section needs to be
+         alphabetized for clearer expectations"), by the English label; keep it that way when adding an
+         item. Each item carries its own condition, so sorting never depends on how the conditions nest.
+         A translated menu keeps this order, which follows the English labels. --}}
+    {{#if this.appState.currentUser.permissions.delete}}
+      <a href="#" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawerAndNewBoard}}>{{t "Create a New Board" key="create_a_new_board"}}</a>
+    {{/if}}
+    <LinkTo @route="search" @models={{array "any" "_"}} class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "Find Board" key="find_board"}}</LinkTo>
     {{#if @showModernDashboardLink}}
       {{#if this.appState.currentUser.user_name}}
         <LinkTo @route="user.home" @model={{this.appState.currentUser.user_name}} class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "Home Page" key="home_page"}}</LinkTo>
@@ -227,49 +235,51 @@
     {{/if}}
     <LinkTo @route="user.account" @model={{this.appState.currentUser.user_name}} class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "My Account" key="my_account"}}</LinkTo>
     <LinkTo @route="user.boards" @model={{this.appState.currentUser.user_name}} class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "My Boards" key="my_boards"}}</LinkTo>
-    <LinkTo @route="search" @models={{array "any" "_"}} class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "Find Board" key="find_board"}}</LinkTo>
-    {{#if this.appState.currentUser.permissions.delete}}
-      <a href="#" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawerAndNewBoard}}>{{t "Create a New Board" key="create_a_new_board"}}</a>
+    {{!-- PHONE ONLY (`--phone`, <=767px): the navbar's Settings gear is hidden there to make room
+         for the View button, so Settings moves in here. --}}
+    {{#if this.appState.currentUser.user_name}}
+      <LinkTo @route="user.preferences" @model={{this.appState.currentUser.user_name}} class="la-mobile-drawer__link la-mobile-drawer__link--phone" {{on "click" this.onCloseDrawer}}>{{t "Settings" key="settings"}}</LinkTo>
     {{/if}}
     <div class="la-mobile-drawer__divider la-mobile-drawer__divider--modern"></div>
+    {{#unless this.isLandingAlt}}
+      {{#unless this.application.hide_beta_feedback_on_boards}}
+      <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndOpenBetaFeedback}}>{{t "Beta feedback" key="beta_feedback_nav"}}</button>
+      {{/unless}}
+      {{#if this.application.showDatabaseExplorerLink}}
+      <LinkTo @route="database" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "Database" key="database_explorer_nav"}}</LinkTo>
+      {{/if}}
+      <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndSupport}}>{{t "Help" key="help"}}</button>
+      {{!-- Language picker — mirrors the desktop dropdown's
+           `openLanguage` link (which sends `language` to the
+           application controller). Surfaces the user's current
+           locale string and opens the locale-picker modal. --}}
+      <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndLanguage}}>{{t "Language" key="language"}}</button>
+    {{/unless}}
     {{#if this.application.isMasquerading}}
     <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndStopMasquerading}}>{{this.application.masqueradeStopLabel}}</button>
     {{/if}}
+    {{#unless this.isLandingAlt}}
+      {{!-- System Settings, as the account dropdown has it (2026-10-02): the drawer had the other two
+           admin links but not this one, so a system admin on a phone had no menu path to it. --}}
+      {{#if this.application.showSystemSettingsLink}}
+      <LinkTo @route="system-settings.emails" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "System Settings" key="system_settings_nav"}}</LinkTo>
+      {{/if}}
+      {{!-- PHONE ONLY, like Settings above: replaces the navbar's tour disc, which is hidden at <=767px.
+           Shown only where that disc would be (showDrawerTour). --}}
+      {{#if this.showDrawerTour}}
+      <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button la-mobile-drawer__link--phone" {{on "click" this.onCloseDrawerAndStartTour}}>{{t "Take a tour" key="home_tour_trigger_label"}}</button>
+      {{/if}}
+    {{/unless}}
     {{#unless this.appState.currentBoardState.id}}
     <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndGoUpgrade}}>{{t "Upgrade" key="upgrade"}}</button>
     {{/unless}}
-    {{#unless (is-equal this.appState.current_route "landing-alt")}}
-    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndSupport}}>{{t "Help" key="help"}}</button>
-    {{#unless this.application.hide_beta_feedback_on_boards}}
-    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndOpenBetaFeedback}}>{{t "Beta feedback" key="beta_feedback_nav"}}</button>
-    {{/unless}}
-    {{!-- Home Tour (2026-11-23, requested): the navbar's tour button is hidden where this drawer's menu
-         button shows. Same gates as that button: the flag, Modern view, and not a supporter
-         (components/guided-tour.js#showTrigger). Basic keeps the offer on its home page. --}}
-    {{#if (and this.appState.feature_flags.home_tour this.onHomePage)}}
-    {{#unless (or this.isClassic this.appState.currentUser.supporter_role)}}
-    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndHomeTour}}>{{t "Home Tour" key="home_tour_drawer_link"}}</button>
-    {{/unless}}
-    {{/if}}
-    {{!-- Language picker — mirrors the desktop dropdown's
-         `openLanguage` link (which sends `language` to the
-         application controller). Surfaces the user's current
-         locale string and opens the locale-picker modal. --}}
-    <button type="button" class="la-mobile-drawer__link la-mobile-drawer__link--button" {{on "click" this.onCloseDrawerAndLanguage}}>{{t "Language" key="language"}}</button>
-    {{#if this.application.showBetaFeedbackAdminLink}}
-    <LinkTo @route="beta-feedback-admin" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo>
-    {{/if}}
-    {{#if this.application.showDatabaseExplorerLink}}
-    <LinkTo @route="database" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "Database" key="database_explorer_nav"}}</LinkTo>
-    {{/if}}
-    {{!-- System Settings, as the account dropdown has it (2026-10-02): the drawer had the other two
-         admin links but not this one, so a system admin on a phone had no menu path to it. --}}
-    {{#if this.application.showSystemSettingsLink}}
-    <LinkTo @route="system-settings.emails" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "System Settings" key="system_settings_nav"}}</LinkTo>
-    {{/if}}
-    {{!-- Separate Sign Out from the Help / Beta / Language group. Mirrors the
-         --modern gradient divider used above the user's quick links. --}}
-    <div class="la-mobile-drawer__divider la-mobile-drawer__divider--modern"></div>
+    {{#unless this.isLandingAlt}}
+      {{#if this.application.showBetaFeedbackAdminLink}}
+      <LinkTo @route="beta-feedback-admin" class="la-mobile-drawer__link" {{on "click" this.onCloseDrawer}}>{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo>
+      {{/if}}
+      {{!-- Separate Sign Out from the section above. Mirrors the
+           --modern gradient divider used above the user's quick links. --}}
+      <div class="la-mobile-drawer__divider la-mobile-drawer__divider--modern"></div>
     {{/unless}}
     {{!-- Theme picker removed from the mobile drawer per design
          request — the persistent navbar theme switcher (visible on

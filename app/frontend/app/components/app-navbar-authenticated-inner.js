@@ -3,6 +3,7 @@ import { getOwner } from '@ember/application';
 import { computed } from '@ember/object';
 import { inject as service } from '@ember/service';
 import { is_classic } from '../utils/view_style';
+import { tourBuilderFor } from '../utils/tours/registry';
 
 /**
  * Reusable authenticated navbar inner: brand, search, identity (with optional
@@ -13,7 +14,6 @@ import { is_classic } from '../utils/view_style';
 export default Component.extend({
   tagName: '',
   appState: service('app-state'),
-  router: service('router'),
 
   /* True when the user is in Classic. The tour trigger and the Display Style
      selector are BOTH Card-View concepts and are hidden in Classic:
@@ -26,10 +26,24 @@ export default Component.extend({
     return is_classic(this.get('appState.effective_view_user'));
   }),
 
-  // The dashboard, at either of its addresses: an app start stays on '/' (index).
-  onHomePage: computed('appState.current_route', function() {
-    var route = this.get('appState.current_route');
-    return route === 'user.home' || route === 'index';
+  /* Whether the drawer offers "Take a tour" (2026-12-04). On phones the navbar's tour disc is
+     hidden to make room for the View button, and this drawer entry replaces it, so it carries
+     the same gates as that disc: the `home_tour` flag and `empty_header` that mount the
+     component (template above), the Classic suppression (`@triggerless`), and in
+     components/guided-tour.js the communicator gate (`showTrigger`) and a tour existing for
+     this page (`hasTour`, the same registry call, which resolves the layout itself). */
+  showDrawerTour: computed('appState.feature_flags.home_tour', 'appState.empty_header', 'isClassic',
+    'appState.currentUser.supporter_role', 'appState.current_route',
+    'appState.currentUser.preferences.dashboard_layout', 'appState.edit_mode', function() {
+    if (!this.get('appState.feature_flags.home_tour') || !this.get('appState.empty_header')) { return false; }
+    if (this.get('isClassic') || this.get('appState.currentUser.supporter_role')) { return false; }
+    return !!tourBuilderFor(this.get('appState.current_route'), this.get('appState.currentUser.preferences.dashboard_layout'), this.get('appState.edit_mode'), false);
+  }),
+
+  /* The landing-alt page, where the drawer leaves out its help/feedback/admin items. One reader, so
+     the alphabetised drawer can gate each of those items on its own. */
+  isLandingAlt: computed('appState.current_route', function() {
+    return this.get('appState.current_route') === 'landing-alt';
   }),
 
   /** When true, the mobile drawer (same structure as landing la-mobile-drawer) is open. */
@@ -104,7 +118,7 @@ export default Component.extend({
       if (event && event.preventDefault) { event.preventDefault(); }
       send('closeDrawerAndSend', 'invalidateSession');
     };
-    this.onCloseDrawerAndHomeTour = () => { send('closeDrawerAndHomeTour'); };
+    this.onCloseDrawerAndStartTour = () => { send('closeDrawerAndStartTour'); };
     this.onCloseCompanySidebar = () => { send('closeCompanySidebar'); };
   },
 
@@ -121,17 +135,12 @@ export default Component.extend({
     openLanguage() {
       this.get('application').send('language');
     },
-    // The navbar's guided-tour component starts the tour for this signal (components/guided-tour.js
-    // #_manualStartWatcher), as it does for the Basic home page's own button. Modern's home tour is
-    // registered for user.home only (utils/tours/registry.js), so from '/' go to that page first.
-    closeDrawerAndHomeTour() {
+    // The navbar's <GuidedTour /> consumes `start_home_tour` (_manualStartWatcher) and starts
+    // this page's tour; the same manual signal the Basic home page's tour row raises
+    // (components/dashboard/classic-view.js#start_tour).
+    closeDrawerAndStartTour() {
       this.send('closeDrawer');
-      var app_state = this.get('appState');
-      var start = function() { app_state.set('start_home_tour', true); };
-      if(app_state.get('current_route') !== 'index') { start(); return; }
-      this.get('router').transitionTo('user.home', app_state.get('currentUser.user_name')).then(function() {
-        window.setTimeout(start, 0); // once the page has rendered
-      });
+      this.get('appState').set('start_home_tour', true);
     },
     openCompanySidebar() {
       this.set('isCompanySidebarOpen', true);

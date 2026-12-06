@@ -25,7 +25,7 @@
   // navbar row instead (`.app-navbar-authenticated-inner`, position: relative at <=767px in
   // app.scss; on the legacy board header, the positioned header) and can span the screen. Anchored
   // here, a 268px+ menu opened from a button ~190px in ran ~95px off a 375px phone.
-  @media (max-width: 766px) {
+  @media (max-width: 767px) {
     position: static;
   }
 }
@@ -39,80 +39,46 @@
   --ll-viewswitch-offset: 24px;
 }
 
-// WITH THE MENU BUTTON, $aac-breakpoint-lg and below (2026-11-23, requested): on the logo's row,
-// just left of the menu button. That button is fixed (app.scss) and takes no room in the row, so the
-// margin is its 42px plus a 12px gap. (It had its own second row at <=767px before.) The menu opens to
-// the left, under the button's right edge.
-@media (max-width: $aac-breakpoint-lg) {
-  .app-navbar-authenticated-inner .ll-viewswitch {
-    margin-left: auto;
-    margin-right: 54px;
-  }
-  // The Gentle layout's settings gear sits between them: its 38px and the gaps.
-  .app-navbar-authenticated-inner:has(.ll-header-settings-btn) .ll-viewswitch {
-    margin-right: 94px;
-  }
-}
-
-// CLEAR OF THE BETA FEEDBACK TAB AT <=767px. The tab hangs 34px down from the top edge, over the row,
-// so the row drops below it and the bar grows by --ll-navbar-extra; the page's offset grows with it.
-// Both are the original rules, reading this one variable (0 everywhere else): the 70px header pins
-// and `#within_ember #content` margin-top in app.scss. Where the tab tucks up under a notch
-// (--ll-feedback-tab-rise) the row follows it. --ll-navbar-row-pad is the row's own top padding and
-// --ll-navbar-row-drop what the fixed controls beside it add (5px more: they sat 3px above the logo's
-// centre, now level with it). Set only for the app navbar header that is showing (not
-// .header--hidden: setup and create-board keep it in the DOM, hidden) and holding the View button;
-// that un-renders in speak and edit mode. Boards never match: their header carries #speak or
-// #nav_header, and the classic board's own button is not inside .app-navbar-authenticated-inner.
-// Every selector needs :has(), so a browser without it keeps the 70px bar.
+// ONE ROW AT <=767px, BESIDE THE MENU BUTTON (2026-12-04, requested). From 2026-10-02 the button
+// took a second row under the logo, because the top row had no room: the Beta feedback tab, the
+// Settings gear and the tour disc were drawn over it. Those three now move into the phone drawer
+// (app.scss, "PHONE NAVBAR: ONE ROW"), so the row holds only the brand, this button and the menu
+// button, and the bar is back to one row (the --ll-navbar-row2 offset that row 2 added is gone
+// with it). Every selector needs :has(), so a browser without it keeps the old placement after the
+// brand.
 @media (max-width: 767px) {
-  #within_ember:has(> header.header-index-with-dark-toggle:not(.header--unauthenticated):not(.header--hidden) .app-navbar-authenticated-inner .ll-viewswitch):not(:has(> header #speak)):not(:has(> header #nav_header)) {
-    --ll-navbar-extra: calc(23px - var(--ll-feedback-tab-rise));
-    --ll-navbar-row-pad: calc(21px - var(--ll-feedback-tab-rise));
-    --ll-navbar-row-drop: calc(26px - var(--ll-feedback-tab-rise));
-  }
-  .app-navbar-authenticated-inner:has(.ll-viewswitch) {
-    padding-top: var(--ll-navbar-row-pad, 0px) !important; // app.scss pins padding: 0 !important
-  }
+  // The logo keeps the 56px row it has always had.
   .app-navbar-authenticated-inner:has(.ll-viewswitch) h1.app-navbar__brand {
     min-height: 56px;
   }
-}
-
-// MODERN NEEDS THE ROOM AT <=767px (2026-11-23, requested): it also has the tour button after the logo.
-// The logo and tour button move left; the View button, gear and menu button move right and closer
-// together. The original rules in app.scss read these, 0 elsewhere.
-@media (max-width: 767px) {
-  body.ll-view-modern {
-    --ll-navbar-left-pull: 13px;
-    --ll-navbar-tour-pull: 12px;
-    --ll-navbar-right-pull: 15px;
-    --ll-navbar-gear-pull: 24px;
+  // Pushed to the right, clear of the menu button: that button's box
+  // (`.app-navbar-auth-nav--mobile`) is fixed to the row's right edge and 42px wide, so 54px
+  // leaves 12px between the two. It may shrink (min-width: 0) rather than overlap the brand;
+  // the label then truncates (below), which only a long translation should ever need.
+  .app-navbar-authenticated-inner:has(.ll-viewswitch) .ll-viewswitch {
+    flex: 0 1 auto;
+    min-width: 0;
+    align-self: center;
+    margin-left: auto;
+    margin-right: 54px;
   }
-  body.ll-view-modern .app-navbar-authenticated-inner .ll-viewswitch { margin-right: 28px; }
-  body.ll-view-modern .app-navbar-authenticated-inner:has(.ll-header-settings-btn) .ll-viewswitch { margin-right: 64px; }
-}
-
-// NO ROOM FOR THE WORD on the narrowest screens: the icon stays, and the button keeps its aria-label.
-// Sooner where the gear is also there; under 345px that also needs the 19px by which the logo's box
-// is wider than the logo.
-@media (max-width: 374px) {
-  .app-navbar-authenticated-inner .ll-viewswitch__label { display: none; }
-}
-@media (max-width: 389px) {
-  .app-navbar-authenticated-inner:has(.ll-header-settings-btn) .ll-viewswitch__label { display: none; }
-}
-@media (max-width: 344px) {
-  .app-navbar-authenticated-inner:has(.ll-header-settings-btn) .ll-viewswitch {
-    margin-left: -19px;
-    margin-right: 88px;
+  .app-navbar-authenticated-inner:has(.ll-viewswitch) .ll-viewswitch__trigger {
+    min-width: 0;
+    max-width: 100%;
   }
-  body.ll-view-modern .app-navbar-authenticated-inner:has(.ll-header-settings-btn) {
-    .ll-viewswitch {
-      margin-left: auto;
-      margin-right: 64px;
-    }
-    .ll-viewswitch__caret { display: none; }
+  .app-navbar-authenticated-inner:has(.ll-viewswitch) .ll-viewswitch__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+// ICON ONLY BELOW 360px: with the label the button needs 94px, which at 320 would start under the
+// logo (it ends at x=166). The icon and caret still read as the View menu, and the button's
+// aria-label ("View style") names it for screen readers either way.
+@media (max-width: 359px) {
+  .app-navbar-authenticated-inner:has(.ll-viewswitch) .ll-viewswitch__label {
+    display: none;
   }
 }
 
@@ -173,18 +139,11 @@
   @media (min-width: 767px) {
     min-width: 330px;
   }
-  // The button is right-aligned at these widths, so the menu grows leftwards.
-  @media (min-width: 767px) and (max-width: $aac-breakpoint-lg) {
-    .app-navbar-authenticated-inner & {
-      left: auto;
-      right: 0;
-    }
-  }
   // NARROW SCREENS (2026-10-01): just below the navbar row and across the screen, 12px in from each
   // edge, scrolling inside itself if it is taller than the space left (dvh tracks iOS Safari's
   // collapsing toolbar; vh is the fallback). No fixed positioning: the classic board header carries a
   // backdrop-filter, which would make a fixed menu relative to it rather than the screen.
-  @media (max-width: 766px) {
+  @media (max-width: 767px) {
     // BELOW THE NAVBAR, not over it (2026-10-01): the anchor row ends at y=62 inside a 70px bar
     // (measured at 320-414px), so 100% started the menu 8px inside the bar. +8px reaches the bar's
     // bottom; +6px more is the same gap the desktop menu has under its button.
@@ -192,8 +151,8 @@
     left: 12px;
     right: 12px;
     min-width: 0;
-    max-height: calc(100vh - 96px - var(--ll-navbar-extra, 0px));
-    max-height: calc(100dvh - 96px - var(--ll-navbar-extra, 0px));
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
     overflow-y: auto;
   }
   margin: 0;

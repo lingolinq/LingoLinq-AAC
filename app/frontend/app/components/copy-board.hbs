@@ -194,7 +194,7 @@
       </button>
     {{else if this.home_board}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>{{t "Copy as New Home Board" key="copy_linked_boards_as_home"}}</button>
+      <button class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>{{t "Copy as New Home Board" key="copy_linked_boards_as_home"}}</button>
       <CopyJustThisBoard @parent={{this}} />
     {{else if this.sidebar_board}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>

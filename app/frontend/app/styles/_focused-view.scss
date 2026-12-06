@@ -1228,24 +1228,17 @@ body.ll-layout-focused .md-shell--reports-view {
 // The board-picker carries the global `ll-layout-focused` body class like every
 // page (so it ALREADY reads the user's dashboard_layout pref — no per-page wiring
 // needed), but its premium gentle styling (app.scss ~5584) leans on the verdigris
-// accent: a teal-led workspace glow, a verdigris CTA glyph + divider, and white
-// glass tab pills with a verdigris hover/active glow. In Focused View, shift it
-// into the SAME dusty-denim focused family as the dashboard + standalone Boards
-// page: denim workspace glow, focused-accent CTA glyph + divider, and the focused
-// gradient active pill. Scoped to `.md-shell--board-picker` / `.board-picker-page`
-// (both board-picker-only), so Gentle View and every other page are untouched.
+// accent: a verdigris CTA glyph + divider, and white glass tab pills with a
+// verdigris hover/active glow. In Focused View, shift it into the SAME
+// dusty-denim focused family as the dashboard + standalone Boards page:
+// focused-accent CTA glyph + divider, and the focused gradient active pill.
+// Scoped to `.md-shell--board-picker` / `.board-picker-page` (both
+// board-picker-only), so Gentle View and every other page are untouched.
+// NO WORKSPACE GLOW (2026-12-04, requested: the bluish background outside the
+// Pick Your Home Board card "needs to be transparent"). The denim radial blooms
+// this block painted on `.md-workspace` were that panel; the workspace now shows
+// the page background, as it does in Gentle.
 body.ll-layout-focused {
-  // Workspace atmosphere — retint the verdigris-led radial blooms to the focused
-  // dusty-denim accent so the panel reads denim, not teal. Only the background is
-  // overridden; the base blur / border / shadow cascade through unchanged.
-  // (0,3,0) beats the base `.md-shell--board-picker > .md-workspace` (0,2,0).
-  .md-shell--board-picker > .md-workspace {
-    background:
-      radial-gradient(680px 380px at 50% 1%, rgba($focus-accent, 0.12), transparent 52%),
-      radial-gradient(880px 460px at 12% 4%, rgba($focus-accent, 0.16), transparent 44%),
-      radial-gradient(820px 460px at 92% 12%, rgba($brand-dusty-denim, 0.14), transparent 46%),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(248, 250, 252, 0.5));
-  }
 
   // Inner boards-picker panel — give it a darker cool-denim glass than the light
   // workspace above so it reads as a nested, recessed container (base is the same

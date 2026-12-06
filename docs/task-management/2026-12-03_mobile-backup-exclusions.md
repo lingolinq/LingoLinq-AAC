@@ -679,3 +679,58 @@ Low, left as is:
   than in speak mode.
 - A bottom label whose top only just touched a marker may keep room after shrinking.
 - A shrunk label sits at the top of its fixed-height box.
+
+### Merging develop 97a78a13b (2026-12-06)
+
+develop gained five commits, including #1483 (b58bf1c12, Traci): "board picker, preview window and phone navbar fit
+small screens".
+- At 767px and below the phone navbar is one row: the brand, View and the menu button.
+- The gear, tour disc and Beta tab move into the menu as "Settings", "Take a tour" and "Beta feedback", and the menu
+  is sorted alphabetically.
+- Signed-out pages use one 44px top offset.
+
+That overlapped this branch's 00d2f7eb6 (View beside the menu button, "Home Tour" in the drawer) and caused 16
+conflicts.
+
+**Traci's decisions:** keep develop's "Take a tour" and remove this branch's "Home Tour" (handler, action and
+`home-tour-drawer-link-test.js`, removal approved); remove the Display Design drawer link, which is retired. Also
+delete `scripts/speak-label-size-qa.mjs`, which asserted the retired "labels never shrink" rule (approved).
+
+**Resolution, file by file:**
+- **Navbar component:** develop's version, minus Display Design (link, handler, `openDisplayStyle` and
+  `closeDrawerAndDisplayStyle`; nothing else calls them), Home Tour, this branch's `onHomePage`, the
+  `app-navbar__home-actions--home` class, and the `router` injection only Home Tour used. Now identical to develop
+  apart from the Display Design removal. The unused `home_tour_drawer_link` English key was removed (en.json still
+  valid).
+- **`_view-switcher.scss`:** develop's, identical to develop. This branch's row-drop variables (`--ll-navbar-extra`,
+  `-row-pad`, `-row-drop`) and the Modern pulls are gone with it, since develop removed their cause (the Beta tab
+  over the row). An orphaned 767-1024 "menu opens leftwards" hunk was removed too.
+- **`app.scss`, 10 conflicts:**
+  - develop's values plus this branch's status-bar and notch terms: signed-out offset `calc(44px + var(--safe-top))`;
+    header and `#inner_header` at `calc(70px + var(--safe-top))`; navbar at 70px; Basic's Beta tab notch-aware `top`
+    plus develop's hide at 767px and below;
+  - develop's one-row phone navbar block without its Display Design link CSS;
+  - develop's dark-board comment.
+  - Seven leftover references to the removed variables were put back to develop's plain values; the safe-area terms
+    were kept.
+  - This branch's rule hiding the home tour disc at 1024px and below ("Home Tour is in the drawer") was removed.
+    Otherwise home would have had no tour entry from 768 to 1024px, since "Take a tour" shows only at 767px and
+    below.
+  - The dead gear-position rule was removed (develop hides the gear at 767px and below).
+- **Learnings archive:** both sides kept.
+
+**Checked:**
+- Template lint is clean.
+- Tests: develop's drawer tour 5 of 5 and View menu 2 of 2; this branch's labels 18, modifier 3, landing 7, search 2,
+  side insets 6.
+- Probe on the merged dev build, Modern home at 393px with a 59px status bar:
+  - brand, View and menu sit below the status bar;
+  - the menu has "Take a tour" once, and no "Home Tour" or "Display Design";
+  - the tour disc shows at 900 and 1000px and hides at 767px and below, so there is exactly one tour entry at every
+    width.
+
+**Local lint caveat, found here:** this worktree's `node_modules` is a symlink to `LingoLinq-AAC-safe-area`, so
+`eslint-plugin-lingolinq` resolves there and `lingolinq/no-orphaned-action` indexes THAT worktree's `app/`.
+- It reported `closeDrawerAndStartTour` as orphaned although line 121 calls it by name, `send('closeDrawerAndStartTour')`.
+- develop's own copy reported three such warnings for the same reason.
+- CI uses its own `node_modules`, so this is local only. Every other rule in this session's lint runs was unaffected.
