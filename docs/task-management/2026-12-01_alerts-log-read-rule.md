@@ -157,3 +157,16 @@ Runs at 8436a0855: related suites **971 examples, 0 failures, 10 pending**. All 
 targeted test (902 examples per run): the 8 above plus owner exemption without the reader check (alert_spec:153),
 owner exempt at any cutoff (alert_spec:168), log page keeps `prior_record_code` (logs_controller_spec:1519),
 logs#update without viewer (:1534), logs#index judged by the operator (:1543).
+
+## Merge with develop (2026-12-06)
+
+Merged `origin/develop` (835da73f0) as 7fc6f6b14. One conflict, in `learnings-archive/2026-12.md`: both sides appended
+2026-12-04 entries; both kept. No new migrations.
+
+Related suites after the merge: first run **971 examples, 1 failure** (`users_controller_spec:3702`, board_revisions,
+"should call a board revoked right after its share is removed, before the private board cache is rebuilt"). Not
+reproduced: it passes alone, paired with each earlier spec file, and in `users_controller_spec` whole (440, 0); the
+same ten files on develop gave 949, 0; a second full run on the branch gave **971 examples, 0 failures, 10 pending**.
+The test depends on a queued job not running yet (lines 3710-3712); the cause of the one failure is not established
+(no other rspec or worker process was running at the second run). It touches board sharing, not quotes. Recorded as
+an unexplained one-off, not a regression.
