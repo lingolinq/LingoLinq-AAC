@@ -1232,7 +1232,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
   var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
   var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
   if (max_pages_override) { state.pages = 0; state.resume = 0; } // a set load records the whole set, so it starts at page 0; failures carry over, so a set that keeps failing reaches the stop below
-  var offset = state.resume || 0;
+  var offset = state.resume || 0; var from_start = offset === 0; // only a warm that started at page 0 knows the whole set (A3)
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
   var owner = LingoLinq.appState;
@@ -1242,7 +1242,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
     delete _warm_state[key];
-    if (!partial && generation === _cache_generation) { _loaded_sets[key] = members; }
+    if (!partial && from_start && generation === _cache_generation) { _loaded_sets[key] = members; }
     if (max_pages_override && generation === _cache_generation) { _set_attempted[key] = true; } // finished, whole or at the page limit: the next entry does not wait for it again
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
@@ -1344,7 +1344,8 @@ var _revisions_checked_at = 0;
 var _revisions_check = null;
 function _revision_confirmed(entry) {
   var rev = entry && entry.raw && entry.raw.current_revision;
-  if (!rev || (_now() - _revisions_checked_at) >= TTL_MS) { return false; } // a confirmation lasts TTL_MS after the last successful check
+  var age = _now() - _revisions_checked_at;
+  if (!rev || age < 0 || age >= TTL_MS) { return false; } // a confirmation lasts TTL_MS after the last successful check; a clock moved back ends it
   return _confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev;
 }
 function _check_revisions(user, opts) {
@@ -1352,7 +1353,7 @@ function _check_revisions(user, opts) {
   var user_id = user && (typeof user.get === 'function' ? user.get('id') : user.id);
   if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
   if (_revisions_check) { return _revisions_check; }
-  if (!opts.force && _now() < _revisions_next_at) { return RSVP.resolve({ checked: false, dropped: [] }); }
+  if (!opts.force && _now() < _revisions_next_at && _revisions_next_at - _now() <= REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); } // a wait longer than the gap means the clock moved back
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
   var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
@@ -1416,7 +1417,15 @@ function _set_loaded(key) {
   if (!members || !members.length) { return false; }
   return members.every(function(k) { return !!_is_fresh(_lookup(k)); });
 }
+/* A4: the routes start the revision check just before the entry reads the cache (check_revisions, then model); after a
+   lapse its answer usually confirms the set again, so the entry waits for it (wait_for_set's budget still bounds the
+   wait) instead of fetching every member again. _check_revisions never rejects. */
 function _load_set(cache, key) {
+  var pending = key && _is_online() && _revisions_check;
+  var go = function() { return _load_set_now(cache, key); };
+  return pending ? pending.then(go, go) : go();
+}
+function _load_set_now(cache, key) {
   if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
   if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
   var inflight_key = 'full-tree:' + key;

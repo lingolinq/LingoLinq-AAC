@@ -127,6 +127,28 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(requests.length, 2, 'after 5 minutes it asks again');
   });
 
+  // Lows from the adversarial review of the review fixes.
+  test('without force, the check runs again after 4 minutes, before confirmations lapse', async function(assert) {
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(3);
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 1, 'not after 3 minutes');
+    later(4.1);
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 2, 'after 4 minutes');
+  });
+
+  test('a clock moved back does not keep a confirmation or put off the next check', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    later(10);
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(7);
+    assert.strictEqual(boardDetailCache.get('example/home'), null, 'the check is now in the future: not a confirmation');
+    await boardDetailCache.check_revisions(user);
+    assert.strictEqual(requests.length, 2, 'the next check is not put off by the jump');
+  });
+
   test('offline, no request is made', async function(assert) {
     restoreStubs();
     stubOnPersistence('get', function(key) { return key === 'online' ? false : undefined; });

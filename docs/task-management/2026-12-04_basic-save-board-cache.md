@@ -286,3 +286,29 @@ stages A-D before the review fixes). The fix commit improves H1-H4 but does not 
    revision check (inside the entry budget) before working out what is missing.
 4. Lows: treat a negative age as lapsed; timing assert on the refresh test; a 4-minute renewal test.
 5. Then green run with the wide neighbour filter, mutants, a second adversarial pass on the delta, and only then push.
+
+### Fixes for the adversarial findings (session of 2026-12-04 night to 2026-12-06)
+
+- **A1 and A2 (commit 58517d759).** Facts re-checked at file:line before editing: `_load_set` skipped the attempted
+  mark while a warm was in flight and `running.then` started a set load without looking at it; a set load reset
+  `state.failures`. Fixes: the mark is honoured whether or not a warm is in flight, and the `running.then` path does
+  not start a second set load once the set was attempted; set loads keep their failure count; a page warm records when
+  it started and when a page last failed, and `_set_unreachable` stops an entry from waiting or starting a set load for
+  2 minutes after a failure or once the running warm has passed the 8 s entry budget.
+  - Red, A1 (one build): 3 of 3 (the route held 8 s, the util test held its 3 s budget, two entries loaded 20 pages
+    instead of 10); the other 21 passed.
+  - Red, A2 (one build, A2 logic removed from the commit, A1 in): 3 of 3 (the route started a second set load; the
+    failed-page entry asked for pages 0 and 2 again; the hanging-page entry waited 3 s); 24 of 27 passed, so A1 green.
+  - Process note: the A2 fix was written before its tests; the red run above was made by taking the A2 logic out of
+    a commit holding both, so the tests were seen failing without it.
+  - Test change (a test added in this PR, Rule #0.14 allows it when the specification changes): "a set load after a
+    failed page starts again from the first page" now moves its clock past the 2-minute retry gap, since an entry
+    straight after a failure no longer tries again by design.
+- **A3, A4 and the lows.** A3: `_loaded_sets` is written only by a warm that started at page 0 (`from_start`). A4:
+  `_load_set` waits for an in-flight `_revisions_check` (bounded by `wait_for_set`'s budget; the check never rejects)
+  before `_load_set_now` works out what is missing. Lows: a negative age ends a confirmation, and an unforced check runs
+  when the scheduled wait is longer than the 4-minute gap (clock moved back); the refresh test now asserts it answers
+  in under 1 s with `refreshing`; a test covers the 4-minute renewal.
+  - Red (one build): 3 of 40 failed as expected (A3 recorded the set; A4 re-fetched the members; the clock test kept
+    the confirmation); the renewal test and the refresh timing passed before the fix (coverage, not defects); A1 and
+    A2 tests all green.
