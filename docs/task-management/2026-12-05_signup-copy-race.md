@@ -195,3 +195,28 @@ Every follow-up was checked. Traci's rule (2026-12-05) is to change only real, r
   and it ends in today's behaviour (a copy). Not changed.
 - "No test pins the modeling-only and valet denial": a test gap, and the behaviour is correct. Not changed.
 - The 60 s wait when the queue is backed up is the trade-off Traci chose.
+
+## Preflight and full senior-dev review of PR #1482 (2026-12-06)
+
+- `/pr-preflight` at `e3cb0b1`:
+  - P1: every claim and line reference holds, and the branch merges cleanly with develop `835da73f0`.
+  - P2: `GET /api/v1/progress/:id` with raw params, run as a temporary controller spec that was not committed. Owner
+    200 for a copy job and an export; edit supervisor 200 for a copy job, refused for an export; modeling-only
+    refused; stranger refused; no token refused. The progress status is never stored offline.
+  - P3 and P4: not applicable. P5 and P6: in the PR body.
+- Full `/review-pr` (`REVIEWED=PR lingolinq/LingoLinq-AAC#1482 at e3cb0b1940f37cf4f3e6db36f362a0dc87ebb3d9`):
+  Approve with follow-ups, nothing blocking.
+- Per Traci, each finding went through an adversarial check before any fix:
+  - A Redis read per user JSON: refuted for lists, because no list endpoint passes `:permissions`
+    (`users_controller.rb:194`, `:616`, `:646`; `organizations_controller.rb`). On single records it's one HGETALL.
+    No change.
+  - A user lookup per supervisor poll: correct as written, at most about 24 per wait. No change.
+  - "May wait the full 60 s": refuted. A give-up delivers `errored` (`progress_tracker.js:111-115`), which
+    `is_terminal` accepts, and a refused progress returns 400, which goes to the error branch. No change.
+  - Missing tests for the sidebar wait and the modeling-only and valet denial: a test gap. The rules are verified at
+    `user.rb:55`, `:56`, `:71` and `:87`. No change.
+  - Other copy paths: the explicit copies are expected. **One real error, which existed before this PR:**
+    `user.copy_home_board` (`models/user.js:1041-1085`) always copies fresh, from setup's board choice
+    (`board-selection-tool.js:374`) and the simple header's "Make This my Home Board" (`application.js:1042`). So
+    picking Vocal Flair 60 there duplicates the signup copy whatever the timing. Traci (2026-12-06): fix it in #1102
+    unit B, which reworks these callers. It's posted on #1143.
