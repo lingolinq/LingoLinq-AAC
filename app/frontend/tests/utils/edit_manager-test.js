@@ -1481,6 +1481,8 @@ describe('editManager', function() {
         start([{id: 4, label: 'dog'}]);
         editManager.change_button(4, {label: 'dogx'});
         editManager.undo();
+        // focusing a label field starts a new undo step (components/label-field.js handleFocusIn)
+        editManager.clear_text_edit();
         editManager.change_button(4, {label: 'dogz'});
         expect(editManager.get('history').length).toEqual(1);
         editManager.undo();

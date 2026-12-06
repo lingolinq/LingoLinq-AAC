@@ -68,3 +68,36 @@ undo step (small next to the `Button` copies already kept). Unresolved: none kno
 Tests: the Playwright spec (Modern "dogx" and cleared, Basic both as guards), red now; a unit test in
 `tests/utils/edit_manager-test.js` that undo and redo restore `board.buttons`. Mutation that must make them fail:
 drop the `board.buttons` restore from `undo`.
+
+## Implementation
+
+- `utils/edit_snapshots.js` (new): `snapshot_board_buttons`, `restore_board_buttons` (in place, clears
+  `last_cb`/`fast_html` as `change_button` does), `land_in_board_buttons` (a landing's `image_id`/`sound_id` into the
+  redo states' copy).
+- `utils/edit_manager.js`: same-line edits only (import, `clone_state` return, `undo`, `redo`), so its line-anchored
+  `.eslint-todo` rows stay put. `utils/pending_media.js`: `land_media_in_snapshots` calls `land_in_board_buttons`.
+
+## Verification
+
+- **Browser (Playwright, `--project=editor-undo`, 6 tests):** Modern and Basic, undo of "dogx", undo of a cleared
+  label, redo after undo; each checks the field and the label read back from the server. Before the fix (probe on
+  b58bf1c12): Modern red on both undo cases. After: 6 of 6 pass.
+- **E2E falsified:** `restore_board_buttons` made a no-op in the running app (grep confirmed the built asset had the
+  mutant): all three Modern tests red at the field check. Restored with `git checkout` of the committed file.
+- **Test settle:** Modern clears the undo history once more shortly after edit mode opens, so an edit made in the
+  first moment is not undoable; the spec waits for network idle plus 1.5 s before editing. Observed, not traced.
+- **Unit test correction (my own new test, before it ever passed):** "does not share objects" first assumed a
+  second label edit after undo makes its own undo step. `save_state` merges it into the previous step because
+  `lastChange` still matches; in the browser the label field's focus calls `clear_text_edit()` first
+  (`components/label-field.js` `handleFocusIn`), so the test now does the same.
+- **Lint:** `lint:js:ci` new=1, in `app-navbar-authenticated-inner.js`, a file this branch does not touch: the
+  orphaned-action rule reads the main checkout's tree (memory "worktree checks read main"). Not from this change.
+- **Unit, green:** `ember test --filter "/editManager|pending media|during an upload|board.buttons follows/i"`:
+  162 tests, 161 pass, 1 skip (the existing skipped test in this group), 0 fail. (Two earlier runs never started:
+  another session's `ember test` held port 7357.)
+- **Unit, falsified:** both `restore_board_buttons` and `land_in_board_buttons` made no-ops: the four
+  "board.buttons follows undo and redo" tests red, 157 pass. Only `land_in_board_buttons` a no-op: exactly the
+  landing test red ("puts a picture that lands after undo into board.buttons when redo brings it back"). It cannot
+  go red under the first mutant, because without the restore `board.buttons` keeps what `change_button` wrote.
+  Restored from a copy each time.
+- **Not run:** the full Ember suite (CI runs it).
