@@ -734,3 +734,16 @@ delete `scripts/speak-label-size-qa.mjs`, which asserted the retired "labels nev
 - It reported `closeDrawerAndStartTour` as orphaned although line 121 calls it by name, `send('closeDrawerAndStartTour')`.
 - develop's own copy reported three such warnings for the same reason.
 - CI uses its own `node_modules`, so this is local only. Every other rule in this session's lint runs was unaffected.
+
+### Round 6 /review-pr: an unclosed comment from the merge (2026-12-06)
+
+- `REVIEWED=range origin/develop (a8d1b642b96b5487c4f78e202adc58175f6dce98) ... traci/fix/mobile-ui-issues (bb0df7bfcf102a9df9752ffa8f07cf4454281e93) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-mobile-ui-issues`
+- `/review-pr`: Request changes, one High, CONFIRMED.
+  - Resolving app.scss conflict #2, I retyped develop's `margin-top: 0 !important; /* override ... variants. */`
+    line from a display cut off at 200 characters and lost its closing `*/`.
+  - The comment then swallowed the next line, `overflow-x: hidden !important;` on `#within_ember #content`, on every
+    signed-in page. It compiles without error, so neither lint nor the build caught it.
+- Fixed: ` */` restored, and the line is now identical to develop's. Checked in the dev build's compiled CSS.
+- A scan of every line this branch adds under `styles/` for a comment opened and not closed before a declaration
+  found only this one.
+- Lesson: never retype a line from a truncated display. Take it from the file (`git show origin/develop:<path>`).
