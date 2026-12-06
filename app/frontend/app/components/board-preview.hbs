@@ -1,5 +1,5 @@
 <div class='row md-board-preview'>
-  <div class="{{if this.include_canvas "col-sm-4" "col-sm-8 col-sm-offset-2"}} md-board-preview__info">
+  <div class="col-sm-4 md-board-preview__info">
     {{#if this.model.loading}}
       <div class='md-board-preview__status'>{{t "Loading board..." key="loading_board"}}</div>
     {{else if this.model.error}}
@@ -66,13 +66,10 @@
     {{/if}}
   </div>
   {{!-- Right column: the preview canvas, with the action buttons DIRECTLY BELOW
-       it (to the right of the board-detail info on the left). The column always
-       renders so the buttons show even on narrow viewports where the canvas is
-       suppressed (include_canvas=false); there it stacks under the info. --}}
-  <div class="{{if this.include_canvas "col-sm-8" "col-sm-8 col-sm-offset-2"}} md-board-preview__canvas-col">
-    {{#if this.include_canvas}}
-      <BoardPreviewCanvas @board={{this.model}} @locale={{this.locale}} @show_links={{true}} @size="modal" @dark_mode={{this.dark_mode}} @onCanvasReady={{this.ctrlAction "canvas_ready"}} @onCanvasProgress={{this.ctrlAction "canvas_progress"}} />
-    {{/if}}
+       it (to the right of the board-detail info on the left). Below 768px the
+       columns stack, so the canvas sits under the info. --}}
+  <div class="col-sm-8 md-board-preview__canvas-col">
+    <BoardPreviewCanvas @board={{this.model}} @locale={{this.locale}} @show_links={{true}} @size="modal" @dark_mode={{this.dark_mode}} @onCanvasReady={{this.ctrlAction "canvas_ready"}} @onCanvasProgress={{this.ctrlAction "canvas_progress"}} />
     {{!-- Action buttons: secondary / Back flow from the LEFT; the primary CTA is
          pushed to the RIGHT (.md-board-preview__action--primary { margin-left:auto }
          in app.scss). Same row for board-picker TOUR mode (Pick this Board) and the

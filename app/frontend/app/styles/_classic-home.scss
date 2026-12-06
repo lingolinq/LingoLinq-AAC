@@ -226,9 +226,12 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
    should sit level with the top of the side menu -- "the alignment option"). This took `.ch-page`'s
    44px at <=1024 and 48px at <=900, which lifted the rail and the page 36px at 1024 (measured
    126 -> 90). The 80px above now holds at every width, as `.ch-page`'s own does. */
-/* Stacks at the same width `.ch-page` stacks. */
+/* Stacks at the same width `.ch-page` stacks. The board picker was missing from both lists below
+   (it joined the row rule above on 2026-10-09 but not these), so at 900px and below its rail took
+   the whole row and the page shrank to 0px wide: the card did not show at all (2026-12-04). */
 @media (max-width: 900px) {
   body.ll-view-basic .md-shell--org-directory,
+  body.ll-view-basic .md-shell--board-picker,
   body.ll-view-basic .md-shell--system-settings {
     flex-direction: column !important;
   }
@@ -236,6 +239,7 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 /* Sides narrow with `.ch-page`'s, top left alone. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell--org-directory,
+  body.ll-view-basic .md-shell--board-picker,
   body.ll-view-basic .md-shell--system-settings {
     padding-right: 22px !important;
     padding-left: 22px !important;
