@@ -118,7 +118,6 @@ export default Component.extend({
       if (event && event.preventDefault) { event.preventDefault(); }
       send('closeDrawerAndSend', 'invalidateSession');
     };
-    this.onCloseDrawerAndDisplayStyle = () => { send('closeDrawerAndDisplayStyle'); };
     this.onCloseDrawerAndStartTour = () => { send('closeDrawerAndStartTour'); };
     this.onCloseCompanySidebar = () => { send('closeCompanySidebar'); };
   },
@@ -135,25 +134,6 @@ export default Component.extend({
     },
     openLanguage() {
       this.get('application').send('language');
-    },
-    // Open the Dashboard Design / Display Style flow from the mobile drawer —
-    // mirrors dashboard/authenticated-view's `editDashboard`: prefer the direct
-    // opener the (still-mounted) display-style component registers on appState,
-    // falling back to the appState signal it also observes. The disc itself is
-    // hidden in the inner header at <=640px; this is its drawer replacement.
-    openDisplayStyle() {
-      var opener = this.get('appState.dashboard_design_opener');
-      if (opener) {
-        // The style-chooser page was removed 2026-09-20 (components/display-style.js);
-        // this opener now lands on the customize page, which is the whole flow.
-        opener('display_style_layout');
-      } else {
-        this.get('appState').set('open_dashboard_design', 'display');
-      }
-    },
-    closeDrawerAndDisplayStyle() {
-      this.send('closeDrawer');
-      this.send('openDisplayStyle');
     },
     // The navbar's <GuidedTour /> consumes `start_home_tour` (_manualStartWatcher) and starts
     // this page's tour; the same manual signal the Basic home page's tour row raises

@@ -875,7 +875,7 @@ export default Component.extend({
         if(isTesting()) {
           console.error("would have redirected to home");
         } else if(capabilities.installed_app) {
-          wait.then(function() {
+          reload_once_settled(wait, function() {
             if(_this.get('return')) {
               location.reload();
               _this.session.set('return', true);
@@ -883,7 +883,7 @@ export default Component.extend({
               location.href = '#/';
               location.reload();
             }
-          });
+          }, function() { return _this.session.get('logout_without_dialog'); });
         } else {
           // Web (non-installed-app): delegate dispatch to _login_dispatch_after_wait
           // so plan 07 tests can call it directly with a stubbed wait promise.
@@ -1412,3 +1412,26 @@ export function device_login_flags(data, caps, win) {
 import offline_shell from '../utils/offline_shell';
 import { save_device_trust } from '../utils/trust_choice'; // at the end so the lint baseline rows keep their lines
 import { cached_self_is, signed_in_user_id } from '../utils/session_account'; // at the end so the lint baseline rows keep their lines
+
+// The installed app's reload after sign-in, once: when the account loads, when that fails, or when it
+// takes too long. Only the reload removes the full-screen overlay login_success puts up, so it happens
+// even if the form has been torn down meanwhile (templates/board.hbs does that at every sign-in). A
+// failure while `signing_out` waits for the time limit, because that logout reloads by itself; this is
+// only the no-dialog logout (services/session.js force_logout). The dialog logout clears the stored
+// login, so the reload here lands on the sign-in page, as the website's does (_login_dispatch_after_wait).
+// Longer than the website's 6 seconds: a reload here is a cold start of the app, and a slow phone's good
+// sign-in should finish.
+export function reload_once_settled(wait, reload, signing_out, limit_ms) {
+  var done = false;
+  var go = function() {
+    if(done) { return; }
+    done = true;
+    clearTimeout(timer);
+    reload();
+  };
+  var timer = setTimeout(go, limit_ms || 20000);
+  wait.then(go, function(err) {
+    console.warn('[login_success] User fetch failed, reloading', err && (err.error || err.message));
+    if(!signing_out()) { go(); }
+  });
+}
