@@ -121,3 +121,13 @@ server was not made to refuse a board). Then a page reload, offline, Modern boar
 | refused, then 5 stopped syncs | hidden on both pages | not run |
 Local Rails crashed once mid-run (a segmentation fault in ethon/libcurl in a forked puma worker); restarted with
 `WEB_CONCURRENCY=0`. Not related to this branch (no backend change).
+
+## After merge (2026-12-06): the save's owner check, re-checked on develop a1880b1d1
+A later review of the session asked whether `record_board_verdicts` (utils/board_verdicts.js, the `read_stored` then
+`store` chain) can write one person's record over the next person's, since it does not re-check the owner between the
+read and the write. Not reachable: the device database is opened only at boot (utils/capabilities.js:221 calls
+`setup_database`, which sets `db_name` at :2509; the only other writes, utils/dbman.js:633 and :642, set it to null
+when the database is deleted). After a no-reload sign-in the first person's database is still open, so `owner_of`
+returns null for the new person (nothing of theirs is saved), and a late save writes the first person's record into
+their own database. No change. If the flag rollout ever reopens the database on sign-in, this chain needs an owner
+check right before `store` (risk R11 in docs/AUTH_SPA_TRANSITION_PLAN.md).
