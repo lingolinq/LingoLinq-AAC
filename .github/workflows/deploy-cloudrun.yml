@@ -800,8 +800,9 @@ jobs:
                 exit 1 ;;
             esac
           fi
+          # The scheduler step applies it, reads it back and reports it; that step runs only when
+          # DEPLOY_WORKER is 'true', so nothing here claims the Job has it.
           echo "SCHEDULER_COPPA_SWEEP_MODE=$coppa_mode" >> "$GITHUB_ENV"
-          echo "::notice::COPPA offboarding sweep mode for the '$ENV_NAME' scheduler Job: ${coppa_mode:-disabled}"
           # The migrate Job keeps its boot-only env, plus the workers' namespace suffix: operators
           # run one-off rake tasks through it, and without the suffix every job they enqueued in
           # nonprod went to a namespace no worker reads (lingolinq_mobile#3). Omitted when blank,
@@ -1383,6 +1384,7 @@ jobs:
             echo "::error::Scheduler Job $SCHEDULER_JOB has COPPA_OFFBOARDING_SWEEP_ENABLED='${sweep:-<unset>}', expected '${SCHEDULER_COPPA_SWEEP_MODE:-<unset>}'."
             exit 1
           fi
+          echo "::notice::Scheduler Job $SCHEDULER_JOB COPPA offboarding sweep mode (read back): ${sweep:-off}"
           echo "Scheduler Job $SCHEDULER_JOB runs $IMAGE with $(printf '%s\n' "$landed" | grep -c .) secret-backed env vars."
 
       # Read back what actually landed. The "Assert referenced secrets exist + assemble runtime

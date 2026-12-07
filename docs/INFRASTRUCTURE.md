@@ -461,7 +461,11 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
 - **Scope:** set it only under Settings > Environments > <env> > Environment variables, never at
   repository or organization scope. A value at those scopes is the fallback for every environment;
   a value naming another environment, or any other value, fails the deploy before anything is
-  deployed. Each deploy prints the resolved mode as a notice and checks that the Job received it.
+  deployed.
+- **Which deploys apply it:** only a deploy that updates the scheduler Job, which happens when the
+  environment's `DEPLOY_WORKER` is `true` (production and staging). That step reads the value back
+  from the Job and prints `Scheduler Job <name> COPPA offboarding sweep mode (read back): <mode>`;
+  that line is the confirmation for turning it on or off. No line means the Job was not touched.
 - **Dry run before turning it on:** set `<env>:report`, deploy, and read the next 06:00 UTC run's
   `[OffboardingCoppaExpiration] mode=report` line: the count, and up to 200 `global_id`s with
   their reason. Do this again right before enabling, not from an old count. A one-off dry run on

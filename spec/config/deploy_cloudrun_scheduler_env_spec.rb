@@ -91,7 +91,7 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
         ok, out, written = assemble(value)
         expect(ok).to eq(true), out
         expect(written['SCHEDULER_COPPA_SWEEP_MODE']).to eq('')
-        expect(out).to include('disabled')
+        expect(out).not_to include('::notice::')
       end
     end
 
@@ -99,7 +99,9 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
       ok, out, written = assemble('staging:report')
       expect(ok).to eq(true), out
       expect(written['SCHEDULER_COPPA_SWEEP_MODE']).to eq('report')
-      expect(out).to include('::notice::').and include('report')
+      # The confirmation comes from the scheduler step after the read-back, not from here: this
+      # step cannot know whether the Job will be redeployed (DEPLOY_WORKER).
+      expect(out).not_to include('::notice::')
 
       ok, out, written = assemble('production:true', env_name: 'production')
       expect(ok).to eq(true), out
@@ -139,18 +141,21 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
       expect(ok).to eq(true), out
       expect(vars).to include('X=1')
       expect(vars.grep(/COPPA/)).to eq([])
+      expect(out).to include('::notice::').and include('off')
     end
 
     it 'passes the resolved mode to the Job' do
       ok, out, vars = deploy_scheduler('report', landed: 'report')
       expect(ok).to eq(true), out
       expect(vars).to include('COPPA_OFFBOARDING_SWEEP_ENABLED=report')
+      expect(out).to include('::notice::').and include('report')
     end
 
     it 'fails when the value on the Job is not the resolved mode' do
       ok, out, = deploy_scheduler('report', landed: nil)
       expect(ok).to eq(false)
       expect(out).to include('COPPA_OFFBOARDING_SWEEP_ENABLED')
+      expect(out).not_to include('::notice::')
 
       ok, out, = deploy_scheduler('', landed: 'true')
       expect(ok).to eq(false)
