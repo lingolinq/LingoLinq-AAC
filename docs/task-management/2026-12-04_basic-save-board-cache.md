@@ -554,3 +554,36 @@ An adversary pass at 6fc6a748f (read through `git show`) found all four real and
   remaining test is a develop skip). Mutants (two builds, restored after): timeout mark removed (F4), reconnect skip
   removed (F5), the no-wait-after-failure rule removed (P2-2 a, route A2, and two failure tests), generation check
   removed (P2-4), back-off made constant (backs-off test), home-set exemption removed (F4 home test): each red.
+
+### Review of 668e0e057, 45da3c5b4, e2fefca60: REQUEST CHANGES. Stopped here under Rule #0.13
+
+Merged develop first (3b5df55e0; learnings archive both sides; develop's one-line set-as-home change in the Modern
+controller unrelated); wide filter plus copy tests on the merged head: 1100, 0 failed, 2 develop skips. Pushed.
+
+Findings, each re-checked at file:line (posted on #1470):
+1. **High, CONFIRMED:** stale-while-revalidate (45da3c5b4) lets Modern open a copy of any age; `enter_edit_mode` is
+   gated only for device copies (`_blocked_on_device_copy`), and `boards_controller.rb` update has no revision check,
+   so an edit from an old copy overwrites newer changes made elsewhere (an SLP editing a communicator's board edited by
+   a parent hours earlier). Fix direction: an edit needs a copy that is fresh or confirmed now: re-fetch (or wait for
+   the running `_fetch_board`) and rebuild `_last_raw` before entering edit mode, in `enter_edit_mode`, the edit route's
+   setupController and the edit-mode collection pick. Test: cached r1, server r2, enter edit, the editor grid is r2.
+2. **High, CONFIRMED:** `_fetch_board` swallows failures, so a 403/404 never drops the entry; the route no longer
+   requests, so `_copy_refused` never runs; board_revisions omits non-viewable boards. A revoked board stays viewable in
+   Modern until reload. Fix direction: on 403/404 (not offline, timeout or 5xx) drop the board (`_invalidate_board`)
+   unless `board_kept_on_refusal` (home or sidebar board). Touches access to other people's boards: write the proposal
+   and have it reviewed before editing (Rule #0 item 12).
+3. **Medium, CONFIRMED:** `_named_at_revision` has no age limit; while board_revisions keeps failing, boards left to
+   the check are never re-fetched. Fix: limit by the answer's age (a few REVISIONS_CHECK_GAP_MS), else `_fetch_board`.
+4. **Medium, CONFIRMED (display):** offline, an old memory copy is served without `_serve_copy`'s comparison with a newer
+   device row and without the device-copy edit gate. Fix: offline with a copy past TTL, go through `_serve_copy(nav)`.
+5. Low: Basic fetches a stale board twice (background plus its own reload). 6. Low: a stale root-only board is served
+   without its tree warm (`is_root_only` requires fresh).
+
+Why stopped: two of this session's changes carried defects found by review after they were committed (the boolean
+`pending` in F1, and these two High findings from 45da3c5b4). Rule #0.13: everything verified is committed and pushed;
+the fixes above are not started.
+
+**RESUME HERE:** 1) proposal for finding 2 (and 1) in this log, adversarial review of the proposal; 2) red tests for
+1-4 (and 5-6 if cheap), fixes, wide filter, mutants; 3) in-app: Traci's expectation check again, plus an edit after a
+stale open (the grid must be the server's copy) and a revoked board (gone on the next open); 4) review of the delta,
+push, CI, merge. Do not merge #1470 before 1 and 2 are fixed.
