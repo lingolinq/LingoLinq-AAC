@@ -243,3 +243,17 @@ identity dropped from the key). U2-U5 tests are written with each unit.
   no invalidate check, no generation check, a failure that keeps its slot, hints ignored. All 11 turned their own
   test red; module restored from my copy and re-run green.
 - Not wired to anything yet (U2 onward).
+- 2026-12-07 adversarial review of U1 (edb24cf0b): 6 findings, each checked against the module and all real:
+  (1) a lane hint never expired (after one sync, opening your own board waited behind the sync); (2) lanes 0 and 1
+  shared the reservation, so a set entry could take the screen's slot; (3) one refetch only, so a second save during
+  the refetch was missed; (4) 9 mutants survived the 13 tests; (5) wall clock; (6) a download that never ends keeps its
+  slot (not reachable: every current download has a 60 s limit; U3's batch must have one too).
+  Fixes: hints used once; `reserved: {screen, entry}` (lane 0 alone / lanes 0-1; the rest use slots minus both);
+  saves ordered by a counter, not a clock (a save takes the next number, a send records the current one), refetch
+  while a save is newer than the send, at most 3, then `{error: 'invalidated'}`; 11 new tests for the gaps.
+  Red: the new tests against the old module all failed, but only because it could not read the new `reserved`
+  shape, so that run proves nothing per finding; the per-fix proof is the mutant pass. Green 33/33 (24 queue + 9
+  join). Mutants, each built and run alone, all red on their own test: hint kept, entry may take screen slot, sync
+  may take entry slot, refetch once only, no refetch cap, `>` to `>=` (save before send refetches), unguarded on_start,
+  joiner's on_start dropped, forget without identity check, reset keeps entries, promote may demote. Restored
+  byte-identical (cmp).

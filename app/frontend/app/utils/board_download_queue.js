@@ -11,28 +11,37 @@ import RSVP from 'rsvp';
 //   another identity (token and acting user, utils/request_identity.js) never joins: the running download carries
 //   the credentials it started with (Codex review of #1322, P1).
 // - Lanes, highest first: 0 the board on screen, 1 entering a set / the home set at sign-in, 2 tap and drawer
-//   prefetch, 3 the offline sync walk, 4 background work. `reserved` slots are kept for lanes 0 and 1, so the board a
-//   person opens never waits behind sync. A request for a queued board at a higher lane moves it up; promote() does
-//   the same for a list.
+//   prefetch, 3 the offline sync walk, 4 background work. `reserved.screen` slots are kept for lane 0 alone and
+//   `reserved.entry` for lanes 0 and 1, so the board a person opens never waits behind a set entry or the sync, and a
+//   set entry never waits behind the sync. A request for a queued board at a higher lane moves it up; promote() does
+//   the same for a list, and never moves a board down.
+// - expect(name, lane) is a hint used once: the next request for that board with no lane of its own takes it.
 // - on_start runs when a request leaves the queue, so callers can time the wire, not the wait.
-// - invalidate(): an answer to a request sent before the mark is not handed on; the board is fetched again once, so
-//   a save made while an older copy was on the wire wins.
+// - invalidate(): an answer to a request sent BEFORE a save is not handed on; the board is fetched again (at most
+//   MAX_REFETCH times, then {error: 'invalidated'}), so a save made while a copy was on the wire wins. Order is kept
+//   by a counter, not a clock: each save takes the next number and each send records the current one, so a save in
+//   the same millisecond as a send, or a clock change, cannot let an older copy through.
 // - reset(): sign-out. Queued requests are rejected and answers still on the wire are dropped ({error: 'reset'}).
 // - A finished download (answer or failure) is forgotten, so a later request starts afresh, and its slot always goes
 //   to the next request (learnings-archive/2026-11.md: a queue worker must continue or count itself out).
 
 export var LANES = { screen: 0, entry: 1, prefetch: 2, sync: 3, background: 4 };
-var PRIORITY_LANES = 1; // lanes 0..PRIORITY_LANES may use the reserved slots
+var MAX_REFETCH = 3;
 
 export function create_queue(opts) {
   opts = opts || {};
   var slots = opts.slots || 6;
-  var reserved = Math.min(opts.reserved === undefined ? 1 : opts.reserved, slots - 1);
-  var now = opts.now || function() { return (new Date()).getTime(); };
+  var reserved = opts.reserved || { screen: 1, entry: 1 };
+  var limits = {
+    screen: slots,
+    entry: Math.max(1, slots - (reserved.screen || 0)),
+    rest: Math.max(1, slots - (reserved.screen || 0) - (reserved.entry || 0))
+  };
+  var save_count = 0; // the order of saves and sends (invalidate, attempt)
 
   var aliases = {}; // any name -> canonical name (the id when known)
   var hints = {}; // canonical name -> lane, from expect()
-  var invalidated_at = {}; // canonical name -> time of the last save
+  var invalidated_at = {}; // canonical name -> save_count of the last save
   var entries = {}; // slot key -> entry
   var waiting = []; // entries not started, in arrival order
   var running = 0;
@@ -66,7 +75,7 @@ export function create_queue(opts) {
   }
 
   function free_slots(lane) {
-    var limit = lane <= PRIORITY_LANES ? slots : slots - reserved;
+    var limit = lane <= LANES.screen ? limits.screen : (lane <= LANES.entry ? limits.entry : limits.rest);
     return running < limit;
   }
   function next_waiting() {
@@ -98,17 +107,18 @@ export function create_queue(opts) {
   function run(e) {
     running++;
     e.started = true;
-    e.sent_at = now();
     e.callbacks.forEach(function(cb) { try { cb(); } catch(err) { /* a caller's hook never stops the queue */ } });
+    var refetches = 0;
     var attempt = function() {
-      var sent_at = now();
+      var sent_at = save_count;
       var gen = e.generation;
       return new RSVP.Promise(function(resolve) { resolve(e.start()); }).then(function(res) {
         if(gen !== generation) { throw { error: 'reset' }; }
         if(res && res.board) { note_board(res.board); }
         var mark = invalidated_at[canon(e.name)];
-        if(mark && mark >= sent_at && !e.refetched) {
-          e.refetched = true; // fetched again once: the save is newer than this answer
+        if(mark !== undefined && mark > sent_at) { // a save after the send: this copy may predate it
+          if(refetches >= MAX_REFETCH) { throw { error: 'invalidated' }; }
+          refetches++;
           return attempt();
         }
         return res;
@@ -132,13 +142,15 @@ export function create_queue(opts) {
     var key = slot_key(name, identity);
     var cname = canon(name);
     var lane = ropts.lane;
-    if(lane === undefined || lane === null) { lane = hints[cname] !== undefined ? hints[cname] : LANES.screen; }
+    var hinted = (lane === undefined || lane === null) && hints[cname] !== undefined;
+    if(lane === undefined || lane === null) { lane = hinted ? hints[cname] : LANES.screen; }
     var e = entries[key];
     if(e) {
       if(ropts.on_start) { if(e.started) { try { ropts.on_start(); } catch(err) { /* ignored */ } } else { e.callbacks.push(ropts.on_start); } }
       if(!e.started && lane < e.lane) { e.lane = lane; pump(); }
       return e.defer.promise;
     }
+    if(hinted) { delete hints[cname]; } // a hint is used once: a later request with no lane is the board on screen
     e = { name: cname, identity: identity, lane: lane, start: ropts.start, defer: RSVP.defer(), callbacks: [], started: false, generation: generation };
     if(ropts.on_start) { e.callbacks.push(ropts.on_start); }
     entries[key] = e;
@@ -169,7 +181,8 @@ export function create_queue(opts) {
   function expect(name, lane) { hints[canon(name)] = lane; }
 
   function invalidate(name) {
-    var t = now();
+    save_count++;
+    var t = save_count;
     var cname = canon(name);
     invalidated_at[cname] = t;
     if(name !== cname) { invalidated_at[name] = t; }
