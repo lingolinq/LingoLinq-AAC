@@ -496,3 +496,32 @@ board and all sub-boards; after that every tap is instant with no loading messag
   miss branch has; F2 (Medium): when the 1 s cap ends before a slow check, the set is downloaded again; F3-F5 (Low):
   a fresh 1 s per waiter, the per-page restamp can hold a re-entry again, a reconnect within a minute of a failed check
   starts no check. Merge 549e40b8f changed no code. Held pending the decision above (option A removes the 1 s waits).
+
+### Within a session, open at once and check in the background (Traci 2026-12-06: "follow the industry pattern")
+
+- Why: the 5-minute lapse on confirmations came from review finding H1 (a reviewer's judgment, not a requirement);
+  Traci asked for 30 minutes, then asked for the industry standard. Research: AAC apps keep vocabulary on the device
+  with the cloud as backup/sync (TD Snap's myTobiiDynavox; AbleNet guidance); ASHA and AssistiveWare: AAC must always be
+  available; web practice for content like this is stale-while-revalidate (web.dev, MDN). Decision: follow it.
+- Facts: develop tests pin `get()`'s 5-minute rule (`board-detail-cache-test.js:1127`) and the offline device-copy path
+  (`board-detail-device-copy-test.js:361`), so `get()` is unchanged. Readers moved: both board routes (`serve_cached`),
+  the Modern folder tap (`controllers/user/board-detail.js`, the id-lookup skip), phrase walk, picture reuse and the
+  dashboard overlay (`peek`). `_set_loaded` counts boards present in the cache; `_refresh_members` fetches only dropped
+  ones; `_fetch_board` is shared by both.
+- Change: `serve_cached` returns the session copy at once; a copy past 5 minutes is left to the revisions check when the
+  last answer named it, otherwise fetched again in the background. Removed: `await_confirmation`, the set entry's wait
+  for the check (`_answer_can_confirm`, `_settled_within`), and so review findings F1-F3 (F1's test stays as a guard).
+- Test changes (tests added in this PR; Traci's decision changed the specification): the 30-minute test (never
+  committed) replaced; the three `await_confirmation` tests and "a sign-out while an entry waits for the revision check"
+  removed (the wait no longer exists); "a lapsed set the last answer did not name..." and "a check that does not answer
+  holds a lapsed set..." replaced by "a loaded set opened again 31 minutes later is still loaded"; the A4 test renamed
+  and its first assertion now expects the set to stay loaded. No develop test changed.
+- Red 6 of 6. Green: wide filter (plus dashboard and phrase) 626 of 626 after the obsolete assertion was updated.
+  Mutants: no background refresh (route + util tests), set loaded by the 5-minute rule (set tests), named boards
+  fetched anyway (util), Modern route back on `get()` (route tests): each red.
+- In the app (`expectation-check.js`, both views, page clock): the only loading message is Modern's first open of a set
+  not loaded at sign-in; every tap, two levels deep, back and re-open is instant; at +6 and +31 minutes no loading
+  message anywhere, only background requests (the home set's revisions check; the second set's boards fetched again
+  one by one as opened, and on Modern a few linked boards through develop's `prefetch_linked`, which still uses `get()`).
+- Still open (follow-ups): review F4 (a re-entry during a slow first load can hold again) and F5 (a reconnect within a
+  minute of a failed check starts no check); P2-2, P2-4 and the earlier list.
