@@ -94,7 +94,8 @@ module OffboardingCoppaExpirationWorker
       )
     end
     Rails.logger.info(
-      "#{LOG_TAG} mode=report set #{ENABLED_ENV}=true to perform the sweep above. 0 accounts processed."
+      "#{LOG_TAG} mode=report; to perform the sweep above, set the GitHub variable " \
+      'APP_COPPA_OFFBOARDING_SWEEP_ENABLED=<env>:true and deploy (docs/INFRASTRUCTURE.md). 0 accounts processed.'
     )
     0
   end

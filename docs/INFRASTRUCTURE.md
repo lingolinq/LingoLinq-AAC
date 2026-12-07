@@ -467,8 +467,12 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
   their reason. Do this again right before enabling, not from an old count. A one-off dry run on
   the `lingolinq-migrate` Job (as in #902) needs `RAILS_LOG_TO_STDOUT=true` in the execution
   overrides, or its log lines never reach Cloud Logging.
-- **Turning it on:** set `<env>:true` and deploy. Staging has no Cloud Scheduler trigger, so its
-  scheduler Job only runs when started by hand.
+- **Turning it on:** set `<env>:true` and deploy. Not before a retry cap exists: an account whose
+  export keeps failing is claimed and released, and so rewritten, on every daily run with no limit,
+  which also keeps it out of the 12-month inactivity purge (that purge selects on `updated_at`).
+- **Staging:** it has no Cloud Scheduler trigger, so its scheduler Job only runs when started by
+  hand, and the daily tasks, the sweep included, run only when it starts between 06:00 and 06:59
+  UTC (`lib/tasks/scheduler.rake`, `hour == 6`). Started at any other hour it prints no sweep line.
 - **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
   (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
   while the variable still exists, so always delete the variable too.

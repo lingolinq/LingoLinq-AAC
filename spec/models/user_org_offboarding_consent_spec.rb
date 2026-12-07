@@ -920,8 +920,9 @@ describe 'User org offboarding parental consent', type: :model do
 
     it 'yields a due account whose started event is older than 90 days' do
       aged = offboarding_user!(suffix: 'caged', declined: true)
+      # Years, not 91 days, so any reintroduced time bound fails here, not only the old 90 days.
       AuditEvent.where(event_type: 'parental_consent_offboarding_started', user_key: aged.global_id)
-        .update_all(created_at: 91.days.ago)
+        .update_all(created_at: 5.years.ago)
       # A declined account whose export failed stays due; the age of its started
       # event must not drop it out of discovery (it used to after 90 days).
       expect(aged.reload.coppa_offboarding_export_due?).to eq(true)

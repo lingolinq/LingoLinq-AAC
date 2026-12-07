@@ -169,6 +169,18 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
     expect(offenders).to eq([])
   end
 
+  # The scheduler step reads SCHEDULER_COPPA_SWEEP_MODE from GITHUB_ENV, which only carries within one
+  # job, and the check must fail the run before migrations or any deploy.
+  it 'validates in the deploy job, before the migration, and before the scheduler step' do
+    names = workflow['jobs']['deploy']['steps'].map { |s| s['name'] }
+    assemble_at = names.index(assemble_step['name'])
+    migrate_at = names.index('Run database migration (Cloud Run Job)')
+    scheduler_at = names.index(scheduler_step['name'])
+    expect([assemble_at, migrate_at, scheduler_at]).to all(be_a(Integer))
+    expect(assemble_at).to be < migrate_at
+    expect(migrate_at).to be < scheduler_at
+  end
+
   it 'lists the variable in the workflow header' do
     expect(File.read(path)).to match(/^#\s+APP_COPPA_OFFBOARDING_SWEEP_ENABLED\s+--/)
   end
