@@ -4022,6 +4022,20 @@ describe Api::BoardsController, :type => :controller do
       expect(pages.flat_map { |p| p['descendants'].map { |d| d['board']['id'] } }).to eq([near, deep].map(&:global_id))
     end
 
+    it "lists the root's own folders first when the root is opened as a shallow clone (suffixed id)" do
+      # Board#buttons rewrites each load_board id with the viewer's suffix on a shallow clone, while the stored list
+      # keeps the plain ids (Codex review of #1493).
+      token_user
+      deep, near = Array.new(2) { board_with_image(@user) }
+      author = User.create
+      root = root_opening(author, [[1]], { 1 => near }, [deep, near])
+      root.public = true
+      root.save
+      get :tree, params: { board_id: "#{root.global_id}-#{@user.global_id}", offset: 0 }
+      json = assert_success_json
+      expect(json['descendants'].map { |d| d['board']['id'] }).to eq([near, deep].map(&:global_id))
+    end
+
     it "keeps the root's own folders inside the cap when the set is larger than MAX_TREE" do
       token_user
       deep1, deep2, near = Array.new(3) { board_with_image(@user) }

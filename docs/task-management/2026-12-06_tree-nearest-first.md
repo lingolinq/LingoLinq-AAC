@@ -44,3 +44,10 @@ When a board set loads, the folders right under the top board should arrive firs
   page already dedupes within itself and could not catch a missing `.uniq`.
 - 2026-12-06: lessons added to learnings-archive/2026-12.md: text-sorted board lists vs grid order (this PR), and #1370's missing entry (Traci chose to ship it in the next sync PR).
 - 2026-12-06: pushed; PR #1493 opened against develop.
+- 2026-12-07: Codex review of #1493 (P2), verified at `app/models/board.rb:1791-1810`: on a shallow clone (`user/my:...`
+  or a suffixed id) `Board#buttons` adds the viewer's suffix to every `load_board.id`, while `downstream_board_ids`
+  keeps the plain ids, so the exact-match filter dropped every direct folder and those roots kept the old order (no
+  breakage, no benefit; home boards are often shallow clones). Red first: new example "shallow clone (suffixed id)"
+  failed on the old order. Fix: match by the id before any '-' and send the STORED form, so the answer still holds only
+  stored-list boards. Green: 28 `#tree` examples; boards controller + upstream specs all pass (2 pre-existing pending).
+  Falsified: exact-id matching (no base) fails the shallow example; no filter fails two; no uniq fails one.
