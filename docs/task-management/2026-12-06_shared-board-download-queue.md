@@ -257,3 +257,35 @@ identity dropped from the key). U2-U5 tests are written with each unit.
   may take entry slot, refetch once only, no refetch cap, `>` to `>=` (save before send refetches), unguarded on_start,
   joiner's on_start dropped, forget without identity check, reset keeps entries, promote may demote. Restored
   byte-identical (cmp).
+- 2026-12-07 adversarial check of the U1 fixes (fe781856a). Verified myself:
+  - CONFIRMED `board_download_queue.js:145-153`: a hint is deleted only when a NO-LANE request creates a NEW entry;
+    a request that joins (returns at :151) or names a lane leaves it, so finding (1) can recur once U2 wires expect().
+  - CONFIRMED `:70`: note_alias copies `hints[key]` to `hints[cid]` without deleting `hints[key]`, and every answer
+    calls note_board (:117), so a used hint comes back.
+  - Per review (not yet re-checked by me): a lane-0 request joining during the last refetch gets 'invalidated' (Low);
+    with slots=2 and reserved {1,1} the floor empties the entry reservation (unreachable at the planned 6/10);
+    `reserved: <number>` silently means none; at 6 slots sync gets 4, not the 5 the proposal's risk note says;
+    surviving mutants: dropping the save-mark copy in note_alias (:71), removing the Math.max floors,
+    MAX_REFETCH=2 (cap test checks `<= 4`), consume-on-join untested; the "count, not clock" test duplicates :118.
+    PLAUSIBLE Low: a save under a board's new key after a rename is missed while answers carry the old key (U2 should
+    invalidate by id).
+
+## STOP (Rule 13), 2026-12-07
+
+Three self-inflicted errors in U1's verification (a wrong `--filter` regex that matched nothing, a leftover clock line
+that failed lint, a test that observed a rejection too late) plus a fix (one-shot hints) that needed a second
+correction. Committed and verified: U1 module + its first review's fixes (fe781856a; 33/33, 22 mutants caught).
+
+RESUME HERE, in order:
+1. Re-decide whether `expect()` hints are worth keeping. Two review rounds found defects in them. Alternative: no
+   hints; the sync passes its lane explicitly, which needs a path around `BaseModel.reload` (models/base.js:32-41 calls
+   `_super()` with no args): the sync calls the queue-aware adapter fetch directly, or reload forwards an options
+   object. Write both candidates in the proposal before coding.
+2. If hints stay: consume on ANY request for the name (join or explicit lane); move, not copy, in note_alias; a test
+   for each that fails on its mutant.
+3. Tests that kill the surviving mutants: note_alias save-mark copy, the floors, MAX_REFETCH exact, consume-on-join;
+   drop or rewrite the duplicate "count, not clock" test.
+4. `reserved`: reject or normalize a number; cap screen+entry at slots-1; fix the risk note (sync gets 4 of 6).
+5. Decide the joiner-after-cap case (restart the entry for joiners, or U2 retries once).
+6. Adversarial check of those fixes, then U2.
+Waiting on Traci: Q1 (the adapter already saves browsed boards to the device) and Q2 (sign-out cancels a running sync).
