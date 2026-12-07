@@ -43,3 +43,4 @@ When a board set loads, the folders right under the top board should arrive firs
   each turned one of the new examples red. The "opened twice" example walks one board per page, since a single
   page already dedupes within itself and could not catch a missing `.uniq`.
 - 2026-12-06: lessons added to learnings-archive/2026-12.md: text-sorted board lists vs grid order (this PR), and #1370's missing entry (Traci chose to ship it in the next sync PR).
+- 2026-12-06: pushed; PR #1493 opened against develop.
