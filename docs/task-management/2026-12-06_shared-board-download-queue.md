@@ -149,3 +149,84 @@ unguarded: the phase-1 root write, left to the queue's `reset` at sign-out. Rout
 - 2026-12-07: PR 2 (#1493, /tree nearest-first) merged. For PR 3: the cache evicts oldest `fetched_at` first
   (`_bound_entries`, MAX_ENTRIES 400), so with nearest-first pages the root's own folders are the first evicted in
   sets over 400; consider refresh-on-read or keeping the open set's direct folders when routing the cache.
+
+## PR 1 fact sheet (2026-12-07; develop at 717c1f499 merged in)
+
+(a) Where board downloads are READ / started
+- CONFIRMED `utils/persistence.js:4365-4369` (adapter `DSExtend.findRecord`, utils copy, the one the adapter runs):
+  every Ember Data board load (`store.findRecord('board')`, `record.reload()`) ends in
+  `join_download('board_' + id_or_key, late_started.token, ajax)`; the caller is answered 'timeout' after
+  `find_limits.caller_ms` (15 s) from when findRecord was CALLED (`:4358-4364`), while the one long attempt
+  (`board_transport_options`, 60 s) keeps going and a late answer is stored by `store_late_board`.
+- CONFIRMED `utils/persistence.js:4392`: that path writes EVERY board it loads to the device (`store_eventually`),
+  including boards opened online (Basic falls back to findRecord). This predates the queue; see question Q1.
+- CONFIRMED `services/persistence.js:2763, :2782`: the sync's `board_lookup` loads with `findRecord` then
+  `record.reload()`, so single-board sync downloads pass through the adapter join point above.
+- CONFIRMED `services/persistence.js:2953-2975`: the sync's batch (`/users/:id/boards?ids=`, 25 ids) calls
+  `next_batch()` once per board written, so one answer can start up to 25 further batch requests (plan 1.1).
+- CONFIRMED `services/persistence.js:3400-3424`: `n_threads` 6 mobile / 10 desktop / 1 under sync_testing;
+  `active_board_threads > n_threads` lets n + 1 walkers run; the counter is shared by every sync on the device.
+
+(b) Shapes
+- A lookup is a board key (`user/name`), a global id (`1_23`), a shallow-clone id (`1_23-1_5`) or a `my:` key; the
+  same board can be asked for by key and by id in one session (CONFIRMED join_download slot is the raw string,
+  `utils/board_download.js:36`; sync joins aliases only after an answer, `services/persistence.js:2972-2973`).
+- Identity: a download is shared only under the same token + acting user (`utils/board_download.js:34-38`,
+  `utils/request_identity.js`); an answer under another identity is never handed on (`utils/persistence.js:4374`).
+  The queue must keep this: dedupe key = (board identity, request identity).
+- Writers of board downloads during a sync: adapter join point, the batch path. Online (#1470, not on develop): six
+  cache call sites plus the route's two (PR 3).
+- Sign-out: `services/app-state.js:2254` clears the cache and drops FOLLOW-UP syncs; nothing cancels a running sync
+  (CONFIRMED; the service has no `clear_user_state`, only a comment at `services/persistence.js:5093`).
+
+(c) Cross-file claims checked
+- CONFIRMED `models/base.js:32-41`: `reload(ignore_local)` calls `_super()` with no arguments, so adapterOptions cannot
+  carry a lane through `reload()`; the sync will tell the queue the lane by board before it loads (`expect`).
+- CONFIRMED the adapter's `findRecord(store, type, id)` ignores the snapshot (`utils/persistence.js:4246`).
+- ASSUMED (not load-bearing yet; check before U3): the utils copy's `sync`/`sync_boards` never runs.
+
+## PR 1 proposal
+
+Diagnosis: no shared scheduler; dedupe by raw string; no priority; sync batch fan-out; n + 1 walkers; sign-out leaves a
+running sync downloading. All CONFIRMED above.
+
+Candidates:
+- A (chosen): `utils/board_download_queue.js` owns every board GET slot. Alias map (key and id from every answer) +
+  identity for dedupe; lanes 0-4; pool of 6 mobile / 10 desktop with 1 slot reserved for lanes 0-1; `expect(lookup,
+  lane)` hints; `invalidate(lookup)` stamps; `reset()` generation. The adapter's join point becomes `queue.request`;
+  the caller's 15 s answer timer starts when the request LEAVES the queue (otherwise a sync request waiting behind
+  others would be answered 'timeout' and parked for nothing). Sync walkers stay as they are; their downloads wait for
+  queue slots.
+- B (simplest, rejected): extend `join_download` with an alias map and a sign-out generation only. Fixes duplicates
+  and sign-out, but not "the board you open goes first" (requirements 1 and 2) or the batch fan-out.
+- C (rejected for PR 1): let the queue drive the sync's walk (to_visit list inside the queue). Largest change to sync
+  semantics (parking, cancel, picture judgments); not needed to meet the requirements.
+
+Units (one coherent change each, each with its own red test and falsification):
+- U1 queue module alone (alias + identity dedupe, synchronous in-flight mark, lanes, reserved slot, promote, wait vs
+  wire time, invalidate gate, reset). Unit tests only.
+- U2 adapter join point through the queue; default lane 0; sync hints lane 3; timer starts at dequeue; identity rule,
+  late store and counters unchanged.
+- U3 sync batch through the queue as one item at a time per device, `next_batch` once per response (plan 1.1).
+- U4 sign-out: `queue.reset` from app-state `clear_user_state`, and cancel a running sync there (Q2).
+- U5 the walker off-by-one (`>` to `>=`), measured with the #1371 harness.
+- Not in PR 1: lifting the 100-board threshold + time budget (plan 1.1 rest), after U3's measurements; PR 3 cache.
+
+Risks: (1) answer timing: sync requests now wait in the queue; the dequeue-start timer keeps the 15 s rule meaning
+"time on the wire". (2) Reserved slot: a foreground board never waits for sync, but sync on mobile drops from 7 (today,
+with the off-by-one) to 5 concurrent boards; measured before/after. (3) Alias errors: a wrong key-id pair would serve
+one board as another; aliases come only from server answers (`key` and `id` of the same board JSON), never guessed.
+(4) Two persistence copies: only the utils adapter copy is changed for single boards; the service copy's batch for U3.
+
+Questions not resolved:
+- Q1 (Traci): today the adapter saves every board it loads to the device, including boards browsed online in Basic.
+  Her 2026-12-06 decision says browsed boards stay off the device. Change this existing behaviour in this PR, a later
+  one, or leave it?
+- Q2 (Traci): cancelling a running sync at sign-out: the next person's session starts clean, but a sync interrupted
+  that way shows as cancelled in the previous person's log. OK?
+
+Tests and the mutation each must fail on: U1 key-then-id requests share one download (mutant: slot by raw string);
+an in-flight mark set in a `.then` lets a duplicate in (mutant: async mark); lane 0 runs before queued lane 3 with all
+non-reserved slots busy (mutant: no reserved slot); `invalidate` after send drops the answer (mutant: no stamp check);
+`reset` rejects queued and drops in-flight (mutant: no generation check); different identity never joins (mutant:
+identity dropped from the key). U2-U5 tests are written with each unit.
