@@ -587,3 +587,88 @@ the fixes above are not started.
 1-4 (and 5-6 if cheap), fixes, wide filter, mutants; 3) in-app: Traci's expectation check again, plus an edit after a
 stale open (the grid must be the server's copy) and a revoked board (gone on the next open); 4) review of the delta,
 push, CI, merge. Do not merge #1470 before 1 and 2 are fixed.
+
+### 2026-12-07: own adversarial pass on the review findings, fact sheet and proposal (Traci: proceed with the proposal)
+
+**Own check of each finding (tried to disprove each; all at fb1f35410):**
+- H1 holds. Possible disprover checked: the edit route invalidates the cache on entry (`routes/user/board-detail/edit.js:75-78`),
+  but only for later visits; the editor runs on `modelFor('user.board-detail')` (`edit.js:22`), the record the parent
+  route served, and a cache hit pushes the cached copy over the store record (`routes/user/board-detail.js:147-149`).
+  `processButtons` rebuilds from `_last_raw` (`edit.js:61-63`); `_fetch_board`'s later answer updates the cache and the
+  store, not `_last_raw`. The server update has no revision check (`app/controllers/api/boards_controller.rb:831-871`,
+  no revision/updated_at test). The gate on entering edit reads only `served_from_device`
+  (`controllers/user/board-detail.js:7445` -> `:10506-10507`). Before 45da3c5b4 an expired entry was a cache miss and
+  the route fetched. CONFIRMED regression.
+- H2 holds. Online, `blocks_view_route` returns false at once (`utils/board_revocation.js:670`), so revocation online
+  depends on a server refusal of a request; `_fetch_board` swallows failures (`utils/board_detail_cache.js:1563`); the
+  route's refusal path (`routes/user/board-detail.js:796-810`) runs only on its own requests. CONFIRMED regression.
+  Reviewer's mechanism corrected: the server's refusal is not a 403 but a 400 "Not authorized" for `view`
+  (`board_revocation.js:624-633` `real_denial`) or a 404 with an error body (`utils/board_device_copy.js:160-164`
+  `board_missing`); the existing predicate is `server_refused(failures, key, id, appState)`
+  (`board_device_copy.js:185-191`), which already spares home and sidebar boards and requires acting as yourself.
+- M1 holds: `_named_at_revision` has no age (`board_detail_cache.js:1457-1460`); a failed check keeps the last answer
+  (`:1393-1397`). M2 holds: sync never touches the memory cache (no `boardDetailCache` reference in
+  `services/persistence.js` or `utils/persistence.js`); offline, a stale memory hit no longer reaches `_serve_copy`'s
+  comparison with the device row (`routes/user/board-detail.js:758-767`, `board_device_copy.js:50-63`) nor sets the
+  write gate. Lows 5 and 6 hold as written.
+
+**Fact sheet:**
+- (a) Where read: the Modern copy comes from `serve_cached` at `routes/user/board-detail.js:126`; the write gate is read
+  at `controllers/user/board-detail.js:10507` (`_blocked_on_device_copy`, called by `enter_edit_mode` `:7445`), at
+  `routes/user/board-detail/edit.js:136` (`refuse_device_copy`, direct entry and the collection edit pick), by the
+  trial bar (`components/trial-bar.js:102`, `@deviceCopy` from `board-detail.hbs:626`) and the languages modal
+  (`components/switch-languages.js:131`, `device_copy` from `controllers/user/board-detail.js:9880`). CONFIRMED.
+- (b) Shapes of what Modern can show: server answer (fresh); memory copy fresh by age; memory copy confirmed by the last
+  check within TTL; memory copy past TTL and not confirmed (new with 45da3c5b4); device row (`served_from_device`).
+  Writers of the flag: `_mark_device_copy` (`routes/user/board-detail.js:833`, from `:673`), reset at `:627` and in
+  `_refresh_device_copy` (`controllers/user/board-detail.js:10533`). CONFIRMED.
+- (c) Cross-file claims: `served_from_device` also drives the notice "Showing the copy saved on this device"
+  (`board-detail.hbs:551`), so it cannot simply be reused for an old memory copy; the trial bar and languages modal use
+  their input only to gate writes (`trial-bar.js:102-103`, `switch-languages.js:131-132`); `board_device_copy.js`
+  imports `modal`, so the cache does not import it; `route_refuses_local` and `is_protected_board` are in
+  `board_revocation.js`, which the cache already imports (`board_detail_cache.js:1211`). `board_missing` is private to
+  `board_device_copy.js`. CONFIRMED.
+
+**Proposal:**
+1. H1, chosen: an old memory copy opens for speaking only, like a device copy (#1213). The route records `nav.stale`
+   (a hit whose entry `get()` no longer returns) and `_mark_device_copy(served, stale)` sets a sibling flag
+   `served_stale`; a computed `copy_may_be_old` (`served_from_device || served_stale`) feeds every write gate
+   (`_blocked_on_device_copy`, `refuse_device_copy`, the trial bar, the languages modal). With a connection, the gate
+   shows the existing "Getting the latest version of this board. Try again in a moment." and `_refresh_device_copy`
+   (generalized to either flag) fetches the board, rebuilds the grid and `_last_raw`, and clears both flags; offline it
+   shows the existing "needs an Internet connection". No notice text for an old memory copy. Also clear `served_stale`
+   when `_fetch_board`'s answer for the board on screen lands? Not proposed: the gate already fetches on demand.
+   Alternatives rejected: (i) route reads with `get()` when the target is the edit route: does not cover Edit from the
+   view (the parent model does not re-run) and loses nothing the gate does not already do; (ii) server-side optimistic
+   concurrency (send `current_revision`, 409 on mismatch): the robust fix for every concurrent-edit window, including
+   the pre-existing 5 minutes and multi-device edits, but a backend plus conflict-UI change: follow-up issue draft.
+2. H2, chosen: `_fetch_board`'s rejection drops the board (`_invalidate_board`) when the refusal is real: a 404 with an
+   error body or `boardRevocation.route_refuses_local(err, LingoLinq.appState, board_ref, { ignore_speak_mode: true })`
+   (home and sidebar boards kept; acting as yourself only). The next open misses the cache and takes the route's own
+   refusal path. The 404 test is copied as a small local helper unless `board_missing` can move to
+   `board_revocation.js` (preferred, one definition; checked for cycles). Alternative rejected: route requests itself
+   for every old uncovered copy (network-first): loses instant opens for sets outside home, sidebar and starred.
+3. M1: `serve_cached` fetches in the background when the copy is not fresh by `_is_fresh` (which already counts a
+   confirmation only within TTL of the last successful check); `_named_at_revision` no longer exempts a copy. A named
+   board after a lapse gets one background GET per open until the check renews (deduped by `_inflight`).
+4. M2: offline, `serve_cached` returns null for a copy past TTL (both routes then take their offline paths: Modern
+   `_serve_copy` with `nav.memory_raw`, comparing with the device row and setting `served_from_device`; Basic its
+   store/device reads, as on develop).
+5. Low 5: Basic reads with `serve_cached(key, { background: false })`; its own reload after drawing is the refresh.
+6. Low 6: `is_root_only` counts an old entry's mark (no freshness requirement), and `_fetch_board` keeps the mark when
+   it replaces a root-only entry. Check develop tests on `is_root_only`: none (`git grep` on origin/develop tests).
+
+**Risks and open questions:** the gate adds one "try again" step for an SLP tapping Edit on an old copy (Traci's UI
+call; the alternative is auto-entering edit after the fetch, a larger change). Speak-as (acting as another user): the
+refusal drop requires acting as yourself, as today's route does. A refusal while the board is on screen leaves it on
+screen until the next open (as on develop). Unresolved: whether any caller relies on `served_from_device` meaning
+"device row" for something other than the notice, the ordered-buttons cache and the warm skip (`:91`, `:2216`,
+`:2266`); those keep reading `served_from_device` only.
+
+**Tests (red first) and the mutation for each:** H1 route+controller: cached r1 served past TTL, Edit -> blocked with
+the refresh started, after the refresh the grid/_last_raw is r2 and Edit proceeds (mutant: gate reads only
+`served_from_device`). H2 util: old copy, background 400 view denial -> next `serve_cached` null; home board kept;
+500 kept (mutants: drop never; drop on any error). M1 util: one success, then failing checks, at +31 min a background
+GET goes out (mutant: restore the named exemption). M2 route: memory r1 past TTL, newer device row r2, offline -> r2
+served and `served_from_device` true (mutant: serve stale offline). Low 5: Basic stale open makes one GET. Low 6: old
+root-only entry served -> warm starts.
