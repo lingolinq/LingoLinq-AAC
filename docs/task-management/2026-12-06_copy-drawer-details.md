@@ -91,3 +91,23 @@ before acting:
 After the fixes: "copy" 330 tests, 329 pass, 1 skip (existing), 0 fail; set-as-home 13/13; modal-container 6/6.
 `lint:js:ci` shows only the existing `app-navbar-authenticated-inner.js:161`; template lint is clean. Still to do: `/pr-preflight`, one senior-dev review (findings checked before any fix), push, the PR, and the
 KAN-31 Jira update.
+
+## Review round 3 (PR #1489, at 1939a3c37) and the Codex connector review
+
+- An independent senior-dev pass approved with follow-ups. Refuted: the Details guard missing a window
+  (`services/modal.js:106` sets `currentTemplate` for every window, `utils/modal.js:411` clears it), and `appState` not
+  injected in the drawer (it is, `copy-progress-drawer.js:20`). Recorded as Low: dismissing the drawer's result card
+  with the details window open leaves it saying "No copy is running." until it's closed. Open Board navigates, and
+  `app-state.js:749` closes the window on the route change.
+- **Fixed: Codex P1, the drawer got no progress after minimizing.** `minimize()` calls `modal.close()`. Since
+  `modal-container.hbs:1,23` renders the copying window only while it's the current window, the component is destroyed,
+  and the progress callback returned early for a destroyed component (`copying-board.js:192`, guard from 2026-09-13).
+  So the drawer's percent, and now the details window's status line, stayed blank until the copy ended. It's
+  pre-existing for the percent, but it defeated KAN-31. The guard now covers only the window's own fields, and the
+  service is always told (three lines replaced in place, for the `.eslint-todo` row at line 410). Every earlier test
+  stubbed `modal.close`, so the component survived and they couldn't see it. New test: "copying-board keeps reporting
+  after it is closed", which destroys the component. It was red first ("the drawer still gets the percent": null), and
+  red again with the fix reverted after it was rewritten to use `await` (for `qunit/require-expect`).
+
+After: "copy" 331 tests, 330 pass, 1 skip (existing), 0 fail; set-as-home 13/13; modal-container 6/6. `lint:js:ci`
+shows only the existing `app-navbar-authenticated-inner.js:161`.

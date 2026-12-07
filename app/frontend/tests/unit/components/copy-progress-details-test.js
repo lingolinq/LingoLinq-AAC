@@ -104,3 +104,33 @@ module('Unit | Component | copying-board passes on what the copy is doing', func
     s.dismiss();
   });
 });
+
+/* Codex review of #1489 (P1). minimize() closes the copying window, which DESTROYS the copying-board component
+ * (modal-container.hbs renders it only while it is the current window), and the copy keeps reporting. The progress
+ * callback returned early for a destroyed component, so after minimizing the drawer and the details window got no
+ * percent and no status text until the copy ended. The tests above stub modal.close, so the component survived and
+ * never showed it. */
+module('Unit | Component | copying-board keeps reporting after it is closed', function(hooks) {
+  setupTest(hooks);
+  hooks.afterEach(function() { restoreStubs(); });
+
+  test('a minimized copy reports its percent and detail to the drawer after the window is destroyed', async function(assert) {
+    var on_progress = null;
+    stub(editManager, 'copy_board', function(b, decision, u, mp, lib, owner_, disconnect, opts) { on_progress = opts && opts.on_progress; return new RSVP.Promise(function() { }); });
+    stub(modal, 'close', function() { });
+    var board = EmberObject.create({ id: '1_5', key: 'example/source', locale: 'en', set: function() { } });
+    var comp = this.owner.factoryFor('component:copying-board').create({
+      modal: { getSettingsFor: function() { return null; } },
+      model: { action: 'keep_links', board: board, user: EmberObject.create({ id: 'self' }), symbol_library: 'original' }
+    });
+    comp.minimize();
+    comp.destroy();
+    var s = this.owner.lookup('service:copy-progress');
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 0); });
+    assert.true(comp.get('isDestroyed'), 'the window is gone, as it is once minimize() closes it');
+    on_progress(70, { sub_status: 'relinking_boards' });
+    assert.strictEqual(s.get('percent'), 70, 'the drawer still gets the percent');
+    assert.deepEqual(s.get('detail'), { sub_status: 'relinking_boards' }, 'and what the copy is doing');
+    s.dismiss();
+  });
+});
