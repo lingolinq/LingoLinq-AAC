@@ -672,3 +672,35 @@ the refresh started, after the refresh the grid/_last_raw is r2 and Edit proceed
 GET goes out (mutant: restore the named exemption). M2 route: memory r1 past TTL, newer device row r2, offline -> r2
 served and `served_from_device` true (mutant: serve stale offline). Low 5: Basic stale open makes one GET. Low 6: old
 root-only entry served -> warm starts.
+
+**Proposal review (adversary, at 1db17bc49): CHANGE before implementing. Each point re-checked:**
+- F1 (High) CONFIRMED: `current_revision` hashes only global_id, grid, buttons, public, unlisted and translations
+  (`app/models/board.rb:969`); a save writes name, description, picture and more. A revision-confirmed copy can carry an
+  old name or picture, and a save from it reverts them (stage B made this possible). The H1 gate must use the copy's
+  age (`fetched_at` older than TTL_MS), not `get()`/confirmation.
+- F2 (High) accepted: a refusal for the board on screen goes through the route's existing path
+  (`routes/user/board-detail.js:813-815` `device_copy_fetch_failed` -> `_copy_refused` -> `refresh()`); the cache's
+  revisions check asks with `include_revoked=1` (as the sync does, `utils/board_revocation.js:179`) and drops the
+  `revoked_ids` it returns.
+- F3 (Medium) accepted: the gate's refresh joins the background fetch in flight (`_inflight[key]`), and `_fetch_board`
+  pushes to the store only when its answer is the entry the cache kept (a newer kept entry wins).
+- F4 (Medium) accepted: Low 5 dropped (Basic's reload never writes the cache, so the background fetch is its renewal).
+- F5 (Medium) CONFIRMED: the 404 case also needs the home/sidebar exemption and the loaded-session-user check
+  (`board-detail.js:807`), i.e. `server_refused`'s order.
+- F6 (Low) accepted: one drop-on-refusal helper for `_fetch_board`, `prefetch_linked` and `prefetch_boards`.
+- F7 (Low) accepted: clear `served_stale` in resetController and `_refresh_on_board_reload_key`; read the age without
+  `get()` (which drops warmed-picture marks); keep the existing root-only mark in the refresh; cover the template args.
+- F8 (Low) accepted for the follow-up draft: a server conflict check should key on `updated`, not `current_revision`.
+
+**Revised plan, three units, each red-first with mutants:**
+1. Edits only from a current copy: `copy_is_old(key)` (age only, no side effects); the route sets `served_stale`;
+   `copy_may_be_old` feeds `_blocked_on_device_copy`, `refuse_device_copy`, the trial bar and the languages modal;
+   `_refresh_device_copy` joins the fetch in flight, keeps the root-only mark, clears both flags; `served_stale` cleared
+   on reset and on reload; `_fetch_board` returns its promise and skips the store push when a newer entry was kept.
+2. Refusals: `board_missing` moves to `board_revocation.js` (one definition, `board_device_copy.js` imports it);
+   `_drop_if_refused(key, id, err)` (session user loaded, not home/sidebar, acting as yourself, 404 with an error body
+   or a real view denial) used by `_fetch_board`, `prefetch_linked`, `prefetch_boards`; a refusal for the board on
+   screen notifies the Modern route (`device_copy_fetch_failed`); `_check_revisions` asks `include_revoked=1`, reads
+   both answer shapes and drops `revoked_ids`.
+3. M1 (background fetch whenever not fresh; `_named_at_revision` removed), M2 (offline and not fresh: `serve_cached`
+   returns null), Low 6 (`is_root_only` at any age; `_fetch_board` keeps the mark).
