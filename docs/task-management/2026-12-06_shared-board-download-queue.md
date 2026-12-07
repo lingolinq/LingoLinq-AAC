@@ -125,6 +125,11 @@ Keep in board_detail_cache.js when routing through the queue:
 - _loaded_sets written only by a warm that started at page 0 and finished whole; the same moment clears the
   root-only mark on every member (new in #1470).
 - Generation guards (_cache_generation) in _load_set's deferred step and the running.then follow-on.
-- Revision waits (await_confirmation, _answer_can_confirm, REVISIONS_WAIT_MS 1 s) are checks, not downloads: no lane.
-Pending in #1470 (Traci's decision): behaviour when a set lapses after 5 idle minutes; three review findings on the
-1 s wait. The Cache session will message if the final shape differs.
+- Revision waits: REMOVED in #1470 45da3c5b4 (see below); no lane needed.
+Update 2026-12-06 (Traci; #1470 commit 45da3c5b4): the 5-minute lapse no longer holds a board open. Following the
+stale-while-revalidate pattern (AAC vocabulary must always be available), `serve_cached` returns the session copy at
+once at any age; a copy past 5 minutes is left to the revisions check when the last answer named it, otherwise it is
+fetched again IN THE BACKGROUND and replaced for the next open. The 1 s waits (await_confirmation, the set entry's
+wait) and review findings F1-F3 are gone; `get()` keeps the 5-minute rule for other readers. For the queue: that
+background re-fetch is a new download call site; it belongs in a low lane (never ahead of a board on screen), and
+its answer must pass the same commit gate (a save after it was sent wins).
