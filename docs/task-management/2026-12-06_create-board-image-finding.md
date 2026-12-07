@@ -79,3 +79,23 @@ Both P2 findings checked against the code and fixed:
   "shows finding while a failed search is retried": red before, green after. A Save lookup (`skip_failed`)
   does not retry, so during a Save the once-failed tile says "Finding image..." until that lookup ends.
 - Create-board tests: 140 of 140. Lint gate new=0; template lint clean.
+
+## Canonical /adversary-review on #1491 at 821dd12d9 (2026-12-07)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1491 at 821dd12d985e9d614d81d76c6a3ddc5a683b5fb6` (PII preflight exit 0).
+Verdict: ship with follow-ups; none blocking. Each follow-up checked, then fixed:
+
+- CONFIRMED: every label change set `_image_lookup_waiting` and later cleared it, and every lookup moved the
+  running count, even with nothing to search, so removing or reordering a tile rebuilt the whole preview
+  grid (no `{{#each}}` key) about 700ms later. One shared check, `_label_needs_image_search`, now decides
+  whether a label still needs a search; the lookup, the `finding` predicate, and both flags use it, and neither
+  flag moves when nothing needs a search. New test "does not set the finding flags when no label needs a
+  search": red without the change, green with it.
+- CONFIRMED: under `prefers-reduced-motion` the stopped spinner faded its arc to 20% navy, and on a phone
+  (text hidden) the tile read as blank again. The arc now stays navy; only the animation stops.
+- CONFIRMED in the browser: a 12-column preview at 820px clipped the text to "inding nage.". The text is now
+  hidden by the tile's width (`container-type: inline-size` on the slot, `@container (max-width: 55px)`,
+  `aac-sr-only`), not the screen's; the 640px rule stays only for browsers without container queries.
+  Measured: hidden at 820px x 12 and 8 columns and at 375px x 6; shown unclipped at 820px x 6, 1024px x 7,
+  1280px x 6 and 8; no vertical overflow with 10 to 12 rows.
+- Create-board tests: 141 of 141. Lint gate new=0; template lint clean.

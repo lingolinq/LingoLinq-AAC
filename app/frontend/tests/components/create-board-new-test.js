@@ -1640,5 +1640,31 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       await retry;
       expect(cell(c, 'ball').finding).toEqual(false);
     });
+
+    // The tile loop has no key, so each flag flip rebuilds every tile (and drops an inline edit's focus).
+    // Removing a word whose image is already in place needs no search, so neither flag moves.
+    itAsync('does not set the finding flags when no label needs a search', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.resolve([{ image_url: 'https://example.com/ball.png' }]);
+      await first;
+      c.set('model.grid.labels', 'apple');
+      expect(c.get('_image_lookup_waiting')).toEqual(false);
+      var running = [];
+      var again = c._ensure_label_images_before_save();
+      running.push(c.get('_image_lookups_running'));
+      await again;
+      expect(running).toEqual([0]);
+      expect(cell(c, 'apple').finding).toEqual(false);
+    });
   });
 });
