@@ -20,7 +20,7 @@ Also: the workflow header's variable list did not name the variable (same lines 
 ### (a) Where the values are read
 
 - `COPPA_OFFBOARDING_SWEEP_ENABLED` is read only by `OffboardingCoppaExpirationWorker.mode`
-  (`app/workers/offboarding_coppa_expiration_worker.rb:44-50`): `.to_s.strip.downcase`, `true`
+  (`app/workers/offboarding_coppa_expiration_worker.rb:41-47`): `.to_s.strip.downcase`, `true`
   runs, `report` dry-runs, anything else is disabled. CONFIRMED.
 - The scheduler Job gets it only from the "Deploy scheduler Job" step
   (`.github/workflows/deploy-cloudrun.yml:1308-1323`), which reads
@@ -45,9 +45,9 @@ Also: the workflow header's variable list did not name the variable (same lines 
   Before #1180 `begin_family_offboarding_consents!` wrote it together with the `offboarding: true`
   blob (`git show 84d244ed7^:app/models/user.rb:639,675-683`). Main still writes it until #1180 is
   released. So after that release the set of events is closed: it can only shrink in relevance.
-- A decline already schedules export-then-delete at once (`user.rb:943-946`). The sweep is the
+- A decline already schedules export-then-delete at once (`user.rb:935-938`). The sweep is the
   retry for a decline whose export failed (#903 stops deletion on a failed export).
-  A decline can only happen before the request's deadline (`user.rb:890-897`), 14 days after the
+  A decline can only happen before the request's deadline (`user.rb:890-896`), 14 days after the
   start, so a failed export gets daily retries for about 76 days, then drops out of discovery for
   good while the account is still due. CONFIRMED.
 
@@ -59,7 +59,7 @@ Also: the workflow header's variable list did not name the variable (same lines 
 - The scheduler step and the assemble step (`:624`) run in the same `deploy` job, so a value
   written to `GITHUB_ENV` by the assemble step is visible to the scheduler step. CONFIRMED.
 - The assemble step runs before migrations and every deploy, and already refuses a misplaced
-  `APP_SES_EVENTS_QUEUE_URL` with `exit 1` (`:751-760`). CONFIRMED.
+  `APP_SES_EVENTS_QUEUE_URL` with `exit 1` (`:752-760`). CONFIRMED.
 - The existing harness pattern runs real step bash with a stub `gcloud`
   (`spec/config/deploy_cloudrun_offline_shell_env_spec.rb`). The scheduler read-back uses `jq`,
   which `ubuntu-latest` provides. CONFIRMED for the harness; jq on the runner image is ASSUMED
