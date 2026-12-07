@@ -1207,7 +1207,7 @@ class Api::UsersController < ApplicationController
     return unless exists?(user, params['user_id'])
     return unless allowed?(user, 'supervise')
     alerts = LogSession.where(user: user, log_type: 'note').order('id DESC').select{|s| s.data['notify_user'] && !s.alert_cleared? }
-    render json: JsonApi::Alert.paginate(params, alerts)
+    render json: JsonApi::Alert.paginate(params, alerts, permissions: @api_user, true_user: @true_user)
   end
 
   def protected_image
