@@ -2,6 +2,7 @@ import { module, test } from 'qunit';
 import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
+import { htmlSafe } from '@ember/template';
 
 /* {{fit-classic-labels}} sits on the board container in templates/board/index.hbs (the Basic board,
  * routes/user/board-alt/index.js, and the older board page). The buttons inside it are redrawn by
@@ -23,8 +24,8 @@ module('Integration | Modifier | fit-classic-labels', function(hooks) {
   }
 
   test('fits the labels present when the board is drawn', async function(assert) {
-    this.set('html', BUTTON);
-    await render(hbs`<div id="b" class="board" {{fit-classic-labels}}>{{{this.html}}}</div>`);
+    this.set('html', htmlSafe(BUTTON));
+    await render(hbs`<div id="b" class="board" {{fit-classic-labels}}>{{this.html}}</div>`);
     var label = this.element.querySelector('#b .button-label');
     await waitUntil(function() { return fits(label); }, { timeout: 2000 }).catch(function() {});
     assert.true(fits(label), '"downstairs" shows whole on a 50px button');
@@ -41,8 +42,8 @@ module('Integration | Modifier | fit-classic-labels', function(hooks) {
   });
 
   test('re-fits a label whose text changes', async function(assert) {
-    this.set('html', BUTTON.replace('downstairs', 'up'));
-    await render(hbs`<div id="b" class="board" {{fit-classic-labels}}>{{{this.html}}}</div>`);
+    this.set('html', htmlSafe(BUTTON.replace('downstairs', 'up')));
+    await render(hbs`<div id="b" class="board" {{fit-classic-labels}}>{{this.html}}</div>`);
     await nextFrames();
     var label = this.element.querySelector('#b .button-label');
     assert.strictEqual(label.style.getPropertyValue('font-size'), '', 'precondition: "up" fits, no inline size');
