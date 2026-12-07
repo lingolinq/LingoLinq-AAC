@@ -66,36 +66,47 @@ export default Component.extend({
     },
     opening() {
       this.get('modal').setComponent(this);
-      this.set('hierarchy', { loading: true });
       this.set('status', null);
       const board = this.get('model.board');
       if (board && board.get) {
         this.set('privacy', board.get('public') ? 'public' : 'private');
       }
+      this.send('loadHierarchy');
+    },
+    loadHierarchy() {
+      const board = this.get('model.board');
+      const loading = { loading: true };
+      const options = {
+        deselect_on_different: true,
+        prevent_keyboard: true,
+        prevent_different: true
+      };
+      this.set('hierarchy', loading);
       if (!board) {
         this.set('hierarchy', { error: true });
         return;
       }
-      const _this = this;
-      BoardHierarchy.load_with_button_set(board, {
-        deselect_on_different: true,
-        prevent_keyboard: true,
-        prevent_different: true
-      }).then(function(hierarchy) {
-        _this.set('hierarchy', hierarchy);
-      }, function() {
-        _this.set('hierarchy', { error: true });
+      const loadLiveLinks = () => BoardHierarchy.load_from_live_links(board, options);
+      return BoardHierarchy.load_with_button_set(board, options).then(function(hierarchy) {
+        return hierarchy || loadLiveLinks();
+      }, loadLiveLinks).then((hierarchy) => {
+        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        this.set('hierarchy', hierarchy && hierarchy.get('live_links_incomplete') ? { error: true } : hierarchy);
+      }, () => {
+        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        this.set('hierarchy', { error: true });
       });
     },
     closing() {},
     nothing() {},
-    update() {
+    update(rootOnly) {
       const _this = this;
-      let board_ids_to_include = null;
       const hierarchy = this.get('hierarchy');
-      if (hierarchy && hierarchy.selected_board_ids) {
-        board_ids_to_include = hierarchy.selected_board_ids();
-      }
+      if (!this.get('model.board') || this.get('status.loading') || (hierarchy && hierarchy.loading)) { return; }
+      if (hierarchy && hierarchy.error && !rootOnly) { return; }
+      const board_ids_to_include = !rootOnly && hierarchy && hierarchy.selected_board_ids
+        ? hierarchy.selected_board_ids()
+        : [];
       this.set('status', { loading: true });
       const boardId = this.get('model.board.id');
       persistence.ajax('/api/v1/boards/' + boardId + '/privacy', {
