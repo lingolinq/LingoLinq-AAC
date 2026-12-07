@@ -139,3 +139,10 @@ any age) and helper `_fetch_board(cache, k)` (GET /api/v1/boards/:key, shared _i
 the background re-fetch, also used by _refresh_members for dropped members. Route `_fetch_board` in lane 4 (never
 blocks a screen). `_set_loaded` counts members present at any age; `get()` keeps the 5-minute rule (incl.
 prefetch_linked). Budgets, hang measure, failure rules, _clear_root_only and the running.then guard unchanged.
+Update 2026-12-06 from the Cache session (#1470 head e2fefca60): failures no longer hold entries; set loads retry in the
+background after `_retry_gap(key)` (2 min, doubling per failed run via `_failed_runs`, cap 30 min), and the >20-missing
+refresh in `_refresh_members` obeys it; only the page limit sets `_set_attempted`; SET_FAILURE_WINDOW_MS is gone.
+`wait_for_set` calls `note_entry_timeout(key)` when a route entry times out (not the home set); `_load_set` then answers
+at once while that load is in flight. `_check_revisions(user, {reconnect: true})` may skip the 1-minute retry once after
+a network-shaped failure. `prefetch_for_user` passes `generation`; `_load_home_sets` stops when it moves. Still
+unguarded: the phase-1 root write, left to the queue's `reset` at sign-out. Route the background retries in lane 4.
