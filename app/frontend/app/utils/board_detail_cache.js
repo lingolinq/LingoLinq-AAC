@@ -923,7 +923,7 @@ export default {
     if (!_is_online()) { return; }
     if (_document_hidden()) { return; }
 
-    var _this = this, pipeline_app = LingoLinq.appState; // the app whose user change started this chain, if any (destroyed already: the chain stops)
+    var _this = this, pipeline_app = LingoLinq.appState, pipeline_generation = _cache_generation; // the app whose user change started this chain, if any (destroyed already: the chain stops); the generation stops the home set after a sign-out (P2-4)
     _this._prefetch_pipeline_running = _this._prefetch_pipeline_running || {};
     if (_this._prefetch_pipeline_running[user_id]) { return; }
     _this._prefetch_pipeline_running[user_id] = true; _check_revisions(user); // not forced: a new app (reload) and a sign-in after clear() start with no gap, and sign-in starts this twice (id 'self', then the record id)
@@ -934,7 +934,7 @@ export default {
     };
 
     runLater(function() {
-      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app, home_set: true }).then(function() {
+      _this._run_prefetch_pipeline(user, warm_opts, { app: pipeline_app, home_set: true, generation: pipeline_generation }).then(function() {
         delete _this._prefetch_pipeline_running[user_id];
       }, function() {
         delete _this._prefetch_pipeline_running[user_id];
@@ -1174,6 +1174,11 @@ export default {
     return entry ? entry.raw : null;
   },
 
+  // A route entry ran out of time waiting for this set (F4); see _entry_timed_out.
+  note_entry_timeout: function(key) {
+    if (key) { _entry_timed_out[key] = true; }
+  },
+
   // The session copy at once, whatever its age, checked in the background when old; see _serve_cached.
   serve_cached: function(key_or_id) {
     return _serve_cached(this, key_or_id);
@@ -1230,13 +1235,13 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; _failed_runs = {}; _entry_timed_out = {}; _revisions_reconnect_armed = false; }
 
 function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
   var max_pages = max_pages_override || (capabilities.mobile ? TREE_WARM_MAX_PAGES_MOBILE : TREE_WARM_MAX_PAGES);
   var members = []; // every board this warm stored, for _loaded_sets when the last page arrives
-  if (max_pages_override) { state.pages = 0; state.resume = 0; if (!_failed_within(key, SET_FAILURE_WINDOW_MS)) { state.failures = 0; } } // a set load records the whole set, so it starts at page 0; failures within SET_FAILURE_WINDOW_MS carry over, so a set that keeps failing reaches the stop below
+  if (max_pages_override) { state.pages = 0; state.resume = 0; state.failures = 0; } // a set load records the whole set, so it starts at page 0; retries after a failure back off (_retry_gap)
   var offset = state.resume || 0; var from_start = offset === 0; // only a warm that started at page 0 knows the whole set (A3)
   var count = 0;
   // The loop acts on the app that started it (the harness rule for deferred work, .claude/rules/testing-frontend.md).
@@ -1247,7 +1252,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
     var e = _lookup(key);
     if (e) { e.root_only = false; }
     delete _warm_state[key];
-    if (!partial && from_start && generation === _cache_generation) { _loaded_sets[key] = members; _clear_root_only(members); } // the whole set arrived, so every member's own sub-boards did too
+    if (!partial && from_start && generation === _cache_generation) { _loaded_sets[key] = members; _clear_root_only(members); delete _warm_failed_at[key]; delete _failed_runs[key]; } // the whole set arrived, so every member's own sub-boards did too; its failures are over
     if (max_pages_override && generation === _cache_generation) { _set_attempted[key] = true; } // finished, whole or at the page limit: the next entry does not wait for it again
     var res = { warmed: count > 0 || !partial, descendant_count: count };
     if (partial) { res.partial = true; }
@@ -1286,13 +1291,13 @@ function _warm_tree_pages(cache, key, max_pages_override) {
       if (generation !== _cache_generation) { return { warmed: false }; }
       state.failures += 1;
       state.resume = offset;
-      _warm_failed_at[key] = _now();
+      _warm_failed_at[key] = _now(); _failed_runs[key] = (_failed_runs[key] || 0) + 1; // one per failed run: the retry gap doubles (_retry_gap)
       if (state.failures >= TREE_WARM_MAX_FAILURES) { return finish(true); }
       return { warmed: false };
     });
   };
   var run = step();
-  var settle = function() { if (_warm_started_at[key] === started_at && generation === _cache_generation) { delete _warm_started_at[key]; } };
+  var settle = function() { if (generation !== _cache_generation) { return; } if (_warm_started_at[key] === started_at) { delete _warm_started_at[key]; } if (max_pages_override) { delete _entry_timed_out[key]; } };
   run.then(settle, settle);
   return run;
 }
@@ -1347,6 +1352,9 @@ var _revisions_next_at = 0;
 var _confirmed_revisions = {};
 var _revisions_checked_at = 0;
 var _revisions_check = null;
+// F5 (low findings): a check that failed because the network dropped lets one reconnect ask again at once instead of
+// waiting out REVISIONS_RETRY_MS (the sync's reconnect rule, #1229); a reconnect check that fails again does not re-arm it.
+var _revisions_reconnect_armed = false;
 function _revision_confirmed(entry) {
   var rev = entry && entry.raw && entry.raw.current_revision;
   var age = _now() - _revisions_checked_at;
@@ -1358,7 +1366,9 @@ function _check_revisions(user, opts) {
   var user_id = user && (typeof user.get === 'function' ? user.get('id') : user.id);
   if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
   if (_revisions_check) { return _revisions_check; }
-  if (!opts.force && _now() < _revisions_next_at && _revisions_next_at - _now() <= REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); } // a wait longer than the gap means the clock moved back
+  var reconnecting = !!(opts.reconnect && _revisions_reconnect_armed);
+  if (!opts.force && !reconnecting && _now() < _revisions_next_at && _revisions_next_at - _now() <= REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); } // a wait longer than the gap means the clock moved back
+  if (reconnecting) { _revisions_reconnect_armed = false; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
   var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
@@ -1378,11 +1388,12 @@ function _check_revisions(user, opts) {
     });
     _confirmed_revisions = revisions;
     _revisions_checked_at = _now();
-    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS;
+    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS; _revisions_reconnect_armed = false;
     return { checked: true, dropped: dropped };
-  }, function() {
+  }, function(err) {
     // A failed check confirms nothing new and does not extend the last answer; try again in a minute, not on every open.
-    if (generation === _cache_generation) { _revisions_next_at = _now() + REVISIONS_RETRY_MS; }
+    var network = !_is_online() || !!(err && err.fakeXHR && err.fakeXHR.status === 0);
+    if (generation === _cache_generation) { _revisions_next_at = _now() + REVISIONS_RETRY_MS; _revisions_reconnect_armed = network && !reconnecting; }
     return { checked: false, dropped: [] };
   });
   _revisions_check = check;
@@ -1408,7 +1419,17 @@ var _set_attempted = {};
    SET_RETRY_GAP_MS or has been running for longer than the entry budget (a request that hangs: persistence.ajax can
    take up to 45 s to give up). The board shows from what is cached and the folders load on tap, as before stage C. */
 var SET_RETRY_GAP_MS = 2 * 60 * 1000;
-var SET_FAILURE_WINDOW_MS = 10 * 60 * 1000; // two failed set loads count as two in a row (the stop) only this close together (F3)
+var SET_RETRY_MAX_MS = 30 * 60 * 1000; // the longest gap between background retries of a set that keeps failing (P2-2)
+var _failed_runs = {};
+// F4 (low findings): a route entry that ran out of time for this set; while that loading is still running, a re-entry
+// does not wait for it again (no second loading page). Set by wait_for_set (not by the sign-in home set's wait).
+var _entry_timed_out = {};
+// The gap before a set whose loading failed is tried again: SET_RETRY_GAP_MS, doubling with each failed run, at most
+// SET_RETRY_MAX_MS (P2-2: a page that always fails costs a few downloads an hour, not one per entry).
+function _retry_gap(key) {
+  var runs = Math.max(1, _failed_runs[key] || 1);
+  return Math.min(SET_RETRY_GAP_MS * Math.pow(2, runs - 1), SET_RETRY_MAX_MS);
+}
 var _warm_started_at = {};
 var _warm_failed_at = {};
 function _failed_within(key, ms) {
@@ -1416,9 +1437,8 @@ function _failed_within(key, ms) {
   var now = _now();
   return !!(failed && now >= failed && now - failed < ms);
 }
-// budget_ms: the caller's own wait (the sign-in home set allows 30 s), so a warm counts as hanging only past it (F4).
-function _set_unreachable(key, inflight_key, budget_ms) {
-  if (_failed_within(key, SET_RETRY_GAP_MS)) { return true; }
+// A running warm with no page for longer than the caller's own wait (the sign-in home set allows 30 s) is hanging.
+function _set_hanging(key, inflight_key, budget_ms) {
   var started = _inflight[inflight_key] && _warm_started_at[key];
   return !!(started && _now() - started >= (budget_ms || SET_ENTRY_BUDGET_MS));
 }
@@ -1465,7 +1485,8 @@ function _load_set(cache, key, opts) {
   }
   // Already tried and stopped at the page limit (or too big for the cache): do not hold the entry again.
   if (_set_attempted[key]) { return RSVP.resolve({ complete: false, attempted: true }); } // whether or not a warm is in flight: Modern starts one on every uncached entry
-  if (_set_unreachable(key, inflight_key, budget_ms)) { return RSVP.resolve({ complete: false, unreachable: true }); }
+  if (_set_hanging(key, inflight_key, budget_ms)) { return RSVP.resolve({ complete: false, unreachable: true }); }
+  if (_entry_timed_out[key] && _inflight[inflight_key]) { return RSVP.resolve({ complete: false, timed_out_before: true }); } // F4
   var start = function() {
     var req = _inflight[inflight_key];
     if (!req) {
@@ -1476,9 +1497,15 @@ function _load_set(cache, key, opts) {
     }
     return req;
   };
+  // P2-2 (low findings): after a failure for this set no entry waits for it again; once the retry gap has passed, the set
+  // load runs in the background (whole-set loads are not stopped for the session).
+  if (_warm_failed_at[key]) {
+    if (!_inflight[inflight_key] && !_failed_within(key, _retry_gap(key))) { start(); }
+    return RSVP.resolve({ complete: false, unreachable: true });
+  }
   var running = _inflight[inflight_key];
   // A warm already running may stop at TREE_WARM_MAX_PAGES; if the set is still not loaded after it, go on.
-  var first = running ? running.then(function() { return (generation !== _cache_generation || _set_loaded(key) || _set_attempted[key] || _set_unreachable(key, inflight_key, budget_ms)) ? null : start(); }) : start();
+  var first = running ? running.then(function() { return (generation !== _cache_generation || _set_loaded(key) || _set_attempted[key] || _warm_failed_at[key] || _set_hanging(key, inflight_key, budget_ms)) ? null : start(); }) : start();
   return first.then(function() { return { complete: _set_loaded(key) }; }, function() { return { complete: _set_loaded(key) }; });
 }
 
@@ -1495,8 +1522,9 @@ function _load_home_sets(cache, lookups, pipeline_opts) {
   return (lookups || []).reduce(function(chain, lookup) {
     return chain.then(function() {
       if (!_pipeline_app_alive({ app: opts.app }) || _document_hidden() || !_is_online()) { return null; }
+      if (opts.generation !== undefined && opts.generation !== _cache_generation) { return null; } // signed out since sign-in started (P2-4)
       var root = _lookup(lookup);
-      return wait_for_set(cache, (root && root.key) || lookup, { budget_ms: opts.home_set_budget_ms || HOME_SET_BUDGET_MS });
+      return wait_for_set(cache, (root && root.key) || lookup, { budget_ms: opts.home_set_budget_ms || HOME_SET_BUDGET_MS, home_set: true });
     });
   }, RSVP.resolve()).then(null, function() { return null; });
 }
@@ -1511,7 +1539,7 @@ function _refresh_members(cache, key, members, max_pages) {
   if (!missing.length) { return; }
   var full_key = 'full-tree:' + key;
   if (missing.length > SET_REFRESH_ALONE_MAX) {
-    if (!_inflight[full_key]) {
+    if (!_inflight[full_key] && !_failed_within(key, _retry_gap(key))) { // a failing set backs off here too (P2-2)
       var req = _warm_tree_pages(cache, key, max_pages);
       _inflight[full_key] = req;
       var _clear = function() { if (_inflight[full_key] === req) { delete _inflight[full_key]; } };

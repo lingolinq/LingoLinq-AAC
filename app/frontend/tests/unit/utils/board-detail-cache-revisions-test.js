@@ -190,6 +190,27 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(boardDetailCache.serve_cached('public/fresh'), null, 'a dropped copy is gone');
   });
 
+  // F5 (low findings): a check that failed because the network dropped lets one reconnect ask again at once, like the
+  // sync's reconnect rule (#1229); a second reconnect inside the same minute, and a server error, do not.
+  test('F5: a reconnect right after a check failed on the network asks again, once', async function(assert) {
+    answer = function() { return RSVP.reject({ fakeXHR: { status: 0 } }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(0.2);
+    await boardDetailCache.check_revisions(user, { reconnect: true });
+    assert.strictEqual(requests.length, 2, 'the reconnect did not wait out the minute');
+    later(0.4);
+    await boardDetailCache.check_revisions(user, { reconnect: true });
+    assert.strictEqual(requests.length, 2, 'a second reconnect in the same minute did not ask again');
+  });
+
+  test('F5: a reconnect after a server error waits out the minute', async function(assert) {
+    answer = function() { return RSVP.reject({ fakeXHR: { status: 500 } }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(0.2);
+    await boardDetailCache.check_revisions(user, { reconnect: true });
+    assert.strictEqual(requests.length, 1, 'no request: the server answered, with an error');
+  });
+
   test('offline, no request is made', async function(assert) {
     restoreStubs();
     stubOnPersistence('get', function(key) { return key === 'online' ? false : undefined; });

@@ -525,3 +525,32 @@ board and all sub-boards; after that every tap is instant with no loading messag
   one by one as opened, and on Modern a few linked boards through develop's `prefetch_linked`, which still uses `get()`).
 - Still open (follow-ups): review F4 (a re-entry during a slow first load can hold again) and F5 (a reconnect within a
   minute of a failed check starts no check); P2-2, P2-4 and the earlier list.
+
+### The low findings (Traci 2026-12-06: adversarially review them; if real, fix them in #1470)
+
+An adversary pass at 6fc6a748f (read through `git show`) found all four real and Low; each was re-checked at file:line.
+- **F4:** the per-page restamp meant a re-entry while a timed-out first entry's loading was still arriving held again
+  (a second loading page). Fix: `wait_for_set` marks a route entry that ran out of time (`note_entry_timeout`; the
+  sign-in home set's wait, `home_set: true`, does not), and `_load_set` answers at once while that set's loading runs;
+  the mark ends when the set load settles and at sign-out.
+- **F5:** the unforced sign-in check obeys the 1-minute retry gap after a failed check, so a reconnect ran no check for
+  up to a minute. Fix (the sync's #1229 rule): a check that failed on the network arms one reconnect skip; app-state's
+  online observer calls `check_revisions(user, { reconnect: true })` on the same line; a reconnect check that fails
+  again does not re-arm, and a server error does not arm.
+- **P2-2:** (a) a set that never loaded, with a page that always fails and entries more than 10 minutes apart, held
+  every such entry until the failure; (b) two failures 2-10 minutes apart stopped whole-set loads for the session. Fix:
+  after any failure no entry waits for that set; retries run in the background after a gap that doubles per failed run
+  (2 to 30 minutes, `_retry_gap`), also for the >20-missing refresh; failures no longer mark a set attempted (only the
+  page limit does); a whole load clears the failure state. Set loads again reset their failure count; the 10-minute
+  window (F3) is gone.
+- **P2-4:** `_load_home_sets` could start the previous person's home set after an in-app sign-out during phase 1. Fix:
+  `prefetch_for_user` passes `generation` into the pipeline and each home-set step stops when it moved. The older
+  phase-1 single-board write stays with the E2E session's reset-at-sign-out (queue PR).
+- Test changes (tests added in this PR; the approved behaviour change): "a set load after a failed page starts again
+  from the first page", "a set that fails again after the retry gap..." (now "...not held for again and backs off its
+  retries"), "failures far apart do not end the attempts...", "the budget ends the wait; the loading carries on" and
+  the A3 test's last step now wait for the background load or expect no second wait. No develop test changed.
+- Red 7 of 70. Green: wide filter (plus app-state) 887 of 889 with the A3 step then updated (cache modules 70 of 70; the
+  remaining test is a develop skip). Mutants (two builds, restored after): timeout mark removed (F4), reconnect skip
+  removed (F5), the no-wait-after-failure rule removed (P2-2 a, route A2, and two failure tests), generation check
+  removed (P2-4), back-off made constant (backs-off test), home-set exemption removed (F4 home test): each red.

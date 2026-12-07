@@ -25,7 +25,13 @@ export function is_set_entry(transition) {
 export function wait_for_set(cache, key, opts) {
   var budget = (opts && opts.budget_ms) || SET_ENTRY_BUDGET_MS;
   return new RSVP.Promise(function(resolve) {
-    var timer = setTimeout(function() { timer = null; resolve({ complete: false, timed_out: true }); }, budget);
+    var timer = setTimeout(function() {
+      timer = null;
+      // A route entry that ran out of time: a re-entry while this loading runs does not wait again (F4). The sign-in home
+      // set's own wait does not count, so the first entry after sign-in keeps its one wait.
+      if (!(opts && opts.home_set) && typeof cache.note_entry_timeout === 'function') { cache.note_entry_timeout(key); }
+      resolve({ complete: false, timed_out: true });
+    }, budget);
     var done = function(res) {
       if (timer) { clearTimeout(timer); timer = null; }
       resolve(res || { complete: false });

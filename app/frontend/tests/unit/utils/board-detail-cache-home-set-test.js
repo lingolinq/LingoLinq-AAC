@@ -1,6 +1,6 @@
 import { module, test } from 'qunit';
 import RSVP from 'rsvp';
-import boardDetailCache from 'frontend/utils/board_detail_cache';
+import boardDetailCache, { cache_generation } from 'frontend/utils/board_detail_cache';
 import boardsPageListCache from 'frontend/utils/boards_page_list_cache';
 import LingoLinq from 'frontend/app';
 import { setupTest } from '../../helpers';
@@ -107,6 +107,41 @@ module('Unit | Utility | board_detail_cache home set first at sign-in', function
     boardDetailCache.prefetch_for_user({ get: function(k) { return k === 'id' ? '1_50' : null; } });
     await settled();
     assert.strictEqual(checks.length, 1, 'one revisions request for the two starts');
+  });
+
+  // P2-4 (low findings): a sign-out while phase 1 waits for the home board must not start the previous person's home
+  // set under the next session.
+  test('P2-4: a sign-out during phase 1 starts no home set load', async function(assert) {
+    var release;
+    var pages = [];
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?root_only=1/.test(url)) { return new RSVP.Promise(function(resolve) { release = function() { resolve({ root: { board: { id: '1_1', key: 'user/home', buttons: [] } } }); }; }); }
+      if (/\/boards\/user\/home\/tree\?offset=/.test(url)) { pages.push(url); return RSVP.resolve({ root: { board: { id: '1_1', key: 'user/home', buttons: [] } }, descendants: [] }); }
+      if (/\/api\/v1\/boards\?/.test(url)) { return RSVP.resolve([]); }
+      return undefined;
+    });
+    var user = {
+      get: function(k) {
+        if (k === 'id') { return '1_50'; }
+        if (k === 'preferences.home_board') { return { key: 'user/home', id: '1_1' }; }
+        return null;
+      }
+    };
+    var run = boardDetailCache._run_prefetch_pipeline(user, {}, { gapMs: 0, home_set: true, generation: cache_generation() });
+    await waitUntil(function() { return !!release; }, { timeout: 2000 });
+    boardDetailCache.clear();
+    release();
+    await run;
+    assert.deepEqual(pages, [], 'no page of the previous home set');
+  });
+
+  test('P2-4: the sign-in entry point passes the cache generation to the pipeline', async function(assert) {
+    var seen = [];
+    chainPersistenceAjax(function(url) { if (/board_revisions/.test(url)) { return RSVP.resolve({}); } return undefined; });
+    stub(boardDetailCache, '_run_prefetch_pipeline', function(user, warm_opts, opts) { seen.push(opts || {}); return RSVP.resolve(); });
+    boardDetailCache.prefetch_for_user({ get: function(k) { return k === 'id' ? '1_50' : null; } });
+    await waitUntil(function() { return seen.length > 0; }, { timeout: 3000 }).catch(function() {});
+    assert.strictEqual((seen[0] || {}).generation, cache_generation(), 'the generation at sign-in');
   });
 
   test('a home set that is slow to load does not hold up the rest of sign-in', async function(assert) {

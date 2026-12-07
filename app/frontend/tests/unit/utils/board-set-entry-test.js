@@ -171,9 +171,10 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     var real_now = Date.now;
     Date.now = function() { return real_now() + 3 * 60 * 1000; }; // past the retry gap after the failed page (A2)
     try {
-      var result = await boardDetailCache.load_set('ex/home');
+      await boardDetailCache.load_set('ex/home'); // P2-2: after a failure the set load runs in the background
+      await waitUntil(function() { return boardDetailCache.set_loaded('ex/home'); }, { timeout: 2000 });
       assert.deepEqual(requests, [0, 2], 'the set load starts from the first page');
-      assert.true(result.complete, 'and then the set is loaded');
+      assert.true(boardDetailCache.set_loaded('ex/home'), 'and then the set is loaded');
     } finally {
       Date.now = real_now;
     }
@@ -339,11 +340,13 @@ module('Unit | Utility | board_set_entry', function(hooks) {
       await boardDetailCache.load_set('ex/home');
       Date.now = function() { return real_now() + 11 * 60 * 1000; };
       await boardDetailCache.load_set('ex/home');
+      await waitUntil(function() { return requests.length >= 4; }, { timeout: 2000 });
       requests = [];
-      Date.now = function() { return real_now() + 14 * 60 * 1000; };
+      Date.now = function() { return real_now() + 16 * 60 * 1000; };
       var third = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
-      assert.notOk(third.attempted, 'two failures 11 minutes apart are not two in a row');
-      assert.deepEqual(requests, [0, 2], 'tried again');
+      assert.notOk(third.attempted, 'two failures 11 minutes apart do not stop whole-set loads');
+      await waitUntil(function() { return requests.length >= 2; }, { timeout: 2000 });
+      assert.deepEqual(requests, [0, 2], 'tried again in the background after the gap');
     } finally {
       Date.now = real_now;
     }
@@ -400,6 +403,95 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.true(boardDetailCache.is_root_only('ex/p3'), 'its own sub-boards may be on pages that never loaded');
   });
 
+  // Low findings (adversarial check, Traci 2026-12-06: fix what is real).
+  test('F4: a re-entry while the timed-out first entry is still loading does not hold again', async function(assert) {
+    var release;
+    var held = false;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=0/.test(url) && !held) { held = true; requests.push(0); return new RSVP.Promise(function(resolve) { release = function() { resolve(pages[0]); }; }); }
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    var first = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 50 });
+    assert.true(first.timed_out, 'the first entry ran out of time');
+    release(); // page 0 arrives, page 2 is on the way: the loading is making progress
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 30); });
+    var started = performance.now();
+    var second = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.false(second.complete);
+    assert.ok(performance.now() - started < 1000, 'answered at once: no second loading page for the same set');
+    assert.deepEqual(requests, [0, 2], 'no new page request');
+  });
+
+  test('F4: the sign-in home set running out of time does not take away the first entry\'s wait', async function(assert) {
+    var release;
+    pages[2] = null;
+    chainPersistenceAjax(function(url) {
+      if (/tree\?offset=2/.test(url)) {
+        requests.push(2);
+        return new RSVP.Promise(function(resolve) { release = function() { resolve({ descendants: [{ board: { id: '1_4', key: 'ex/feelings', buttons: [] } }] }); }; });
+      }
+      return undefined;
+    });
+    var home = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 50, home_set: true });
+    assert.true(home.timed_out, 'the sign-in wait ran out');
+    var done = false;
+    var entry = wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 }).then(function(r) { done = true; return r; });
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 150); });
+    assert.false(done, 'the first route entry still waits for the set');
+    release();
+    var result = await entry;
+    assert.true(result.complete, 'and shows it loaded');
+  });
+
+  test('P2-2: after a failure, a later entry into a set that never loaded does not wait; the retry runs in the background', async function(assert) {
+    assert.expect(3);
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) {
+        requests.push(2);
+        return new RSVP.Promise(function(resolve, reject) { setTimeout(function() { reject({ fakeXHR: { status: 503 } }); }, 300); });
+      }
+      return undefined;
+    });
+    var real_now = Date.now;
+    try {
+      await boardDetailCache.load_set('ex/home');
+      requests = [];
+      Date.now = function() { return real_now() + 11 * 60 * 1000; };
+      var started = performance.now();
+      var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.ok(performance.now() - started < 150, 'answered before the failing page could answer');
+      assert.false(result.complete);
+      await waitUntil(function() { return requests.length >= 2; }, { timeout: 2000 });
+      assert.deepEqual(requests, [0, 2], 'the retry went out in the background');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
+  test('P2-2: two failures a few minutes apart do not stop whole-set loads; a later retry loads the set', async function(assert) {
+    assert.expect(2);
+    var failures = 0;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url) && failures < 2) { failures += 1; return RSVP.reject({ fakeXHR: { status: 503 } }); }
+      return undefined;
+    });
+    var real_now = Date.now;
+    try {
+      await boardDetailCache.load_set('ex/home');
+      Date.now = function() { return real_now() + 3 * 60 * 1000; };
+      await boardDetailCache.load_set('ex/home');
+      await waitUntil(function() { return failures >= 2; }, { timeout: 2000 });
+      Date.now = function() { return real_now() + 8 * 60 * 1000; };
+      var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+      assert.notOk(result.attempted, 'not marked as tried for the session');
+      await waitUntil(function() { return boardDetailCache.set_loaded('ex/home'); }, { timeout: 2000 });
+      assert.true(boardDetailCache.set_loaded('ex/home'), 'the background retry loaded the set');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
   test('phones and tablets load at most 5 pages of a set', async function(assert) {
     stub(capabilities, 'mobile', true);
     pages = {};
@@ -412,7 +504,7 @@ module('Unit | Utility | board_set_entry', function(hooks) {
   });
 
   test('a set load after a failed page starts again from the first page', async function(assert) {
-    assert.expect(3);
+    assert.expect(2);
     var failed_once = false;
     chainPersistenceAjax(function(url) {
       if (/tree\?offset=2/.test(url) && !failed_once) { failed_once = true; requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
@@ -421,13 +513,13 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     var first = await boardDetailCache.load_set('ex/home');
     assert.false(first.complete, 'the first attempt failed on page 2');
     requests = [];
-    // A2: right after a failure an entry does not try again (test below), so this one comes after the retry gap.
+    // P2-2 (low findings, Traci 2026-12-06): after a failure the retry runs in the background once the gap has passed.
     var real_now = Date.now;
     Date.now = function() { return real_now() + 3 * 60 * 1000; };
     try {
-      var second = await boardDetailCache.load_set('ex/home');
+      await boardDetailCache.load_set('ex/home');
+      await waitUntil(function() { return boardDetailCache.set_loaded('ex/home'); }, { timeout: 2000 });
       assert.deepEqual(requests, [0, 2], 'from the first page, not from page 2');
-      assert.true(second.complete);
     } finally {
       Date.now = real_now;
     }
@@ -449,8 +541,10 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.deepEqual(requests, [], 'no page asked for again');
   });
 
-  test('a set that fails again after the retry gap is marked as tried and not held for again', async function(assert) {
-    assert.expect(3);
+  // P2-2 (low findings, Traci 2026-12-06): a set that keeps failing is never held for again, and its background retries
+  // back off (2, 4, 8 minutes, up to 30) instead of stopping whole-set loads for the session.
+  test('a set that keeps failing is not held for again and backs off its retries', async function(assert) {
+    assert.expect(4);
     chainPersistenceAjax(function(url) {
       if (/\/api\/v1\/boards\/ex\/home\/tree\?offset=2/.test(url)) { requests.push(2); return RSVP.reject({ fakeXHR: { status: 503 } }); }
       return undefined;
@@ -460,12 +554,14 @@ module('Unit | Utility | board_set_entry', function(hooks) {
       await boardDetailCache.load_set('ex/home');
       Date.now = function() { return real_now() + 3 * 60 * 1000; };
       await boardDetailCache.load_set('ex/home');
-      assert.deepEqual(requests, [0, 2, 0, 2], 'two attempts, one before and one after the gap');
+      await waitUntil(function() { return requests.length >= 4; }, { timeout: 2000 });
+      assert.deepEqual(requests, [0, 2, 0, 2], 'two attempts, one before and one after the 2-minute gap');
       requests = [];
       Date.now = function() { return real_now() + 6 * 60 * 1000; };
       var third = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
-      assert.true(third.attempted, 'two failures in a row end the attempts for this session');
-      assert.deepEqual(requests, [], 'no third attempt');
+      assert.true(third.unreachable, 'not held');
+      assert.notOk(third.attempted, 'not marked as tried for the session');
+      assert.deepEqual(requests, [], 'inside the doubled gap (4 minutes after the second failure): no retry yet');
     } finally {
       Date.now = real_now;
     }
@@ -524,10 +620,12 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.false(result.complete, 'not complete yet');
     assert.true(result.timed_out, 'the budget ran out');
     assert.ok(boardDetailCache.get('ex/food'), 'the first page is in');
+    // F4 (low findings): an entry while the timed-out loading is still running does not wait for it again.
+    var again = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
+    assert.false(again.complete, 'answered at once, still loading');
     release();
-    var later = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
-    assert.true(later.complete, 'the same loading finished');
-    assert.ok(boardDetailCache.get('ex/places'), 'the last page arrived');
+    await waitUntil(function() { return boardDetailCache.set_loaded('ex/home'); }, { timeout: 2000 });
+    assert.ok(boardDetailCache.get('ex/places'), 'the same loading finished: the last page arrived');
   });
 
   test('offline, no wait and no request', async function(assert) {

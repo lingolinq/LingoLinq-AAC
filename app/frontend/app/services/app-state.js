@@ -3117,7 +3117,7 @@ export default Service.extend({
   on_online_board_prefetch: observer('persistence.online', function() {
     if(!this.get('persistence.online')) { return; }
     var user = this.get('currentUser');
-    this.prefetch_board_details_for_user(user);
+    if(user && boardDetailCache && boardDetailCache.check_revisions) { boardDetailCache.check_revisions(user, { reconnect: true }); } this.prefetch_board_details_for_user(user); // a revisions check that failed when the network dropped asks again once on reconnect (board_detail_cache.js _check_revisions)
   }),
   prefetch_board_details_for_user: function(user) {
     if(user && user.get && user.get('id') && boardDetailCache) {
