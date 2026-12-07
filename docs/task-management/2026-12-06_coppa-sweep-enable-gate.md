@@ -98,3 +98,44 @@ Also: the workflow header's variable list did not name the variable (same lines 
 ### Open questions
 
 - Organization-scope GitHub variables could not be read (403). The guard does not depend on it.
+
+## Progress (2026-12-06)
+
+- **Item 5 done** (`fix(coppa): sweep discovery ...`). Red first: the rewritten example
+  ("yields a due account whose started event is older than 90 days", approved by Traci under
+  Rule 0.14) failed on the old code with `expected [] to include ...`. Green after dropping the
+  bound: 127 examples, 0 failures across `user_org_offboarding_consent_spec.rb`,
+  `offboarding_coppa_expiration_worker_spec.rb` and `user_school_handoff_spec.rb`. Falsified:
+  restoring a 90-day `created_at` filter turns the example red.
+- **Items 1, 2 and the header entry done** (`fix(deploy): the COPPA sweep mode must name its
+  environment ...`). Red first: 10 of 12 new examples failed on the old workflow. Green: all 72
+  `spec/config/` examples. Falsified with two mutants: accepting any environment's `:report`
+  (2 failures) and deleting the read-back (1 failure).
+- Trace to the read: the assemble step validates `V_COPPA_OFFBOARDING_SWEEP` and writes
+  `SCHEDULER_COPPA_SWEEP_MODE` before any deploy step in the same job; the scheduler step reads
+  only `SCHEDULER_COPPA_SWEEP_MODE`; the worker reads `COPPA_OFFBOARDING_SWEEP_ENABLED` on the Job.
+- Local runs need `jq` (the scheduler read-back uses it; `ubuntu-latest` has it). This machine has
+  none, so a copy unpacked from Ubuntu's own package (`apt-get download jq libjq1 libonig5`,
+  `dpkg -x`) was put on PATH for the run. The spec does not skip without jq, on purpose.
+
+Stopped here under Rule 0.13: two self-inflicted errors close together (a verification re-run
+after a grep missed the singular "1 example" summary; a `'vars.'` assertion in the new spec that
+also matched "env vars." in an existing log line). Both corrected and verified before commit.
+
+## RESUME HERE: what remains
+
+1. `docs/INFRASTRUCTURE.md`, new "COPPA offboarding sweep" subsection under "Key environment
+   variables" (items 3 and 4): the `<env>:<mode>` format and scope rule; the dry run first
+   (`<env>:report`, deploy, read the 06:00 UTC `[OffboardingCoppaExpiration] mode=report` line);
+   turning it on; turning it off (delete the variable AND redeploy; a hand removal on the Job is
+   undone by the next deploy while the variable exists, and the read-back now fails a deploy if
+   the Job and the variable disagree); the one-off override route needs `RAILS_LOG_TO_STDOUT=true`
+   (#902).
+2. `docs/legal/2026-09-22_data-retention.md:93`: the sentence still says the deploy passes the
+   variable "only when ... resolves to exactly `true` or `report`". Update to the `<env>:<mode>`
+   form, then `scripts/regenerate-register.sh` (draft row, hash only) and the P3 checks.
+3. Lesson for `learnings-archive/2026-12.md` (a `vars.` value cannot be scope-checked from inside
+   a workflow; make the value name its environment).
+4. `/pr-preflight`, push, open the PR against `develop`, dual review (deploy config and consent),
+   then the Codex connector review.
+5. Item 4 itself, the production dry run, is an operator action after merge and release. Not run.
