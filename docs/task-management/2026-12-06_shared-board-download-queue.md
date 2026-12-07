@@ -133,3 +133,9 @@ fetched again IN THE BACKGROUND and replaced for the next open. The 1 s waits (a
 wait) and review findings F1-F3 are gone; `get()` keeps the 5-minute rule for other readers. For the queue: that
 background re-fetch is a new download call site; it belongs in a low lane (never ahead of a board on screen), and
 its answer must pass the same commit gate (a save after it was sent wins).
+Update 2026-12-06 from the Cache session (#1470 head 6fc6a748f): removed await_confirmation, _answer_can_confirm,
+_settled_within, REVISIONS_WAIT_MS; _load_set_now merged back into _load_set. New `serve_cached(key)` (session copy at
+any age) and helper `_fetch_board(cache, k)` (GET /api/v1/boards/:key, shared _inflight, owner + generation guards):
+the background re-fetch, also used by _refresh_members for dropped members. Route `_fetch_board` in lane 4 (never
+blocks a screen). `_set_loaded` counts members present at any age; `get()` keeps the 5-minute rule (incl.
+prefetch_linked). Budgets, hang measure, failure rules, _clear_root_only and the running.then guard unchanged.
