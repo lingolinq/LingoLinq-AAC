@@ -41,3 +41,11 @@ One small PR that:
 
 - Read-only checks: clean tree, branch even with `origin/develop` (a1880b1d1), no open PR
   touching the target files.
+- Hook test written first: before the hook existed every case failed, exit 1 (that run
+  printed "24 of 23" because the parse check was not counted in the total; fixed in the
+  test before the hook was written). With
+  the hook in place: `PASS: 24 cases`, exit 0. Two scratch mutants of the hook (adding
+  `permissionDecision`, exiting 2) each made the test fail; the hook was restored.
+- Checks on the staged diff: settings.json parses, no U+2014 on added lines,
+  `git diff --check` clean, `bash -n` clean, `agent-hook-guards-test.sh` unchanged and OK.
+- Exec bits follow the existing files: hooks `100644` (run via `bash`), tests `100755`.
