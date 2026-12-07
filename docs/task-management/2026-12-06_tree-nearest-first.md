@@ -1,0 +1,37 @@
+# /tree answers nearest folders first
+
+Started 2026-12-06. Branch `traci/perf/tree-nearest-first` from `origin/develop`. PR 2 of the shared board download
+queue work (`docs/task-management/2026-12-06_shared-board-download-queue.md` on `traci/feat/shared-board-download-queue`).
+
+## The ask
+
+When a board set loads, the folders right under the top board should arrive first, so the first taps open at once
+(Traci's queue requirement 4, "nearest folders first"). Server only; no client change.
+
+## Facts (CONFIRMED unless marked)
+
+- Where the order is READ: `Api::BoardsController#tree` takes `root.settings['downstream_board_ids']` as stored, then
+  `.first(MAX_TREE)` and pages it by `offset` (`app/controllers/api/boards_controller.rb`, `ids = ...` in `tree`).
+- Why it is not nearest-first: `track_downstream_boards!` groups the closer descendants first, then
+  `downs.uniq.sort` sorts the list as strings (`app/models/concerns/upstream_downstream.rb:111-129`).
+  `immediately_downstream_board_ids` is sorted the same way (`:429`), so neither stored list knows button order.
+- The stored sorted form is compared (`downstream_ids_changed`, `upstream_downstream.rb:130`), so the stored list is
+  left alone; only the `/tree` answer's order changes.
+- Reading order: `grid['order']` is rows of button ids (`board.rb` `grid_buttons` reads it via
+  `BoardContent.load_content(self, 'grid')`); `grid_buttons` itself returns buttons in stored order, not grid order.
+- Paging: pages walk the capped list by offset; the order must be the same on every page request for one root. The
+  new order is a pure function of the root's buttons, grid and stored list, so it is (an edit between page
+  requests can reorder it, as an edit can change the stored list today).
+- Older app builds (no `offset`) get every board in one answer; order changes nothing for them.
+- Cap: with more than MAX_TREE (500) descendants, the root's own folders are now always inside the cap.
+
+## Shapes
+
+- No grid or no buttons: direct list empty; answer order = stored order (existing specs unchanged).
+- A button opening a board not in the stored list (or the root itself): ignored, so the answer never gains a board.
+- Two buttons opening the same board: listed once, at its first position.
+- The `_trunc` placeholder id: stays in the rest, in stored order.
+
+## Log
+
+- 2026-12-06: facts above; red spec next.
