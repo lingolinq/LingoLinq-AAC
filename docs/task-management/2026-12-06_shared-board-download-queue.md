@@ -146,3 +146,6 @@ refresh in `_refresh_members` obeys it; only the page limit sets `_set_attempted
 at once while that load is in flight. `_check_revisions(user, {reconnect: true})` may skip the 1-minute retry once after
 a network-shaped failure. `prefetch_for_user` passes `generation`; `_load_home_sets` stops when it moves. Still
 unguarded: the phase-1 root write, left to the queue's `reset` at sign-out. Route the background retries in lane 4.
+- 2026-12-07: PR 2 (#1493, /tree nearest-first) merged. For PR 3: the cache evicts oldest `fetched_at` first
+  (`_bound_entries`, MAX_ENTRIES 400), so with nearest-first pages the root's own folders are the first evicted in
+  sets over 400; consider refresh-on-read or keeping the open set's direct folders when routing the cache.
