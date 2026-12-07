@@ -5056,6 +5056,7 @@
   "next_word": "Next Word",
   "stop_speech": "Stop",
   "speech_hint": "Click \"Next Word\" between labels to keep them separate.",
+  "finding_image": "Finding image...",
   "remove_word_named": "Remove %{word}",
   "waiting_for_approval": "Waiting for Approval...",
   "board_preview": "Board preview",

@@ -75087,6 +75087,38 @@ span.md-board-detail-modeling-btn--badge {
   background: rgba($brand-verdigris, 0.08);
   border-radius: 16px;
 }
+/* FINDING AN IMAGE (2026-12-06): a create-board preview tile whose symbol search is still running
+   (create-board-new.hbs, `cell.finding`) shows a small spinner and a line of text in the image slot,
+   so a slow search does not read as an image that failed to load. */
+.md-board-detail-symbol-card__image--finding {
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  text-align: center;
+}
+.md-board-detail-symbol-card__finding-spinner {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba($la-navy, 0.20);
+  border-top-color: $la-navy;
+  border-radius: 50%;
+  animation: md-spin 0.7s linear infinite;
+}
+/* Spinning motion is a known trigger for some AAC users; the text alone still says what is happening. */
+@media (prefers-reduced-motion: reduce) {
+  .md-board-detail-symbol-card__finding-spinner {
+    animation: none;
+    border-top-color: rgba($la-navy, 0.20);
+  }
+}
+/* $la-navy, not a lighter grey: 11px text on the white and pastel tile fills needs 4.5:1. */
+.md-board-detail-symbol-card__finding-text {
+  font-size: 11px;
+  line-height: 1.2;
+  color: $la-navy;
+  overflow-wrap: break-word;
+}
 /* Two selectors, same declaration: the responsive board-button padding is set on
    `.md-board-detail-grid .md-board-detail-symbol-card` (two classes), which
    outranks a lone `--text-symbol` and would put 1px back on a card whose whole
@@ -79197,6 +79229,16 @@ span.md-board-detail-modeling-btn--badge {
   }
   .md-board-detail-symbol-card__image {
     min-height: 24px;
+  }
+  /* Phone tiles are too narrow for the "Finding image..." text (a first draft clipped to "indin best nage"
+     in a 6-column preview at 375px), so the spinner shows alone; the text stays for screen readers. */
+  .md-board-detail-symbol-card__finding-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .md-board-detail-edit-btn {
     padding: 8px 14px;

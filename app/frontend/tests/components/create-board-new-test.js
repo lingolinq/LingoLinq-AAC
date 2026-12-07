@@ -1584,4 +1584,37 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(c.get('model.grid.columns')).toEqual(6);
     });
   });
+
+  // A dictated word showed a blank square until its image arrived, which read as an image that
+  // failed to load (lingolinq_mobile PR #11 device test, 2026-12-06). A tile with no image yet says it
+  // is finding one while a search is waiting or running, and stops however the search settles.
+  describe('finding an image', function() {
+    function cell(c, label) {
+      return c.get('preview_grid')[0].find(function(x) { return x.label === label; });
+    }
+
+    itAsync('shows finding on each new label until its search settles, found or failed', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      expect(cell(c, 'apple').finding).toEqual(true);
+      // Runs the search now and cancels the 700ms debounce, so nothing outlives the test.
+      var done = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'apple').finding).toEqual(true);
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.reject({ status: 503 });
+      await done;
+      expect(cell(c, 'apple').finding).toEqual(false);
+      expect(cell(c, 'apple').image_url).toEqual('https://example.com/apple.png');
+      expect(cell(c, 'ball').finding).toEqual(false);
+      expect(cell(c, 'ball').image_url).toEqual(null);
+    });
+  });
 });
