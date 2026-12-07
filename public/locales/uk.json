@@ -4173,7 +4173,7 @@
   "goals_explainer_2": "Щоб поставити свою першу ціль, натисніть кнопку «Нова ціль» нижче та почніть роботу. Ви можете знайти існуючу ціль або поставити власну. Ви навіть можете налаштувати систему автоматично відстежувати прогрес у досягненні цілі та нагороджувати комунікаторів значками в міру їхнього просування! [[ To set your first goal, hit the 'New Goal' button below and get started. You can find an existing goal or set one of your own. You can even have the system automatically track progress toward the goal, and award badges to the communicator as they progress!",
   "loading_badge_details": "Завантаження деталей значка [[ Loading badge details",
   "error_loading_badge_details": "Помилка завантаження деталей значка [[ Error loading badge details",
-  "level_n2": "Рівень %{n} [[ Level %{n}",
+  "level_n2": "Рівень %{level} [[ Level %{level}",
   "earned_lower": "заробив [[ earned",
   "to_earn_user_had_to": "Щоб отримати цей значок, %{user} мав: [[ To earn this badge, %{user} had to:",
   "to_earn_user_needs_to": "Щоб отримати цей значок, %{user} потрібно: [[ To earn this badge, %{user} needs to:",

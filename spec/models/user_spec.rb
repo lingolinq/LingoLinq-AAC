@@ -4080,10 +4080,13 @@ describe User, :type => :model do
       it "serves a contact's saved bucket avatar from this host in messages and alerts" do
         u = User.create
         d = Device.create(user: u)
+        # The quoted author shows only to a viewer who may read the quoted note (PR #1486), so the
+        # reply names a real earlier note and the owner reads it.
+        quoted = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier'}})
         contact_note = LogSession.create(user: u, author: u, device: d, log_type: 'note',
-          data: {'author_contact' => {'name' => 'Bob', 'image_url' => bucket_avatar(3)}, 'note' => {'text' => 'hello', 'prior_contact' => {'name' => 'Ann', 'image_url' => bucket_avatar(1)}}})
+          data: {'author_contact' => {'name' => 'Bob', 'image_url' => bucket_avatar(3)}, 'note' => {'text' => 'hello', 'prior_contact' => {'name' => 'Ann', 'image_url' => bucket_avatar(1)}, 'prior_record_code' => Webhook.get_record_code(quoted)}})
         expect(JsonApi::Alert.build_json(contact_note)['author']['image_url']).to eq('https://test.host/avatars/avatar-3.png')
-        expect(JsonApi::Alert.build_json(contact_note)['prior_author']).to eq({'name' => 'Ann', 'image_url' => 'https://test.host/avatars/avatar-1.png'})
+        expect(JsonApi::Alert.build_json(contact_note, permissions: u)['prior_author']).to eq({'name' => 'Ann', 'image_url' => 'https://test.host/avatars/avatar-1.png'})
         expect(JsonApi::Log.build_json(contact_note)['author']['contact']['image_url']).to eq('https://test.host/avatars/avatar-3.png')
         expect(contact_note.reload.data['author_contact']['image_url']).to eq(bucket_avatar(3)) # stored value untouched
       end
@@ -4154,20 +4157,25 @@ describe User, :type => :model do
         expect(session).to_not eq(false)
         expect(session.reload.data['note']['prior_contact']['image_url']).to eq("/avatars/avatar-#{sender.id % 10}.png")
 
-        sent = LogSession.process_new({'note' => {'text' => 'again', 'prior_contact' => {'name' => 'Ann', 'image_url' => 'https://staging.lingolinq.com/avatars/avatar-8.png'}}},
+        # The quote shows only to a viewer who may read the quoted note (PR #1486), so the client copy
+        # names the earlier note and the recipient reads it.
+        sent = LogSession.process_new({'note' => {'text' => 'again', 'prior_contact' => {'name' => 'Ann', 'image_url' => 'https://staging.lingolinq.com/avatars/avatar-8.png'}, 'prior_record_code' => Webhook.get_record_code(note)}},
           {user: recipient, author: sender, device: d})
         expect(sent.reload.data['note']['prior_contact']['image_url']).to eq('/avatars/avatar-8.png')
         JsonApi::Json.set_host('https://dev.lingolinq.com')
-        expect(JsonApi::Log.build_json(sent)['note']['prior_contact']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
-        expect(JsonApi::Alert.build_json(sent)['prior_author']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
+        expect(JsonApi::Log.build_json(sent, viewer: recipient)['note']['prior_contact']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
+        expect(JsonApi::Alert.build_json(sent, permissions: recipient)['prior_author']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
       end
 
       it "builds an alert whose note carries a prior_contact that is not a contact" do
         u = User.create
         d = Device.create(user: u)
+        # The quote shows only to a viewer who may read the quoted note (PR #1486), so each reply
+        # names a real earlier note and the owner reads it.
+        quoted = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier'}})
         ['x', ['a', 'b'], 7].each do |bad|
-          note = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'hello', 'prior' => 'earlier', 'prior_contact' => bad}})
-          json = JsonApi::Alert.build_json(note)
+          note = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'hello', 'prior' => 'earlier', 'prior_contact' => bad, 'prior_record_code' => Webhook.get_record_code(quoted)}})
+          json = JsonApi::Alert.build_json(note, permissions: u)
           expect(json['prior']).to eq('earlier')
           expect(json['prior_author']).to eq(nil)
         end
