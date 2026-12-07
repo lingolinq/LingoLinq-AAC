@@ -1648,7 +1648,7 @@ var UserIndexController = Controller.extend({
       var _appState = this.appState;
       var board_key = parts[0] + '/' + parts[1];
       var overlay_opts = null;
-      var cached_raw = boardDetailCache.get(board_key);
+      var cached_raw = boardDetailCache.peek(board_key); // in this session at any age (the board route serves it the same way)
       if (cached_raw) {
         var cached_record = this.store.peekAll('board').find(function(b) {
           if (!b) { return false; }

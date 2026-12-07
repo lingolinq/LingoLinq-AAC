@@ -40,7 +40,7 @@ export default Route.extend({
       }
       // Cache-first: reuse JSON prefetched by board-detail / session
       // prefetch so classic view skips a network roundtrip when possible.
-      var raw_cached = boardDetailCache.get(key) || boardDetailCache.get(lookupKey);
+      var raw_cached = boardDetailCache.serve_cached(key) || boardDetailCache.serve_cached(lookupKey); // the session copy at any age, checked in the background when old
       if (raw_cached) {
         try {
           var from_cache = _this.store.normalize('board', JSON.parse(JSON.stringify(raw_cached)));

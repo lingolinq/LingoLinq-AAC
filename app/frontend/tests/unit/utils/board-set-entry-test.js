@@ -181,7 +181,7 @@ module('Unit | Utility | board_set_entry', function(hooks) {
 
   // A4 (adversarial review of the review fixes): the routes start the revision check just before the entry reads the
   // cache; after a lapse its answer confirms the set again, so the entry waits for it instead of re-downloading.
-  test('an entry just after a lapse waits for the revision check instead of fetching the set again', async function(assert) {
+  test('an entry just after a lapse uses the loaded set without fetching it again', async function(assert) {
     assert.expect(4);
     pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
       descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
@@ -199,12 +199,12 @@ module('Unit | Utility | board_set_entry', function(hooks) {
       if (/\/api\/v1\/boards\/ex\/(home|food)$/.test(url)) { shows.push(url); return new RSVP.Promise(function() {}); }
       return undefined;
     });
-    // P2-1: an entry waits only for boards the last answer named, so there is an answer from before the lapse.
     await boardDetailCache.check_revisions({ id: '1_9' }, { force: true });
     var real_now = Date.now;
     Date.now = function() { return real_now() + 6 * 60 * 1000; };
     try {
-      assert.false(boardDetailCache.set_loaded('ex/home'), 'six minutes later the copies have lapsed');
+      // Traci 2026-12-06 (industry pattern): the set stays loaded for the session; its boards are checked in the background.
+      assert.true(boardDetailCache.set_loaded('ex/home'), 'six minutes later the set is still loaded in this session');
       boardDetailCache.check_revisions({ id: '1_9' });
       var entry = wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
       answer({ '1_1': 'h', '1_2': 'f' });
@@ -252,89 +252,27 @@ module('Unit | Utility | board_set_entry', function(hooks) {
     assert.deepEqual(requests, [], 'nothing fetched');
   });
 
-  test('a sign-out while an entry waits for the revision check starts nothing for the next session', async function(assert) {
+  // Traci 2026-12-06, the industry pattern: a set loaded in this session stays loaded at any age (its boards are checked in
+  // the background when opened); only a board that was dropped (a save, a revision change) is fetched again.
+  test('a loaded set opened again 31 minutes later is still loaded: no wait and no request', async function(assert) {
     assert.expect(3);
-    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
-      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
     await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
     requests = [];
     var shows = [];
-    var answer;
-    var checks = 0;
     chainPersistenceAjax(function(url) {
-      if (/\/board_revisions/.test(url)) {
-        checks += 1;
-        if (checks === 1) { return RSVP.resolve({ '1_1': 'h', '1_2': 'f' }); }
-        return new RSVP.Promise(function(resolve) { answer = resolve; });
-      }
+      if (/\/board_revisions/.test(url)) { return new RSVP.Promise(function() {}); }
       if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { shows.push(url); return new RSVP.Promise(function() {}); }
       return undefined;
     });
-    await boardDetailCache.check_revisions({ id: '1_9' }, { force: true }); // P2-1: the last answer named these boards
     var real_now = Date.now;
-    Date.now = function() { return real_now() + 6 * 60 * 1000; };
-    try {
-      boardDetailCache.check_revisions({ id: '1_9' });
-      var entry = boardDetailCache.load_set('ex/home');
-      boardDetailCache.clear();
-      answer({});
-      var result = await entry;
-      assert.false(result.complete);
-      assert.deepEqual(requests, [], 'no tree page for the old set');
-      assert.deepEqual(shows, [], 'no board for the old set');
-    } finally {
-      Date.now = real_now;
-    }
-  });
-
-  // P2-1, P2-3 and the hang measure (third red-team pass).
-  test('a lapsed set the last answer did not name does not wait for a check on the way', async function(assert) {
-    assert.expect(2);
-    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
-      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
-    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
-    chainPersistenceAjax(function(url) {
-      if (/\/board_revisions/.test(url)) { return new RSVP.Promise(function() {}); }
-      if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { return new RSVP.Promise(function() {}); }
-      return undefined;
-    });
-    var real_now = Date.now;
-    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    Date.now = function() { return real_now() + 31 * 60 * 1000; };
     try {
       boardDetailCache.check_revisions({ id: '1_9' });
       var started = performance.now();
       var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
-      assert.ok(performance.now() - started < 500, 'answered at once: no answer can confirm boards it never named');
-      assert.true(result.refreshing, 'the lapsed boards are fetched in the background');
-    } finally {
-      Date.now = real_now;
-    }
-  });
-
-  test('a check that does not answer holds a lapsed set for about a second at most', async function(assert) {
-    assert.expect(3);
-    pages = { 0: { root: { board: { id: '1_1', key: 'ex/home', current_revision: 'h', buttons: [] } },
-      descendants: [{ board: { id: '1_2', key: 'ex/food', current_revision: 'f', buttons: [] } }] } };
-    await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 5000 });
-    var checks = 0;
-    chainPersistenceAjax(function(url) {
-      if (/\/board_revisions/.test(url)) {
-        checks += 1;
-        return checks === 1 ? RSVP.resolve({ '1_1': 'h', '1_2': 'f' }) : new RSVP.Promise(function() {});
-      }
-      if (/\/api\/v1\/boards\/ex\/[a-z]+$/.test(url)) { return new RSVP.Promise(function() {}); }
-      return undefined;
-    });
-    await boardDetailCache.check_revisions({ id: '1_9' }, { force: true });
-    var real_now = Date.now;
-    Date.now = function() { return real_now() + 6 * 60 * 1000; };
-    try {
-      boardDetailCache.check_revisions({ id: '1_9' });
-      assert.strictEqual(checks, 2, 'a second check is on the way and never answers');
-      var started = performance.now();
-      var result = await wait_for_set(boardDetailCache, 'ex/home', { budget_ms: 3000 });
-      assert.ok(performance.now() - started < 2000, 'not the whole 3 s budget');
-      assert.true(result.refreshing, 'then the lapsed boards are fetched in the background');
+      assert.true(result.complete, 'still loaded');
+      assert.ok(performance.now() - started < 500, 'at once');
+      assert.deepEqual(requests.concat(shows), [], 'no page and no board fetched');
     } finally {
       Date.now = real_now;
     }

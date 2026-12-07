@@ -123,7 +123,7 @@ export default Route.extend({
     // routes/user/board-alt.js. We keep our own raw-JSON cache because
     // _build_from_raw needs the raw response shape (Ember Data hydration
     // is bypassed for speed on the plain-object render path).
-    var cached_raw = boardDetailCache.get(board_key);
+    var cached_raw = boardDetailCache.serve_cached(board_key); // the session copy at any age, checked in the background when old
     var cached_record = null;
     if (cached_raw) {
       cached_record = this.store.peekAll('board').find(function(b) {
@@ -663,7 +663,7 @@ export default Route.extend({
     var nav = { board_key: board_key, memory_raw: boardDetailCache.peek(board_key), failures: [], served: false };
     this._board_nav = nav;
     boardDetailCache.check_revisions(this.appState.get('currentUser')); // background, at most once per 5 minutes: utils/board_detail_cache.js _check_revisions
-    var confirming = boardDetailCache.await_confirmation(board_key); return (confirming ? confirming.then(function() { return _this._model_from_cache_or_server(params, nav); }) : this._model_from_cache_or_server(params, nav)).then(function(result) { // after idle minutes, the check just started can confirm the cached copy (1 s at most); otherwise the request starts in this turn, as before
+    return this._model_from_cache_or_server(params, nav).then(function(result) {
       if(!result || !result.error) {
         // A memory hit with no connection is a copy too, as far as its pictures go.
         return (nav.answered || persistence.get('online') !== false) ? result : within(load_copy_images(_this.persistence, _this.get('_raw_board_data') || {}), _this.device_read_wait).then(function() { return result; });

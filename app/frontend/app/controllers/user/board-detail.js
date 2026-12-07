@@ -2104,7 +2104,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       if(_this._board_detail_images && _this._board_detail_images.length) {
         raw.images = _this._board_detail_images;
       } else {
-        var cached_raw = boardDetailCache.get(raw.key || raw.id);
+        var cached_raw = boardDetailCache.peek(raw.key || raw.id); // pictures from the session copy, at any age
         if(cached_raw && cached_raw.images && cached_raw.images.length) {
           raw.images = cached_raw.images;
         }
@@ -5798,7 +5798,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         // from prior folder navigation (or another phrase walk). Cache
         // hit = skip the network entirely. On cache miss we still fetch,
         // but we populate the cache so future folder navigation hits.
-        var cached_sub = boardDetailCache.get(lookup);
+        var cached_sub = boardDetailCache.peek(lookup); // the session copy, at any age
         if(cached_sub) {
           walk(cached_sub, depth - 1);
           return;
@@ -8754,7 +8754,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
           // The model hook will then also hit the cache for an instant
           // navigation with zero network. Wrapped in actionLock so rapid
           // taps don't queue duplicate transitions.
-          var cached_raw = boardDetailCache.get(lookup);
+          var cached_raw = boardDetailCache.peek(lookup); // in this session at any age: the route opens it from the cache and checks it in the background
           if(cached_raw && cached_raw.key && cached_raw.key.indexOf('/') !== -1) {
             actionLock.run('board-link:' + (_this.get('model.key') || _this.get('model.id') || 'board-detail') + ':' + cached_raw.key, function() {
               _this._push_nav_history();

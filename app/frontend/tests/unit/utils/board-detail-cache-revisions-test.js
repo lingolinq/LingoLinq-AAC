@@ -5,6 +5,7 @@ import boardDetailCache from 'frontend/utils/board_detail_cache';
 import { setupTest } from '../../helpers';
 import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
 import { restoreStubs } from '../../helpers/jasmine';
+import { waitUntil } from '@ember/test-helpers';
 
 /* Stage B of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md): a cached board in the
  * home, sidebar or starred sets stays usable until the server reports a new current_revision for it
@@ -149,47 +150,44 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(requests.length, 2, 'the next check is not put off by the jump');
   });
 
-  // Modern idle tap (Traci 2026-12-06): after more than 5 idle minutes a tap found the board lapsed before the check
-  // it starts could answer, and fetched it again. await_confirmation lets the route wait (1 s at most) for that answer.
-  test('await_confirmation: a lapsed board the last answer named is usable once the check on the way confirms it', async function(assert) {
-    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
-    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
-    await boardDetailCache.check_revisions(user, { force: true });
-    later(6);
-    assert.strictEqual(boardDetailCache.get('example/home'), null, 'lapsed after 6 idle minutes');
-    var release;
-    answer = function() { return new RSVP.Promise(function(resolve) { release = function() { resolve({ '1_20': 'r1', 'example/home': 'r1' }); }; }); };
-    boardDetailCache.check_revisions(user);
-    var waiting = boardDetailCache.await_confirmation('example/home');
-    release();
-    await waiting;
-    assert.ok(boardDetailCache.get('example/home'), 'confirmed again: served from the cache');
-  });
-
-  test('await_confirmation: a lapsed board the last answer did not name does not wait', async function(assert) {
+  // Traci 2026-12-06, the industry pattern (stale-while-revalidate): within a session a cached board opens at once at any
+  // age; a copy past 5 minutes is checked in the background (the revisions check for boards it covers, a quiet fetch for
+  // the rest), and a changed board is replaced for the next open.
+  test('serve_cached: a board past 5 minutes opens at once and is fetched again in the background', async function(assert) {
+    var shows = [];
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/public\/other$/.test(url)) { shows.push(url); return RSVP.resolve({ board: { id: '1_90', key: 'public/other', current_revision: 'p2', buttons: [] } }); }
+      return undefined;
+    });
     boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] });
-    answer = function() { return RSVP.resolve({ '1_20': 'r1' }); };
-    await boardDetailCache.check_revisions(user, { force: true });
-    later(6);
-    answer = function() { return new RSVP.Promise(function() {}); };
-    boardDetailCache.check_revisions(user);
-    var started = performance.now();
-    await boardDetailCache.await_confirmation('public/other');
-    assert.ok(performance.now() - started < 300, 'answered at once: the check cannot confirm it');
+    later(31);
+    var raw = boardDetailCache.serve_cached('public/other');
+    assert.strictEqual((raw || {}).current_revision, 'p1', 'the session copy, at once');
+    assert.strictEqual(shows.length, 1, 'one background request');
+    await waitUntil(function() { return (boardDetailCache.peek('public/other') || {}).current_revision === 'p2'; }, { timeout: 2000 });
+    assert.strictEqual(boardDetailCache.serve_cached('public/other').current_revision, 'p2', 'the next open has the server copy');
+    assert.strictEqual(shows.length, 1, 'no second request for a copy just fetched');
   });
 
-  test('await_confirmation: a check that does not answer is waited for about a second at most', async function(assert) {
+  test('serve_cached: a board the last answer named is left to the revisions check', async function(assert) {
+    var shows = [];
+    chainPersistenceAjax(function(url) { if (/\/api\/v1\/boards\/example\/home$/.test(url)) { shows.push(url); return RSVP.resolve({}); } return undefined; });
     boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
     answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
     await boardDetailCache.check_revisions(user, { force: true });
-    later(6);
-    answer = function() { return new RSVP.Promise(function() {}); };
-    boardDetailCache.check_revisions(user);
-    var started = performance.now();
-    await boardDetailCache.await_confirmation('example/home');
-    var took = performance.now() - started;
-    assert.ok(took >= 800, 'waited for the check (' + Math.round(took) + ' ms)');
-    assert.ok(took < 2000, 'then gave up after about a second');
+    later(31);
+    assert.ok(boardDetailCache.serve_cached('example/home'), 'opens at once');
+    assert.strictEqual(shows.length, 0, 'no board request');
+  });
+
+  test('serve_cached: a fresh copy makes no request, and a dropped copy is not served', async function(assert) {
+    var shows = [];
+    chainPersistenceAjax(function(url) { if (/\/api\/v1\/boards\/public\/fresh$/.test(url)) { shows.push(url); return RSVP.resolve({}); } return undefined; });
+    boardDetailCache.set({ id: '1_91', key: 'public/fresh', current_revision: 'q1', buttons: [] });
+    assert.ok(boardDetailCache.serve_cached('public/fresh'), 'fresh copy served');
+    assert.strictEqual(shows.length, 0, 'no request');
+    boardDetailCache.invalidate('public/fresh');
+    assert.strictEqual(boardDetailCache.serve_cached('public/fresh'), null, 'a dropped copy is gone');
   });
 
   test('offline, no request is made', async function(assert) {

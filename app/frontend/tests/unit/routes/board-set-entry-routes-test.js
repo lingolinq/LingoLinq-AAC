@@ -237,6 +237,73 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // Review F1 on 7e1b80c5b: a tap waiting on the revision check (idle) that is overtaken by another tap must not write its
+  // board as the grid source when the check answers.
+  test('a tap waiting on the revision check, overtaken by another, does not replace the board on screen', async function(assert) {
+    assert.expect(2);
+    var user = EmberObject.create({ id: '1_5', user_name: 'me' });
+    this.appState.set('currentUser', user);
+    var checks = 0;
+    var release;
+    this.handlers.push(function(url) {
+      if (/\/board_revisions/.test(url)) {
+        checks += 1;
+        if (checks === 1) { return RSVP.resolve({ '1_6': 'ra', 'me/a': 'ra' }); }
+        return new RSVP.Promise(function(resolve) { release = function() { resolve({ '1_6': 'ra', 'me/a': 'ra' }); }; });
+      }
+      return undefined;
+    });
+    var store = this.owner.lookup('service:store');
+    var a = board('me/a', '1_6'); a.current_revision = 'ra';
+    boardDetailCache.set(a);
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(a))));
+    await boardDetailCache.check_revisions(user, { force: true });
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 31 * 60 * 1000; };
+    try {
+      var b = board('me/b', '1_9');
+      boardDetailCache.set(b);
+      store.push(store.normalize('board', JSON.parse(JSON.stringify(b))));
+      var first = this.route.model({ boardname: 'a' }, HOP_MODERN);
+      await this.route.model({ boardname: 'b' }, HOP_MODERN);
+      assert.strictEqual(this.route.get('_raw_board_data.key'), 'me/b', 'b is the board on screen');
+      release();
+      await first;
+      assert.strictEqual(this.route.get('_raw_board_data.key'), 'me/b', 'the overtaken tap did not replace it');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
+  // Traci 2026-12-06, the industry pattern: a board outside the checked sets, 31 idle minutes later, opens from the cache
+  // at once and is fetched again in the background, not before it shows.
+  test('a tap 31 idle minutes later opens the cached board at once and refreshes it in the background', async function(assert) {
+    assert.expect(3);
+    var store = this.owner.lookup('service:store');
+    var raw = board('me/board', '1_7');
+    raw.current_revision = 'r1';
+    boardDetailCache.set(raw);
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    this.handlers.push(function(url) {
+      if (/\/boards\/me\/board$/.test(url)) { return RSVP.resolve({ board: raw }); }
+      return undefined;
+    });
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 31 * 60 * 1000; };
+    try {
+      var before = this.requests.length;
+      var record = await this.route.model({ boardname: 'board' }, HOP_MODERN);
+      var sent = this.requests.slice(before);
+      assert.strictEqual(record ? record.get('key') : null, 'me/board', 'opened from the cache');
+      assert.deepEqual(sent.filter(function(u) { return /tree\?/.test(u); }), [], 'no root or tree request before it showed');
+      assert.strictEqual(sent.filter(function(u) { return /\/boards\/me\/board$/.test(u); }).length, 1, 'one background refresh');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

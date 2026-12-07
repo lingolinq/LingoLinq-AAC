@@ -1174,6 +1174,11 @@ export default {
     return entry ? entry.raw : null;
   },
 
+  // The session copy at once, whatever its age, checked in the background when old; see _serve_cached.
+  serve_cached: function(key_or_id) {
+    return _serve_cached(this, key_or_id);
+  },
+
   // Asks the server which boards of the user's home, sidebar and starred sets changed; see _check_revisions.
   check_revisions: function(user, opts) {
     return _check_revisions(user, opts);
@@ -1187,12 +1192,6 @@ export default {
   // Loads the whole set under this top board into the cache; see _load_set.
   load_set: function(key, opts) {
     return _load_set(this, key, opts);
-  },
-
-  // A promise that waits (1 s at most) for an in-flight revision check that can confirm this lapsed board, or null when
-  // there is nothing to wait for; see _await_confirmation.
-  await_confirmation: function(key_or_id) {
-    return _await_confirmation(key_or_id);
   }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
@@ -1426,27 +1425,7 @@ function _set_unreachable(key, inflight_key, budget_ms) {
 function _set_loaded(key) {
   var members = key && _loaded_sets[key];
   if (!members || !members.length) { return false; }
-  return members.every(function(k) { return !!_is_fresh(_lookup(k)); });
-}
-/* A4: the routes start the revision check just before the entry reads the cache (check_revisions, then model); after a
-   lapse its answer usually confirms the set again, so the entry waits for it (wait_for_set's budget still bounds the
-   wait) instead of fetching every member again. _check_revisions never rejects. */
-function _load_set(cache, key, opts) {
-  // Only a set loaded before whose boards are no longer usable can be confirmed by the answer; nothing else waits (F1).
-  var pending = (key && _is_online() && _revisions_check && _answer_can_confirm(key)) ? _revisions_check : null;
-  var generation = _cache_generation;
-  var go = function() { return generation === _cache_generation ? _load_set_now(cache, key, opts) : { complete: false }; }; // not across a sign-out (F2)
-  return pending ? _settled_within(pending, REVISIONS_WAIT_MS).then(go, go) : go();
-}
-/* P2-1 (third red-team pass): the answer can confirm a lapsed board only if the last answer named it at the revision
-   the copy still has (a board dropped by a save or a revision change, or outside the home, sidebar and starred sets,
-   stays missing whatever the answer says). Even then the entry waits at most REVISIONS_WAIT_MS, so a silent server
-   costs about a second, not 8. */
-var REVISIONS_WAIT_MS = 1000;
-function _answer_can_confirm(key) {
-  var members = _loaded_sets[key];
-  if (!members || _set_loaded(key)) { return false; }
-  return members.every(function(k) { var entry = _lookup(k); return _is_fresh(entry) || _named_at_revision(entry); });
+  return members.every(function(k) { return !!_lookup(k); }); // in this session, at any age (see _serve_cached); a dropped board is gone
 }
 // A whole set from page 0 holds every member's own sub-boards, so none of them needs its own tree warm on a tap. An earlier
 // root-only copy (the sign-in prefetch caches each owned board alone) kept its mark, because a bare set() keeps a fresh
@@ -1459,26 +1438,22 @@ function _named_at_revision(entry) {
   var rev = entry && entry.raw && entry.raw.current_revision;
   return !!rev && (_confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev);
 }
-/* MODERN IDLE TAP (Traci 2026-12-06; seen in the app after a real 6-minute idle). After more than TTL_MS without a
-   check, a tap found its board lapsed: the route reads the cache right after starting the check (routes/user/
-   board-detail.js model), so the folder was fetched again although the answer, a moment later, confirms it. The route
-   waits on this first: at most REVISIONS_WAIT_MS, and only when the check can confirm the board. */
-function _await_confirmation(key_or_id) {
+/* WITHIN A SESSION, OPEN AT ONCE AND CHECK IN THE BACKGROUND (Traci 2026-12-06: the industry pattern, stale-while-
+   revalidate; AAC vocabulary must always be available). A board cached in this session opens from the cache at any age.
+   A copy past TTL_MS that the last revisions answer named at its revision is left to that check (the routes start it on
+   every open, at most every REVISIONS_CHECK_GAP_MS; a changed board is dropped, so the next open fetches it); any other
+   old copy is fetched again in the background and replaced for the next open. Redrawing a board while it is on screen
+   is stage E. `get` keeps the 5-minute rule for every other reader. */
+function _serve_cached(cache, key_or_id) {
   var entry = key_or_id && _lookup(key_or_id);
-  if (!entry || !_revisions_check || !_is_online() || _is_fresh(entry) || !_named_at_revision(entry)) { return null; } // nothing to wait for: the caller goes on in the same turn, as before
-  return _settled_within(_revisions_check, REVISIONS_WAIT_MS);
+  if (!entry || !entry.raw) { return null; }
+  if (!_is_fresh(entry) && !_named_at_revision(entry) && _is_online()) { _fetch_board(cache, entry.key || entry.id); }
+  return entry.raw;
 }
-function _settled_within(promise, ms) {
-  return new RSVP.Promise(function(resolve) {
-    var timer = setTimeout(function() { timer = null; resolve(); }, ms);
-    var done = function() { if (timer) { clearTimeout(timer); timer = null; resolve(); } };
-    promise.then(done, done);
-  });
-}
-function _load_set_now(cache, key, opts) {
+function _load_set(cache, key, opts) {
   if (!key || !_is_online()) { return RSVP.resolve({ complete: false }); }
   var budget_ms = opts && opts.budget_ms;
-  var generation = _cache_generation;
+  var generation = _cache_generation; // the follow-on after a running warm does not start a set load across a sign-out
   if (_set_loaded(key)) { return RSVP.resolve({ complete: true }); }
   var inflight_key = 'full-tree:' + key;
   var max_pages = capabilities.mobile ? SET_MAX_PAGES_MOBILE : SET_MAX_PAGES;
@@ -1532,7 +1507,7 @@ import { wait_for_set, SET_ENTRY_BUDGET_MS } from './board_set_entry'; // last, 
    stores them) when there are few, otherwise the whole tree again. Shares _inflight, so a board already on the way is
    not asked for twice; stops if the app that asked is gone or the cache was cleared. */
 function _refresh_members(cache, key, members, max_pages) {
-  var missing = members.filter(function(k) { return !_is_fresh(_lookup(k)); });
+  var missing = members.filter(function(k) { return !_lookup(k); });
   if (!missing.length) { return; }
   var full_key = 'full-tree:' + key;
   if (missing.length > SET_REFRESH_ALONE_MAX) {
@@ -1544,17 +1519,21 @@ function _refresh_members(cache, key, members, max_pages) {
     }
     return;
   }
+  missing.forEach(function(k) { _fetch_board(cache, k); });
+}
+// One board from the server into the cache and the store (GET /api/v1/boards/:key), in the background. Shares _inflight,
+// so a board already on the way is not asked for twice; drops the answer if the app that asked is gone or the cache was
+// cleared (sign-out). A set() replaces an entry that is no longer fresh, so the answer also renews an old copy.
+function _fetch_board(cache, k) {
+  if (!k || _inflight[k]) { return; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
-  missing.forEach(function(k) {
-    if (_inflight[k]) { return; }
-    var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
-      if (owner_gone(owner) || generation !== _cache_generation) { return; }
-      var raw = normalize_board_payload(data);
-      if (raw) { cache.set(raw); _push_board_to_store(raw); }
-    }, function() { });
-    _inflight[k] = p;
-    var _clear = function() { if (_inflight[k] === p) { delete _inflight[k]; } };
-    p.then(_clear, _clear);
-  });
+  var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
+    if (owner_gone(owner) || generation !== _cache_generation) { return; }
+    var raw = normalize_board_payload(data);
+    if (raw) { cache.set(raw); _push_board_to_store(raw); }
+  }, function() { });
+  _inflight[k] = p;
+  var _clear = function() { if (_inflight[k] === p) { delete _inflight[k]; } };
+  p.then(_clear, _clear);
 }
