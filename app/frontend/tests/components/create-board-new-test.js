@@ -1616,5 +1616,29 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(cell(c, 'ball').finding).toEqual(false);
       expect(cell(c, 'ball').image_url).toEqual(null);
     });
+
+    // A search that failed once is tried again on the next lookup (_lookup_label_images_with_english),
+    // so the tile says it is finding an image during that retry, then shows the square if it fails again.
+    itAsync('shows finding while a failed search is retried', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'ball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.ball.reject({ status: 503 });
+      await first;
+      expect(cell(c, 'ball').finding).toEqual(false);
+      var retry = c._lookup_label_images();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.ball.reject({ status: 503 });
+      await retry;
+      expect(cell(c, 'ball').finding).toEqual(false);
+    });
   });
 });

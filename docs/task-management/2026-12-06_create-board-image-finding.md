@@ -64,3 +64,18 @@ substitute, not the canonical `/adversary-review`. Each finding checked before a
   promise would leave the count up; not reachable today (both calls return RSVP promises).
 - The labels hidden under the delete buttons on narrow phone tiles look the same with and without this
   change; not caused by it.
+
+## Codex review on #1491 (2026-12-07)
+
+Both P2 findings checked against the code and fixed:
+
+- CONFIRMED: with the Black symbol background, `.symbol_background_black .md-board-detail-symbol-card` forces
+  the card to `#000`, so the navy spinner and text were nearly invisible. The finding text joins the existing
+  black-mode label rule (white at 0.9), and the spinner gets white borders in a rule next to it. Seen in the
+  browser at 820px: card `rgb(0,0,0)`, text and spinner `rgba(255,255,255,0.9)`.
+- CONFIRMED: a search that failed once is retried on the next lookup (`create-board-new.js`
+  `_lookup_label_images_with_english`, `tries < 2`), and its tile showed the square during the retry because
+  `finding` required no `_label_images` entry. `finding` now also covers a failed entry with one try. New test
+  "shows finding while a failed search is retried": red before, green after. A Save lookup (`skip_failed`)
+  does not retry, so during a Save the once-failed tile says "Finding image..." until that lookup ends.
+- Create-board tests: 140 of 140. Lint gate new=0; template lint clean.

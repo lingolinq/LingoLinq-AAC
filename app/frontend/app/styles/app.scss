@@ -74918,9 +74918,16 @@ span.md-board-detail-modeling-btn--badge {
 }
 .symbol_background_black .md-board-detail-symbol-card__label,
 .symbol_background_black .md-board-detail-symbol-card__label-input,
-.symbol_background_black .md-board-detail-symbol-card__text-symbol {
+.symbol_background_black .md-board-detail-symbol-card__text-symbol,
+.symbol_background_black .md-board-detail-symbol-card__finding-text {
   background: transparent;
   color: rgba(255, 255, 255, 0.9) !important;
+}
+/* The "Finding image..." spinner (create-board-new.hbs `cell.finding`) is navy on light cards; on
+   the black card it is drawn in white like the label. */
+.symbol_background_black .md-board-detail-symbol-card__finding-spinner {
+  border-color: rgba(255, 255, 255, 0.25);
+  border-top-color: rgba(255, 255, 255, 0.9);
 }
 .high_contrast .md-board-detail-symbol-card__label,
 .high_contrast .md-board-detail-symbol-card__label-input {

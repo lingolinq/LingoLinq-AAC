@@ -1174,7 +1174,7 @@ export default Component.extend({
           is_duplicate: is_duplicate,
           no_category: no_category,
           bg_style: bg_style,
-          image_url: image_url, uploading: !!(label && (this.get('_uploading_labels') || {})[label.toLowerCase()]), finding: !!(label && !image_entry && (this.get('_image_lookup_waiting') || this.get('_image_lookups_running') > 0)), // the drop spinner (_set_label_uploading); "finding an image" (_lookup_label_images)
+          image_url: image_url, uploading: !!(label && (this.get('_uploading_labels') || {})[label.toLowerCase()]), finding: !!(label && (!image_entry || (image_entry.failed && (image_entry.tries || 1) < 2)) && (this.get('_image_lookup_waiting') || this.get('_image_lookups_running') > 0)), // the drop spinner (_set_label_uploading); "finding an image" (_lookup_label_images), including the one retry of a failed search
           // A near-white POS fill (conjunction/article) counts as no
           // color visually, so the template adds the `--no-color` class
           // and the preview's flat-card rule kicks in. Painted cells
