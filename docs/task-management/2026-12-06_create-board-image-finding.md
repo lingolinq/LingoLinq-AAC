@@ -99,3 +99,20 @@ Verdict: ship with follow-ups; none blocking. Each follow-up checked, then fixed
   Measured: hidden at 820px x 12 and 8 columns and at 375px x 6; shown unclipped at 820px x 6, 1024px x 7,
   1280px x 6 and 8; no vertical overflow with 10 to 12 rows.
 - Create-board tests: 141 of 141. Lint gate new=0; template lint clean.
+
+## Canonical /review-pr on #1491 at f5fde05d2 (2026-12-07)
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1491 at f5fde05d27a824227461b65ab0eaf519288c687f` (PII preflight exit 0).
+Verdict: approve with follow-ups; none blocking. Each checked:
+
+- Fixed, CONFIRMED by structure: the fallback for browsers without container queries sat inside the 640px
+  block, so an older iPad above 640px would clip the text again. The fallback is now at every width: those
+  browsers get the spinner alone. Not tested on an old Safari; Chromium measurements unchanged (hidden at
+  820px x 12 and 375px x 6, shown at 820px x 6).
+- Recorded, not changed: during Save (`skip_failed`) a once-failed tile says "Finding image..." though Save
+  does not retry it (noted above; lasts one lookup).
+- REFUTED: `_image_lookup_waiting` sticking after a cancel elsewhere. The only other cancel of
+  `_label_images_debounce` is in `_ensure_label_images_before_save`, which always calls the wrapper.
+- REFUTED: high contrast. No `.high_contrast` rule changes the card background (only folder placeholders),
+  so the navy text holds; high contrast on the Black background is covered by the black-mode rules.
+- REFUTED: `key="finding_image"` quoting. All 189 `key=` attributes in `create-board-new.hbs` use double quotes.

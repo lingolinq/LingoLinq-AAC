@@ -75129,8 +75129,15 @@ span.md-board-detail-modeling-btn--badge {
   color: $la-navy;
   overflow-wrap: break-word;
 }
-/* Too narrow for "Finding image..." on two lines: the spinner shows alone, the text stays for screen readers. */
+/* Too narrow for "Finding image..." on two lines: the spinner shows alone, the text stays for screen readers.
+   A browser without container queries (Safari before 16, still on older iPads) cannot tell the tile's
+   width, so it always gets the spinner alone. */
 @container (max-width: 55px) {
+  .md-board-detail-symbol-card__finding-text {
+    @include aac-sr-only;
+  }
+}
+@supports not (container-type: inline-size) {
   .md-board-detail-symbol-card__finding-text {
     @include aac-sr-only;
   }
@@ -79245,14 +79252,6 @@ span.md-board-detail-modeling-btn--badge {
   }
   .md-board-detail-symbol-card__image {
     min-height: 24px;
-  }
-  /* Phone tiles are too narrow for the "Finding image..." text (a first draft clipped to "indin best nage"
-     in a 6-column preview at 375px). Browsers with container queries hide it by tile width (the
-     `@container` rule after `__finding-text`); this covers the older ones. */
-  @supports not (container-type: inline-size) {
-    .md-board-detail-symbol-card__finding-text {
-      @include aac-sr-only;
-    }
   }
   .md-board-detail-edit-btn {
     padding: 8px 14px;
