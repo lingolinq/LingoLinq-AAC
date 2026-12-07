@@ -47,7 +47,7 @@ Also: the workflow header's variable list did not name the variable (same lines 
   released. So after that release the set of events is closed: it can only shrink in relevance.
 - A decline already schedules export-then-delete at once (`user.rb:935-938`). The sweep is the
   retry for a decline whose export failed (#903 stops deletion on a failed export).
-  A decline can only happen before the request's deadline (`user.rb:890-896`), 14 days after the
+  A decline can only happen before the request's deadline (`user.rb:884-890`), 14 days after the
   start, so a failed export gets daily retries for about 76 days, then drops out of discovery for
   good while the account is still due. CONFIRMED.
 
