@@ -135,8 +135,22 @@ also matched "env vars." in an existing log line). Both corrected and verified b
   listed follow-up, not rewritten.
 - Lesson added to `learnings-archive/2026-12.md`.
 
+## PR #1502 (opened 2026-12-07)
+
+- Red-team review of the fix code before push (at `2cbddec15`): 4 findings, checked against the
+  code. Fixed in `c652eedb9`: the staging 06 UTC note, the report-mode log hint, the two test
+  gaps, the lesson wording. Not fixed, by Traci's decision: a retry cap for an export that keeps
+  failing (documented as a precondition to enabling, listed in the PR body).
+- Develop merged in (`a4225efec`); the one conflict, in `learnings-archive/2026-12.md`, kept both
+  sides.
+- Senior-dev `/review-pr` at `888e34348` (PII preflight passed), posted to the PR: approve with
+  comments. Its Medium: the mode notice came from the assemble step, but only the scheduler step
+  (which runs only when `DEPLOY_WORKER` is `true`) applies the mode. Fixed: the notice now comes
+  from the scheduler step after the read-back. Red first (4 examples), green (73 in `spec/config/`),
+  falsified by printing it before the check (1 failure).
+
 ## What remains
 
-1. Adversary review of the fix code (Traci's rule: before asking to push).
-2. `/pr-preflight`, then push and open the PR (Traci's OK), dual review, Codex review.
+1. Red-team pass on the PR (second half of the dual review), then push and post it.
+2. Codex connector review on the final head.
 3. Item 4, the production dry run: an operator step after merge and release. Not run.
