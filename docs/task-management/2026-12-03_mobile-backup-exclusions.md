@@ -757,3 +757,17 @@ delete `scripts/speak-label-size-qa.mjs`, which asserted the retired "labels nev
   - sign-in, offline/media and board sizing are untouched since the round-5 approval.
 - Both round-6 passes asked for the same fix, ` */` back on app.scss:1301. 50dd0a84b makes exactly that change; its
   only app change against bb0df7bfc is that line, and the compiled CSS has `overflow-x: hidden !important` back.
+
+## 2026-12-06: Codex P2 on #1490, `@property --topbar-height`
+
+- **Finding (Codex, verified):** `controllers/board/index.js` `_updateFromSpeakBarResize` read `--topbar-height` with `parseFloat`. This branch made `:root`'s value `calc(68px + var(--safe-top))` and registered it with `@property` so it resolves to px. Safari and WKWebView before 16.4 (the app's deployment target is iOS 14.0) and Firefox before 128 have no `@property`, so the read got text, then NaN, then the `header_height` size preference. That is a regression against develop, which had a literal `68px`.
+- **Effect (Low):** in speak mode, `extra_header_height` / `--speak-bar-extra` came out about one status-bar height too large on notched phones. On the Basic board the `#sidebar` / `#sidebar_tease` margin shifts down; on the older board page the grid height is off. `computeHeight` on board-alt cancels `extra`. No data or flow impact.
+- **Red-team review** (adversary-local, read-only): real, Low. The fix is safe. Removing `@property` changes no CSS consumer: every setter is a valid length, `:root` always defines the property, and nothing transitions it. A probe in `body` reads the same `:root` value as `documentElement`. There is no ResizeObserver loop.
+- **Fix:**
+  - `utils/safe_area.js` `topbar_px()` measures the variable with the same probe as `safe_top_px()`.
+  - The controller read uses it (line-count neutral).
+  - The `@property` block is removed.
+- **Tests:**
+  - `tests/unit/controllers/board-index-speak-bar-extra-test.js` passed with `@property` present, went red with `@property` removed and `parseFloat` kept (Chrome then behaves like iOS 16.3), and passes with `topbar_px`.
+  - `safe-area-test` gains a `topbar_px` case.
+  - Related filter: 14/14.

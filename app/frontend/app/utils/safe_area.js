@@ -11,6 +11,13 @@ export function safe_sides_px() {
   return measure('height: 0; width: calc(var(--safe-left, 0px) + var(--safe-right, 0px));', 'width');
 }
 
+// app.scss's :root `--topbar-height` (68px plus the status bar) in pixels. It holds calc(), which reads back as
+// text wherever CSS @property is missing (Safari and the iOS WebView before 16.4), so it is measured too. The
+// probe sits in body, which inherits :root's value, not #within_ember's per-layout overrides.
+export function topbar_px() {
+  return measure('width: 0; height: var(--topbar-height, 0px);', 'height');
+}
+
 function measure(size_css, dimension) {
   if(typeof document === 'undefined' || !document.body) { return 0; }
   var probe = document.createElement('div');

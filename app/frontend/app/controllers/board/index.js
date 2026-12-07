@@ -8,7 +8,7 @@ import editManager, { fastHtmlHasRenderableContent } from '../../utils/edit_mana
 import LingoLinq from '../../app';
 import capabilities from '../../utils/capabilities';
 import { buttonSpacingScaledHalfPx, buttonBorderPx } from '../../utils/display_prefs';
-import { safe_top_px, safe_sides_px } from '../../utils/safe_area';
+import { safe_top_px, safe_sides_px, topbar_px } from '../../utils/safe_area';
 import { inject as service } from '@ember/service';
 import i18n from '../../utils/i18n';
 import modal from '../../utils/modal';
@@ -704,9 +704,9 @@ export default Controller.extend(prefClasses, {
     var innerHeader = document.getElementById('inner_header');
     if (!innerHeader || !this.appState.get('speak_mode')) { return; }
     var actualHeight = innerHeader.offsetHeight;
-    var topbarHeight = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--topbar-height')
-    ) || this.appState.get('header_height') || 0;
+    // :root's --topbar-height, measured (utils/safe_area.js): its calc() does not parseFloat on iOS < 16.4.
+    var topbarHeight = topbar_px()
+      || this.appState.get('header_height') || 0;
     var extra = Math.max(0, actualHeight - topbarHeight);
     // The element that actually overlays the content is the fixed outer
     // <header> (position: fixed, top: 0 — see _header_sizing.scss and

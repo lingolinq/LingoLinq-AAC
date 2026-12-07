@@ -479,13 +479,6 @@ body.ll-layout-focused #within_ember .md-card--attention .md-attention__all:focu
 }
 
 /* Standard app layout (bento page with bottom navbar) – used for padding and fixed bars */
-/* Registered as a length so its computed value is resolved px ("127px", not "calc(68px + 59px)"):
-   controllers/board/index.js reads it with parseFloat to size the speak bar. */
-@property --topbar-height {
-  syntax: '<length>';
-  inherits: true;
-  initial-value: 68px;
-}
 :root {
   /* The status bar's height when the app runs edge to edge (the iOS and Android shells set
      viewport-fit=cover); 0 in a browser. Every --topbar-height below includes it, so whatever
