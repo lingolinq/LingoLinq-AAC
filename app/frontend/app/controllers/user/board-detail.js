@@ -8445,7 +8445,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     set_as_home: function() { if(this._blocked_on_device_copy()) { return; }
       this._close_options_menu();
       var board = this.get('model');
-      modal.open('set-as-home', {board: board});
+      modal.open('set-as-home', {board: board}).then(function(res) { if(res && res.updated) { modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true); } }, function() { }); // as Basic's opener says it (controllers/application.js#setAsHome)
     },
 
     add_to_sidebar: function() {

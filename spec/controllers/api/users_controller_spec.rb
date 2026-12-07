@@ -4612,6 +4612,80 @@ describe Api::UsersController, :type => :controller do
       expect(json['alert']).to_not eq(nil)
       expect(json['alert'].length).to eq(0)
     end
+
+    it "does not show a supervisor the quoted message from a privately logged communicator's log" do
+      token_user
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      User.link_supervisor_to_user(@user, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "does not show the quoted private message to an admin acting as the communicator" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      request.headers['X-As-User-Id'] = communicator.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "judges the quote by the supervisor an admin acts as, not by the admin" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      supervisor = User.create
+      co_supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(co_supervisor, communicator)
+      cd = Device.create(user: communicator)
+      td = Device.create(user: co_supervisor)
+      quoted = LogSession.create(user: co_supervisor, author: co_supervisor, device: td, log_type: 'note', data: {'note' => {'text' => 'co-supervisor words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'co-supervisor words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      expect(LogSession.saved_quote_readable?(LogSession.last, @user.reload)).to eq(true)
+      request.headers['X-As-User-Id'] = supervisor.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "still shows the quoted message to the communicator and to a supervisor who may read it" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => @user.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('earlier words')
+
+      communicator = User.create
+      User.link_supervisor_to_user(@user, communicator)
+      cd = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'note' => {'text' => 'readable words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'readable words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('readable words')
+    end
   end
 
   describe "GET ws_settings" do
