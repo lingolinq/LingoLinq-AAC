@@ -230,3 +230,16 @@ an in-flight mark set in a `.then` lets a duplicate in (mutant: async mark); lan
 non-reserved slots busy (mutant: no reserved slot); `invalidate` after send drops the answer (mutant: no stamp check);
 `reset` rejects queued and drops in-flight (mutant: no generation check); different identity never joins (mutant:
 identity dropped from the key). U2-U5 tests are written with each unit.
+
+## U1: the queue module (2026-12-07)
+
+- `app/frontend/app/utils/board_download_queue.js` (`create_queue`), tests in
+  `app/frontend/tests/unit/utils/board-download-queue-test.js` (13). Written test-first against the proposal's API; a
+  new module's "red" is an import failure, so the proof each test can fail is the mutant pass below.
+- Green: 13/13 new + the 9 existing `board download` tests (one test build, `--filter "Utility | board download"`).
+  eslint clean on both files.
+- Falsified, each mutant built and run alone: raw-string slot (no aliases), in-flight mark set in a `.then`,
+  identity dropped from the slot, no reserved slot, no lane bump on rejoin, `promote` no-op, `on_start` at enqueue,
+  no invalidate check, no generation check, a failure that keeps its slot, hints ignored. All 11 turned their own
+  test red; module restored from my copy and re-run green.
+- Not wired to anything yet (U2 onward).
