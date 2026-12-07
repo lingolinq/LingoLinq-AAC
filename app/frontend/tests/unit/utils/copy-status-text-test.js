@@ -17,10 +17,13 @@ module('Unit | Utility | copy status text', function() {
     assert.strictEqual(copy_status_text({ sub_status: 'replacing links to 1_42, 3 left' }), 'Connecting the copied boards: 3 left');
   });
 
-  test('a minutes estimate is added when there is one', function(assert) {
-    assert.strictEqual(copy_status_text({ sub_status: 'copying_boards', minutes_estimate: 4 }), 'Copying the boards... About 4 minutes to go.');
-    assert.strictEqual(copy_status_text({ sub_status: 'copying_boards', minutes_estimate: 1 }), 'Copying the boards... About 1 minute to go.');
-    assert.strictEqual(copy_status_text({ minutes_estimate: 2 }), 'About 2 minutes to go.');
+  /* The server's minutes estimate is not a real time: board_set_copier.rb:56 sends (total * 3) + boards left, so it
+     never drops below 3 minutes per board in the set (a 40-board copy would say ~160 minutes at the start and still ~120
+     at the end). It is not shown. Spec changed in review of #1489, with Traci's approval (2026-12-06). */
+  test('the minutes estimate is not shown', function(assert) {
+    assert.strictEqual(copy_status_text({ sub_status: 'copying_boards', minutes_estimate: 4 }), 'Copying the boards...');
+    assert.strictEqual(copy_status_text({ sub_status: 'copying a/b, 2 left', minutes_estimate: 160 }), 'Copying the boards: 2 left');
+    assert.strictEqual(copy_status_text({ minutes_estimate: 2 }), null, 'an estimate alone says nothing');
   });
 
   test('nothing reported, or a step it does not know: no line', function(assert) {

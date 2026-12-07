@@ -4,6 +4,8 @@ import i18n from './i18n';
    (app/services/board_set_copier.rb: `copying_boards` and `relinking_boards` from update_current_progress, and the
    free-text "copying <key>, N left" / "replacing links to <key>, N left" from update_minutes_estimate, with a minutes
    estimate). lib/json_api/progress.rb sends them as `sub_status` and `minutes_estimate`. Board keys are never shown.
+   Nor is the minutes estimate: it is not a real time (board_set_copier.rb:56 sends (total * 3) + boards left, so it
+   never drops below 3 minutes per board in the set). It is still passed on in `detail`, as the server reported it.
 
    copy_progress_report(event) turns one progress poll into {percent: 0-100 or null, detail: {sub_status,
    minutes_estimate}} for editManager.copy_board's on_progress callers; copy_status_text(detail) is the line the
@@ -34,15 +36,6 @@ function step_text(sub_status) {
   return null;
 }
 
-function minutes_text(minutes) {
-  if (!minutes || minutes < 1) { return null; }
-  var whole = Math.round(minutes);
-  if (whole === 1) { return i18n.t('copy_status_one_minute', "About 1 minute to go."); }
-  return i18n.t('copy_status_minutes', "About %{minutes} minutes to go.", { minutes: whole });
-}
-
 export function copy_status_text(detail) {
-  if (!detail) { return null; }
-  var parts = [step_text(detail.sub_status), minutes_text(detail.minutes_estimate)].filter(function(p) { return !!p; });
-  return parts.length ? parts.join(' ') : null;
+  return detail ? step_text(detail.sub_status) : null;
 }

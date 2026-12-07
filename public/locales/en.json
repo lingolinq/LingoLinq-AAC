@@ -1569,8 +1569,6 @@
   "copy_status_relinking": "Connecting the copied boards...",
   "copy_status_copying_left": "Copying the boards: %{left} left",
   "copy_status_relinking_left": "Connecting the copied boards: %{left} left",
-  "copy_status_one_minute": "About 1 minute to go.",
-  "copy_status_minutes": "About %{minutes} minutes to go.",
   "none_linked": "none linked",
   "linked_supervisors": "My supervisors",
   "add_supervisor_lower": "add supervisor",

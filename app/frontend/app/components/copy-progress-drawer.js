@@ -1,5 +1,6 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
+import { computed } from '@ember/object';
 import { open_finished_copy } from '../utils/open_finished_copy';
 import modal from '../utils/modal';
 
@@ -22,7 +23,16 @@ export default Component.extend({
   // collision check (`app_state.toast` → the --above-toast modifier).
   app_state: service('app-state'),
   router: service('router'),
+  modal_service: service('modal'),
   tagName: '',
+
+  /* Details opens a window, and opening a window replaces whatever window is open (utils/modal.js open). This drawer
+     sits above every window and an open window does not make the page behind it inert, so Details is offered only
+     when no window and no board preview (tracked apart from currentTemplate) is open: otherwise a click would throw
+     that window away, unsaved input and all, or cut a second copy's copying window off from its result. */
+  details_available: computed('modal_service.{currentTemplate,boardPreview}', function() {
+    return !this.get('modal_service.currentTemplate') && !this.get('modal_service.boardPreview');
+  }),
 
   init() {
     this._super(...arguments);

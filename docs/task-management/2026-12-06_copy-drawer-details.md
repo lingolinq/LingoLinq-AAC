@@ -62,5 +62,32 @@ Mutations:
   nothing in the run. It's a one-line handover to the tested `copy_progress_report`, recorded here as a gap.
 
 Rule #0 item 13: that script bug came soon after an earlier test-setup slip in #1487, so I'm stopping after this
-commit. Still to do: `/pr-preflight`, one senior-dev review (findings checked before any fix), push, the PR, and the
+commit.
+
+## Review round 2 (PR #1489, at f50436664)
+
+An independent adversary pass (`~/ai-company-brain/agents/adversary.md`) and a senior-dev pass
+(`commands/review-pr.md`) ran in parallel after the PII preflight (`REVIEWED=PR lingolinq/LingoLinq-AAC#1489 at
+f504366642b5ea1f5ab38af890f6290441829527`). Neither found anything Critical or High. Each finding was checked
+before acting:
+
+- **Fixed: the "About N minutes to go" line was wrong.** `board_set_copier.rb:56` sends `(total * 3) + boards left`, so
+  the estimate never drops below 3 minutes per board in the set. This PR was the first to show it. It's no longer
+  shown (`utils/copy_status_text.js`), and the two keys are removed. The minutes assertion in
+  `copy-status-text-test.js` was rewritten, because the spec changed, with Traci's approval (2026-12-06).
+- **Fixed: Details replaced an open window.** The drawer is at z-index 10000 and `.modal` at 1050. An open window
+  doesn't make the page inert (`modal-dialog.hbs:6`), and `modal.open` replaces the open window (`utils/modal.js:134`).
+  So Details threw away unsaved input in another window, or a second copy's copying window. Details now shows only
+  when no window and no board preview is open (`copy-progress-drawer.js` `details_available`). Minimizing clears
+  `currentTemplate` (`copying-board.js` `minimize` to `utils/modal.js:411`), so a minimized copy still offers it.
+  Test: `tests/integration/copy-progress-drawer-details-test.js`, red first on "another window is open". A mutation
+  dropping the `boardPreview` check was red on "the board preview counts as open too".
+- Refuted: the board key reaching the page as HTML (`i18n.js:469,480` escapes the values it fills in); another
+  `on_progress` caller breaking on two arguments (`set-as-home.js:190` takes one).
+- Recorded, not changed (Low): no rendering test for the details window itself; the `edit_manager.js:2675` handover;
+  "Keep working" after a failed copy; the details status line's `role="status"` may miss its first announcement or
+  double up with the drawer's live region (unverified, no screen-reader run).
+
+After the fixes: "copy" 330 tests, 329 pass, 1 skip (existing), 0 fail; set-as-home 13/13; modal-container 6/6.
+`lint:js:ci` shows only the existing `app-navbar-authenticated-inner.js:161`; template lint is clean. Still to do: `/pr-preflight`, one senior-dev review (findings checked before any fix), push, the PR, and the
 KAN-31 Jira update.
