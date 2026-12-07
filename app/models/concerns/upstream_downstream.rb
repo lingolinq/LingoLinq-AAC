@@ -413,6 +413,19 @@ module UpstreamDownstream
     end
   end
   
+  # The downstream list in the order /tree sends it: the boards this board's own buttons open, in the order a person
+  # reads the grid (row by row), then every other downstream board in the stored order. Only boards already in the
+  # stored list are sent. The stored list stays sorted, since track_downstream_boards! compares it in that form.
+  def downstream_board_ids_nearest_first
+    stored = (self.settings || {})['downstream_board_ids'] || []
+    listed = stored.to_h { |id| [id, true] }
+    by_button = (self.buttons || []).to_h { |button| [button['id'].to_s, button] }
+    grid = BoardContent.load_content(self, 'grid') || {}
+    direct = (grid['order'] || []).flatten.compact.map { |button_id| ((by_button[button_id.to_s] || {})['load_board'] || {})['id'] }
+    direct = direct.select { |id| id && listed[id] }.uniq
+    direct + (stored - direct)
+  end
+
   def get_immediately_downstream_board_ids
     downs = []
     (self.grid_buttons || []).each do |button|

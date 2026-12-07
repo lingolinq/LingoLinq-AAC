@@ -35,3 +35,10 @@ When a board set loads, the folders right under the top board should arrive firs
 ## Log
 
 - 2026-12-06: facts above; red spec next.
+- 2026-12-06: red first: 3 new `#tree` examples failed on the stored order (expected nearest-first, got stored).
+  Fix: `UpstreamDownstream#downstream_board_ids_nearest_first` + one line in `Api::BoardsController#tree`.
+  Green: all 27 `#tree` examples; `boards_controller_spec.rb` + `upstream_downstream_spec.rb` 271 examples, 0
+  failures, 2 pending (both pre-existing empty `it` placeholders, lines 2604 and 412).
+  Falsified: dropping the stored-list filter, dropping `.uniq`, and using stored button order instead of the grid
+  each turned one of the new examples red. The "opened twice" example walks one board per page, since a single
+  page already dedupes within itself and could not catch a missing `.uniq`.
