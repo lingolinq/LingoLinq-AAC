@@ -446,6 +446,33 @@ page (`/offline-shell`) and the files it loads; board data is already on the dev
 - **Do not remove the `/sw.js` route** to turn the feature off, now or later: a 404 there does not
   unregister an installed worker. The route must keep serving the removal worker.
 
+### COPPA offboarding sweep (`COPPA_OFFBOARDING_SWEEP_ENABLED`)
+
+The daily 06:00 UTC scheduler run includes `OffboardingCoppaExpirationWorker`
+(`app/workers/offboarding_coppa_expiration_worker.rb`). For a legacy offboarding account whose
+parent declined and whose export did not go through, it exports the account and schedules its
+deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless this is set.
+
+- **Setting:** the GitHub environment variable `APP_COPPA_OFFBOARDING_SWEEP_ENABLED`, read by
+  `deploy-cloudrun.yml` and passed to the scheduler Job only (never the web service, worker pool or
+  migrations). The value must name the environment it is in: `staging:report` or `staging:true` in
+  the `staging` environment, `production:report` or `production:true` in `production`. `report` is a
+  dry run that logs what it would do and changes nothing; `true` deletes. Unset means off.
+- **Scope:** set it only under Settings > Environments > <env> > Environment variables, never at
+  repository or organization scope. A value at those scopes is the fallback for every environment;
+  a value naming another environment, or any other value, fails the deploy before anything is
+  deployed. Each deploy prints the resolved mode as a notice and checks that the Job received it.
+- **Dry run before turning it on:** set `<env>:report`, deploy, and read the next 06:00 UTC run's
+  `[OffboardingCoppaExpiration] mode=report` line: the count, and up to 200 `global_id`s with
+  their reason. Do this again right before enabling, not from an old count. A one-off dry run on
+  the `lingolinq-migrate` Job (as in #902) needs `RAILS_LOG_TO_STDOUT=true` in the execution
+  overrides, or its log lines never reach Cloud Logging.
+- **Turning it on:** set `<env>:true` and deploy. Staging has no Cloud Scheduler trigger, so its
+  scheduler Job only runs when started by hand.
+- **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
+  (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
+  while the variable still exists, so always delete the variable too.
+
 ## Development environment
 
 WSL2; Ruby 3.4.13 (`.ruby-version`); Node 22 (`.nvmrc`); Ember 5.12; Rails per Gemfile;
