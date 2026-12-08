@@ -736,6 +736,33 @@ revoked board on screen through `refresh()`.
 **Stopped again under Rule #0.13** (the two errors above, close together). Committed locally, NOT pushed (memory: fix
 code gets an adversarial review before push).
 
+**2026-12-07, unit 3 (M1, M2), new session from the 2026-12-07 handoff:**
+- First attempt at M1, as planned (fetch whenever `!_is_fresh`, `_named_at_revision` removed): the wide filter (1228 tests)
+  failed one test from this PR, "Modern: a tap after more than 5 idle minutes uses the cached copy once the check confirms
+  it" (`board-set-entry-routes-test.js`): the first tap after an idle sent a background board GET before the tap's own
+  revisions check answered. That test encodes Traci's idle-tap requirement (2026-12-06; expectation 4.1: taps make no
+  request), so it is a finding against the plan, not a test to change. The plan's "one background GET per open until the
+  check renews" missed it.
+- Revised M1: `_left_to_revisions_check(entry)` (the old exemption, renamed) also requires that the last check that finished
+  did not fail (`_revisions_last_failed`, set on a failure, cleared on a success and by `_clear_warm_state`). Both routes
+  start the check on every open (`routes/user/board-detail.js:665`, `routes/user/board-alt.js:26`), so while it works a
+  changed board is dropped and the next open fetches it; while it fails, named boards are fetched in the background like
+  any other old copy. That closes M1 (the finding was the check failing for good) and keeps the idle tap request-free.
+- M2 as planned: offline and not fresh, `_serve_cached` returns null. Modern's miss path then runs `_serve_copy`, comparing
+  `peek()` (memory at any age) with the device row (`utils/board_device_copy.js` `read_device_copy`/`newest_copy`) and
+  setting `served_from_device`. Basic falls to the identity map then `findRecord` (`routes/user/board-alt.js:64-82`),
+  which is what develop did when `get()` returned null for an expired copy. CONFIRMED by reading both.
+- Red first, 3 of 3 new tests: M1 util (a good check, a failed one at +2, at +31 a background GET), M2 util (offline:
+  served under 5 minutes, null at +6, still in memory, no request), M2 route (new test in `board-detail-device-copy-test.js`:
+  offline, memory "Old memory" past TTL, newer device row: the row is served and marked as a device copy).
+- PR test "serve_cached: a board the last answer named is left to the revisions check": body unchanged, renamed to add
+  "while that check works".
+- Develop's "an expired in-memory copy still opens, and wins over an older row" is untouched (it stubs `peek`).
+- Affected modules (revisions, board set entry, device copy): 122, 0 failed. Mutants: build 1 (exemption ignoring failed
+  checks; offline serving the old copy) red on M1, M2 util and M2 route; build 2 (exemption removed) red on the idle-tap
+  test and the exemption test.
+- Wide filter on the final code: 1228, 0 failed, 4 develop skips. Lint gate: new=1 (develop's `closeDrawerAndStartTour`, #1483).
+
 **RESUME HERE:** 1) unit 3: M1 (`serve_cached` fetches whenever `!_is_fresh`; remove `_named_at_revision`), M2 (offline
 and not fresh: `serve_cached` returns null so both routes take their offline paths; red test: memory r1 old, newer device
 row r2, offline -> r2 served and `served_from_device`); red first, wide filter, mutants. 2) adversarial review of the

@@ -170,7 +170,8 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.strictEqual(shows.length, 1, 'no second request for a copy just fetched');
   });
 
-  test('serve_cached: a board the last answer named is left to the revisions check', async function(assert) {
+  // Review of #1470, M1 (2026-12-07): a named board is left to the check while it works; while it fails, see the next test.
+  test('serve_cached: a board the last answer named is left to the revisions check while that check works', async function(assert) {
     var shows = [];
     chainPersistenceAjax(function(url) { if (/\/api\/v1\/boards\/example\/home$/.test(url)) { shows.push(url); return RSVP.resolve({}); } return undefined; });
     boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
@@ -179,6 +180,32 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     later(31);
     assert.ok(boardDetailCache.serve_cached('example/home'), 'opens at once');
     assert.strictEqual(shows.length, 0, 'no board request');
+  });
+
+  test('M1: while the revisions check fails, a named board past 5 minutes is fetched in the background', async function(assert) {
+    var shows = [];
+    chainPersistenceAjax(function(url) { if (/\/api\/v1\/boards\/example\/home$/.test(url)) { shows.push(url); return RSVP.resolve({}); } return undefined; });
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    answer = function() { return RSVP.reject({ fakeXHR: { status: 503 } }); };
+    later(2);
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(31);
+    assert.ok(boardDetailCache.serve_cached('example/home'), 'opens at once');
+    assert.strictEqual(shows.length, 1, 'checked in the background, as the revisions check cannot');
+  });
+
+  test('M2: offline, a copy past 5 minutes is not served, so the route compares it with the device copy', async function(assert) {
+    var shows = [];
+    chainPersistenceAjax(function(url) { if (/\/api\/v1\/boards\//.test(url)) { shows.push(url); return RSVP.resolve({}); } return undefined; });
+    stubOnPersistence('get', function(key) { return key === 'online' ? false : undefined; });
+    boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] });
+    assert.ok(boardDetailCache.serve_cached('public/other'), 'a copy under 5 minutes old is served offline');
+    later(6);
+    assert.strictEqual(boardDetailCache.serve_cached('public/other'), null, 'an older one is left to the offline path');
+    assert.ok(boardDetailCache.peek('public/other'), 'and stays in memory for that path to compare');
+    assert.strictEqual(shows.length, 0, 'no request offline');
   });
 
   test('serve_cached: a fresh copy makes no request, and a dropped copy is not served', async function(assert) {

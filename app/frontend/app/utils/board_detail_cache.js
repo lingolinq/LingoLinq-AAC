@@ -1199,7 +1199,7 @@ export default {
     return _latest_board(key);
   },
 
-  // The session copy at once, whatever its age, checked in the background when old; see _serve_cached.
+  // Online, the session copy at once, whatever its age, checked in the background when old; offline, only a fresh one. See _serve_cached.
   serve_cached: function(key_or_id) {
     return _serve_cached(this, key_or_id);
   },
@@ -1255,7 +1255,7 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; _failed_runs = {}; _entry_timed_out = {}; _revisions_reconnect_armed = false; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _revisions_last_failed = false; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; _failed_runs = {}; _entry_timed_out = {}; _revisions_reconnect_armed = false; }
 
 function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
@@ -1371,6 +1371,9 @@ var REVISIONS_RETRY_MS = 60 * 1000;
 var _revisions_next_at = 0;
 var _confirmed_revisions = {};
 var _revisions_checked_at = 0;
+// Whether the last revisions check that finished failed (M1 in the review of #1470): a board the last answer named is
+// left to the check only while the check is working; see _left_to_revisions_check.
+var _revisions_last_failed = false;
 var _revisions_check = null;
 // F5 (low findings): a check that failed because the network dropped lets one reconnect ask again at once instead of
 // waiting out REVISIONS_RETRY_MS (the sync's reconnect rule, #1229); a reconnect check that fails again does not re-arm it.
@@ -1410,12 +1413,12 @@ function _check_revisions(user, opts) {
     if (wrapped && Array.isArray(res.revoked_ids)) { res.revoked_ids.forEach(function(rid) { _drop_refused_board(rid, null); }); }
     _confirmed_revisions = revisions;
     _revisions_checked_at = _now();
-    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS; _revisions_reconnect_armed = false;
+    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS; _revisions_reconnect_armed = false; _revisions_last_failed = false;
     return { checked: true, dropped: dropped };
   }, function(err) {
     // A failed check confirms nothing new and does not extend the last answer; try again in a minute, not on every open.
     var network = !_is_online() || !!(err && err.fakeXHR && err.fakeXHR.status === 0);
-    if (generation === _cache_generation) { _revisions_next_at = _now() + REVISIONS_RETRY_MS; _revisions_reconnect_armed = network && !reconnecting; }
+    if (generation === _cache_generation) { _revisions_next_at = _now() + REVISIONS_RETRY_MS; _revisions_reconnect_armed = network && !reconnecting; _revisions_last_failed = true; }
     return { checked: false, dropped: [] };
   });
   _revisions_check = check;
@@ -1475,21 +1478,29 @@ function _set_loaded(key) {
 function _clear_root_only(members) {
   members.forEach(function(k) { var entry = _lookup(k); if (entry) { entry.root_only = false; } });
 }
-// Whether the last revisions answer named this cached board at the revision its copy still has.
-function _named_at_revision(entry) {
-  var rev = entry && entry.raw && entry.raw.current_revision;
-  return !!rev && (_confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev);
-}
 /* WITHIN A SESSION, OPEN AT ONCE AND CHECK IN THE BACKGROUND (Traci 2026-12-06: the industry pattern, stale-while-
-   revalidate; AAC vocabulary must always be available). A board cached in this session opens from the cache at any age.
-   A copy past TTL_MS that the last revisions answer named at its revision is left to that check (the routes start it on
-   every open, at most every REVISIONS_CHECK_GAP_MS; a changed board is dropped, so the next open fetches it); any other
-   old copy is fetched again in the background and replaced for the next open. Redrawing a board while it is on screen
-   is stage E. `get` keeps the 5-minute rule for every other reader. */
+   revalidate; AAC vocabulary must always be available). Online, a board cached in this session opens from the cache at
+   any age. A copy that is not fresh (_is_fresh: under TTL_MS old, or confirmed by a revisions answer under TTL_MS old) is
+   fetched again in the background and replaced for the next open, unless _left_to_revisions_check: the last answer named
+   it at its revision and the last check did not fail. Both board routes start that check on every open (at most every
+   REVISIONS_CHECK_GAP_MS), and a changed board is dropped, so the next open fetches it; a tap after an idle then makes no
+   board request (Traci 2026-12-06). While the check fails, named boards are fetched like any other old copy, so a failing
+   check does not leave a copy unchecked (review of #1470, M1). Offline, a copy that is not fresh is not
+   served here: the routes' offline paths compare it with the device copy, so a newer synced copy wins and the write gate
+   is set (M2, as on develop). Redrawing a board while it is on screen is stage E. `get` keeps the 5-minute rule for every
+   other reader. */
+function _left_to_revisions_check(entry) {
+  var rev = entry && entry.raw && entry.raw.current_revision;
+  if (!rev || _revisions_last_failed) { return false; }
+  return _confirmed_revisions[entry.id] === rev || _confirmed_revisions[entry.key] === rev;
+}
 function _serve_cached(cache, key_or_id) {
   var entry = key_or_id && _lookup(key_or_id);
   if (!entry || !entry.raw) { return null; }
-  if (!_is_fresh(entry) && !_named_at_revision(entry) && _is_online()) { _fetch_board(cache, entry.key || entry.id); }
+  if (!_is_fresh(entry)) {
+    if (!_is_online()) { return null; }
+    if (!_left_to_revisions_check(entry)) { _fetch_board(cache, entry.key || entry.id); }
+  }
   return entry.raw;
 }
 function _load_set(cache, key, opts) {
