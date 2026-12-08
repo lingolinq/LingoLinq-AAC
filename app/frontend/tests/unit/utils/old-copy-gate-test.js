@@ -198,12 +198,13 @@ module('Unit | Controller | board/index: leaving Speak Mode clears the old-copy 
     controller.check_for_updated_board();
     await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
     assert.false(answered.get('served_stale'), 'server answer: cleared');
+    var local = EmberObject.create({ served_stale: true, retrieved: 1, reloads: 0, permissions: { view: true },
+      reload: function() { this.reloads += 1; return RSVP.resolve(this); } });
+    controller.set('model', local); // before the new token: the observer may also run on its own, and must find this board
     controller.set('appState.currentBoardState', { reload_token: 2 });
-    var local = EmberObject.create({ served_stale: true, retrieved: 1, permissions: { view: true },
-      reload: function() { return RSVP.resolve(this); } });
-    controller.set('model', local);
     controller.check_for_updated_board();
     await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    assert.ok(local.reloads >= 1, 'the leave-Speak-Mode reload ran');
     assert.true(local.get('served_stale'), 'a local answer keeps it');
   });
 });
