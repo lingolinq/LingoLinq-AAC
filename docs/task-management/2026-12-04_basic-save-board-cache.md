@@ -952,6 +952,32 @@ edit on an existing line or at a file end (lint gate new=0).
 - Not covered by a test: Basic's after-draw reload clearing the mark (`routes/user/board-alt/index.js`; that route's harness exits
   through `integration` before the reload). A miss there costs one extra "try again", not data.
 
+**Adversarial review of the Basic gate code (at 32f025e08 + a46c6c97b): APPROVE, six findings, each re-checked:**
+1. Medium CONFIRMED: a copy under 5 minutes old is not marked, and after the revisions check proves it changed (drops it) the
+   record on screen stayed unmarked. FIXED (d1aa83276): `_check_revisions` marks the store records of boards it drops
+   (`_mark_old_records`, no request). Left for Traci: an edit within the few minutes before the next check runs (Modern's
+   5-minute rule; develop's Basic reloaded after every draw). Options: accept (server conflict check follow-up closes it), or a
+   forced reload on entering edit unless `retrieved` is recent (one request on entering edit, none on taps).
+2. Medium CONFIRMED, no data lost: when the server never answers, Basic keeps refusing with "Try again in a moment". Follow-up.
+3. Low: the refresh wrote the cache without a sign-out guard. FIXED (`cache_generation()` checked).
+4. Low: a synchronous throw from `reload` left the refresh lock set for the session. FIXED (calls wrapped in a promise).
+5. Low: Modern marks `cached_record` but pushes into the record keyed by the raw id. Follow-up (Basic re-marks on its own hits).
+6. Test gaps: board-id path ADDED; module 2's refresh lock leak FIXED; Basic's after-draw clear still untested (now noted as
+   data-relevant: a wrong clear there could cost data); the share-dialog assertion is weak (the warning count catches it).
+- Red first for the drop mark (1 of 1); id-path and guard tests proved by mutants. 56 of 56; wide filter 1458, 0 failed. Mutants
+  (one build, four): drop mark removed, served_key by address only, sign-out guard removed, throw guard removed: each red on its
+  own test.
+
+**In-app check of the Basic gate (local stack on Rails :5003 / Ember :8193, because another session's server held :5001):**
+basic-edit-old-copy.js: board renamed on the server (revision unchanged); at +6 min in Speak Mode the old name opened, marked;
+Edit (the application controller's `toggleEditMode`, what the Edit menu item sends; the click itself not driven) showed
+"Getting the latest version of this board", stayed out of edit mode, reloaded the record (two GETs: the record and the cache);
+the record then had the server's name, unmarked; the next Edit entered edit mode. PASS.
+- The first run failed "record is the server copy" with the name already updated: the harness shifted only `Date.now`, while
+  persistence stamps `retrieved` with `new Date().getTime()` (`services/persistence.js` find). Measured: `Date.now` ran 6.0 minutes
+  ahead of `new Date()`. A real browser keeps them equal, so the harness was wrong, not the app: the shift now moves both clock
+  sources, and the app code is unchanged.
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
