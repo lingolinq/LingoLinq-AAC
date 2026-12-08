@@ -80,7 +80,7 @@ LingoLinq.User = BaseModel.extend({
   settings: attr('raw'),
   is_admin: attr('boolean'),
   /** admin: User#admin? on the server (settings admin or Admin org full manager). site_admin: settings admin only, sent on the user's own record (kept on this line so the .eslint-todo line numbers below do not move). */
-  admin: attr('boolean'), site_admin: attr('boolean'), pending_signup_copies: attr(), // pending_signup_copies: signup board copies still running (#1143, utils/board-copy.js#wait_for_signup_copy)
+  admin: attr('boolean'), site_admin: attr('boolean'), pending_signup_copies: attr(), pending_signup_home_copies: attr(), // pending_signup_copies: signup board copies still running (#1143, utils/board-copy.js#wait_for_signup_copy); pending_signup_home_copies: which of them are a start code's full home-board copy (waited for longer)
   authored_organization_id: attr('string'),
   terms_agree: attr('boolean'),
   name: attr('string'),
@@ -145,7 +145,7 @@ LingoLinq.User = BaseModel.extend({
   unread_messages: attr('number'),
   unread_alerts: attr('number'),
   external_device: attr('raw'),
-  start_progress: attr('raw'),
+  start_progress: attr('raw'), home_board_progress: attr('raw'), // home_board_progress: an org home-board full copy job (users#update, utils/org_home_copy.js)
   valet_password: attr('string'),
   valet_login: attr('boolean'),
   valet_password_set: attr('boolean'),
@@ -159,7 +159,7 @@ LingoLinq.User = BaseModel.extend({
   last_alert_access: attr('number'),
   last_access: attr('date'),
   membership_type: attr('string'),
-  subscription: attr('raw'),
+  subscription: attr('raw'), enabled_protected_sources: attr('raw'), // the protected symbol libraries this user may use (lib/json_api/user.rb, utils/symbol-access.js)
   org_assistant: attr('boolean'),
   org_manager: attr('boolean'),
   org_supervision_pending: attr('boolean'),
@@ -1044,12 +1044,12 @@ LingoLinq.User = BaseModel.extend({
     var user = this;
     var board_key = emberGet(board, 'key');
     var board_id = emberGet(board, 'id');
-    var preferred_symbols = user.get('preferences.preferred_symbols') || 'original';
+    var preferred_symbols = usable_symbol_library(user, user.get('preferences.preferred_symbols')); // swapped as this user (User#copy_board_links)
     var copy_promise = new RSVP.Promise(function(resolve, reject) {
       user.set('home_board_pending', board_key);
       LingoLinq.store.findRecord('board', board_id).then(function(board) {
         var swap_library = null;
-        if(swap_images && preferred_symbols && preferred_symbols != 'original') { swap_library = user.get('preferences.preferred_symbols'); }
+        if(swap_images && preferred_symbols && preferred_symbols != 'original') { swap_library = preferred_symbols; }
         user.set('copy_level', home_level);
         editManager.copy_board(board, 'links_copy_as_home', user, false, swap_library).then(function(new_board) {
           user.set('home_board_pending', false);
@@ -1130,7 +1130,7 @@ LingoLinq.User = BaseModel.extend({
     var now = (new Date()).getTime();
     var re = new RegExp("^" + user.get('user_name') + "\\\/");
     var board_id = user.get('preferences.home_board.id');
-    var swap_library = user.get('preferences.preferred_symbols')
+    var swap_library = usable_symbol_library(user.get('appState.sessionUser') || user, user.get('preferences.preferred_symbols')); // POST /boards/:id/swap_images is checked against the caller
     var defer = RSVP.defer();
     var find = LingoLinq.store.findRecord('board', board_id).then(function(board) {
       defer.ready_to_swap = function(board_id) {
@@ -1453,3 +1453,4 @@ LingoLinq.User.devices = [
 
 export default LingoLinq.User;
 import backend_user_id from '../utils/backend_user_id';
+import { usable_symbol_library } from '../utils/symbol-access';

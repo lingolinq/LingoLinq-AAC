@@ -578,15 +578,17 @@ export default Service.extend({
           return;
         }
         if(any_proof_of_existing_login) {
-          _this.force_logout(i18n.t('session_lost', "Session data has been lost, please log back in"));
+          return _this.force_logout(i18n.t('session_lost', "Session data has been lost, please log back in"));
         } else {
-          _this.invalidate();
+          return _this.invalidate();
         }
       };
+      // `restore_logout` settles when invalidate's chain does: in tests that includes the clear, outside tests the clear
+      // is still pending (runLater). Nothing in the app waits on it; the test harness does (tests/helpers/index.js).
       if(any_proof_of_existing_login) {
-         do_it();
+         this.restore_logout = do_it();
       } else {
-        this.stashes.get_db_id(capabilities).then(function(obj) {
+        this.restore_logout = this.stashes.get_db_id(capabilities).then(function(obj) {
           if (_this.isDestroyed || _this.isDestroying) {
             return;
           }
@@ -595,7 +597,7 @@ export default Service.extend({
           var stored_now = _this.stashes.get_object('auth_settings', true) || _this.auth_settings_fallback() || {};
           if(_this._replacing_session || stored_now.access_token) { return; }
           any_proof_of_existing_login = any_proof_of_existing_login || obj.db_id;
-          do_it();
+          return do_it();
         });
       }
     }
@@ -789,7 +791,7 @@ export default Service.extend({
         var keep_stored_login = this._stored_login_is_another(failed_token);
         this._tear_down_dead_session();
         this.alert(message);
-        this.invalidate(true, {keep_stored_login: keep_stored_login});
+        return this.invalidate(true, {keep_stored_login: keep_stored_login});
       } else {
         modal.open('force-logout', {message: message});
         this._tear_down_dead_session();
@@ -799,7 +801,7 @@ export default Service.extend({
       if((this.appState.get('currentUser.user_name') || '').match(/wahl/) || (store_data.user_name || '').match(/wahl/)) {
         this.alert(message);
       }
-      this.invalidate();
+      return this.invalidate();
     }
   },
 
@@ -868,7 +870,8 @@ export default Service.extend({
     var spaTransitionEnabled = _this._invalidate_spa_eligible(full_invalidate);
 
     var flushed = (opts && opts.keep_stored_login) ? this.stashes.flush(null, 'auth_') : this.stashes.flush();
-    flushed.then(null, function() { return RSVP.resolve(); }).then(function() {
+    // Returned for the test harness; it includes the clear below only in tests (`later` is runLater otherwise). Every app caller ignores it.
+    return flushed.then(null, function() { return RSVP.resolve(); }).then(function() {
       _this.stashes.setup();
       var later = function(callback, delay) { callback(); };
       if(!isTesting()) {

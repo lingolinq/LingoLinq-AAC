@@ -11,6 +11,8 @@ import persistence from '../../utils/persistence';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import backend_user_id, { same_person } from '../../utils/backend_user_id';
+import { get as emberGet } from '@ember/object';
+import { refresh_after_symbol_access_change } from '../../utils/symbol-access';
 
 export default Controller.extend({
   appState: service('app-state'),
@@ -289,6 +291,10 @@ export default Controller.extend({
         if(res && res.added) {
           _this.load_integrations(true);
           _this.load_webhooks();
+          // A LessonPix account changes which symbol libraries the user may use (enabled_protected_sources).
+          if(res.integration_key == 'lessonpix' || (!res.integration_key && tool == 'lessonpix')) {
+            refresh_after_symbol_access_change(_this.get('model'), _this.get('appState'));
+          }
         }
       });
     },
@@ -301,6 +307,11 @@ export default Controller.extend({
         if(res && res.deleted) {
           _this.load_integrations(true);
           _this.load_webhooks();
+          // Removing a LessonPix account ends the user's LessonPix access (enabled_protected_sources).
+          var key = integration && (emberGet(integration, 'template_key') || emberGet(integration, 'integration_key'));
+          if(key == 'lessonpix') {
+            refresh_after_symbol_access_change(_this.get('model'), _this.get('appState'));
+          }
         }
       });
     },

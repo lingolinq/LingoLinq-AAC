@@ -97,7 +97,11 @@ class Progress < ApplicationRecord
   #      User A's progress with its result hash + presigned download_url).
   #   2. The 'view' permission can scope to that owner.
   # Legacy callers that pass nil keep the pre-2026-05-04 permissive behavior.
-  def self.schedule(obj, method, *args, for_user: nil)
+  # `stale_after:` (optional): reuse an unfinished matching job only if it was created within that
+  # time; an older one is treated as dead and a new job is scheduled. Without it the windows below
+  # apply unchanged. Used by the org home-board copy (User#process_home_board), where a dead job must
+  # not be handed back to every re-pick for hours.
+  def self.schedule(obj, method, *args, for_user: nil, stale_after: nil)
     # TODO: this (clear_old_progresses) should probably be more of a cron task
     clear_old_progresses
 
@@ -118,7 +122,8 @@ class Progress < ApplicationRecord
     # record so each user gets their own result hash.
     existing = Progress.where("started_at > ? OR (started_at IS NULL AND created_at > ?)", 4.hours.ago, 1.hour.ago)
                        .where(finished_at: nil)
-                       .find do |p|
+    existing = existing.where("created_at > ?", stale_after.ago) if stale_after
+    existing = existing.find do |p|
       p.settings['class'] == obj.to_s &&
       p.settings['id'] == id &&
       p.settings['method'].to_s == method.to_s &&

@@ -14,6 +14,7 @@ class UserIntegration < ApplicationRecord
   after_save :assert_webhooks
   after_destroy :disable_device
   after_destroy :delete_webhooks
+  after_commit :clear_protected_sources_cache, on: :destroy
   secure_serialize :settings
 #  replicated_model
   
@@ -253,6 +254,29 @@ class UserIntegration < ApplicationRecord
     true
   end
   
+  # Removing a LessonPix account ends the user's LessonPix access at once. Connecting one saves
+  # the user (assert_device -> update_setting), which moves the cache key even when the setting is
+  # unchanged (User#generate_defaults writes a new edit_key on every save, so updated_at moves;
+  # spec/models/user_integration_spec.rb "... with has_user_integrations already set"); removing one does not
+  # touch the user, so User#enabled_protected_sources kept answering from its 30-minute cache
+  # ("protected_sources/<flag>", keyed on the user's updated_at). The user is read fresh because
+  # the key is built from the stored updated_at. After the commit, and a cache failure is only
+  # logged: it must never roll back or fail the removal.
+  def clear_protected_sources_cache
+    return true unless self.user_id
+    return true unless self.settings && self.settings['template_key'] == 'lessonpix'
+    begin
+      u = User.find_by(id: self.user_id)
+      if u
+        u.clear_cached('protected_sources/false')
+        u.clear_cached('protected_sources/true')
+      end
+    rescue StandardError => e
+      Rails.logger.warn("protected_sources cache not cleared for UserIntegration #{self.id}: #{e.class}")
+    end
+    true
+  end
+
   def allow_private_information?
     false
   end
