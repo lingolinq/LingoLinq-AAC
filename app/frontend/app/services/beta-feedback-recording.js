@@ -1,0 +1,290 @@
+import Service from '@ember/service';
+import RSVP from 'rsvp';
+import modal from '../utils/modal';
+import i18n from '../utils/i18n';
+
+const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Beta Feedback Recording Service
+ *
+ * The screen recording a person makes for beta feedback, and the clip it produces. It lives
+ * here, not on `<BetaFeedbackForm>`, because the form does not survive a route change onto a
+ * board: the drawer holding it is not rendered on any board page (`hide_beta_feedback_on_boards`
+ * in controllers/application.js). A recording started from the form must keep running while
+ * the person uses the board (that is what it is for: Speak Mode is what they want to show), and
+ * the clip must be waiting in the next form they open (#1479).
+ *
+ * The form reads and writes these properties through aliases of the same names, so the
+ * attachment, consent and upload code there works on this one copy.
+ *
+ * App lifetime only. Every sign-out path reloads the page (services/session.js), so a clip
+ * never outlives the session it was recorded in.
+ */
+export default Service.extend({
+  recordingConsent: false,
+  recordingConsentAcceptedAt: null,
+  isRecording: false,
+  recordingUploading: false,
+  recordingUploadId: null,
+  recordingUploadToken: null,
+  recordingBlob: null,
+  recordingUrl: null,
+  recordingSize: 0,
+  recordingMimeType: '',
+  recordingError: '',
+  recordingBrowserSoundHint: '',
+
+  mediaRecorder: null,
+  recordingStream: null,
+  recordingDisplayStream: null,
+  recordingAudioStream: null,
+  recordingAudioContext: null,
+  recordingAudioSources: null,
+
+  /** Records `displayStream` (from getDisplayMedia), mixed with the microphone when allowed. */
+  start(displayStream, mimeType) {
+    const _this = this;
+    return this._streamWithAudio(displayStream).then(function(stream) {
+      const opts = {
+        videoBitsPerSecond: 1400000,
+        audioBitsPerSecond: 64000
+      };
+      if (mimeType) {
+        opts.mimeType = mimeType;
+      }
+      const recorder = new window.MediaRecorder(stream, opts);
+      const chunks = [];
+      let total = 0;
+      recorder.ondataavailable = function(event) {
+        if (event.data && event.data.size) {
+          chunks.push(event.data);
+          total += event.data.size;
+          _this._update(function() {
+            _this.set('recordingSize', total);
+          });
+        }
+      };
+      recorder.onstop = function() {
+        _this._update(function() {
+          _this._stopStreams();
+          _this._revokeUrl();
+          const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+          _this.setProperties({
+            isRecording: false,
+            mediaRecorder: null,
+            recordingBlob: blob,
+            recordingUrl: window.URL.createObjectURL(blob),
+            recordingSize: blob.size,
+            recordingMimeType: blob.type || mimeType || 'video/webm',
+            recordingUploadId: null,
+            recordingUploadToken: null,
+            recordingError: ''
+          });
+          if (blob.size > MAX_RECORDING_BYTES) {
+            _this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
+          } else {
+            modal.success(i18n.t('beta_feedback_recording_attached', "Recording attached. It will upload when you send feedback."));
+          }
+        });
+      };
+      stream.getVideoTracks().forEach(function(track) {
+        track.onended = function() {
+          if (recorder.state === 'recording') {
+            recorder.stop();
+          }
+        };
+      });
+      _this.setProperties({
+        recordingStream: stream,
+        mediaRecorder: recorder,
+        isRecording: true,
+        recordingBlob: null,
+        recordingSize: 0,
+        recordingError: ''
+      });
+      _this._setCapturableSpeech(true);
+      recorder.start(1000);
+    }).catch(function(err) {
+      // Release the screen and microphone a failed start already holds. A clip attached
+      // earlier is left alone.
+      _this._update(function() {
+        if (!_this.get('mediaRecorder')) {
+          _this._stopStreams();
+          _this.set('isRecording', false);
+        }
+      });
+      return RSVP.reject(err);
+    });
+  },
+
+  stop() {
+    const recorder = this.get('mediaRecorder');
+    if (recorder && recorder.state === 'recording') {
+      recorder.stop();
+    }
+  },
+
+  /** Attaches a video file chosen or dropped on the form in place of a recording. */
+  attachFile(file) {
+    this._revokeUrl();
+    this.setProperties({
+      recordingBlob: file,
+      recordingUrl: window.URL.createObjectURL(file),
+      recordingSize: file.size,
+      recordingMimeType: file.type || 'video/webm',
+      recordingUploadId: null,
+      recordingUploadToken: null,
+      recordingError: '',
+      recordingBrowserSoundHint: ''
+    });
+    if (file.size > MAX_RECORDING_BYTES) {
+      this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
+    }
+  },
+
+  /** Drops the clip (and any recording in progress). Consent is the form's to reset. */
+  clear() {
+    this._stopStreams();
+    this._revokeUrl();
+    this.setProperties({
+      isRecording: false,
+      mediaRecorder: null,
+      recordingUploading: false,
+      recordingUploadId: null,
+      recordingUploadToken: null,
+      recordingBlob: null,
+      recordingUrl: null,
+      recordingSize: 0,
+      recordingMimeType: '',
+      recordingError: '',
+      recordingBrowserSoundHint: ''
+    });
+  },
+
+  willDestroy() {
+    this._super(...arguments);
+    this._stopStreams();
+    this._revokeUrl();
+  },
+
+  // Recorder events can land after the app is torn down (tests, page unload).
+  _update(fn) {
+    if (this.isDestroyed || this.isDestroying) { return; }
+    fn.call(this);
+  },
+
+  _stopStreams() {
+    this._setCapturableSpeech(false);
+    const stream = this.get('recordingStream');
+    if (stream && stream.getTracks) {
+      stream.getTracks().forEach(function(track) {
+        track.stop();
+      });
+    }
+    const displayStream = this.get('recordingDisplayStream');
+    if (displayStream && displayStream !== stream && displayStream.getTracks) {
+      displayStream.getTracks().forEach(function(track) {
+        track.stop();
+      });
+    }
+    const audioStream = this.get('recordingAudioStream');
+    if (audioStream && audioStream.getTracks) {
+      audioStream.getTracks().forEach(function(track) {
+        track.stop();
+      });
+    }
+    const audioContext = this.get('recordingAudioContext');
+    if (audioContext && audioContext.close) {
+      audioContext.close();
+    }
+    this.setProperties({
+      recordingStream: null,
+      recordingDisplayStream: null,
+      recordingAudioStream: null,
+      recordingAudioContext: null,
+      recordingAudioSources: null
+    });
+  },
+
+  _revokeUrl() {
+    const url = this.get('recordingUrl');
+    if (url && typeof window !== 'undefined' && window.URL && window.URL.revokeObjectURL) {
+      window.URL.revokeObjectURL(url);
+    }
+  },
+
+  // Read by utils/speecher.js `use_capturable_speech`: while recording, speech is played on a
+  // path the screen capture can hear.
+  _setCapturableSpeech(active) {
+    if (typeof window !== 'undefined') {
+      window.LingoLinqBetaFeedbackRecordingActive = !!active;
+    }
+  },
+
+  _getMicrophoneAudioStream() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      return RSVP.resolve(null);
+    }
+    return RSVP.resolve(navigator.mediaDevices.getUserMedia({
+      video: false,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    })).catch(function() {
+      return null;
+    });
+  },
+
+  _streamWithAudio(displayStream) {
+    const _this = this;
+    return this._getMicrophoneAudioStream().then(function(audioStream) {
+      var videoTracks = displayStream && displayStream.getVideoTracks ? displayStream.getVideoTracks() : [];
+      var displayAudioTracks = displayStream && displayStream.getAudioTracks ? displayStream.getAudioTracks() : [];
+      var micAudioTracks = audioStream && audioStream.getAudioTracks ? audioStream.getAudioTracks() : [];
+      var audioTracks = displayAudioTracks.concat(micAudioTracks);
+      _this.setProperties({
+        recordingDisplayStream: displayStream,
+        recordingAudioStream: audioStream,
+        recordingAudioContext: null,
+        recordingAudioSources: null
+      });
+      if (displayAudioTracks.length === 0) {
+        _this.set('recordingBrowserSoundHint', i18n.t('beta_feedback_recording_no_tab_audio_with_mic', "Browser sound was not shared. To include Speak Mode audio, choose a browser tab and enable Share tab audio. Microphone audio will be included if you allow it."));
+      } else {
+        _this.set('recordingBrowserSoundHint', '');
+      }
+      if (audioTracks.length === 0) {
+        return displayStream;
+      }
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext || !window.MediaStream) {
+        return new MediaStream(videoTracks.concat(audioTracks));
+      }
+      const audioContext = new AudioContext();
+      const destination = audioContext.createMediaStreamDestination();
+      const sources = [];
+      audioTracks.forEach(function(track) {
+        try {
+          var source = audioContext.createMediaStreamSource(new MediaStream([track]));
+          source.connect(destination);
+          sources.push(source);
+        } catch(e) { }
+      });
+      if (sources.length === 0) {
+        audioContext.close();
+        return new MediaStream(videoTracks.concat(audioTracks));
+      }
+      if (audioContext.state === 'suspended' && audioContext.resume) {
+        audioContext.resume();
+      }
+      _this.setProperties({
+        recordingAudioContext: audioContext,
+        recordingAudioSources: sources
+      });
+      return new MediaStream(videoTracks.concat(destination.stream.getAudioTracks()));
+    });
+  }
+});
