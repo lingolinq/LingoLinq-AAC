@@ -356,6 +356,28 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // Proposal review F2: a refusal for the board on screen goes through the route's own refusal path (device_copy_fetch_failed).
+  test('a background refusal for the board on screen goes through the route\'s refusal path', async function(assert) {
+    assert.expect(1);
+    var calls = [];
+    this.route.device_copy_fetch_failed = function(key, err, id) { calls.push([key, id]); };
+    this.route.controllerFor('user.board-detail').set('model', EmberObject.create({ key: 'me/board', id: '1_7' }));
+    this.handlers.push(function(url) {
+      if (/\/boards\/me\/board$/.test(url)) { return RSVP.reject({ fakeXHR: { status: 400, responseJSON: { error: 'Not authorized', unauthorized: true, permission: 'view', status: 400 } } }); }
+      return undefined;
+    });
+    boardDetailCache.set(board('me/board', '1_7'));
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 31 * 60 * 1000; };
+    try {
+      boardDetailCache.serve_cached('me/board');
+      await wait(50);
+      assert.deepEqual(calls, [['me/board', '1_7']], 'the route was told');
+    } finally {
+      Date.now = real_now;
+    }
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

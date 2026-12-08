@@ -714,3 +714,30 @@ root-only mark and pushes to the store only the copy the cache kept; `is_root_on
 filter plus device-copy, trial, languages, copy and gate tests: 1136, 0 failed, 4 develop skips. Mutants, two builds:
 gate ignoring the flag, route not setting it, refresh not joining, pushing every answer, mark not kept, "old" by
 confirmation instead of age (F1), edit page ignoring the flag: each red on its own test.
+
+**Unit 2 done (refusals; H2 with F2, F5, F6):** `board_missing` moved to `utils/board_revocation.js` (one definition;
+`board_device_copy.js` imports it); `_drop_if_refused` (session user loaded; a 404 with an error body or a real view
+denial while acting as yourself) and `_drop_refused_board` (never a home or sidebar board; all identities; tells
+`on_refused` listeners) run on `_fetch_board`, `prefetch_linked` and `prefetch_boards` failures; the revisions check
+asks `include_revoked=1`, reads both answer shapes and drops `revoked_ids`; the Modern route subscribes in `init`
+(unsubscribes in `willDestroy`) and sends a refusal for the board on screen through `device_copy_fetch_failed`, a
+revoked board on screen through `refresh()`.
+- Two self-inflicted errors this unit, both caught by the tests before any commit: (1) the code called
+  `boardRevocation.is_protected_board` / `route_refuses_local` / `board_missing` on the module's default export, which
+  does not carry them (named exports only); the TypeError was swallowed by the fetch's rejection handler, so the first
+  green run failed exactly the six new tests. Fixed by importing the named functions on the existing import line.
+  (2) the revoked-board test asserted a confirmation 6 minutes after the check (it lapses at 5); the test now checks at
+  +4 and asserts at +8. Fact-sheet correction: "the cache already imports board_revocation.js" was true only for the
+  default object.
+- Red 6 of 25. Green: wide filter plus revocation/refusal tests: 1225, 0 failed, 4 develop skips. Mutants (two builds,
+  re-run after the fix): no drop on the background fetch, no drop on the prefetches, revoked list ignored; home/sidebar
+  exemption removed, session-user check removed, refusal test removed, route not told: each red.
+
+**Stopped again under Rule #0.13** (the two errors above, close together). Committed locally, NOT pushed (memory: fix
+code gets an adversarial review before push).
+
+**RESUME HERE:** 1) unit 3: M1 (`serve_cached` fetches whenever `!_is_fresh`; remove `_named_at_revision`), M2 (offline
+and not fresh: `serve_cached` returns null so both routes take their offline paths; red test: memory r1 old, newer device
+row r2, offline -> r2 served and `served_from_device`); red first, wide filter, mutants. 2) adversarial review of the
+unit 1-3 code (5a5a11ce8 onward). 3) push, CI, in-app checks (Traci's expectation; edit after an old open shows the
+server's version; a revoked board is gone on the next open). 4) merge only after all of that.

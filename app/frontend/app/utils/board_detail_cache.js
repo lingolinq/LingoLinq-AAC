@@ -714,8 +714,8 @@ export default {
         if (board_raw) {
           _this.set(board_raw);
         }
-      }, function() {
-        delete _inflight[lookup];
+      }, function(err) {
+        delete _inflight[lookup]; _drop_if_refused(lookup, err); // a board the server refuses leaves the cache (below)
       });
       _inflight[lookup] = p;
       fetch_promises.push(p);
@@ -762,8 +762,8 @@ export default {
           _this.set(board_raw);
           _this.warm_images(board_raw, opts);
         }
-      }, function() {
-        delete _inflight[lookup];
+      }, function(err) {
+        delete _inflight[lookup]; _drop_if_refused(lookup, err); // a board the server refuses leaves the cache (below)
       });
       _inflight[lookup] = p;
       promises.push(p);
@@ -1179,6 +1179,13 @@ export default {
     if (key) { _entry_timed_out[key] = true; }
   },
 
+  // Tells fn(key, id, err) when a board leaves the cache because the server refused it (err) or listed it as revoked (no
+  // err); routes/user/board-detail.js leaves a board on screen this way. Returns the unsubscribe function.
+  on_refused: function(fn) {
+    _refusal_listeners.push(fn);
+    return function() { _refusal_listeners = _refusal_listeners.filter(function(f) { return f !== fn; }); };
+  },
+
   // Whether the copy was fetched more than TTL_MS ago, whatever the revisions check confirmed (it hashes only the grid,
   // buttons, visibility and translations, app/models/board.rb:969). For write gates; reads nothing else and drops nothing.
   copy_is_old: function(key_or_id) {
@@ -1221,7 +1228,7 @@ import { live_service, owner_gone } from './live_service';
 function _pipeline_app_alive(opts) {
   return !(opts && opts.app) || !!live_service(opts.app);
 }
-import boardRevocation from './board_revocation'; // last, so the lint baseline rows above keep their lines
+import boardRevocation, { board_missing, is_protected_board, route_refuses_local } from './board_revocation'; // last, so the lint baseline rows above keep their lines
 
 // Item 9C (PR #1268): a board the sync says is revoked leaves memory, so an online tap asks the server
 // instead of showing the copy for the rest of its 5 minutes. Registered the first time anything is stored
@@ -1384,9 +1391,10 @@ function _check_revisions(user, opts) {
   if (reconnecting) { _revisions_reconnect_armed = false; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
-  var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET' }).then(function(res) {
+  var check = persistence.ajax('/api/v1/users/' + user_id + '/board_revisions', { type: 'GET', data: { include_revoked: '1' } }).then(function(res) { // with the boards this user may no longer view, as the sync asks (utils/board_revocation.js fetch_revisions)
     if (owner_gone(owner) || generation !== _cache_generation) { return { checked: false, dropped: [] }; }
-    var revisions = (res && typeof res === 'object' && !Array.isArray(res)) ? res : {};
+    var wrapped = !!(res && res.revisions && typeof res.revisions === 'object' && !Array.isArray(res.revisions)); // include_revoked's shape: { revisions, revoked_ids }
+    var revisions = wrapped ? res.revisions : ((res && typeof res === 'object' && !Array.isArray(res)) ? res : {});
     var dropped = [];
     var seen = new Set();
     Object.keys(_by_key).concat(Object.keys(_by_id)).forEach(function(k) {
@@ -1399,6 +1407,7 @@ function _check_revisions(user, opts) {
         dropped.push(entry.id || entry.key);
       }
     });
+    if (wrapped && Array.isArray(res.revoked_ids)) { res.revoked_ids.forEach(function(rid) { _drop_refused_board(rid, null); }); }
     _confirmed_revisions = revisions;
     _revisions_checked_at = _now();
     _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS; _revisions_reconnect_armed = false;
@@ -1577,7 +1586,9 @@ function _fetch_board(cache, k) {
     var old = _lookup(raw.key) || _lookup(raw.id);
     var kept = cache.set(raw, (old && old.root_only) ? { root_only: true } : undefined); // a root-only copy keeps its mark (its tree is not in this answer)
     if (kept && kept.raw === raw) { _push_board_to_store(raw); } // a newer copy the cache kept (a refresh or a save landed first) stays in the store too
-  }, function() { });
+  }, function(err) {
+    if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(k, err); }
+  });
   _inflight[k] = p;
   var _clear = function() { if (_inflight[k] === p) { delete _inflight[k]; } };
   p.then(_clear, _clear);
@@ -1596,4 +1607,36 @@ function _latest_board(key) {
     var entry = _lookup(key);
     return (entry && entry.raw && !_copy_is_old(entry)) ? { board: JSON.parse(JSON.stringify(entry.raw)) } : direct();
   }, direct);
+}
+/* BOARDS THE SERVER REFUSES LEAVE THE CACHE (review of #1470, High, 2026-12-07). Boards open from the cache at any age, so
+   a board whose access was removed must leave it when the server refuses a background fetch, or it stays viewable for
+   the session. A refusal is what the board routes already treat as one (utils/board_device_copy.js server_refused): a
+   404 with an error body, or a 400 "Not authorized" to view while acting as yourself. Never before the session user is
+   known, and never for a home or sidebar board (the communicator keeps a voice; utils/board_revocation.js
+   protected_board_refs). A server error, a timeout or no answer keeps the copy. */
+var _refusal_listeners = [];
+function _drop_if_refused(key_or_id, err) {
+  var appState = LingoLinq.appState;
+  if (!err || !appState || typeof appState.get !== 'function' || !appState.get('sessionUser')) { return false; }
+  var entry = _lookup(key_or_id);
+  var ref = _board_identity(key_or_id, entry);
+  if (!(board_missing(err) || route_refuses_local(err, appState, ref, { ignore_speak_mode: true }))) { return false; }
+  return _drop_refused_board(key_or_id, err);
+}
+// Drops a refused or revoked board under every identity and tells the listeners; a home or sidebar board stays.
+function _drop_refused_board(key_or_id, err) {
+  var appState = LingoLinq.appState;
+  if (!appState || typeof appState.get !== 'function' || !appState.get('sessionUser')) { return false; }
+  var entry = _lookup(key_or_id);
+  var ref = _board_identity(key_or_id, entry);
+  if (is_protected_board(ref, appState)) { return false; }
+  if (!entry) { return false; }
+  _invalidate_board(ref);
+  _refusal_listeners.slice().forEach(function(fn) { try { fn(ref.get('key'), ref.get('id'), err || null); } catch (e) { /* one listener cannot stop the others */ } });
+  return true;
+}
+function _board_identity(key_or_id, entry) {
+  var key = (entry && entry.key) || (String(key_or_id).indexOf('/') !== -1 ? key_or_id : null);
+  var id = (entry && entry.id) || (key ? null : key_or_id);
+  return { get: function(name) { return name === 'key' ? key : (name === 'id' ? id : null); } };
 }

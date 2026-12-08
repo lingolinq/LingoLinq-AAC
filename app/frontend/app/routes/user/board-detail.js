@@ -831,6 +831,26 @@ export default Route.extend({
   _mark_device_copy: function(served, stale) {
     var controller = this.controllerFor('user.board-detail', true);
     if(controller) { controller.set('served_from_device', served); controller.set('served_stale', !!stale); } // served_stale: an old memory copy, which opens for speaking only too
+  },
+  // Boards open from the cache at any age; when a background fetch is refused, or the revisions check lists a board as
+  // revoked (utils/board_detail_cache.js _drop_refused_board), the board on screen leaves through this route's own path.
+  init: function() {
+    this._super(...arguments);
+    var _this = this;
+    this._stop_refusals = boardDetailCache.on_refused(function(key, id, err) { _this._refused_in_background(key, id, err); });
+  },
+  willDestroy: function() {
+    if(this._stop_refusals) { this._stop_refusals(); this._stop_refusals = null; }
+    this._super(...arguments);
+  },
+  _refused_in_background: function(key, id, err) {
+    if(this.isDestroyed || this.isDestroying) { return; }
+    var controller = this.controllerFor('user.board-detail', true);
+    var model = controller && controller.get('model');
+    if(!model || typeof model.get !== 'function') { return; }
+    var on_screen = (key && model.get('key') === key) || (id && model.get('id') === id);
+    if(!on_screen) { return; }
+    if(err) { this.device_copy_fetch_failed(model.get('key'), err, model.get('id')); } else { this.refresh(); } // a refusal is judged as the route judges its own; a revoked board asks the server again
   }
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
