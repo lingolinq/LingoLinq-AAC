@@ -5,6 +5,7 @@ import editManager from './edit_manager';
 import i18n from './i18n';
 import { saveHomeBoard } from './home_board';
 import progress_tracker from './progress_tracker';
+import { HOME_COPY_TIMEOUT_MS } from './org_home_copy';
 
 /* Resolve the current user's already-owned copy of `board`, or null when there
    isn't one we can POSITIVELY confirm.
@@ -89,9 +90,17 @@ export default findExistingUserCopy;
    record and on their supervisors' view of it (`pending_signup_copies`: source board key => status_url;
    lib/signup_copies.rb), so a caller waits here, then looks for the copy as before and reuses it.
    Always resolves: when the job finishes or errors, when it cannot be read (progress_tracker gives up after its
-   retries), at `opts.timeout` (default 60 s), or as soon as `opts.isCancelled()` is true. The poll is always
+   retries), at `opts.timeout` (default signup_copy_timeout below: 60 s, longer for a start code's full home copy), or as soon as `opts.isCancelled()` is true. The poll is always
    stopped. Resolves `true` when it waited, and `false` at once when nothing is pending for this board. */
 export var SIGNUP_COPY_WAIT_MS = 60000;
+/* How long to wait for `board`'s signup copy: a start code's FULL home-board copy (listed in
+   `pending_signup_home_copies`, lib/signup_copies.rb) can take minutes, so it gets the home-copy timeout
+   (utils/org_home_copy.js) instead of 60 s; otherwise the picker would start a second copy of it. */
+export function signup_copy_timeout(board, user) {
+  var key = board && board.get && board.get('key');
+  var home_copies = (user && user.get && user.get('pending_signup_home_copies')) || [];
+  return (key && home_copies.indexOf(key) !== -1) ? HOME_COPY_TIMEOUT_MS : SIGNUP_COPY_WAIT_MS;
+}
 export function wait_for_signup_copy(board, user, opts) {
   opts = opts || {};
   var key = board && board.get && board.get('key');
@@ -110,7 +119,7 @@ export function wait_for_signup_copy(board, user, opts) {
       progress_tracker.untrack(track_id);
       resolve(true);
     };
-    timer = window.setTimeout(finish, opts.timeout || SIGNUP_COPY_WAIT_MS);
+    timer = window.setTimeout(finish, opts.timeout || signup_copy_timeout(board, user));
     track_id = progress_tracker.track({ status_url: status_url }, function(event) {
       if (progress_tracker.is_terminal(event) || isCancelled()) { finish(); }
     });

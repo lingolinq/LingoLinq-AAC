@@ -1129,6 +1129,23 @@ describe JsonApi::User do
       end
     end
 
+    # Dual review round 1, fix 5 (docs/task-management/2026-12-07_org-home-board-library.md): which pending signup
+    # copies are a start code's full home-board copy, so the app waits for those longer. Same audience.
+    describe "pending_signup_home_copies" do
+      it "is sent with pending_signup_copies" do
+        u = User.create
+        allow(SignupCopies).to receive(:pending_home_copies).with(u).and_return(['org/core'])
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_home_copies']).to eq(['org/core'])
+      end
+
+      it "is not sent to anyone else" do
+        u = User.create
+        other = User.create
+        expect(SignupCopies).to_not receive(:pending_home_copies)
+        expect(JsonApi::User.build_json(u, permissions: other).key?('pending_signup_home_copies')).to eq(false)
+      end
+    end
+
     describe "site_admin" do
       it "should be true for a site admin viewing their own record" do
         u = User.create

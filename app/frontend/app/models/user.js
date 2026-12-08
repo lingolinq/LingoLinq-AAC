@@ -80,7 +80,7 @@ LingoLinq.User = BaseModel.extend({
   settings: attr('raw'),
   is_admin: attr('boolean'),
   /** admin: User#admin? on the server (settings admin or Admin org full manager). site_admin: settings admin only, sent on the user's own record (kept on this line so the .eslint-todo line numbers below do not move). */
-  admin: attr('boolean'), site_admin: attr('boolean'), pending_signup_copies: attr(), // pending_signup_copies: signup board copies still running (#1143, utils/board-copy.js#wait_for_signup_copy)
+  admin: attr('boolean'), site_admin: attr('boolean'), pending_signup_copies: attr(), pending_signup_home_copies: attr(), // pending_signup_copies: signup board copies still running (#1143, utils/board-copy.js#wait_for_signup_copy); pending_signup_home_copies: which of them are a start code's full home-board copy (waited for longer)
   authored_organization_id: attr('string'),
   terms_agree: attr('boolean'),
   name: attr('string'),
@@ -145,7 +145,7 @@ LingoLinq.User = BaseModel.extend({
   unread_messages: attr('number'),
   unread_alerts: attr('number'),
   external_device: attr('raw'),
-  start_progress: attr('raw'),
+  start_progress: attr('raw'), home_board_progress: attr('raw'), // home_board_progress: an org home-board full copy job (users#update, utils/org_home_copy.js)
   valet_password: attr('string'),
   valet_login: attr('boolean'),
   valet_password_set: attr('boolean'),

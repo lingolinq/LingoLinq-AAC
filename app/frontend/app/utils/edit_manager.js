@@ -2691,26 +2691,25 @@ var editManager = EmberObject.extend({
              rejection and surfaced as the generic "we couldn't set up your
              board". Fall through to the normal copy path instead — it does not
              need the org reference. */
-          /* NOT COVERED BY A CLICK-TEST (2026-08-14). The other two `as_home`
-             cases — supervisor-picks-for-communicator, and communicator with no
-             existing copy — were both driven end to end and confirmed by
-             re-reading the user from the server. This org branch was not: the org
-             home board is private, appears in no board-picker category, and the
-             picker in that layout renders no search box, so the flow cannot be
-             reached from the picker at all. The other producer of this same
-             `links_copy_as_home` decision (board-detail -> "Set as Home Board" ->
-             "Make a New Copy", components/set-as-home.js:180) lives in the board
-             edit panel, which only renders under `edit_mode`. Both guards below
-             fail SAFE — falling through to the normal copy path, or rejecting with
-             a message — so the risk is unverified-not-broken. If you touch this
-             branch, exercise it manually first. See
-             docs/task-management/2026-08-14-click-test-adversarial-fixes.md. */
+          /* REACHABLE (corrected 2026-12-07; the 2026-08-14 note here said it was not): an
+             org admin can make a PUBLIC board an org home board (Organization#process,
+             default_home_boards), and both the board picker's "Pick this Board" and
+             "Set as Home Board" (utils/board-copy.js copy_or_reuse_as_home) reach this
+             branch for it. The server copies (User#process_home_board): the default
+             libraries (none, original, default, opensymbols) and premium ones the member
+             may not keep get the linked shallow clone inline; any other library is a full
+             copy in a background job, which utils/org_home_copy.js follows to its end. A
+             failed, no-op or timed-out job rejects with the failure message below, so the
+             picker's "Preparing your Board" overlay never waits for ever. See
+             docs/task-management/2026-12-07_org-home-board-library.md. */
           var org = (user.get('organizations') || []).find(function(org) { return org.home_board_keys.indexOf(old_board.get('key')) != -1; });
           if(org && org.id) {
+            var before_home_id = user.get('preferences.home_board.id');
             user.set('preferences.home_board', {
               id: old_board.get('id'),
               key: old_board.get('key'),
-              swap_library: swap_library,
+              symbol_library: swap_library, // the name User#process_home_board reads
+              swap_library: swap_library, // the name it was sent under before 2026-12-07
               shallow: true,
               copy: true,
               copy_from_org: org.id
@@ -2718,24 +2717,25 @@ var editManager = EmberObject.extend({
             if(level && level > 0 && level < 10) {
               user.set('preferences.home_board.level', level);
             }
+            user.set('home_board_progress', null); // a job from an earlier answer is not this pick's
             user.save().then(function() {
               /* Deliberately NOT saveHomeBoard's identity check: this request
                  asks the server to COPY the org board, so it legitimately
                  stores a different id than the one sent (user.rb#
-                 copy_to_home_board ~2869). What must be true is that an id came
-                 back at all — without this guard a skipped write fell through to
-                 findRecord(undefined), which reads as "couldn't retrieve the
-                 copied board" rather than "nothing was stored". */
-              var stored_id = user.get('preferences.home_board.id');
-              if(!stored_id) {
-                reject(i18n.t('user_home_failed', "Failed to update user's home board"));
-                return;
-              }
-              LingoLinq.store.findRecord('board', stored_id).then(function(board) {
-                resolve(board);
-              }, function(err) {
-                reject(i18n.t('user_home_find_failed', "Failed to retrieve the copied home board"));
-              })
+                 copy_to_home_board). What must be true is that an id came back
+                 (or, for a full copy, that its job stored a new one) — without
+                 this guard a skipped write fell through to findRecord(undefined),
+                 which reads as "couldn't retrieve the copied board" rather than
+                 "nothing was stored". A full copy's job writes the home board
+                 itself, so this PUT's own answer still carries the old one (or
+                 none) until utils/org_home_copy.js reloads the user. */
+              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state() }).then(function(stored_id) {
+                LingoLinq.store.findRecord('board', stored_id).then(function(board) {
+                  resolve(board);
+                }, function(err) {
+                  reject(i18n.t('user_home_find_failed', "Failed to retrieve the copied home board"));
+                });
+              }, reject);
             }, function() {
               reject(i18n.t('user_home_failed', "Failed to update user's home board"));
             });
@@ -3061,3 +3061,4 @@ editManager.set_auto_symbol_status = function(button, status) {
 export default editManager;
 import { with_device_sound } from './playback_sound';
 import { copy_progress_report } from './copy_status_text';
+import { finish_org_home_copy } from './org_home_copy';

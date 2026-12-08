@@ -50,6 +50,8 @@ module JsonApi::User
       # record's old list is overwritten.
       if json['permissions']['supervise']
         json['pending_signup_copies'] = SignupCopies.pending(user)
+        # Which of them are a start code's full home-board copy, waited for longer (utils/board-copy.js).
+        json['pending_signup_home_copies'] = SignupCopies.pending_home_copies(user)
       end
     end
         
