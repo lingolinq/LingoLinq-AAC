@@ -1,8 +1,9 @@
 ---
 name: api-auditor
 description: Read-only API contract finder for LingoLinq-AAC. Verifies Ember Data models, adapters, and serializers agree with Rails serializers, controllers, and routes on payload shape, casing, pagination, and error format; emits register-shaped findings. Never edits code. Spawned by the /audit-run orchestrator.
-tools: Read, Grep, Glob, Bash, mcp__deepwiki__ask_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
+tools: Read, Grep, Glob, Bash, mcp__deepwiki__ask_wiki_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
 model: sonnet
+effort: high
 skills:
   - api-contract-audit
 mcpServers:
@@ -55,7 +56,8 @@ before you start.
 
 ## What you load first
 Your checklist is preloaded as the `api-contract-audit` skill (scan scope, checklist, and the
-canonical finding schema). Follow it item by item.
+canonical finding schema). Follow it item by item. Use the `deepwiki` MCP only for
+third-party libraries, never for LingoLinq's own code.
 
 ## Scan strategy
 - Ember side: `app/frontend/app/models/**/*.js` (attributes/relationships),
