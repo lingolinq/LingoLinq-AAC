@@ -465,7 +465,9 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
 - **Which deploys apply it:** only a deploy that updates the scheduler Job, which happens when the
   environment's `DEPLOY_WORKER` is `true` (production and staging). That step reads the value back
   from the Job and prints `Scheduler Job <name> COPPA offboarding sweep mode (read back): <mode>`;
-  that line is the confirmation for turning it on or off. No line means the Job was not touched.
+  that line is the confirmation for turning it on or off. It is printed right after the Job is
+  updated, before the step's other checks. No line means the mode is unconfirmed (the step did not
+  run, or reading the Job failed): check it with `gcloud run jobs describe <name>`.
 - **Dry run before turning it on:** set `<env>:report`, deploy, and read the next 06:00 UTC run's
   `[OffboardingCoppaExpiration] mode=report` line: the count, and up to 200 `global_id`s with
   their reason. Do this again right before enabling, not from an old count. A one-off dry run on

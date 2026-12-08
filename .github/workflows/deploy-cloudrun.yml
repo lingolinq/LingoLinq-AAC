@@ -1356,6 +1356,16 @@ jobs:
             --memory 512Mi \
             --set-env-vars "$scheduler_env_vars" \
             --set-secrets "$BOOT_SECRETS,$NON_BOOT_SECRETS"
+          # First, before the step's other checks: the COPPA sweep mode on the Job must be the one the
+          # assemble step resolved (absent = off), and the mode it runs is reported even if a later
+          # check fails after this deploy.
+          sweep="$(gcloud run jobs describe "$SCHEDULER_JOB" --region "$GCP_REGION" --format=json \
+            | jq -r '.spec.template.spec.template.spec.containers[0].env[] | select(.name == "COPPA_OFFBOARDING_SWEEP_ENABLED") | .value // empty')"
+          if [ "$sweep" != "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
+            echo "::error::Scheduler Job $SCHEDULER_JOB has COPPA_OFFBOARDING_SWEEP_ENABLED='${sweep:-<unset>}', expected '${SCHEDULER_COPPA_SWEEP_MODE:-<unset>}'."
+            exit 1
+          fi
+          echo "::notice::Scheduler Job $SCHEDULER_JOB COPPA offboarding sweep mode (read back): ${sweep:-off}"
           # Read back what landed on the Job (assert-runtime-secrets.sh covers services and worker
           # pools only): every required secret must be present AND backed by a secretKeyRef.
           missing=""
@@ -1377,14 +1387,6 @@ jobs:
             echo "::error::Scheduler Job $SCHEDULER_JOB has BEDROCK_EXPECTED_AWS_ACCOUNT='${acct:-<unset>}', expected 239044785114."
             exit 1
           fi
-          # The COPPA sweep mode on the Job must be the one the assemble step resolved (absent = off).
-          sweep="$(gcloud run jobs describe "$SCHEDULER_JOB" --region "$GCP_REGION" --format=json \
-            | jq -r '.spec.template.spec.template.spec.containers[0].env[] | select(.name == "COPPA_OFFBOARDING_SWEEP_ENABLED") | .value // empty')"
-          if [ "$sweep" != "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
-            echo "::error::Scheduler Job $SCHEDULER_JOB has COPPA_OFFBOARDING_SWEEP_ENABLED='${sweep:-<unset>}', expected '${SCHEDULER_COPPA_SWEEP_MODE:-<unset>}'."
-            exit 1
-          fi
-          echo "::notice::Scheduler Job $SCHEDULER_JOB COPPA offboarding sweep mode (read back): ${sweep:-off}"
           echo "Scheduler Job $SCHEDULER_JOB runs $IMAGE with $(printf '%s\n' "$landed" | grep -c .) secret-backed env vars."
 
       # Read back what actually landed. The "Assert referenced secrets exist + assemble runtime

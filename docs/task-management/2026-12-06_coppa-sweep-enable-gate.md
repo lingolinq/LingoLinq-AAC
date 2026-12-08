@@ -149,6 +149,16 @@ also matched "env vars." in an existing log line). Both corrected and verified b
   from the scheduler step after the read-back. Red first (4 examples), green (73 in `spec/config/`),
   falsified by printing it before the check (1 failure).
 
+- Red-team `/adversary-review` at `90c463ffc`: ship, 3 Low findings, all checked and fixed here:
+  the mode read-back and notice now run directly after the Job deploy, ahead of the secret and
+  BEDROCK checks (a failure there used to hide the mode the Job now runs; red first: the new
+  example "reports the mode that landed even when a later check in the step fails"); the notice
+  assertions match the exact `(read back): <mode>` line (`include('off')` also matched
+  "offboarding"); a spec asserts `APP_ENV_VARS_STATIC` has no COPPA entry; the calendar criterion
+  dates the change to the production release carrying #1502, not the month. 75 examples in
+  `spec/config/` pass. Organization-scope variables: `total=0` (read 2026-12-07), so the earlier
+  403 caveat is settled.
+
 ## What remains
 
 1. Red-team pass on the PR (second half of the dual review), then push and post it.

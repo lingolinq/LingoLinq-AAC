@@ -50,13 +50,13 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
   end
 
   # Returns [success, output, the --set-env-vars list the deploy was given].
-  def deploy_scheduler(mode, landed: nil)
+  def deploy_scheduler(mode, landed: nil, bedrock: true)
     Dir.mktmpdir do |dir|
       described = [
         { 'name' => 'A', 'valueFrom' => { 'secretKeyRef' => { 'name' => 'a' } } },
         { 'name' => 'B', 'valueFrom' => { 'secretKeyRef' => { 'name' => 'b' } } },
-        { 'name' => 'BEDROCK_EXPECTED_AWS_ACCOUNT', 'value' => '239044785114' }
       ]
+      described << { 'name' => 'BEDROCK_EXPECTED_AWS_ACCOUNT', 'value' => '239044785114' } if bedrock
       described << { 'name' => 'COPPA_OFFBOARDING_SWEEP_ENABLED', 'value' => landed } if landed
       json = { 'spec' => { 'template' => { 'spec' => { 'template' => { 'spec' => {
         'containers' => [{ 'env' => described }] } } } } } }
@@ -141,14 +141,23 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
       expect(ok).to eq(true), out
       expect(vars).to include('X=1')
       expect(vars.grep(/COPPA/)).to eq([])
-      expect(out).to include('::notice::').and include('off')
+      expect(out).to match(/::notice::.*\(read back\): off$/)
     end
 
     it 'passes the resolved mode to the Job' do
       ok, out, vars = deploy_scheduler('report', landed: 'report')
       expect(ok).to eq(true), out
       expect(vars).to include('COPPA_OFFBOARDING_SWEEP_ENABLED=report')
-      expect(out).to include('::notice::').and include('report')
+      expect(out).to match(/::notice::.*\(read back\): report$/)
+    end
+
+    # The Job is updated before the step's other checks; if one of them fails after the deploy, the
+    # mode the Job now runs must already have been reported.
+    it 'reports the mode that landed even when a later check in the step fails' do
+      ok, out, = deploy_scheduler('true', landed: 'true', bedrock: false)
+      expect(ok).to eq(false)
+      expect(out).to include('BEDROCK_EXPECTED_AWS_ACCOUNT')
+      expect(out).to match(/::notice::.*\(read back\): true$/)
     end
 
     it 'fails when the value on the Job is not the resolved mode' do
@@ -166,6 +175,10 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
       expect(scheduler_step['run']).not_to include('${{ vars.')
       expect((scheduler_step['env'] || {}).values.join).not_to include('APP_COPPA_OFFBOARDING_SWEEP_ENABLED')
     end
+  end
+
+  it 'keeps the setting out of the static env every service shares' do
+    expect(workflow['jobs']['deploy']['env']['APP_ENV_VARS_STATIC'].to_s).not_to match(/COPPA/i)
   end
 
   it 'leaves the web, worker pool and migration steps without the setting' do
