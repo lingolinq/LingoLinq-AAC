@@ -451,7 +451,7 @@ export default {
   // tree in the background or folder taps stay cold.
   is_root_only: function(key_or_id) {
     var entry = _lookup(key_or_id);
-    if (!entry || !_is_fresh(entry)) { return false; }
+    if (!entry) { return false; } // at any age: an old root-only copy opened from the cache still needs its tree warmed
     return !!entry.root_only;
   },
 
@@ -1179,6 +1179,19 @@ export default {
     if (key) { _entry_timed_out[key] = true; }
   },
 
+  // Whether the copy was fetched more than TTL_MS ago, whatever the revisions check confirmed (it hashes only the grid,
+  // buttons, visibility and translations, app/models/board.rb:969). For write gates; reads nothing else and drops nothing.
+  copy_is_old: function(key_or_id) {
+    return _copy_is_old(_lookup(key_or_id));
+  },
+
+  // The board as the server has it now, for a write gate (controllers/user/board-detail.js#_refresh_device_copy): joins
+  // a background fetch already on the way and uses its answer when it left a current copy; otherwise asks the server.
+  // Resolves the request's shape ({ board }).
+  latest_board: function(key) {
+    return _latest_board(key);
+  },
+
   // The session copy at once, whatever its age, checked in the background when old; see _serve_cached.
   serve_cached: function(key_or_id) {
     return _serve_cached(this, key_or_id);
@@ -1553,15 +1566,34 @@ function _refresh_members(cache, key, members, max_pages) {
 // so a board already on the way is not asked for twice; drops the answer if the app that asked is gone or the cache was
 // cleared (sign-out). A set() replaces an entry that is no longer fresh, so the answer also renews an old copy.
 function _fetch_board(cache, k) {
-  if (!k || _inflight[k]) { return; }
+  if (!k) { return RSVP.resolve(); }
+  if (_inflight[k]) { return _inflight[k]; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
   var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
     if (owner_gone(owner) || generation !== _cache_generation) { return; }
     var raw = normalize_board_payload(data);
-    if (raw) { cache.set(raw); _push_board_to_store(raw); }
+    if (!raw) { return; }
+    var old = _lookup(raw.key) || _lookup(raw.id);
+    var kept = cache.set(raw, (old && old.root_only) ? { root_only: true } : undefined); // a root-only copy keeps its mark (its tree is not in this answer)
+    if (kept && kept.raw === raw) { _push_board_to_store(raw); } // a newer copy the cache kept (a refresh or a save landed first) stays in the store too
   }, function() { });
   _inflight[k] = p;
   var _clear = function() { if (_inflight[k] === p) { delete _inflight[k]; } };
   p.then(_clear, _clear);
+  return p;
+}
+function _copy_is_old(entry) {
+  if (!entry || !entry.raw) { return false; }
+  var age = _now() - entry.fetched_at;
+  return age < 0 || age >= TTL_MS; // a clock moved back counts as old
+}
+function _latest_board(key) {
+  var direct = function() { return persistence.ajax('/api/v1/boards/' + key, { type: 'GET' }); };
+  var running = key && _inflight[key];
+  if (!running) { return direct(); }
+  return running.then(function() {
+    var entry = _lookup(key);
+    return (entry && entry.raw && !_copy_is_old(entry)) ? { board: JSON.parse(JSON.stringify(entry.raw)) } : direct();
+  }, direct);
 }

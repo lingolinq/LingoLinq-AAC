@@ -304,6 +304,58 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // Review of #1470 (High, 2026-12-07): the page records when the copy on screen may be older than the server (served
+  // from the cache more than 5 minutes after it was fetched), so the write gate can ask for the latest version first.
+  test('a copy served from the cache more than 5 minutes after it was fetched is marked as possibly old', async function(assert) {
+    assert.expect(2);
+    var store = this.owner.lookup('service:store');
+    var raw = board('me/board', '1_7');
+    boardDetailCache.set(raw);
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    this.handlers.push(function(url) { if (/\/boards\/me\/board$/.test(url)) { return new RSVP.Promise(function() {}); } return undefined; });
+    var controller = this.route.controllerFor('user.board-detail');
+    await this.route.model({ boardname: 'board' }, HOP_MODERN);
+    assert.false(!!controller.get('served_stale'), 'a copy fetched just now is current');
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 31 * 60 * 1000; };
+    try {
+      await this.route.model({ boardname: 'board' }, HOP_MODERN);
+      assert.true(controller.get('served_stale'), '31 minutes later it may be old');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
+  // Proposal review F1: current_revision hashes only the grid, buttons, visibility and translations (app/models/board.rb:969),
+  // so a copy the revisions check confirmed can still carry an old name or picture: its age decides, not the confirmation.
+  test('a copy the revisions check confirmed is still marked as possibly old by its age', async function(assert) {
+    assert.expect(1);
+    var user = EmberObject.create({ id: '1_5', user_name: 'me' });
+    this.appState.set('currentUser', user);
+    this.handlers.push(function(url) {
+      if (/\/board_revisions/.test(url)) { return RSVP.resolve({ '1_7': 'r1', 'me/board': 'r1' }); }
+      if (/\/boards\/me\/board$/.test(url)) { return new RSVP.Promise(function() {}); }
+      return undefined;
+    });
+    var store = this.owner.lookup('service:store');
+    var raw = board('me/board', '1_7');
+    raw.current_revision = 'r1';
+    boardDetailCache.set(raw);
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    var real_now = Date.now;
+    try {
+      Date.now = function() { return real_now() + 4 * 60 * 1000; };
+      await boardDetailCache.check_revisions(user, { force: true });
+      Date.now = function() { return real_now() + 6 * 60 * 1000; };
+      await this.route.model({ boardname: 'board' }, HOP_MODERN);
+      assert.true(this.route.controllerFor('user.board-detail').get('served_stale'), 'confirmed 2 minutes ago, fetched 6 minutes ago: may be old');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

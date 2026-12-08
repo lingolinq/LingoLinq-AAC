@@ -4,7 +4,8 @@ import EmberObject from '@ember/object';
 import boardDetailCache from 'frontend/utils/board_detail_cache';
 import { setupTest } from '../../helpers';
 import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../../helpers/persistence-stub';
-import { restoreStubs } from '../../helpers/jasmine';
+import { restoreStubs, stub } from '../../helpers/jasmine';
+import LingoLinq from 'frontend/app';
 import { waitUntil } from '@ember/test-helpers';
 
 /* Stage B of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md): a cached board in the
@@ -209,6 +210,52 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     later(0.2);
     await boardDetailCache.check_revisions(user, { reconnect: true });
     assert.strictEqual(requests.length, 1, 'no request: the server answered, with an error');
+  });
+
+  // Proposal review F3: a background answer older than the copy the cache kept (a refresh or a save landed first) does not
+  // go into the store over the newer record.
+  test('a background answer older than the kept copy is not pushed to the store', async function(assert) {
+    var pushes = [];
+    stub(LingoLinq, 'store', { normalize: function(type, data) { return data; }, push: function(data) { pushes.push(data); } });
+    var release;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/public\/other$/.test(url)) { return new RSVP.Promise(function(resolve) { release = function() { resolve({ board: { id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] } }); }; }); }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p1', buttons: [] });
+    later(31);
+    boardDetailCache.serve_cached('public/other');
+    boardDetailCache.set({ id: '1_90', key: 'public/other', current_revision: 'p2', buttons: [] }, { force: true }); // a refresh or save landed first
+    release();
+    await waitUntil(function() { return true; });
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    assert.strictEqual(boardDetailCache.peek('public/other').current_revision, 'p2', 'the newer copy stays');
+    assert.deepEqual(pushes, [], 'nothing older pushed to the store');
+  });
+
+  test('copy_is_old: by age only, whatever the revisions check confirmed', async function(assert) {
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
+    assert.false(boardDetailCache.copy_is_old('example/home'), 'fetched just now');
+    later(4);
+    await boardDetailCache.check_revisions(user, { force: true });
+    later(6);
+    assert.ok(boardDetailCache.get('example/home'), 'confirmed, so usable');
+    assert.true(boardDetailCache.copy_is_old('example/home'), 'but fetched 6 minutes ago: may be old');
+  });
+
+  // Low 6: an old root-only copy still warms its tree when opened, and a background refresh keeps the mark.
+  test('an old root-only copy still counts as root-only, and a background refresh keeps the mark', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/public\/root$/.test(url)) { return RSVP.resolve({ board: { id: '1_95', key: 'public/root', current_revision: 'q2', buttons: [] } }); }
+      return undefined;
+    });
+    boardDetailCache.set({ id: '1_95', key: 'public/root', current_revision: 'q1', buttons: [] }, { root_only: true });
+    later(31);
+    assert.true(boardDetailCache.is_root_only('public/root'), 'old, still root-only');
+    boardDetailCache.serve_cached('public/root');
+    await waitUntil(function() { return boardDetailCache.peek('public/root').current_revision === 'q2'; }, { timeout: 2000 });
+    assert.true(boardDetailCache.is_root_only('public/root'), 'the refreshed copy keeps the mark');
   });
 
   test('offline, no request is made', async function(assert) {

@@ -134,7 +134,7 @@ export default Route.extend({
     if (cached_raw && cached_record && !cached_record.get('should_reload') && !this._session_known_dead(cached_raw)) { // item 9C: a dead session asks the server
       // Deep-clone so downstream consumers (normalize, _build_from_raw)
       // can mutate without poisoning the cached copy.
-      var cached_copy = JSON.parse(JSON.stringify(cached_raw));
+      var cached_copy = JSON.parse(JSON.stringify(cached_raw)); nav.stale = boardDetailCache.copy_is_old(board_key); // older than the server, possibly: the write gate asks for the latest first
       _this.set('_raw_board_data', cached_copy);
       // Re-push the cached raw into the store. The original (pre-cache)
       // route always did fetch+push on every navigation, which kept the
@@ -624,7 +624,7 @@ export default Route.extend({
         this.stashes.persist('current_mode', 'default');
       }
       // Not `_board_nav`: a slow board shows the loading page, which exits this route mid-navigation.
-      controller.set('served_from_device', false);
+      controller.set('served_from_device', false); controller.set('served_stale', false);
     }
   },
   // A cache hit serves a board without asking the server. Offline, a board whose
@@ -670,7 +670,7 @@ export default Route.extend({
       }
       return _this._serve_copy(nav).then(function(record) { return record || result; });
     }).then(function(result) {
-      if(_this._board_nav === nav) { _this._mark_device_copy(nav.served); }
+      if(_this._board_nav === nav) { _this._mark_device_copy(nav.served, !nav.served && !!nav.stale); }
       if(nav.answered) { delete _this._refused()[board_key]; }
       return result;
     }).then(function(result) {
@@ -828,9 +828,9 @@ export default Route.extend({
   // The controller's flag is the one record of what is on screen: read by the notice, by
   // _finalize_board_display and by the actions that would save the board. Changed when a navigation
   // settles, so a tap that is still loading leaves the current board's flag alone.
-  _mark_device_copy: function(served) {
+  _mark_device_copy: function(served, stale) {
     var controller = this.controllerFor('user.board-detail', true);
-    if(controller) { controller.set('served_from_device', served); }
+    if(controller) { controller.set('served_from_device', served); controller.set('served_stale', !!stale); } // served_stale: an old memory copy, which opens for speaking only too
   }
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.

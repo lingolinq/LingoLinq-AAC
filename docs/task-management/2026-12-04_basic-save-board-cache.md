@@ -704,3 +704,13 @@ root-only entry served -> warm starts.
    both answer shapes and drops `revoked_ids`.
 3. M1 (background fetch whenever not fresh; `_named_at_revision` removed), M2 (offline and not fresh: `serve_cached`
    returns null), Low 6 (`is_root_only` at any age; `_fetch_board` keeps the mark).
+
+**Unit 1 done (edits only from a current copy; F1, F3, F7, Low 6):** `copy_is_old` (age only), `nav.stale` on a cache hit,
+`served_stale` set by `_mark_device_copy` and cleared on reset, on the gate's refresh and on the reload-key refresh;
+`_blocked_on_device_copy`, `refuse_device_copy`, the trial bar (`or served_from_device served_stale`) and the
+languages modal read both flags; `_refresh_device_copy` uses `latest_board` (joins the background fetch, uses its
+answer when current) and keeps the root-only mark for an old memory copy; `_fetch_board` returns its promise, keeps a
+root-only mark and pushes to the store only the copy the cache kept; `is_root_only` at any age. Red 8 of 38. Green: wide
+filter plus device-copy, trial, languages, copy and gate tests: 1136, 0 failed, 4 develop skips. Mutants, two builds:
+gate ignoring the flag, route not setting it, refresh not joining, pushing every answer, mark not kept, "old" by
+confirmation instead of age (F1), edit page ignoring the flag: each red on its own test.
