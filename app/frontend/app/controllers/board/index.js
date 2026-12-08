@@ -8,6 +8,7 @@ import editManager, { fastHtmlHasRenderableContent } from '../../utils/edit_mana
 import LingoLinq from '../../app';
 import capabilities from '../../utils/capabilities';
 import { buttonSpacingScaledHalfPx, buttonBorderPx } from '../../utils/display_prefs';
+import { safe_top_px, safe_sides_px, topbar_px } from '../../utils/safe_area';
 import { inject as service } from '@ember/service';
 import i18n from '../../utils/i18n';
 import modal from '../../utils/modal';
@@ -29,7 +30,6 @@ import { computed } from '@ember/object';
 import { alias } from '@ember/object/computed';
 import prefClasses from '../../mixins/pref-classes';
 import buildEventAction from '../../utils/event_action';
-
 var cached_images = {};
 var last_redraw = (new Date()).getTime();
 
@@ -516,7 +516,7 @@ export default Controller.extend(prefClasses, {
       var height = window.innerHeight;
       if(capabilities.system == 'iOS') {
         inner_width = $("header").width() || window.innerWidth;
-      }
+      } else if(this.appState.get('current_route') === 'user.board-alt.index') { inner_width = inner_width - safe_sides_px(); } // Basic's notch padding (app.scss, "held sideways"); iOS's header width already leaves it out
       var width = inner_width;
       // Sidebar width tracks the buttons when they are small. "Small" is measured
       // by column_width (full width / columns) — the same signal skinny_sidebar
@@ -541,7 +541,7 @@ export default Controller.extend(prefClasses, {
       var sidebar_width = Math.min(Math.max(Math.round(column_width * 1.1), 44), sidebar_cap);
       document.documentElement.style.setProperty('--sidebar-width', sidebar_width + 'px');
       // Reserve the width whenever the sidebar is VISIBLE, not merely when it is pinned.
-      // #sidebar is position:absolute (app.scss:9929), so this subtraction is the only
+      // #sidebar is position:absolute (app.scss, the `#sidebar` rule), so this subtraction is the only
       // thing that makes room for it. Gating it on a narrower condition than the one that
       // RENDERS the sidebar (services/app-state.js:3823) left every show-without-pinning
       // path -- the sidebar tease, and the speak-menu "Show Sidebar" item at
@@ -553,19 +553,17 @@ export default Controller.extend(prefClasses, {
       this.appState.set('window_inner_width', inner_width);
       this.appState.set('window_inner_height', height);
       var show_description = !this.appState.get('edit_mode') && !this.appState.get('speak_mode') && this.get('long_description');
-      // Fixed top offset the board height must reserve. Normally
-      // header_height + 5. EXCEPTION: board-alt (classic) in speak mode.
-      // There the fixed outer <header> overlays the content and #content
-      // clears it via padding-top. The header height varies with the
-      // user's vocalization_height (legacy `header.speaking.<size>`), so
-      // no constant is correct. _updateFromSpeakBarResize measures the
-      // real fixed-header height and publishes it as `speak_header_height`
-      // (+ the matching `--speak-header-height` CSS var the #content rule
-      // reads). Reserve EXACTLY that here so the grid clears the header
-      // with no clipped top row and no dead strip — CSS and JS stay in
-      // lockstep off the same measurement. Fall back to header_height
-      // until the first measurement lands. Scoped to the board-alt speak
-      // route only: /board (board-view) and normal mode are unchanged.
+      // Fixed top offset the board height must reserve. Normally header_height + 5. EXCEPTIONS, board-alt
+      // (classic) only; /board (board-view) is unchanged. SPEAK MODE: the fixed outer <header> overlays the
+      // content and #content clears it via padding-top. The header height varies with the user's
+      // vocalization_height (legacy `header.speaking.<size>`), so no constant is correct.
+      // _updateFromSpeakBarResize measures the real fixed-header height and publishes it as
+      // `speak_header_height` (+ the matching `--speak-header-height` CSS var the #content rule reads).
+      // Reserve EXACTLY that so the grid clears the header with no clipped top row and no dead strip; CSS
+      // and JS stay in lockstep off the same measurement. Fall back to header_height until the first
+      // measurement lands. NORMAL MODE: the toolbar sits below the status bar and #content's padding grows
+      // by the same --safe-top (app.scss `#within_ember.board-alt-view #content`), so the grid gives it up
+      // too. It is 0 in a browser.
       var header_base = this.appState.get('header_height') + 5;
       if(this.appState.get('speak_mode') && this.appState.get('current_route') === 'user.board-alt.index') {
         var measured = this.appState.get('speak_header_height');
@@ -574,6 +572,8 @@ export default Controller.extend(prefClasses, {
           // (it's the full measured header), so do NOT add extra again.
           header_base = measured - (this.appState.get('extra_header_height') || 0);
         }
+      } else if(!this.appState.get('speak_mode') && this.appState.get('current_route') === 'user.board-alt.index') {
+        header_base = header_base + safe_top_px();
       }
       var topHeight = header_base + (this.appState.get('extra_header_height') || 0);
       var sidebarTopHeight = topHeight;
@@ -704,9 +704,9 @@ export default Controller.extend(prefClasses, {
     var innerHeader = document.getElementById('inner_header');
     if (!innerHeader || !this.appState.get('speak_mode')) { return; }
     var actualHeight = innerHeader.offsetHeight;
-    var topbarHeight = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--topbar-height')
-    ) || this.appState.get('header_height') || 0;
+    // :root's --topbar-height, measured (utils/safe_area.js): its calc() does not parseFloat on iOS < 16.4.
+    var topbarHeight = topbar_px()
+      || this.appState.get('header_height') || 0;
     var extra = Math.max(0, actualHeight - topbarHeight);
     // The element that actually overlays the content is the fixed outer
     // <header> (position: fixed, top: 0 — see _header_sizing.scss and
