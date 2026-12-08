@@ -5,6 +5,9 @@ import editManager from 'frontend/utils/edit_manager';
 import progress_tracker from 'frontend/utils/progress_tracker';
 import { wait_for_signup_copy, signup_copy_timeout, SIGNUP_COPY_WAIT_MS } from 'frontend/utils/board-copy';
 import { HOME_COPY_TIMEOUT_MS } from 'frontend/utils/org_home_copy';
+import modal from 'frontend/utils/modal';
+import { settled } from '@ember/test-helpers';
+import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 
 /* ORG HOME BOARD + SYMBOL LIBRARY (docs/task-management/2026-12-07_org-home-board-library.md).
  * When a member picks an organization's home board, edit_manager.js#copy_board (the org branch of
@@ -291,5 +294,127 @@ module('Unit | Utility | org home board copy: waiting for a start-code full copy
       if (had_own) { Object.defineProperty(window, 'setTimeout', descriptor); } else { delete window.setTimeout; }
     }
     assert.deepEqual(delays.slice(0, 1), [HOME_COPY_TIMEOUT_MS], 'timer armed with the home-copy timeout');
+  });
+});
+
+/* THE LIBRARY WAS NOT KEPT (docs/task-management/2026-12-08_org-pick-trial-notice.md). A premium library the
+ * member may not keep (User#home_copy_library: PCS and SymbolStix need PURCHASED premium symbols, LessonPix
+ * those or the person's own LessonPix account; trial access does not count, Traci 2026-12-07) gets the linked
+ * shallow clone with its original pictures, inline, with no job. The client then says so, once, with a notice
+ * that stays until it is dismissed. Never for a default library, a full copy (a job came back), or a board that
+ * is not an org home board. */
+module('Unit | Utility | org home board copy: notice when the chosen library was not kept', function(hooks) {
+  own_store(hooks);
+  own_tracker(hooks);
+  var notices;
+  hooks.beforeEach(function() {
+    notices = [];
+    stub(modal, 'notice', function(text, below_header, sticky) { notices.push({ text: text, below_header: below_header, sticky: sticky }); });
+  });
+  hooks.afterEach(function() { restoreStubs(); });
+
+  test('a trial member who picked PCS on an org board, answered with no job, is told once', async function(assert) {
+    var user = fake_org_member('org/core');
+    var org_board = fake_board({ id: '1_5', key: 'org/core' });
+
+    var made = await editManager.copy_board(org_board, 'links_copy_as_home', user, false, 'pcs');
+
+    assert.strictEqual(made.get('id'), '1_900', 'the pick still resolves with the stored shallow clone');
+    assert.strictEqual(notices.length, 1, 'one notice');
+    var text = (notices[0] && notices[0].text) || '';
+    assert.notStrictEqual(text.indexOf('original pictures'), -1, 'says the board uses its original pictures');
+    assert.notStrictEqual(text.indexOf('PCS Symbols by Tobii Dynavox'), -1, 'names the library with its display label');
+    assert.notStrictEqual(text.indexOf('set this board as the home board again'), -1, 'says what to do');
+    assert.strictEqual(text.indexOf('\u2014'), -1, 'no em dash');
+    assert.true(!!(notices[0] && notices[0].sticky), 'stays until dismissed (a caller\'s success toast does not replace it)');
+  });
+
+  test('LessonPix not kept: the notice also mentions the person\'s own LessonPix account', async function(assert) {
+    var user = fake_org_member('org/core');
+    var org_board = fake_board({ id: '1_5', key: 'org/core' });
+
+    await editManager.copy_board(org_board, 'links_copy_as_home', user, false, 'lessonpix');
+
+    assert.strictEqual(notices.length, 1, 'one notice');
+    var text = (notices[0] && notices[0].text) || '';
+    assert.notStrictEqual(text.indexOf('LessonPix pictures'), -1, 'names the library');
+    assert.notStrictEqual(text.indexOf('a LessonPix account is connected'), -1, 'mentions the own-account route');
+  });
+
+  test('(a) a default library never shows the notice', async function(assert) {
+    var libs = ['original', 'opensymbols', 'default', '', null, undefined, 'arasaac'];
+    for (var i = 0; i < libs.length; i++) {
+      var user = fake_org_member('org/core');
+      var org_board = fake_board({ id: '1_5', key: 'org/core' });
+      await editManager.copy_board(org_board, 'links_copy_as_home', user, false, libs[i]);
+    }
+    assert.strictEqual(notices.length, 0, 'no notice for ' + libs.join(', '));
+  });
+
+  test('(b) a full copy scheduled (a job came back) never shows the notice', async function(assert) {
+    var user = job_answering_member({ id: '1_1', key: 'member/old' }, { id: '1_901', key: 'member/core' });
+    progress_tracker.track = tracker_answering([{ status: 'finished', finished_at: '2026-12-07T00:00:00Z', result: true }], []);
+    var org_board = fake_board({ id: '1_5', key: 'org/core' });
+
+    var res = await settle(editManager.copy_board(org_board, 'links_copy_as_home', user, false, 'pcs'));
+
+    assert.strictEqual(res.made ? res.made.get('id') : null, '1_901', 'resolves with the full copy');
+    assert.strictEqual(notices.length, 0, 'no notice');
+  });
+
+  test('an answer that is not the server\'s copy (saved on this device only, the sent id came back) shows no notice', async function(assert) {
+    var user = fake_org_member('org/core');
+    user.save = function() { return RSVP.resolve(this); }; // offline: the local copy keeps what was sent
+    var org_board = fake_board({ id: '1_5', key: 'org/core' });
+
+    await settle(editManager.copy_board(org_board, 'links_copy_as_home', user, false, 'pcs'));
+
+    assert.strictEqual(notices.length, 0, 'no notice before the server has answered');
+  });
+
+  test('a notice that cannot be shown does not stop the pick', async function(assert) {
+    restoreStubs();
+    stub(modal, 'notice', function() { throw new Error('modal not set up'); });
+    var user = fake_org_member('org/core');
+    var org_board = fake_board({ id: '1_5', key: 'org/core' });
+
+    var res = await settle(editManager.copy_board(org_board, 'links_copy_as_home', user, false, 'pcs'));
+
+    assert.strictEqual(res.error, null, 'no failure reported');
+    assert.strictEqual(res.made ? res.made.get('id') : null, '1_900', 'resolves with the stored shallow clone');
+  });
+
+  test('(c) a board that is not an org home board never shows the notice', async function(assert) {
+    var saved_home = null;
+    var user = {
+      get: function(key) {
+        if (key === 'org_board_keys') { return ['org/other']; }
+        if (key === 'id') { return '1_2'; }
+        if (key === 'preferences.home_board') { return saved_home; }
+        return undefined;
+      },
+      set: function(key, value) { if (key === 'preferences.home_board') { saved_home = value; } return value; },
+      save: function() { return RSVP.resolve(this); },
+      reload: function() { return RSVP.resolve(this); }
+    };
+    var copy = fake_board({ id: '1_800', key: 'member/core' });
+    copy.reload = function() { return RSVP.resolve(copy); };
+    copy.load_button_set = function() { };
+    var public_board = fake_board({ id: '1_6', key: 'someone/core' });
+    public_board.create_copy = function() { return RSVP.resolve(copy); };
+    public_board.reload_including_all_downstream = function() { };
+    stub(editManager, 'get_persistence', function() {
+      return { ajax: function() { return RSVP.resolve({ progress: { id: '1_56', status_url: 'http://localhost/api/v1/progress/1_56' } }); } };
+    });
+    stub(editManager, 'get_stashes', function() { return { persist: function() { } }; });
+    stub(editManager, 'get_app_state', function() { return { stand_in: true, refresh_session_user: function() { } }; });
+    progress_tracker.track = tracker_answering([{ status: 'finished', finished_at: '2026-12-07T00:00:00Z', result: { new_board_ids: ['1_800'] } }], []);
+
+    var res = await settle(editManager.copy_board(public_board, 'links_copy_as_home', user, false, 'pcs'));
+    await settled();
+
+    assert.strictEqual(res.error, null, 'the ordinary copy succeeded');
+    assert.strictEqual(res.made ? res.made.get('id') : null, '1_800', 'with the client-made copy');
+    assert.strictEqual(notices.length, 0, 'no notice');
   });
 });

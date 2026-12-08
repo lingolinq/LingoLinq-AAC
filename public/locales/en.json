@@ -3509,6 +3509,8 @@
   "caseload_board_needed": "Board needed",
   "caseload_board_needed_hint": "This communicator has no home board yet — choose one to finish setting them up.",
   "user_home_failed": "Failed to update user's home board",
+  "org_home_library_not_kept": "This home board is using its original pictures for now. It can switch to %{library} pictures once premium symbols are purchased for this account. After that, set this board as the home board again.",
+  "org_home_lessonpix_not_kept": "This home board is using its original pictures for now. It can switch to LessonPix pictures once premium symbols are purchased or a LessonPix account is connected for this account. After that, set this board as the home board again.",
   "user_home_find_failed": "Failed to retrieve the copied home board",
   "user_sidebar_failed": "Failed to update user's sidebar",
   "re_linking_failed_custom": "Board re-linking failed: ",
