@@ -864,6 +864,55 @@ Critical or High. Posted on #1470 as a comment review. Correction to my earlier 
 - Low: Modern's cache hit pushes a copy of any age into the store, which can briefly replace a newer record; writes are
   gated and the background fetch pushes the newer copy.
 
+**2026-12-07, adversarial check of the `/review-pr` findings (Traci: "adversarially review the findings"; "if it holds, fix it in 1470"):**
+- Medium HOLDS and is raised to High (a regression from develop that loses another person's edit). Disproof attempts:
+  D1 reachable? YES: Basic enters edit straight from Speak Mode by long-press edit (`utils/edit_manager.js` `long_press_mode`
+  -> `controllers/application.js` `toggleMode` -> `appState.toggle_mode('edit')`) and by the Edit action / PIN
+  (`controllers/application.js:1262-1268`, `components/speak-mode-pin.js:112` -> `toggle_edit_mode` -> `toggle_mode('edit')`,
+  `services/app-state.js:1593-1626`); neither sets `reload_token`, the only trigger of `check_for_updated_board`'s reload
+  (`controllers/board/index.js:467-484`). CONFIRMED.
+  D2 does a save send the old name? YES: no board serializer (the REST default sends every attribute,
+  `serializers/application.js`); the server overwrites `name`, `description`, `image_url` when present (`app/models/board.rb:1932-1939`). CONFIRMED.
+  D3 does develop differ? YES: develop always ran Basic's after-draw reload online; in Speak Mode `reload(false)`
+  (`models/base.js:32-41`) reads the device row if there is one, otherwise asks the server (`services/persistence.js`
+  `after_data` -> `check_remote`). This PR skips it for fresh or revision-confirmed copies (`utils/board_set_entry.js`
+  `cached_and_current`). CONFIRMED.
+  D4 session-long? YES for name, description and picture: they are outside `current_revision` (`app/models/board.rb:969`), so the
+  revisions check keeps confirming the old copy. CONFIRMED.
+- Low HOLDS (nothing outside the Modern page writes the cache, so Basic's reload never refreshes it), transient, covered by a
+  Basic write gate; no separate fix.
+
+**Fact sheet (Basic old-copy writes):**
+- (a) Where read: the record Basic edits and saves is the store record the route returned (`routes/user/board-alt.js:43-47`
+  pushes the cache copy into the store and returns it); edit-mode saves go through `editManager` on that record. CONFIRMED.
+- (b) Shapes of that record: a cache copy under 5 minutes old; a cache copy older but revision-confirmed (possibly old name,
+  description, picture); a cache copy older and unconfirmed (a background `_fetch_board` is on its way and pushes the newer
+  copy); a store record after Basic's own reload (server or device row); a device row offline. CONFIRMED.
+- (c) Cross-file claims: every Basic edit entry ends in `appState.toggle_mode('edit')` (D1). CONFIRMED. Other Basic write entry
+  points open dialogs: `controllers/application.js` (edit-board-details :1279, share :1315, board-details :1518, switch-languages
+  :1825, copy :416, set-as-home :1034) and `controllers/modals/board-actions.js` (privacy :42, slice-locales :54, translate :60,
+  swap-images :66). CONFIRMED by grep. Which of these save the full record: ASSUMED, to be traced per entry before coding.
+  Offline Basic editing is a working feature (saved locally, synced later): the gate must not refuse offline. CONFIRMED by
+  design of develop's Basic route (no device-copy gate on Basic).
+
+**Proposal:**
+1. Chosen: a Basic old-copy gate, Modern's pattern. A small util (`utils/old_copy_gate.js`): online, if the board's cache copy is
+   old by age (`boardDetailCache.copy_is_old(key)`) on a Basic page, refuse with the existing "Getting the latest version of this
+   board. Try again in a moment.", fetch `latest_board(key)`, write it to the cache (force, root-only mark kept) and push it into
+   the store (so the record Basic edits is the server's); the next tap proceeds. Offline: no gate (develop's behaviour). Called
+   from `toggle_mode` when entering edit on a Basic page (covers every edit entry), and from the Basic dialog openers that can save
+   the board (list to be confirmed per entry). No new user-facing text.
+2. Rejected: restore Basic's after-draw reload for copies old by age. Closes it at the source for every path, but sends a request
+   on taps after an idle (one per board per 5 minutes even if the result is cached), against Traci's expectation (4.1, "no request").
+3. Rejected for this PR, follow-up: `board_revisions` also returns each board's `updated`, so a confirmation catches name, picture
+   and description changes (both views, no request on taps). A server and sync-parser change; leaves the 4-5 minute window.
+- Red tests: Basic Speak Mode, cached copy old by age and revision-confirmed: long-press edit / `toggle_mode('edit')` is refused
+  online and the record becomes the server's; the next attempt enters edit; offline enters edit (no gate); a copy under 5 minutes
+  enters at once; each gated dialog opener is refused the same way. Mutants: gate removed from `toggle_mode`; offline gated; age
+  replaced by confirmation; refresh not pushed to the store.
+- Risks: missing an entry point (mitigation: the `toggle_mode` funnel plus the dialog hubs, enumerated in review); a second tap
+  for an SLP editing an old board on Basic (same UX as Modern's gate).
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
