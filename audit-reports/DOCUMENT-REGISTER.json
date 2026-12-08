@@ -3348,7 +3348,7 @@
       "lastReviewed": "2026-07-14",
       "nextReviewDue": "2026-08-02",
       "attestation": {},
-      "contentHash": "3a67f5fb45127d1edb84c77261ca8c5b7d9ed3c4a93d41cc7cb41bedaf054224",
+      "contentHash": "dfaa130e5023c2dac219cba24f926ca6bf450d2b2978cddd6ed13a6522b7dbe4",
       "bundles": [],
       "mirrors": [],
       "notes": "Self-declared DRAFT for review. Regulatory deadline 2026-08-02 is tracked in audit-reports/compliance-calendar.json.",
