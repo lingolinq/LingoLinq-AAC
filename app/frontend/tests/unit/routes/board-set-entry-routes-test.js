@@ -479,6 +479,19 @@ module('Unit | Route | board set entry: Basic', function(hooks) {
 
   // Review of #1470 (/review-pr, High after its adversarial check): the record Basic edits is marked when the page serves it
   // from an old cache copy, so the write gate (utils/old_copy_gate.js) asks for the latest version first.
+  test('an old copy found by the board id (not the address) marks the record too', async function(assert) {
+    assert.expect(1);
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      var record = await this.route.model({ boardname: '1_7' }, HOP_BASIC); // key 'me/1_7' misses, the id '1_7' serves
+      assert.true(record.get('served_stale'), 'marked by the key that served the copy');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
   test('an old cached copy marks the record it serves; a fresh one clears the mark', async function(assert) {
     assert.expect(2);
     var real_now = Date.now;

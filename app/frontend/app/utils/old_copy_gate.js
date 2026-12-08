@@ -2,7 +2,7 @@ import RSVP from 'rsvp';
 import i18n from './i18n';
 import modal from './modal';
 import persistence from './persistence';
-import boardDetailCache from './board_detail_cache';
+import boardDetailCache, { cache_generation } from './board_detail_cache';
 import { reload_from_server } from './board_revocation';
 
 /* AN OLD CACHED COPY OPENS FOR SPEAKING ONLY, ON BASIC TOO (review of #1470, /review-pr finding raised to High by its
@@ -61,11 +61,13 @@ export function refresh_copy(record, opts) {
   if (!key || _refreshing[key]) { return RSVP.resolve(); }
   _refreshing[key] = true;
   var started = Date.now();
-  return RSVP.allSettled([reload_from_server(record, true), boardDetailCache.latest_board(key)]).then(function(results) {
+  var generation = cache_generation(); // a sign-out while this runs: the answer does not go into the next person's cache
+  var settle = function(fn) { return RSVP.resolve().then(fn); }; // a synchronous throw (an unloaded record) becomes a rejection, so the lock is released
+  return RSVP.allSettled([settle(function() { return reload_from_server(record, true); }), settle(function() { return boardDetailCache.latest_board(key); })]).then(function(results) {
     delete _refreshing[key];
     if (results[0].state === 'fulfilled') { clear_if_server_answered(results[0].value, started); }
     var raw = results[1].state === 'fulfilled' ? boardDetailCache.normalize_board_payload(results[1].value) : null;
-    if (raw && (raw.key || raw.id)) { boardDetailCache.set(JSON.parse(JSON.stringify(raw)), { force: true, root_only: boardDetailCache.is_root_only(key) }); }
+    if (raw && (raw.key || raw.id) && generation === cache_generation()) { boardDetailCache.set(JSON.parse(JSON.stringify(raw)), { force: true, root_only: boardDetailCache.is_root_only(key) }); }
     if (opts && typeof opts.redraw === 'function') { opts.redraw(); }
   });
 }

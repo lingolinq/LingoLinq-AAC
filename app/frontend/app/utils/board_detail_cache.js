@@ -1406,7 +1406,7 @@ function _check_revisions(user, opts) {
       seen.add(entry);
       var known = revisions[entry.id] || revisions[entry.key];
       if (known && known !== (entry.raw && entry.raw.current_revision)) {
-        _drop(entry);
+        _drop(entry); _mark_old_records(entry); // _mark_old_records: end of this file
         dropped.push(entry.id || entry.key);
       }
     });
@@ -1665,4 +1665,19 @@ function _note_drop(entry) {
 }
 function _dropped_since(seq, names) {
   return names.some(function(name) { return !!name && (_dropped_at[name] || 0) > seq; });
+}
+
+// A board the revisions check proves changed leaves the cache, but its store record may still be on screen with the old data
+// (Basic skipped its reload because the copy was current when it drew). Mark it, as utils/old_copy_gate.js mark_copy does, so
+// the Basic write gate asks for the latest version before an edit (adversarial review of the Basic gate, finding 1). No request.
+function _mark_old_records(entry) {
+  try {
+    var store = typeof window !== 'undefined' && LingoLinq && LingoLinq.store;
+    if (!store || typeof store.peekAll !== 'function') { return; }
+    store.peekAll('board').forEach(function(r) {
+      if (!r || r.isDestroyed || r.isDestroying) { return; }
+      var same = (entry.id && (r.get('id') === entry.id || r.get('_actual_id') === entry.id)) || (entry.key && r.get('key') === entry.key);
+      if (same) { r.set('served_stale', true); }
+    });
+  } catch (e) { /* best effort: the age mark and the server conflict follow-up still apply */ }
 }

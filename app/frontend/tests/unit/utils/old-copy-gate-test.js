@@ -105,6 +105,27 @@ module('Unit | Utility | old_copy_gate', function(hooks) {
     assert.false(r.get('served_stale'), 'the record itself was answered by the server');
   });
 
+  // Adversarial review of the gate code, lows 3 and 4: no write into the next person's cache, and no lock left after a throw.
+  test('a sign-out while the refresh runs keeps its answer out of the cache', async function(assert) {
+    var release = null;
+    ajax_answer = function() { return new RSVP.Promise(function(resolve) { release = function() { resolve({ board: { id: '1_7', key: 'me/board', name: 'Server name', buttons: [] } }); }; }); };
+    var done = refresh_copy(record({ served_stale: true }), {});
+    await wait(10);
+    boardDetailCache.clear(); // sign-out
+    release();
+    await done;
+    assert.strictEqual(boardDetailCache.peek('me/board'), null, 'nothing written after the sign-out');
+  });
+
+  test('a reload that throws at once still releases the refresh for that board', async function(assert) {
+    var calls = 0;
+    var throwing = record({ served_stale: true, reload: function() { calls += 1; throw new Error('unloaded record'); } });
+    await refresh_copy(throwing, {});
+    await refresh_copy(throwing, {});
+    assert.strictEqual(calls, 2, 'the second refresh ran: the lock was released');
+    assert.true(throwing.get('served_stale'), 'and the mark stays');
+  });
+
   test('blocks_basic_edit: only entering edit on the Basic board page', function(assert) {
     var r = record({ served_stale: true });
     var app = function(route, current_mode) {
@@ -133,13 +154,13 @@ module('Unit | Service | app-state + application: Basic old-copy gate', function
     var target = persistenceTarget();
     var priorGet = (target && typeof target.get === 'function') ? target.get.bind(target) : null;
     stubOnPersistence('get', function(key) { return key === 'online' ? true : (priorGet ? priorGet(key) : undefined); });
-    chainPersistenceAjax(function(url) { return /\/api\/v1\/boards\/me\/board$/.test(url) ? new RSVP.Promise(function() {}) : undefined; }); // the refresh stays on its way
+    chainPersistenceAjax(function(url) { return /\/api\/v1\/boards\/me\/board$/.test(url) ? RSVP.reject({ fakeXHR: { status: 503 } }) : undefined; }); // the refresh settles, so its lock does not outlive the test
   });
   hooks.afterEach(function() { restoreStubs(); });
 
   function marked() {
     return EmberObject.create({ key: 'me/board', id: '1_7', served_stale: true, permissions: { edit: true }, overrides_cleared: 0,
-      reload: function() { return new RSVP.Promise(function() {}); },
+      reload: function() { return RSVP.resolve(this); }, // a local answer: the mark stays
       clear_overrides: function() { this.overrides_cleared += 1; return RSVP.resolve(); },
       load_button_set: function() { return RSVP.resolve({ buttons_for_level: function() { return []; } }); } }); // the application controller's level observer reads it when `board` is set
   }

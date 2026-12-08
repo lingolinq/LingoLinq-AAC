@@ -260,6 +260,20 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
     assert.deepEqual(pushes, [], 'nothing older pushed to the store');
   });
 
+  // Adversarial review of the Basic gate (2026-12-07), finding 1: a copy under 5 minutes old is not marked by age, but once the
+  // check proves the board changed and drops it, the record still on screen holds the old data: it is marked, at no request.
+  test('a board the revisions check drops marks its store record as an old copy', async function(assert) {
+    var store = this.owner.lookup('service:store');
+    stub(LingoLinq, 'store', store);
+    var raw = { id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] };
+    boardDetailCache.set(raw);
+    var rec = store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    answer = function() { return RSVP.resolve({ '1_20': 'r2', 'example/home': 'r2' }); };
+    await boardDetailCache.check_revisions(user, { force: true });
+    assert.strictEqual(boardDetailCache.peek('example/home'), null, 'dropped from the cache');
+    assert.true(rec.get('served_stale'), 'its record is marked, so the Basic write gate asks for the latest version');
+  });
+
   test('copy_is_old: by age only, whatever the revisions check confirmed', async function(assert) {
     boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
     answer = function() { return RSVP.resolve({ '1_20': 'r1', 'example/home': 'r1' }); };
