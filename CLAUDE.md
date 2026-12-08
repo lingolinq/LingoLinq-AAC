@@ -166,6 +166,13 @@ data isolation between district accounts is mandatory.
   a shipped feature, or a bug fix restoring intended behaviour, needs no flag; do not
   raise the question for those.
 - **Deprecations:** never suppress or hide one; migrate to the recommended API.
+- **Freshness:** When an answer or change depends on how a library, framework, API, GitHub
+  Action, cloud service or AI model works now, search its official docs or changelog first,
+  without being asked, and say the URL and date checked. If you can't search, say it's
+  unverified.
+- **Docs vs code:** When these docs and the existing code disagree on a coding convention,
+  follow the existing code and list each mismatch in your final reply. When a legal,
+  compliance or security rule disagrees with the code, stop and ask.
 - **Refactors** never remove or change functionality. Preserve styling class names unless
   there is a clear need, and ask first.
 - **Security:** avoid the OWASP Top 10; use the `secure_serialize` concern for sensitive

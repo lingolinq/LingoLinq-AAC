@@ -2671,8 +2671,8 @@ var editManager = EmberObject.extend({
          It is a FRACTION (0.0-1.0), not a percentage: Progress#update_current_progress
          clamps to [0,1] and rounds to 2dp (progress.rb:197,205). Multiply here, once, so the
          two surfaces both receive a real 0-100 figure. */
-      var pct = event && event.percent;
-      opts.on_progress(pct == null ? null : Math.round(pct * 1000) / 10);
+      var report = copy_progress_report(event); // percent as 0-100, plus what the copy is doing (KAN-31)
+      opts.on_progress(report.percent, report.detail);
     };
     return new RSVP.Promise(function(resolve, reject) {
       var ids_to_copy = old_board.get('downstream_board_ids_to_copy') || [];
@@ -3060,3 +3060,4 @@ editManager.set_auto_symbol_status = function(button, status) {
 
 export default editManager;
 import { with_device_sound } from './playback_sound';
+import { copy_progress_report } from './copy_status_text';

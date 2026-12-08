@@ -22,5 +22,18 @@
       "mcp__github__update_pull_request_branch"
     ]
   },
-  "hooks": {}
+  "_note_freshness_nudge": "The PreToolUse freshness nudge (.claude/hooks/freshness-nudge.sh) only adds a reminder to check current docs when an edit touches a version file, a workflow file or a model ID. It never sets permissionDecision and always exits 0, so it never blocks or approves anything. Test: scripts/tests/freshness-nudge-test.sh.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/freshness-nudge.sh\""
+          }
+        ]
+      }
+    ]
+  }
 }

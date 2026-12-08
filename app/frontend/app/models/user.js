@@ -80,7 +80,7 @@ LingoLinq.User = BaseModel.extend({
   settings: attr('raw'),
   is_admin: attr('boolean'),
   /** admin: User#admin? on the server (settings admin or Admin org full manager). site_admin: settings admin only, sent on the user's own record (kept on this line so the .eslint-todo line numbers below do not move). */
-  admin: attr('boolean'), site_admin: attr('boolean'),
+  admin: attr('boolean'), site_admin: attr('boolean'), pending_signup_copies: attr(), // pending_signup_copies: signup board copies still running (#1143, utils/board-copy.js#wait_for_signup_copy)
   authored_organization_id: attr('string'),
   terms_agree: attr('boolean'),
   name: attr('string'),

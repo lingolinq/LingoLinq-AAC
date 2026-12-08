@@ -45,6 +45,12 @@ module JsonApi::User
       if own_record?(user, args[:permissions])
         json['site_admin'] = user.settings['admin'] == true
       end
+      # Signup copies still running (#1143), for the person and their supervisors, who both set a new account's home
+      # board and wait for that board's copy (SignupCopies). Always sent to them, as {} when empty, so a cached
+      # record's old list is overwritten.
+      if json['permissions']['supervise']
+        json['pending_signup_copies'] = SignupCopies.pending(user)
+      end
     end
         
     if json['permissions'] && json['permissions']['model']

@@ -65,6 +65,12 @@ module JsonApi::Log
     
     if log.data['note']
       json['note'] = log.data['note']
+      # A saved reply quote, its author and the quoted record's code show only to a viewer who may
+      # read the quoted record. The code goes too: a shared sentence's code opens that sentence.
+      if json['note'].is_a?(Hash) && (json['note']['prior'] || json['note']['prior_contact'] || json['note']['prior_record_code']) &&
+         !LogSession.saved_quote_readable?(log, args[:viewer] || args[:permissions], true_reader: args[:true_user])
+        json['note'] = json['note'].except('prior', 'prior_contact', 'prior_record_code')
+      end
       if json['note'].is_a?(Hash) && json['note']['prior_contact'].is_a?(Hash)
         json['note'] = json['note'].merge('prior_contact' => DefaultAvatar.contact(json['note']['prior_contact']))
       end

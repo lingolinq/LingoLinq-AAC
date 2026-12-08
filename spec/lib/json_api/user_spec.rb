@@ -1094,6 +1094,41 @@ describe JsonApi::User do
       end
     end
 
+    # #1143: the app waits for a board's signup copy instead of copying the same board alongside it. The person and
+    # their supervisors (who set a new communicator's home board) see it; always sent to them, as {} when there is
+    # nothing, so a cached record's old list is overwritten.
+    describe "pending_signup_copies" do
+      let(:pending) { {'lingolinq/vocal-flair-60' => 'http://example.com/api/v1/progress/1_1_abc'} }
+
+      it "is sent on the person's own record" do
+        u = User.create
+        allow(SignupCopies).to receive(:pending).with(u).and_return(pending)
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_copies']).to eq(pending)
+      end
+
+      it "is sent to a supervisor" do
+        u = User.create
+        sup = User.create
+        User.link_supervisor_to_user(sup, u, nil, 'edit')
+        u.reload
+        allow(SignupCopies).to receive(:pending).with(u).and_return(pending)
+        expect(JsonApi::User.build_json(u, permissions: sup)['pending_signup_copies']).to eq(pending)
+      end
+
+      it "is an empty list when nothing is pending" do
+        u = User.create
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_copies']).to eq({})
+      end
+
+      it "is not sent to anyone else" do
+        u = User.create
+        other = User.create
+        expect(SignupCopies).to_not receive(:pending)
+        expect(JsonApi::User.build_json(u, permissions: other).key?('pending_signup_copies')).to eq(false)
+        expect(JsonApi::User.build_json(u).key?('pending_signup_copies')).to eq(false)
+      end
+    end
+
     describe "site_admin" do
       it "should be true for a site admin viewing their own record" do
         u = User.create

@@ -6,7 +6,7 @@ import LingoLinq from '../app';
 import i18n from '../utils/i18n';
 import modal from '../utils/modal';
 import editManager from '../utils/edit_manager';
-import { findExistingUserCopy } from '../utils/board-copy';
+import { findExistingUserCopy, wait_for_signup_copy } from '../utils/board-copy';
 import { filterRootBoards, dedupeByName, boardsPagePreferUserNames } from '../utils/board-roots';
 import { filterBrandRoots, BRAND_FAMILIES } from '../utils/board-brands';
 
@@ -421,7 +421,10 @@ export default Component.extend({
       if (lookup.keys[key]) { finish(); modal.notice(i18n.t('sidebar_editor_already_added', "That board is already on your sidebar.")); return; }
       _this._pushEntry({ name: owned.get('name'), key: key, image: owned.get('icon_url_with_fallback') }).then(finish, finish);
     };
-    findExistingUserCopy(board, user).then(function(existing) {
+    // A signup copy of this board still running (yesno, inflections) is waited for and then reused (#1143).
+    wait_for_signup_copy(board, user).then(function() {
+      return findExistingUserCopy(board, user);
+    }).then(function(existing) {
       if (_this.isDestroyed || _this.isDestroying) { return; }
       if (existing) { addOwned(existing); return; }
       // Load the full original (its downstream ids drive the copy) before copying.

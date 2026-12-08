@@ -77,7 +77,9 @@
     </div>
   {{/if}}
   {{#let this.model as |board|}}
-  <div style={{this.board_style}} class={{this.display_class}} data-id={{board.id}} lang={{this.app_state.board_lang}}>
+  {{!-- fit-classic-labels: a label too long for its button shrinks until the whole word shows (modifiers/fit-classic-labels.js).
+       This template draws the Basic board (routes/user/board-alt/index.js) and the older board page. --}}
+  <div style={{this.board_style}} class={{this.display_class}} data-id={{board.id}} lang={{this.app_state.board_lang}} {{fit-classic-labels}}>
     {{#if this.eval_intro_active}}
       {{!-- Modern bespoke eval intro screen — replaces the legacy OBF board
             grid for intro steps. The board grid below is hidden via CSS
