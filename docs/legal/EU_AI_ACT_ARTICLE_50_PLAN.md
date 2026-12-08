@@ -215,6 +215,7 @@ phrasing in Sec 4.
 | Focus words (`AiBoardGenerator.generate_focus_words` -> `AiFocusWordSet`) | Persisted synthetic word list (shared cache) | CONTENT-MARKED (shipped, this branch, 2026-07-09) |
 | Eval narration (`EvalNarrator.draft_via_anthropic`) | Persisted synthetic prose (`log.data['ai_narrative']`, AI path only) | CONTENT-MARKED, AI path only (shipped, this branch, 2026-07-10) |
 | Word prediction (`AiWordPredictor.predict`) | Transient suggestion menu (in-memory cache), human-selected into the user's own utterance | NOT content-marked; out of 50(2) content-marking scope (this record) |
+| Batch prediction dictionary (`AiPredictionGenerator`) | Word list file feeding the same one-word suggestions | NOT content-marked; recorded as an assistive function, counsel to confirm (9.3, 2026-12-07) |
 
 ### 9.1 Word prediction: out of Article 50(2) content-marking scope (decided, not deferred)
 
@@ -266,3 +267,74 @@ With this, all three per-site scope decisions in the table above are closed: wor
 remaining Art. 50 milestone work is Art50-P4 (frontend disclosure modal + persistent badge,
 gated on the VPC Phase 3 modal) and Art50-P5 (feature flag / retention / monitoring / audit
 close) -- see Section 4.
+
+### 9.3 Content made before marking, the batch prediction dictionary, and saved focus lists (2026-12-07)
+
+**How the AI word-list features work.** This is the context for every item below. Focus
+words and AI board generation work the same way. The user enters a subject and the AI
+suggests a list of words or phrases. The user reviews and edits the list, then submits it.
+The board, or the focus-word highlighting, is then built from the submitted list, through
+the same path as the non-AI CSV input, which has always existed.
+
+| Item | Decision (Scot, 2026-12-07) | Status |
+|---|---|---|
+| Cached focus-word sets with no marker | Mark them with a one-time job | Job added; run once per environment |
+| Board copies made before PR #1469 reached production | No marking job | Closed: test data (owner-confirmed) |
+| AI boards generated before board marking shipped | No marking job; do not guess | Closed: test data (owner-confirmed, 2026-12-08) |
+| Batch prediction dictionary (`AiPredictionGenerator`) | Assistive function | Open: counsel to confirm |
+| User-saved focus-word lists (#1498) | Low priority, after #1496 and #1497 | Open: counsel |
+
+- **Cached focus-word sets: marked.**
+  - *The reason.* Sets the AI generated before focus-word marking reached production (2026-07-13) carry
+    no marker. Cached sets are shared: a set generated for one user is served to later users
+    who ask for the same subject. Those later users did not review the original list, so the
+    "the user reviewed and edited it" reasoning is weaker for them.
+  - *What the job does.* `AiFocusWordSet.mark_legacy_ai_sets!` marks every `source = 'ai'`
+    set with no verifying marker. It runs once per environment through
+    `bin/audit_console runner`. The words are not regenerated.
+  - *What the marker says.* Which provider and model generated those words was not recorded,
+    so the marker reads `provider: "unknown"` and `model: "unknown"`, with `generated_at` set
+    to the set's creation time. Its `content_id` links to no `AiApiLog` row; as in 8.4, the
+    log, not the marker, is the system of record.
+  - *Sets left alone.* Staff-curated sets (`curated`, `workshop`) are not AI output and stay
+    unmarked.
+  - *Retention.* `AiFocusWordSet.purge_old_sets!` deletes AI-generated sets 12 months after
+    they were created, the same rule as `AiApiLog`. As of 2026-12-07 it is on `develop`, and
+    it is planned for the next staging and main releases. From then on it starts retiring
+    these older cached sets, each about 12 months after it was created.
+- **Board copies made before PR #1469: closed, test data.** Until PR #1469, a board copied
+  through the app's copy flow did not carry the source board's marker. According to the
+  owner, the AI boards generated before that change were all beta-tester test boards, so
+  these copies are recorded as test data and no marking job is run. This is owner-confirmed,
+  not checked against the database.
+- **AI boards generated before board marking shipped: closed, test data.**
+  - *Why there is no marking job.* Boards generated before board marking shipped (PRs #505
+    and #507, released to production 2026-07-13) carry no marker. The generation log
+    (`AiApiLog`) records no board id, so they cannot be picked out reliably. Marking boards on
+    a guess risks the false-marking direction in 8.3: human-authored boards would read as
+    AI-generated.
+  - *Decision (Scot, 2026-12-08).* These boards are test data. Every one was made months
+    before the beta opened to real users on 2026-11-01, and each went through the
+    review-and-edit step described above. They are
+    recorded as test data and no marking job is run. This is owner-confirmed, not checked
+    against the database. Closed; do not reopen unless real users' AI boards from before
+    2026-07-13 are found.
+- **Batch prediction dictionary: open, counsel.**
+  - *What it is.* `AiPredictionGenerator` (`lib/tasks/generate_predictions.rake`) asks the AI
+    for likely next words after a list of starter words, and writes them to the
+    word-prediction dictionary file. That file feeds the one-word suggestions a user picks
+    from while building their own sentence.
+  - *Recorded as.* An assistive function, on the same reasoning as 9.1.
+  - *Two differences from 9.1.* Its AI calls are not logged in `AiApiLog`, and its output is a
+    batch-generated list stored as a file, not a suggestion made for one request.
+  - *Production check (2026-12-07, file metadata only, contents not read).* The dictionary
+    production serves (`language/ngrams.arpa.trimmed.10.json` in the production static bucket)
+    was last written on 2026-02-09. The generator's first commit is dated 2026-04-16, so no
+    output of the generator has been served from that location.
+  - *Question for counsel.* Does the assistive-function exception cover a batch-generated word
+    list? The exception is worded around standard editing, so it may fit this case less well.
+- **User-saved focus-word lists: open, counsel (#1498).**
+  - *Question for counsel.* Does a list the user has reviewed and edited need marking?
+  - *Timing.* Implementation waits for that answer. It is low priority, after #1496 (exports)
+    and #1497 (evaluation PDF).
+  - *Lists already saved.* Lists saved before any change are not marked.
