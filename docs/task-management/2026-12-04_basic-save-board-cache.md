@@ -847,6 +847,23 @@ checkout no longer has it). Pass criteria written before each run.**
   after a refusal or a 404" and "the revisions check asks for revoked boards and drops them, except home and sidebar boards").
 - Servers stopped (only this session's two background tasks); ports 5001 and 8191 free.
 
+**2026-12-07, `/review-pr` senior-dev pass (the dual-review half that was missing):** PII preflight exit 0,
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1470 at 97269ba8fb618e1540ac8169cfe7ab354b4308b6`. Verdict: approve with comments; no
+Critical or High. Posted on #1470 as a comment review. Correction to my earlier answer to Traci: I had said the earlier
+"review, request changes" was the `/review-pr` pass; it was a local review posted as a comment, with no preflight line.
+- Medium (reachability partly traced): Basic has no old-copy write gate, and in Speak Mode this PR skips Basic's
+  after-draw reload when the cache holds a fresh or revision-confirmed copy (`board_set_entry.js` `cached_and_current`). The
+  Speak Mode PIN with action "edit" enters edit mode straight from Speak Mode (`components/speak-mode-pin.js:112`, CONFIRMED)
+  without any reload (`services/app-state.js` `assert_source`, `toggle_mode('edit')`; `check_for_updated_board` needs
+  `reload_token`, set only by leaving Speak Mode; CONFIRMED). Whether develop's `reload_from_server(model, false)` reached the
+  server for boards not on the device is NOT traced (`BaseModel.reload(false)` does not force, `models/base.js:32-41`).
+  **Correction:** adversarial finding 5 ("Basic can enter edit mode before its after-draw reload lands") was classified here
+  as pre-existing. That is incomplete: in Speak Mode this PR can skip that reload entirely, so the edit can start from a
+  revision-confirmed copy with an old name or picture. The PR description's "Not covered" line for it needs the same
+  correction.
+- Low: Modern's cache hit pushes a copy of any age into the store, which can briefly replace a newer record; writes are
+  gated and the background fetch pushes the newer copy.
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
