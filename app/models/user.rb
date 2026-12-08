@@ -844,12 +844,6 @@ class User < ApplicationRecord
   # claim (offboarding_export_started_at) also blocks until it goes stale so
   # concurrent callers cannot each run Exporter.export_user.
   OFFBOARDING_EXPORT_CLAIM_STALE = 6.hours
-  # How far back the offboarding sweep looks for candidates. Discovery runs over
-  # AuditEvent (user.settings is encrypted), so this is a bound on the audit
-  # scan, NOT on how long an account stays due: an offboarding that ages past
-  # this window drops out of the sweep permanently. Widen it, or move discovery
-  # onto user state, before relying on the sweep as the sole retention control.
-  OFFBOARDING_SWEEP_LOOKBACK = 90.days
 
   def coppa_offboarding_export_due?
     c = self.settings && self.settings['coppa']
@@ -1117,6 +1111,11 @@ class User < ApplicationRecord
   # deleted. Discovery goes through AuditEvent because user.settings is encrypted
   # and cannot be queried.
   #
+  # Discovery has no time bound. Nothing writes parental_consent_offboarding_started
+  # any more (#1180 removed the last writer), so the set is closed, and a declined
+  # account whose export failed stays due however old its started event is. A
+  # 90-day bound used to drop such an account out of the sweep for good.
+  #
   # STREAMS deliberately: it yields one User at a time rather than returning an
   # Array. The premise of the whole feature is a large accumulated backlog, and
   # every User here carries a decrypted settings blob, so materialising N of them
@@ -1126,7 +1125,6 @@ class User < ApplicationRecord
     return to_enum(:each_expired_offboarding_consent_candidate) unless block_given?
     return unless JsonApi::Json.coppa_parental_consent_enabled?
     AuditEvent.where(event_type: 'parental_consent_offboarding_started')
-      .where('created_at > ?', OFFBOARDING_SWEEP_LOOKBACK.ago)
       .distinct
       .pluck(:user_key)
       .each do |key|
