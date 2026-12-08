@@ -803,12 +803,18 @@ Critical or High; the unit 1 write gate, the refusal rules, M1 and M2 verified c
   route's and the controller's `board-detail.js` into one folder, `cp` refused, and the `&&` chain stopped before the edits, so
   the run (34, 0 failed) tested the real code. All files were checked afterwards: they hold the fixed code. Self-inflicted
   error (3). Next session: back up with distinct names, apply the four mutants, expect red on exactly the four new tests.
+- **Mutants, done (2026-12-07, next session):** restored from git (`git restore`, then `git diff --quiet`) instead of backup
+  copies; each mutation asserted its match count and was grepped in place before any test ran. Build 1 (no drop check in
+  `_fetch_board`; the linked-prefetch handler without the session check; the revoked reload back; `served_stale` cleared for
+  any board): red on exactly the four predicted tests (34 run, 4 failed). Build 2 (only the set-prefetch handler, located by
+  its function, not by order): red on the prefetch test at the assertion "nor did the set prefetch" (11 run, 1 failed). Tree
+  matched HEAD after each build.
 - Self-inflicted error (2): my baseline check grepped the wrong output and missed that `board_detail_cache.js` has
   line-anchored rows; seven lines added near the top shifted four rows (gate new=4). Fixed by moving the helpers to the file
   end and keeping every other edit on an existing line; gate new=0. With error (1), that is two close together: **stopped
   under Rule #0.13** after verifying and committing these fixes.
 
-**RESUME HERE (2026-12-07, after the review fixes):** 0) the mutant build for the four review fixes (above). 1) post the adversarial review and its outcome on #1470 (memory:
+**RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants (above). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
 version; a revoked board leaves on the next open). 4) PR description: the review-fix table (units 1-3 and these fixes), the
