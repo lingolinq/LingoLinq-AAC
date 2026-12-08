@@ -814,7 +814,40 @@ Critical or High; the unit 1 write gate, the refusal rules, M1 and M2 verified c
   end and keeping every other edit on an existing line; gate new=0. With error (1), that is two close together: **stopped
   under Rule #0.13** after verifying and committing these fixes.
 
-**RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants (above). 1) post the adversarial review and its outcome on #1470 (memory:
+**2026-12-07, pushed b3e557fdf (Traci's OK) and checked:** fast-forward from fb1f35410; PR mergeable; CI 18 passed, 4
+skipped, 0 failed. The adversarial review and its outcome posted on #1470 as a comment review on b3e557fdf.
+
+**In-app checks (local stack: Rails :5001, Ember :8191 from this worktree; scratch scripts in
+~/lingolinq-handoff/2026-12-07-board-cache, now loading Playwright from this worktree's node_modules because the main
+checkout no longer has it). Pass criteria written before each run.**
+- expectation-check.js, Modern and Basic: PASS. Every step shown with no loading message except Modern's "second: first
+  open" (Basic's loaded in 78 ms, so none, which the expectation allows). Home-set opens and taps at +6 and +31 min send only
+  `board_revisions` (M1: named boards left to a working check). The second set sends quiet background GETs (not covered by
+  `board_revisions`; known follow-up), never `/tree`.
+- edit-after-old-open.js (new; the server change is the board's NAME, which `current_revision` does not hash): PASS.
+  Premises held (revision unchanged by the rename; at +6 min the old name opened with `served_stale` true). First Edit: the
+  "Getting the latest version of this board" warning, no edit mode, one board GET; then `served_stale` false and the model and
+  grid carry the server's name. Second Edit: edit mode with the server's name on screen. Name restored afterwards.
+- revoke-check.js + seed-cache-revoke.rb (new; owner e2e_cache_owner, viewer e2e_cache_viewer):
+  - A, unshare while the server lags (`allows?` still true after `unshare_with`, as expected without a worker): the
+    revisions answer listed the board in `revoked_ids`, but the home board's linked prefetch fetched it again within seconds
+    and the lagging server served it, so it was back in memory and the next tap opened it. My prediction (gone from memory)
+    was wrong: I had not counted the prefetch. Same lag mechanism as review finding 2; develop also shows the board. The drop
+    itself is not observable in the app here (unit tests cover it).
+  - B, server caught up (`update_available_boards` + touch; `allows?` false): the tap on the old copy at +6 min sent the
+    background GET, was refused, the board left memory and the page went to the error state; the next tap also errored. PASS.
+  - C, board deleted: the first tap after the delete showed the cached copy with no request, because the revisions check had
+    confirmed it within 5 minutes; that check's next answer no longer named it, so the following home visit's prefetch got the
+    404 and dropped it, and the next tap errored. The 404 came one open later than I predicted; showing the cached copy once
+    is the accepted stale-while-revalidate behaviour.
+  - Observation, NOT verified on develop: each home visit retried the refused board through the prefetches (up to 4 refused
+    GETs per visit). Probably older than this PR (refused boards are never cached, so prefetch_linked asks again); follow-up
+    candidate, check develop first.
+- Not checked in the app: a home or sidebar board keeping its copy after a refusal (unit tests "the home board keeps its copy
+  after a refusal or a 404" and "the revisions check asks for revoked boards and drops them, except home and sidebar boards").
+- Servers stopped (only this session's two background tasks); ports 5001 and 8191 free.
+
+**RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
 version; a revoked board leaves on the next open). 4) PR description: the review-fix table (units 1-3 and these fixes), the
