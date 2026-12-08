@@ -575,3 +575,76 @@ Confirmed clean:
 | The log claimed Cancel releases the 15-minute wait; it doesn't for org boards. The sidebar and starter-board callers also wait 15 minutes. | rare (backlogged queue + start-code full copy + same-board pick) | occasional (whenever Resque is under pressure) | Log corrected above. Slow but correct (the long wait is what prevents a second copy), so not changed; a picker cancel or a shorter sidebar timeout is a follow-up. |
 | `SignupCopies.unfinished` is read twice per supervised-user render (`json_api/user.rb:54-56`) | likely | likely | Small latency cost; record. |
 | Picking a public org board that is already your home board (set directly, not copied) with a library you may keep resolves without applying the library | rare | rare | Same as before this PR; record. |
+
+## PR #1503 dual review
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1503 at b0c19716833e519342e3cd5e271de47fc8baed1c`
+
+- Senior dev: approve with follow-ups. Adversary: ship with follow-ups. Nothing blocking.
+
+### Not fixed, by decision: judging whether a copy job is dead
+
+| Finding | Source | Occurrence | Recurrence |
+|---|---|---|---|
+| (a) A start-code full copy whose job is truly lost never finishes, so it stays listed in `SignupCopies` (`finished_at` nil, `signup_copies.rb:52`) for up to 6 h (`:11`). Every board-picker pick of that board waits up to 15 min (`signup_copy_timeout`), then starts a new job. Verified premise correction: a deploy does not lose the job. The worker runs with `TERM_CHILD=1` (`bin/docker-worker-entrypoint:13`), and boy_band rescues `Resque::TermException` and re-enqueues (`boy_band.rb:169-170`), so a lost job needs a SIGKILL or OOM mid-copy | adversary, Medium | rare | occasional |
+| (b) `Progress.schedule(stale_after:)` measures from `created_at` (`progress.rb:125`), so a live but slow job (a queue backed up over 30 min) counts as dead. A re-pick after the client's 15-minute timeout starts a second full copy, which then fails `only_if_home`, leaves an orphan board set and shows "Failed to update user's home board" | senior, Low | rare | occasional |
+
+Impact on the person: (a) up to 15 minutes of "Preparing your Board" with no cancel, then a working
+copy; (b) a correct home board, plus a false failure message and an extra board set in My Boards. No data
+is lost in either case.
+
+**Decision (Traci, 2026-12-07): not built.** Both are rare. The fix touches the shared
+`Progress.update_current_progress` and the `Board#swap_images` hotspot. Its adversarial design review found the
+first design would have made deploys worse.
+
+A heartbeat design was drafted: a once-a-minute "alive" write while a job runs, and the alive rule used in
+both checks. Red tests were written for it. Its adversarial review (the impact on every board-copy path
+was traced) found:
+- The heartbeat itself is safe for every copy path. Nothing else writes a Progress row during a job, and
+  the cost is at most one extra save a minute.
+- All the risk is in the alive rule, which only this PR's org pick and start-code paths would use:
+  - M1: a job re-queued by a deploy keeps `started_at` and an old `updated_at`, so the rule would call it
+    dead. That is worse than today's rule.
+  - M2: a single slow board inside `swap_images` can pass the limit.
+  - M3: the limit was undecided, and the tests didn't pin it.
+- Verdict: "sound with changes":
+  - reset a re-queued job to pending on `Resque::TermException`;
+  - heartbeat per button as well as per board;
+  - an alive limit of about 10 min, tested on both sides;
+  - an explicit, non-raising touch;
+  - stronger tests.
+
+Verified while reviewing: `update_current_progress` saves only when the percent rises by more than 0.3
+(`progress.rb:220-223`). A copy still writes once per board, through `update_minutes_estimate`
+(`progress.rb:191-198`). `swap_images` reports no progress.
+
+**Revisit if** queue waits over 30 minutes appear, or someone reports an extra board set together with
+"Failed to update user's home board" after picking an org board. Build then with the corrected design
+above. The drafted red tests were removed from this branch (they fail without the fix) and saved outside
+the repo as `heartbeat-red-tests.patch` in the session scratchpad, which is temporary; the design and the
+test names here are the durable record:
+- `progress_spec.rb`, schedule:
+  - "reuses a started job created long ago that wrote recently"
+  - "reuses a queued job past stale_after within the pending window"
+- `progress_spec.rb`: a "heartbeat" describe with 4 examples.
+- `signup_copies_spec.rb`:
+  - "leaves out a started home copy that has not written for longer than the stale limit"
+  - two characterization tests: a recently-written home copy stays listed, and a library copy keeps
+    the 6 h record.
+- `board_spec.rb`: "sends a Progress heartbeat for each board it visits".
+
+If built, the review's missing cases should be added too:
+- a re-queued job is not dead;
+- an unstarted job older than 1 h is dead;
+- the exact limit, tested on both sides.
+
+This PR's test at `progress_spec.rb:144` would also need to age `updated_at`.
+
+### Recorded only
+
+| Finding | Source | Occurrence | Recurrence |
+|---|---|---|---|
+| Two requesters re-picking the same board at once get two copies, and the second sees "Failed to update user's home board". Cause: `Progress.schedule` already separates jobs by `for_user` (`progress.rb:120-122`, "each user gets their own result hash"), so two different requesters always get separate jobs. `requested_by` is not the cause (coordinator's correction) | both | rare | rare |
+| The start-code job re-deciding at run time can save a stale user row in a window of a few seconds (PLAUSIBLE) | review | rare | rare |
+| Trial accounts are offered PCS and other premium libraries in the org pick, but get the linked board with no message. This is Traci's decision; a notice is a follow-up | review | occasional | likely |
+| `before_home_id` is passed to `finish_org_home_copy` but no longer used | review | nit | nit |
