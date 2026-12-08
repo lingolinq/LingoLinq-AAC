@@ -9,10 +9,10 @@
             <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin-top: 2px;' {{on "click" this.contact}}>{{t "Contact Us" key="contact_us"}}</button>
           </div>
         {{else}}
-          <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}} style='float: right; margin: -8px -20px -10px 10px;'>{{t "Got It" key="got_it"}}</button>
+          <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{t "Got It" key="got_it"}}</button>
         {{/if}}
       {{else if this.actionText}}
-        <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}} style='float: right; margin: -8px -20px -10px 10px;'>{{this.actionText}}</button>
+        <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{this.actionText}}</button>
       {{else}}
         <button type="button" class="close" data-dismiss="alert" {{on "click" this.confirm}} aria-label={{t "Dismiss" key="dismiss"}}>&times;</button>
       {{/if}}
