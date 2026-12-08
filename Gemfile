@@ -33,8 +33,8 @@ gem 'matrix'
 
 # CVE-2026-54904/54905/54906; bundler-audit minimum
 gem 'concurrent-ruby', '>= 1.3.7'
-# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc; bundler-audit minimum (transitive via actioncable)
-gem 'websocket-driver', '>= 0.9.0'
+# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc, GHSA-q3c8-h5pg-2836, GHSA-xr87-hm5c-qpwp; bundler-audit minimum (transitive via actioncable)
+gem 'websocket-driver', '>= 0.9.2'
 # GHSA-4w5q-wg7v-w6gp, GHSA-9f42-57jx-vpp3, GHSA-j82w-28jv-3pmj, GHSA-qq38-m9mg-xjj5,
 # GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j; bundler-audit minimum (transitive via signet)
 gem 'addressable', '>= 2.9.1', require: false
