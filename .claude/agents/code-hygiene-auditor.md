@@ -3,6 +3,7 @@ name: code-hygiene-auditor
 description: Read-only dead-code and AI-slop finder for LingoLinq-AAC. Statically scans Rails and Ember source for unreachable/orphaned code, stale feature-flag branches, and low-quality AI-generated-code patterns (speculative abstractions, dead try/catch, redundant comments, near-duplicate blocks); emits register-shaped findings. Never edits code. Spawned by the /audit-run orchestrator.
 tools: Read, Grep, Glob, Bash
 model: sonnet
+effort: high
 skills:
   - code-hygiene-audit
 hooks:

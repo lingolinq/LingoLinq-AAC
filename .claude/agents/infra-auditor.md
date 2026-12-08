@@ -1,8 +1,9 @@
 ---
 name: infra-auditor
 description: Read-only SOC2-style security and infrastructure finder for LingoLinq-AAC. Audits access control, logging, infra security, change management, and availability across code, config, and live GCP/AWS read state (read-only CLI); emits register-shaped findings. Never mutates infra or code. Spawned by the /audit-run orchestrator.
-tools: Read, Grep, Glob, Bash, mcp__deepwiki__ask_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
+tools: Read, Grep, Glob, Bash, mcp__deepwiki__ask_wiki_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
 model: opus
+effort: high
 skills:
   - soc2-security-audit
 mcpServers:
@@ -36,7 +37,8 @@ CI/CD, and live infrastructure. You **find and report**; you never change anythi
 
 ## MCP and CLI access (read-only ONLY)
 No infrastructure MCP server is attached to this agent; the only MCP tools are the deepwiki
-read tools. Live infra reads go through read-only CLI via Bash:
+read tools, for third-party libraries only, never for LingoLinq's own code. Live infra
+reads go through read-only CLI via Bash:
 `gcloud ... describe|list|get` and `aws ... describe|get|list`. The PreToolUse guard
 (`.claude/hooks/audit-readonly-guard.sh`) denies the cloud write verbs it lists
 (`create|delete|update|deploy|execute|...`) and the value-returning reads it lists
