@@ -931,6 +931,27 @@ Critical or High. Posted on #1470 as a comment review. Correction to my earlier 
   endpoints; left out. Copy flows (old content in the user's own copy, nobody's edit lost): follow-up, not gated here.
 - Low (device copies at any age, as on develop): unchanged, out of scope.
 
+**Basic old-copy gate, built (32f025e08, test follow-up after it):** `utils/old_copy_gate.js` (`mark_copy`,
+`clear_if_server_answered`, `blocks_old_copy`, `blocks_basic_edit`, `refresh_copy`). Marked by the Basic route's cache hit (the
+key that actually served the copy, `served_key`) and by Modern's cache hit; cleared by Basic's after-draw server reload
+(`reload_started`), the leave-Speak-Mode reload (`check_for_updated_board`), the gate's refresh and Modern's refresh push. Gated:
+`app-state toggle_mode` entering edit on `user.board-alt.index` (before `utterance.clear`), `shareBoard`, `clear_overrides`. Every
+edit on an existing line or at a file end (lint gate new=0).
+- Red first: 9 of 11 new tests (the 2 that passed are the "must not gate" cases). Then green 31 of 31; wide filter (with the gate's
+  areas added) 1452, 0 failed, 4 develop skips, 2 develop todos.
+- Two problems in my own new tests, not in the fix: assertions inside `try` without `assert.expect` (lint), and a stand-in record
+  missing `load_button_set`, which the application controller's level observer calls when `board` is set. Fixed without
+  changing any assertion.
+- Mutants (committed first, restored with `git restore` plus `git diff --quiet`, every mutation asserted and grepped before the
+  build). Build 1, eight mutants: red on exactly the eight predicted tests. Build 2: clear ignoring the start time, the Clear Level
+  Overrides gate removed, the gate after `utterance.clear`: red at "an answer from before the reload started (a local copy) keeps
+  it", "no save", "the sentence is kept".
+- Found by the mutants: the leave-Speak-Mode test's second half passed without its reload running (reassigning
+  `currentBoardState` fired the real observer while the first record was still the model, and it reset the token). Fixed in the
+  test (model set before the token, and the reload count asserted); mutant I now fails it at "a local answer keeps it".
+- Not covered by a test: Basic's after-draw reload clearing the mark (`routes/user/board-alt/index.js`; that route's harness exits
+  through `integration` before the reload). A miss there costs one extra "try again", not data.
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
