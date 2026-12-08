@@ -10529,7 +10529,7 @@ BoardDetailController.reopen({
       if(_this.isDestroyed || _this.isDestroying || !usable_copy(merged)) { return; }
       if(_this.get('model.key') !== key || !(_this.get('served_from_device') || _this.get('served_stale'))) { return; }
       boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: !!_this.get('served_from_device') || boardDetailCache.is_root_only(key) });
-      LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged))));
+      mark_copy(LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged)))), false); // the server's copy (utils/old_copy_gate.js)
       _this.set('served_from_device', false); _this.set('served_stale', false);
       route.set('_raw_board_data', merged);
       _this._build_from_raw(merged);
@@ -10580,3 +10580,4 @@ import { set_word_prediction } from '../../utils/word_prediction_pref';
 import { save_listed_preferences } from '../../utils/preference_save';
 
 import { reload_live_user_if_other_record } from '../../utils/backend_user_id';
+import { mark_copy } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

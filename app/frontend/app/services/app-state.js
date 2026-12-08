@@ -1632,7 +1632,7 @@ export default Service.extend({
   },
   toggle_mode: function(mode, opts) {
     LingoLinq.log.track('setting mode to ' + mode);
-    opts = opts || {};
+    opts = opts || {}; if(blocks_basic_edit(this, mode, opts)) { return; } // an old cached copy on Basic: the latest version first, before the sentence is cleared (utils/old_copy_gate.js)
     utterance.clear({skip_logging: true});
     var current_mode = this.stashes.get('current_mode');
     var temporary_root_state = null;
@@ -5566,3 +5566,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
   return fallback;
 }
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
+import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds

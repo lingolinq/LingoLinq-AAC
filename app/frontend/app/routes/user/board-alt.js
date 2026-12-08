@@ -40,7 +40,7 @@ export default Route.extend({
       }
       // Cache-first: reuse JSON prefetched by board-detail / session
       // prefetch so classic view skips a network roundtrip when possible.
-      var raw_cached = boardDetailCache.serve_cached(key) || boardDetailCache.serve_cached(lookupKey); // the session copy at any age, checked in the background when old
+      var raw_by_key = boardDetailCache.serve_cached(key), served_key = raw_by_key ? key : lookupKey, raw_cached = raw_by_key || boardDetailCache.serve_cached(lookupKey); // the session copy at any age, checked in the background when old
       if (raw_cached) {
         try {
           var from_cache = _this.store.normalize('board', JSON.parse(JSON.stringify(raw_cached)));
@@ -55,7 +55,7 @@ export default Route.extend({
                 }
               }, 100);
             }
-            var warmKey = boardDetailCache.is_root_only(key) ? key : lookupKey;
+            var warmKey = boardDetailCache.is_root_only(key) ? key : lookupKey; mark_copy(cache_record, boardDetailCache.copy_is_old(served_key)); // an old copy opens for speaking only (utils/old_copy_gate.js)
             boardDetailCache.warm_full_tree_if_root_only(warmKey);
             return _this.revoked_or(cache_record, key);
           }
@@ -172,3 +172,4 @@ import { DEVICE_READ_WAIT_MS, leave_unsaved_board, load_copy_images, within } fr
 import { no_connection } from '../../utils/board_owner';
 import { getOwner } from '@ember/application';
 import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
+import { mark_copy } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

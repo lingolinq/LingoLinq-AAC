@@ -476,7 +476,7 @@ export default Controller.extend(prefClasses, {
       if(persistenceService && typeof persistenceService.get === 'function' && persistenceService.get('online') && this.get('has_rendered_material') && this.get('appState.currentBoardState.reload_token') && !this.get('appState.speak_mode')) {
         var _this = this;
         _this.set('appState.currentBoardState.reload_token', null);
-        _this.get('model').reload().then(function(brd) {
+        var reload_started = Date.now(); _this.get('model').reload().then(function(brd) { clear_if_server_answered(brd, reload_started); // utils/old_copy_gate.js
           if(brd && brd.get('permissions.view')) {
             _this.set('model.fast_html', null);
             editManager.process_for_displaying();
@@ -1819,3 +1819,4 @@ function _drop_cached_copies(saved) {
   (saved.get('cascade_invalidations') || []).forEach(function(entry) { boardDetailCache.invalidate_board(entry); });
 }
 import boardDetailCache from '../../utils/board_detail_cache';
+import { clear_if_server_answered } from '../../utils/old_copy_gate';

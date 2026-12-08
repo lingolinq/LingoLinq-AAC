@@ -201,6 +201,26 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     await settled();
   });
 
+  // Review of #1470 (/review-pr, High after its adversarial check): Modern also marks the record its cache hit fills, so after a
+  // switch to Basic the record Basic would edit is still known to be old (utils/old_copy_gate.js).
+  test('an old cached copy marks the record Modern serves', async function(assert) {
+    assert.expect(2);
+    var raw = board('me/board', '1_7');
+    boardDetailCache.set(raw);
+    var store = this.owner.lookup('service:store');
+    store.push(store.normalize('board', JSON.parse(JSON.stringify(raw))));
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      var record = await this.route.model({ boardname: 'board' }, HOP_MODERN);
+      assert.strictEqual(record ? record.get('key') : null, 'me/board', 'served from the cache');
+      assert.true(record.get('served_stale'), 'marked as an old copy');
+    } finally {
+      Date.now = real_now;
+    }
+    await settled();
+  });
+
   // Modern idle tap (Traci 2026-12-06, seen in the app after a real 6-minute idle): the tap's own revision check answers
   // in time and confirms the copy, so the folder is not fetched again.
   test('a tap after more than 5 idle minutes uses the cached copy once the check confirms it', async function(assert) {
@@ -454,6 +474,24 @@ module('Unit | Route | board set entry: Basic', function(hooks) {
     var record = await this.route.model({ boardname: 'board' }, ENTRY);
     assert.strictEqual(record.get('key'), 'me/board', 'the board shows at once');
     assert.strictEqual(pages(this), 0, 'no set loading over the failing connection');
+    await settled();
+  });
+
+  // Review of #1470 (/review-pr, High after its adversarial check): the record Basic edits is marked when the page serves it
+  // from an old cache copy, so the write gate (utils/old_copy_gate.js) asks for the latest version first.
+  test('an old cached copy marks the record it serves; a fresh one clears the mark', async function(assert) {
+    assert.expect(2);
+    var real_now = Date.now;
+    Date.now = function() { return real_now() + 6 * 60 * 1000; };
+    try {
+      var old = await this.route.model({ boardname: 'board' }, HOP_BASIC);
+      assert.true(old.get('served_stale'), 'served from a copy over 5 minutes old: marked');
+    } finally {
+      Date.now = real_now;
+    }
+    boardDetailCache.set(board('me/board', '1_7'), { force: true });
+    var fresh = await this.route.model({ boardname: 'board' }, HOP_BASIC);
+    assert.false(fresh.get('served_stale'), 'served from a fresh copy: cleared');
     await settled();
   });
 });

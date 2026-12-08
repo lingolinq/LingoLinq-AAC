@@ -137,7 +137,7 @@ export default Route.extend({
         var force_fetch = !_this.appState.get('speak_mode');
         if (_this.persistence && _this.persistence.get('syncing') && !insufficient_data) { force_fetch = false; }
         _this.set('load_state', { remote_reload: true });
-        reload = _this.remote_reload(model, force_fetch).then(null, function(err) {
+        var reload_started = Date.now(); reload = _this.remote_reload(model, force_fetch).then(null, function(err) {
           _this.set('load_state', { remote_reload_local_reload: true });
           if (!force_fetch && controller.get('has_rendered_material')) {
             return RSVP.resolve(model);
@@ -153,7 +153,7 @@ export default Route.extend({
         });
       }
 
-      reload.then(function(updated) {
+      reload.then(function(updated) { clear_if_server_answered(updated, reload_started); // only the server reload above, when the server itself answered
         if (!controller.get('has_rendered_material') || updated.get('current_revision') != prior_revision || insufficient_data) {
           LingoLinq.log.track('processing buttons again');
           controller.processButtons(true);
@@ -256,3 +256,4 @@ export default Route.extend({
 import boardRevocation from '../../../utils/board_revocation';
 import { server_reload_needed } from '../../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
 import boardDetailCache from '../../../utils/board_detail_cache'; // last, so the lint baseline rows above keep their lines
+import { clear_if_server_answered } from '../../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

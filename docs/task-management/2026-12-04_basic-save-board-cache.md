@@ -913,6 +913,24 @@ Critical or High. Posted on #1470 as a comment review. Correction to my earlier 
 - Risks: missing an entry point (mitigation: the `toggle_mode` funnel plus the dialog hubs, enumerated in review); a second tap
   for an SLP editing an old board on Basic (same UX as Modern's gate).
 
+**Proposal review (adversary, at 4f44d9ead): CHANGE. Each point re-checked here:**
+- High CONFIRMED: `_copy_is_old` is false with no entry (`utils/board_detail_cache.js:1609-1611`) and the revisions check drops
+  only the cache entry, so an old copy served in Speak Mode and then dropped would pass a live `copy_is_old(key)` gate. Adopted:
+  a flag on the board record (`served_stale`), set where a page serves an old cache copy into the store, cleared only by a
+  server answer for that record.
+- Medium CONFIRMED: Basic's reloads never write the cache, so a live cache-age gate would refuse right after a server reload.
+  Adopted: the same record flag, cleared by Basic's reload when the server answered (`retrieved` after the reload started) and
+  by the leave-Speak-Mode reload (`controllers/board/index.js` `check_for_updated_board`).
+- Medium CONFIRMED (identity) / PLAUSIBLE (redraw): an address-loaded board is its own record (`serializers/application.js:82-94`).
+  Adopted: the refresh reloads the record the page holds (`reload_from_server(model, true)`), redraws with `processButtons(true)`
+  and writes the server copy to the cache (`latest_board`).
+- Low CONFIRMED: `toggle_mode('edit')` also leaves edit mode and clears the sentence first (`services/app-state.js:1633-1636`).
+  Adopted: gate only when entering edit on `user.board-alt.index`, before `utterance.clear`.
+- Low CONFIRMED: share (`components/share-board.js`, three `board.save()`) and Clear Level Overrides (`controllers/application.js:1118`)
+  save the whole board outside edit mode. Adopted: gated. Privacy, slice-locales, translate, swap-images, rename call their own
+  endpoints; left out. Copy flows (old content in the user's own copy, nobody's edit lost): follow-up, not gated here.
+- Low (device copies at any age, as on develop): unchanged, out of scope.
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's

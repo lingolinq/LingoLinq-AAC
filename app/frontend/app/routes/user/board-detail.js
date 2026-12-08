@@ -134,7 +134,7 @@ export default Route.extend({
     if (cached_raw && cached_record && !cached_record.get('should_reload') && !this._session_known_dead(cached_raw)) { // item 9C: a dead session asks the server
       // Deep-clone so downstream consumers (normalize, _build_from_raw)
       // can mutate without poisoning the cached copy.
-      var cached_copy = JSON.parse(JSON.stringify(cached_raw)); nav.stale = boardDetailCache.copy_is_old(board_key); // older than the server, possibly: the write gate asks for the latest first
+      var cached_copy = JSON.parse(JSON.stringify(cached_raw)); nav.stale = boardDetailCache.copy_is_old(board_key); mark_copy(cached_record, nav.stale); // older than the server, possibly: the write gate asks for the latest first
       _this.set('_raw_board_data', cached_copy);
       // Re-push the cached raw into the store. The original (pre-cache)
       // route always did fetch+push on every navigation, which kept the
@@ -860,3 +860,4 @@ import offline_shell from '../../utils/offline_shell';
 import { DEFAULT_WAIT_MS, wait_for_session_user } from '../../utils/session_user_wait';
 import { no_connection } from '../../utils/board_owner';
 import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, like the imports above, so the lint baseline rows keep their lines
+import { mark_copy } from '../../utils/old_copy_gate'; // last, like the imports above, so the lint baseline rows keep their lines
