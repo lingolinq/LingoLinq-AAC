@@ -159,8 +159,14 @@ also matched "env vars." in an existing log line). Both corrected and verified b
   `spec/config/` pass. Organization-scope variables: `total=0` (read 2026-12-07), so the earlier
   403 caveat is settled.
 
+- Narrow red-team pass on the fix commits (`888e34348..ab187cf1c`): OK to push, 2 Low, both
+  folded in: a sibling example with a missing secret (a mutant placing the mode check between the
+  secret and BEDROCK checks survived before it; with it, 1 failure), and the runbook now says a
+  run already in progress finishes in its starting mode, so check and cancel running executions.
+  The reorder keeps every exit status (old vs new step run on a stub gcloud).
+
 ## What remains
 
-1. Red-team pass on the PR (second half of the dual review), then push and post it.
+1. Push; post the red-team review; update the PR body.
 2. Codex connector review on the final head.
 3. Item 4, the production dry run: an operator step after merge and release. Not run.

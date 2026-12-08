@@ -50,12 +50,9 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
   end
 
   # Returns [success, output, the --set-env-vars list the deploy was given].
-  def deploy_scheduler(mode, landed: nil, bedrock: true)
+  def deploy_scheduler(mode, landed: nil, bedrock: true, secrets: %w[A B])
     Dir.mktmpdir do |dir|
-      described = [
-        { 'name' => 'A', 'valueFrom' => { 'secretKeyRef' => { 'name' => 'a' } } },
-        { 'name' => 'B', 'valueFrom' => { 'secretKeyRef' => { 'name' => 'b' } } },
-      ]
+      described = secrets.map { |n| { 'name' => n, 'valueFrom' => { 'secretKeyRef' => { 'name' => n.downcase } } } }
       described << { 'name' => 'BEDROCK_EXPECTED_AWS_ACCOUNT', 'value' => '239044785114' } if bedrock
       described << { 'name' => 'COPPA_OFFBOARDING_SWEEP_ENABLED', 'value' => landed } if landed
       json = { 'spec' => { 'template' => { 'spec' => { 'template' => { 'spec' => {
@@ -157,6 +154,11 @@ describe 'deploy-cloudrun.yml COPPA offboarding sweep setting' do
       ok, out, = deploy_scheduler('true', landed: 'true', bedrock: false)
       expect(ok).to eq(false)
       expect(out).to include('BEDROCK_EXPECTED_AWS_ACCOUNT')
+      expect(out).to match(/::notice::.*\(read back\): true$/)
+
+      ok, out, = deploy_scheduler('true', landed: 'true', secrets: %w[A])
+      expect(ok).to eq(false)
+      expect(out).to include('missing secret-backed env: B')
       expect(out).to match(/::notice::.*\(read back\): true$/)
     end
 

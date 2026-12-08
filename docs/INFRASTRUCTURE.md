@@ -481,7 +481,9 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
   UTC (`lib/tasks/scheduler.rake`, `hour == 6`). Started at any other hour it prints no sweep line.
 - **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
   (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
-  while the variable still exists, so always delete the variable too.
+  while the variable still exists, so always delete the variable too. A run already in progress
+  finishes in the mode it started with (a daily run can last up to 50 minutes), so also check
+  `gcloud run jobs executions list --job <name>` and cancel a running execution.
 
 ## Development environment
 
