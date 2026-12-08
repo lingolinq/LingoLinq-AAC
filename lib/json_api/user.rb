@@ -183,6 +183,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
       json['premium'] = user.any_premium_or_grace_period?
       json['terms_agree'] = !!user.settings['terms_agreed']
       json['subscription'] = user.subscription_hash
+      set_enabled_protected_sources(json, user)
       json['organizations'] = user.organization_hash
       json['purchase_duration'] = (user.purchase_credit_duration / 1.year.to_f).round(1)
       json['pending_board_shares'] = UserLink.links_for(user).select{|l| l['user_id'] == user.global_id && l['state'] && l['state']['pending'] }.map{|link|
@@ -381,6 +382,9 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
       if args[:supervisor]
         json['edit_permission'] = args[:supervisor].edit_permission_for?(user)
         json['modeling_only'] = args[:supervisor].modeling_only_for?(user)
+        # Supervisee rows and the org roster (organizations#users, org edit only), read by the
+        # set-as-home dialog when a supervisee is picked.
+        set_enabled_protected_sources(json, user)
         # org_status drives the supervisor home's "Communicators Need Attention"
         # card. Set here (not only in the dashboard loop) so it survives the
         # /supervisees index refetch the client runs for 10+ communicators —
@@ -620,6 +624,20 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
       json['eu_ai_parental_consent_parent_email'] = pe if pe.present?
     end
     json
+  end
+
+  # The protected symbol libraries (lessonpix, pcs, symbolstix) this user may use, exactly as the
+  # server enforces them (User#enabled_protected_sources, Board#swap_images), for the client's
+  # symbol-library choices (app/frontend/app/utils/symbol-access.js). The user's OWN access
+  # (false): copies are swapped as the copy's owner or the caller, never the union of a
+  # supervisor's supervisees. Left out when it cannot be computed (an unreadable stored LessonPix
+  # password makes Uploader.lessonpix_credentials raise), so one account never breaks a record,
+  # a supervisor's JSON or a roster page; the client then falls back to the extras rule.
+  def self.set_enabled_protected_sources(json, user)
+    json['enabled_protected_sources'] = user.enabled_protected_sources(false)
+  rescue StandardError => e
+    Rails.logger.warn("enabled_protected_sources omitted for #{user.global_id}: #{e.class}")
+    json.delete('enabled_protected_sources')
   end
 
   # Derive a communicator's org_status for the supervisor-facing views (the

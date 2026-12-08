@@ -124,8 +124,8 @@ export function wait_for_signup_copy(board, user, opts) {
    one (findExistingUserCopy, above) and sets it through utils/home_board so the save is confirmed
    against what the server stored; otherwise copies the board and its links and sets the COPY
    (`links_copy_as_home`). Resolves with the home board; rejects with a display string.
-   The symbol library for a copy is the user's preferred set, gated by extras access (mirrors
-   set-as-home.js#updateSelectedUser); it falls back to 'original'. */
+   The symbol library for a copy is the user's preferred set when they can use it
+   (utils/symbol-access.js#usable_symbol_library); it falls back to 'original'. */
 export function copy_or_reuse_as_home(board, user, locale, opts) {
   var isCancelled = opts && typeof opts.isCancelled === 'function' ? opts.isCancelled : null;
   if (isCancelled && !can_cancel_home_copy(board, user)) { isCancelled = null; }
@@ -139,12 +139,7 @@ export function copy_or_reuse_as_home(board, user, locale, opts) {
     var asked = isCancelled;
     isCancelled = function() { return asked() || signed_in_user_changed(startedFor); };
   }
-  var lib = user.get('preferences.preferred_symbols') || 'original';
-  if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-    if (!user.get('extras_enabled') && !user.get('subscription.extras_enabled')) {
-      lib = 'original';
-    }
-  }
+  var lib = usable_symbol_library(user, user.get('preferences.preferred_symbols'));
   var copyFailed = function(err) {
     // copy_board rejects with an already-localized string or an internal-code object; only a
     // string is shown as it is.
@@ -272,3 +267,4 @@ function signed_in_user_changed(startedFor) {
 function record_id(record) {
   return record ? (record.id || (record.get && record.get('id'))) : null;
 }
+import { usable_symbol_library } from './symbol-access';
