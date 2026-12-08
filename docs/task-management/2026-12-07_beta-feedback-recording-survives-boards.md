@@ -45,4 +45,34 @@ a floating element on a board, which #1404 removed on purpose.
 
 ## Verification
 
-(filled in below as it runs)
+- Lint: the new service and test file are clean. `node scripts/eslint-todo-gate.js` reports 4
+  "new" rows, all in `components/beta-feedback-form.js` and all line shifts of grandfathered
+  findings, checked with `eslint --stdin` on develop's file vs this branch's:
+  develop 488/631/681/687/726/846/846:43; branch 386/506/644/644:43 (same rule, column,
+  severity). The three missing ones are the `run()` calls that moved to the service and no
+  longer use `run`. The rows are not re-anchored in `.eslint-todo` without approval (Rule #0.14).
+- New tests in `tests/unit/components/beta-feedback-form-recording-test.js` (own file, so the
+  existing test file's rows do not move), registered in `tests/test-helper.js`.
+- Targeted run (`ember test --path <test build> --filter "beta feedback"`, Node 22.23.5):
+  18 tests, 18 pass, 0 fail, 0 skip (the 5 new tests, the 4 existing form tests, the 9
+  off-boards controller tests). Port 7357 was taken by another session's run, so `--test-port 7381`.
+- Falsified with mutants (two builds): M1 form `willDestroy` stops the recorder (develop's root
+  cause), M2 `onstop` keeps no clip, M3 a failed start drops the attached clip, M4 `clear()`
+  keeps the clip. Every new test failed on its own assertion ("still recording after the form is
+  gone", "the clip is in the form opened afterwards", "the next form shows the recording as
+  running", "the earlier clip is still attached", "expected falsy"). Source restored from the
+  commit and the served bundle checked for leftovers.
+- In-app (Playwright, headless Chromium with `--auto-accept-this-tab-capture`, local stack from
+  this worktree: Rails 5006, `ember serve` 8196, signed in as `example`): start a recording in
+  the drawer, open the home board in-app (`user.board-detail.index`; the drawer is out of the
+  DOM there), come back.
+  - Fixed: the recording kept running on the board (size grew to ~400 KB); stopping it from the
+    form afterwards attached the clip; ending the capture on the board (the browser's "Stop
+    sharing", sent as the track's `ended` event) attached the clip there, with the "Recording
+    attached" toast, and the form showed it on return.
+  - Baseline (develop's `beta-feedback-form.js` swapped in, bundle rebuild confirmed): the
+    recording was gone on return in both scenarios and no clip was attached. In the dev build
+    no toast fired (I think the destroyed-component `set` asserts first); Scot's toast is the
+    production build, where assertions are stripped.
+- Not tested: a real browser's own "Stop sharing" bar (simulated by the `ended` event), Safari,
+  the installed apps (Cordova/Electron have no `getDisplayMedia` path offered here).
