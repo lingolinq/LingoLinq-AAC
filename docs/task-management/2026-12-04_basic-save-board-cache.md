@@ -763,7 +763,61 @@ code gets an adversarial review before push).
   test and the exemption test.
 - Wide filter on the final code: 1228, 0 failed, 4 develop skips. Lint gate: new=1 (develop's `closeDrawerAndStartTour`, #1483).
 
-**RESUME HERE:** 1) unit 3: M1 (`serve_cached` fetches whenever `!_is_fresh`; remove `_named_at_revision`), M2 (offline
+**2026-12-07, develop merged (50facc786, local):** 5 develop commits. One conflict, not in the learnings file this time:
+`app/utils/edit_manager.js`, where both sides appended an import at the end of the file (this PR's `boardDetailCache`,
+develop's `copy_progress_report`); kept both, in that order, so no baselined row moves. Two auto-merged files were checked by
+hand: `controllers/board/index.js` (develop: safe-area width lines; this PR: the cache drop at the end, no overlap) and
+`models/board.js` (develop: a comment). #1493 (`/tree` nearest folders first) changes only the order of
+`downstream_board_ids` after the root (`upstream_downstream.rb` `downstream_board_ids_nearest_first`), so the cache's "root on
+page 0" assumption holds. Wide filter on the merged head: 1241, 0 failed, 4 develop skips. Lint gate new=0 (develop fixed
+`closeDrawerAndStartTour`).
+- Self-inflicted error (1): I ran `npm ci` with its output hidden although the merge changed no package file; the native
+  `sqlite3` build fails on this machine, so `node_modules` was left incomplete and the first merged-head run never ran.
+  Restored with `npm ci --ignore-scripts` then `npx patch-package` (the only postinstall step; no patch files exist).
+
+**2026-12-07, adversarial review of units 1-3 (adversary agent, at 9313e33fa; applies to 50facc786):** nothing at
+Critical or High; the unit 1 write gate, the refusal rules, M1 and M2 verified correct. Six findings, each re-checked here:
+1. Medium, CONFIRMED (code path; timing plausible): a Basic save drops the cache entry (`controllers/board/index.js`
+   `_drop_cached_copies`), so a `_fetch_board` started before the save landed in the empty slot as a fresh copy and was
+   pushed into the store. New with this PR's background fetch. FIXED: every `_drop` records a drop number under the board's
+   key and id (`_note_drop`, end of `board_detail_cache.js`); `_fetch_board` discards an answer for a board dropped after it
+   started (`_dropped_since`). A counter, not a time, so a clock change cannot defeat it.
+2. Medium, CONFIRMED: `board_revisions` decides revoked boards from live shares (`users_controller.rb` `board_viewable_now?`),
+   `/tree` from `allowed?` (`boards_controller.rb:441`), which lags an unshare; unit 2's `refresh()` for a revoked board on
+   screen fetched it again on every check. The reviewed plan (proposal review F2) asked only to drop `revoked_ids`; the
+   on-screen reload was my addition. FIXED: removed; a revoked board leaves the cache and stays on screen until the next open
+   (as on develop); refusals (with an error) still take `device_copy_fetch_failed`.
+3. Medium, CONFIRMED by grep: no test set only `served_stale` for the languages modal or the trial bar, and none covered the
+   gate's direct fetch. ADDED: the languages modal test and a `latest_board` direct-fetch test (both green: coverage, not a
+   bug). NOT ADDED: the trial bar's template binding (`board-detail.hbs:626`); no test renders that binding, for
+   `served_from_device` on develop either; a rendering test of the board page is out of proportion here. Follow-up.
+4. Low, CONFIRMED: the two prefetch refusal handlers (unit 2) lacked `_fetch_board`'s session-generation and owner check.
+   FIXED (both).
+5. Low, pre-existing: Basic can enter edit mode before its after-draw reload lands. On develop the store-hit path
+   (`routes/user/board-alt.js` peekAll) serves the same old record with the same reload, so the window is not new. Follow-up.
+6. Low, CONFIRMED: the reload-key refresh cleared `served_stale` without checking the board on screen. FIXED on that line
+   (cleared only when `model.key` still matches). The same refresh also redraws whatever board is on screen without that
+   check, which is develop's code: follow-up.
+- Red first: 4 of 4 (findings 1, 2, 4, 6). Affected modules: 139, 0 failed. Wide filter: 1247, 0 failed, 4 develop skips.
+- Mutants NOT verified: the one mutant build (all four fixes undone) never applied its mutations. My backup `cp` put the
+  route's and the controller's `board-detail.js` into one folder, `cp` refused, and the `&&` chain stopped before the edits, so
+  the run (34, 0 failed) tested the real code. All files were checked afterwards: they hold the fixed code. Self-inflicted
+  error (3). Next session: back up with distinct names, apply the four mutants, expect red on exactly the four new tests.
+- Self-inflicted error (2): my baseline check grepped the wrong output and missed that `board_detail_cache.js` has
+  line-anchored rows; seven lines added near the top shifted four rows (gate new=4). Fixed by moving the helpers to the file
+  end and keeping every other edit on an existing line; gate new=0. With error (1), that is two close together: **stopped
+  under Rule #0.13** after verifying and committing these fixes.
+
+**RESUME HERE (2026-12-07, after the review fixes):** 0) the mutant build for the four review fixes (above). 1) post the adversarial review and its outcome on #1470 (memory:
+always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
+mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
+version; a revoked board leaves on the next open). 4) PR description: the review-fix table (units 1-3 and these fixes), the
+follow-ups (trial-bar binding test, Basic edit before its reload, the reload-key redraw without a key check, the server
+conflict check keyed on `updated`, and the handoff's section 7 list). 5) merge, the Priorities artifact, the note to the
+Off Sync E2E session (download points changed: `_fetch_board` returns its promise, discards answers for boards dropped
+while on the way, drops refused boards; `latest_board`; `on_refused`; the check asks `include_revoked`).
+
+Older resume note, kept for history:  1) unit 3: M1 (`serve_cached` fetches whenever `!_is_fresh`; remove `_named_at_revision`), M2 (offline
 and not fresh: `serve_cached` returns null so both routes take their offline paths; red test: memory r1 old, newer device
 row r2, offline -> r2 served and `served_from_device`); red first, wide filter, mutants. 2) adversarial review of the
 unit 1-3 code (5a5a11ce8 onward). 3) push, CI, in-app checks (Traci's expectation; edit after an old open shows the

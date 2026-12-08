@@ -137,4 +137,46 @@ module('Unit | Utility | board_detail_cache refusals', function(hooks) {
     later(8);
     assert.ok(boardDetailCache.get('me/home'), 'and the wrapped answer still confirms it: fetched 8 minutes ago, confirmed 4 minutes ago');
   });
+
+  // Adversarial review of units 1-3 (2026-12-07), finding 1: a Basic save drops the cached copy instead of writing one,
+  // so a background fetch that started before the save would land in the empty slot as a fresh copy and go into the store.
+  test('a background answer for a board dropped while it was on the way (a save) is discarded', async function(assert) {
+    var pushes = [];
+    stub(LingoLinq, 'store', { normalize: function(type, data) { return data; }, push: function(data) { pushes.push(data); } });
+    var release = null;
+    answer = function() { return new RSVP.Promise(function(resolve) { release = function() { resolve({ board: { id: '2_1', key: 'other/private', name: 'Before the save', buttons: [] } }); }; }); };
+    boardDetailCache.set({ id: '2_1', key: 'other/private', buttons: [] });
+    later(31);
+    boardDetailCache.serve_cached('other/private');
+    await waitUntil(function() { return !!release; }, { timeout: 2000 });
+    boardDetailCache.invalidate('other/private'); // the save drops the cached copy
+    release();
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    assert.strictEqual(boardDetailCache.peek('other/private'), null, 'not cached');
+    assert.deepEqual(pushes, [], 'not pushed to the store');
+  });
+
+  // Finding 4: the prefetches' refusal handlers judge only answers from the session that asked.
+  test('a prefetch refusal that lands after a sign-out does not drop the next session\'s copy', async function(assert) {
+    var rejects = [];
+    answer = function() { return new RSVP.Promise(function(resolve, reject) { rejects.push(function() { reject(denied); }); }); };
+    boardDetailCache.prefetch_linked({ id: '2_6', key: 'other/parent', buttons: [{ id: 1, label: 'go', load_board: { id: '2_5', key: 'other/child' } }] });
+    boardDetailCache.prefetch_boards(['other/sister']);
+    await waitUntil(function() { return rejects.length >= 2; }, { timeout: 2000 });
+    boardDetailCache.clear();
+    boardDetailCache.set({ id: '2_5', key: 'other/child', buttons: [] });
+    boardDetailCache.set({ id: '2_7', key: 'other/sister', buttons: [] });
+    rejects.forEach(function(reject) { reject(); });
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    assert.ok(boardDetailCache.peek('other/child'), 'the linked prefetch did not drop it');
+    assert.ok(boardDetailCache.peek('other/sister'), 'nor did the set prefetch');
+  });
+
+  // Finding 3: the edit gate's fetch when no background fetch is on the way.
+  test('latest_board asks the server when nothing is on the way', async function(assert) {
+    answer = function() { return RSVP.resolve({ board: { id: '2_1', key: 'other/private', name: 'Server', buttons: [] } }); };
+    var data = await boardDetailCache.latest_board('other/private');
+    assert.strictEqual(data.board.name, 'Server');
+    assert.strictEqual(requests.length, 1, 'one request');
+  });
 });

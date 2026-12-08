@@ -832,8 +832,8 @@ export default Route.extend({
     var controller = this.controllerFor('user.board-detail', true);
     if(controller) { controller.set('served_from_device', served); controller.set('served_stale', !!stale); } // served_stale: an old memory copy, which opens for speaking only too
   },
-  // Boards open from the cache at any age; when a background fetch is refused, or the revisions check lists a board as
-  // revoked (utils/board_detail_cache.js _drop_refused_board), the board on screen leaves through this route's own path.
+  // Boards open from the cache at any age; when a background fetch is refused (utils/board_detail_cache.js _drop_refused_board),
+  // the board on screen leaves through this route's own path. A board the revisions check lists as revoked only leaves the cache.
   init: function() {
     this._super(...arguments);
     var _this = this;
@@ -850,7 +850,7 @@ export default Route.extend({
     if(!model || typeof model.get !== 'function') { return; }
     var on_screen = (key && model.get('key') === key) || (id && model.get('id') === id);
     if(!on_screen) { return; }
-    if(err) { this.device_copy_fetch_failed(model.get('key'), err, model.get('id')); } else { this.refresh(); } // a refusal is judged as the route judges its own; a revoked board asks the server again
+    if(err) { this.device_copy_fetch_failed(model.get('key'), err, model.get('id')); } // a refusal is judged as the route judges its own; a revoked board (no err) stays on screen until the next open: /tree's permission lags an unshare, so a reload fetched it again on every check
   }
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.

@@ -3027,7 +3027,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         _this._board_detail_images = merged.images;
       }
       boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true });
-      _this._build_from_raw(merged); _this.set('served_stale', false); // the server's copy is on screen now
+      _this._build_from_raw(merged); if(_this.get('model.key') === key) { _this.set('served_stale', false); } // the server's copy is on screen now, if the page is still on this board
       if(_this.get('edit_mode') && editManager.controller === _this) {
         editManager.process_for_displaying(true);
       }

@@ -378,6 +378,20 @@ module('Unit | Route | board set entry: Modern', function(hooks) {
     }
   });
 
+  // Adversarial review of units 1-3 (2026-12-07), finding 2: the revisions check decides from live shares, while /tree's
+  // permission lags an unshare, so reloading the board on screen fetched it again on every check. A revoked board leaves
+  // the cache and stays on screen until the next open (as on develop); a refusal still takes the route's refusal path.
+  test('a board the revisions check lists as revoked is not reloaded on screen', function(assert) {
+    var refreshed = 0;
+    var failed = 0;
+    this.route.refresh = function() { refreshed += 1; };
+    this.route.device_copy_fetch_failed = function() { failed += 1; };
+    this.route.controllerFor('user.board-detail').set('model', EmberObject.create({ key: 'me/board', id: '1_7' }));
+    this.route._refused_in_background('me/board', '1_7', null);
+    assert.strictEqual(refreshed, 0, 'no reload');
+    assert.strictEqual(failed, 0, 'no refusal path');
+  });
+
   test('a navigation that was superseded does not wait', async function(assert) {
     var root = deferred();
     this.handlers.push(function(url) {

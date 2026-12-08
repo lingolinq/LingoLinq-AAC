@@ -55,7 +55,7 @@ function _index(entry) {
 }
 
 function _drop(entry) {
-  if (entry.key && _by_key[entry.key] === entry) { delete _by_key[entry.key]; }
+  _note_drop(entry); if (entry.key && _by_key[entry.key] === entry) { delete _by_key[entry.key]; }
   if (entry.id && _by_id[entry.id] === entry) { delete _by_id[entry.id]; }
   _drop_warmed_for(entry);
 }
@@ -708,14 +708,14 @@ export default {
       if (fetched >= max) { return; }
       fetched++;
 
-      var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) {
+      var owner = LingoLinq.appState, generation = _cache_generation; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked
         delete _inflight[lookup];
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
           _this.set(board_raw);
         }
       }, function(err) {
-        delete _inflight[lookup]; _drop_if_refused(lookup, err); // a board the server refuses leaves the cache (below)
+        delete _inflight[lookup]; if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(lookup, err); } // a board the server refuses leaves the cache (below)
       });
       _inflight[lookup] = p;
       fetch_promises.push(p);
@@ -755,7 +755,7 @@ export default {
       if (_inflight[lookup]) { promises.push(_inflight[lookup]); return; }
       if (fetched >= max) { return; }
       fetched++;
-      var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) {
+      var owner = LingoLinq.appState, generation = _cache_generation; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked
         delete _inflight[lookup];
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
@@ -763,7 +763,7 @@ export default {
           _this.warm_images(board_raw, opts);
         }
       }, function(err) {
-        delete _inflight[lookup]; _drop_if_refused(lookup, err); // a board the server refuses leaves the cache (below)
+        delete _inflight[lookup]; if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(lookup, err); } // a board the server refuses leaves the cache (below)
       });
       _inflight[lookup] = p;
       promises.push(p);
@@ -1255,7 +1255,7 @@ function _warm_state_for(key) { return (_warm_state[key] = _warm_state[key] || {
 // a page of the previous person's tree never lands in the new session's cache (pass 2 of the final review).
 var _cache_generation = 0;
 export function cache_generation() { return _cache_generation; }
-function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _revisions_last_failed = false; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; _failed_runs = {}; _entry_timed_out = {}; _revisions_reconnect_armed = false; }
+function _clear_warm_state() { _warm_state = {}; _cache_generation += 1; _confirmed_revisions = {}; _revisions_checked_at = 0; _revisions_check = null; _loaded_sets = {}; _revisions_next_at = 0; _revisions_last_failed = false; _dropped_at = {}; _set_attempted = {}; _warm_started_at = {}; _warm_failed_at = {}; _failed_runs = {}; _entry_timed_out = {}; _revisions_reconnect_armed = false; }
 
 function _warm_tree_pages(cache, key, max_pages_override) {
   var state = _warm_state_for(key);
@@ -1590,10 +1590,11 @@ function _fetch_board(cache, k) {
   if (_inflight[k]) { return _inflight[k]; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
+  var started = _drop_seq;
   var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
     if (owner_gone(owner) || generation !== _cache_generation) { return; }
     var raw = normalize_board_payload(data);
-    if (!raw) { return; }
+    if (!raw || _dropped_since(started, [k, raw.key, raw.id])) { return; } // dropped while on the way: the next open fetches it
     var old = _lookup(raw.key) || _lookup(raw.id);
     var kept = cache.set(raw, (old && old.root_only) ? { root_only: true } : undefined); // a root-only copy keeps its mark (its tree is not in this answer)
     if (kept && kept.raw === raw) { _push_board_to_store(raw); } // a newer copy the cache kept (a refresh or a save landed first) stays in the store too
@@ -1650,4 +1651,18 @@ function _board_identity(key_or_id, entry) {
   var key = (entry && entry.key) || (String(key_or_id).indexOf('/') !== -1 ? key_or_id : null);
   var id = (entry && entry.id) || (key ? null : key_or_id);
   return { get: function(name) { return name === 'key' ? key : (name === 'id' ? id : null); } };
+}
+
+// Each drop gets a number, recorded under the board's key and id, so a background answer for a board dropped while it
+// was on the way (a save, a revision change, a refusal) is discarded (adversarial review of units 1-3, finding 1). Placed
+// last so the lint baseline rows above keep their lines; the variables are set when this module loads, before any call.
+var _drop_seq = 0;
+var _dropped_at = {};
+function _note_drop(entry) {
+  _drop_seq += 1;
+  if (entry.key) { _dropped_at[entry.key] = _drop_seq; }
+  if (entry.id) { _dropped_at[entry.id] = _drop_seq; }
+}
+function _dropped_since(seq, names) {
+  return names.some(function(name) { return !!name && (_dropped_at[name] || 0) > seq; });
 }

@@ -74,4 +74,33 @@ module('Unit | Controller | user/board-detail old copy write gate', function(hoo
     assert.strictEqual((built[0] || {}).name, 'New name', 'rebuilt from the latest version');
     assert.false(controller.get('served_stale'), 'the copy on screen is current now');
   });
+
+  // Adversarial review of units 1-3 (2026-12-07), finding 3: the languages modal is told about an old memory copy too.
+  test('the languages modal is told about an old memory copy', function(assert) {
+    var opts = [];
+    stub(modal, 'open', function(name, options) { opts.push(options); return RSVP.resolve(); });
+    var controller = this.owner.lookup('controller:user/board-detail');
+    controller.set('model', EmberObject.create({ key: 'me/board' }));
+    controller.set('served_stale', true);
+    controller.send('switch_languages');
+    assert.true(opts[0].device_copy);
+  });
+
+  // Finding 6: a reload-key refresh that lands after the page moved to another board leaves that board's mark alone.
+  test('a reload-key refresh for another board does not clear the mark on the board now on screen', async function(assert) {
+    var release = null;
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/me\/a$/.test(url)) { return new RSVP.Promise(function(resolve) { release = function() { resolve({ board: { id: '1_1', key: 'me/a', buttons: [] } }); }; }); }
+      return undefined;
+    });
+    var controller = this.owner.lookup('controller:user/board-detail');
+    stub(controller, '_build_from_raw', function() { });
+    controller.set('model', EmberObject.create({ key: 'me/a' }));
+    controller._refresh_on_board_reload_key();
+    controller.set('model', EmberObject.create({ key: 'me/b' }));
+    controller.set('served_stale', true);
+    release();
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 20); });
+    assert.true(controller.get('served_stale'), 'me/b is still an old copy');
+  });
 });
