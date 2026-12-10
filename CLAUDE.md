@@ -27,7 +27,7 @@ everything else in this file.
 1. **Diagnose before fixing; never guess.** Identify the root cause and verify it with
    evidence (read the real code paths end to end, inspect the real data, reproduce the
    behaviour). If you cannot verify the cause, say so and keep investigating.
-2. **Be thorough.** Trace the full path the bug travels, including shared code, the
+2. **Trace the whole path.** Follow the bug through shared code, the
    working and broken variants, and the data. A fix that addresses a symptom without
    explaining the verified cause is not acceptable.
 3. **Never break working functionality.** If a fix risks regressing anything, stop and
@@ -52,10 +52,12 @@ everything else in this file.
    is updated with each push, and the durable lessons are appended to
    `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
    file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
-9. **Spawn subagents when it makes the task more efficient; do not ask first.** Fan out
-   independent slices in one message with explicit file lists and the CONFIRMED versus
-   PLAUSIBLE labelling rule. A subagent's report is evidence to verify, not a verified
-   finding.
+9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
+   independent slices (a wide multi-file investigation, unrelated modules); do work you
+   can finish in a handful of tool calls yourself, and do not use a subagent to re-check
+   your own work. Brief each one once, in one message, with explicit file lists and the
+   CONFIRMED versus PLAUSIBLE labelling rule. A subagent's report is evidence to verify,
+   not a verified finding.
 10. **Do not assert anything about a system you have not just checked.** "CI hits this
     too", "this is covered by specs", "that path is unused" are each cheap to verify;
     verify or say the claim is unverified. When a claim you made turns out wrong,
@@ -187,9 +189,9 @@ data isolation between district accounts is mandatory.
   a local database). Test data is generated or obviously fake: `example.com` addresses,
   phone numbers from 555-0100 to 555-0199, names like "Test Student". The content scan in
   the `data-bearing-paths` check is the automated check; it sees shapes (emails, phone
-  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. This
-  rule is about what goes in, not a statement about what is there: Tier 1 handling of dev
-  and staging is unchanged.
+  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
+  and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
+  was copied into them from prod.
 - No em dashes in user-facing prose.
 
 ## Backend architecture
