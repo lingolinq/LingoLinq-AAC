@@ -53,6 +53,21 @@ the shared button anyway; so "likely" above was too strong. The re-record bug: o
 
 Tests for 1 to 3 failed before those fixes.
 
+## Second adversarial review (dc1a363cd)
+
+Ship with conditions; no path found that saves a recording to the wrong account (the server requires `supervise` on
+the account for a new recording, `sounds_controller.rb` create, and `edit` on its owner to tag it, `update`).
+
+1. Medium, new: a view-only supporter on a communicator's page would now record into an account they cannot tag
+   recordings in, and see an error after each save. **Fixed**: when the person's permissions are loaded and say no
+   edit, the dialog is the signed-in person's own, as on develop. A first version applied this when permissions were
+   missing too and broke 29 existing tests, whose people carry no permissions; narrowed, not the tests.
+2. Low, new: "- Select -" while recording for someone not in the dropdown (an org manager on a non-supervisee's page).
+   Not fixed: no wrong-account write; follow-up.
+3. Low: switching during an upload can show the recording under the new person (rare). Not fixed; the guard that keeps
+   the phrase open now has a test.
+4. Already on develop, not run: an org manager who picks an org user missing from the store gets stuck. Not fixed.
+
 **Browser (Playwright, local stack, a supporter with two communicators), the same steps on both:**
 
 | Step | develop | this branch |
@@ -62,5 +77,9 @@ Tests for 1 to 3 failed before those fixes.
 | Whose account the two recordings are in | the supporter's, both | Ann's, both |
 | From the supporter's own page: dropdown | "- Select -" | me |
 
-**Tests:** 37 of 37 in the file; related groups 263 tests, 262 pass, 1 skip (existing), 0 fail. Mutations (dropping the
-late-load check, the button's-sound rule, or the starting person) turned exactly their own tests red.
+**Tests:** 39 of 39 in the file; related groups 265 tests, 264 pass, 1 skip (existing), 0 fail. Mutations (dropping the
+late-load check, the button's-sound rule, the starting person, the view-only fallback, or the upload guard) turned
+exactly their own tests red.
+
+Browser, final code: a view-only supporter on Ben's page sees "me", records into their own account, no error; from
+Ann's page (edit access) the dialog says Ann and the recording is in Ann's account.
