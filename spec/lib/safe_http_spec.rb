@@ -295,6 +295,21 @@ describe SafeHttp, own_resolver: true do
       expect(req.url).to eq('http://www.example.com/pic.png')
     end
 
+    # Without one, curl waits up to 300 s to connect and for ever after that, and rack-timeout cannot
+    # interrupt a stalled one, so the fetch holds a web worker the whole time.
+    it 'limits how long the whole fetch can take' do
+      allow(Addrinfo).to receive(:getaddrinfo).and_return([instance_double(Addrinfo, ip_address: '93.184.216.34')])
+
+      expect(SafeHttp.build_typhoeus_request('http://www.example.com/pic.png').options[:timeout]).to eq(14)
+      expect(SafeHttp.build_typhoeus_request('http://93.184.216.34/pic.png').options[:timeout]).to eq(14)
+    end
+
+    it "keeps a caller's own time limit" do
+      allow(Addrinfo).to receive(:getaddrinfo).and_return([instance_double(Addrinfo, ip_address: '93.184.216.34')])
+
+      expect(SafeHttp.build_typhoeus_request('http://www.example.com/pic.png', timeout: 10).options[:timeout]).to eq(10)
+    end
+
     it 'returns nil for blocked URLs' do
       expect(SafeHttp.build_typhoeus_request('http://169.254.169.254/meta')).to eq(nil)
     end
