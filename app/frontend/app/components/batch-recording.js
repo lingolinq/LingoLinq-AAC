@@ -527,6 +527,8 @@ export default Component.extend({
 
 // Whether a saved recording has anything to play. One whose upload never finished has no url; offered to the
 // recorder it can be neither played nor recorded over (audio-recorder.hbs), so here it counts as no recording.
+// Until the page reloads, one that failed this session keeps a local data: url while the server has it pending.
 function has_file(sound) {
-  return !!sound.get('url');
+  const url = sound.get('url');
+  return !!url && !(sound.get('pending') && url.match(/^data:/));
 }

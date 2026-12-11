@@ -236,6 +236,71 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.ok(button_by_text('Clear Sound'), 'and still does once the first phrase\'s sound arrives');
   });
 
+  // After a failed upload the record keeps its local data: url for the rest of the session (save_record in
+  // services/content-grabbers.js); the server still has no file. A stored data: url that is not pending is a file.
+  QUnit.test('a recording whose upload just failed counts as no file', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var failed = saved_recording('s10', 'cat', 'data:audio/webm;base64,AAAA');
+    failed.set('pending', true);
+    await open_phrase(this.owner, null, [failed]);
+    assert.ok(button_by_text('Start Recording'), 'the phrase can be recorded');
+    assert.notOk(button_by_text('Accept Recording'), 'the failed one is not offered');
+  });
+
+  QUnit.test('a recording stored as data is still suggested', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner, null, [saved_recording('s11', 'cat', 'data:audio/webm;base64,AAAA')]);
+    assert.ok(button_by_text('Accept Recording'), 'it is offered');
+  });
+
+  var second_has_sound = function(first_sound_id) {
+    return [
+      {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat', sound_id: first_sound_id},
+      {id: 4, board_id: '1_7', board_key: 'tester/home', label: 'dog', sound_id: '1_ok'}
+    ];
+  };
+
+  QUnit.test('Next Phrase shows the next phrase\'s own recording, not a blank recorder', async function(assert) {
+    view_mode();
+    ready_recorder();
+    with_loaded_sound();
+    await open_phrase(this.owner, second_has_sound(null));
+    assert.ok(button_by_text('Start Recording'), 'the first phrase shows the recorder');
+    await click(button_by_text('Next Phrase'));
+    assert.ok(button_by_text('Clear Sound'), 'the second phrase shows its sound');
+    assert.notOk(button_by_text('Start Recording'), 'and not the recorder');
+  });
+
+  QUnit.test('Next Phrase does not hide a recorder that is recording', async function(assert) {
+    view_mode();
+    ready_recorder();
+    with_loaded_sound();
+    var recorder = await open_phrase(this.owner, second_has_sound(null));
+    recorder.set('sound_recording', {ready: true, recording: true});
+    await settled();
+    await click(button_by_text('Next Phrase'));
+    assert.ok(button_by_text('Stop Recording'), 'it can still be stopped');
+  });
+
+  QUnit.test('a sound that fails to load marks its own phrase, not the one opened since', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var slow = RSVP.defer();
+    swap(LingoLinq.store, 'findRecord', function(type, id) {
+      return id === '1_slow' ? slow.promise : RSVP.resolve(fake_sound(id));
+    });
+    await open_phrase(this.owner, second_has_sound('1_slow'));
+    await click(button_by_text('Next Phrase'));
+    slow.reject({error: 'not found'});
+    await settled();
+    assert.ok(button_by_text('Clear Sound'), 'the second phrase still shows its sound');
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item');
+    assert.true(document.body.textContent.includes('unexpected error loading the recorded audio'), 'the first phrase says it did not load');
+  });
+
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.
   QUnit.test('while a recording uploads, Back is disabled and the recorder says it is uploading', async function(assert) {
     view_mode();
