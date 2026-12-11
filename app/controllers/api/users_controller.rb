@@ -511,6 +511,7 @@ class Api::UsersController < ApplicationController
     if device && device.user_id == user.id
       device.settings['hidden'] = true
       device.save
+      device.revoke_all_tokens!
       render json: JsonApi::Device.as_json(device, :current_device => Device.find_by_global_id(@api_device_id))
     else
       api_error 400, {error: 'matching device not found'}
