@@ -60,12 +60,12 @@ export default Component.extend({
     const u = this.get('selected_user');
     const _this = this;
     if (u) {
+      // The copy is swapped as this user (User#copy_board_links), so their preference is kept only
+      // when they can use it: LessonPix with their own LessonPix account or extras, PCS and
+      // SymbolStix with extras (utils/symbol-access.js). A row from the supervisee list or the
+      // org roster carries the same list as a full record.
       let lib = emberGet(u, 'preferences.preferred_symbols') || emberGet(u, 'preferred_symbols');
-      if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-        if (!emberGet(u, 'extras_enabled') && !emberGet(u, 'subscription.extras_enabled')) {
-          lib = 'original';
-        }
-      }
+      lib = usable_symbol_library(u, lib);
       _this.set('symbol_library', lib || 'original');
       runLater(function() {
         _this.set('symbol_library', lib || 'original');
@@ -89,21 +89,9 @@ export default Component.extend({
     return appState.get('sessionUser');
   }),
 
-  symbol_libraries: computed('selected_user', function() {
-    const u = this.get('selected_user');
-    const list = [];
-    list.push({ name: i18n.t('original_symbols', "Default symbols"), id: 'original' });
-    list.push({ name: i18n.t('use_opensymbols', "Opensymbols.org"), id: 'opensymbols' });
-    if (u && (emberGet(u, 'extras_enabled') || emberGet(u, 'subscription.extras_enabled'))) {
-      list.push({ name: i18n.t('use_lessonpix', "LessonPix symbol library"), id: 'lessonpix' });
-      list.push({ name: i18n.t('use_symbolstix', "SymbolStix Symbols"), id: 'symbolstix' });
-      list.push({ name: i18n.t('use_pcs', "PCS Symbols by Tobii Dynavox"), id: 'pcs' });
-    }
-    list.push({ name: i18n.t('use_twemoji', "Emoji icons (authored by Twitter)"), id: 'twemoji' });
-    list.push({ name: i18n.t('use_noun-project', "Noun Project black outlines"), id: 'noun-project' });
-    list.push({ name: i18n.t('use_arasaac', "ARASAAC free symbols"), id: 'arasaac' });
-    list.push({ name: i18n.t('use_tawasol', "Tawasol"), id: 'tawasol' });
-    return list;
+  // The libraries the selected user can use (the copy is swapped as them); shared with copy-board and eval-status.
+  symbol_libraries: computed('selected_user', 'selected_user.enabled_protected_sources.[]', 'selected_user.extras_enabled', 'selected_user.subscription.extras_enabled', function() {
+    return symbol_library_options(this.get('selected_user'));
   }),
 
   owned_by_user: computed('currently_selected_id', 'model.board.user_name', function() {
@@ -164,12 +152,7 @@ export default Component.extend({
       const _this = this;
       if (u) {
         let lib = emberGet(u, 'preferences.preferred_symbols') || emberGet(u, 'preferred_symbols');
-        if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-          if (!emberGet(u, 'extras_enabled') && !emberGet(u, 'subscription.extras_enabled')) {
-            lib = 'original';
-          }
-        }
-        _this.set('symbol_library', lib || 'original');
+        _this.set('symbol_library', usable_symbol_library(u, lib));
       }
     },
     updateSymbolLibrary(id) {
@@ -273,3 +256,4 @@ export default Component.extend({
 });
 import { sync_after_home_change } from '../utils/home_board';
 import { same_person } from '../utils/backend_user_id';
+import { usable_symbol_library, symbol_library_options } from '../utils/symbol-access';

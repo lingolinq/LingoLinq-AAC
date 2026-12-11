@@ -2146,11 +2146,33 @@ class Organization < ApplicationRecord
         activate_for.settings['activations'] ||= []
         activate_for.settings['activations'] << {'ts' => Time.now.to_i, 'code' => orig_code}
         activate_for.save
+        home_board_progress = nil
         if do_copy
-          progress = Progress.schedule(activate_for, :copy_to_home_board, copy_board, (copier || activate_for).global_id, symbol_library)
+          # A library the new account may keep (User#home_copy_library) means a FULL copy
+          # (docs/task-management/2026-12-07_org-home-board-library.md, decisions 2 and H3). A user-owned
+          # code needs only VIEW access to its board (activation_code above), so it gets a full copy only
+          # of a board its owner may hand out; otherwise today's shallow clone, with no library.
+          full_library = activate_for.home_copy_library(symbol_library)
+          if full_library && org_or_user.is_a?(User) && !(board.public || board.allows?(org_or_user, 'share'))
+            full_library = nil
+            symbol_library = nil
+          end
+          if full_library
+            # Signup does not wait for it: no :progress (routes/index.js and routes/register.js track
+            # start_progress before they finish signing up). It is listed as a pending signup copy, so
+            # the board picker waits for it (utils/board-copy.js wait_for_signup_copy), and it leaves a
+            # home board set meanwhile alone. No for_user: the progress stays readable to a poller that
+            # is not signed in yet (progress.rb view permission).
+            copy_board['background'] = true
+            copy_board['only_if_unset'] = true
+            home_board_progress = Progress.schedule(activate_for, :copy_to_home_board, copy_board, (copier || activate_for).global_id, full_library)
+            SignupCopies.record(activate_for, {board.key => home_board_progress})
+          else
+            progress = Progress.schedule(activate_for, :copy_to_home_board, copy_board, (copier || activate_for).global_id, symbol_library)
+          end
         end
       end
-      return {user_type: type, target: org_or_user, key: settings_key, disabled: !!overrides['disabled'], overrides: ovr, user_ids: overrides['user_ids'], progress: progress}
+      return {user_type: type, target: org_or_user, key: settings_key, disabled: !!overrides['disabled'], overrides: ovr, user_ids: overrides['user_ids'], progress: progress, home_board_progress: home_board_progress}
     else
       return false
     end

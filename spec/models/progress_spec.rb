@@ -137,6 +137,26 @@ describe Progress, :type => :model do
       expect(Worker.scheduled_for?('priority', Progress, :perform_action, p.id)).to eq(true)
       expect(p.settings).to eq({'class' => 'User', 'id' => u.id, 'method' => 'touch', 'arguments' => [true, false], 'for_user_global_id' => nil, 'state' => 'pending'})
     end
+
+    # Review M2 (docs/task-management/2026-12-07_org-home-board-library.md): the org home-board copy job
+    # is reused while it runs, but a job older than stale_after is treated as dead, so a re-pick gets a
+    # new job instead of the dead one for up to 4 hours.
+    it "reuses a running job younger than stale_after and schedules a new one past it" do
+      u = User.create
+      fresh = Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)
+      expect(Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)).to eq(fresh)
+      fresh.update_columns(created_at: 31.minutes.ago, started_at: 31.minutes.ago)
+      again = Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)
+      expect(again).to_not eq(fresh)
+    end
+
+    # Without stale_after the existing 4-hour window is unchanged. CHARACTERIZATION.
+    it "keeps reusing a started job for hours when no stale_after is given" do
+      u = User.create
+      first = Progress.schedule(u, :touch, true, for_user: u)
+      first.update_columns(created_at: 2.hours.ago, started_at: 2.hours.ago)
+      expect(Progress.schedule(u, :touch, true, for_user: u)).to eq(first)
+    end
   end
 
   describe "update_current_progress" do

@@ -1466,7 +1466,7 @@ var capabilities;
         fix_url: function(url, allow_data_uri) {
           // uses native calls
           if(!window.resolveLocalFileSystemURL) {
-            return url;
+            return capacitor_container.current_url(url); // Capacitor: after an app update the iOS container has moved
           }
           var prefix = window.cordova.file.dataDirectory;
           var suffix = null;
@@ -2498,7 +2498,7 @@ var capabilities;
   capabilities.setup_database = function() {
     delete capabilities['db'];
     var promise = capabilities.mini_promise();
-    stashes.db_settings(capabilities).then(function(res) {
+    capacitor_container.before(function() { stashes.db_settings(capabilities).then(function(res) { // stored locations are read once the database opens
       var db_id = res.db_id;
       var db_key = res.db_key;
       // keep using legacy db ids, but for new dbs don't worry about the key anymore
@@ -2535,7 +2535,7 @@ var capabilities;
 
     }, function(err) {
       capabilities.database_unavailable({error: err}, promise);
-    });
+    }); });
 
     return promise;
   };
@@ -2552,3 +2552,4 @@ var capabilities;
 })();
 
 export default capabilities;
+import capacitor_container from './capacitor_container';

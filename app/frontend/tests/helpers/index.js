@@ -38,6 +38,9 @@ function setupApplicationTest(hooks, options) {
 function setupRenderingTest(hooks, options) {
   upstreamSetupTest(hooks, options);
   hooks.beforeEach(function() {
+    return waitForBootLogout(this.owner);
+  });
+  hooks.beforeEach(function() {
     return runBootTimersNow();
   });
   hooks.beforeEach(function() {
@@ -106,6 +109,22 @@ function recordQueuedFetch(lateWork) {
   }
 }
 
+// An app boot with no stored login logs out (the "session lost" path of restore() in app/services/session.js),
+// and that logout clears user_name, access_token and isAuthenticated only after stashes.flush() settles, which
+// can be after the test body has set them (a real IndexedDB write; tests/unit/helpers/boot-logout-settled-test.js).
+// Wait for it after the boot and before the body. A rejection fails the test: unawaited, RSVP reports the same
+// rejection as a global failure.
+export async function waitForBootLogout(owner) {
+  if (!owner || owner.isDestroyed || owner.isDestroying) {
+    return;
+  }
+  const session = owner.lookup('service:session');
+  const pending = session && session.restore_logout;
+  if (pending && typeof pending.then === 'function') {
+    await pending;
+  }
+}
+
 function setupTest(hooks, options) {
   // bootTimersEarly is this wrapper's own option (default true), not ember-qunit's.
   const { bootTimersEarly = true, ...upstreamOptions } = options || {};
@@ -117,6 +136,9 @@ function setupTest(hooks, options) {
     if (this.owner) {
       primeAllServices(this.owner);
     }
+  });
+  hooks.beforeEach(function() {
+    return waitForBootLogout(this.owner);
   });
   // After priming, so this test's boot work hits the primed services (it used to fire during the body,
   // or not at all when the test ended first).
