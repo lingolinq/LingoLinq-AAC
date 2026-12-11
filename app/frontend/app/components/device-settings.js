@@ -40,6 +40,8 @@ export default Component.extend({
                     (modalService && modalService.settingsFor && modalService.settingsFor[template]) ||
                     this.get('model') || {};
     this.set('model', options);
+    // A question left open when the window was last closed
+    this.send('confirm_remove_device', null);
   },
 
   actions: {
@@ -48,9 +50,23 @@ export default Component.extend({
     },
     opening() {},
     closing() {},
+    // Asks before removing the device with this id; null stops asking
+    confirm_remove_device(id) {
+      (this.get('model.devices') || []).forEach(function(d) {
+        emberSet(d, 'confirming_remove', id != null && d.id === id);
+        emberSet(d, 'remove_failed', false);
+      });
+    },
     remove_device(id) {
       const user = this.get('model');
-      user.remove_device(id);
+      const device = (user.get('devices') || []).find(function(d) { return d.id === id; });
+      if (!device || device.removing) { return; }
+      emberSet(device, 'removing', true);
+      emberSet(device, 'remove_failed', false);
+      user.remove_device(id).catch(function() {
+        emberSet(device, 'removing', false);
+        emberSet(device, 'remove_failed', true);
+      });
     },
     rename_device(id) {
       const list = [];

@@ -92,9 +92,10 @@ The volatile set and why each matters:
 - **COPPA** amended Rule - compliance deadline 2026-04-22 PASSED and enforceable; AI-training
   disclosure of children's data needs separate verifiable parental consent; penalties up to
   ~$51.7k/incident/day. Watch FTC enforcement actions.
-- **EU AI Act Article 50** transparency obligations have applied since 2026-08-02 (machine-readable
-  marking of generative output has a grace period to 2026-12-02 for systems already on the market,
-  per the May-2026 Digital Omnibus). Not limited to high-risk. Read `audit-reports/compliance-calendar.json`
+- **EU AI Act Article 50** transparency obligations have applied since 2026-08-02. The May-2026
+  Digital Omnibus gave systems already on the market a grace period for machine-readable marking
+  of generative output that ran to 2026-12-02; confirm in the fresh lookup whether it has ended or
+  moved. Not limited to high-risk. Read `audit-reports/compliance-calendar.json`
   for the next hard date.
 - **EU AI Act Annex III** high-risk obligations deferred to 2027-12-02 (Digital Omnibus). The
   AAC word predictor's not-high-risk classification must be a documented memo, not an assumption

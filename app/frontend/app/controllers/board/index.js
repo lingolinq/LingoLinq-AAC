@@ -391,7 +391,7 @@ export default Controller.extend(prefClasses, {
         _this.stashes.persist('vocalization_locale', update_locale);
         _this.appState.set('vocalization_locale', update_locale);
       }
-      board.set('update_visibility_downstream', false);
+      board.set('update_visibility_downstream', false); _drop_cached_copies(brd); // the board cache: see _drop_cached_copies at the end of this file
       if(needs_refresh) {
         _this.appState.set('board_reload_key', Math.random() + "-" + (new Date()).getTime());
       }
@@ -476,7 +476,7 @@ export default Controller.extend(prefClasses, {
       if(persistenceService && typeof persistenceService.get === 'function' && persistenceService.get('online') && this.get('has_rendered_material') && this.get('appState.currentBoardState.reload_token') && !this.get('appState.speak_mode')) {
         var _this = this;
         _this.set('appState.currentBoardState.reload_token', null);
-        _this.get('model').reload().then(function(brd) {
+        var reload_started = Date.now(); _this.get('model').reload().then(function(brd) { clear_if_server_answered(brd, reload_started); // utils/old_copy_gate.js
           if(brd && brd.get('permissions.view')) {
             _this.set('model.fast_html', null);
             editManager.process_for_displaying();
@@ -1852,3 +1852,15 @@ export default Controller.extend(prefClasses, {
     this.computeHeight();
   }
 });
+
+/* After a Basic save, the in-memory board cache still holds the copy from before it. Both pages read that cache first on
+   the next open and push its copy into the store (routes/user/board-alt.js:43-46, routes/user/board-detail.js:145-146),
+   so the saved board would be replaced by the old one for up to 5 minutes. Drop the saved board, and each folder the
+   server changed in the same save (cascade_invalidations, as the Modern save does at controllers/user/board-detail.js:
+   6312-6319); the next open fetches them. Placed last so the lint baseline rows above keep their lines. */
+function _drop_cached_copies(saved) {
+  boardDetailCache.invalidate_board(saved);
+  (saved.get('cascade_invalidations') || []).forEach(function(entry) { boardDetailCache.invalidate_board(entry); });
+}
+import boardDetailCache from '../../utils/board_detail_cache';
+import { clear_if_server_answered } from '../../utils/old_copy_gate';

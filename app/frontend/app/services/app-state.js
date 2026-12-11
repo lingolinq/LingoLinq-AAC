@@ -1063,7 +1063,7 @@ export default Service.extend({
       var isDark = true;
       var themeMode = _this.get('themeMode');
       if(themeMode === 'light' || themeMode === 'midDay' || themeMode === 'default') { isDark = false; }
-      paint_view_switch_overlay({ routerSvc: router, isDark: isDark });
+      paint_view_switch_overlay({ routerSvc: router, isDark: isDark, subtitle: i18n.t('loading_boards_title', "Loading boards") }); // the one loading message, on both pages
     }, 200);
   },
   // Public entry point for flows that navigate to a board via a DIRECT transitionTo
@@ -1632,7 +1632,7 @@ export default Service.extend({
   },
   toggle_mode: function(mode, opts) {
     LingoLinq.log.track('setting mode to ' + mode);
-    opts = opts || {};
+    opts = opts || {}; if(blocks_basic_edit(this, mode, opts)) { return; } // an old cached copy on Basic: the latest version first, before the sentence is cleared (utils/old_copy_gate.js)
     utterance.clear({skip_logging: true});
     var current_mode = this.stashes.get('current_mode');
     var temporary_root_state = null;
@@ -3117,7 +3117,7 @@ export default Service.extend({
   on_online_board_prefetch: observer('persistence.online', function() {
     if(!this.get('persistence.online')) { return; }
     var user = this.get('currentUser');
-    this.prefetch_board_details_for_user(user);
+    if(user && boardDetailCache && boardDetailCache.check_revisions) { boardDetailCache.check_revisions(user, { reconnect: true }); } this.prefetch_board_details_for_user(user); // a revisions check that failed when the network dropped asks again once on reconnect (board_detail_cache.js _check_revisions)
   }),
   prefetch_board_details_for_user: function(user) {
     if(user && user.get && user.get('id') && boardDetailCache) {
@@ -5566,3 +5566,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
   return fallback;
 }
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
+import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
