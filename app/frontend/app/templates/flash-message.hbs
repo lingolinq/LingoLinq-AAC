@@ -4,9 +4,9 @@
     <div class='shadow'></div>
     {{#if this.sticky}}
       {{#if this.redirect.contact}}
-        <div style='float: right; width: 100px; margin: -10px -30px -10px 10px;'>
-        <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px;' {{on "click" (this.ctrlAction "confirm")}}>{{t "Got It" key="got_it"}}</button>
-        <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin-top: 2px;' {{on "click" (this.ctrlAction "contact")}}>{{t "Contact Us" key="contact_us"}}</button>
+        <div style='float: right; width: 100px; margin: 0 -32px 4px 10px;'>
+        <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 0;' {{on "click" (this.ctrlAction "confirm")}}>{{t "Got It" key="got_it"}}</button>
+        <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 4px 0 0;' {{on "click" (this.ctrlAction "contact")}}>{{t "Contact Us" key="contact_us"}}</button>
         </div>
       {{else}}
         <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" (this.ctrlAction "confirm")}}>{{t "Got It" key="got_it"}}</button>
