@@ -1,0 +1,25 @@
+<ModalDialog @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}}>
+  <div class="modal-header md-modal-header">
+    <button type="button" class="la-modal-close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>&times;</button>
+    <h3 class="md-modal-title">{{t "Your password was changed" key="sign_out_devices_title"}}</h3>
+  </div>
+  <div class="modal-body md-modal-body">
+    {{#if (is-equal this.status "done")}}
+      <p class="md-modal-message" role="status">{{t "Your other devices are signed out. A device that is offline or in Speak Mode is signed out later." key="sign_out_devices_done"}}</p>
+    {{else}}
+      <p class="md-modal-message">{{t "Do you also want to sign out everywhere else you are signed in?" key="sign_out_devices_question"}}</p>
+      <p class="md-modal-hint">{{t "This includes speaking devices, and any other app or browser on this device. Someone will need to sign in again on each one." key="sign_out_devices_hint"}}</p>
+      {{#if (is-equal this.status "failed")}}
+        <p class="md-modal-status md-modal-status--error" role="alert">{{t "Some devices may still be signed in. Please try again." key="sign_out_devices_failed"}}</p>
+      {{/if}}
+    {{/if}}
+  </div>
+  <div class="modal-footer md-modal-footer">
+    {{#if (is-equal this.status "done")}}
+      <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "close")}}>{{t "Close" key="close"}}</button>
+    {{else}}
+      <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "close")}}>{{t "Keep them signed in" key="sign_out_devices_keep"}}</button>
+      <button type="button" class="btn md-modal-btn md-modal-btn--cancel" disabled={{is-equal this.status "working"}} {{on "click" (this.ctrlAction "sign_out")}}>{{t "Sign out my other devices" key="sign_out_devices_confirm"}}</button>
+    {{/if}}
+  </div>
+</ModalDialog>
