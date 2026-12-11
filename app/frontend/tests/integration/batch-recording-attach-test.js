@@ -545,6 +545,17 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me');
   });
 
+  // The signed-in user's record can have the id 'self' (serializers/application.js), while your own page, loaded
+  // cold, holds a record with your real id; models/user.js says to compare global_id.
+  QUnit.test('on your own page, Recording For says me whichever id your records have', async function(assert) {
+    as_supporter(this.owner, {});
+    var app_state = this.owner.lookup('service:app-state');
+    app_state.get('currentUser').setProperties({id: 'self', global_id: '1_1'});
+    var you = EmberObject.create({id: '1_1', global_id: '1_1', user_name: 'sam', permissions: {supervise: true, edit: true}});
+    await open_for(this.owner, {user: you, recordings: null, single: true});
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me');
+  });
+
   QUnit.test('Record Message from a communicator\'s page records for that communicator', async function(assert) {
     as_supporter(this.owner, {});
     await open_for(this.owner, {user: ann(), recordings: null, single: true});
@@ -571,6 +582,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await open_for(this.owner, {user: ann(false), recordings: [saved_recording('s33', 'goodbye', 'https://example.com/s33.mp3')], single: true});
     assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me', 'the dropdown says so');
     assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_1', 'and records for them');
+    assert.deepEqual(asked, ['1_1'], 'with their own recordings, not the page\'s');
   });
 
   QUnit.test('changing the person while a recording uploads keeps its phrase open', async function(assert) {

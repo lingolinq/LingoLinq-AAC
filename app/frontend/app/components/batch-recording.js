@@ -468,8 +468,10 @@ export default Component.extend({
   // Someone the signed-in person may only view (permissions loaded, edit off) cannot have recordings tagged in their account
   // (sounds_controller.rb update), so the dialog is then the signed-in person's own, as it always was for them.
   starting_person() {
+    // Compared by global_id: the signed-in user's record can have the id 'self' (models/user.js).
     const user = this.get('model.user'), id = user && emberGet(user, 'id');
-    if (!id || id === app_state.get('currentUser.id')) { return id ? 'self' : id; }
+    const me = app_state.get('currentUser'), backend_id = function(u) { return u && (emberGet(u, 'global_id') || emberGet(u, 'id')); };
+    if (!id || backend_id(user) === backend_id(me)) { return id ? 'self' : id; }
     if (emberGet(user, 'permissions') && !emberGet(user, 'permissions.edit')) {
       this.set('model.user', app_state.get('currentUser'));
       this.set('model.recordings', null); // the page's list is the other person's

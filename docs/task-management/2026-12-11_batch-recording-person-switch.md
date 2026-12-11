@@ -83,3 +83,14 @@ exactly their own tests red.
 
 Browser, final code: a view-only supporter on Ben's page sees "me", records into their own account, no error; from
 Ann's page (edit access) the dialog says Ann and the recording is in Ann's account.
+
+## PR reviews (#1529, at 16dd1f1eb)
+
+- **Senior-dev `/review-pr`:** `REVIEWED=PR lingolinq/LingoLinq-AAC#1529 at 16dd1f1ebbdace199c2284e28bd9c105c7000970`.
+  Approve with comments, no Critical, High or Medium. Low: the view-only test's `asked` was never asserted. **Fixed**:
+  it now checks that the person's own recordings load; removing `model.recordings = null` turns it red.
+- **Adversarial pass:** ship. Low, new in this PR: on your own Recordings page after a cold load, "Recording For" could
+  read "- Select -", because `starting_person` compared `id` and the signed-in user's record id can be `self`. **Fixed**:
+  compared by `global_id`, as `models/user.js` asks. Test first ("on your own page, Recording For says me whichever id
+  your records have"), red before.
+- After both: 40 of 40 in the file; related groups 266 tests, 265 pass, 1 skip (existing), 0 fail.
