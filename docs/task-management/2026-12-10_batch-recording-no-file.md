@@ -46,3 +46,19 @@ Not changed: "error loading the recorded audio" (the record itself failed to loa
 
 Mutations that must turn the tests red: match every recording again; assign the url-less loaded sound; write the
 loaded sound to the current phrase.
+
+## Result
+
+- **Fix:** `batch-recording.js` only (`has_file`), line-neutral above its baselined lint rows.
+- **Red first:** six new tests in `tests/integration/batch-recording-attach-test.js` failed on develop's code, the nine
+  existing ones passed. With the fix: 15 of 15.
+- **Related groups:** `--filter "/batch-recording|batch recording|audio-recorder|board-actions|soundGrabber|pending
+  media|save after media|editManager/i"`: 235 tests, 234 pass, 1 skip (existing), 0 fail.
+- **Mutations:** matching every recording, dropping the custom row's flag and writing to the current phrase (one
+  build) turned exactly the five tests for those red; assigning the url-less loaded sound turned exactly its test red.
+- **Lint:** `lint:js:ci` new=0.
+- **Browser (Playwright, local stack, Modern edit mode, fake microphone):** "ball" and "cat", which showed the error
+  on develop, offer Start Recording; "apple" still offers its playable match. Opening phrases wrote nothing to the
+  board. A new recording for "ball" was saved and landed on its button in the editor. The bucket upload and its
+  confirmation were answered by the test (no S3 locally). The probe is not committed.
+- **Not run:** Basic view (same component), the full Ember suite (CI runs it).
