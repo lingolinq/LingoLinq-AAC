@@ -61,6 +61,19 @@ Conclusions:
   (`utils/board_detail_cache.js` `_urls_to_warm` 107-136 never reads `url_cache`); `utils/board_preview_warmer.js:72`
   already skips saved pictures.
 
+(e) Saved-copy list vs the warm-up: `url_cache` is filled by `prime_caches` (`services/persistence.js:1290`) only
+where file storage exists (`utils/capabilities.js:1221-1250`: Cordova, Capacitor/Electron, or Chrome's
+`webkitRequestFileSystem`), via `prepare_local_files` (`services/persistence.js:4799`). The sign-in warm-up starts
+400 ms after the user change (`utils/board_detail_cache.js:919-942`) and does not wait for it: ASSUMED that priming
+can finish after the warm-up starts (not measured).
+
+(f) Revisit test (same throwaway setup, one browser profile, four library symbols, plain image loads): first visit 4
+network downloads; a later visit 4 from DISK cache, none from the network. With no `Cache-Control`, Chrome treats the
+pictures as fresh for a long time (heuristic freshness from a 2017 `Last-Modified`). So skipping saved pictures in
+the warm-up saves network only when Chrome's cache has dropped them (unmeasured; more likely on phones with small
+caches), plus the work of loading about 2,100 cached pictures. Traci picked "skip saved pictures" before (f) was
+known; asked again.
+
 ## Where this leaves 1.8 (waiting on Traci)
 
 Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
