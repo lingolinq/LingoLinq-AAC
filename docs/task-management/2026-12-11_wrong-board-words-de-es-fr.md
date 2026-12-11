@@ -30,7 +30,8 @@ off `develop` at `aca635d0d`.
 - Off words that were left: de "Brett" and the loanword "Board", es "placa" and "foro", fr "planche", "carte",
   "plateau" and "forum", and the other languages.
 - `too_many_labels_message` and `boards_filter_truncated_hint` pass a `count` that the sentence already shows, so the
-  count path adds it again. English reads "50 Showing the first 50 matches. ...s". Arabic keeps two garbled
+  count path adds it again. English reads "50 Showing the first 50 matches. ...s". In most other languages the
+  chosen form still shows a raw `%{count}`, because only the first match in the string is filled in. Arabic keeps two garbled
   separators, left for #1392 and #1393, which change `ar.json`.
 
 ## Count strings (added to this branch)
@@ -41,6 +42,9 @@ off `develop` at `aca635d0d`.
   (`initializers/attempt_lang.js`), which is why nobody saw it in English.
 - **Reach:** about 35 to 48 strings in each of the 12 other languages (board, session, minute, supervisor counts).
 - **Fix:** `i18n.count_form` splits on `||` and replaces `%{n}`. A translation with fewer than three forms uses its
-  last one. Machine translation had turned `||` into `_._` in 41 strings (zh 36, ru 2, zh_TW 2, de 1); restored.
+  last one. Machine translation had turned `||` into `_._` in 41 strings (zh 36, ru 2, zh_TW 2, de 1); restored. Japanese
+  `n_uses` had its separators misplaced; rewritten.
 - **Tests:** four examples in `tests/utils/i18n-test.js`, red before the fix (`<sub>0 tableros </sub>`), green after.
   i18n filter: 58 pass, 0 fail, 1 skipped (already skipped).
+- **Adversarial review:** old and new output compared in node for 112 count calls in all 13 locales. No regression, and
+  English is unchanged.
