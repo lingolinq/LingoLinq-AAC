@@ -376,12 +376,12 @@ export default Component.extend({
     add_phrase(confirm) {
       if (confirm) {
         if (this.get('custom_phrase.text')) {
-          this.get('category.phrases').push({
+          this.set('category.phrases', A(this.get('category.phrases').concat({ // a new list, so the template sees it
             id: (new Date()).getTime() + ':' + Math.random(),
             text: this.get('custom_phrase.text'),
             custom: true,
             pending_sound: true
-          });
+          })));
           this.set('category.pending_sound', true);
         }
         this.set('custom_phrase', null);

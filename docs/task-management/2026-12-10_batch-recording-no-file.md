@@ -87,8 +87,8 @@ Browser, re-run on the final code (same setup): from "cat" (no file), Next Phras
 typed phrase is recorded with no error; nothing is written to the board behind the editor. Item 1 (a just-failed
 upload) and the Message Bank page have automated tests only.
 
-### Follow-up issue draft (not filed)
+## An added phrase was not listed (added 2026-12-10, Traci asked for it in this PR)
 
-**Title:** Batch Recording: a phrase you add does not appear in the list
-**Body:** In Batch Recording, "Add another phrase", type one, Add: it is not listed until you go back and open the
-list again (seen in the browser). `add_phrase` in `batch-recording.js` uses `push`, which Ember does not see.
+"Add another phrase" pushed onto the category's plain list, which the template does not see change, so the phrase
+only appeared after leaving the list and coming back. `add_phrase` now sets a new list. Test first: "a phrase the
+person adds is listed at once and can be recorded", red before the change.

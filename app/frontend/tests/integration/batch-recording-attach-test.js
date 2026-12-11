@@ -1,5 +1,5 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, settled, click, waitUntil } from '@ember/test-helpers';
+import { render, settled, click, fillIn, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import * as QUnit from 'qunit';
 import EmberObject from '@ember/object';
@@ -323,6 +323,23 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await click('.la-batch-recording-back-btn');
     await click(Array.from(document.querySelectorAll('.la-batch-recording-list-item')).find(function(b) { return b.textContent.includes('good morning'); }));
     assert.deepEqual(await record_without_a_button('s13'), {tag: 'board_buttons:tester/home', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
+  QUnit.test('a phrase the person adds is listed at once and can be recorded', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner);
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item--add');
+    await fillIn('#custom_phrase_text', 'see you soon');
+    await click('.la-batch-recording-add-btn');
+    var listed = Array.from(document.querySelectorAll('button.la-batch-recording-list-item'));
+    var added = listed.find(function(b) { return b.textContent.includes('see you soon'); });
+    assert.ok(listed.some(function(b) { return b.textContent.includes('cat'); }), 'the board\'s own phrase is still listed');
+    assert.ok(added, 'the added phrase is listed');
+    await click(added || listed[0]);
+    assert.true(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('see you soon'), 'it opens');
+    assert.ok(button_by_text('Start Recording'), 'and can be recorded');
   });
 
   QUnit.test('recording a Message Bank phrase, which has no button, shows no error', async function(assert) {
