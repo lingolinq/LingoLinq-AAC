@@ -3031,6 +3031,7 @@
   "choose_language_before_copy_translate": "Choose a language before translating a copy.",
   "cant_copy_protected_boards": "This board contains purchased content which can't be copied.",
   "board_translate_edit_permission_required": "You need editing permission for this board before you can translate it.",
+  "save_or_cancel_before_translating": "Save or cancel your changes to this board before translating it.",
   "translations_applied": "Translations applied.",
   "trial_bar_now_home": "%{board} is now your home board.",
   "trial_bar_copy_failed": "%{board} is your home board, but your own copy of it couldn't be made. You can copy it later from Boards.",
