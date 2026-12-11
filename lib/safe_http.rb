@@ -99,6 +99,9 @@ module SafeHttp
       request_opts = apply_typhoeus_request_opts(opts, prepared[:pins])
       request = Typhoeus::Request.new(prepared[:effective_url], **request_opts)
       attach_effective_url(request, prepared[:effective_url])
+      # Typhoeus 1.5's own #url sets the DNS pins on a pooled curl handle and puts it back unused. The pins
+      # are freed with this request, so the next fetch on that handle reads freed memory and crashes the worker.
+      request.define_singleton_method(:url) { effective_url }
       request
     end
 

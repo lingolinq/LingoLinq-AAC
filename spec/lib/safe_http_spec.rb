@@ -275,6 +275,18 @@ describe SafeHttp, own_resolver: true do
       expect(req.effective_url).to eq('http://www.example.com/pic.png')
     end
 
+    # Typhoeus 1.5's Request#url takes a pooled curl handle, sets this request's DNS pins on it and puts it
+    # back unused. The pins are freed with the request, so the next fetch on that handle crashes the worker.
+    it 'answers url without using a pooled curl handle' do
+      addrs = [instance_double(Addrinfo, ip_address: '93.184.216.34')]
+      expect(Addrinfo).to receive(:getaddrinfo).and_return(addrs)
+
+      req = SafeHttp.build_typhoeus_request('http://www.example.com/pic.png')
+      expect(req.options[:resolve]).to be_a(FFI::AutoPointer)
+      expect(Typhoeus::EasyFactory).not_to receive(:new)
+      expect(req.url).to eq('http://www.example.com/pic.png')
+    end
+
     it 'returns nil for blocked URLs' do
       expect(SafeHttp.build_typhoeus_request('http://169.254.169.254/meta')).to eq(nil)
     end
