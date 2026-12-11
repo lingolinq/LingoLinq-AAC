@@ -1,5 +1,5 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, settled, click, waitUntil } from '@ember/test-helpers';
+import { render, settled, click, fillIn, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import * as QUnit from 'qunit';
 import EmberObject from '@ember/object';
@@ -7,6 +7,7 @@ import RSVP from 'rsvp';
 import modalUtil from 'frontend/utils/modal';
 import editManager from 'frontend/utils/edit_manager';
 import LingoLinq from 'frontend/app';
+import Utils from 'frontend/utils/misc';
 import { persistenceTarget, contentGrabbersTarget } from 'frontend/tests/helpers/service-stub';
 import { has_live_media, reset_pending_media, cancel_pending_media } from 'frontend/utils/pending_media';
 
@@ -61,7 +62,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     reset_pending_media();
   });
 
-  var open_phrase = async function(owner, buttons) {
+  var open_phrase = async function(owner, buttons, recordings) {
     buttons = buttons || [{id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'}];
     var board = EmberObject.create({
       id: '1_7',
@@ -74,6 +75,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     });
     await render(hbs`<ModalContainer />`);
     opened_with = {user: EmberObject.create({id: '1_1'}), board: board};
+    if (recordings) { opened_with.recordings = recordings; }
     owner.lookup('service:modal').open('batch-recording', opened_with);
     await settled();
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
@@ -162,6 +164,267 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(String(changes[0].id), '3');
     assert.strictEqual(changes[0].opts.sound_id, null);
     assert.strictEqual(board_puts().length, 0, 'no direct save behind the editor\'s back');
+  });
+
+  // A recording whose upload never finished has no url: there is nothing to play, so the phrase must be
+  // recordable (#1492). The real record_sound raises sound_recording.ready; this does the same without a microphone.
+  var ready_recorder = function() {
+    var grabber = contentGrabbersTarget().soundGrabber;
+    swap(grabber, 'record_sound', function() { grabber.controller.set('sound_recording', {ready: true}); });
+  };
+  var saved_recording = function(id, transcription, url, tags) {
+    var sound = fake_sound(id);
+    sound.setProperties({transcription: transcription, url: url, tags: tags || []});
+    return sound;
+  };
+  var ERROR_TEXT = 'unexpected error getting ready to record audio';
+
+  [['its words match', []], ['it was accepted for the phrase', ['board_buttons:tester/home:3']]].forEach(function(how) {
+    QUnit.test('a saved recording with no file does not block the phrase (' + how[0] + ')', async function(assert) {
+      view_mode();
+      ready_recorder();
+      await open_phrase(this.owner, null, [saved_recording('s7', 'cat', null, how[1])]);
+      assert.false(document.body.textContent.includes(ERROR_TEXT), 'no dead end');
+      assert.ok(button_by_text('Start Recording'), 'the phrase can be recorded');
+    });
+  });
+
+  QUnit.test('a saved recording with a file is still suggested, over one without', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner, null, [saved_recording('s8', 'cat', 'https://example.com/s8.mp3'), saved_recording('s7', 'cat', null)]);
+    assert.ok(button_by_text('Accept Recording'), 'the playable recording is offered');
+  });
+
+  QUnit.test('a custom phrase whose recording has no file is still listed', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner, null, [saved_recording('s9', 'good morning', null, ['board_buttons:tester/home'])]);
+    await click('.la-batch-recording-back-btn');
+    var item = Array.from(document.querySelectorAll('.la-batch-recording-list-item')).find(function(b) { return b.textContent.includes('good morning'); });
+    assert.ok(item, 'the phrase is in the list');
+    await click(item);
+    assert.ok(button_by_text('Start Recording'), 'and can be recorded');
+  });
+
+  QUnit.test('a button whose own sound has no file can be recorded, and keeps that sound until it is', async function(assert) {
+    view_mode();
+    ready_recorder();
+    swap(LingoLinq.store, 'findRecord', function(type, id) { return RSVP.resolve(saved_recording(id, 'cat', null)); });
+    await open_phrase(this.owner, phrase_with_sound);
+    await settled();
+    assert.false(document.body.textContent.includes(ERROR_TEXT), 'no dead end');
+    assert.ok(button_by_text('Start Recording'), 'the phrase can be recorded');
+    assert.strictEqual(board_puts().length, 0, 'opening it changes nothing on the board');
+    assert.strictEqual(changes.length, 0, 'nor in the editor');
+  });
+
+  QUnit.test('a slow-loading sound lands on its own phrase, not the one opened since', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var slow = RSVP.defer();
+    swap(LingoLinq.store, 'findRecord', function(type, id) {
+      return id === '1_slow' ? slow.promise : RSVP.resolve(fake_sound(id));
+    });
+    await open_phrase(this.owner, [
+      {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat', sound_id: '1_slow'},
+      {id: 4, board_id: '1_7', board_key: 'tester/home', label: 'dog', sound_id: '1_ok'}
+    ]);
+    await click(button_by_text('Next Phrase'));
+    assert.ok(button_by_text('Clear Sound'), 'the second phrase shows its own sound');
+    slow.resolve(saved_recording('1_slow', 'cat', null));
+    await settled();
+    assert.ok(button_by_text('Clear Sound'), 'and still does once the first phrase\'s sound arrives');
+  });
+
+  // After a failed upload the record keeps its local data: url for the rest of the session (save_record in
+  // services/content-grabbers.js); the server still has no file. A stored data: url that is not pending is a file.
+  QUnit.test('a recording whose upload just failed counts as no file', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var failed = saved_recording('s10', 'cat', 'data:audio/webm;base64,AAAA');
+    failed.set('pending', true);
+    await open_phrase(this.owner, null, [failed]);
+    assert.ok(button_by_text('Start Recording'), 'the phrase can be recorded');
+    assert.notOk(button_by_text('Accept Recording'), 'the failed one is not offered');
+  });
+
+  QUnit.test('a recording stored as data is still suggested', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner, null, [saved_recording('s11', 'cat', 'data:audio/webm;base64,AAAA')]);
+    assert.ok(button_by_text('Accept Recording'), 'it is offered');
+  });
+
+  var second_has_sound = function(first_sound_id) {
+    return [
+      {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat', sound_id: first_sound_id},
+      {id: 4, board_id: '1_7', board_key: 'tester/home', label: 'dog', sound_id: '1_ok'}
+    ];
+  };
+
+  QUnit.test('Next Phrase shows the next phrase\'s own recording, not a blank recorder', async function(assert) {
+    view_mode();
+    ready_recorder();
+    with_loaded_sound();
+    await open_phrase(this.owner, second_has_sound(null));
+    assert.ok(button_by_text('Start Recording'), 'the first phrase shows the recorder');
+    await click(button_by_text('Next Phrase'));
+    assert.ok(button_by_text('Clear Sound'), 'the second phrase shows its sound');
+    assert.notOk(button_by_text('Start Recording'), 'and not the recorder');
+  });
+
+  QUnit.test('Next Phrase does not hide a recorder that is recording', async function(assert) {
+    view_mode();
+    ready_recorder();
+    with_loaded_sound();
+    var recorder = await open_phrase(this.owner, second_has_sound(null));
+    recorder.set('sound_recording', {ready: true, recording: true});
+    await settled();
+    await click(button_by_text('Next Phrase'));
+    assert.ok(button_by_text('Stop Recording'), 'it can still be stopped');
+  });
+
+  QUnit.test('a sound that fails to load marks its own phrase, not the one opened since', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var slow = RSVP.defer(), slow_loads = 0;
+    swap(LingoLinq.store, 'findRecord', function(type, id) {
+      if (id !== '1_slow') { return RSVP.resolve(fake_sound(id)); }
+      slow_loads++; // reopening the phrase loads it again; that load never settles, so only the first can mark it
+      return slow_loads === 1 ? slow.promise : RSVP.defer().promise;
+    });
+    await open_phrase(this.owner, second_has_sound('1_slow'));
+    await click(button_by_text('Next Phrase'));
+    slow.reject({error: 'not found'});
+    await settled();
+    assert.ok(button_by_text('Clear Sound'), 'the second phrase still shows its sound');
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item');
+    assert.true(document.body.textContent.includes('unexpected error loading the recorded audio'), 'the first phrase says it did not load');
+  });
+
+  // A phrase the person typed, and every Message Bank phrase, has no button: its recording is saved and tagged,
+  // and there is nothing to put on a board.
+  var record_without_a_button = async function(id) {
+    var errors = [];
+    swap(modalUtil, 'error', function(text) { errors.push(text); });
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    var sound = fake_sound(id);
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', sound);
+    recorder.set('model.pending_sound', false);
+    await settled();
+    return {tag: sound.get('tag'), errors: errors, board_saves: board_puts().length};
+  };
+
+  QUnit.test('recording a typed phrase, which has no button, shows no error', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner, null, [saved_recording('s12', 'good morning', null, ['board_buttons:tester/home'])]);
+    await click('.la-batch-recording-back-btn');
+    await click(Array.from(document.querySelectorAll('.la-batch-recording-list-item')).find(function(b) { return b.textContent.includes('good morning'); }));
+    assert.deepEqual(await record_without_a_button('s13'), {tag: 'board_buttons:tester/home', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
+  QUnit.test('a phrase the person adds is listed at once and can be recorded', async function(assert) {
+    view_mode();
+    ready_recorder();
+    await open_phrase(this.owner);
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item--add');
+    await fillIn('#custom_phrase_text', 'see you soon');
+    await click('.la-batch-recording-add-btn');
+    var listed = Array.from(document.querySelectorAll('button.la-batch-recording-list-item'));
+    var added = listed.find(function(b) { return b.textContent.includes('see you soon'); });
+    assert.ok(listed.some(function(b) { return b.textContent.includes('cat'); }), 'the board\'s own phrase is still listed');
+    assert.ok(added, 'the added phrase is listed');
+    await click(added || listed[0]);
+    assert.true(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('see you soon'), 'it opens');
+    assert.ok(button_by_text('Start Recording'), 'and can be recorded');
+  });
+
+  QUnit.test('recording a Message Bank phrase, which has no button, shows no error', async function(assert) {
+    swap(persistenceTarget(), 'ajax', function(url, opts) {
+      ajax_calls.push({url: url, opts: opts});
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}]}]}]);
+    });
+    await render(hbs`<ModalContainer />`);
+    this.owner.lookup('service:modal').open('batch-recording', {user: EmberObject.create({id: '1_1'}), recordings: []});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    assert.deepEqual(await record_without_a_button('s14'), {tag: 'bank:greetings:p1', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
+  var rows_named = function(text) {
+    return Array.from(document.querySelectorAll('button.la-batch-recording-list-item')).filter(function(b) { return b.textContent.includes(text); });
+  };
+  var add_phrase = async function(text) {
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item--add');
+    await fillIn('#custom_phrase_text', text);
+    await click('.la-batch-recording-add-btn');
+  };
+  // The person's saved recordings arrive whenever they arrive; a test resolves this to make them.
+  var slow_recordings = function() {
+    var loading = RSVP.defer();
+    swap(Utils, 'all_pages', function() { return loading.promise; });
+    return loading;
+  };
+
+  QUnit.test('an added phrase stays listed when the saved recordings load after it', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var loading = slow_recordings();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    assert.strictEqual(rows_named('see you soon').length, 1, 'listed to begin with');
+    loading.resolve([]);
+    await settled();
+    assert.strictEqual(rows_named('see you soon').length, 1, 'still listed');
+  });
+
+  QUnit.test('an added phrase that was recorded is listed once when the saved recordings load after it', async function(assert) {
+    view_mode();
+    var loading = slow_recordings();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', fake_sound('s15'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    await click('.la-batch-recording-back-btn');
+    loading.resolve([saved_recording('s15', 'see you soon', 'https://example.com/s15.mp3', ['board_buttons:tester/home'])]);
+    await settled();
+    assert.strictEqual(rows_named('see you soon').length, 1);
+  });
+
+  QUnit.test('a saved phrase with a recording is listed once on a board linked to others', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner, [
+      {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'},
+      {id: 4, board_id: '1_8', board_key: 'tester/food', label: 'apple'},
+      {id: 5, board_id: '1_9', board_key: 'tester/toys', label: 'ball'}
+    ], [saved_recording('s16', 'good morning', 'https://example.com/s16.mp3', ['board_buttons:tester/home'])]);
+    await click('.la-batch-recording-back-btn');
+    assert.strictEqual(rows_named('good morning').length, 1);
+  });
+
+  QUnit.test('a saved phrase with a recording is listed once in the Message Bank', async function(assert) {
+    swap(persistenceTarget(), 'ajax', function(url) {
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}]}]}]);
+    });
+    await render(hbs`<ModalContainer />`);
+    this.owner.lookup('service:modal').open('batch-recording', {user: EmberObject.create({id: '1_1'}),
+      recordings: [saved_recording('s17', 'good morning', 'https://example.com/s17.mp3', ['bank:greetings'])]});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    assert.strictEqual(rows_named('good morning').length, 1);
   });
 
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.
