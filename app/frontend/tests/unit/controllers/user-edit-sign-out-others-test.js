@@ -23,7 +23,8 @@ module('Unit | Controller | user/edit | sign out other devices', function(hooks)
     test.real_open = modal.open;
     test.real_error = modal.error;
     modal.error = function() {};
-    modal.open = function(name) { test.opened.push(name); return RSVP.resolve(); };
+    test.closing = () => RSVP.resolve();
+    modal.open = function(name) { test.opened.push(name); return test.closing(); };
 
     test.page = function(opts) {
       opts = opts || {};
@@ -54,6 +55,19 @@ module('Unit | Controller | user/edit | sign out other devices', function(hooks)
     await settled();
     assert.deepEqual(this.opened, ['sign-out-devices']);
     assert.deepEqual(this.went, ['user'], 'goes on to the account page when it is closed');
+  });
+
+  test('Escape, which rejects, carries on too', async function(assert) {
+    this.closing = () => RSVP.reject();
+    this.page({ password: 'new password' }).send('saveProfile');
+    await settled();
+    assert.deepEqual(this.went, ['user']);
+  });
+
+  test('the sign-in code still opens afterwards when that is what was saved for', async function(assert) {
+    this.page({ password: 'new password' }).send('saveProfile', 'qr');
+    await settled();
+    assert.deepEqual(this.opened, ['sign-out-devices', 'modals/valet-mode']);
   });
 
   test('does not ask when the password was not changed', async function(assert) {

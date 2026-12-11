@@ -19,4 +19,4 @@ whether to sign them out.
 
 - [x] proposal review
 - [x] red tests, fix, mutants; clicked through with two browsers
-- [ ] review, learnings entry
+- [x] review: senior-dev and adversary passes on 743684f4c, no blocking findings; fixes after them tested

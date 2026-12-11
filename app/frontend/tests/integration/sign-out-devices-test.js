@@ -53,6 +53,35 @@ QUnit.module('Integration | sign-out-devices', function(hooks) {
     assert.deepEqual(buttons(), ['Close']);
   });
 
+  QUnit.test('once it has started, nothing offers to keep them signed in', async function(assert) {
+    const answer = RSVP.defer();
+    this.answer = () => answer.promise;
+    await click(confirm);
+    assert.deepEqual(buttons(), ['Close']);
+    assert.dom('[role="status"]').includesText('Signing out');
+    assert.strictEqual(document.activeElement.id, 'sign_out_devices_close', 'the keyboard is still in the window');
+    answer.resolve({ signed_out: 1, failed: 0 });
+    await settled();
+    assert.dom('[role="status"]').includesText('Your other devices are signed out');
+  });
+
+  QUnit.test('a failure after it was closed is still reported', async function(assert) {
+    assert.expect(2);
+    const answer = RSVP.defer(), errors = [], real = modalUtil.error;
+    modalUtil.error = (text) => errors.push(text);
+    try {
+      this.answer = () => answer.promise;
+      await click(confirm);
+      await click('.la-modal-close');
+      answer.reject();
+      await settled();
+      assert.strictEqual(errors.length, 1);
+      assert.ok(/may still be signed in/.test(errors[0]));
+    } finally {
+      modalUtil.error = real;
+    }
+  });
+
   QUnit.test('a failure says so and can be tried again', async function(assert) {
     this.answer = () => RSVP.reject();
     await click(confirm);

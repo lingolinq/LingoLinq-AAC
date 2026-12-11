@@ -5276,6 +5276,8 @@
   "sign_out_devices_question": "Do you also want to sign out everywhere else you are signed in?",
   "sign_out_devices_hint": "This includes speaking devices, and any other app or browser on this device. Someone will need to sign in again on each one.",
   "sign_out_devices_failed": "Some devices may still be signed in. Please try again.",
+  "sign_out_devices_failed_closed": "Some of your devices may still be signed in. You can remove them in My Devices, on your account page.",
+  "sign_out_devices_working": "Signing out your other devices...",
   "sign_out_devices_keep": "Keep them signed in",
   "sign_out_devices_confirm": "Sign out my other devices",
   "confirm_remove_device": "Remove this device? It will be signed out the next time it goes online, and someone will need to sign in on it again.",

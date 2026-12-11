@@ -1,8 +1,10 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
+import modal from '../utils/modal';
+import i18n from '../utils/i18n';
 
 /* Asked after you change your own password (controllers/user/edit.js). Changing it leaves your other
- * devices signed in; this offers to sign them out. Closing it any other way leaves them signed in. */
+ * devices signed in; this offers to sign them out. Nothing else in the window does it. */
 export default Component.extend({
   modal: service('modal'),
   persistence: service('persistence'),
@@ -43,9 +45,16 @@ export default Component.extend({
     sign_out() {
       var _this = this;
       if(_this.get('status') == 'working') { return; }
+      // The button pressed goes away, so the keyboard moves to the one that stays
+      var stays = document.getElementById('sign_out_devices_close');
+      if(stays) { stays.focus(); }
       _this.set('status', 'working');
       var finish = function(status) {
-        if(_this.isDestroyed || _this.isDestroying) { return; }
+        if(_this.isDestroyed || _this.isDestroying) {
+          // Closed before the answer came
+          if(status == 'failed') { modal.error(i18n.t('sign_out_devices_failed_closed', "Some of your devices may still be signed in. You can remove them in My Devices, on your account page.")); }
+          return;
+        }
         _this.set('status', status);
       };
       var url = '/api/v1/users/' + _this.get('model.user.user_name') + '/sign_out_other_devices';
