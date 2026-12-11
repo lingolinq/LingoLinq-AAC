@@ -676,23 +676,23 @@ export default Controller.extend(prefClasses, {
       _this.set('_lastSpeakLayoutProcessKey', null);
       runLater(function() { _this._setupSpeakBarObserver(); }, 100);
     } else {
-      _this._teardownSpeakBarObserver();
-      _this.appState.set('extra_header_height', 0);
-      _this.appState.set('speak_header_height', 0);
-      document.documentElement.style.removeProperty('--speak-bar-extra');
-      document.documentElement.style.removeProperty('--speak-header-height');
+      // Clear Speak Mode's measurement. Back on the Basic board, the same observer then
+      // measures the toolbar's wrap instead (#1480). A fresh observer gives the first reading of
+      // the normal-mode toolbar.
+      _this.reset_header_measurement();
+      _this._watch_basic_toolbar();
     }
   }),
   _setupSpeakBarObserver() {
-    if (this._speakBarObserver) { return; }
+    if (this._speakBarObserver) { this._on_header_resize(); return; }
     var _this = this;
     var innerHeader = document.getElementById('inner_header');
     if (!innerHeader) { return; }
     this._speakBarObserver = new ResizeObserver(function() {
-      _this._updateFromSpeakBarResize();
+      _this._on_header_resize();
     });
     this._speakBarObserver.observe(innerHeader);
-    this._updateFromSpeakBarResize();
+    this._on_header_resize();
   },
   _teardownSpeakBarObserver() {
     if (this._speakBarObserver) {
@@ -742,8 +742,8 @@ export default Controller.extend(prefClasses, {
     document.documentElement.style.setProperty('--speak-header-height', headerHeight + 'px');
     this.computeHeight();
   },
-  willDestroy() {
-    this._super(...arguments);
+  // Clears what the header measurement published. Also run when the Basic board is left (#1480).
+  reset_header_measurement() {
     this._teardownSpeakBarObserver();
     this.appState.set('extra_header_height', 0);
     this.appState.set('speak_header_height', 0);
@@ -1786,6 +1786,9 @@ export default Controller.extend(prefClasses, {
       }, function() { });
     },
     compute_height: function(force) {
+      // ButtonListener asks for a height once the Basic board is in the page (and on resize), so the
+      // header is rendered by now: start measuring the toolbar's wrap (#1480).
+      this._watch_basic_toolbar();
       this.computeHeight(force);
     },
     redraw: function(id) {
@@ -1806,5 +1809,46 @@ export default Controller.extend(prefClasses, {
   modern_view_active: function() {
     var route_name = this.appState.get('router.currentRouteName') || this.appState.get('current_route') || '';
     return String(route_name).indexOf('board-detail') !== -1;
+  },
+  willDestroy() {
+    this._super(...arguments);
+    this.reset_header_measurement();
+  },
+  /* #1480: outside Speak Mode the Basic board's toolbar (#normal_mode, a wrapping flex row) wraps to
+     more rows in a narrower window. The board's one-row offset is fixed (the
+     `#within_ember.board-alt-view #content` padding in app.scss, and header_base in computeHeight),
+     and both add `--speak-bar-extra` / `extra_header_height`, which only Speak Mode published. So the
+     same #inner_header observer now publishes the toolbar's wrap there, which moves the board, its
+     height and the sidebar (whose margin adds the same variable) down together.
+     Below `actions` so the .eslint-todo rows above keep their lines. */
+  _watch_basic_toolbar() {
+    if (this.appState.get('speak_mode') || this.appState.get('current_route') !== 'user.board-alt.index') { return; }
+    this._setupSpeakBarObserver();
+  },
+  _on_header_resize() {
+    if (this.appState.get('speak_mode')) {
+      this._updateFromSpeakBarResize();
+    } else {
+      this._updateFromToolbarWrap();
+    }
+  },
+  // The toolbar's height past one row of its buttons: 0 when they fit on one row, the added rows and
+  // their gaps when they wrap. Measured, so it follows the real toolbar whatever the width or button size.
+  _updateFromToolbarWrap() {
+    if (this.isDestroyed || this.isDestroying) { return; }
+    if (this.appState.get('current_route') !== 'user.board-alt.index') { return; }
+    var toolbar = document.getElementById('normal_mode');
+    var extra = 0;
+    if (toolbar) {
+      var row = 0;
+      for (var i = 0; i < toolbar.children.length; i++) {
+        row = Math.max(row, toolbar.children[i].getBoundingClientRect().height);
+      }
+      extra = Math.max(0, Math.round(toolbar.getBoundingClientRect().height - row));
+    }
+    if ((this.appState.get('extra_header_height') || 0) === extra) { return; }
+    this.appState.set('extra_header_height', extra);
+    document.documentElement.style.setProperty('--speak-bar-extra', extra + 'px');
+    this.computeHeight();
   }
 });

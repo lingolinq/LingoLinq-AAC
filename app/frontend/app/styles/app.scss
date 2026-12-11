@@ -9199,7 +9199,11 @@ body > .popover.bottom {
   padding-top: var(--topbar-height, 70px) !important;
 }
 #within_ember.board-alt-view #content {
-  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px)); /* --safe-top: the toolbar clears the status bar */
+  /* --safe-top: the toolbar clears the status bar. --speak-bar-extra: outside Speak Mode, the rows the
+     toolbar adds when it wraps in a narrower window, measured by board/index.js _updateFromToolbarWrap,
+     which reserves the same amount in the board's height (#1480). It replaced a fixed 6px bump at 1200px
+     and below that the board's height did not follow. */
+  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px));
   overflow-x: hidden;
   overflow-y: auto;
   /* A FLOOR AS WELL AS A CAP. This element paints the slate speak-mode background
@@ -9234,14 +9238,6 @@ body > .popover.bottom {
      instead of leaving a dead strip. Higher specificity (:has(#speak))
      wins over `#within_ember.board-alt-view #content`. */
   padding-bottom: 0;
-}
-/* Narrow viewports: bump the top padding by 6px so the board grid doesn't
-   sit under the header action buttons that wrap/stack on smaller screens.
-   Applied at both <=1200px and <=1024px (1024 inherits the same value). */
-@media (max-width: 1200px) {
-  #within_ember.board-alt-view #content {
-    padding-top: calc(64px + var(--safe-top) + var(--speak-bar-extra, 0px));
-  }
 }
 /* Default: allow page scroll. Do not apply when bento footer layout is active (so full-height chain rules can take effect). */
 html:not(:has(#within_ember.bento-page-with-footer)):not(:has(#within_ember:has(.page-footer))),

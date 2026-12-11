@@ -241,6 +241,11 @@ export default Route.extend({
     if (isExiting && editManager.controller === controller) {
       editManager.controller = null;
     }
+    // The toolbar-wrap measurement is on :root and the controller outlives this route (#1480). In Speak
+    // Mode the measurement is the speak bar's, which the next board still needs; ending it clears that.
+    if (isExiting && !this.appState.get('speak_mode')) {
+      controller.reset_header_measurement();
+    }
   },
   // The online reload clears an offline mark when the server answered, and a real
   // "Not authorized" no longer falls back to the local copy: the same helpers
