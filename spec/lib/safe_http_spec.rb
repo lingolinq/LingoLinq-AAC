@@ -296,7 +296,7 @@ describe SafeHttp, own_resolver: true do
     end
 
     # Without one, curl waits up to 300 s to connect and for ever after that, and rack-timeout cannot
-    # interrupt it, so the fetch holds a web worker the whole time.
+    # interrupt a stalled one, so the fetch holds a web worker the whole time.
     it 'limits how long the whole fetch can take' do
       allow(Addrinfo).to receive(:getaddrinfo).and_return([instance_double(Addrinfo, ip_address: '93.184.216.34')])
 

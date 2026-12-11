@@ -423,7 +423,7 @@ describe Api::SearchController, :type => :controller do
       expect(JSON.parse(response.body)['error']).to eq('Download did not finish (recv_error)')
     end
 
-    # 504, not 400: the app tries a 5xx again and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+    # 504, not 400: a sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
     it "should report a download that ran out of time part way as a timeout" do
       token_user
       stub_proxy_request(body: '0123456789', return_code: :operation_timedout)

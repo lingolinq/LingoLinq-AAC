@@ -251,7 +251,7 @@ class Api::SearchController < ApplicationController
       end
     rescue BadFileError => e
       error = e.message
-      # The app tries a 5xx again and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+      # A sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
       error_status = 504 if e.is_a?(DownloadTimeoutError)
       s3_cache_miss = e.message.match?(/(?:status |, )(403|404)\b/)
       Rails.logger.error("Proxy error for #{url}: #{error}")

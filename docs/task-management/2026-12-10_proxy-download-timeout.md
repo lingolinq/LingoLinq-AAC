@@ -19,9 +19,9 @@ Follow-up from the libcurl crash (`2026-11-29_libcurl-worker-crash.md`, PR #1514
   break working fetches: production had 14 that succeeded after 10.2 to 10.4 s on 2026-11-19. No separate connect limit, for the
   same reason (which part of those 10 s was connecting is not known).
 - **In `SafeHttp.build_typhoeus_request`, as a default.** Its other caller (`obf_get_url_hardening.rb:23`) passes 10 s and keeps it.
-- **504, not the proxy's usual 400.** The app tries a 5xx again and gives up on a 4xx (`passing_failure`,
-  `app/frontend/app/utils/sync_board_fallback.js`). These fetches end in 500 or 504 today, so a 400 would have made a picture that
-  is retried now fail for good.
+- **504, not the proxy's usual 400.** A sync tries a picture or sound again after a 5xx, or when its own request times out, and
+  gives up on a 4xx (`passing_failure`, `app/frontend/app/utils/sync_board_fallback.js`). Today these fetches end in one of the
+  first two, so a 400 would have made a picture that is retried now fail for good.
 
 ## Tests
 
@@ -30,6 +30,7 @@ way, no answer at all, and an unreachable server, which stays 400). Three fail w
 
 ## Not covered
 
+- A timeout while refetching a regenerated button set still answers 400 (`attempt_button_set_regenerate` rescues it). Very unlikely.
 - The limit is per fetch. A redirect starts a new one; rack-timeout then ends the request when that fetch returns, so the worst case
   is about 29 s instead of no limit.
 - The proxy fetching this app's own pictures over the network. The limit bounds the wait; it does not remove the cause.

@@ -11,7 +11,7 @@ module SafeHttp
   MAX_REDIRECTS = 5
   DNS_RESOLVE_TIMEOUT = 5
   # The longest a build_typhoeus_request fetch may take, in seconds. Just under rack-timeout's 15, which ends the
-  # web request anyway but cannot interrupt curl. Not shorter: production has fetches that succeed after 10 s.
+  # web request anyway but cannot interrupt a fetch that has stalled. Not shorter: production has fetches that succeed after 10 s.
   STREAM_TIMEOUT = 14
   # Carrier-grade NAT (RFC 6598). Intentionally blocked for SSRF defense even
   # though some cloud/CDN ranges overlap; hostname fetches should use public names.
