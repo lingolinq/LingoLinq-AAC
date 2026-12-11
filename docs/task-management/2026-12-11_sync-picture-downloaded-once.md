@@ -74,6 +74,21 @@ the warm-up saves network only when Chrome's cache has dropped them (unmeasured;
 caches), plus the work of loading about 2,100 cached pictures. Traci picked "skip saved pictures" before (f) was
 known; asked again.
 
+(g) Which warm-up loads the whole set (Traci then picked "load fewer pictures early"):
+- Existing harness rows (`~/offline-sync-handoff/batch-measure/before-after.jsonl`, `ctrl.jsonl`, builds after #1470):
+  every first sync of `core` saw 4,208 picture requests for 2,104 pictures, split either 2,104 before the sync and
+  2,104 in it, or 0 before and 4,208 during it (the warm-up still running).
+- Sign-in's pipeline warms the home board only (`warm_root_images`, `root_only`, `utils/board_detail_cache.js:380-409`);
+  the home-set load (`_load_home_sets` 1553, `_load_set` pages 1283-1303) stores board JSON and warms no pictures;
+  `prefetch_all` (1079) has no callers. CONFIRMED.
+- The core shape's home board links all 60 folders directly (`e2e/support/sync-measure.rb:63-69`, 119), like Quick
+  Core 60. So the board page's `prefetch_linked` -> `warm_linked_images` (`routes/user/board-detail.js:110`,
+  `utils/board_detail_cache.js:648-684`), which warms every direct folder's pictures, IS the whole set there.
+  (ASSUMED that it is the only warmer in those runs: not separated by initiator.)
+- So "preload only the home board and its folders" saves nothing for this shape. Saving anything means not warming
+  folder pictures, which is what makes a folder open instantly online (`components/board-collection.js:217`).
+  Stopped here under Rule 13 (two option descriptions corrected by checks in one session) and asked Traci.
+
 ## Where this leaves 1.8 (waiting on Traci)
 
 Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
