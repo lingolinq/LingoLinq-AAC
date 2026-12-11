@@ -239,6 +239,26 @@ describe UserLink, :type => :model do
       expect(UserLink.links_for(b, true).map{|l| l['type'] }).to eq(['first', 'second'])
     end
 
+    it "should list a person's links oldest first in each group, whatever order the database returns them in" do
+      u = User.create
+      other = User.create
+      b1 = Board.create(user: other)
+      b2 = Board.create(user: other)
+      UserLink.generate(u, b1, 'own_first').save
+      UserLink.generate(u, b2, 'own_second').save
+      [['second_party_first', b1], ['second_party_second', b2]].each do |type, board|
+        link = UserLink.generate(other, board, type)
+        link.secondary_user_id = u.id
+        link.save
+      end
+      allow(UserLink).to receive(:where).and_wrap_original do |original, *args|
+        rows = original.call(*args)
+        rows.define_singleton_method(:to_ary) { order_values.empty? ? to_a.reverse : to_a }
+        rows
+      end
+      expect(UserLink.links_for(u, true).map{|l| l['type'] }).to eq(['own_first', 'own_second', 'second_party_first', 'second_party_second'])
+    end
+
     it "should include both old and new unit links" do
       o = Organization.create
       ou = OrganizationUnit.create(organization: o)

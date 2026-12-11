@@ -27,5 +27,6 @@ full-window layer, so beside the panel that layer joins the page (`_classic-home
 `spec/models/user_link_spec.rb` "should include both old and new board links" failed once in CI with its
 two links swapped. `UserLink.links_for` reads its links with no `ORDER BY`, so the database may return them
 in any order (inherited from CoughDrop, 2017). Each lookup is now ordered oldest first, keeping the existing
-grouping (the account's own links, then links it is the second party to, then links to the record), which
-`sharing_spec.rb` pins. A red test stands in a database that returns rows newest first.
+grouping (the account's own links, then links it is the second party to, then links to the record). Ordering the whole list instead broke `sharing_spec.rb:356` (sharing a board
+with yourself), so the grouping matters. Red tests stand in a database that returns rows newest first, for a
+board's links and for a person's two groups.
