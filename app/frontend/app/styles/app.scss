@@ -75041,9 +75041,16 @@ span.md-board-detail-modeling-btn--badge {
 }
 .symbol_background_black .md-board-detail-symbol-card__label,
 .symbol_background_black .md-board-detail-symbol-card__label-input,
-.symbol_background_black .md-board-detail-symbol-card__text-symbol {
+.symbol_background_black .md-board-detail-symbol-card__text-symbol,
+.symbol_background_black .md-board-detail-symbol-card__finding-text {
   background: transparent;
   color: rgba(255, 255, 255, 0.9) !important;
+}
+/* The "Finding image..." spinner (create-board-new.hbs `cell.finding`) is navy on light cards; on
+   the black card it is drawn in white like the label. */
+.symbol_background_black .md-board-detail-symbol-card__finding-spinner {
+  border-color: rgba(255, 255, 255, 0.25);
+  border-top-color: rgba(255, 255, 255, 0.9);
 }
 .high_contrast .md-board-detail-symbol-card__label,
 .high_contrast .md-board-detail-symbol-card__label-input {
@@ -75209,6 +75216,54 @@ span.md-board-detail-modeling-btn--badge {
 .md-board-detail-symbol-card__image--placeholder {
   background: rgba($brand-verdigris, 0.08);
   border-radius: 16px;
+}
+/* FINDING AN IMAGE (2026-12-06): a create-board preview tile whose symbol search is still running
+   (create-board-new.hbs, `cell.finding`) shows a small spinner and a line of text in the image slot,
+   so a slow search does not read as an image that failed to load. */
+.md-board-detail-symbol-card__image--finding {
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  text-align: center;
+  /* The tile's width, not the screen's, decides whether the text fits: a 12-column preview at 820px
+     clipped it to "inding nage." The slot is already the tile's full width (`__image`, width 100%). */
+  container-type: inline-size;
+}
+.md-board-detail-symbol-card__finding-spinner {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba($la-navy, 0.20);
+  border-top-color: $la-navy;
+  border-radius: 50%;
+  animation: md-spin 0.7s linear infinite;
+}
+/* Spinning motion is a known trigger for some AAC users. The ring stops but keeps its navy arc: on a
+   phone the text is hidden (see the 640px block), so the arc is all that says an image is coming. */
+@media (prefers-reduced-motion: reduce) {
+  .md-board-detail-symbol-card__finding-spinner {
+    animation: none;
+  }
+}
+/* $la-navy, not a lighter grey: 11px text on the white and pastel tile fills needs 4.5:1. */
+.md-board-detail-symbol-card__finding-text {
+  font-size: 11px;
+  line-height: 1.2;
+  color: $la-navy;
+  overflow-wrap: break-word;
+}
+/* Too narrow for "Finding image..." on two lines: the spinner shows alone, the text stays for screen readers.
+   A browser without container queries (Safari before 16, still on older iPads) cannot tell the tile's
+   width, so it always gets the spinner alone. */
+@container (max-width: 55px) {
+  .md-board-detail-symbol-card__finding-text {
+    @include aac-sr-only;
+  }
+}
+@supports not (container-type: inline-size) {
+  .md-board-detail-symbol-card__finding-text {
+    @include aac-sr-only;
+  }
 }
 /* Two selectors, same declaration: the responsive board-button padding is set on
    `.md-board-detail-grid .md-board-detail-symbol-card` (two classes), which

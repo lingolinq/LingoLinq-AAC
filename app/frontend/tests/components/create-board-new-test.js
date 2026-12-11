@@ -1584,4 +1584,87 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(c.get('model.grid.columns')).toEqual(6);
     });
   });
+
+  // A dictated word showed a blank square until its image arrived, which read as an image that
+  // failed to load (lingolinq_mobile PR #11 device test, 2026-12-06). A tile with no image yet says it
+  // is finding one while a search is waiting or running, and stops however the search settles.
+  describe('finding an image', function() {
+    function cell(c, label) {
+      return c.get('preview_grid')[0].find(function(x) { return x.label === label; });
+    }
+
+    itAsync('shows finding on each new label until its search settles, found or failed', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      expect(cell(c, 'apple').finding).toEqual(true);
+      // Runs the search now and cancels the 700ms debounce, so nothing outlives the test.
+      var done = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'apple').finding).toEqual(true);
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.reject({ status: 503 });
+      await done;
+      expect(cell(c, 'apple').finding).toEqual(false);
+      expect(cell(c, 'apple').image_url).toEqual('https://example.com/apple.png');
+      expect(cell(c, 'ball').finding).toEqual(false);
+      expect(cell(c, 'ball').image_url).toEqual(null);
+    });
+
+    // A search that failed once is tried again on the next lookup (_lookup_label_images_with_english),
+    // so the tile says it is finding an image during that retry, then shows the square if it fails again.
+    itAsync('shows finding while a failed search is retried', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'ball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.ball.reject({ status: 503 });
+      await first;
+      expect(cell(c, 'ball').finding).toEqual(false);
+      var retry = c._lookup_label_images();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.ball.reject({ status: 503 });
+      await retry;
+      expect(cell(c, 'ball').finding).toEqual(false);
+    });
+
+    // The tile loop has no key, so each flag flip rebuilds every tile (and drops an inline edit's focus).
+    // Removing a word whose image is already in place needs no search, so neither flag moves.
+    itAsync('does not set the finding flags when no label needs a search', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.resolve([{ image_url: 'https://example.com/ball.png' }]);
+      await first;
+      c.set('model.grid.labels', 'apple');
+      expect(c.get('_image_lookup_waiting')).toEqual(false);
+      var running = [];
+      var again = c._ensure_label_images_before_save();
+      running.push(c.get('_image_lookups_running'));
+      await again;
+      expect(running).toEqual([0]);
+      expect(cell(c, 'apple').finding).toEqual(false);
+    });
+  });
 });

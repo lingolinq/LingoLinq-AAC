@@ -1052,7 +1052,7 @@ export default Component.extend({
     return (this.get('entryViewStyle') || this.get('appState.effective_view_style')) === 'classic';
   }),
 
-  preview_grid: computed('model.grid.rows', 'model.grid.columns', 'model.grid.labels_order', 'positional_labels.[]', '_editIdx', '_label_colors', '_painted_colors', '_label_images', '_uploading_labels', 'paint_mode', 'appState.sessionUser.preferences.skin', function() {
+  preview_grid: computed('model.grid.rows', 'model.grid.columns', 'model.grid.labels_order', 'positional_labels.[]', '_editIdx', '_label_colors', '_painted_colors', '_label_images', '_uploading_labels', '_image_lookup_waiting', '_image_lookups_running', 'paint_mode', 'appState.sessionUser.preferences.skin', function() {
     var rows = parseInt(this.get('model.grid.rows'), 10) || 0;
     var cols = parseInt(this.get('model.grid.columns'), 10) || 0;
     rows = Math.max(0, Math.min(20, rows));
@@ -1174,7 +1174,7 @@ export default Component.extend({
           is_duplicate: is_duplicate,
           no_category: no_category,
           bg_style: bg_style,
-          image_url: image_url, uploading: !!(label && (this.get('_uploading_labels') || {})[label.toLowerCase()]), // the drop spinner (_set_label_uploading)
+          image_url: image_url, uploading: !!(label && (this.get('_uploading_labels') || {})[label.toLowerCase()]), finding: !!(label && this._label_needs_image_search(label_images, label.toLowerCase()) && (this.get('_image_lookup_waiting') || this.get('_image_lookups_running') > 0)), // the drop spinner (_set_label_uploading); "finding an image" (_lookup_label_images), including the one retry of a failed search
           // A near-white POS fill (conjunction/article) counts as no
           // color visually, so the template adds the `--no-color` class
           // and the preview's flat-card rule kicks in. Painted cells
@@ -1559,7 +1559,7 @@ export default Component.extend({
    *  server side and the user typically pauses for at least that long
    *  between adding labels. Observes the source string, not `parsed_labels`: an observer on a computed nothing has read yet never fires, which left AI words unlooked-up (#1399). */
   _request_label_images: observer('model.grid.labels', function() {
-    if(this._label_images_debounce) {
+    this.set('_image_lookup_waiting', this._labels_need_image_search()); if(this._label_images_debounce) { // waiting: the preview says "finding" (_lookup_label_images)
       cancel(this._label_images_debounce);
     }
     this._label_images_debounce = debounce(this, this._lookup_label_images, 700);
@@ -1572,7 +1572,7 @@ export default Component.extend({
    *  Cached results stay across re-renders so re-typing the same word
    *  is instant; cache also caches no-match (image_url: null) so we
    *  don't re-query labels that don't have a match. */
-  _lookup_label_images(opts) {
+  _lookup_label_images_uncounted(opts) {
     var _this = this;
     if(this.isDestroyed || this.isDestroying) {
       return RSVP.resolve();
@@ -1600,7 +1600,7 @@ export default Component.extend({
     var to_lookup = [];
     labels.forEach(function(l) {
       var key = (l || '').toLowerCase();
-      if(!key || seen[key] || (Object.prototype.hasOwnProperty.call(cached, key) && !(cached[key] && cached[key].failed && (cached[key].tries || 1) < 2 && !(opts && opts.skip_failed)))) { return; }
+      if(!key || seen[key] || !_this._label_needs_image_search(cached, key, opts)) { return; }
       seen[key] = true;
       to_lookup.push(key);
     });
@@ -3698,6 +3698,40 @@ export default Component.extend({
     var next_map = Object.assign({}, this.get('_uploading_labels') || {});
     if(on) { next_map[key] = true; } else { delete next_map[key]; }
     this.set('_uploading_labels', next_map);
+  },
+
+  /* FINDING AN IMAGE (2026-12-06, requested from the lingolinq_mobile PR #11 device test: a dictated
+     word showed a blank square until its image arrived, which read as an image that failed to load).
+     `_image_lookup_waiting` is set while a lookup waits on its debounce (_request_label_images) and
+     `_image_lookups_running` counts lookups in flight; while either is set, a label that still needs a
+     search (_label_needs_image_search) carries `finding` in preview_grid. The count goes down however the
+     lookup settles, so a failed search never leaves a tile on "finding". Neither is set when no label
+     needs a search, so removing or reordering tiles does not rebuild the preview grid again. */
+  _lookup_label_images: function(opts) {
+    var _this = this;
+    if(this.isDestroyed || this.isDestroying) { return RSVP.resolve(); }
+    this.set('_image_lookup_waiting', false);
+    if(!this._labels_need_image_search(opts)) { return this._lookup_label_images_uncounted(opts); }
+    this.incrementProperty('_image_lookups_running');
+    return this._lookup_label_images_uncounted(opts).finally(function() {
+      if(!_this.isDestroyed && !_this.isDestroying) { _this.decrementProperty('_image_lookups_running'); }
+    });
+  },
+
+  /* Whether a label's symbol search still has to run: no cached result yet, or a search that failed once
+     (tried again once, unless `skip_failed`). Shared by the lookup (_lookup_label_images_with_english),
+     the "finding" tile state (preview_grid) and the waiting/running flags. */
+  _label_needs_image_search: function(cached, key, opts) {
+    if(!key) { return false; }
+    if(!Object.prototype.hasOwnProperty.call(cached || {}, key)) { return true; }
+    var entry = cached[key];
+    return !!(entry && entry.failed && (entry.tries || 1) < 2 && !(opts && opts.skip_failed));
+  },
+
+  _labels_need_image_search: function(opts) {
+    var _this = this;
+    var cached = this.get('_label_images') || {};
+    return (this.get('parsed_labels') || []).some(function(l) { return _this._label_needs_image_search(cached, (l || '').toLowerCase(), opts); });
   }
 });
 
