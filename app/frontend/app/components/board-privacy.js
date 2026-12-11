@@ -1,11 +1,21 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
+import RSVP from 'rsvp';
 import LingoLinq from '../app';
 import BoardHierarchy from '../utils/board_hierarchy';
 import app_state from '../utils/app_state';
 import persistence from '../utils/persistence';
 import progress_tracker from '../utils/progress_tracker';
+
+// Rejects when a load takes longer than ms, so a load that never settles cannot hold the dialog.
+// A native timer, cleared on settle: a run-loop timer would hold every settled() in the tests.
+function within(ms, promise) {
+  return new RSVP.Promise(function(resolve, reject) {
+    const timer = setTimeout(function() { reject({ error: 'timed out' }); }, ms);
+    promise.then(resolve, reject).finally(function() { clearTimeout(timer); });
+  });
+}
 
 /**
  * Board Privacy Modal Component
@@ -16,6 +26,9 @@ import progress_tracker from '../utils/progress_tracker';
 export default Component.extend({
   modal: service('modal'),
   tagName: '',
+  // How long to wait for the button set before reading the live links instead, and then for those.
+  button_set_wait: 60000,
+  live_links_wait: 60000,
 
   init() {
     this._super(...arguments);
@@ -66,36 +79,48 @@ export default Component.extend({
     },
     opening() {
       this.get('modal').setComponent(this);
-      this.set('hierarchy', { loading: true });
       this.set('status', null);
       const board = this.get('model.board');
       if (board && board.get) {
         this.set('privacy', board.get('public') ? 'public' : 'private');
       }
+      this.send('loadHierarchy');
+    },
+    loadHierarchy() {
+      const board = this.get('model.board');
+      const loading = { loading: true };
+      const options = {
+        deselect_on_different: true,
+        prevent_keyboard: true,
+        prevent_different: true
+      };
+      this.set('hierarchy', loading);
       if (!board) {
         this.set('hierarchy', { error: true });
         return;
       }
-      const _this = this;
-      BoardHierarchy.load_with_button_set(board, {
-        deselect_on_different: true,
-        prevent_keyboard: true,
-        prevent_different: true
-      }).then(function(hierarchy) {
-        _this.set('hierarchy', hierarchy);
-      }, function() {
-        _this.set('hierarchy', { error: true });
+      const loadLiveLinks = () => within(this.get('live_links_wait'),
+        BoardHierarchy.load_from_live_links(board, Object.assign({ include_disabled_links: true }, options)));
+      return within(this.get('button_set_wait'), BoardHierarchy.load_with_button_set(board, options)).then(function(hierarchy) {
+        return hierarchy || loadLiveLinks();
+      }, loadLiveLinks).then((hierarchy) => {
+        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        this.set('hierarchy', hierarchy && hierarchy.get('live_links_incomplete') ? { error: true } : hierarchy);
+      }, () => {
+        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        this.set('hierarchy', { error: true });
       });
     },
     closing() {},
     nothing() {},
-    update() {
+    update(rootOnly) {
       const _this = this;
-      let board_ids_to_include = null;
       const hierarchy = this.get('hierarchy');
-      if (hierarchy && hierarchy.selected_board_ids) {
-        board_ids_to_include = hierarchy.selected_board_ids();
-      }
+      if (!this.get('model.board') || this.get('status.loading') || (hierarchy && hierarchy.loading)) { return; }
+      if (hierarchy && hierarchy.error && !rootOnly) { return; }
+      const board_ids_to_include = !rootOnly && hierarchy && hierarchy.selected_board_ids
+        ? hierarchy.selected_board_ids()
+        : [];
       this.set('status', { loading: true });
       const boardId = this.get('model.board.id');
       persistence.ajax('/api/v1/boards/' + boardId + '/privacy', {

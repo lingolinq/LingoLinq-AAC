@@ -20,6 +20,7 @@
           <span class="la-board-privacy-loading">{{t "Loading linked boards..." key="loading_linked_boards"}}</span>
         {{else if this.hierarchy.error}}
           <span class="la-board-privacy-error">{{t "There was an error trying to retrieve linked boards" key="error_getting_linked_boards"}}</span>
+          <button type="button" disabled={{this.status.loading}} {{on "click" (this.ctrlAction "loadHierarchy")}}>{{t "Retry" key="retry"}}</button>
         {{else if this.hierarchy}}
           <BoardHierarchy @hierarchy={{this.hierarchy}} @selectable={{true}} />
         {{else}}
@@ -34,11 +35,13 @@
     </div>
   </div>
   <div class="modal-footer md-modal-footer">
-    <button class='la-board-privacy-submit' {{on "click" (this.ctrlAction "update")}} disabled={{this.status.loading}}>
+    <button type="button" class='la-board-privacy-submit' {{on "click" (this.ctrlAction "update" this.hierarchy.error)}} disabled={{or this.status.loading this.hierarchy.loading}}>
       {{#if this.status.loading}}
         {{t "Updating Boards..." key="updating_boards"}}
       {{else if this.status.error}}
         {{t "Updating Boards Failed" key="updating_boards_failed"}}
+      {{else if this.hierarchy.error}}
+        {{t "Update this board only" key="update_this_board_only"}}
       {{else}}
         {{t "Update Board(s)" key="update_boards"}}
       {{/if}}
