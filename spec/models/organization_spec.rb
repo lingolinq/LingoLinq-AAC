@@ -4231,6 +4231,117 @@ describe Organization, :type => :model do
         expect(res[:key]).to eq(rnd)
       end
 
+      # Start codes schedule copy_to_home_board with a shallow request and the code's (or the org's)
+      # symbol library (organization.rb:2087-2150). Decision (Traci, 2026-12-07): a non-default library
+      # gets a FULL copy in that library; no library keeps the shallow clone. These run the job the
+      # code schedules, with exactly the arguments it scheduled.
+      def capture_home_board_job
+        scheduled = {}
+        allow(Progress).to receive(:schedule).and_wrap_original do |orig, *args, **kwargs|
+          if args[1] == :copy_to_home_board
+            scheduled[:args] = args
+            scheduled[:kwargs] = kwargs
+            scheduled[:progress] = Progress.create(settings: {})
+          else
+            orig.call(*args, **kwargs)
+          end
+        end
+        scheduled
+      end
+
+      def start_code_home_board_job(library)
+        o = Organization.create
+        manager = User.create
+        o.add_manager(manager.user_name)
+        b1 = Board.create(user: manager, public: true)
+        o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+        opts = {'home_board_key' => b1.key}
+        opts['symbol_library'] = library if library
+        code = Organization.activation_code(o.reload, opts)
+        new_user = User.create
+        scheduled = capture_home_board_job
+        res = Organization.parse_activation_code(code, new_user)
+        expect(scheduled[:args]).to_not eq(nil)
+        [scheduled[:args], b1, res, scheduled]
+      end
+
+      it "makes a full copy in the start code's symbol library" do
+        scheduled, b1 = start_code_home_board_job('arasaac')
+        user = scheduled[0]
+        expect(user).to receive(:copy_board_links) do |opts|
+          expect(opts[:swap_library]).to eq('arasaac')
+          {}
+        end
+        user.copy_to_home_board(*scheduled[2..])
+        home = Board.find_by_path(User.find(user.id).settings['preferences']['home_board']['id'])
+        expect(home.instance_variable_get('@sub_id')).to eq(nil)
+        expect(home.parent_board).to eq(b1)
+      end
+
+      # CHARACTERIZATION (passes before the fix): no library, or the default 'opensymbols' (H1).
+      [nil, 'opensymbols'].each do |library|
+        it "keeps the shallow clone for a start code with symbol library #{library.inspect}" do
+          scheduled, b1 = start_code_home_board_job(library)
+          user = scheduled[0]
+          expect(user).to_not receive(:copy_board_links)
+          user.copy_to_home_board(*scheduled[2..])
+          expect(user.settings['preferences']['home_board']['id']).to eq("#{b1.global_id}-#{user.global_id}")
+        end
+      end
+
+      # Decision H3: signup must not wait for a full copy. The code hands back no :progress (which
+      # signup tracks before it finishes, routes/index.js, routes/register.js), runs the copy in the
+      # background, records it as a pending signup copy (lib/signup_copies.rb) so the board picker
+      # waits for it, and asks the job not to replace a home board chosen meanwhile. RED before the fix.
+      it "runs a start code's full copy in the background without holding signup" do
+        scheduled, b1, res, sched = start_code_home_board_job('arasaac')
+        expect(res[:progress]).to eq(nil)
+        expect(res[:home_board_progress]).to eq(sched[:progress])
+        expect(scheduled[2]['only_if_unset']).to eq(true)
+        expect(SignupCopies.pending(scheduled[0]).keys).to eq([b1.key])
+      end
+
+      # CHARACTERIZATION (passes before the fix): no library, signup waits on the shallow-clone job as today.
+      it "still hands signup the shallow-clone job for a start code with no symbol library" do
+        scheduled, b1, res, sched = start_code_home_board_job(nil)
+        expect(res[:progress]).to eq(sched[:progress])
+        expect(scheduled[2]['only_if_unset']).to eq(nil)
+      end
+
+      # Review M4: a USER-owned start code only needs view access to its home board
+      # (organization.rb activation_code). A full copy is made only of a board the code's owner may hand
+      # out (public, or one they can share); otherwise the new user gets today's shallow clone.
+      def user_start_code_job(board_owner_is_code_owner)
+        supervisor = User.create
+        owner = board_owner_is_code_owner ? supervisor : User.create
+        b1 = Board.create(user: owner)
+        b1.share_with(supervisor) unless board_owner_is_code_owner
+        User.find(supervisor.id).update_available_boards
+        expect(b1.reload.allows?(supervisor.reload, 'view')).to eq(true)
+        code = Organization.activation_code(supervisor, {'home_board_key' => b1.key, 'symbol_library' => 'arasaac'})
+        new_user = User.create
+        scheduled = capture_home_board_job
+        Organization.parse_activation_code(code, new_user)
+        expect(scheduled[:args]).to_not eq(nil)
+        [scheduled[:args], b1]
+      end
+
+      it "makes a full copy for a user-owned start code of the code owner's own board" do
+        scheduled, b1 = user_start_code_job(true)
+        user = scheduled[0]
+        expect(user).to receive(:copy_board_links).and_return({})
+        user.copy_to_home_board(*scheduled[2..])
+        home = Board.find_by_path(User.find(user.id).settings['preferences']['home_board']['id'])
+        expect(home.instance_variable_get('@sub_id')).to eq(nil)
+      end
+
+      it "does not turn view access to a third party's board into a full copy through a user-owned start code" do
+        scheduled, b1 = user_start_code_job(false)
+        user = scheduled[0]
+        expect(user).to_not receive(:copy_board_links)
+        expect(scheduled[4]).to eq(nil)
+      end
+
       it "should return false on an invalid custom start code" do
         o = Organization.create
         code = Organization.activation_code(o, {'proposed_code' => 'x347t2ot2'})

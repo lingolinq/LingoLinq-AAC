@@ -4242,65 +4242,192 @@ class User < ApplicationRecord
     true
   end
 
+  # Libraries a home-board pick keeps as the LINKED shallow clone (later edits to the original keep
+  # reaching the person). 'opensymbols' is every account's default preferred_symbols (preference
+  # defaults above), so it is not a deliberate choice (Traci, 2026-12-07, decision H1).
+  DEFAULT_HOME_LIBRARIES = ['', 'original', 'default', 'opensymbols'].freeze
+  # A home-board copy job older than this is treated as dead when the same pick comes again
+  # (Progress.schedule stale_after:); the client gives up after 15 minutes (utils/org_home_copy.js).
+  HOME_COPY_JOB_STALE_AFTER = 30.minutes
+
+  # The library a shallow home-board request should be FULLY copied into (a copy whose symbols are
+  # swapped), or nil for the shallow clone. nil for the default libraries, and for a premium library
+  # this account may not keep: Board#swap_images needs extras for pcs and symbolstix, and extras or own
+  # LessonPix credentials for lessonpix (board.rb swap_images). LessonPix: purchased extras or the
+  # account's own LessonPix account (Traci, 2026-12-07). Otherwise only PURCHASED extras count: trial
+  # extras (subscription.rb subscription_hash) end with the trial, while a full copy is permanent; the
+  # shallow clone's symbols follow the account's current entitlement at render time instead.
+  def home_copy_library(library)
+    library = library.to_s
+    return nil if DEFAULT_HOME_LIBRARIES.include?(library)
+    purchased = !!((((self.settings || {})['subscription'] || {})['extras'] || {})['enabled'])
+    if library == 'pcs' || library == 'symbolstix'
+      return nil unless purchased
+    elsif library == 'lessonpix'
+      return nil unless purchased || own_lessonpix_account?
+    end
+    library
+  end
+
+  # This account's own LessonPix integration (the one Uploader.lessonpix_credentials reads when the
+  # account has no extras). Read directly: with extras enabled, including a trial's,
+  # lessonpix_credentials answers with the platform's account instead.
+  def own_lessonpix_account?
+    template = UserIntegration.find_by(template: true, integration_key: 'lessonpix')
+    ui = template && UserIntegration.find_by(user: self, template_integration: template)
+    username = ui && ui.settings && ((ui.settings['user_settings'] || {})['username'] || {})['value']
+    username.present?
+  end
+
+  # home_board: {'id', 'locale', 'level', 'shallow', 'background', 'only_if_unset', 'only_if_home',
+  # 'requested_by'}.
+  # - 'shallow' with a default library (home_copy_library nil): the linked shallow clone, as always.
+  # - 'shallow' with a library to keep: a full copy made AS THIS USER (copy_home_board_as_self).
+  # - not 'shallow': a full copy authorized by updater (org assignment_action, eval reset; unchanged,
+  #   see finding F1 in docs/task-management/2026-12-07_org-home-board-library.md).
+  # 'background' (set only by the jobs User#process_home_board and Organization.parse_activation_code
+  # schedule) writes this account's settings on a locked fresh row, since the job loaded this copy
+  # before a copy that can take minutes. 'only_if_unset' leaves a home board set meanwhile in place;
+  # 'only_if_home' (the member-PUT job) writes only while the home board is still the one it replaces.
   def copy_to_home_board(home_board, updater_id, symbol_library)
     original = home_board && Board.find_by_path(home_board['id'])
     updater = User.find_by_path(updater_id)
     return unless original
+    full_library = home_board['shallow'] ? home_copy_library(symbol_library) : nil
     # First, if the user already has a copy as their home board, then stop
     current_home = self.settings['preferences']['home_board'] && Board.find_by_path(self.settings['preferences']['home_board']['id'])
     if current_home && current_home.parent_board == original && ((current_home.settings['swapped_library'] || 'original') == (symbol_library || 'original'))
       retry_incomplete_library_swap(current_home, symbol_library)
       return true
-    elsif current_home && current_home.global_id(true) == original.global_id
+    elsif current_home && current_home.global_id(true) == original.global_id && !(full_library && current_home.instance_variable_get('@sub_id'))
+      # (a shallow clone of the original does not count when a library is to be kept: replace it)
       return true
     end
     # Second, if the user already has a copy not as their home bord, then set that
     home = self.boards.where(parent_board: original).order('id DESC').first
     if home && ((home.settings['swapped_library'] || 'original') == (symbol_library || 'original'))
       retry_incomplete_library_swap(home, symbol_library)
-      self.settings['preferences']['home_board'] = {
-        'id' => home.global_id,
-        'key' => home.key
-      }
-      self.settings['preferences']['home_board']['locale'] = home_board['locale'] || home.settings['locale']
-      self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
-      self.save
+      return false unless store_home_board_pref(home, home_board)
       self.schedule_audit_protected_sources
       return true
     end
     # Finally, create a brand new copy (or shallow clone)
     if home_board['shallow'] && (original.public? || original.allows?(updater, 'edit'))
-      if !original.public?
-        # TODO: seems like if any sub-boards aren't public then it should be shared as well
-        original.share_with(self, true)
-        if self.settings['available_private_board_ids']
-          self.settings['available_private_board_ids']['generated'] = 0
-          self.save
-        end
-        self.update_available_boards
+      if full_library
+        new_home = copy_home_board_as_self(original, full_library, !!home_board['background'], home_board['requested_by'])
+      else
+        new_home = shallow_home_clone(original, !!home_board['background'])
       end
-      # Shallow clone home boards should be remembered even if no longer set as home
-      ue = UserExtra.find_or_create_by(user: self)
-      ue.settings['replaced_roots'] ||= {}
-      ue.settings['replaced_roots'][original.global_id(true)] = {
-        'id' => "#{original.global_id(true)}-#{self.global_id}",
-        'key' => "#{self.user_name}/my:#{original.key.sub(/\//, ':')}"
-      }
-      ue.save
-      new_home = Board.find_by_global_id("#{original.global_id}-#{self.global_id}")
     else
       new_home = original.copy_for(self)
       self.copy_board_links(old_board_id: original.global_id, new_board_id: new_home.global_id, ids_to_copy: [], auth_user: updater, user_for_paper_trail: "user:#{updater.global_id}", copier_id: updater.global_id, swap_library: symbol_library)
     end
-    self.settings['preferences']['home_board'] = {
-      'id' => new_home.global_id,
-      'key' => new_home.key
-    }
-    self.settings['preferences']['home_board']['locale'] = home_board['locale'] || new_home.settings['locale']
-    self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
-    self.save
+    return false unless store_home_board_pref(new_home, home_board)
     self.schedule_audit_protected_sources
     return true
+  end
+
+  # Sets preferences.home_board to `board`. In a background job ('background'), on a locked fresh row
+  # (update_settings_locked) so settings saved while the copy ran are kept, and, with 'only_if_unset',
+  # not over a home board set meanwhile. Otherwise as before: on this copy, saved whole (synchronous
+  # callers such as users#update and reset_eval hold unsaved edits that must be saved with it).
+  # Returns false when it left the preference alone.
+  def store_home_board_pref(board, home_board)
+    pref = {'id' => board.global_id, 'key' => board.key}
+    pref['locale'] = home_board['locale'] || board.settings['locale']
+    pref['level'] = home_board['level'] if home_board['level']
+    if home_board['background']
+      res = self.update_settings_locked do |fresh|
+        fresh.settings['preferences'] ||= {}
+        next false if home_board['only_if_unset'] && fresh.settings['preferences']['home_board']
+        next false if home_board.key?('only_if_home') && (fresh.settings['preferences']['home_board'] || {})['id'] != home_board['only_if_home']
+        fresh.settings['preferences']['home_board'] = pref
+        true
+      end
+      return !!res
+    end
+    self.settings['preferences']['home_board'] = pref
+    self.save
+    true
+  end
+
+  # A private original is shared with this user (view, including downstream boards by its authors,
+  # concerns/sharing.rb all_shared_board_ids_for) before a shallow clone or a copy as this user: the
+  # same share the shallow clone has always made.
+  # fresh_links: before rebuilding the available boards, take this row's current updated_at. The share
+  # just wrote a link and touched the row (user_link.rb touch_connections), but UserLink.links_for and
+  # the permission cache are keyed on updated_at (user_link.rb links_for), so a copy loaded earlier
+  # (a job's) would rebuild from the cached list without the new share. Only the copy-as-this-user path
+  # passes it; the shallow clone keeps its behaviour.
+  def share_home_original(original, background, fresh_links: false)
+    return if original.public?
+    # TODO: seems like if any sub-boards aren't public then it should be shared as well
+    original.share_with(self, true)
+    if fresh_links
+      stamp = User.where(id: self.id).pick(:updated_at)
+      if stamp && stamp != self.updated_at
+        self.updated_at = stamp
+        clear_attribute_changes([:updated_at])
+      end
+    end
+    if self.settings['available_private_board_ids']
+      if background
+        self.update_settings_locked do |fresh|
+          next false unless fresh.settings['available_private_board_ids']
+          fresh.settings['available_private_board_ids']['generated'] = 0
+          true
+        end
+      else
+        self.settings['available_private_board_ids']['generated'] = 0
+        self.save
+      end
+    end
+    self.update_available_boards
+  end
+
+  def shallow_home_clone(original, background, shared: false)
+    share_home_original(original, background) unless shared
+    # Shallow clone home boards should be remembered even if no longer set as home
+    ue = UserExtra.find_or_create_by(user: self)
+    ue.settings['replaced_roots'] ||= {}
+    ue.settings['replaced_roots'][original.global_id(true)] = {
+      'id' => "#{original.global_id(true)}-#{self.global_id}",
+      'key' => "#{self.user_name}/my:#{original.key.sub(/\//, ':')}"
+    }
+    ue.save
+    Board.find_by_global_id("#{original.global_id}-#{self.global_id}")
+  end
+
+  # A full copy of `original` and its linked boards, swapped to `library`, authorized as THIS user:
+  # BoardSetCopier copies only boards this user can view (board_set_copier.rb copy_and_relink), which
+  # after share_home_original are the boards the shallow clone already shows them. Protected
+  # vocabulary that may not be copied (BoardCloner::CopyRefused) gets the shallow clone instead
+  # (decision 4): checked before anything is copied, with the refusal itself as a backstop.
+  # `requested_by`: who asked for the copy (the member-PUT job records its updater), for PaperTrail only;
+  # the copy is still authorized as this user. Defaults to this user (start codes).
+  def copy_home_board_as_self(original, library, background, requested_by = nil)
+    prior_whodunnit = PaperTrail.request.whodunnit
+    share_home_original(original, background, fresh_links: true)
+    planned = BoardSetCopier.new(user: self, starting_old_board: original, starting_new_board: original, opts: {authorized_user: self}).planned_boards
+    if ([original] + planned).any?{|b| protected_copy_refused?(b) }
+      return shallow_home_clone(original, background, shared: true)
+    end
+    new_home = original.copy_for(self)
+    requester = (requested_by && User.find_by_path(requested_by)) || self
+    self.copy_board_links(old_board_id: original.global_id, new_board_id: new_home.global_id, ids_to_copy: [], auth_user: self, user_for_paper_trail: "user:#{requester.global_id}", copier_id: self.global_id, swap_library: library)
+    new_home
+  rescue BoardCloner::CopyRefused => e
+    # Boards copied before the refusal stay (the check above makes this rare). Clear what the refusal
+    # left for Progress (progress.rb error!) and PaperTrail (copy_board_links restores it only on success).
+    Rails.logger.warn("[copy_home_board_as_self] #{e.message}; falling back to the shallow clone")
+    Progress.set_error(nil)
+    PaperTrail.request.whodunnit = prior_whodunnit
+    shallow_home_clone(original, background, shared: true)
+  end
+
+  # The test BoardCloner raises CopyRefused on (board_cloner.rb finalize).
+  def protected_copy_refused?(board)
+    !!(board.settings && board.settings.dig('protected', 'vocabulary') && !board.copyable_if_authorized?(board.user(true)))
   end
 
   # swapped_library matching is "do not copy_for again". swap_incomplete is
@@ -4357,10 +4484,32 @@ class User < ApplicationRecord
       self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
     elsif board && non_user_params['updater'] && (org_allowed_board || board.allows?(non_user_params['updater'], 'share'))
       if home_board['copy']
-        if non_user_params['async']
-          Progress.schedule(self, :copy_to_home_board, home_board, board_updater.global_id, home_board['symbol_library'])
+        # `swap_library`: the name the org branch of edit_manager.js#copy_board sent before 2026-12-07;
+        # packaged apps and offline-queued saves can still send it.
+        library = home_board['symbol_library'] || home_board['swap_library']
+        full_library = (home_board['shallow'] && self.id) ? self.home_copy_library(library) : nil
+        if full_library
+          # A full copy can take minutes (Rack::Timeout is 16 s), so it runs as a job; users#update
+          # answers with it as `home_board_progress`. Normalized arguments, so the same pick again
+          # gets the running job (Progress.schedule), and stale_after so a dead one is not reused.
+          args = {'id' => board.global_id, 'shallow' => true, 'background' => true}
+          args['locale'] = home_board['locale'] if home_board['locale']
+          args['level'] = home_board['level'] if home_board['level']
+          # The home board this pick replaces: the job leaves a home board chosen while it ran alone
+          # (store_home_board_pref). Part of the arguments, so a repeat pick still matches the running job.
+          args['only_if_home'] = (self.settings['preferences']['home_board'] || {})['id']
+          args['requested_by'] = non_user_params['updater'].global_id
+          @home_board_progress = Progress.schedule(self, :copy_to_home_board, args, board_updater.global_id, full_library, for_user: non_user_params['updater'], stale_after: HOME_COPY_JOB_STALE_AFTER)
         else
-          self.copy_to_home_board(home_board, board_updater.global_id, home_board['symbol_library'])
+          # A shallow pick with a default library is the linked shallow clone and passes no library, as
+          # before 2026-12-07 (the org branch's library never arrived): the reuse checks in
+          # copy_to_home_board compare it with an unswapped copy's 'original'. Non-shallow: unchanged.
+          copy_library = home_board['shallow'] ? nil : library
+          if non_user_params['async']
+            Progress.schedule(self, :copy_to_home_board, home_board, board_updater.global_id, copy_library)
+          else
+            self.copy_to_home_board(home_board, board_updater.global_id, copy_library)
+          end
         end
         return
       elsif non_user_params['async']

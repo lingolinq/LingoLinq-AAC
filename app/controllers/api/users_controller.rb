@@ -246,6 +246,10 @@ class Api::UsersController < ApplicationController
       if start_code_progress
         json['user']['start_progress'] = JsonApi::Progress.as_json(start_code_progress)
       end
+      # The full copy of an org home board picked with a library to keep (User#process_home_board);
+      # utils/org_home_copy.js follows it.
+      home_board_progress = user.instance_variable_get('@home_board_progress')
+      json['user']['home_board_progress'] = JsonApi::Progress.as_json(home_board_progress) if home_board_progress
       render json: json
     else
       return api_error 400, {error: 'update failed', errors: user.processing_errors}

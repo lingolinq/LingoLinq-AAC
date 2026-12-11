@@ -576,6 +576,31 @@ describe Api::UsersController, :type => :controller do
       assert_unauthorized
     end
 
+    # The org home-board copy with a non-default library runs as a Progress job
+    # (docs/task-management/2026-12-07_org-home-board-library.md). The PUT answers with that job, the
+    # way start codes answer with `start_progress` (users_controller.rb update), so the client can
+    # follow it (edit_manager.js copy_board, org branch).
+    it "answers an org home board pick with a non-default library with the copy job's progress" do
+      token_user
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      o.add_user(@user.user_name, false, false)
+      b1 = Board.create(user: manager, public: true)
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      post :update, params: {:id => @user.global_id, :user => {'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'arasaac',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['home_board_progress']).to_not eq(nil)
+      expect(json['user']['home_board_progress']['status_url']).to match(/\/api\/v1\/progress\//)
+      progress = Progress.find_by_global_id(json['user']['home_board_progress']['id'])
+      expect(progress.settings['method']).to eq('copy_to_home_board')
+      expect(progress.settings['for_user_global_id']).to eq(@user.global_id)
+    end
+
     it "should reject a short password on reset (LL-5617f4e17d)" do
       u = User.create
       u.generate_password('oldpass1')
@@ -1430,6 +1455,34 @@ describe Api::UsersController, :type => :controller do
       expect(b2).to eq(b)
       expect(u.settings['preferences']['home_board']['key']).to_not eq(b.key)
       expect(b2.instance_variable_get('@sub_id')).to eq(u.global_id)
+    end
+
+    # Decision H3 (docs/task-management/2026-12-07_org-home-board-library.md): signup with a start code
+    # that names a library the new account may keep does not wait for the full copy. The response
+    # carries no start_progress (which routes/index.js and routes/register.js track before finishing
+    # signup), and the copy is listed as a pending signup copy instead. RED before the fix.
+    it "does not make signup wait for a start code's full home board copy" do
+      o = Organization.create
+      s = User.create
+      b = Board.create(user: s, public: true)
+      o.process({:home_board_key => b.key}, {updater: s})
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'symbol_library' => 'arasaac', 'home_board_key' => b.key})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_bg_copy', 'start_code' => code)}
+      json = assert_success_json
+      expect(json['user']['start_progress']).to eq(nil)
+      expect(json['user']['pending_signup_copies'].keys).to include(b.key)
+    end
+
+    # CHARACTERIZATION (passes before the fix): no library, signup still gets the shallow-clone job.
+    it "still hands signup the start code's home board job when the code names no library" do
+      o = Organization.create
+      s = User.create
+      b = Board.create(user: s, public: true)
+      o.process({:home_board_key => b.key}, {updater: s})
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'home_board_key' => b.key})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_shallow_copy', 'start_code' => code)}
+      json = assert_success_json
+      expect(json['user']['start_progress']).to_not eq(nil)
     end
 
     it "should omit beta_program_access when org disables default for start code registrations" do
