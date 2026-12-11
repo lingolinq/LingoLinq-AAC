@@ -2729,7 +2729,7 @@ var editManager = EmberObject.extend({
                  "nothing was stored". A full copy's job writes the home board
                  itself, so this PUT's own answer still carries the old one (or
                  none) until utils/org_home_copy.js reloads the user. */
-              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state() }).then(function(stored_id) {
+              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state(), library: swap_library, board_id: old_board.get('id') }).then(function(stored_id) {
                 LingoLinq.store.findRecord('board', stored_id).then(function(board) {
                   resolve(board);
                 }, function(err) {

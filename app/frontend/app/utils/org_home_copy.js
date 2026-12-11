@@ -2,6 +2,8 @@ import RSVP from 'rsvp';
 import progress_tracker from './progress_tracker';
 import i18n from './i18n';
 import { owner_gone } from './live_service';
+import modal from './modal';
+import { is_protected_library, symbol_library_label } from './symbol-access';
 
 /* THE END OF AN ORG HOME-BOARD PICK (edit_manager.js#copy_board, the org branch of
    `links_copy_as_home`; docs/task-management/2026-12-07_org-home-board-library.md).
@@ -23,7 +25,16 @@ export function finish_org_home_copy(user, before_id, report_progress, opts) {
   var job = user.get('home_board_progress');
   if(!job || !job.status_url) {
     var stored_id = user.get('preferences.home_board.id');
-    return stored_id ? RSVP.resolve(stored_id) : RSVP.reject(failed());
+    if(!stored_id) { return RSVP.reject(failed()); }
+    // The server stored its copy inline: for a protected library that means the library was not kept.
+    // `stored_id !== opts.board_id`: an answer still carrying the board we sent is this device's own copy of
+    // the save (offline), not the server's, so nothing is known yet.
+    // A notice that cannot be shown (modal.flash throws before the app has set modal up) must not stop the pick:
+    // this runs inside copy_board's save callback, where a throw leaves the caller's promise unsettled.
+    if(stored_id !== opts.board_id) {
+      try { notice_library_not_kept(opts.library); } catch(e) { console.warn('home board library notice not shown', e); }
+    }
+    return RSVP.resolve(stored_id);
   }
   return new RSVP.Promise(function(resolve, reject) {
     var done = false;
@@ -55,4 +66,25 @@ export function finish_org_home_copy(user, before_id, report_progress, opts) {
     });
     if(done) { progress_tracker.untrack(track_id); }
   });
+}
+
+/* THE CHOSEN LIBRARY WAS NOT KEPT (docs/task-management/2026-12-08_org-pick-trial-notice.md; Traci, 2026-12-07).
+   The server answers an org home-board pick without a job when it made the linked shallow clone, which keeps the
+   board's original pictures. For a default library that is what was asked for. For a protected library (PCS,
+   SymbolStix, LessonPix) it means the person may not keep it on a copy: User#home_copy_library needs PURCHASED
+   premium symbols (LessonPix: those or the person's own LessonPix account), and trial access does not count.
+   Every other library gets a full copy as a job. Choosing the board again once that changes schedules the full
+   copy (User#copy_to_home_board replaces a shallow-clone home when a library is to be kept). Shown once, where
+   the pick resolves, and sticky: a caller's own success toast would otherwise replace it at once. */
+export function notice_library_not_kept(library) {
+  if(!is_protected_library(library)) { return false; }
+  var name = symbol_library_label(library);
+  var text = null;
+  if(library === 'lessonpix') {
+    text = i18n.t('org_home_lessonpix_not_kept', "This home board is using its original pictures for now. It can switch to LessonPix pictures once premium symbols are purchased or a LessonPix account is connected for this account. After that, choose your organization's board as the home board again.");
+  } else {
+    text = i18n.t('org_home_library_not_kept', "This home board is using its original pictures for now. It can switch to %{library} pictures once premium symbols are purchased for this account. After that, choose your organization's board as the home board again.", {library: name});
+  }
+  modal.notice(text, true, true);
+  return true;
 }

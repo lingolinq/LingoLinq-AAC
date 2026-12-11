@@ -11118,13 +11118,12 @@ video.button_image {
       &:hover { opacity: 1; background: rgba(0,0,0,0.08); }
     }
 
+    // A worded button ("Got It", an action): floated so the message wraps around it instead of running under it.
+    // The -32px right margin reaches into the 44px right padding (sized for .close) to sit 12px from the edge.
     .btn[data-dismiss='alert'] {
-      margin: 0;
-      float: none;
-      position: absolute;
-      top: 50%;
-      right: 12px;
-      transform: translateY(-50%);
+      margin: 0 -32px 4px 10px;
+      float: right;
+      position: static;
       font-size: 14px;
       padding: 4px 10px;
       border-radius: 8px;
