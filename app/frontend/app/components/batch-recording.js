@@ -51,7 +51,7 @@ export default Component.extend({
     const options = (modalService && modalService.getSettingsFor && modalService.getSettingsFor(template)) ||
                     (modalService && modalService.settingsFor && modalService.settingsFor[template]) ||
                     this.get('model') || {};
-    this.set('model', options);
+    this.set('model', options); this.set('for_user_id', this.starting_person()); // before the dropdown renders
   },
 
   didInsertElement() {
@@ -65,7 +65,7 @@ export default Component.extend({
     this.set('category', null);
     this.set('supervisees', supervisees);
     this.set('custom_phrase', null);
-    this.set('for_user_id', this.get('model.user.id'));
+    this.set('for_user_id', this.starting_person());
     if (supervisees.length === 0 && !this.get('model.user')) {
       this.set('model.user', app_state.get('currentUser'));
       this.set('for_user_id', 'self');
@@ -463,6 +463,13 @@ export default Component.extend({
     this._upload_token = null;
   },
 
+  // Who the dialog is for, as the dropdown names them (user-select.js): 'self' for the signed-in person. With nothing
+  // selected when it renders, the dropdown picks "me" itself, whoever the dialog was opened for.
+  starting_person() {
+    const id = this.get('model.user.id');
+    return id && id === app_state.get('currentUser.id') ? 'self' : id;
+  },
+
   // The person in "Recording For" changed: what shows as recorded is theirs, so the last person's recordings come
   // off every phrase before the new ones load (align_repository only adds). A sound on a button stays: it is the
   // board's, whoever it is for. So does a phrase that was added and not yet recorded.
@@ -482,12 +489,9 @@ export default Component.extend({
       emberSet(cat, 'phrases', A(kept));
     });
     this.count_totals();
-    const open = this.get('phrase');
-    if (open && emberGet(open, 'custom') && !this.get('category.phrases').includes(open)) {
-      this.set('phrase', null);
-    } else if (open && emberGet(open, 'sound.unloaded')) {
-      this.send('select_phrase', emberGet(open, 'id')); // loads it
-    }
+    // Back to the list: a recorder left up here would cover this person's own recording (audio-recorder.hbs). Not
+    // during an upload, which closing the phrase would drop.
+    if (!this.get('uploading')) { this.set('phrase', null); }
     this.load_recordings(true);
   },
 

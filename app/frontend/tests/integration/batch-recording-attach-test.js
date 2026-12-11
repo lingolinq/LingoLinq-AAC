@@ -513,6 +513,54 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(rows_named('good morning').length, 0);
   });
 
+  // From a communicator's Recordings page (controllers/user/recordings.js), which passes that person in.
+  var open_for = async function(owner, options) {
+    await render(hbs`<ModalContainer />`);
+    owner.lookup('service:modal').open('batch-recording', options);
+    await settled();
+  };
+  var ann = function() { return EmberObject.create({id: '1_2', user_name: 'ann'}); };
+
+  QUnit.test('Message Bank opened from a communicator\'s page is for that communicator', async function(assert) {
+    var bank = function(id, text, phrase) { return saved_recording(id, text, 'https://example.com/' + id + '.mp3', ['bank:greetings:' + phrase]); };
+    as_supporter(this.owner, {'1_1': [bank('s30', 'hello', 'p1')], '1_2': [bank('s31', 'goodbye', 'p2')]});
+    swap(persistenceTarget(), 'ajax', function(url) {
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}, {id: 'p2', text: 'goodbye'}]}]}]);
+    });
+    await open_for(this.owner, {user: ann(), recordings: [bank('s31', 'goodbye', 'p2')]});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'ann', 'the dropdown says so');
+    await click('.la-batch-recording-list-item');
+    assert.deepEqual([recorded('hello'), recorded('goodbye')], [[false], [true]], 'it shows their recordings');
+    await click(rows_named('hello')[0]);
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_2', 'and records for them');
+  });
+
+  QUnit.test('opened for yourself, Recording For says me', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner);
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me');
+  });
+
+  QUnit.test('Record Message from a communicator\'s page records for that communicator', async function(assert) {
+    as_supporter(this.owner, {});
+    await open_for(this.owner, {user: ann(), recordings: null, single: true});
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_2');
+  });
+
+  QUnit.test('changing the person goes back to the list, so the recorder never covers their recording', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {'1_1': sams(), '1_2': [saved_recording('s32', 'cat', 'https://example.com/s32.mp3', ['board_buttons:tester/home:3'])]});
+    ready_recorder();
+    await open_phrase(this.owner, two_phrases);
+    await record_for('ann');
+    assert.deepEqual(recorded('cat'), [true], 'the list shows their recording');
+    await click(rows_named('cat')[0]);
+    assert.ok(button_by_text('Clear Sound'), 'and opening it shows it');
+  });
+
   var record_again = async function(id) {
     var recorder = contentGrabbersTarget().soundGrabber.controller;
     recorder.set('model.pending_sound', true);
