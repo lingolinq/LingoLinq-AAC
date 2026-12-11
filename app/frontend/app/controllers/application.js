@@ -1115,7 +1115,7 @@ export default Controller.extend({
       }
       editManager.process_for_displaying();
     },
-    clear_overrides: function() {
+    clear_overrides: function() { if(blocks_old_copy(this.get('board.model'), redraw_board(this.get('board'), this.appState))) { return; } // saves the whole board (models/board.js clear_overrides)
       if(this.get('board.model.permissions.edit')) {
         this.get('board.model').clear_overrides().then(function() {
           editManager.process_for_displaying();
@@ -1309,7 +1309,7 @@ export default Controller.extend({
         include_other_boards: include_other_boards
       });
     },
-    shareBoard: function() {
+    shareBoard: function() { if(blocks_old_copy(this.get('board.model'), redraw_board(this.get('board'), this.appState))) { return; } // sharing saves the whole board (components/share-board.js)
       var _this = this;
       this.appState.assert_source().then(function() {
         modal.open('share-board', {board: _this.get('board.model')});
@@ -2614,3 +2614,4 @@ export default Controller.extend({
 import { set_word_prediction } from '../utils/word_prediction_pref';
 
 import { same_person } from '../utils/backend_user_id';
+import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds

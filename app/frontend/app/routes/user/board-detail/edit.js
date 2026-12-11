@@ -133,5 +133,5 @@ export default Route.extend({
 // a device copy would sync back over any newer version on the server with no conflict check
 // (services/persistence.js#sync_changed).
 export function refuse_device_copy(boardDetailController) {
-  return boardDetailController.get('served_from_device') ? boardDetailController._blocked_on_device_copy() : false;
+  return (boardDetailController.get('served_from_device') || boardDetailController.get('served_stale')) ? boardDetailController._blocked_on_device_copy() : false; // a device copy, or an old memory copy
 }

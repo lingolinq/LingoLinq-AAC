@@ -423,6 +423,37 @@ describe Api::SearchController, :type => :controller do
       expect(JSON.parse(response.body)['error']).to eq('Download did not finish (recv_error)')
     end
 
+    # 504, not 400: a sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+    it "should report a download that ran out of time part way as a timeout" do
+      token_user
+      stub_proxy_request(body: '0123456789', return_code: :operation_timedout)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should report a server that never answered as a timeout" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :operation_timedout))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should still answer 400 when the server could not be reached" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :couldnt_connect))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(400)
+      expect(JSON.parse(response.body)['error']).to eq('Bad file, 0')
+    end
+
     it "should accept a download that finished" do
       token_user
       stub_proxy_request(return_code: :ok)
@@ -672,6 +703,86 @@ describe Api::SearchController, :type => :controller do
       url = "http://www.example.com/pic.png:"
       req = FakeRequest.new(200, "image/png", url * 2, {'Location' => url})
       expect(controller.get_url_in_chunks(req)).to eq(['image/png', url * 2])
+    end
+
+    # The callbacks run inside libcurl (Ethon's Curl.easy_perform). A redirect must end the transfer through
+    # libcurl (an :abort from on_body), not by leaving the block, so the transfer finishes and Typhoeus gets the
+    # handle back (typhoeus easy_factory.rb, on_complete -> Typhoeus::Pool.release).
+    describe "with a real request to a local server" do
+      def serve_once(response)
+        server = TCPServer.new('127.0.0.1', 0)
+        thread = Thread.new do
+          sock = server.accept
+          while (line = sock.gets) && line != "\r\n"; end
+          sock.write(response)
+          sock.close
+        end
+        [server, thread]
+      end
+
+      def pooled_handles
+        Typhoeus::Pool.send(:easies).length
+      end
+
+      it "returns the redirect and hands the curl handle back for a Location header with a body" do
+        body = '<html>moved</html>' * 50
+        server, thread = serve_once("HTTP/1.1 301 Moved\r\nLocation: http://www.example.com/pic.png\r\nContent-Type: text/html\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
+
+      it "returns the redirect and hands the curl handle back for a 302 with a Link header" do
+        body = 'moved'
+        server, thread = serve_once("HTTP/1.1 302 Found\r\nLink: <http://www.example.com/pic.png>; rel=\"alternate\"\r\nContent-Type: text/html\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
+
+      it "stops downloading a redirect's body" do
+        total = 64.megabytes
+        chunk = 'x' * 64.kilobytes
+        sent = 0
+        server = TCPServer.new('127.0.0.1', 0)
+        thread = Thread.new do
+          sock = server.accept
+          while (line = sock.gets) && line != "\r\n"; end
+          sock.write("HTTP/1.1 301 Moved\r\nLocation: http://www.example.com/pic.png\r\nContent-Type: text/html\r\nContent-Length: #{total}\r\nConnection: close\r\n\r\n")
+          sent += sock.write(chunk) while sent < total
+        rescue Errno::EPIPE, Errno::ECONNRESET
+          # expected: the client hung up
+        ensure
+          sock&.close
+        end
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 20)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(thread.join(20)).to eq(thread)
+        expect(sent).to be < total
+      ensure
+        thread&.kill
+        server&.close
+      end
+
+      it "still returns an image and hands the curl handle back" do
+        body = "\x89PNG".b + ('x' * 500)
+        server, thread = serve_once("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n".b + body)
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/ok", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['image/png', body])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
     end
   end
   
