@@ -1527,7 +1527,7 @@ describe('editManager', function() {
         editManager.setup(board);
         board.set('model.buttons', [Object.assign({id: 4}, attrs)]);
         board.set('ordered_buttons', [[Button.create(Object.assign({id: 4}, attrs))]]);
-        return begin_dialog_edit(editManager);
+        return begin_dialog_edit(editManager, 4);
       };
       var type = function(key, values) {
         values.forEach(function(value) {
@@ -1584,7 +1584,7 @@ describe('editManager', function() {
         var visit = open({label: 'dog'});
         end_dialog_edit(editManager, visit);
         editManager.change_button(4, {label: 'cat'});
-        visit = begin_dialog_edit(editManager);
+        visit = begin_dialog_edit(editManager, 4);
         type('label', ['w', 'wolf']);
         end_dialog_edit(editManager, visit);
         editManager.change_button(4, {label: 'cow'});
@@ -1593,6 +1593,25 @@ describe('editManager', function() {
           editManager.undo();
           expect(cell().get('label')).toEqual(label);
         });
+      });
+
+      it("leaves alone a picture that arrives on another button while it is open", function() {
+        editManager.setup(board);
+        var buttons = [{id: 4, label: 'dog'}, {id: 5, label: 'cup'}, {id: 6, label: 'hat'}];
+        board.set('model.buttons', buttons.map(function(b) { return Object.assign({}, b); }));
+        board.set('ordered_buttons', [buttons.map(function(b) { return Button.create(Object.assign({}, b)); })]);
+        var visit = begin_dialog_edit(editManager, 4);
+        type('label', ['wolf']);
+        // the automatic symbol writes its picture with no undo step (editManager.lucky_symbols)
+        board.get('ordered_buttons')[0][1].set('image_id', 'img_cup');
+        board.get('model.buttons')[1].image_id = 'img_cup';
+        editManager.change_button(6, {image_id: 'img_hat'}); // a picked picture's upload landing
+        end_dialog_edit(editManager, visit);
+        editManager.undo();
+        expect(cell().get('label')).toEqual('dog');
+        expect(board.get('ordered_buttons')[0][1].get('image_id')).toEqual('img_cup');
+        expect(board.get('ordered_buttons')[0][2].get('image_id')).toEqual('img_hat');
+        expect(board.get('model.buttons').map(function(b) { return [b.label, b.image_id]; })).toEqual([['dog', undefined], ['cup', 'img_cup'], ['hat', 'img_hat']]);
       });
 
       it("ends when the history is cleared", function() {

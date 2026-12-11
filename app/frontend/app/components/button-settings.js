@@ -107,7 +107,7 @@ export default Component.extend({
     this.onClosing = function() { self.send('closing'); };
     var opts = this.get('model');
     var button = opts && opts.button;
-    if (!button) { return; } this.set('undo_visit', begin_dialog_edit(editManager)); // before anything here changes the button
+    if (!button) { return; } this.set('undo_visit', begin_dialog_edit(editManager, button.id)); // before anything here changes the button
     button.load_image('remote');
     button.load_sound('remote');
     this.set('board', opts.board);
@@ -310,10 +310,10 @@ export default Component.extend({
     this._super(...arguments);
     this.onClose = null;
     this.onOpening = null;
-    this.onClosing = null;
+    this.onClosing = null; var visit = this.get('undo_visit'); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
     if (this.get('model') && this.get('model.id')) {
       this._symbol_for_new_label(); this._runClosing();
-    } var visit = this.get('undo_visit'); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
+    }
   },
 
   labelChanged: observer('model.label', function() {
