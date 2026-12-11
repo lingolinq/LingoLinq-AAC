@@ -717,6 +717,30 @@ describe Api::SearchController, :type => :controller do
         server&.close
       end
 
+      it "stops downloading a redirect's body" do
+        total = 64.megabytes
+        chunk = 'x' * 64.kilobytes
+        sent = 0
+        server = TCPServer.new('127.0.0.1', 0)
+        thread = Thread.new do
+          sock = server.accept
+          while (line = sock.gets) && line != "\r\n"; end
+          sock.write("HTTP/1.1 301 Moved\r\nLocation: http://www.example.com/pic.png\r\nContent-Type: text/html\r\nContent-Length: #{total}\r\nConnection: close\r\n\r\n")
+          sent += sock.write(chunk) while sent < total
+        rescue Errno::EPIPE, Errno::ECONNRESET
+          # expected: the client hung up
+        ensure
+          sock&.close
+        end
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 20)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(thread.join(20)).to eq(thread)
+        expect(sent).to be < total
+      ensure
+        thread&.kill
+        server&.close
+      end
+
       it "still returns an image and hands the curl handle back" do
         body = "\x89PNG".b + ('x' * 500)
         server, thread = serve_once("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n".b + body)
