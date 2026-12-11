@@ -51,3 +51,7 @@ own loss of Safari pictures), shares queued offline, live updates (they send onl
 
 - Red: the two new speech tests fail on develop's `speecher.js`; 11 of 13 `translate_locale_batch` examples fail on
   develop's `word_data.rb`.
+- Green after merging develop's app code: 314 passed, 0 failed, 8 skipped (existing) under
+  `--filter "/device_address|stashes|speecher|utterance|scanner/"`; 143 RSpec examples, 0 failures; lint gate new=0.
+- Falsification: with develop's `speecher.js`, the three new speech tests fail.
+- Red-team review of the final code: no Critical or High; its findings are fixed or listed above.
