@@ -70,3 +70,17 @@ fingerprint; fingerprint of the file name only; an order-blind fingerprint; neve
 released on failure; join never released; json joined; type not in the join name; proxy not gated; protected pictures not
 gated; gate not released on failure; gate using the larger limit.
 `store-url-queue-test.js` also pins the platform: an earlier test leaves another device type behind in a wide run.
+
+## Before and after (2026-12-11)
+Same harness, 50 ms round trip, no bandwidth limit, one run at a time. "Before" is the new branch with develop's
+`services/persistence.js`. First sync, seconds; every run saved every board and picture with no errors:
+| Account | Device profile | Before | After |
+|---|---|---|---|
+| 2,104 pictures | Android Chrome | 138, 134, 134 | 47, 47, 45 |
+| 2,104 pictures | desktop Chrome | 46, 46, 45 | 24, 26, 25 |
+| supervisor of 3, 735 pictures | Android Chrome | 48 | 20 |
+| supervisor of 3, 735 pictures | desktop Chrome | 20 | 14 |
+While syncing: the longest page stall was 126 ms before and 90 ms after; a board request answered in about 115 ms both
+times. Simulated phones on a fast computer: whether a low-end Android phone stays smooth at 3 is for the #1314 round.
+
+Adversarial review of the code (982888686): no findings.
