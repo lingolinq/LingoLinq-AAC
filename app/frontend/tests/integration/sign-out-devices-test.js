@@ -59,7 +59,7 @@ QUnit.module('Integration | sign-out-devices', function(hooks) {
     await click(confirm);
     assert.deepEqual(buttons(), ['Close']);
     assert.dom('[role="status"]').includesText('Signing out');
-    assert.strictEqual(document.activeElement.id, 'sign_out_devices_close', 'the keyboard is still in the window');
+    assert.strictEqual(document.activeElement.id, 'sign-out-devices-title', 'the keyboard is still in the window');
     answer.resolve({ signed_out: 1, failed: 0 });
     await settled();
     assert.dom('[role="status"]').includesText('Your other devices are signed out');
@@ -92,7 +92,7 @@ QUnit.module('Integration | sign-out-devices', function(hooks) {
     this.answer = () => RSVP.resolve({ signed_out: 1, failed: 0 });
     await click(confirm);
     assert.strictEqual(this.calls, 3);
-    assert.dom('[role="status"]').exists();
+    assert.dom('[role="status"]').includesText('Your other devices are signed out');
     assert.dom('[role="alert"]').doesNotExist();
   });
 });

@@ -45,14 +45,14 @@ export default Component.extend({
     sign_out() {
       var _this = this;
       if(_this.get('status') == 'working') { return; }
-      // The button pressed goes away, so the keyboard moves to the one that stays
-      var stays = document.getElementById('sign_out_devices_close');
-      if(stays) { stays.focus(); }
+      // The button pressed goes away. The keyboard moves to the title, where a held Enter presses nothing.
+      var title = document.getElementById('sign-out-devices-title');
+      if(title) { title.focus(); }
       _this.set('status', 'working');
       var finish = function(status) {
         if(_this.isDestroyed || _this.isDestroying) {
           // Closed before the answer came
-          if(status == 'failed') { modal.error(i18n.t('sign_out_devices_failed_closed', "Some of your devices may still be signed in. You can remove them in My Devices, on your account page.")); }
+          if(status == 'failed') { modal.error(i18n.t('sign_out_devices_failed_closed', "Some of your devices may still be signed in. You can remove them in My Devices, on your account page."), false, false, {timeout: 8000}); }
           return;
         }
         _this.set('status', status);
