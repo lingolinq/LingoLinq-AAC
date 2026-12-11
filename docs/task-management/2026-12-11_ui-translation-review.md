@@ -21,6 +21,16 @@ reviewers were least sure of:
   `sync_picture_warning_many` (a number directly before a noun), `sync_role_liked_board`, `sync_starred_boards`.
 - All languages: `board_level`, `telemetry_org_desc`, `modify_linked_communicator_boards`, `board_activations`.
 
+## Privacy and consent wording corrected
+
+Wrong before this branch; corrected to match the English with Traci's approval (2026-12-11):
+
+- `privacy_sharing_ai_vendors`: zh and zh_TW said "anonymized" for "pseudonymized", fr said "anonymized" for "scrubbed",
+  and de said "deletion" where the English is about retention.
+- `eu_ai_consent_modal_how_it_works`: zh and zh_TW said "without your consent" for "without this consent".
+- `pp_user_data_1_pre` (fr): "login records" for usage logs.
+- `privacy_sharing_ai` (pl): the therapist acts on request, where the English says they ask for it.
+
 ## How it was checked
 
 - One agent per language (ja and ga shared one) read each string against its English and where the app uses it. A second
@@ -37,9 +47,6 @@ reviewers were least sure of:
 
 - Not every string uses the agreed word: about 740 in German still say "Board" or "Home-Board", about 400 in zh and 450
   in zh_TW say a plain 板, and about 300 in Irish say clár. All are understandable.
-- Privacy and consent wording that was wrong before this branch and is left for a person to decide:
-  `privacy_sharing_ai_vendors` (zh, zh_TW, fr, de), `eu_ai_consent_modal_how_it_works` (zh, zh_TW),
-  `pp_user_data_1_pre` (fr) and `privacy_sharing_ai` (pl).
 - `supervisee_sync_failed` puts the name in the English default text (`services/persistence.js`), so a translation never
   shows it.
 
