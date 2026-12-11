@@ -45,3 +45,35 @@ unsaved change the comparison does not know about). An upload for another button
 undone with the visit; Redo brings it back. `clear_history` (entering edit mode, switching boards) ends the visit.
 
 Mutation that must fail the tests: never start the visit.
+
+## First review, and what it led to
+
+An adversarial review of `0c2d2969b` found nothing blocking. Fixed from it: a visit's undo step now covers only the
+dialog's own button (a picture arriving on another button meanwhile was taken away too), and the dialog's two hooks have
+tests. It also named two older bugs in Undo. Traci asked for both to be checked and, if real, fixed here. A second
+adversarial pass tried to disprove them; both are real, and share a cause with four more: **the copies undo and redo put
+back leave out things Save reads.**
+
+| Bug | Before (browser unless noted) |
+|---|---|
+| "Hide Until Level" on button 3, then edit button 1 and Undo | button 3's level lost; Redo does not restore it (both views) |
+| Values edited in place (video start time, level rules) | Undo does not reverse them (read in code; unit test) |
+| Level paint, then Undo, Save (Modern) | every button saved hidden, also when all had `hidden: false` stored |
+| Level preview, then Save, no Undo (Modern) | every button with no stored `hidden` saved hidden |
+| Translated board: edit button 4, edit button 1, Undo | both labels lost (both views) |
+| Language tab: type a Spanish word, edit button 1, Undo | the Spanish word lost (both views) |
+
+Controls: the language edit saves without Undo; the level paint without Undo hides nothing when `hidden: false` is stored.
+
+Fixes: `edit_snapshots.js` `complete_copy` (called by `clone_state`) carries the missing values, takes the real `hidden`
+from under a level preview, and copies nested values; `redraw_level_preview` draws the preview again after undo and redo;
+`apply_preview_level` keeps `hidden` as true or false, never undefined; Modern does not relabel from the stored words while
+editing.
+
+Verified: browser 20 of 20 (`--project=editor-undo`) plus the four translated-board probes, which are not in the repo.
+
+Not fixed: opening Button Settings marks a button as having no levels, so painting a level on it afterwards is dropped at
+Save (read in code by the reviewer, not run).
+
+The edit lost right after opening edit mode (from #1488) was also measured: 28 of 28 edits saved, with server answers up to
+8 s late. Only a script typing the instant the field appears loses one. Left alone.

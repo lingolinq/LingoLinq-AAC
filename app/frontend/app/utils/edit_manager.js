@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1308,7 +1308,7 @@ var editManager = EmberObject.extend({
         raw.pending_sound = false;
         // board-detail speak grid adds this plain bool; Button defines it as a
         // computed — passing it into create clobbers the computed (Ember 3.28+).
-        delete raw.display_as_hidden;
+        delete raw.display_as_hidden; complete_copy(btn, raw);
         var b = editManager.Button.create(raw, {board: board});
         if(b.get('board') != board || (b.get('pending_image') || b.get('pending_sound'))) { alert('blech!'); }
         b.set('id', (btn.get && typeof btn.get === 'function') ? btn.get('id') : btn.id);
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1805,7 +1805,7 @@ var editManager = EmberObject.extend({
             // Stash original hidden once so clear_preview_levels can
             // restore untagged buttons we're about to gray out.
             if(button._preview_original_hidden === undefined) {
-              button._preview_original_hidden = button.get('hidden');
+              button._preview_original_hidden = !!button.get('hidden'); // a stored undefined would read as not kept yet, and the button would stay hidden
             }
             button.apply_level(level);
             var mods = button.get('level_modifications');

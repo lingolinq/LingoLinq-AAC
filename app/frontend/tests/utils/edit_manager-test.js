@@ -1519,6 +1519,102 @@ describe('editManager', function() {
       });
     });
 
+    // The copies undo and redo put back have to hold everything Save reads from a button
+    // (docs/task-management/2026-12-11_button-settings-undo.md).
+    describe("other buttons' unsaved work", function() {
+      var tile = function(idx) { return board.get('ordered_buttons')[0][idx]; };
+      var start = function() {
+        editManager.setup(board);
+        board.set('preview_levels_mode', false);
+        board.set('model.buttons', [{id: 1, label: 'apple'}, {id: 2, label: 'ball'}]);
+        board.set('ordered_buttons', [[Button.create({id: 1, label: 'apple'}), Button.create({id: 2, label: 'ball'})]]);
+      };
+      var edit_and_undo = function() {
+        editManager.change_button(2, {label: 'bat'});
+        editManager.undo();
+      };
+      var saved = function(idx) { return editManager.process_for_saving().buttons[idx]; };
+
+      it("keeps a level set in Button Settings, through undo and redo", function() {
+        start();
+        tile(0).setProperties({level_style: 'basic', hidden_level: 3});
+        edit_and_undo();
+        expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+        editManager.redo();
+        expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+      });
+
+      it("does not keep 'no levels' for a button that never had any", function() {
+        start();
+        tile(0).set('level_style', 'none');
+        edit_and_undo();
+        expect(tile(0).get('level_style')).toEqual(undefined);
+      });
+
+      it("keeps 'no levels' for a button whose levels were removed", function() {
+        start();
+        tile(0).setProperties({level_style: 'none', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}});
+        edit_and_undo();
+        expect(saved(0).level_modifications).toEqual(null);
+      });
+
+      it("keeps words typed in another language, and its own copy of them", function() {
+        start();
+        var words = [{locale: 'es', code: 'es', label: 'manzana'}];
+        tile(0).setProperties({translations: words, translations_hash: {es: {label: 'manzana'}}});
+        edit_and_undo();
+        emberSet(words[0], 'label', 'changed');
+        expect(saved(0).translations).toEqual([{locale: 'es', code: 'es', label: 'manzana'}]);
+      });
+
+      it("undoes a setting that is edited in place", function() {
+        start();
+        tile(0).set('video', {id: 'abc', popup: true, start: '5'});
+        editManager.save_state();
+        tile(0).set('video.start', '30');
+        editManager.undo();
+        expect(tile(0).get('video')).toEqual({id: 'abc', popup: true, start: '5'});
+        editManager.redo();
+        expect(tile(0).get('video.start')).toEqual('30');
+      });
+
+      it("keeps a label edited on a translated board", function() {
+        start();
+        board.get('model').set('contextualized_buttons', function() { return [{id: 1, label: 'apple'}, {id: 2, label: 'ball'}]; });
+        editManager.change_button(1, {label: 'avocado'});
+        edit_and_undo();
+        expect(editManager.find_button(1).get('label')).toEqual('avocado');
+      });
+
+      // The level preview hides buttons for show only.
+      [undefined, false, true].forEach(function(hidden) {
+        it("leaves hidden as it was after undo and redo in a level preview, for hidden " + hidden, function() {
+          start();
+          tile(0).set('hidden', hidden);
+          board.setProperties({preview_levels_mode: true, preview_level: 1});
+          editManager.apply_preview_level(1);
+          editManager.change_button(2, {label: 'bat'});
+          editManager.undo();
+          expect(tile(0).get('hidden')).toEqual(true);
+          editManager.clear_preview_levels();
+          expect(!!tile(0).get('hidden')).toEqual(!!hidden);
+          board.setProperties({preview_levels_mode: true, preview_level: 1});
+          editManager.apply_preview_level(1);
+          editManager.redo();
+          editManager.clear_preview_levels();
+          expect(!!tile(0).get('hidden')).toEqual(!!hidden);
+        });
+      });
+
+      it("shows buttons with no hidden value again after a level preview", function() {
+        start();
+        editManager.apply_preview_level(1);
+        editManager.apply_preview_level(2);
+        editManager.clear_preview_levels();
+        expect(saved(0).hidden).toEqual(false);
+      });
+    });
+
     // Button Settings writes to the button on the board before change_button runs
     // (docs/task-management/2026-12-11_button-settings-undo.md).
     describe("a visit to Button Settings", function() {

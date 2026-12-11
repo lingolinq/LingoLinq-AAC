@@ -2847,7 +2847,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     var appState = this.get('app_state');
     var board = this.get('model');
     var ob = this.get('ordered_buttons');
-    if(!appState || !board || !ob || !ob.length) { return; }
+    if(!appState || !board || !ob || !ob.length || this.get('edit_mode')) { return; } // the editor's own labels are the ones being edited
     var cap = !!(appState.get('capitalizing') || appState.get('shift') || appState.get('caps_lock'));
     var history = this.get('stashes.working_vocalization') || [];
     var contextualized = board.contextualized_buttons(
