@@ -80891,6 +80891,11 @@ span.md-board-detail-modeling-btn--badge {
   gap: 10px;
 }
 
+/* Long buttons go on two lines on a phone instead of running off its left edge. */
+.md-modal-footer--wrap {
+  flex-wrap: wrap;
+}
+
 .md-modal-btn {
   display: inline-flex;
   align-items: center;

@@ -518,6 +518,17 @@ class Api::UsersController < ApplicationController
     end
   end
   
+  # Offered after a password change (components/sign-out-devices.js). Only for your own account, in
+  # your own full sign-in: never masquerading, modeling-only, or from a connected app.
+  def sign_out_other_devices
+    user = User.find_by_path(params['user_id'])
+    return unless allowed?(user, 'delete')
+    unless user == @api_user && !@true_user && full_sign_in?
+      return api_error 400, {error: 'not allowed'}
+    end
+    render json: user.sign_out_other_devices!(Device.find_by_global_id(@api_device_id), @token)
+  end
+
   def rename_device
     user = User.find_by_path(params['user_id'])
     return unless allowed?(user, 'edit')
