@@ -24,9 +24,10 @@ upload when you send feedback.", and the form is empty when you come back.
   (`:686`) then builds the Blob on the dying component and calls
   `modal.success("Recording attached...")`. The next form is a new component with empty state.
   That is the whole bug: the toast is true for an object nobody can reach any more.
-- Sign-out reloads the page on every path (`services/session.js` `reload`, `location.reload`),
-  so app-lifetime state is dropped on logout; a clip kept in a service cannot follow the
-  person to another account on a shared device.
+- Sign-out reloads the page, EXCEPT with `auth_spa_transition` on (off by default), where
+  `services/session.js` moves to `index` and calls app-state `clear_user_state` with no reload. A
+  clip in a service would reach the next account there, so `clear_user_state` resets it. (An
+  earlier version of this log said every path reloads; the review found that wrong.)
 - `window.LingoLinqBetaFeedbackRecordingActive` (`utils/speecher.js:434`) switches speech to a
   capturable path while recording. Keeping the recording running on a board is what makes
   Speak Mode audio land in the clip, which is the recording's stated purpose.
@@ -50,7 +51,8 @@ a floating element on a board, which #1404 removed on purpose.
   findings, checked with `eslint --stdin` on develop's file vs this branch's:
   develop 488/631/681/687/726/846/846:43; branch 386/506/644/644:43 (same rule, column,
   severity). The three missing ones are the `run()` calls that moved to the service and no
-  longer use `run`. The rows are not re-anchored in `.eslint-todo` without approval (Rule #0.14).
+  longer use `run`. The four rows were re-anchored
+  in `.eslint-todo` with Traci's approval; the gate then reports 0 new.
 - New tests in `tests/unit/components/beta-feedback-form-recording-test.js` (own file, so the
   existing test file's rows do not move), registered in `tests/test-helper.js`.
 - Targeted run (`ember test --path <test build> --filter "beta feedback"`, Node 22.23.5):
@@ -76,3 +78,15 @@ a floating element on a board, which #1404 removed on purpose.
     production build, where assertions are stripped.
 - Not tested: a real browser's own "Stop sharing" bar (simulated by the `ended` event), Safari,
   the installed apps (Cordova/Electron have no `getDisplayMedia` path offered here).
+
+## Adversary review (f2801eafc): nothing blocking, 2 Medium and 4 Low
+
+- Fixed: sign-out reset; Send or Remove during a recording bringing the clip back; a throwing
+  `start()` leaving "Recording..." stuck; upload results lost when the form is gone; the unrealistic
+  test fake.
+- Not fixed: no automatic stop at the 100 MB cap (new behaviour).
+- Two mistakes caught on the way. The sign-out reset was first appended after a `//` comment on the
+  same line, so it never ran, and lint and the tests stayed green because they called the service
+  directly; it is now tested through the real `clear_user_state`. And a mutant showed the upload test
+  passed without its fix, because the form was not destroyed yet when the upload ended.
+- Final run: `beta feedback` 24 of 24, `clear_user_state handoffs` 9 of 9. Each fix's mutant fails a test.
