@@ -434,7 +434,7 @@ var i18n = EmberObject.extend({
     }
   },
   t: function(key, str, options) {
-    var terms = str.match(/%{(\w+)}/g);
+    var terms = str.match(/%{(\w+)}/g), count_in_sentence = /%\{count\}/.test(str); // a sentence that says the count itself is not counted again below
     var value;
     var localized = false;
     if(i18n.langs && i18n.langs.preferred) {
@@ -485,7 +485,7 @@ var i18n = EmberObject.extend({
       str = str.replace(/%company_name%/g, LingoLinq.company_name);
     }
 
-    if(options && options.hash && options.hash.count !== undefined) {
+    if(options && options.hash && options.hash.count !== undefined && !count_in_sentence) {
       var count = options.hash.count;
       if(count && count.length && !options.hash.number) { count = count.length; }
       if(localized || str.match(/\|\|/)) {
