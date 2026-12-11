@@ -18,8 +18,8 @@ Edit button 4's label ("dog") in its tile label field, press Enter, Undo, Save, 
 | Basic | "dogx" | dog | dog (right) |
 | Basic | cleared | dog | dog (right) |
 
-Basic does not reproduce on develop b58bf1c12 with this flow. The handoff saw Basic fail on 0609e8912 with a flow
-whose exact steps were not kept; not chased further.
+**Corrected 2026-12-10: Basic does fail.** The two Basic rows above are what the first probe saw, but Basic fails too
+(see "Basic, revisited"). Why those first runs passed is not known.
 
 ## Fact sheet
 
@@ -42,8 +42,10 @@ whose exact steps were not kept; not chased further.
 - **Root cause.** Undo restores `ordered_buttons` but leaves `board.buttons` holding the edit. Modern's shift observer
   then copies the stale `board.buttons` labels back over the restored ones, so the editor shows and Save stores the
   edit. CONFIRMED.
-- **Basic.** Basic's controller is `controllers/board/index.js`, which has no such observer; the stale
-  `board.buttons` is still there but nothing copies it back during edit in this flow. CONFIRMED for the flow above.
+- **Basic (corrected 2026-12-10).** `find_button` (`edit_manager.js:1410`) overwrites the label of the button it returns
+  with the one from `board.contextualized_buttons`, so from the same stale `board.buttons`, unless the button is
+  `user_modified`. Many editor actions call it. CONFIRMED that the code does this and that the restored button object
+  goes from the old label to the edited one within 17 ms of Undo; which caller does it in each run was not captured.
 
 ## Proposal
 
@@ -101,3 +103,18 @@ drop the `board.buttons` restore from `undo`.
   go red under the first mutant, because without the restore `board.buttons` keeps what `change_button` wrote.
   Restored from a copy each time.
 - **Not run:** the full Ember suite (CI runs it).
+
+## Basic, revisited (2026-12-10)
+
+Session "1424" reported that Basic reproduces (issue #1492 section 1), against this log's first conclusion.
+
+- Their steps, on this branch with separate users (button 1, "dog" saved, reload, "cat", Undo): fix on, 6 of 6 saved
+  "dog"; fix off (`restore_board_buttons` a no-op), 5 of 5 runs where the edit registered saved "cat" (a sixth lost the
+  edit before Undo). That probe calls `find_button`, which can itself rewrite the label, so it was repeated without.
+- Real clicks only (`e2e/editor-undo.spec.js`): fix off, Basic "Undo of a label changed" and the new "stays undone
+  after going back into its field" both red, 2 runs of 2. Fix on, all 8 tests pass, 2 runs of 2.
+- Why the first probe's Basic runs passed on develop's code is not known.
+- **Separate, not fixed here:** shortly after edit mode opens, `board.buttons` is sometimes replaced by a new array with
+  the saved labels, which drops the edit from it (seen in several runs, from the event log; what replaces it was not
+  traced). It may be why an edit in the first moment is sometimes lost. Undo and Redo are no worse off for this fix: the
+  list was already stale before either ran.

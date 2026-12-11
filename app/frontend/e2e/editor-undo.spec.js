@@ -1,7 +1,8 @@
 // Board editor Undo and Redo change what Save stores (docs/task-management/2026-12-06_editor-undo-save.md).
 // Before the fix, Modern brought an undone label edit straight back (its shift observer relabels the
 // buttons from board.buttons, which undo did not put back), and an undone CLEARED label made Save drop
-// the button. Basic is covered as a guard. LOCAL dev stack only; users are synthetic.
+// the button. In Basic, find_button (utils/edit_manager.js) writes board.buttons' label onto the button
+// it returns, with the same result. LOCAL dev stack only; users are synthetic.
 // Seed first:  DB_USER=... bin/rails runner app/frontend/e2e/support/users-save-waits.rb
 // Run:         cd app/frontend && npx playwright test --project=editor-undo
 
@@ -100,6 +101,22 @@ for (const view of VIEWS) {
       await expect.poll(() => savedLabel(page, view), { timeout: 20_000 }).toBe('dog');
     });
   }
+
+  // Looking a button up writes its label again from board.buttons (edit_manager.js find_button), and going
+  // into and out of its label field looks it up, so the undone edit must not come back then either.
+  test(`${view.name}: the label stays undone after going back into its field`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await editLabel(page, view, 'dogx');
+    await view.undo(page);
+    await expect(page.locator(view.label(4))).toHaveValue('dog');
+    await page.locator(view.label(4)).click();
+    await page.locator(view.label(1)).click();
+    await page.waitForTimeout(500);
+    await expect(page.locator(view.label(4))).toHaveValue('dog');
+    await view.save(page);
+    await expect.poll(() => savedLabel(page, view), { timeout: 20_000 }).toBe('dog');
+  });
 
   test(`${view.name}: Redo after Undo is what Save stores`, async ({ page }) => {
     await signIn(page, view.user, 'users-save-waits.rb');
