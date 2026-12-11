@@ -1,11 +1,21 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
+import RSVP from 'rsvp';
 import LingoLinq from '../app';
 import BoardHierarchy from '../utils/board_hierarchy';
 import app_state from '../utils/app_state';
 import persistence from '../utils/persistence';
 import progress_tracker from '../utils/progress_tracker';
+
+// Rejects when a load takes longer than ms, so a load that never settles cannot hold the dialog.
+// A native timer, cleared on settle: a run-loop timer would hold every settled() in the tests.
+function within(ms, promise) {
+  return new RSVP.Promise(function(resolve, reject) {
+    const timer = setTimeout(function() { reject({ error: 'timed out' }); }, ms);
+    promise.then(resolve, reject).finally(function() { clearTimeout(timer); });
+  });
+}
 
 /**
  * Board Privacy Modal Component
@@ -16,6 +26,9 @@ import progress_tracker from '../utils/progress_tracker';
 export default Component.extend({
   modal: service('modal'),
   tagName: '',
+  // How long to wait for the button set before reading the live links instead, and then for those.
+  button_set_wait: 60000,
+  live_links_wait: 60000,
 
   init() {
     this._super(...arguments);
@@ -86,8 +99,9 @@ export default Component.extend({
         this.set('hierarchy', { error: true });
         return;
       }
-      const loadLiveLinks = () => BoardHierarchy.load_from_live_links(board, options);
-      return BoardHierarchy.load_with_button_set(board, options).then(function(hierarchy) {
+      const loadLiveLinks = () => within(this.get('live_links_wait'),
+        BoardHierarchy.load_from_live_links(board, Object.assign({ include_disabled_links: true }, options)));
+      return within(this.get('button_set_wait'), BoardHierarchy.load_with_button_set(board, options)).then(function(hierarchy) {
         return hierarchy || loadLiveLinks();
       }, loadLiveLinks).then((hierarchy) => {
         if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }

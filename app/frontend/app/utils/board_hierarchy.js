@@ -129,10 +129,31 @@ var BoardHierarchy = EmberObject.extend({
       board.load_button_set(true).then(function() {
         _this.set('boards_missing', null);
         _this.load_boards();
+        _this.restore_choices(all_boards);
       });
     }
     this.set('all_boards', all_boards);
     this.set('root', root_board);
+  },
+  // load_boards rebuilds every entry with its default tick, so a rebuild while the picker is on
+  // screen must put back what the person had ticked and opened. A board that was not listed
+  // before keeps its default. Unticks go last: ticking a closed board also ticks everything
+  // under it, and ticking any board ticks its parents.
+  restore_choices: function(earlier_boards) {
+    var earlier = {};
+    earlier_boards.forEach(function(b) { earlier[b.get('id')] = b; });
+    var wanted = this.get('all_boards').map(function(b) {
+      var before = earlier[b.get('id')] || b;
+      return {board: b, open: !!before.get('open'), selected: !!before.get('selected')};
+    });
+    wanted.forEach(function(want) { want.board.set('open', want.open); });
+    [true, false].forEach(function(selected) {
+      wanted.forEach(function(want) {
+        if(want.selected === selected && !!want.board.get('selected') !== selected) {
+          want.board.set('selected', selected);
+        }
+      });
+    });
   },
   root_deselected: computed('root.selected', function() {
     return !this.get('root.selected');
@@ -213,6 +234,20 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
   var buttons = [];
   var queue = [board];
   var missing_links = false;
+  // The copy flows leave out boards behind a disabled link; a caller whose server action
+  // reaches them (Board#update_privacy) passes include_disabled_links.
+  var skip_link = function(linked) {
+    return linked.link_disabled && !opts.include_disabled_links;
+  };
+  // Board lists leave `buttons` out (lib/json_api/board.rb, list_summary), and findRecord
+  // returns such a record from the store as it is. It would look like it links to nothing.
+  var load_full = function(record) {
+    if(record.get('buttons')) { return record; }
+    return record.reload().then(function() {
+      if(!record.get('buttons')) { missing_links = true; }
+      return record;
+    });
+  };
 
   var board_id_for = function(record) {
     return record && (record.get('global_id') || record.get('id'));
@@ -223,7 +258,7 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
   var collect_links = function(record) {
     var record_id = board_id_for(record);
     (record.get('linked_boards') || []).forEach(function(linked) {
-      if(linked.link_disabled) { return; }
+      if(skip_link(linked)) { return; }
       var linked_id = linked.id || linked.key;
       if(!record_id || !linked_id || !linked.key) { return; }
       buttons.push({
@@ -252,14 +287,14 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
     collect_links(record);
 
     var loads = (record.get('linked_boards') || []).map(function(linked) {
-      if(linked.link_disabled) { return RSVP.resolve(null); }
+      if(skip_link(linked)) { return RSVP.resolve(null); }
       var ref = linked_ref_for(linked);
       if(!ref || seen[ref]) { return RSVP.resolve(null); }
       if(!LingoLinq.store || typeof LingoLinq.store.findRecord !== 'function') {
         missing_links = true;
         return RSVP.resolve(null);
       }
-      return LingoLinq.store.findRecord('board', ref).then(function(linked_board) {
+      return LingoLinq.store.findRecord('board', ref).then(load_full).then(function(linked_board) {
         queue.push(linked_board);
       }, function() {
         missing_links = true;
