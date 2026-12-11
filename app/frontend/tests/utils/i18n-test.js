@@ -230,21 +230,6 @@ describe("i18n", function() {
       expect(i18n.t('horse', "horse", {hash: {count: 0}})).toEqual("0 horses");
       expect(i18n.t('horse', "horse", {hash: {count: 2}})).toEqual("2 horses");
     });
-    it("should choose the translated form for a count, and fill in the number", function() {
-      var langs = {preferred: 'zz', fallback: 'zz', zz: {
-        n_boards: "0 tableros || 1 tablero || %{n} tableros [[ 0 boards || 1 board || %{n} boards",
-        n_close: "0\u4e2a|| 1\u4e2a|| %{n}\u4e2a",
-        n_one_form: "%{n} tableros [[ %{n} boards"
-      }};
-      stub(i18n, 'langs', langs);
-      expect(i18n.t('n_boards', "board", {count: 0})).toEqual("0 tableros");
-      expect(i18n.t('n_boards', "board", {count: 1})).toEqual("1 tablero");
-      expect(i18n.t('n_boards', "board", {hash: {count: 5}})).toEqual("5 tableros");
-      expect(i18n.t('n_boards', "board", {count: ['a', 'b']})).toEqual("2 tableros");
-      expect(i18n.t('n_close', "board", {count: 1})).toEqual("1\u4e2a");
-      expect(i18n.t('n_close', "board", {count: 5})).toEqual("5\u4e2a");
-      expect(i18n.t('n_one_form', "board", {count: 5})).toEqual("5 tableros");
-    });
     it("should not add a number or a plural to a sentence that says the count itself", function() {
       expect(i18n.t('first', "Showing the first %{count} matches.", {count: 50})).toEqual("Showing the first 50 matches.");
       stub(i18n, 'langs', {preferred: 'zz', fallback: 'zz', zz: {first: "Los primeros %{count}. [[ Showing the first %{count} matches."}});
@@ -260,6 +245,42 @@ describe("i18n", function() {
     });
     it("should handle multiple parameters", function() {
       expect(i18n.t('something', "This is %{n} of %{m} for me!", {n: 5, m: 'ice cream'})).toEqual("This is 5 of ice cream for me!");
+    });
+
+    describe("count strings in a loaded language", function() {
+      var langs = null;
+      beforeEach(function() {
+        langs = i18n.langs;
+        i18n.langs = {preferred: 'es', fallback: 'es', es: {
+          n_boards: "0 tableros || 1 tablero || %{n} tableros [[ 0 boards || 1 board || %{n} boards",
+          suffixed: "0 planches || 1 planche || Cartes %{n} [[ 0 boards || 1 board || %{n} boards",
+          two_forms: "0 board 1 board || %{n} boards [[ 0 boards || 1 board || %{n} boards",
+          one_form: "%{n} eventos [[ %{n} events",
+          no_form: "tablero [[ board"
+        }};
+      });
+      afterEach(function() {
+        i18n.langs = langs;
+      });
+      it("should pick the form for the count and fill in the number", function() {
+        expect(i18n.t('n_boards', "board", {hash: {count: 0}})).toEqual("0 tableros");
+        expect(i18n.t('n_boards', "board", {hash: {count: 1}})).toEqual("1 tablero");
+        expect(i18n.t('n_boards', "board", {hash: {count: 2}})).toEqual("2 tableros");
+        expect(i18n.t('n_boards', "board", {hash: {count: 57}})).toEqual("57 tableros");
+        expect(i18n.t('suffixed', "board", {hash: {count: 5}})).toEqual("Cartes 5");
+      });
+      it("should accept the count as a list or a top-level option", function() {
+        expect(i18n.t('n_boards', "board", {hash: {count: [1, 2, 3]}})).toEqual("3 tableros");
+        expect(i18n.t('n_boards', "board", {hash: {count: []}})).toEqual("0 tableros");
+        expect(i18n.t('n_boards', "board", {count: 4})).toEqual("4 tableros");
+      });
+      it("should fall back to the last form when a translation is missing one", function() {
+        expect(i18n.t('two_forms', "board", {hash: {count: 5}})).toEqual("5 boards");
+      });
+      it("should fill in the number when there is only one form", function() {
+        expect(i18n.t('one_form', "event", {hash: {count: 5}})).toEqual("5 eventos");
+        expect(i18n.t('no_form', "board", {hash: {count: 5}})).toEqual("5 tablero");
+      });
     });
   });
 

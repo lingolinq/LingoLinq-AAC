@@ -820,7 +820,7 @@
   "n_people_use_this_home_board": "%{num} 人はこれをホーム ボードとして使用しています [[ %{num} people use this as their home board",
   "forks": "コピー [[ Copies",
   "popular_forks": "人気のコピー [[ Popular Copies",
-  "n_uses": "0 回使用 || 1 回使用 || %{n} 回使用 [[ 0 uses || 1 use || %{n} uses",
+  "n_uses": "0回使用 || 1回使用 || %{n}回使用 [[ 0 uses || 1 use || %{n} uses",
   "must_be_logged_for_board_state": "ボードの統計情報を確認するにはログインする必要があります [[ Must be logged in to see board stats",
   "board_copies": "ボードのコピー [[ Board Copies",
   "copies_explanation": "このボード %{board_key} は、あなたまたはあなたが監督する人によって 1 回以上コピーされています。これらのコピーのいずれかにアクセスするには、以下から見つけてください。 [[ This board, %{board_key}, has been copied one or more times by either you or someone you supervise. To access one of those copies, find it below.",

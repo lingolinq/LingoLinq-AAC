@@ -45,14 +45,13 @@ own loss of Safari pictures), shares queued offline, live updates (they send onl
 - Repaired strings in 9 locales: 12 with a lost or doubled placeholder, the rest showing a raw `% app_name%` (or the
   full-width form in Chinese).
 
-## D. Counted strings ("3 boards") in other languages
+## D. Counted strings
 
-- `utils/i18n.js` `t` filled in the number with `str.sub`, which in JavaScript is the HTML `<sub>` method, and split
-  the forms (`0 boards || 1 board || %{n} boards`) on a single `|`, so it picked the wrong one. CONFIRMED by the red
-  test: it returned `<sub>0 tableros </sub>`.
-- English too: a sentence that says `%{count}` itself was also counted ("50 Showing the first 50 matches.s"). `t` now
-  leaves such a sentence alone, and `i18n_generator.rb` no longer makes three forms of one (two keys repaired).
-- Repaired 69 locale values: lost or altered ` || ` separators, and those two sentences.
+- #1518 reached develop first with the same fix for "3 boards" in other languages (`i18n.count_form`). On merging, its
+  code and its spelling of the repaired strings were kept, and this branch's test of the same thing was dropped.
+- Still from this branch: a sentence that says `%{count}` itself was counted again ("50 Showing the first 50
+  matches.s", in English too). `t` now leaves such a sentence alone, `i18n_generator.rb` no longer makes three forms of
+  one, and the two such keys are repaired in every language.
 
 ## Progress
 
