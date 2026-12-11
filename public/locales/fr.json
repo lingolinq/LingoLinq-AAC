@@ -4709,7 +4709,7 @@
   "process": "processus [[ process",
   "paying": "payant [[ paying",
   "monthly": "mensuel [[ monthly",
-  "plus_one_time_extras": "+ _TR2 milliards $ US de frais uniques [[ + US$%{n} one-time fee",
+  "plus_one_time_extras": "+ %{n} $ US de frais uniques [[ + US$%{n} one-time fee",
   "process_one_time_extras": "(traiter des frais uniques de 25 $ US) [[ (process one-time US$25 fee)",
   "billing_after_trial": "les frais mensuels commencent après votre essai gratuit [[ monthly fee starts after your free trial",
   "reload_subscription_updated": "Rechargez, j'ai mis à jour mon compte [[ Reload, I've updated my account",

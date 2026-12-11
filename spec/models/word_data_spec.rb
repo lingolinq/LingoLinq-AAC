@@ -78,6 +78,99 @@ RSpec.describe WordData, :type => :model do
       expect(sent).to eq(['ordinary_ui_key'])
       expect(JSON.parse(written.string)['privacy_security_retention_children']).to eq(source['privacy_security_retention_children'])
     end
+
+    # Each placeholder goes to the translator as a marker (_TR1B_) and is swapped back after. Translators change
+    # the markers, so the swap must survive that, and a translation that lost one must not be saved (#1316).
+    describe "placeholders" do
+      def translate_with(source, &translator)
+        fn = Rails.root.join('public', 'locales', 'zz.json').to_s
+        written = StringIO.new
+        allow(File).to receive(:read).and_call_original
+        allow(File).to receive(:read).with(fn).and_return(JSON.generate(source))
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(fn, 'w').and_return(written)
+        allow(WordData).to receive(:puts)
+        allow(WordData).to receive(:query_translations) do |ref, *_|
+          ref.map { |obj| obj.merge(translation: translator.call(obj[:text])) }
+        end
+        nopes = WordData.translate_locale_batch('zz')
+        [JSON.parse(written.string), nopes]
+      end
+
+      {
+        'kept as sent' => '_TR1B_',
+        'without underscores' => 'TR1B',
+        'with a space inside' => '_ TR1B_',
+        'with a space before the last underscore' => '_TR1B _',
+        'in lower case' => '_tr1b_'
+      }.each do |name, marker|
+        it "should restore a marker that comes back #{name}" do
+          json, nopes = translate_with('limit' => '*** Up to %{limit} boards') { "Hasta #{marker} tableros" }
+          expect(json['limit']).to eq('Hasta %{limit} tableros [[ Up to %{limit} boards')
+          expect(nopes).to_not include('limit')
+        end
+      end
+
+      it "should restore markers next to text with no spaces, and several side by side" do
+        json, = translate_with('steps' => '*** Step %{n} of %{total}') { '第TR1B步_TR2B_' }
+        expect(json['steps']).to eq('第%{n}步%{total} [[ Step %{n} of %{total}')
+        json, = translate_with('pair' => '*** %{a} %{b}') { '_TR1B _TR2B_' }
+        expect(json['pair']).to eq('%{a} %{b} [[ %{a} %{b}')
+      end
+
+      it "should send and restore every app name, not only the first" do
+        sent = nil
+        json, = translate_with('app' => '*** %app_name% and %app_name% by %app_name_upper%') do |text|
+          sent = text
+          'TR1A y _TR1A_ de _ TR2A_'
+        end
+        expect(sent).to_not include('%app_name')
+        expect(json['app']).to eq('%app_name% y %app_name% de %app_name_upper% [[ %app_name% and %app_name% by %app_name_upper%')
+      end
+
+      {
+        'read as a number' => 'Hasta 8 mil millones de tableros',
+        'dropped' => 'Hasta tableros',
+        'changed to a marker that was never sent' => 'Hasta TR9B tableros',
+        'repeated' => 'Hasta TR1B de TR1B tableros'
+      }.each do |name, translation|
+        it "should leave the string in English when a marker is #{name}" do
+          source = {'limit' => '*** Up to %{limit} boards'}
+          json, nopes = translate_with(source) { translation }
+          expect(json).to eq(source)
+          # on the nopes list, so the rake task's loop ends instead of sending it again forever
+          expect(nopes).to include('limit')
+        end
+      end
+
+      {'kept' => ' _._ ', 'run into the text' => '_._', 'changed' => ' __ . _ '}.each do |name, separator|
+        it "should restore the separator of a counted string that comes back #{name}" do
+          json, = translate_with('count' => '*** one board || %{n} boards') { "un tablero#{separator}_TR1B_ tableros" }
+          expect(json['count']).to eq('un tablero || %{n} tableros [[ one board || %{n} boards')
+        end
+      end
+
+      it "should leave a counted string in English when its separator is dropped" do
+        source = {'count' => '*** one board || %{n} boards'}
+        json, nopes = translate_with(source) { 'un tablero, _TR1B_ tableros' }
+        expect(json).to eq(source)
+        expect(nopes).to include('count')
+      end
+
+      it "should accept a translation that repeats the app name, but not one that loses it" do
+        source = {'app' => '*** Welcome to %app_name%'}
+        json, = translate_with(source) { '_TR1A_: bienvenido a _TR1A_' }
+        expect(json['app']).to start_with('%app_name%: bienvenido a %app_name% [[')
+        json, = translate_with(source) { 'Bienvenido' }
+        expect(json).to eq(source)
+      end
+
+      it "should leave the string in English when a stray marker is left beside the right placeholders" do
+        source = {'limit' => '*** Up to %{limit} boards'}
+        json, = translate_with(source) { 'Hasta _TR1B_ tableros _TR9B_' }
+        expect(json).to eq(source)
+      end
+    end
   end
 
   describe "translate" do
