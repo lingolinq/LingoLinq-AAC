@@ -91,7 +91,7 @@ var utterance = EmberObject.extend({
             pre_substitution: original,
             auto_substitute: false,
             capitalized: original[0].capitalized,
-            image: original[original.length - 1].image, remote_image: original[original.length - 1].remote_image, // its online address (utils/device_address.js)
+            image: original[original.length - 1].image,
             label: str
           });
           _this.set('rawButtonList', rawList);
@@ -118,7 +118,7 @@ var utterance = EmberObject.extend({
             rawList.push({
               pre_substitution: original,
               auto_substitute: false,
-              image: original[original.length - 1].image, remote_image: original[original.length - 1].remote_image, // its online address (utils/device_address.js)
+              image: original[original.length - 1].image,
               label: str
             });
             _this.set('rawButtonList', rawList);
@@ -598,7 +598,7 @@ var utterance = EmberObject.extend({
       original_button.load_image('local').then(function(image) {
         image = image || original_button.get('image');
         if(image) {
-          emberSet(b, 'image', image.get('best_url')); emberSet(b, 'remote_image', image.get('personalized_url') || null); // shared in place of a device copy (utils/device_address.js)
+          emberSet(b, 'image', image.get('best_url'));
           emberSet(b, 'image_license', image.get('license'));
         }
       }, function() {
@@ -607,7 +607,7 @@ var utterance = EmberObject.extend({
       var applyLoadedSound = function(sound) {
         sound = sound || original_button.get('sound');
         if(sound) {
-          emberSet(b, 'sound', sound.get('best_url')); emberSet(b, 'remote_sound', sound.get('url') || null); // shared in place of a device copy (utils/device_address.js)
+          emberSet(b, 'sound', sound.get('best_url'));
           emberSet(b, 'sound_license', sound.get('license'));
         }
       };
@@ -1135,7 +1135,7 @@ var utterance = EmberObject.extend({
         if((_this.get('rawButtonList') || []).indexOf(entry) === -1) { return; }
         image = image || board_button.get('image');
         if(image && image.get) {
-          emberSet(entry, 'image', image.get('best_url')); emberSet(entry, 'remote_image', image.get('personalized_url') || null); // shared in place of a device copy (utils/device_address.js)
+          emberSet(entry, 'image', image.get('best_url'));
           _this.set_button_list();
         }
       }, function() {});

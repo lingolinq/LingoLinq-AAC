@@ -1,11 +1,10 @@
 /**
- * Addresses of copies saved on this device, and how to keep them out of anything that leaves it (the usage log,
- * a shared sentence, a live update to the people following a communicator).
+ * Addresses of copies saved on this device, and how to keep them out of the usage log.
  *
  * persistence.find_url (services/persistence.js) hands back either capabilities.storage.fix_url(local_url) (a file,
  * cdvfile, filesystem, Capacitor or local-filesystem address) or, on a device with no file storage, the stored
  * data: URI, so a whole picture or recording. The sentence box and the press object keep these, since they draw
- * and play from them; only the copies that leave the device are cleaned.
+ * and play from them; only the copy that is logged is cleaned.
  *
  * Not LingoLinq.remote_url (app.js): it treats every http://localhost address as local, which would also strip
  * dev's own http://localhost:5000 addresses.
@@ -31,16 +30,13 @@ export function shareable_address(url, persistence) {
 }
 
 var ADDRESS_FIELDS = ['image', 'sound', 'suggestion_image'];
-// The online address a sentence entry keeps beside its device copy (utils/utterance.js add_button). It is shared in
-// place of a device copy, which matters most for a data: copy: url_cache never maps one back.
-export var REMOTE_FIELDS = { image: 'remote_image', sound: 'remote_sound' };
 // Entries nest earlier entries: a modifier's additions, and the words an auto-substitution replaced.
 var NESTED_LISTS = ['modifications', 'pre_substitution'];
 
 /**
  * A copy of a button entry (a press object, or a sentence's button, with its nested entries) whose pictures and sounds
- * are shareable: a device copy becomes the entry's remote_image / remote_sound, else its url_cache remote address,
- * else it is left out. The remote_* fields themselves never leave the device. The entry itself is not changed.
+ * are shareable: a device copy becomes its url_cache remote address, else it is left out. The entry itself is not
+ * changed.
  * `persistence` defaults to window.persistence, which services/persistence.js sets.
  */
 export function without_device_addresses(entry, persistence) {
@@ -48,10 +44,8 @@ export function without_device_addresses(entry, persistence) {
   persistence = persistence || (typeof window !== 'undefined' && window.persistence) || null;
   var copy = Object.assign({}, entry);
   ADDRESS_FIELDS.forEach(function(field) {
-    var remote = REMOTE_FIELDS[field] && entry[REMOTE_FIELDS[field]];
-    if(REMOTE_FIELDS[field]) { delete copy[REMOTE_FIELDS[field]]; }
     if(!is_device_address(entry[field])) { return; }
-    var shared = (typeof remote === 'string' && remote && !is_device_address(remote)) ? remote : shareable_address(entry[field], persistence);
+    var shared = shareable_address(entry[field], persistence);
     if(shared) { copy[field] = shared; } else { delete copy[field]; }
   });
   NESTED_LISTS.forEach(function(list) {

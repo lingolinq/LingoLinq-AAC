@@ -539,7 +539,7 @@ var stashes = EmberObject.extend({
           type: 'share',
           timestamp: timestamp,
           user_id: user_id,
-          share: Array.isArray(obj.utterance) ? Object.assign({}, obj, {utterance: obj.utterance.map(function(b) { return without_device_addresses(b); })}) : obj // a queued share builds a shared sentence on the server
+          share: obj
         };
       } else if(obj.alert) {
         log_event = {

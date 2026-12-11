@@ -458,25 +458,6 @@ describe('utterance', function() {
       expect(appState.get('caps_lock')).toEqual(false);
       waitForSuggestionRefresh();
     });
-
-    // On a browser with no file storage (Safari, Firefox) the device copy is a data: URI, which url_cache never maps
-    // back, so the entry keeps the online address beside it for a shared sentence (utils/device_address.js).
-    it("should keep a picture's and a sound's online address beside the device copy", function() {
-      var original = {
-        load_image: function() { return Promise.resolve(EmberObject.create({best_url: 'data:image/png;base64,AAAA', personalized_url: 'https://example.com/cat.png'})); },
-        load_sound: function() { return Promise.resolve(EmberObject.create({best_url: 'data:audio/mpeg;base64,AAAA', url: 'https://example.com/cat.mp3'})); }
-      };
-      utterance.add_button(prepareRawButton({label: 'cat'}), original);
-      var entry = function() { return utterance.get('rawButtonList')[0] || {}; };
-      waitsFor(function() { return entry().remote_image && entry().remote_sound; });
-      runs(function() {
-        expect(entry().image).toEqual('data:image/png;base64,AAAA');
-        expect(entry().sound).toEqual('data:audio/mpeg;base64,AAAA');
-        expect(entry().remote_image).toEqual('https://example.com/cat.png');
-        expect(entry().remote_sound).toEqual('https://example.com/cat.mp3');
-      });
-      waitForSuggestionRefresh();
-    });
   });
 
   describe("speak_button", function() {
