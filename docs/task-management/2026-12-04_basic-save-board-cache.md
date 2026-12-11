@@ -991,6 +991,16 @@ under-5-minutes window with a recommendation to accept and said to proceed; trea
 - Correction to the public record: the posted `/review-pr` review rated the Basic finding Medium and approved; it is High. Posted
   with the fix's review; the PR description's "pre-existing" line for Basic is replaced.
 
+**2026-12-10, completeness check against the handoff (Traci asked for it before the merge):** develop merged again for the
+`addressable` bump (#1511; `security-scan` had failed on every PR), head 8b7e70839, CI 18 passed, 4 skipped, 0 failed.
+- In-app checks repeated on the final code, since the earlier runs predate the Basic gate: expectation-check.js PASS on both views (23
+  steps each, slowest 114 ms); edit-after-old-open.js PASS; basic-edit-old-copy.js PASS; revoke-check.js as before.
+- "While a home board stays" (handoff step 4), until now only unit-tested: home-stays-check.js PASS. The viewer's home board was the
+  owner's private board; access removed mid-session; the server answered 400 on all three reopens (+6, +12, +18 min) and the board
+  stayed on screen and in memory.
+- PR description: four functions it cited no longer exist (replaced when the waits were removed), the removed 1-second wait was still
+  listed as Fixed, and the dashboard overlay follow-up was missing. Corrected; every cited name now exists at HEAD.
+
 **RESUME HERE (2026-12-10):** check CI on the pushed head; merge #1470 when Traci says so; then the note to the Off Sync E2E session
 (changed download points) and the Priorities artifact. The older resume note below is done.
 
