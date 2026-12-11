@@ -73,10 +73,22 @@ Verdict on a8ad79c60: ship, no Critical or High. Each finding was checked in the
 2. Medium, a side effect of this fix: Next Phrase from a newly recordable phrase left the recorder up over the next
    phrase's own recording (`audio-recorder.hbs` shows a ready recorder first). Develop did this after any unrecorded
    phrase. Fixed in `audio-recorder.js` `hide_idle_recorder`; a recorder still recording stays up. Red first.
-3. Medium, already on develop since #1384, separate cause, not fixed here: recording a phrase with no button (Message
-   Bank, custom phrases) saves, then says it failed, because `save_to_button` runs without a `button_id`.
+3. Medium, already on develop since #1384, a separate cause: recording a phrase with no button (Message Bank, typed
+   phrases) saved, then said it failed. Left out at first; Traci asked on 12-10 to fix it here if real. It is: both
+   new tests failed on this branch, with the error shown twice per recording. #1384 dropped `save_to_button`'s
+   `button_id`/`board_id` check; restored.
 4. Low: no test for a sound that fails to load after moving on. Added.
 
 After these: 20 of 20 in the test file; the related groups 240 tests, 239 pass, 1 skip (existing), 0 fail; lint new=0.
 Mutations: letting Next hide a recorder that is recording, and marking the current phrase on a failed load, each
-turned exactly its test red. The browser run above was on a8ad79c60, before items 1 and 2.
+turned exactly its test red.
+
+Browser, re-run on the final code (same setup): from "cat" (no file), Next Phrase shows "dog"'s own recording; a
+typed phrase is recorded with no error; nothing is written to the board behind the editor. Item 1 (a just-failed
+upload) and the Message Bank page have automated tests only.
+
+### Follow-up issue draft (not filed)
+
+**Title:** Batch Recording: a phrase you add does not appear in the list
+**Body:** In Batch Recording, "Add another phrase", type one, Add: it is not listed until you go back and open the
+list again (seen in the browser). `add_phrase` in `batch-recording.js` uses `push`, which Ember does not see.

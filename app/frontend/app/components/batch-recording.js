@@ -505,8 +505,9 @@ export default Component.extend({
 
   // Names the phrase the recording was made for: the person can move to another phrase before the save
   // returns, and the recording must not follow them. A caller with no phrase means the current one.
+  // A typed phrase or a Message Bank one has no button: its recording is already saved, so there is nothing to do.
   save_to_button(sound, phrase = this.get('phrase')) {
-    if (!phrase) { return; }
+    if (!phrase || !emberGet(phrase, 'button_id') || !emberGet(phrase, 'board_id')) { return; }
     const sound_id = sound.get('id');
     // The recorder can report the same recording twice; one save is in flight or done per recording.
     if (sound_id && (emberGet(phrase, 'saved_sound_id') === sound_id || emberGet(phrase, 'saving_sound_id') === sound_id)) { return; }

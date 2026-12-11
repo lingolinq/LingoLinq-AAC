@@ -303,6 +303,43 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.true(document.body.textContent.includes('unexpected error loading the recorded audio'), 'the first phrase says it did not load');
   });
 
+  // A phrase the person typed, and every Message Bank phrase, has no button: its recording is saved and tagged,
+  // and there is nothing to put on a board.
+  var record_without_a_button = async function(id) {
+    var errors = [];
+    swap(modalUtil, 'error', function(text) { errors.push(text); });
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    var sound = fake_sound(id);
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', sound);
+    recorder.set('model.pending_sound', false);
+    await settled();
+    return {tag: sound.get('tag'), errors: errors, board_saves: board_puts().length};
+  };
+
+  QUnit.test('recording a typed phrase, which has no button, shows no error', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner, null, [saved_recording('s12', 'good morning', null, ['board_buttons:tester/home'])]);
+    await click('.la-batch-recording-back-btn');
+    await click(Array.from(document.querySelectorAll('.la-batch-recording-list-item')).find(function(b) { return b.textContent.includes('good morning'); }));
+    assert.deepEqual(await record_without_a_button('s13'), {tag: 'board_buttons:tester/home', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
+  QUnit.test('recording a Message Bank phrase, which has no button, shows no error', async function(assert) {
+    swap(persistenceTarget(), 'ajax', function(url, opts) {
+      ajax_calls.push({url: url, opts: opts});
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}]}]}]);
+    });
+    await render(hbs`<ModalContainer />`);
+    this.owner.lookup('service:modal').open('batch-recording', {user: EmberObject.create({id: '1_1'}), recordings: []});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    assert.deepEqual(await record_without_a_button('s14'), {tag: 'bank:greetings:p1', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.
   QUnit.test('while a recording uploads, Back is disabled and the recorder says it is uploading', async function(assert) {
     view_mode();
