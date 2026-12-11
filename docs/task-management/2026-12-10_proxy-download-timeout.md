@@ -9,7 +9,7 @@ Follow-up from the libcurl crash (`2026-11-29_libcurl-worker-crash.md`, PR #1514
 - **CONFIRMED (logs):** on dev, 2026-12-08 02:10 to 02:25 UTC, 14 proxy requests ended as 504 at Cloud Run's 300 s limit. Rails
   logged `Rack::Timeout::RequestTimeoutException` at `request.run` after about 300,000 ms: rack-timeout's 15 s came due, but
   it raises in the Ruby thread, which is inside curl and cannot see it until curl returns.
-- **What they waited on (CONFIRMED for the host, PLAUSIBLE for the mechanism):** 24 of that hour's 37 slow proxy requests were
+- **What they waited on (CONFIRMED for the host, PLAUSIBLE for the mechanism):** 25 of that hour's 36 slow proxy requests (over 20 s) were
   dev fetching its own pictures (`dev.lingolinq.com` or a relative `/images/` path). Dev was one instance with three single-thread
   workers, so proxies could hold every worker while waiting for that same server to answer. Staging had one such request.
 
