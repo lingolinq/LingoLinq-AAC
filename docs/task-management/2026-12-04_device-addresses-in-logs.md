@@ -44,8 +44,15 @@ own loss of Safari pictures), shares queued offline, live updates (they send onl
 - The check also covers ` || `, which separates the forms of a counted string. The app's name may repeat.
 - Repaired strings in 9 locales: 12 with a lost or doubled placeholder, the rest showing a raw `% app_name%` (or the
   full-width form in Chinese).
-- Not fixed: counted strings already saved without ` || ` (about 45). `utils/i18n.js` picks their form with
-  `str.sub`, which in JavaScript is the HTML method, so non-English counted strings look wrong either way.
+
+## D. Counted strings ("3 boards") in other languages
+
+- `utils/i18n.js` `t` filled in the number with `str.sub`, which in JavaScript is the HTML `<sub>` method, and split
+  the forms (`0 boards || 1 board || %{n} boards`) on a single `|`, so it picked the wrong one. CONFIRMED by the red
+  test: it returned `<sub>0 tableros </sub>`.
+- English too: a sentence that says `%{count}` itself was also counted ("50 Showing the first 50 matches.s"). `t` now
+  leaves such a sentence alone, and `i18n_generator.rb` no longer makes three forms of one (two keys repaired).
+- Repaired 69 locale values: lost or altered ` || ` separators, and those two sentences.
 
 ## Progress
 
@@ -55,3 +62,7 @@ own loss of Safari pictures), shares queued offline, live updates (they send onl
   `--filter "/device_address|stashes|speecher|utterance|scanner/"`; 143 RSpec examples, 0 failures; lint gate new=0.
 - Falsification: with develop's `speecher.js`, the three new speech tests fail.
 - Red-team review of the final code: no Critical or High; its findings are fixed or listed above.
+- Part D: 191 passed, 0 failed, 5 skipped (existing) under `--filter "/i18n|device_address|stashes|speecher/"`; both
+  new tests fail with develop's `i18n.js`. Locale specs: 156 examples, 0 failures.
+- The local lint gate shows one `no-orphaned-action` in develop's own `device-settings.js`. False: in a worktree that
+  plugin reads the main checkout's templates, which do not have the button yet.

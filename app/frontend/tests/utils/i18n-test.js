@@ -230,6 +230,26 @@ describe("i18n", function() {
       expect(i18n.t('horse', "horse", {hash: {count: 0}})).toEqual("0 horses");
       expect(i18n.t('horse', "horse", {hash: {count: 2}})).toEqual("2 horses");
     });
+    it("should choose the translated form for a count, and fill in the number", function() {
+      var langs = {preferred: 'zz', fallback: 'zz', zz: {
+        n_boards: "0 tableros || 1 tablero || %{n} tableros [[ 0 boards || 1 board || %{n} boards",
+        n_close: "0\u4e2a|| 1\u4e2a|| %{n}\u4e2a",
+        n_one_form: "%{n} tableros [[ %{n} boards"
+      }};
+      stub(i18n, 'langs', langs);
+      expect(i18n.t('n_boards', "board", {count: 0})).toEqual("0 tableros");
+      expect(i18n.t('n_boards', "board", {count: 1})).toEqual("1 tablero");
+      expect(i18n.t('n_boards', "board", {hash: {count: 5}})).toEqual("5 tableros");
+      expect(i18n.t('n_boards', "board", {count: ['a', 'b']})).toEqual("2 tableros");
+      expect(i18n.t('n_close', "board", {count: 1})).toEqual("1\u4e2a");
+      expect(i18n.t('n_close', "board", {count: 5})).toEqual("5\u4e2a");
+      expect(i18n.t('n_one_form', "board", {count: 5})).toEqual("5 tableros");
+    });
+    it("should not add a number or a plural to a sentence that says the count itself", function() {
+      expect(i18n.t('first', "Showing the first %{count} matches.", {count: 50})).toEqual("Showing the first 50 matches.");
+      stub(i18n, 'langs', {preferred: 'zz', fallback: 'zz', zz: {first: "Los primeros %{count}. [[ Showing the first %{count} matches."}});
+      expect(i18n.t('first', "Showing the first %{count} matches.", {count: 50})).toEqual("Los primeros 50.");
+    });
     it("should properly substitute variables", function() {
       expect(i18n.t('crab', "The crab is %{color}", {hash: {color: "yellow"}, hashTypes: {}})).toEqual("The crab is yellow");
       expect(i18n.t('crab', "The crab is %{color}", {hash: {color: "green"}, hashTypes: {}})).toEqual("The crab is green");
