@@ -8236,6 +8236,8 @@
   "system_settings_features_empty": "No features match your filters.",
   "system_settings_title": "System Settings",
   "system_settings_intro": "Manage system emails and feature flags for your organization.",
+  "system_settings_intro_pre": "Manage system emails and",
+  "system_settings_intro_em": "feature flags",
   "system_settings_search_orgs": "Search organizations",
   "system_settings_choose_org": "Choose an organization",
   "system_settings_tabs_label": "System settings sections",

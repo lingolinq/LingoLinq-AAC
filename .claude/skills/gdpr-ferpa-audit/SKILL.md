@@ -46,9 +46,11 @@ belongs to minors. This is a read-only finder: produce findings, never fix.
 - [ ] Backup retention respects deletion requests.
 
 ### FERPA / COPPA (minors and educational records)
-- [ ] Student records classified; educational-record access logged.
+- [ ] Student records classified; educational-record access logged, only where the law or a
+      signed customer agreement puts this duty on LingoLinq (otherwise examined, no finding).
 - [ ] Parental / separate consent mechanisms for under-13 users (`ai_consent` path).
-- [ ] Directory-information opt-out.
+- [ ] Directory-information opt-out, only where the law or a signed customer agreement puts this
+      duty on LingoLinq (otherwise examined, no finding).
 - [ ] COPPA written information security program (16 CFR 312.8(b); compliance date 2026-04-22, FR Doc.
       2025-05904): a designated coordinator, risk assessments at least annually, safeguards for the
       risks found, regular testing and monitoring, and evaluating and modifying the program at least
@@ -62,8 +64,10 @@ belongs to minors. This is a read-only finder: produce findings, never fix.
 
 ## Severity mapping
 - **critical**: PII exposed without authentication; no deletion mechanism; identifiable data sent to an external model with no BAA and no scrub.
-- **high**: missing access controls; PII in logs; no retention policy; broken consent gate.
-- **medium**: incomplete data mapping; missing export format; partial scoping.
+- **high**: missing access controls current users can reach; PII in logs that leave the platform;
+  a broken consent gate on a live path.
+- **medium**: no retention policy; incomplete data mapping; missing export format; partial scoping.
+- The current stage caps all of these: see "What counts as a finding" in the privacy-auditor agent.
 - **low**: documentation gaps; minor scope issues.
 
 ## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)

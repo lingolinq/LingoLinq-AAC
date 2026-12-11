@@ -3,7 +3,7 @@ import i18n from './i18n';
 import modal from './modal';
 import { get as emberGet } from '@ember/object';
 import { board_view_route, opens_in_view_route } from './board_view';
-import { is_protected_board, route_refuses_local } from './board_revocation';
+import { board_missing, is_protected_board, route_refuses_local } from './board_revocation';
 import { CATALOG_ACCOUNT } from './board_prefetch_planner';
 
 // A board of the LingoLinq library account: the boards a person starts with (the default sidebar, the starter board,
@@ -157,11 +157,6 @@ export function within(promise, ms) {
 
 // The API's own "not found", at the HTTP status or in a 200 body. A proxy's bare 404 is not an answer
 // about this board.
-function board_missing(err) {
-  var body = (err && err.fakeXHR && err.fakeXHR.responseJSON) || (err && err.result) || {};
-  var status = (err && err.fakeXHR && err.fakeXHR.status === 404) ? 404 : body.status;
-  return status === 404 && !!body.error;
-}
 
 // The server says this session is over, at the HTTP status or in a 200 body.
 export function session_ended(err, session) {

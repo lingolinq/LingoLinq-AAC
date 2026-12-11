@@ -123,7 +123,7 @@ export default Route.extend({
     // routes/user/board-alt.js. We keep our own raw-JSON cache because
     // _build_from_raw needs the raw response shape (Ember Data hydration
     // is bypassed for speed on the plain-object render path).
-    var cached_raw = boardDetailCache.get(board_key);
+    var cached_raw = boardDetailCache.serve_cached(board_key); // the session copy at any age, checked in the background when old
     var cached_record = null;
     if (cached_raw) {
       cached_record = this.store.peekAll('board').find(function(b) {
@@ -134,7 +134,7 @@ export default Route.extend({
     if (cached_raw && cached_record && !cached_record.get('should_reload') && !this._session_known_dead(cached_raw)) { // item 9C: a dead session asks the server
       // Deep-clone so downstream consumers (normalize, _build_from_raw)
       // can mutate without poisoning the cached copy.
-      var cached_copy = JSON.parse(JSON.stringify(cached_raw));
+      var cached_copy = JSON.parse(JSON.stringify(cached_raw)); nav.stale = boardDetailCache.copy_is_old(board_key); mark_copy(cached_record, nav.stale); // older than the server, possibly: the write gate asks for the latest first
       _this.set('_raw_board_data', cached_copy);
       // Re-push the cached raw into the store. The original (pre-cache)
       // route always did fetch+push on every navigation, which kept the
@@ -624,7 +624,7 @@ export default Route.extend({
         this.stashes.persist('current_mode', 'default');
       }
       // Not `_board_nav`: a slow board shows the loading page, which exits this route mid-navigation.
-      controller.set('served_from_device', false);
+      controller.set('served_from_device', false); controller.set('served_stale', false);
     }
   },
   // A cache hit serves a board without asking the server. Offline, a board whose
@@ -656,12 +656,13 @@ export default Route.extend({
   // Network first with a timeout, then the device copy (#1213), all in order. Each step has ended before
   // the next starts, so no answer for this board can arrive after the page has moved on. `nav` stands
   // for this navigation: a superseded one may still be running, and must change nothing.
-  model: function(params) {
+  model: function(params, transition) {
     var _this = this;
     var board_key = this.modelFor('user').get('user_name') + '/' + params.boardname;
     // Read first: boardDetailCache.get treats an expired entry as gone.
     var nav = { board_key: board_key, memory_raw: boardDetailCache.peek(board_key), failures: [], served: false };
     this._board_nav = nav;
+    boardDetailCache.check_revisions(this.appState.get('currentUser')); // background, at most once per 5 minutes: utils/board_detail_cache.js _check_revisions
     return this._model_from_cache_or_server(params, nav).then(function(result) {
       if(!result || !result.error) {
         // A memory hit with no connection is a copy too, as far as its pictures go.
@@ -669,9 +670,14 @@ export default Route.extend({
       }
       return _this._serve_copy(nav).then(function(record) { return record || result; });
     }).then(function(result) {
-      if(_this._board_nav === nav) { _this._mark_device_copy(nav.served); }
+      if(_this._board_nav === nav) { _this._mark_device_copy(nav.served, !nav.served && !!nav.stale); }
       if(nav.answered) { delete _this._refused()[board_key]; }
       return result;
+    }).then(function(result) {
+      // Entering a top board holds the loading page until its whole set is cached (utils/board_set_entry.js), so
+      // folder taps after it need no request. Not for a copy served from the device, an error, or a board-to-board hop.
+      if(!result || result.error || nav.served || _this._board_nav !== nav || !is_set_entry(transition)) { return result; }
+      return wait_for_set(boardDetailCache, board_key).then(function() { return result; });
     });
   },
   // One attempt that ends itself. A new object each time: $.ajax changes the options it is given.
@@ -822,9 +828,29 @@ export default Route.extend({
   // The controller's flag is the one record of what is on screen: read by the notice, by
   // _finalize_board_display and by the actions that would save the board. Changed when a navigation
   // settles, so a tap that is still loading leaves the current board's flag alone.
-  _mark_device_copy: function(served) {
+  _mark_device_copy: function(served, stale) {
     var controller = this.controllerFor('user.board-detail', true);
-    if(controller) { controller.set('served_from_device', served); }
+    if(controller) { controller.set('served_from_device', served); controller.set('served_stale', !!stale); } // served_stale: an old memory copy, which opens for speaking only too
+  },
+  // Boards open from the cache at any age; when a background fetch is refused (utils/board_detail_cache.js _drop_refused_board),
+  // the board on screen leaves through this route's own path. A board the revisions check lists as revoked only leaves the cache.
+  init: function() {
+    this._super(...arguments);
+    var _this = this;
+    this._stop_refusals = boardDetailCache.on_refused(function(key, id, err) { _this._refused_in_background(key, id, err); });
+  },
+  willDestroy: function() {
+    if(this._stop_refusals) { this._stop_refusals(); this._stop_refusals = null; }
+    this._super(...arguments);
+  },
+  _refused_in_background: function(key, id, err) {
+    if(this.isDestroyed || this.isDestroying) { return; }
+    var controller = this.controllerFor('user.board-detail', true);
+    var model = controller && controller.get('model');
+    if(!model || typeof model.get !== 'function') { return; }
+    var on_screen = (key && model.get('key') === key) || (id && model.get('id') === id);
+    if(!on_screen) { return; }
+    if(err) { this.device_copy_fetch_failed(model.get('key'), err, model.get('id')); } // a refusal is judged as the route judges its own; a revoked board (no err) stays on screen until the next open: /tree's permission lags an unshare, so a reload fetched it again on every check
   }
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
@@ -833,3 +859,5 @@ import { DEVICE_COPY_WAIT_MS, DEVICE_READ_WAIT_MS, remaining_wait, board_kept_on
 import offline_shell from '../../utils/offline_shell';
 import { DEFAULT_WAIT_MS, wait_for_session_user } from '../../utils/session_user_wait';
 import { no_connection } from '../../utils/board_owner';
+import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, like the imports above, so the lint baseline rows keep their lines
+import { mark_copy } from '../../utils/old_copy_gate'; // last, like the imports above, so the lint baseline rows keep their lines

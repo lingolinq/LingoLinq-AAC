@@ -2,7 +2,7 @@ import EmberObject from '@ember/object';
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { observer } from '@ember/object';
-import { computed, get as emberGet } from '@ember/object';
+import { computed } from '@ember/object';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
 import LingoLinq from '../app';
@@ -200,21 +200,10 @@ export default Component.extend({
         (this.get('appState').get('sessionUser.user_name') && this.get('appState').get('sessionUser.user_name') === this.get('model.board.user_name'));
   }),
 
-  symbol_libraries: computed('current_user', function() {
-    const u = this.get('current_user');
-    const list = [];
-    list.push({ name: i18n.t('original_symbols', "Default symbols"), id: 'original' });
-    list.push({ name: i18n.t('use_opensymbols', "Opensymbols.org"), id: 'opensymbols' });
-    if (u && (emberGet(u, 'extras_enabled') || emberGet(u, 'subscription.extras_enabled'))) {
-      list.push({ name: i18n.t('use_lessonpix', "LessonPix symbol library"), id: 'lessonpix' });
-      list.push({ name: i18n.t('use_symbolstix', "SymbolStix Symbols"), id: 'symbolstix' });
-      list.push({ name: i18n.t('use_pcs', "PCS Symbols by Tobii Dynavox"), id: 'pcs' });
-    }
-    list.push({ name: i18n.t('use_twemoji', "Emoji icons (authored by Twitter)"), id: 'twemoji' });
-    list.push({ name: i18n.t('use_noun-project', "Noun Project black outlines"), id: 'noun-project' });
-    list.push({ name: i18n.t('use_arasaac', "ARASAAC free symbols"), id: 'arasaac' });
-    list.push({ name: i18n.t('use_tawasol', "Tawasol"), id: 'tawasol' });
-    return list;
+  // The libraries the selected user can use: what the full-copy buttons apply (the copy is swapped as them,
+  // User#copy_board_links). The single-board copies are checked against the caller in tweakBoard.
+  symbol_libraries: computed('current_user', 'current_user.enabled_protected_sources.[]', 'current_user.subscription.extras_enabled', function() {
+    return symbol_library_options(this.get('current_user'));
   }),
 
   user_board: observer('currently_selected_id', 'model.known_supervisees', function() {
@@ -244,10 +233,12 @@ export default Component.extend({
         const in_board_set = (user.get('stats.board_set_ids') || []).indexOf(_this.get('model.board.id')) >= 0;
         if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
         _this.set('current_user', user);
-        _this.set('symbol_library', user.get('preferences.preferred_symbols'));
+        // Preselect the preference only when the user can use it; a library missing from the list was
+        // submitted anyway and refused by the server without a word.
+        _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
         setTimeout(function() {
           if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
-          _this.set('symbol_library', user.get('preferences.preferred_symbols'));
+          _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
         }, 100);
         _this.set('loading', false);
         _this.set('in_board_set', !!in_board_set);
@@ -346,7 +337,9 @@ export default Component.extend({
       if (this.get('board_prefix') && name.indexOf(this.get('board_prefix')) !== 0) {
         name = this.get('board_prefix') + ' ' + name;
       }
-      const lib = this.get('symbol_library') || 'original';
+      // The library the server will really apply for this decision: a single-board copy is swapped as the
+      // caller (POST /boards/:id/swap_images), every other copy as the selected user (utils/symbol-access.js).
+      const lib = library_for_copy(decision, this.get('symbol_library') || 'original', this.get('current_user'), this.get('appState').get('sessionUser'));
       const payload = {
         action: decision,
         copy_board_source: this.get('model.board'),
@@ -378,3 +371,4 @@ export default Component.extend({
     }
   }
 });
+import { usable_symbol_library, symbol_library_options, library_for_copy } from '../utils/symbol-access';
