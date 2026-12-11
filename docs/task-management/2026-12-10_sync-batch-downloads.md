@@ -29,3 +29,35 @@ Do not build the group change. Next sync PR: plan item 1.3, more picture downloa
 harness at several limits. The installed Android app passes pictures over the native bridge, so its limit needs a real
 device or emulator measurement; Android Chrome, iOS and desktop do not wait on that. Then 1.8 (pictures fetched twice
 on a first sign-in).
+
+## Pictures at once: measured (2026-12-10 and 11)
+
+Harness: `e2e/sync-measure.spec.js`, shape core (62 boards, 2,104 pictures), production build of develop 69e38e10a with
+a temporary switch for `max_watchers` (not committed; patch and raw rows kept outside the repo). First sync, seconds:
+| At once | Android Chrome, 50 ms round trip | Desktop, 50 ms | Android Chrome, 200 ms |
+|---|---|---|---|
+| 1 | 137, 141, 137 | | 453 |
+| 3 | 48, 50, 47 | 49, 59 | 156 |
+| 4 | 34, 33, 34, 33 | | |
+| 6 | 23 to 31 | 23, 25, 25 | |
+0.8 Mbps link, Android Chrome: 739 (1), 733 (3), 733 (6), all pictures saved: bandwidth sets the time. That run moved
+73 MB for about 37 MB of pictures: the page's warm-up and the sync each fetched every picture (plan item 1.8).
+Runs at 1, 3 and 4 saved every picture. Limits: Playwright's phone profiles on this computer, not a phone; the
+harness's delay applies to every picture, which favours more at once; several runs shared the machine.
+
+## Failures at 6 are a file-name clash (CONFIRMED)
+
+At 6, most syncs missed 1 to 5 pictures (the next sync saved them). The error is the file write's own error event.
+`store_url_now` names a picture's file by the URL's character sum plus the first 20 characters of its file name
+(`services/persistence.js`, `local_system_filename`), so `...folder-38-23.png` and `...folder-38-32.png` get one file;
+saved at the same moment, one write fails, and at any limit the later picture replaces the earlier on the device.
+- Proof, same build, 12 syncs each at 6: today's naming 10 of 12 with failures; 80 characters instead of 20, 0 of 12.
+- Real data: 0 clashes among 20,125 picture URLs in the local dev database (uploads have unique names). Library symbol
+  URLs were thinly sampled (62), so a real clash, which would show the WRONG PICTURE offline, is not ruled out there.
+- Correction: an earlier "unique names" run (unique.jsonl) served the previous build, because `rake extras:assert_js`
+  must be run after EVERY Ember build (it copies frontend.js into app/assets/javascripts). Its rows are today's naming.
+  Check that the served script contains the change before trusting a run.
+
+## Recommendation (waiting on Traci)
+One PR: (1) a file name that is unique per URL for newly saved pictures; (2) desktop 3 to 6; Android in a browser 1 to
+3. Unchanged until measured on a device or emulator: the installed Android app (1) and iPhone and iPad (2). Then 1.8.
