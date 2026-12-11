@@ -360,6 +360,10 @@ snippet, claim) and ask it to try to REFUTE it against the code at `auditedSha`.
 verdict in the finding's `notes` as `adversary: confirmed|refuted|uncertain` with a one-line reason
 that meets Step 7b's rules, because `notes` are public once pushed. Keep the adversary's full
 reasoning in the private run record.
+Also ask the adversary whether the finding's severity fits the `Current stage:` line in `AGENTS.md`
+(Code Review Rules), and which severity it would give at that stage. Record that answer in the
+private run record and in the Step 6 report only. It is a recommendation: nothing is downgraded
+automatically, and only Scot changes a severity.
 - Adversary refutes with high confidence: annotate; recommend Scot drop or downgrade (do NOT
   auto-remove; Scot decides).
 - Adversary confirms: the finding stands as `open`, now independently verified.
@@ -395,6 +399,8 @@ is not part of this run; this run surfaces and verifies, it does not close.
 ## Step 6: Report (headline = open Critical/High, not a score)
 Present to Scot:
 - **Headline:** open **Critical** and **High** counts (decision 5.9.2). No 0-100 score.
+- **Stage fit:** of the new or regressed Critical and High findings, how many the adversary said fit
+  the current stage (Step 4), and the severity it recommended for each of the rest. Scot decides.
 - **Coverage verdict** from Step 2c, kept apart from the headline: full or partial, each finder's
   examined count against its total, live reads succeeded against the list, the standing limits, and
   the assistive-technology exclusion. Point Scot at the receipts in the private run record: a full

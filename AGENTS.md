@@ -50,11 +50,19 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   `data-bearing-paths` check scans the lines a PR adds under data-bearing paths (emails,
   phone numbers, SSN-shaped numbers, base64 image, audio or video `data:` URIs, binary
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
-  This rule is about what goes in, not a statement about what is there: Tier 1 handling
-  of dev and staging is unchanged.
-- **Node 22** (`.nvmrc`), **Ruby 3.4.4** (`.ruby-version`). No TypeScript conversion.
+  Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
+  unless data was copied into them from prod. If you find real user data there, stop
+  and tell Scot.
+- **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
+- **Freshness.** When an answer or change depends on how a library, framework, API, GitHub
+  Action, cloud service or AI model works now, search its official docs or changelog first,
+  without being asked, and say the URL and date checked. If you can't search, say it's
+  unverified.
+- **Docs vs code.** When these docs and the existing code disagree on a coding convention,
+  follow the existing code and list each mismatch in your final reply. When a legal,
+  compliance or security rule disagrees with the code, stop and ask.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP
   Secret Manager.
 - **Console access** in any deployed environment goes through `bin/audit_console`.
@@ -164,7 +172,8 @@ clinic brings real student or patient accounts). Anyone on the team may propose 
 changes nothing else, and it merges only with approval from a senior dev (Scot, Traci or
 Melissa) who did not write it. An agent may draft that PR but never approves or merges it. Reviewers judge against the copy on the PR's base branch, and a
 dated condition ("until about 2027-01-01") ends on its date. These rules sort PR review
-findings only; they do not change `/audit-run` or the findings register.
+findings and set how `/audit-run` finders rate NEW findings. They never change a finding already
+in the register: only Scot changes a recorded status or severity.
 
 Judge what this diff changes. The stage line rates issues that were already there. A
 defect the diff itself introduces is fix-before-merge at every stage when it breaks or
@@ -204,7 +213,15 @@ under "Judge what this diff changes" above, whichever item below it would otherw
   audit-trail gaps, disclosures) that do not meet the exposure test above.
 - Shared-device and multi-user-device issues while the stage says no shared devices.
 - Under-13 and school-account issues while the stage says adults only.
-- Polish: naming, style, a missing i18n key, extra tests for a low-risk path, refactors.
+- Polish: a missing i18n key, extra tests for a low-risk path, refactors.
+
+Drop, don't list: a finding that changes no behaviour and that no app user will see is
+not reported at all, not even as a Low follow-up. This covers wording, grammar and
+pluralization in internal text (code comments, docs, workflow and CI messages, team
+notifications such as Chat cards), naming and style preferences, and doc phrasing.
+User-facing app text, accessibility labels and i18n gaps are still follow-ups, and
+compliance or legal documents keep the compliance rules above. A review that drops any
+may say "N cosmetic nits dropped" in one line.
 
 List follow-ups as one line each. Write a full ready-to-file GitHub issue draft (a title,
 then what is wrong, where (`path:line`), why it can wait at the current stage, and the
@@ -240,4 +257,5 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`.
+`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
+never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).

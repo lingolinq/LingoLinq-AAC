@@ -1030,6 +1030,129 @@ describe('session', function() {
       session.confirm_authentication({access_token: 'fresh-token', user_name: 'bob', user_id: '1_1'});
       expect(session.get('invalid_token')).toEqual(false);
     });
+
+    /* Every sign-in path (password, Google pop-out, Google one-time token, Google account link)
+       comes through here, so the guard lives here (#1403). The code screen keeps the token itself
+       (login-form prompt_2fa.token), and the confirmed token is saved after the code is accepted. */
+    it('does not install a sign-in that is still waiting for its 2FA code', function() {
+      var persisted = null;
+      stub(sessionTarget(), 'persist', function(data) { persisted = data; return RSVP.resolve(); });
+      var stored = null;
+      stub(persistenceTarget(), 'store', function(type, data, key) { stored = key; return RSVP.resolve(); });
+      var stashed = [];
+      stub(stashesTarget(), 'persist', function(key) { stashed.push(key); });
+      stub(stashesTarget(), 'persist_object', function(key) { stashed.push(key); return RSVP.resolve(); });
+      stub(capabilities, 'access_token', 'earlier-token');
+      var done = false;
+      session.confirm_authentication({access_token: 'pending-token', user_name: 'bob', user_id: '1_1', missing_2fa: true}).then(function() { done = true; });
+      // Checked as the call returns: the pending-2FA path returns before the token is touched
+      // (services/session.js confirm_authentication). Waiting first let this app instance's own startup
+      // restore(), which ends in invalidate() and clears the shared token when nobody is signed in,
+      // land on a loaded CI runner and fail the check for a reason unrelated to this test.
+      expect(capabilities.access_token).toEqual('earlier-token');
+      waitsFor(function() { return done; });
+      runs(function() {
+        expect(persisted).toEqual(null);
+        expect(stored).toEqual(null);
+        expect(stashed).toEqual([]); // no auth_settings, prior_login or just_logged_in write
+      });
+    });
+  });
+
+  // Kept below the `.eslint-todo` rows above so they keep their lines.
+  describe("authenticate with 2FA", function() {
+    /* A SIGN-IN WAITING FOR ITS 2FA CODE IS NOT A SESSION. Saving it let a reload on the
+       "Confirm Login" screen restore a token the server only accepts for the code check, and the
+       app opened half signed in with no way back to the code prompt (#1403). */
+    it("should not save a sign-in that is still waiting for its 2FA code", function() {
+      stub(sessionTarget(), 'hashed_password', function(password) {
+        return RSVP.resolve(password);
+      });
+      stub(persistenceTarget(), 'ajax', function(url, args) {
+        return RSVP.resolve({
+          access_token: 'pending-token',
+          user_name: 'judy',
+          user_id: '1_1',
+          missing_2fa: true
+        });
+      });
+      var persisted = null;
+      stub(sessionTarget(), 'persist', function(data) {
+        persisted = data;
+        return RSVP.resolve();
+      });
+      var stored = null;
+      stub(persistenceTarget(), 'store', function(type, data, key) {
+        stored = key;
+        return RSVP.resolve();
+      });
+      // Outcome, not just the persist call: nothing writes the saved session by any route.
+      var stashed = null;
+      stub(stashesTarget(), 'persist_object', function(key, data) {
+        if(key == 'auth_settings') { stashed = data; }
+        return RSVP.resolve();
+      });
+      var result = null;
+      session.authenticate({
+        client_secret: 'aaaaa',
+        identification: 'judy',
+        password: 'nunya'
+      }).then(function(res) { result = res; });
+      waitsFor(function() { return result; });
+      runs(function() {
+        expect(result.missing_2fa).toEqual(true);
+        expect(result.access_token).toEqual('pending-token');
+        expect(persisted).toEqual(null);
+        expect(stashed).toEqual(null);
+        expect(stored).toEqual(null);
+      });
+    });
+  });
+
+  /* A SESSION'S MASQUERADE ENDS WITH IT (services/session.js _end_masquerade). The masquerade banner
+     shows while either field is set (controllers/application.js), so both are cleared. */
+  describe("masquerade ends with the session", function() {
+    it("invalidate clears who was masquerading as well as who was being viewed", function() {
+      stub(stashesTarget(), 'get_object', function(key, extra) {
+        if (extra && key === 'auth_settings') {
+          return null;
+        }
+      });
+      stub(stashesTarget(), 'flush', function() { return RSVP.resolve(); });
+      var setup = false;
+      stub(stashesTarget(), 'setup', function() { setup = true; });
+      stub(sessionTarget(), 'reload', function() { });
+      session.set('isAuthenticated', true);
+      session.set('access_token', 'asdf');
+      session.set('as_user_id', 'target-user');
+      session.set('original_user_name', 'admin-user');
+      app_state.set('sessionUser', null);
+      session.invalidate();
+      waitsFor(function() { return setup && !session.get('isAuthenticated'); });
+      runs(function() {
+        expect(session.get('as_user_id')).toEqual(null);
+        expect(session.get('original_user_name')).toEqual(null);
+      });
+    });
+
+    /* The teardown keeps another tab's saved login, and must still end THIS tab's masquerade:
+       clearing it only when it clears the saved login would leave it set exactly here. */
+    it("the teardown ends this tab's masquerade even when it keeps another tab's saved login", function() {
+      stub(stashesTarget(), 'get_object', function(key, extra) {
+        if (extra && key === 'auth_settings') {
+          return {access_token: 'other-tab-token', user_name: 'someone'};
+        }
+      });
+      var persisted = false;
+      stub(sessionTarget(), 'persist', function() { persisted = true; return RSVP.resolve(); });
+      session.set('access_token', 'this-tab-token');
+      session.set('as_user_id', 'target-user');
+      session.set('original_user_name', 'admin-user');
+      session._tear_down_dead_session();
+      expect(persisted).toEqual(false);
+      expect(session.get('as_user_id')).toEqual(null);
+      expect(session.get('original_user_name')).toEqual(null);
+    });
   });
 });
 

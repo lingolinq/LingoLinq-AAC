@@ -11,7 +11,8 @@ import {
 } from 'frontend/tests/helpers/jasmine';
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
-import { cancel_pending_media, when_media_settled, reset_pending_media } from '../../utils/pending_media';
+import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
+import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -19,6 +20,7 @@ import modal from '../../utils/modal';
 import stashes from '../../utils/_stashes';
 import contentGrabbers from '../../utils/content_grabbers';
 import persistence from '../../utils/persistence';
+import boardDetailCache from '../../utils/board_detail_cache';
 import progress_tracker from '../../utils/progress_tracker';
 import LingoLinq from '../../app';
 import EmberObject, { observer, set as emberSet } from '@ember/object';
@@ -1162,6 +1164,33 @@ describe('editManager', function() {
         });
       });
 
+      // The target folder is saved here, so its copy in the in-memory board cache is out of date; both pages read that
+      // cache first on the next open (routes/user/board-alt.js:43-46, routes/user/board-detail.js:145-146).
+      it("should drop the target folder's copy from the board cache after saving it", function() {
+        editManager.setup(board);
+        boardDetailCache.clear();
+        boardDetailCache.set({id: 'a/b', key: 'a/b', buttons: []});
+        boardDetailCache.set({id: '1_99', key: 'example/other', buttons: []});
+        var saved = false;
+        prepareMoveTargetBoard('a/b', {
+          permissions: {edit: true},
+          onSave: function() { saved = true; }
+        });
+
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var done = false;
+        editManager.move_button(a.get('id'), b.get('id')).then(function() { done = true; });
+        waitsFor(function() { return saved && done; });
+        runs(function() {
+          expect(boardDetailCache.peek('a/b')).toEqual(null);
+          expect(!!boardDetailCache.peek('example/other')).toEqual(true);
+          boardDetailCache.clear();
+        });
+      });
+
       it("should fail if the user has no view permissions", function() {
         editManager.setup(board);
         var matched = false;
@@ -1435,6 +1464,406 @@ describe('editManager', function() {
       editManager.clear_button(9124);
       expect(editManager.get('history').length).toEqual(1);
       expect(editManager.get('future').length).toEqual(0);
+    });
+
+    // change_button also writes each edit into board.buttons, which Modern's shift observer reads back
+    // over ordered_buttons (controllers/user/board-detail.js _apply_shift_to_ordered_buttons), so undo
+    // and redo must put board.buttons back too (docs/task-management/2026-12-06_editor-undo-save.md).
+    describe("board.buttons follows undo and redo", function() {
+      var labelOf = function(list, id) {
+        var found = (list || []).find(function(b) { return String(b.id) === String(id); });
+        return found ? found.label : 'missing';
+      };
+      var start = function(buttons) {
+        editManager.setup(board);
+        board.set('model.buttons', buttons.map(function(b) { return Object.assign({}, b); }));
+        board.set('ordered_buttons', [buttons.map(function(b) { return Button.create(Object.assign({}, b)); })]);
+      };
+
+      it("puts back a changed label, and redo brings it back", function() {
+        start([{id: 1, label: 'apple'}, {id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: 'dogx'});
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dogx');
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+        expect(board.get('ordered_buttons')[0][1].get('label')).toEqual('dog');
+        editManager.redo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dogx');
+        expect(labelOf(board.get('model.buttons'), 1)).toEqual('apple');
+      });
+
+      it("puts back a cleared label", function() {
+        start([{id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: ''});
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+      });
+
+      it("takes away a label added to a button that had none", function() {
+        start([{id: 4}]);
+        editManager.change_button(4, {label: 'cup'});
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual(undefined);
+      });
+
+      it("does not share objects between board.buttons and the stored copies", function() {
+        start([{id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: 'dogx'});
+        editManager.undo();
+        // focusing a label field starts a new undo step (components/label-field.js handleFocusIn)
+        editManager.clear_text_edit();
+        editManager.change_button(4, {label: 'dogz'});
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+      });
+    });
+
+    // The copies undo and redo put back have to hold everything Save reads from a button
+    // (docs/task-management/2026-12-11_button-settings-undo.md).
+    describe("other buttons' unsaved work", function() {
+      var tile = function(idx) { return board.get('ordered_buttons')[0][idx]; };
+      var start = function() {
+        editManager.setup(board);
+        board.set('preview_levels_mode', false);
+        board.set('model.buttons', [{id: 1, label: 'apple'}, {id: 2, label: 'ball'}]);
+        board.set('ordered_buttons', [[Button.create({id: 1, label: 'apple'}), Button.create({id: 2, label: 'ball'})]]);
+      };
+      var edit_and_undo = function() {
+        editManager.change_button(2, {label: 'bat'});
+        editManager.undo();
+      };
+      var saved = function(idx) { return editManager.process_for_saving().buttons[idx]; };
+
+      it("keeps a level set in Button Settings, through undo and redo", function() {
+        start();
+        tile(0).setProperties({level_style: 'basic', hidden_level: 3});
+        edit_and_undo();
+        expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+        editManager.redo();
+        expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+      });
+
+      it("does not keep 'no levels' for a button that never had any", function() {
+        start();
+        tile(0).set('level_style', 'none');
+        edit_and_undo();
+        expect(tile(0).get('level_style')).toEqual(undefined);
+      });
+
+      it("keeps 'no levels' for a button whose levels were removed", function() {
+        start();
+        tile(0).setProperties({level_style: 'none', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}});
+        edit_and_undo();
+        expect(saved(0).level_modifications).toEqual(null);
+      });
+
+      it("keeps words typed in another language, and its own copy of them", function() {
+        start();
+        var words = [{locale: 'es', code: 'es', label: 'manzana'}];
+        tile(0).setProperties({translations: words, translations_hash: {es: {label: 'manzana'}}});
+        edit_and_undo();
+        emberSet(words[0], 'label', 'changed');
+        expect(saved(0).translations).toEqual([{locale: 'es', code: 'es', label: 'manzana'}]);
+      });
+
+      it("undoes a setting that is edited in place", function() {
+        start();
+        tile(0).set('video', {id: 'abc', popup: true, start: '5'});
+        editManager.save_state();
+        tile(0).set('video.start', '30');
+        editManager.undo();
+        expect(tile(0).get('video')).toEqual({id: 'abc', popup: true, start: '5'});
+        editManager.redo();
+        expect(tile(0).get('video.start')).toEqual('30');
+      });
+
+      it("keeps a label edited on a translated board", function() {
+        start();
+        board.get('model').set('contextualized_buttons', function() { return [{id: 1, label: 'apple'}, {id: 2, label: 'ball'}]; });
+        editManager.change_button(1, {label: 'avocado'});
+        edit_and_undo();
+        expect(editManager.find_button(1).get('label')).toEqual('avocado');
+      });
+
+      // The level preview hides buttons for show only.
+      [undefined, false, true].forEach(function(hidden) {
+        it("leaves hidden as it was after undo and redo in a level preview, for hidden " + hidden, function() {
+          start();
+          tile(0).set('hidden', hidden);
+          board.setProperties({preview_levels_mode: true, preview_level: 1});
+          editManager.apply_preview_level(1);
+          editManager.change_button(2, {label: 'bat'});
+          editManager.undo();
+          expect(tile(0).get('hidden')).toEqual(true);
+          editManager.clear_preview_levels();
+          expect(!!tile(0).get('hidden')).toEqual(!!hidden);
+          board.setProperties({preview_levels_mode: true, preview_level: 1});
+          editManager.apply_preview_level(1);
+          editManager.redo();
+          editManager.clear_preview_levels();
+          expect(!!tile(0).get('hidden')).toEqual(!!hidden);
+        });
+      });
+
+      it("shows buttons with no hidden value again after a level preview", function() {
+        start();
+        editManager.apply_preview_level(1);
+        editManager.apply_preview_level(2);
+        editManager.clear_preview_levels();
+        expect(saved(0).hidden).toEqual(false);
+      });
+    });
+
+    // Button Settings writes to the button on the board before change_button runs
+    // (docs/task-management/2026-12-11_button-settings-undo.md).
+    describe("a visit to Button Settings", function() {
+      var cell = function() { return board.get('ordered_buttons')[0][0]; };
+      var open = function(attrs) {
+        editManager.setup(board);
+        board.set('model.buttons', [Object.assign({id: 4}, attrs)]);
+        board.set('ordered_buttons', [[Button.create(Object.assign({id: 4}, attrs))]]);
+        return begin_dialog_edit(editManager, 4);
+      };
+      var type = function(key, values) {
+        values.forEach(function(value) {
+          cell().set(key, value);
+          var change = {}; change[key] = value;
+          editManager.change_button(4, change);
+        });
+      };
+
+      it("is undone in one step, back to what was there when it opened, and redone in one step", function() {
+        var visit = open({label: 'dog'});
+        type('label', ['w', 'wo', 'wolf']);
+        type('vocalization', ['h', 'howl']);
+        cell().set('background_color', '#f00');
+        cell().set('hidden', true);
+        editManager.change_button(4, {vocalization: 'howl', background_color: '#f00'});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(cell().get('label')).toEqual('dog');
+        expect(cell().get('vocalization')).toEqual(undefined);
+        expect(cell().get('background_color')).toEqual(undefined);
+        expect(!!cell().get('hidden')).toEqual(false);
+        expect(board.get('model.buttons')[0].label).toEqual('dog');
+        editManager.redo();
+        expect(cell().get('label')).toEqual('wolf');
+        expect(cell().get('vocalization')).toEqual('howl');
+        expect(cell().get('hidden')).toEqual(true);
+      });
+
+      it("has its undo step from the first change, so leaving still asks about unsaved changes", function() {
+        open({label: 'dog'});
+        expect(editManager.get('history').length).toEqual(0);
+        type('label', ['w']);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("is undoable when the only change never went through change_button", function() {
+        var visit = open({label: 'dog'});
+        cell().set('hidden', true);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(!!cell().get('hidden')).toEqual(false);
+      });
+
+      it("makes no step when nothing was changed or sent", function() {
+        var visit = open({label: 'dog'});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      it("keeps the edits before and after it as their own steps", function() {
+        var visit = open({label: 'dog'});
+        end_dialog_edit(editManager, visit);
+        editManager.change_button(4, {label: 'cat'});
+        visit = begin_dialog_edit(editManager, 4);
+        type('label', ['w', 'wolf']);
+        end_dialog_edit(editManager, visit);
+        editManager.change_button(4, {label: 'cow'});
+        expect(editManager.get('history').length).toEqual(3);
+        ['wolf', 'cat', 'dog'].forEach(function(label) {
+          editManager.undo();
+          expect(cell().get('label')).toEqual(label);
+        });
+      });
+
+      it("leaves alone a picture that arrives on another button while it is open", function() {
+        editManager.setup(board);
+        var buttons = [{id: 4, label: 'dog'}, {id: 5, label: 'cup'}, {id: 6, label: 'hat'}];
+        board.set('model.buttons', buttons.map(function(b) { return Object.assign({}, b); }));
+        board.set('ordered_buttons', [buttons.map(function(b) { return Button.create(Object.assign({}, b)); })]);
+        var visit = begin_dialog_edit(editManager, 4);
+        type('label', ['wolf']);
+        // the automatic symbol writes its picture with no undo step (editManager.lucky_symbols)
+        board.get('ordered_buttons')[0][1].set('image_id', 'img_cup');
+        board.get('model.buttons')[1].image_id = 'img_cup';
+        editManager.change_button(6, {image_id: 'img_hat'}); // a picked picture's upload landing
+        end_dialog_edit(editManager, visit);
+        editManager.undo();
+        expect(cell().get('label')).toEqual('dog');
+        expect(board.get('ordered_buttons')[0][1].get('image_id')).toEqual('img_cup');
+        expect(board.get('ordered_buttons')[0][2].get('image_id')).toEqual('img_hat');
+        expect(board.get('model.buttons').map(function(b) { return [b.label, b.image_id]; })).toEqual([['dog', undefined], ['cup', 'img_cup'], ['hat', 'img_hat']]);
+      });
+
+      it("ends when the history is cleared", function() {
+        open({label: 'dog'});
+        editManager.clear_history();
+        editManager.change_button(4, {label: 'cat'});
+        editManager.clear_text_edit();
+        editManager.change_button(4, {label: 'cow'});
+        expect(editManager.get('history').length).toEqual(2);
+      });
+    });
+
+    // A picture or sound still uploading when the person presses undo or redo (utils/pending_media.js).
+    describe("during an upload", function() {
+      afterEach(function() { reset_pending_media(); });
+      var current = function(id) { return editManager.find_button(id); };
+
+      it("keeps the loading state on the button undo or redo rebuilt", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9301, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9301, {label: 'dog'});
+        var token = begin_pending_media(current(9301), 'pending_image', 'user');
+        editManager.undo();
+        expect(current(9301) === b).toEqual(false);
+        expect(current(9301).get('label')).toEqual('cat');
+        expect(current(9301).get('pending')).toEqual(true);
+        editManager.redo();
+        expect(current(9301).get('pending')).toEqual(true);
+        finish_pending_media(token, 'landed');
+        expect(current(9301).get('pending')).toEqual(false);
+      });
+
+      it("keeps the redo list when the upload lands, and redo keeps the picture", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9302, label: 'cat', image_id: 'img_old'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9302, {label: 'dog'});
+        var token = begin_pending_media(current(9302), 'pending_image', 'user');
+        editManager.undo();
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.change_button(9302, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9302).get('image_id')).toEqual('img_new');
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.redo();
+        expect(current(9302).get('label')).toEqual('dog');
+        expect(current(9302).get('image_id')).toEqual('img_new');
+      });
+
+      it("puts a picture that lands after undo into board.buttons when redo brings it back", function() {
+        editManager.setup(board);
+        board.set('model.buttons', [{id: 9304, label: 'cat', image_id: 'img_old'}]);
+        board.set('ordered_buttons', [[Button.create({id: 9304, label: 'cat', image_id: 'img_old'})]]);
+        editManager.change_button(9304, {label: 'dog'});
+        var token = begin_pending_media(current(9304), 'pending_image', 'user');
+        editManager.undo();
+        editManager.change_button(9304, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        editManager.redo();
+        var raw = board.get('model.buttons')[0];
+        expect(raw.label).toEqual('dog');
+        expect(raw.image_id).toEqual('img_new');
+      });
+
+      it("lets undo take the landed picture back off", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9303, label: 'cat', image_id: 'img_old'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9303, {label: 'dog'});
+        var token = begin_pending_media(current(9303), 'pending_image', 'user');
+        editManager.change_button(9303, {image_id: 'img_new', _media_landing: token});
+        // the afterRender re-apply (services/content-grabbers.js) sends the same landing again
+        editManager.change_button(9303, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9303).get('image_id')).toEqual('img_new');
+        editManager.undo();
+        expect(current(9303).get('label')).toEqual('dog');
+        expect(current(9303).get('image_id')).toEqual('img_old');
+        // a copy taken before the upload began keeps its own picture
+        editManager.undo();
+        expect(current(9303).get('label')).toEqual('cat');
+        expect(current(9303).get('image_id')).toEqual('img_old');
+        editManager.redo();
+        editManager.redo();
+        expect(current(9303).get('image_id')).toEqual('img_new');
+      });
+
+      it("undoes two overlapping landings in order, without bringing either picture back", function() {
+        editManager.setup(board);
+        var a = Button.create({id: 9305, label: 'cat', image_id: 'img_a_old'});
+        var b = Button.create({id: 9306, label: 'dog', image_id: 'img_b_old'});
+        board.set('ordered_buttons', [[a, b]]);
+        var token_a = begin_pending_media(current(9305), 'pending_image', 'user');
+        var token_b = begin_pending_media(current(9306), 'pending_image', 'user');
+        editManager.change_button(9305, {image_id: 'img_a_new', _media_landing: token_a});
+        finish_pending_media(token_a, 'landed');
+        editManager.change_button(9306, {image_id: 'img_b_new', _media_landing: token_b});
+        finish_pending_media(token_b, 'landed');
+        editManager.undo();
+        expect(current(9305).get('image_id')).toEqual('img_a_new');
+        expect(current(9306).get('image_id')).toEqual('img_b_old');
+        editManager.undo();
+        expect(current(9305).get('image_id')).toEqual('img_a_old');
+        expect(current(9306).get('image_id')).toEqual('img_b_old');
+        editManager.redo();
+        editManager.redo();
+        expect(current(9305).get('image_id')).toEqual('img_a_new');
+        expect(current(9306).get('image_id')).toEqual('img_b_new');
+      });
+
+      it("a picture landing on an empty cell is not empty when redo brings it back", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9307, empty: true});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9307, {background_color: 'rgb(255, 255, 0)'});
+        expect(current(9307).get('empty')).toEqual(true);
+        var token = begin_pending_media(current(9307), 'pending_image', 'user');
+        editManager.undo();
+        editManager.change_button(9307, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9307).get('empty')).toEqual(false);
+        editManager.redo();
+        expect(current(9307).get('background_color')).toEqual('rgb(255, 255, 0)');
+        expect(current(9307).get('image_id')).toEqual('img_new');
+        expect(current(9307).get('empty')).toEqual(false);
+      });
+
+      // services/content-grabbers.js lands a recording with {sound, sound_id, _media_landing}.
+      it("keeps the redo list when a recording lands, and redo keeps the sound", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9308, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9308, {label: 'dog'});
+        var token = begin_pending_media(current(9308), 'pending_sound', 'user');
+        editManager.undo();
+        var sound = EmberObject.create({id: 'snd_new', best_url: 'https://example.com/snd_new.mp3'});
+        editManager.change_button(9308, {sound: sound, sound_id: 'snd_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        expect(current(9308).get('sound_id')).toEqual('snd_new');
+        expect(editManager.get('future').length).toEqual(1);
+        editManager.redo();
+        expect(current(9308).get('label')).toEqual('dog');
+        expect(current(9308).get('sound_id')).toEqual('snd_new');
+        expect(current(9308).get('local_sound_url')).toEqual(null);
+      });
+
+      it("still clears the redo list for an ordinary edit", function() {
+        editManager.setup(board);
+        var b = Button.create({id: 9304, label: 'cat'});
+        board.set('ordered_buttons', [[b]]);
+        editManager.change_button(9304, {label: 'dog'});
+        editManager.undo();
+        editManager.change_button(9304, {label: 'bird'});
+        expect(editManager.get('future').length).toEqual(0);
+      });
     });
   });
 
@@ -2182,6 +2611,224 @@ describe('editManager', function() {
       runs(function() {
         expect(button.get('image_id')).toEqual('test-auto');
         expect(button.get('pending_image')).toEqual(false);
+      });
+    });
+
+    // #1399 section 2A. Scot's trace: kite looked up (503, 503, then 200 and the picture landed),
+    // the tile renamed to drum, and no request for drum was ever sent, because the lookup only ran
+    // for a button with no picture. Reproduced on the Modern page with scripted responses
+    // (docs/task-management/2026-11-29_1399-board-editing-followups.md). Saved images are named
+    // after the word SEARCHED (external_id), never the button's label when the answer lands, so a
+    // late answer for the old word cannot pass as the new word's picture.
+    var symbolResult = function(word) {
+      return [{license: 'private', image_url: 'https://example.com/test-' + word + '.png', id: 'test_' + word}];
+    };
+    var stubSavesByWord = function(saved) {
+      stubPictureGrabber('save_image_preview', function(preview) {
+        var word = String(preview.external_id).replace(/^test_/, '');
+        if(saved) { saved.push(word); }
+        return RSVP.resolve(EmberObject.create({id: 'img-' + word, url: 'https://example.com/test-' + word + '.png'}));
+      });
+    };
+    var manualImage = function() {
+      return EmberObject.create({id: 'img-picked', url: 'https://example.com/test-picked.png', check_for_editable_license: function() { }});
+    };
+    // Every runs() block starts polling its own condition (the last waitsFor registered before it)
+    // as soon as it is registered (tests/helpers/jasmine.js runs), so steps are chained explicitly:
+    // each step waits until the previous step has RUN and ms have passed since.
+    var steps = function() {
+      var s = {n: 0, at: 0};
+      return {
+        done: function() { s.n++; s.at = Date.now(); },
+        after: function(n, ms) { waitsFor(function() { return s.n >= n && Date.now() - s.at >= ms; }); }
+      };
+    };
+    var landKite = function(button, searched, answer) {
+      editManager.setup(board);
+      setEditMode(true);
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function(library, label) {
+        searched.push(label);
+        return answer(label);
+      });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('image_id') === 'img-kite' && button.get('pending_image') === false; });
+    };
+    var afterKiteLanded = function(button, answer, act, check) {
+      var searched = [];
+      var step = steps();
+      stubSavesByWord();
+      landKite(button, searched, answer);
+      runs(function() { act(); step.done(); });
+      step.after(1, 100);
+      runs(function() { check(searched); });
+    };
+    var symbolsFor = function(label) { return RSVP.resolve(symbolResult(label)); };
+
+    it("should look up the new word when a tile with an automatic picture is renamed", function() {
+      var button = Button.create({id: 1, label: "kite"});
+      afterKiteLanded(button, symbolsFor, function() {
+        editManager.change_button(1, {label: 'drum'});
+        editManager.lucky_symbol(1);
+      }, function(searched) {
+        expect(searched).toEqual(['kite', 'drum']);
+        expect(button.get('image_id')).toEqual('img-drum');
+      });
+    });
+
+    it("should remove the old word's automatic picture when the new word has no symbol", function() {
+      var button = Button.create({id: 1, label: "kite"});
+      afterKiteLanded(button, function(label) { return RSVP.resolve(label === 'kite' ? symbolResult('kite') : []); }, function() {
+        editManager.change_button(1, {label: 'zzqx'});
+        editManager.lucky_symbol(1);
+      }, function(searched) {
+        expect(searched).toEqual(['kite', 'zzqx']);
+        expect(button.get('image_id')).toEqual(null);
+        expect(button.get('image')).toEqual(null);
+        expect(button.get('pending_image')).toEqual(false);
+      });
+    });
+
+    it("should leave no picture when the new word's lookup fails after a rename", function() {
+      var button = Button.create({id: 1, label: "kite"});
+      afterKiteLanded(button, function(label) { return label === 'kite' ? RSVP.resolve(symbolResult('kite')) : RSVP.reject('test lookup failure'); }, function() {
+        editManager.change_button(1, {label: 'drum'});
+        editManager.lucky_symbol(1);
+      }, function(searched) {
+        expect(searched).toEqual(['kite', 'drum']);
+        expect(button.get('image_id')).toEqual(null);
+        expect(button.get('pending_image')).toEqual(false);
+      });
+    });
+
+    it("should keep a picture picked by hand when the tile is renamed", function() {
+      var button = Button.create({id: 1, label: "kite"});
+      afterKiteLanded(button, symbolsFor, function() {
+        editManager.change_button(1, {image: manualImage(), image_id: 'img-picked', _picked_display_url: 'https://example.com/test-picked.png'});
+        editManager.change_button(1, {label: 'drum'});
+        editManager.lucky_symbol(1);
+      }, function(searched) {
+        expect(searched).toEqual(['kite']);
+        expect(button.get('image_id')).toEqual('img-picked');
+      });
+    });
+
+    it("should not search again when the label of a tile with its automatic picture is unchanged", function() {
+      var button = Button.create({id: 1, label: "kite"});
+      afterKiteLanded(button, symbolsFor, function() {
+        // The label was typed (change_button marks it user_modified); leaving the field again
+        // without changing it calls lucky_symbol again (label-field handleFocusOut).
+        button.set('user_modified', true);
+        editManager.lucky_symbol(1);
+      }, function(searched) {
+        expect(searched).toEqual(['kite']);
+        expect(button.get('image_id')).toEqual('img-kite');
+      });
+    });
+
+    var renameWhileLookingUp = function(order) {
+      editManager.setup(board);
+      setEditMode(true);
+      var button = Button.create({id: 1, label: "kite"});
+      board.set('ordered_buttons', [[button]]);
+      var searches = {};
+      stubPictureSearch(function(library, label) {
+        searches[label] = RSVP.defer();
+        return searches[label].promise;
+      });
+      var saved = [];
+      var step = steps();
+      stubSavesByWord(saved);
+      editManager.lucky_symbol(1);
+      editManager.change_button(1, {label: 'drum'});
+      editManager.lucky_symbol(1);
+      expect(Object.keys(searches).sort()).toEqual(['drum', 'kite']);
+      waitsFor(function() { return true; });
+      runs(function() { searches[order[0]].resolve(symbolResult(order[0])); step.done(); });
+      step.after(1, 50);
+      runs(function() { searches[order[1]].resolve(symbolResult(order[1])); step.done(); });
+      step.after(2, 100);
+      runs(function() {
+        expect(saved).toEqual(['drum']);
+        expect(button.get('image_id')).toEqual('img-drum');
+        expect(button.get('pending_image')).toEqual(false);
+      });
+    };
+
+    it("should drop the old word's answer when it arrives after a rename, before the new word's", function() {
+      renameWhileLookingUp(['kite', 'drum']);
+    });
+
+    it("should drop the old word's answer when it arrives after a rename, after the new word's", function() {
+      renameWhileLookingUp(['drum', 'kite']);
+    });
+
+    // #1399 section 2B. A failed automatic lookup was silent: no picture and no message. The tile
+    // now carries auto_symbol_status ('failed' or 'none'; not a saved attribute) for the tile message
+    // (components/auto-symbol-status), cleared when a lookup starts or a picture lands.
+    it("should mark a tile whose automatic lookup failed, and clear it when a retry finds a picture", function() {
+      var button = Button.create({id: 1, label: "lamp"});
+      var answers = [RSVP.reject('test lookup failure'), RSVP.resolve(symbolResult('lamp'))];
+      var searched = [];
+      var step = steps();
+      stubSavesByWord();
+      editManager.setup(board);
+      setEditMode(true);
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function(library, label) { searched.push(label); return answers.shift(); });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('pending_image') === false; });
+      runs(function() {
+        expect(button.get('auto_symbol_status')).toEqual('failed');
+        editManager.lucky_symbol(1);
+        expect(button.get('auto_symbol_status')).toEqual(null);
+        step.done();
+      });
+      step.after(1, 100);
+      runs(function() {
+        expect(searched).toEqual(['lamp', 'lamp']);
+        expect(button.get('image_id')).toEqual('img-lamp');
+        expect(button.get('auto_symbol_status')).toEqual(null);
+      });
+    });
+
+    it("should mark a word that has no symbol differently from a failed lookup", function() {
+      var button = Button.create({id: 1, label: "zzqx"});
+      editManager.setup(board);
+      setEditMode(true);
+      board.set('ordered_buttons', [[button]]);
+      stubPictureSearch(function() { return RSVP.resolve([]); });
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return button.get('pending_image') === false; });
+      runs(function() {
+        expect(button.get('auto_symbol_status')).toEqual('none');
+        expect(button.get('image_id')).toEqual(undefined);
+      });
+    });
+
+    it("should not mark a renamed tile with the old word's failed lookup", function() {
+      editManager.setup(board);
+      setEditMode(true);
+      var button = Button.create({id: 1, label: "kite"});
+      board.set('ordered_buttons', [[button]]);
+      var searches = {};
+      stubPictureSearch(function(library, label) {
+        searches[label] = RSVP.defer();
+        return searches[label].promise;
+      });
+      var step = steps();
+      stubSavesByWord();
+      editManager.lucky_symbol(1);
+      editManager.change_button(1, {label: 'drum'});
+      editManager.lucky_symbol(1);
+      waitsFor(function() { return true; });
+      runs(function() { searches.drum.resolve(symbolResult('drum')); step.done(); });
+      step.after(1, 50);
+      runs(function() { searches.kite.reject('test lookup failure'); step.done(); });
+      step.after(2, 100);
+      runs(function() {
+        expect(button.get('image_id')).toEqual('img-drum');
+        expect(button.get('auto_symbol_status')).toEqual(null);
       });
     });
 

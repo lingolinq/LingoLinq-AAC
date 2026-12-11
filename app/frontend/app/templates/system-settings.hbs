@@ -21,10 +21,15 @@
              `la-main`), as templates/organizations.hbs keeps its `md-main`. --}}
         <main class="la-system-settings__main">
         <section class="la-system-settings__section" aria-labelledby="system-settings-heading">
-          <header class="md-hero md-hero--dashboard la-system-settings__header">
-            <h1 id="system-settings-heading" class="md-hero__title">{{t "System Settings" key="system_settings_title"}}</h1>
-            <p class="md-hero__sub">{{t "Manage system emails and feature flags for your organization." key="system_settings_intro"}}</p>
+          {{!-- The two-tone subheader and entrance motion, as the other pages (requested 2026-11-24). Focused
+               hides this hero (`md-hero--dashboard-user`) and shows its own label below, as templates/offline_boards.hbs. --}}
+          <header class="md-hero md-hero--dashboard md-hero--dashboard-user la-system-settings__header">
+            <h1 id="system-settings-heading" class="md-hero__title"><span class="md-hero__title--from-left">{{t "System Settings" key="system_settings_title"}}</span></h1>
+            <p class="md-hero__sub"><span class="md-hero__sub--from-right">{{t "Manage system emails and" key="system_settings_intro_pre"}} <em class="md-hero__gradient-text">{{t "feature flags" key="system_settings_intro_em"}}</em></span></p>
           </header>
+          <FocusedPageLabel @title={{t "System Settings" key="system_settings_title"}}>
+            <svg class="md-extras-card__svg-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0" stroke="#46505F"/><circle cx="15" cy="6" r="2.5" stroke="#2A9D8F"/><circle cx="9" cy="12" r="2.5" stroke="#2A9D8F"/><circle cx="17" cy="18" r="2.5" stroke="#2A9D8F"/></svg>
+          </FocusedPageLabel>
 
           <div class="la-support-content-wrapper">
             <article class="la-about-glass-card la-support-page-card la-system-settings__card">
@@ -40,12 +45,12 @@
                   </div>
                 </div>
 
-                <nav class="md-pillnav md-pillnav--dashboard la-system-settings__tabs" aria-label={{t "System settings sections" key="system_settings_tabs_label"}}>
-                  <LinkTo @route="system-settings.emails" class="md-pillnav__pill">{{t "Emails" key="system_settings_tab_emails"}}</LinkTo>
+                <nav class="la-system-settings__tabs" aria-label={{t "System settings sections" key="system_settings_tabs_label"}}>
+                  <LinkTo @route="system-settings.emails" @current-when="system-settings.emails system-settings.email-edit" @activeClass="la-system-settings__tab--active" class="la-system-settings__tab">{{t "Emails" key="system_settings_tab_emails"}}</LinkTo>
                   {{#if this.canEditSiteWide}}
-                    <LinkTo @route="system-settings.app-defaults" class="md-pillnav__pill">{{t "App defaults" key="system_settings_tab_app_defaults"}}</LinkTo>
+                    <LinkTo @route="system-settings.app-defaults" @activeClass="la-system-settings__tab--active" class="la-system-settings__tab">{{t "App defaults" key="system_settings_tab_app_defaults"}}</LinkTo>
                   {{/if}}
-                  <LinkTo @route="system-settings.features" class="md-pillnav__pill">{{t "Features" key="system_settings_tab_features"}}</LinkTo>
+                  <LinkTo @route="system-settings.features" @activeClass="la-system-settings__tab--active" class="la-system-settings__tab">{{t "Features" key="system_settings_tab_features"}}</LinkTo>
                 </nav>
 
                 {{outlet}}

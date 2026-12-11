@@ -189,21 +189,21 @@ export default Controller.extend({
     var route = this.appState.get('current_route') || '';
     return route === 'user.board-detail.index' || route === 'user.board-detail.edit';
   }),
-  // ─── TEMPORARY (2026-07-27) — beta-feedback drawer hidden on board-detail SPEAK mode ───
-  // Suppresses the bottom-center "Beta feedback" tab AND its drawer on
-  // `user.board-detail.index` only. Everywhere else is untouched: board-detail EDIT
-  // mode, classic board speak/edit, the home dashboard and every other authenticated
-  // page still render it.
-  //
-  // Deliberately NOT keyed on `on_board_detail`, which is true for BOTH
-  // `user.board-detail.index` and `user.board-detail.edit` — that would have taken
-  // out edit mode too.
-  //
-  // TO RESTORE: delete this computed, and delete the matching
-  // `{{#unless this.hide_beta_feedback_temporarily}}` wrapper in
-  // templates/application.hbs (search for "TEMPORARY (2026-07-27)").
-  hide_beta_feedback_temporarily: computed('appState.current_route', function() {
-    return (this.appState.get('current_route') || '') === 'user.board-detail.index';
+  /** True on every board page, in every mode (speak and edit): Modern (board-detail),
+   *  Basic (board-alt) and the older board page (`board.index`, `/<user>/<key>`). The
+   *  bottom-centre "Beta feedback" tab and its drawer never render on a board: a floating
+   *  pill covers buttons, and an accidental tap can cost the user their sentence. To give
+   *  feedback, people exit the board first (Traci, 2026-11-28). This one rule replaces the
+   *  two earlier exceptions (board-detail speak 2026-07-27, board-alt speak 2026-09-22).
+   *
+   *  Keyed on the route, not on speak_mode / edit_mode: board-alt and the older board
+   *  page each use one route for both modes, and board-detail has two (`index`, `edit`).
+   *  The template wraps the drawer as well as its tab.
+   *
+   *  Test: tests/unit/controllers/application-beta-feedback-off-boards-test.js */
+  hide_beta_feedback_on_boards: computed('on_board_detail', 'on_board_alt', 'appState.current_route', function() {
+    var route = this.appState.get('current_route') || '';
+    return !!(this.get('on_board_detail') || this.get('on_board_alt') || route === 'board.index');
   }),
   /** True when the current page is the regular board view (not board-alt)
    *  AND a board is actually loaded. When a board route fails to resolve
@@ -317,11 +317,11 @@ export default Controller.extend({
   },
   updateTitle: function(str) {
     if(!isTesting()) {
-      if(str) {
-        document.title = str + " - " + LingoLinq.app_name;
-      } else {
-        document.title = LingoLinq.app_name;
-      }
+      // The server labels only the Dev and Staging web hosts.
+      const environment = document.documentElement.dataset.tabEnvironment;
+      const appName = LingoLinq.app_name;
+      const tabAppName = environment ? `${appName} [${environment}]` : appName;
+      document.title = str ? str + " - " + tabAppName : tabAppName;
     }
   },
   copy_source_board: function(board) {
@@ -1010,11 +1010,11 @@ export default Controller.extend({
           var board_user_name = emberGet(board, 'key').split(/\//)[0]; // the OWNER is before the slash (was [1], the slug, 2018-2026)
           var preferred_symbols = user.get('preferences.preferred_symbols') || 'original';
           var needs_confirmation = user.get('supervisees') || preferred_symbols != 'original' || board_user_name != user.get('user_name');
-          var done = function(sync) {
+          var done = function(sync, already_synced) { // already_synced: the set-as-home dialog started the home-board sync (components/set-as-home.js#_home_saved)
             if(sync && _this && _this.get && _this.get('persistence') && _this.get('persistence').get('online') && _this.get('persistence').get('auto_sync')) {
               _this.set('simple_board_header', false);
               runLater(function() {
-                if(_this && _this.get && _this.get('persistence') && _this.get('persistence').get('auto_sync')) {
+                if(!already_synced && _this && _this.get && _this.get('persistence') && _this.get('persistence').get('auto_sync')) {
                   console.debug('syncing because home board changes');
                   _this.get('persistence').sync('self', null, null, 'home_board_changed').then(null, function() { });
                 }
@@ -1033,7 +1033,7 @@ export default Controller.extend({
           if(needs_confirmation && !option) {
             modal.open('set-as-home', {board: board, user_id: _this.get('setup_user_id')}).then(function(res) {
               if(res && res.updated) {
-                done(true);
+                done(true, res.synced);
               }
             }, function() { });
           } else {
@@ -1115,7 +1115,7 @@ export default Controller.extend({
       }
       editManager.process_for_displaying();
     },
-    clear_overrides: function() {
+    clear_overrides: function() { if(blocks_old_copy(this.get('board.model'), redraw_board(this.get('board'), this.appState))) { return; } // saves the whole board (models/board.js clear_overrides)
       if(this.get('board.model.permissions.edit')) {
         this.get('board.model').clear_overrides().then(function() {
           editManager.process_for_displaying();
@@ -1309,7 +1309,7 @@ export default Controller.extend({
         include_other_boards: include_other_boards
       });
     },
-    shareBoard: function() {
+    shareBoard: function() { if(blocks_old_copy(this.get('board.model'), redraw_board(this.get('board'), this.appState))) { return; } // sharing saves the whole board (components/share-board.js)
       var _this = this;
       this.appState.assert_source().then(function() {
         modal.open('share-board', {board: _this.get('board.model')});
@@ -2614,3 +2614,4 @@ export default Controller.extend({
 import { set_word_prediction } from '../utils/word_prediction_pref';
 
 import { same_person } from '../utils/backend_user_id';
+import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds

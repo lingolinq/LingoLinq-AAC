@@ -116,5 +116,19 @@ export default Component.extend({
       var fn = this.get('decide_on_recording');
       if (typeof fn === 'function') { fn(decision); }
     }
-  }
+  },
+  // Tells the caller (components/batch-recording.js) when an upload starts and ends: the sound
+  // grabber raises model.pending_sound before it, and lowers it after setting model.sound or on a
+  // failure (services/content-grabbers.js select_sound_preview, recorder mode).
+  report_upload: observer('model.pending_sound', function() {
+    var fn = this.get(this.get('model.pending_sound') ? 'upload_started' : 'upload_ended');
+    if (typeof fn === 'function') { fn(); }
+  }),
+  // Next Phrase keeps this component: a phrase with its own sound must not show the recorder left up by the
+  // phrase before it (audio-recorder.hbs shows a ready recorder ahead of a sound). One still recording stays up.
+  hide_idle_recorder: observer('id', function() {
+    if (this.get('sound') && this.get('sound_recording.ready') && !this.get('sound_recording.recording')) {
+      this.set('sound_recording.ready', false);
+    }
+  })
 });

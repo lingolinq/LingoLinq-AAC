@@ -246,6 +246,10 @@ class Api::UsersController < ApplicationController
       if start_code_progress
         json['user']['start_progress'] = JsonApi::Progress.as_json(start_code_progress)
       end
+      # The full copy of an org home board picked with a library to keep (User#process_home_board);
+      # utils/org_home_copy.js follows it.
+      home_board_progress = user.instance_variable_get('@home_board_progress')
+      json['user']['home_board_progress'] = JsonApi::Progress.as_json(home_board_progress) if home_board_progress
       render json: json
     else
       return api_error 400, {error: 'update failed', errors: user.processing_errors}
@@ -507,12 +511,24 @@ class Api::UsersController < ApplicationController
     if device && device.user_id == user.id
       device.settings['hidden'] = true
       device.save
+      device.revoke_all_tokens!
       render json: JsonApi::Device.as_json(device, :current_device => Device.find_by_global_id(@api_device_id))
     else
       api_error 400, {error: 'matching device not found'}
     end
   end
   
+  # Offered after a password change (components/sign-out-devices.js). Only for your own account, in
+  # your own full sign-in: never masquerading, modeling-only, or from a connected app.
+  def sign_out_other_devices
+    user = User.find_by_path(params['user_id'])
+    return unless allowed?(user, 'delete')
+    unless user == @api_user && !@true_user && full_sign_in?
+      return api_error 400, {error: 'not allowed'}
+    end
+    render json: user.sign_out_other_devices!(Device.find_by_global_id(@api_device_id), @token)
+  end
+
   def rename_device
     user = User.find_by_path(params['user_id'])
     return unless allowed?(user, 'edit')
@@ -1207,7 +1223,7 @@ class Api::UsersController < ApplicationController
     return unless exists?(user, params['user_id'])
     return unless allowed?(user, 'supervise')
     alerts = LogSession.where(user: user, log_type: 'note').order('id DESC').select{|s| s.data['notify_user'] && !s.alert_cleared? }
-    render json: JsonApi::Alert.paginate(params, alerts)
+    render json: JsonApi::Alert.paginate(params, alerts, permissions: @api_user, true_user: @true_user)
   end
 
   def protected_image

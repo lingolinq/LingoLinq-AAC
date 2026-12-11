@@ -3,6 +3,7 @@ import RSVP from 'rsvp';
 import { settled } from '@ember/test-helpers';
 import PersistenceService from 'frontend/services/persistence';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
+import capabilities from 'frontend/utils/capabilities';
 
 /* THE SERVICE'S DOWNLOAD QUEUE AFTER A CANCEL (section 22 of docs/task-management/2026-11-10_offline-followup-proposals.md).
  * store_url keeps its queue and workers on the service CLASS (urls_to_store, storing_urls, storing_url_watchers);
@@ -28,6 +29,10 @@ module('Unit | Service | persistence store_url queue after a cancel', function(h
       store_url_now: function(url) { var d = RSVP.defer(); this.downloads.push({ url: url, defer: d }); return d.promise; }
     };
     stub(window, 'persistence', fake);
+    // a desktop browser, so six downloads fill the slots (utils/picture_downloads.js)
+    stub(capabilities, 'mobile', false);
+    stub(capabilities, 'system', 'Windows');
+    stub(capabilities, 'installed_app', false);
   });
   hooks.afterEach(function() {
     restoreStubs();
@@ -44,7 +49,7 @@ module('Unit | Service | persistence store_url queue after a cancel', function(h
 
   test('after a cancel, the queue keeps going: the cancelled sync\'s items settle and later downloads run', async function(assert) {
     fake.sp = { sync_id: 'A' };
-    var busy = [store('b1'), store('b2'), store('b3')];
+    var busy = [store('b1'), store('b2'), store('b3'), store('b4'), store('b5'), store('b6')];
     var tagged = [store('a1', 'A'), store('a2', 'A'), store('a3', 'A'), store('a4', 'A'), store('a5', 'A')];
     var later = store('u1');
     fake.sp.canceled = true;
@@ -67,7 +72,7 @@ module('Unit | Service | persistence store_url queue after a cancel', function(h
 
   test('ten thousand items of a cancelled sync drain, and the workers end', async function(assert) {
     fake.sp = { sync_id: 'A' };
-    store('b1'); store('b2'); store('b3');
+    store('b1'); store('b2'); store('b3'); store('b4'); store('b5'); store('b6');
     var tagged = [];
     for(var i = 0; i < 10000; i++) { tagged.push(store('a' + i, 'A')); }
     fake.sp.canceled = true;
@@ -80,7 +85,7 @@ module('Unit | Service | persistence store_url queue after a cancel', function(h
 
   test('an item of an older sync is not downloaded under the next one', async function(assert) {
     fake.sp = { sync_id: 'A' };
-    store('b1'); store('b2'); store('b3');
+    store('b1'); store('b2'); store('b3'); store('b4'); store('b5'); store('b6');
     var old_item = store('old', 'A');
     fake.sp = { sync_id: 'B' };
     var new_item = store('new', 'B');

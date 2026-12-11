@@ -17,6 +17,8 @@
 @use "reports";
 @use "classic-home";
 @use "view-switcher";
+@use "auto-symbol-status";
+@use "grid-size-choice";
 
 // All design-token variables ($brand-*, $color-*, $aac-*, $la-*, $cat-*,
 // $nav_*, $page-footer-*, $ll-bento-*) live in _variables.scss above.
@@ -478,8 +480,20 @@ body.ll-layout-focused #within_ember .md-card--attention .md-attention__all:focu
 
 /* Standard app layout (bento page with bottom navbar) – used for padding and fixed bars */
 :root {
-  --topbar-height: 68px;
+  /* The status bar's height when the app runs edge to edge (the iOS and Android shells set
+     viewport-fit=cover); 0 in a browser. Every --topbar-height below includes it, so whatever
+     clears the header clears the status bar too. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  /* The notch or Dynamic Island side of a phone held sideways; 0 in a browser and upright. */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* How far the Beta feedback tab tucks up under a notch or Dynamic Island, which ends 11px above the
+     safe area; 0 under a short status bar, whose clock may be in the middle. */
+  --ll-feedback-tab-rise: clamp(0px, var(--safe-top) - 36px, 11px);
+  --topbar-height: calc(68px + var(--safe-top));
   --bottombar-height: 59px;
+  /* The app-navbar's bottom edge, read as `max(var(--topbar-height, 70px), var(--ll-navbar-floor, 70px))`. */
+  --ll-navbar-floor: calc(70px + var(--safe-top));
 }
 /* Hide header entirely in board layout mode */
 .header--hidden {
@@ -490,19 +504,19 @@ body.ll-layout-focused #within_ember .md-card--attention .md-attention__all:focu
 }
 /* When user is logged in, use a shorter top navbar */
 #within_ember:has(header:not(.header--unauthenticated)) {
-  --topbar-height: 16px;
+  --topbar-height: calc(16px + var(--safe-top));
 }
 /* After authenticated topbar rule — hidden header must not reserve space (beta onboarding, board layout). */
 #within_ember:has(> header.header--hidden) {
-  --topbar-height: 0px;
+  --topbar-height: var(--safe-top);
   /* No app-navbar either, so the account rail and the controls placed against it start at the
      top of the window instead of 70px down (create-board-new hides the header). Read by every
      `max(var(--topbar-height, 70px), var(--ll-navbar-floor, 70px))`; 70px elsewhere. */
-  --ll-navbar-floor: 0px;
+  --ll-navbar-floor: var(--safe-top);
 }
 /* App-navbar-only header (no speak row, no legacy #nav_header): bar is 70px; 16px left #content tucked under the fixed header (e.g. /offline-boards on narrow screens). */
 #within_ember:has(> header.header-index-with-dark-toggle:not(.header--unauthenticated):has(#inner_header .app-navbar):not(:has(#inner_header #speak)):not(:has(#inner_header #nav_header))) {
-  --topbar-height: 70px;
+  --topbar-height: calc(70px + var(--safe-top));
 }
 /* Eval WELCOME exception: it renders the full app-navbar (70px), but the
    line-above app-navbar detection doesn't match the eval intro's DOM, so
@@ -513,27 +527,27 @@ body.ll-layout-focused #within_ember .md-card--attention .md-attention__all:focu
    clears the navbar. Section intros keep the speak bar and match the taller
    129px rule below (higher id-count specificity), so they are unaffected. */
 #within_ember.board-view:has(> header.header-index-with-dark-toggle):has(.md-eval-intro__panel) {
-  --topbar-height: 70px;
+  --topbar-height: calc(70px + var(--safe-top));
 }
 /* Board page: navbar + board bar (speak or nav_header) need a taller header so both rows fit */
 #within_ember:has(header.header-index-with-dark-toggle #speak),
 #within_ember:has(header.header-index-with-dark-toggle #nav_header) {
-  --topbar-height: 129px;
+  --topbar-height: calc(129px + var(--safe-top));
 }
 /* Board index route: header often lacks header-index-with-dark-toggle; speak bar still needs the same
    --topbar-height baseline so board/index ResizeObserver math matches #content padding (see docs/SPEAK_MODE_EVAL_LAYOUT.md). */
 #within_ember.board-view:has(#inner_header #speak),
 #within_ember.board-alt-view:has(#inner_header #speak) {
-  --topbar-height: 129px;
+  --topbar-height: calc(129px + var(--safe-top));
 }
-/* Landing navbar: target height 88–96px; footer 50% taller and content vertically centered */
+/* Signed-out pages: compact top offset; footer 50% taller and content vertically centered.
+   44px whether or not the bar carries the landing links (2026-12-05). It was 92px without them,
+   i.e. in the installed app (and embedded / no_linky), where the bar is empty: the sign-in card
+   sat 48px lower there than on the web for the same 70-82px bar. One value, so the app's
+   signed-out pages lay out exactly as the web's do. */
 #within_ember:has(header.header--unauthenticated) {
-  --topbar-height: 92px;
+  --topbar-height: calc(44px + var(--safe-top));
   --bottombar-height: 88.5px; /* 59px × 1.5 for unauthenticated footer */
-}
-/* Unauthenticated header with landing nav (index or /landing-alt): compact height and padding */
-#within_ember:has(header.header--unauthenticated .la-topbar-nav) {
-  --topbar-height: 44px;
 }
 header.header--unauthenticated:has(.la-topbar-nav) {
   min-height: 56px;
@@ -541,7 +555,7 @@ header.header--unauthenticated:has(.la-topbar-nav) {
   padding-bottom: 0;
 }
 header.header--unauthenticated:has(.la-topbar-nav) #inner_header {
-  padding-top: 6px !important;
+  padding-top: calc(6px + var(--safe-top)) !important;
 
   padding-bottom: 6px !important;
 
@@ -551,7 +565,7 @@ header.header--unauthenticated #inner_header {
 
   align-items: center !important;
 
-  height: 70px !important;
+  height: calc(70px + var(--safe-top)) !important;
 
 }
 header.header--unauthenticated #inner_header #nav_header {
@@ -1070,7 +1084,7 @@ body:has(#within_ember.bento-page-with-footer) {
 #within_ember.bento-page-with-footer #content > .ember-view:has(.md-shell) > .md-shell,
 #within_ember:has(.page-footer) #content > .ember-view:has(.md-shell) > .md-shell {
   flex: 1 1 auto;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--safe-top));
   height: auto;
   align-self: stretch;
 }
@@ -1230,7 +1244,7 @@ body.md-home-focused #content > .ember-view:empty {
 #within_ember.bento-page-with-footer #content.index.with_user #index_view:has(.md-shell) > .md-shell,
 #within_ember:has(.page-footer) #content.index.with_user #index_view:has(.md-shell) > .md-shell {
   flex: 0 0 auto;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--safe-top));
   height: auto;
   width: 100%;
   max-width: 100%;
@@ -1264,13 +1278,20 @@ body.md-home-focused #content > .ember-view:empty {
   z-index: 100 !important;
 
 }
+/* The Basic board, held sideways: clear of the notch. controllers/board/index.js sizes the buttons to the
+   header's inner width on iOS, so the header and #content give up the same room. */
+#within_ember.board-alt-view > header,
+#within_ember.board-alt-view #content {
+  padding-left: var(--safe-left) !important;
+  padding-right: var(--safe-right) !important;
+}
 /* Override Bootstrap .row clearfix pseudo-elements that add invisible space above/below header content */
 #within_ember > header::before {
   display: none !important;
 
 }
 #within_ember #content {
-  margin-top: var(--ll-navbar-row2, 0px) !important; /* override header + #content { margin-top: 50–200px } from legacy header_sizing.scss (Rails asset); !important needed to beat .speaking.tiny/.medium/.large/.huge variants. 0 except when the navbar grows a second row for the View button at <=767px (_view-switcher.scss, TWO ROWS); then the page moves down with it. */
+  margin-top: 0 !important; /* override header + #content { margin-top: 50–200px } from legacy header_sizing.scss (Rails asset); !important needed to beat .speaking.tiny/.medium/.large/.huge variants. */
   overflow-x: hidden !important; /* Kill horizontal scroll on authenticated pages at small widths; no element inside should ever need to scroll the whole page horizontally. */
   padding-top: calc(var(--topbar-height) + 3rem + var(--speak-bar-extra, 0px)); /* content below fixed header; extra grows when speak bar wraps */
 }
@@ -2373,12 +2394,27 @@ header .btn {
 
   align-items: center !important;
 
+  padding-top: var(--safe-top); /* the bar's background fills the status bar; its controls sit below it */
+
   background: $surface-100 !important;
 
   border-bottom: 1px solid rgba($la-navy, 0.08) !important;
 
   box-shadow: 0 2px 8px rgba($la-navy, 0.06) !important;
 
+}
+/* Covers the app-navbar's upward shadow inside the status bar (0 tall in a browser). Inside the navbar,
+   so the Beta feedback tab hanging from the top edge still draws over it. */
+.app-navbar::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  z-index: 0;
+  background: inherit;
+  pointer-events: none;
 }
 
 /* Boards page, not in speak mode: bottom shadow on inner_header (outside container) */
@@ -2397,12 +2433,14 @@ header:has(#normal_mode) #inner_header {
    (right cluster) are SIBLING flex children of this element, not nested, so padding on
    the shared parent moves them inward symmetrically — one rule instead of a left inset
    here and a right inset on `#identity`, which is global and would have shifted the
-   avatar on every other page too. Vertical padding stays 0: `min-height` above owns the
-   header's height, and adding vertical padding on top of it would grow the bar. */
+   avatar on every other page too. Vertical padding is only the status bar's (--safe-top, below):
+   `min-height` owns the header's height and includes that inset, so the bar keeps its 84px of controls. */
 #within_ember.board-alt-view header:has(#normal_mode) #inner_header {
-  min-height: 84px !important;
+  min-height: calc(84px + var(--safe-top)) !important;
   height: auto !important;
-  padding: 0 18px !important;
+  /* Top: the status bar in the installed app (0 in a browser); the bar's 84px of controls sit below it, and
+     #content's padding and the board's height (controllers/board/index.js computeHeight) give up the same room. */
+  padding: var(--safe-top) 18px 0 !important;
 
   /* 4px GUTTERS AT <=1024px (requested 2026-09-22), so the header spends its width on the
      action cluster rather than on padding once the bar gets tight.
@@ -2410,8 +2448,8 @@ header:has(#normal_mode) #inner_header {
      (0,2,2) with `:has()` and `!important` -- a separate `#within_ember.board-alt-view
      #inner_header` rule is (0,2,1) and loses to it no matter where it sits in the file or
      how many `!important`s it carries. That was tried first and measured as a no-op.
-     Left/right only: `min-height` above owns the bar's height and the base rule's vertical
-     0 is deliberate, so only the horizontal values move. */
+     Left/right only: `min-height` above owns the bar's height and the base rule's top padding
+     is the status bar's, so only the horizontal values move. */
   @media (max-width: 1024px) {
     padding-left: 4px !important;
     padding-right: 4px !important;
@@ -2834,23 +2872,23 @@ header:has(#normal_mode) #inner_header {
    chip-h = wrap-h - 16px (matches the 8 top + 8 bottom wrap padding)
    img-h  = chip-h - 22px (leaves room for a single-line label below
                            the image inside the chip) */
-#within_ember.board-alt-view header.new_index.speaking.small,
-#within_ember.board-alt-view header.new_index.speaking.tiny {
+#within_ember.board-alt-view:has(> header.new_index.speaking.small),
+#within_ember.board-alt-view:has(> header.new_index.speaking.tiny) {
   --bav-wrap-h: 88px;
   --bav-chip-h: 72px;
   --bav-img-h: 50px;
 }
-#within_ember.board-alt-view header.new_index.speaking.medium {
+#within_ember.board-alt-view:has(> header.new_index.speaking.medium) {
   --bav-wrap-h: 98px;
   --bav-chip-h: 82px;
   --bav-img-h: 60px;
 }
-#within_ember.board-alt-view header.new_index.speaking.large {
+#within_ember.board-alt-view:has(> header.new_index.speaking.large) {
   --bav-wrap-h: 148px;
   --bav-chip-h: 132px;
   --bav-img-h: 100px;
 }
-#within_ember.board-alt-view header.new_index.speaking.huge {
+#within_ember.board-alt-view:has(> header.new_index.speaking.huge) {
   --bav-wrap-h: 198px;
   --bav-chip-h: 182px;
   --bav-img-h: 140px;
@@ -3680,7 +3718,7 @@ header.speaking #identity .user_name {
 
   padding: 0 !important;
 
-  height: var(--topbar-height) !important;
+  height: calc(var(--topbar-height) - var(--safe-top)) !important; /* the bar's own height; the header's padding clears the status bar */
 
   display: inline-flex !important;
 
@@ -3717,7 +3755,7 @@ h1 a:hover {
 
   margin-left: -16px !important;
 
-  height: var(--topbar-height) !important;
+  height: calc(var(--topbar-height) - var(--safe-top)) !important; /* the bar's own height; the header's padding clears the status bar */
 
   gap: 4px !important;
 
@@ -3852,6 +3890,7 @@ h2 {
 /* Applied in: All modals - modal-container in application.hbs */
 .modal {
   background: rgba(0, 0, 0, 0.2);
+  padding-top: var(--safe-top); /* every dialog starts below the status bar */
   .modal-dialog {
     background: #fff;
     border-radius: 6px;
@@ -5528,6 +5567,13 @@ tr.accuracy_non_mastered {
 }
 .md-card--board-picker .board-picker-page__assign {
   margin-bottom: clamp(28px, 4vh, 40px);
+  /* Phone widths: the divider and everything below it sit 12px higher (2026-12-04,
+     requested, phones only). 4px of that comes from the stacked buttons' row gap (above);
+     this is the other 8px. 480px because the two buttons stack below about 510px, so the
+     whole 12px applies wherever this does. */
+  @media (max-width: 480px) {
+    margin-bottom: calc(clamp(28px, 4vh, 40px) - 8px);
+  }
 }
 .md-card--board-picker .board-picker-page__divider {
   margin-bottom: 0;
@@ -5617,6 +5663,15 @@ tr.accuracy_non_mastered {
     max-width: calc(100% - 40px) !important;
     padding-left: 20px !important;
     padding-right: 20px !important;
+  }
+}
+/* No top padding where the pill nav is hidden (2026-12-04, requested: on small screens the Pick
+   Your Home Board card should fill the space above it). The 32px above is the room above that
+   nav, and `.md-pillnav` is `display: none` at 460px and below, so on a phone it was only a strip
+   of panel above the card. */
+@media (max-width: 460px) {
+  .md-shell--board-picker > .md-workspace {
+    padding-top: 0 !important;
   }
 }
 .md-shell--board-picker .md-card--home-boards__picker {
@@ -5807,6 +5862,54 @@ tr.accuracy_non_mastered {
   font-size: 16px;
   line-height: 1.25;
   text-align: left;
+}
+/* PHONE WIDTHS: TWO COLUMNS OF COMPACT TILES (2026-12-04, requested). Stacked one per
+   row, the eight tall tiles pushed the boards most of a screen down. Two columns keep
+   every category visible and one tap away, with the same icon, border and active
+   accent; only the size steps down. The rail is full width here (see the <=1024
+   block's nav max-width). */
+@media (max-width: 600px) {
+  .md-shell--board-picker .md-home-boards-picker__categories {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category--iconic {
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 10px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .md-shell--board-picker .md-home-boards-picker__category-label {
+    font-size: 15px;
+  }
+}
+/* Below 400px a half-width tile leaves under 80px beside the icon, and single long
+   words ("Vocabularies", "Communication", "Keyboards") were clipped, measured at 375
+   and 320. The icon moves above the label, which gets the tile's full width. */
+@media (max-width: 400px) {
+  .md-shell--board-picker .md-home-boards-picker__category--iconic {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+  /* Basic keeps wider side gutters, so below 360px its tiles are 115px and a single long word
+     ("Communication", "Comunicación") spilled about 13px past the tile border (2026-12-05,
+     measured at 320 and 340). Such a word now breaks inside the tile, hyphenated where the browser
+     can; it changes nothing that already fit (checked 320-400, Basic and Modern). */
+  .md-shell--board-picker .md-home-boards-picker__category-label {
+    flex: 0 0 auto;
+    width: 100%;
+    font-size: 14px;
+    text-align: center;
+    overflow-wrap: break-word;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
 }
 
 /* ---------- Available boards: layout (nav + content), category menu, board grid ---------- */
@@ -6473,7 +6576,9 @@ tr.accuracy_non_mastered {
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  /* 12px between the rows once the two buttons stack on a narrow card (2026-12-04,
+     requested: "Create My Own Board" 4px higher); 16px between them side by side. */
+  gap: 12px 16px;
   margin: 0 0 clamp(28px, 4vh, 40px);
 }
 
@@ -6496,8 +6601,14 @@ tr.accuracy_non_mastered {
 .board-picker-page__divider-line--right {
   background: linear-gradient(90deg, rgba($brand-dusty-denim, 0.7) 55%, transparent 100%);
 }
+/* Shrinks and wraps, centred, when the row is narrow (2026-12-04, requested: no horizontal
+   overflow on small screens). With `flex-shrink: 0` the label held its one-line width, about
+   270px, so below roughly 384px of card the right-hand line and then the label itself ran past
+   the edge. */
 .board-picker-page__divider-label {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -9088,7 +9199,11 @@ body > .popover.bottom {
   padding-top: var(--topbar-height, 70px) !important;
 }
 #within_ember.board-alt-view #content {
-  padding-top: calc(58px + var(--speak-bar-extra, 0px));
+  /* --safe-top: the toolbar clears the status bar. --speak-bar-extra: outside Speak Mode, the rows the
+     toolbar adds when it wraps in a narrower window, measured by board/index.js _updateFromToolbarWrap,
+     which reserves the same amount in the board's height (#1480). It replaced a fixed 6px bump at 1200px
+     and below that the board's height did not follow. */
+  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px));
   overflow-x: hidden;
   overflow-y: auto;
   /* A FLOOR AS WELL AS A CAP. This element paints the slate speak-mode background
@@ -9123,14 +9238,6 @@ body > .popover.bottom {
      instead of leaving a dead strip. Higher specificity (:has(#speak))
      wins over `#within_ember.board-alt-view #content`. */
   padding-bottom: 0;
-}
-/* Narrow viewports: bump the top padding by 6px so the board grid doesn't
-   sit under the header action buttons that wrap/stack on smaller screens.
-   Applied at both <=1200px and <=1024px (1024 inherits the same value). */
-@media (max-width: 1200px) {
-  #within_ember.board-alt-view #content {
-    padding-top: calc(64px + var(--speak-bar-extra, 0px));
-  }
 }
 /* Default: allow page scroll. Do not apply when bento footer layout is active (so full-height chain rules can take effect). */
 html:not(:has(#within_ember.bento-page-with-footer)):not(:has(#within_ember:has(.page-footer))),
@@ -9221,7 +9328,7 @@ body.pretty_loader #loading_box {
 /* Applied in: app/templates/application.hbs (line 762) - sidebar tease in speak mode */
 #sidebar_tease {
   top: 0;
-  margin-top: calc(100px - 3.75rem + var(--speak-bar-extra, 0px)) !important; /* override header + #content + #sidebar_tease { margin-top } from legacy header_sizing.scss */
+  margin-top: calc(100px - 3.75rem + var(--safe-top) + var(--speak-bar-extra, 0px)) !important; /* override header + #content + #sidebar_tease { margin-top } from legacy header_sizing.scss */
   position: absolute;
   right: 0;
   width: 56px;
@@ -9251,7 +9358,7 @@ body.pretty_loader #loading_box {
    Referenced in: raw_events.js */
 #sidebar {
   top: 0;
-  margin-top: calc(100px - 3.75rem + var(--speak-bar-extra, 0px)) !important; /* override header + #content + #sidebar { margin-top } from legacy header_sizing.scss */
+  margin-top: calc(100px - 3.75rem + var(--safe-top) + var(--speak-bar-extra, 0px)) !important; /* override header + #content + #sidebar { margin-top } from legacy header_sizing.scss */
   position: absolute;
   right: 0;
   /* Width is published by board/index.js computeHeight as --sidebar-width: it
@@ -9273,6 +9380,9 @@ body.pretty_loader #loading_box {
   padding-bottom: 16px;
 }
 #within_ember.board-alt-view #sidebar {
+  /* Clear of a sideways phone's notch or side navigation bar, as the Basic board is (its grid gives up the same
+     insets: controllers/board/index.js computeHeight). The older board page is not inset, so its sidebar stays at 0. */
+  right: var(--safe-right);
   background: $brand-charcoal-blue;
   /* #6b737d measured 1.70:1 on this slate — below the 3:1 non-text floor, and these
      borders are the only thing marking the boundary between #content and #sidebar,
@@ -9512,9 +9622,12 @@ body.pretty_loader #loading_box {
      the word the user is selecting, a silently mangled word is worse than a visibly
      clipped one.
 
-     The label now keeps its declared size and clips horizontally instead. No
-     `text-overflow: ellipsis` on purpose: an ellipsis spends two or three characters of
-     an already narrow button to say something the hard edge already says.
+     The label keeps to one line. Since 2026-12-06 (Traci's decision) a word too long for its
+     button is no longer clipped at full size: it is shrunk, only that label and to a 9px floor,
+     until it fits (utils/label_fit.js#applyClassic, run by modifiers/fit-classic-labels.js), and
+     `overflow: hidden` only clips what is still too long at the floor. No `text-overflow:
+     ellipsis` on purpose: an ellipsis spends two or three characters of an already narrow
+     button to say something the hard edge already says.
 
      Classic board grid only — the modern board (templates/user/board-detail.hbs) does
      not use this class. Both Classic render paths do share it: the template and the
@@ -11005,13 +11118,12 @@ video.button_image {
       &:hover { opacity: 1; background: rgba(0,0,0,0.08); }
     }
 
+    // A worded button ("Got It", an action): floated so the message wraps around it instead of running under it.
+    // The -32px right margin reaches into the 44px right padding (sized for .close) to sit 12px from the edge.
     .btn[data-dismiss='alert'] {
-      margin: 0;
-      float: none;
-      position: absolute;
-      top: 50%;
-      right: 12px;
-      transform: translateY(-50%);
+      margin: 0 -32px 4px 10px;
+      float: right;
+      position: static;
       font-size: 14px;
       padding: 4px 10px;
       border-radius: 8px;
@@ -14619,7 +14731,7 @@ select.la-tag-board-input::-ms-expand,
      touch-listener + .modal-content chain stretch to the full dialog
      height — otherwise the inline span breaks height:100% propagation. */
   max-width: 676px;
-  height: calc(100vh - 8px);
+  height: calc(100vh - 8px - var(--safe-top));
   max-height: calc(100vh - 8px);
   margin: 4px auto;
   display: flex;
@@ -18819,15 +18931,15 @@ body:-ms-fullscreen {
 
   align-items: center !important;
 
-  min-height: var(--topbar-height) !important;
+  min-height: calc(var(--topbar-height) - var(--safe-top)) !important; /* the bar's own height; the header's padding clears the status bar */
 
   padding-top: 2rem !important;
 
   padding-bottom: 2rem !important;
 
-  padding-left: 16px !important;
+  padding-left: calc(16px + var(--safe-left)) !important;
 
-  padding-right: 16px !important;
+  padding-right: calc(16px + var(--safe-right)) !important;
 
   box-sizing: border-box !important;
 
@@ -18899,21 +19011,29 @@ body:-ms-fullscreen {
   overflow: visible !important;
 
 }
-/* Authenticated pages (no board bar): header, inner_header, and navbar all 70px, plus --ll-navbar-row2 when the View button takes its own row at <=767px (_view-switcher.scss, TWO ROWS) */
+/* Authenticated pages (no board bar): header, inner_header, and navbar all 70px (the View button shares the row at every width, _view-switcher.scss) */
 #within_ember > header.header-index-with-dark-toggle:not(.header--unauthenticated):has(.app-navbar):not(:has(#speak)):not(:has(#nav_header)) {
-  height: calc(70px + var(--ll-navbar-row2, 0px)) !important;
+  height: calc(70px + var(--safe-top)) !important;
 
-  min-height: calc(70px + var(--ll-navbar-row2, 0px)) !important;
+  min-height: calc(70px + var(--safe-top)) !important;
 
 }
-header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)),
+/* The header and inner_header also hold the status bar (--safe-top, inner_header's padding); the navbar does not. */
+header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) {
+  height: calc(70px + var(--safe-top)) !important;
+
+  min-height: calc(70px + var(--safe-top)) !important;
+
+  max-height: calc(70px + var(--safe-top)) !important;
+
+}
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) .app-navbar,
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header:not(:has(#speak)):not(:has(#nav_header)) .app-navbar__inner {
-  height: calc(70px + var(--ll-navbar-row2, 0px)) !important;
+  height: 70px !important;
 
-  min-height: calc(70px + var(--ll-navbar-row2, 0px)) !important;
+  min-height: 70px !important;
 
-  max-height: calc(70px + var(--ll-navbar-row2, 0px)) !important;
+  max-height: 70px !important;
 
 }
 header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header .app-navbar {
@@ -18925,6 +19045,10 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 #within_ember > header.header-index-with-dark-toggle.header--unauthenticated:has(.app-navbar) {
   min-height: 82px !important;
 
+  /* Phone: the signed-out bar matches the signed-in one (70px), brand centred in it. */
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 }
 /* Board page: header needs solid background so two-row bar is visible */
 #within_ember > header.header-index-with-dark-toggle:has(#inner_header #speak),
@@ -18949,10 +19073,17 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 .header--unauthenticated .app-navbar__inner {
   min-height: 82px !important;
 
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 }
 .header--unauthenticated .app-navbar {
   padding-bottom: 0 !important;
 
+  /* Phone: no top padding either; it pushed the brand below the bar's centre. */
+  @media (max-width: 767px) {
+    padding-top: 0 !important;
+  }
 }
 /* Single baseline for authenticated nav inner (index + modern-dashboard). Content and styling shared; Modern Dashboard link shown only on index via @showModernDashboardLink. */
 .app-navbar .app-navbar-authenticated-inner {
@@ -19284,7 +19415,7 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 
   margin-right: auto !important;
 
-  top: calc(14px + 0.5rem) !important;
+  top: calc(14px + 0.5rem + var(--safe-top)) !important;
 
   padding: 6px 14px !important;
 
@@ -19554,7 +19685,7 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
   .app-navbar-authenticated-inner > .identity-with-dark-toggle {
     position: absolute !important;
     right: 16px !important;
-    top: calc((100% - var(--ll-navbar-row2, 0px)) / 2) !important; /* row 1's centre; 50% unless the View button has its own row (_view-switcher.scss, TWO ROWS) */
+    top: 50% !important;
     transform: translateY(-50%) !important;
     display: flex !important;
     align-items: center !important;
@@ -19845,7 +19976,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   padding: 0 !important;
 
-  height: var(--topbar-height) !important;
+  height: calc(var(--topbar-height) - var(--safe-top)) !important; /* the bar's own height; the header's padding clears the status bar */
 
   display: inline-flex !important;
 
@@ -19862,7 +19993,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   margin-top: 0 !important;
 
-  height: var(--topbar-height) !important;
+  height: calc(var(--topbar-height) - var(--safe-top)) !important; /* the bar's own height; the header's padding clears the status bar */
 
   gap: 2px !important;
 
@@ -20034,6 +20165,10 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   height: auto !important;
 
   min-height: 82px !important;
+
+  @media (max-width: 767px) {
+    min-height: 70px !important;
+  }
 
   overflow: visible !important;
 
@@ -21183,7 +21318,8 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
     right: 102px !important;
     transform: translateY(calc(-50% - 6px)) !important;
   }
-  #within_ember:not(.board-alt-view) header #inner_header .ll-header-settings-btn { right: 58px !important; }
+  /* Just left of the menu button, the same distance as above 768px (2026-11-23, requested; was 58px) */
+  #within_ember:not(.board-alt-view) header #inner_header .ll-header-settings-btn { right: 48px !important; }
   #within_ember:not(.board-alt-view) header #inner_header .app-navbar__beta-feedback-link--circular { right: 12px !important; }
 }
 
@@ -24562,7 +24698,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   height: 100%;
   background: #fff;
   box-shadow: -4px 0 24px rgba($indigo, 0.15);
-  padding: 56px 40px 32px 32px;
+  padding: calc(56px + var(--safe-top)) 40px 32px 32px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -24581,7 +24717,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
 .la-mobile-drawer__close {
   position: absolute;
-  top: 16px;
+  top: calc(16px + var(--safe-top));
   right: 16px;
   width: 44px;
   height: 44px;
@@ -24710,13 +24846,22 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   margin: 12px 0;
 }
 
-/* Display Style drawer link — the inner-header disc covers this above 640px, so
-   the drawer entry appears ONLY at <=640px (where the disc is hidden). The
-   two-class selector beats the single-class base link rules regardless of source
-   order. */
-.la-mobile-drawer__link.la-mobile-drawer__link--display-style { display: none; }
-@media (max-width: $aac-breakpoint-sm) {
-  .la-mobile-drawer__link.la-mobile-drawer__link--display-style { display: block; }
+/* PHONE NAVBAR: ONE ROW, WITH THE VIEW BUTTON IN IT (2026-12-04, requested: "if there are buttons
+   to the left of the hamburger menu (or to the right of the brand), put those items inside the
+   hamburger menu and hide them on the navbar"). At <=767px the row holds the brand, the View
+   button (_view-switcher.scss) and the menu button, and nothing else:
+     - the tour disc (Modern) -> the drawer's "Take a tour" (shown only where the disc would be;
+       the disc's own hide is with the Display Style disc's, "<=767px: the tour disc too" below);
+     - the Settings gear (Gentle) -> the drawer's "Settings";
+     - the Beta feedback tab -> the drawer's existing "Beta feedback" entry (the tab's hide is in
+       its own rules, `.beta-feedback-drawer-tab--navbar` and `--classic-top`).
+   The two new drawer entries carry `--phone` so they appear only at this width, where the
+   navbar copies are gone, the same pairing as the Display Style entry above.
+   The legacy board header (#inner_header) is not this navbar and is untouched. */
+.la-mobile-drawer__link.la-mobile-drawer__link--phone { display: none; }
+@media (max-width: 767px) {
+  .la-mobile-drawer__link.la-mobile-drawer__link--phone { display: block; }
+  .app-navbar-authenticated-inner #identity .ll-header-settings-btn { display: none; }
 }
 /* Modern divider — brand verdigris→navy gradient hairline (fades at both ends),
    matching the app's modern dividers. Used to separate the user's quick links from
@@ -24772,7 +24917,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   height: 100%;
   background: #fff;
   box-shadow: -4px 0 24px rgba($indigo, 0.15);
-  padding: 72px 24px 32px 24px;
+  padding: calc(72px + var(--safe-top)) 24px 32px 24px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -24782,7 +24927,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
 .ll-company-sidebar__close {
   position: absolute;
-  top: 16px;
+  top: calc(16px + var(--safe-top));
   right: 16px;
   width: 36px;
   height: 36px;
@@ -25094,11 +25239,13 @@ header #identity #identity_button.btn::after {
   transition: background 0.25s ease;
 }
 
+/* The navbar grows by --safe-top in the installed app (its status bar); the hero's padding grows with it so its
+   heading stays below the navbar. --safe-top is 0 in a browser. */
 .hero-background {
-  padding-top: 0; /* 2rem less than previous 2rem */
+  padding-top: var(--safe-top); /* 2rem less than previous 2rem */
 
   @media (max-width: 1024px) {
-    padding-top: 6rem; /* 2rem less than previous 8rem */
+    padding-top: calc(6rem + var(--safe-top)); /* 2rem less than previous 8rem */
   }
 
   // Bottom curve removed — hero has flat bottom
@@ -25604,11 +25751,16 @@ body.md-ds-active .app-navbar__home-actions { display: none !important; }
     margin-left: 12px !important;
   }
 }
-/* <=640px: drop the Display Style disc from the inner header — it moves into the
-   mobile drawer (`.la-mobile-drawer__link--display-style`, shown only at this
-   width) instead. The guided-tour disc stays in the navbar. */
+/* <=640px: drop the Display Style disc from the inner header. */
 @media (max-width: $aac-breakpoint-sm) {
   .app-navbar__home-actions .md-display-style__trigger { display: none !important; }
+}
+/* <=767px: the tour disc too (2026-12-04), into the drawer's "Take a tour", so the View button fits
+   in the one-row phone navbar (see "PHONE NAVBAR: ONE ROW" by the drawer rules). `!important` and
+   this position for the same reason as the rule above: the disc's display is `inline-flex
+   !important` at the same weight earlier in this file. */
+@media (max-width: 767px) {
+  .app-navbar__home-actions .md-tour__trigger { display: none !important; }
 }
 .md-display-style__trigger-icon {
   display: block;
@@ -28360,8 +28512,12 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   font-size: 1.40625em; /* scale with list item */
 }
 
-.la-wrapper--support .la-support-form__actions {
+.la-wrapper--support .la-support-form__actions:not(.la-beta-feedback__actions) {
   justify-content: center;
+}
+/* Beta feedback form, on its page and in its drawer: Hide/Cancel first, Send last, right-aligned */
+.la-beta-feedback__actions {
+  justify-content: flex-end;
 }
 .la-wrapper--support .la-support-form__actions .la-btn--ghost {
   background: rgba($brand-charcoal-dark, 0.08);
@@ -28451,11 +28607,11 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 
 /* Public Speak Mode demo */
 #within_ember:has(#content .demo-board-page) {
-  --topbar-height: 0px !important;
+  --topbar-height: var(--safe-top) !important;
 }
 
 #within_ember:has(#content .demo-board-page) #content {
-  padding-top: 0 !important;
+  padding-top: var(--safe-top) !important;
 }
 
 .demo-board-page {
@@ -28468,8 +28624,8 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 }
 
 .demo-board-page--speak-only {
-  height: 100dvh;
-  min-height: 100dvh;
+  height: calc(100dvh - var(--safe-top));
+  min-height: calc(100dvh - var(--safe-top));
   overflow: hidden;
 }
 
@@ -31249,10 +31405,10 @@ body.md-ds-active .app-navbar__beta-feedback-link {
      Fills full viewport height; body scrolls internally. */
   max-width: min(900px, 96vw);
   width: min(900px, 96vw);
-  height: 100vh;
-  height: 100dvh;
-  max-height: 100vh;
-  max-height: 100dvh;
+  height: calc(100vh - var(--safe-top));
+  height: calc(100dvh - var(--safe-top));
+  max-height: calc(100vh - var(--safe-top));
+  max-height: calc(100dvh - var(--safe-top));
   margin: 0 auto;
   display: flex;
   align-items: stretch;
@@ -31531,6 +31687,16 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   font-size: 14px;
   color: var(--md-muted);
   line-height: 1.5;
+}
+.la-devices-item__confirm {
+  margin-top: 8px;
+}
+.la-devices-item__confirm p {
+  font-size: 16px;
+  color: var(--md-ink);
+}
+.la-devices-item__confirm .md-modal-status {
+  margin-bottom: 10px;
 }
 .la-devices-item__rename {
   display: flex;
@@ -34982,10 +35148,12 @@ $la-sync-ready-tint: #e3f4f1;
   }
 }
 
-/* Modern modal rounding — apply to all modal containers */
-.modal-dialog,
+/* Modern modal rounding — apply to all modal containers, except the board preview details, which
+   fills the whole screen edge to edge (2026-12-04; see `.md-board-details-modal__dialog`). In
+   `:where()` so every other modal keeps the weight it had. */
+.modal-dialog:where(:not(.md-board-details-modal__dialog)),
 .modal-dialog > .ember-view,
-.modal-content {
+.modal-content:where(:not(.md-board-details-modal__content)) {
   border-radius: 18px !important;
   overflow: hidden;
 }
@@ -35717,9 +35885,9 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header .app-navbar .app-navbar-auth-nav--mobile {
     position: fixed !important;
 
-    top: 12px !important;
+    top: calc(12px + var(--safe-top)) !important;
 
-    right: 16px !important;
+    right: calc(16px + var(--safe-right)) !important;
 
     z-index: 1100 !important;
 
@@ -35735,7 +35903,7 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header #header_search {
     position: fixed !important;
 
-    top: 18px !important;
+    top: calc(18px + var(--safe-top)) !important;
 
     right: 100px !important;
 
@@ -35747,7 +35915,7 @@ $la-sync-ready-tint: #e3f4f1;
   #inner_header .app-navbar .app-navbar-auth-nav--desktop .ll-bento-help-btn--support {
     position: fixed !important;
 
-    top: 16px !important;
+    top: calc(16px + var(--safe-top)) !important;
 
     right: 64px !important;
 
@@ -37843,10 +38011,6 @@ $la-sync-ready-tint: #e3f4f1;
     border-radius: 16px;
   }
 
-  .login-page {
-    padding-top: 3rem;
-  }
-
   .login-card {
     padding: 28px 20px;
     border-radius: 16px;
@@ -38414,7 +38578,7 @@ $la-sync-ready-tint: #e3f4f1;
 #content .ember-view > .md-shell,
 #content > .md-shell {
   flex: 0 0 auto;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--safe-top));
   min-width: 0;
   max-width: 100%;
   display: flex;
@@ -38438,7 +38602,7 @@ $la-sync-ready-tint: #e3f4f1;
 }
 
 .md-shell {
-  min-height: 100vh !important;
+  min-height: calc(100vh - var(--safe-top)) !important;
 
   min-width: 0 !important;
 
@@ -41653,8 +41817,10 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
      the Beta feedback pill, but `top: max(var(--topbar-height), 70px)` above already puts the
      panel below the bar -- this was breathing room on top of clearance, and it was the last
      14px keeping an eleven-row menu from fitting a 768px-tall viewport without scrolling.
-     Uniform 10px now, matching the other three sides. */
+     Uniform 10px now, matching the other three sides. The left side also clears a sideways phone's
+     notch, which `--ll-rail-width` adds to the panel's width (0 in a browser and upright). */
   padding: 10px;
+  padding-left: calc(10px + var(--safe-left));
   /* SQUARE (2026-09-18). The 20px radius was right while this was a floating card inset in
      the page; flush against the window edge a rounded corner reads as a rendering fault, and
      the left border is on an edge nobody can see. Kept on the right, which is the only edge
@@ -42149,7 +42315,7 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
      controllers/application.js. (0,2,0), so it beats the base `.ll-appshell` value on
      specificity rather than source order -- the same arrangement as `--ll-nav-clearance`. */
   .ll-appshell:has(> .ll-appshell__main > .md-acct-rail--collapsed) {
-    --ll-rail-width: 124px;
+    --ll-rail-width: calc(124px + var(--safe-left)); /* + the sideways notch, as on `.ll-appshell` */
   }
 
   /* STRADDLES THE PANEL'S RIGHT BORDER, fixed to the app frame. `.ch-rail__toggle` (reused from
@@ -42440,7 +42606,12 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
     margin-bottom: 0 !important;
   }
   .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .md-acct-rail { order: 2; margin-top: 8px; }
-  .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .ll-appshell__content { order: 3; }
+  /* `__main` has no box here, so its notch insets (`.ll-appshell__main` rules) move to the page itself. */
+  .ll-appshell:has(> .ll-appshell__main > .ll-appshell__navbar) > .ll-appshell__main > .ll-appshell__content {
+    order: 3;
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
   .md-acct-rail__menu-chevron { flex: 0 0 auto; transition: transform 0.18s ease; }
   .md-acct-rail__menu-trigger[aria-expanded="true"] .md-acct-rail__menu-chevron { transform: rotate(180deg); }
   .md-acct-rail__rows {
@@ -42544,6 +42715,31 @@ body:not(.ll-density-compressed) .md-grid .md-card.md-card--rooms .md-rooms__gri
 .md-user-summary__sub-link {
   margin-top: 6px;
   font-size: 14px;
+}
+/* View Device List: a small link under the supervise row (templates/user/index.hbs). Full width so it sits on
+   its own line when the row's container is a wrapping flex box (the ≤768px rules below). */
+.md-user-summary__device-link {
+  flex-basis: 100%;
+  margin-top: 10px;
+  text-align: center;
+}
+.md-user-summary__device-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: $brand-teal; /* as the row's other links (.ub-boards-page__stat-link) */
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.md-user-summary__device-link-btn:hover,
+.md-user-summary__device-link-btn:focus-visible {
+  background: $surface-200;
 }
 .md-user-summary .ub-boards-page__filter-label {
   font-size: 14px; /* 1.15rem * 1.10 */
@@ -47572,15 +47768,9 @@ body.ll-layout-focused .ub-boards-page__layout-toggle {
    rules (~l.47334) so the sub-text colour override wins the equal-specificity
    source-order tie. See "Focused View — DARK action buttons" there. */
 /* Focused View: drop the extra TOP PADDING so the nav/hero sit tight under the
-   navbar. Two 3rem paddings stack above the workspace — the shell's own
-   padding-top and #content's `+ 3rem`. Remove both here (scoped to focused via
-   :has), keeping the `--topbar-height` clearance so content stays below the
-   fixed navbar and the workspace's 40px top margin as the only breathing room. */
+   navbar: the shell's own padding-top. In the app shell, where the page starts is
+   "WHERE EVERY MODERN PAGE STARTS" (near the end of this file). */
 .md-shell--layout-focused { padding-top: 0 !important; }
-#within_ember:has(.page-footer) #content.index.with_user:has(.md-shell--layout-focused) {
-  padding-top: var(--topbar-height) !important;
-  --ll-content-pad-extra: 0px !important; /* see the Gentle `#content:has(.ll-appshell)` rule */
-}
 /* Speak Mode card-as-button — rendered at ≤1024px (see
    components/dashboard/authenticated-view.js#is_narrow_dashboard).
    The whole card becomes a <button> firing the same `go "speak"`
@@ -55302,7 +55492,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
 #within_ember #content.modern-dashboard {
   background: var(--md-bg);
 }
-#within_ember #content:has(.md-shell) {
+/* Not the board picker (2026-12-04): this fill covered the full-viewport mesh that page paints on
+   `#within_ember`, so the strip above its shell showed a second background. See _board_picker.scss
+   section 0. In `:where()` so the rule keeps the weight the rules after it were written against. */
+#within_ember #content:has(.md-shell):where(:not(:has(.md-shell--board-picker))) {
   background: var(--md-bg);
 }
 #within_ember #content.stats-page {
@@ -57153,8 +57346,11 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
      dropping the workspace's 40px side padding (base rule, app.scss ~43647).
      The category column + board grid are already inset by the card and panel
      padding inside, so the outer gutter is dead space here. Vertical padding
-     is left alone. */
+     is left alone. The max-width goes too (2026-12-04, requested: the card should "fully extend
+     to the right" on small screens): the <=1280 rule's `calc(100% - 40px)` held the workspace
+     40px short, and with no auto margins the whole 40px sat on the right. */
   .md-shell--board-picker > .md-workspace {
+    max-width: 100% !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
@@ -57173,6 +57369,12 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
      holds "Functional Communication" on two lines. */
   .md-shell--board-picker .md-home-boards-picker__nav {
     max-width: 249px;
+    /* At phone widths the results column has already wrapped below the rail, so
+       the cap only left half the card empty; the categories become a two-column
+       grid there (see the <=600 block by the category tile rules). */
+    @media (max-width: 600px) {
+      max-width: none;
+    }
   }
   /* The small-screen `.md-shell` background override was REMOVED here (2026-08-16).
      It swapped the base linear gradient from the desktop stone ramp to a near-white
@@ -57216,7 +57418,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   .md-shell,
   #content .ember-view > .md-shell,
   #content > .md-shell {
-    min-height: 100vh !important;
+    min-height: calc(100vh - var(--safe-top)) !important;
     /* 100vh is a FLOOR, not a cap (2026-10-12): with flex 0 0 auto the shell still grows with tall content, and a short page's background reaches the bottom (was `auto`, which stopped it partway at 901-950px). */
     flex: 0 0 auto !important;
 
@@ -58567,7 +58769,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     border-radius: 12px !important;
     box-shadow: 0 1px 3px rgba($indigo, 0.06);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    color: $indigo !important;
+    /* Navy by default. `--btn-label-color` is set by utils/bound_classes.js#add_rule only
+       for a fill dark enough that white is the readable text color, where navy cannot be
+       read (measured 1.0 to 1.5 to 1 on black, KAN-179). */
+    color: var(--btn-label-color, $indigo) !important;
   }
   /* Interior padding on the <a class="button"> link element, for anything that flows.
      It does NOT inset the img_holder or the button-label-holder: those are absolutely
@@ -58759,9 +58964,23 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     background: transparent !important;
   }
 
+  // Empty cells in speak mode, where they show at all: gray with a dot texture, so they read as places
+  // with nothing in them rather than as blank white buttons (2026-11-24, requested).
+  &:not(.color_black) .board.speak.grid_hidden_buttons:not(.edit):not(.show_all_buttons) .button.empty {
+    background-color: #98a3b1;
+    background-image: radial-gradient(rgba($brand-charcoal-blue, 0.5) 1.4px, transparent 1.6px);
+    background-size: 14px 14px;
+    background-repeat: space; // whole dots only, spread evenly, so the texture is centered in any cell
+    background-position: center;
+    --btn-ring-color: #7d8998; // the rim (.button's inset ring)
+    border-color: #7d8998;
+    outline-color: #7d8998;
+  }
+
   .board .button .button-label {
     font-weight: 700 !important;
-    color: $indigo !important;
+    // Same variable as `.board .button` above: white on a dark fill, navy otherwise.
+    color: var(--btn-label-color, $indigo) !important;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   }
 
@@ -58821,8 +59040,9 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   }
 
   // Home marker: reset chrome, flex-center the button
+  // 4px on the right: with the bar's own 2px, the 6px there is between the bar and the buttons on its right.
   #inner_header:has(#speak) .speak-header__home-marker {
-    padding: 0 8px 0 4px !important;
+    padding: 0 4px 0 4px !important;
     margin: 0 !important;
     background: transparent !important;
     border: none !important;
@@ -58871,6 +59091,21 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &.dim { opacity: 0.5; }
   }
 
+  // ONE HEIGHT for the speak bar and the buttons beside it, at every screen size (2026-11-24, requested): a row of words and the bar's 4px padding above and below it, and at least
+  // 90px: two 44px buttons stacked.
+  --bav-bar-h: max(90px, calc(var(--bav-chip-h, 72px) + 8px));
+  --bav-tab-w: 60px;
+  @media (max-width: 767px) { --bav-tab-w: 44px; }
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-bar__button-list-wrap,
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-header__home-marker #home_button.btn,
+  #inner_header:has(#speak:not(.md-eval-header)) #back_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #backspace_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #clear_button,
+  #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+    height: var(--bav-bar-h) !important;
+    min-height: var(--bav-bar-h) !important;
+  }
+
   // Back button: Dusty Denim
   #inner_header:has(#speak) #back_button {
     background: $brand-dusty-denim !important;
@@ -58886,6 +59121,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     height: 60px !important;
     min-height: 60px !important;
     padding: 0 !important;
+    margin-right: 4px; // the 6px either side of the speak bar, with its own 2px
     .glyphicon-arrow-left { display: none; }
     &::after {
       content: '';
@@ -58971,6 +59207,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &:hover { filter: brightness(1.1); }
   }
 
+  // 6px from Backspace, as the other gaps in this row (2px of it is the row's own gap).
+  #inner_header:has(#speak:not(.md-eval-header)) #speak > span:has(#clear_button) {
+    margin-left: 4px;
+  }
   // Clear button: Stormy Teal
   #inner_header:has(#speak) #clear_button {
     background: cf-srgb(cf-oklch-mix($brand-charcoal-blue, white, 75%)) !important; // sRGB fallback (_color-fallbacks.scss)
@@ -58999,54 +59239,69 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &:hover { filter: brightness(1.12); }
   }
 
-  // User avatar holder: match the SURROUNDING #inner_header bg, which
-  // on board-alt + speak is `$brand-charcoal-blue` (#46505F) per the
-  // override at ~line 1668 (`#within_ember.board-alt-view header.speaking
-  // :has(#speak) #inner_header`, specificity 3 IDs + 2 classes + 1
-  // element — beats the simpler rule below at 4 IDs + 1 class).
-  // Earlier this used `$brand-charcoal-dark` (#374151) which was a
-  // visibly darker tile sitting on the lighter charcoal-blue bar.
-  //
-  // IMPORTANT — use `background-color`, NOT the `background` shorthand.
-  // See docs/task-management/2026-05-28-identity-avatar-board-alt.md.
-  #inner_header:has(#speak) #identity .user_holder {
-    background-color: $brand-charcoal-blue !important;
+  // ONE ROW OF WORDS, as the Modern sentence bar has (2026-11-23, requested;
+  // `.md-board-detail-sentence-bar__text--with-symbols`): more words wrap to a new row and the earlier
+  // rows move up out of view, still scrollable. The bar used to grow a row at a time, until on a narrow
+  // screen it covered half the board. services/app-state.js#align_button_list scrolls to the newest word.
+  #inner_header:has(#speak:not(.md-eval-header)) .speak-bar__button-list-wrap #button_list {
+    align-items: flex-start !important;
+    height: var(--bav-chip-h, 72px) !important;
+    max-height: var(--bav-chip-h, 72px) !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.10);
+  }
+  #inner_header:has(#speak:not(.md-eval-header)) #button_list > * {
+    align-content: flex-start !important;
+  }
+  // On a narrow screen the buttons are 44px (WCAG 2.5.5), the identity button with them, and stack, to
+  // leave the sentence the width: Back under Home, Clear under Backspace.
+  @media (max-width: 767px) {
+    #inner_header:has(#speak) #speak:not(.md-eval-header) {
+      display: grid !important;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: repeat(2, minmax(44px, 1fr));
+      height: calc(var(--bav-bar-h) + 4px);
+      row-gap: 2px;
+      align-content: center;
+      align-items: center !important;
+      // .speak-header__home-col is display: contents
+      .speak-header__home-marker { grid-area: 1 / 1 / span 2 / auto; }
+      &:has(> #back_button) .speak-header__home-marker { grid-row: 1; }
+      > #back_button { grid-area: 2 / 1; justify-self: start; margin-left: 4px !important; }
+      > .speak-bar__button-list-wrap { grid-area: 1 / 2 / span 2 / auto; min-width: 0; }
+      > #backspace_button { grid-area: 1 / 3; }
+      > span:has(#clear_button) { grid-area: 2 / 3; margin-left: 4px !important; } // under Backspace, which has the same margin
+    }
+    #inner_header:has(#speak) #speak:not(.md-eval-header) .speak-header__home-marker #home_button.btn,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #back_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #backspace_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #clear_button,
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+      width: 44px !important;
+      min-width: 44px !important;
+    }
+    // Half of the bar's height each, when stacked; Home with Back makes one such stack.
+    #inner_header:has(#speak) #speak:not(.md-eval-header):has(> #back_button) .speak-header__home-marker #home_button.btn,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #back_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #backspace_button,
+    #inner_header:has(#speak) #speak:not(.md-eval-header) #clear_button {
+      height: calc((var(--bav-bar-h) - 2px) / 2) !important;
+      min-height: 44px !important;
+    }
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+      margin-top: 2px !important;
+      margin-bottom: 2px !important;
+      gap: 2px !important;
+    }
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button .user_holder,
+    #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button img.user {
+      width: 28px !important;
+      height: 28px !important;
+    }
   }
 
-  // Dark-themed default-avatar silhouette for board-alt's dark header.
-  // Outer ring fill is the SURROUNDING bar color (`#46505F` =
-  // $brand-charcoal-blue) so the avatar disk blends into the header
-  // rather than reading as a darker tile.
-  //
-  // PALETTE TUNED FOR CONTRAST IN TWO ZONES:
-  //
-  // Zone 1 — outer disk + outline against the dark charcoal-blue bar
-  //   needs LIGHT colors to read against the dark page bg:
-  //     - outer disk fill #46505F (matches bar, blends in)
-  //     - white outline stroke alpha 0.59 (clearly visible ring)
-  //     - inner highlight ring #ABB1BA / #B3B8C1 (light gray)
-  //
-  // Zone 2 — head + body silhouette against the LIGHT inner highlight
-  //   ring. Because the inner is now light, the head + body need to
-  //   stay DARK to read against it — same approach the home-page
-  //   silhouette uses (light outer + light inner + dark figure).
-  //   Reverting these to the original brand palette:
-  //     - head #8585E6 (brand periwinkle — same as home page)
-  //     - body #1B1F4A (dark navy — same as home page)
-  //
-  // Earlier passes brightened the head/body too (#C2C2F3 + #E2E8F0)
-  // which made them blend into the light inner highlight — the
-  // figure disappeared. The full-50%-brighten was correct for the
-  // outer/outline (which sits on the dark bar) but wrong for the
-  // inner figure (which sits on the light inner highlight).
-  //
-  // No `url(#…)` gradient refs anywhere — all solid colors — so the
-  // Sprockets URL normalizer can't mangle them (same constraint that
-  // the original light data URI lives under, see the deployment
-  // gradient-ref task log from 2026-05-24).
-  .user_holder--default {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Ccircle cx='48' cy='48' r='42' fill='%2346505F'/%3E%3Ccircle cx='48' cy='48' r='40.75' fill='none' stroke='%23FFFFFF' stroke-opacity='0.59' stroke-width='2'/%3E%3Ccircle cx='48' cy='48' r='25' fill='%23ABB1BA' stroke='%23B3B8C1' stroke-width='1' stroke-opacity='0.45'/%3E%3Ccircle cx='48' cy='38.5' r='8.5' fill='%238585E6'/%3E%3Cpath d='M31.8 62.5C34.6 53.8 40.7 49.7 48 49.7C55.3 49.7 61.4 53.8 64.2 62.5C60.5 65.8 55 67.7 48 67.7C41 67.7 35.5 65.8 31.8 62.5Z' fill='%231B1F4A'/%3E%3C/svg%3E") !important;
-  }
+  // The default avatar is the app's light one (`.user_holder--default`, above), as on every other page
+  // (2026-11-24, requested; a dark drawing replaced it here).
 
   // Dropdown chevron next to the avatar — same 50%-brighter treatment.
   // Base rule (~line 2357) sets `border-top-color: $brand-slate-gray`
@@ -59067,6 +59322,38 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     background-image: none !important;
     border-color: $brand-charcoal-blue !important;
     color: #fff !important;
+    // The home button's tile exactly, at every screen size (2026-11-23, requested; was the shared
+    // speak bar's 90px): its width here, its height with the bar's (--bav-bar-h, above).
+    width: 60px !important;
+    min-width: 60px !important;
+    padding: 0 !important;
+    gap: 4px !important;
+    border-radius: 12px !important;
+    // 2px as the speak bar has; the home button's 6px from the edge.
+    margin: 2px 6px 2px 0 !important;
+  }
+  // THE SIDEBAR TAB takes its place under the identity button, as one stack the bar's height, at every
+  // screen size (2026-11-24, requested). Hanging below the bar it covered a communication button.
+  &:has(> #sidebar_tease) #inner_header:has(#speak:not(.md-eval-header)) #identity #identity_button.btn {
+    height: calc((var(--bav-bar-h) - 2px) / 2) !important;
+    min-height: 44px !important;
+    margin-bottom: calc(4px + (var(--bav-bar-h) - 2px) / 2) !important;
+  }
+  > header:has(#speak:not(.md-eval-header)) ~ #sidebar_tease {
+    top: calc(var(--safe-top) + 4px + (var(--bav-bar-h) - 2px) / 2);
+    right: calc(6px + var(--safe-right));
+    margin-top: 0 !important;
+    width: var(--bav-tab-w);
+    height: calc((var(--bav-bar-h) - 2px) / 2);
+    padding: 0;
+    border: 1px solid $brand-cool-steel;
+    border-radius: 12px;
+    z-index: 101; // over the header (100)
+  }
+  #inner_header:has(#speak) #identity #identity_button .user_holder,
+  #inner_header:has(#speak) #identity #identity_button img.user {
+    width: 36px !important;
+    height: 36px !important;
   }
 
   // Logging badge: transparent bg so icon floats on dark identity button
@@ -59740,18 +60027,33 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   /* SUPPORT: a LIGHT, ROUND button with a DARK icon (2026-10-12, requested: "on basic view board-alt,
      make the support icon light and its bg transparent", then "actually make its bg light and its icon
      dark and make its bg round"). It was one of the glass controls listed above (a dark translucent
-     square with a dark icon on the dark bar), so it left that list. 36px: the 25px icon with room around
-     it, a comfortable target in the header row. */
+     square with a dark icon on the dark bar), so it left that list. The painted circle stays 36px.
+     The hit target is 44px: the ::after below reaches 4px past the border box. position:relative
+     makes that pseudo's containing block this link, not the fixed header. padding:0 keeps the
+     padding edge on the border edge. The <=1024px rule
+     `#inner_header .ll-bento-help-btn--support { padding: 4px }` would otherwise pull the
+     padding edge in, and the 4px slop would stop at the painted edge. The 4px horizontal
+     margin keeps that ring off the settings gear: #identity is a flex row with no gap, the
+     gear is the next sibling, and the <=1024px margin on this link is only 2px. */
   #inner_header:has(#nav_header) .ll-bento-help-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    position: relative !important;
     width: 36px !important;
     height: 36px !important;
+    margin-left: 4px !important;
+    margin-right: 4px !important;
+    padding: 0 !important;
     border-radius: 50% !important;
     background: rgba(255, 255, 255, 0.92) !important;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
     color: $la-navy !important;
+    &::after {
+      content: '';
+      position: absolute !important;
+      inset: -4px !important;
+    }
     .ll-bento-help-btn__icon,
     .ll-bento-help-btn__support-icon {
       color: $la-navy !important;
@@ -65045,7 +65347,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   .md-shell.md-shell--create-board-new,
   #content > .md-shell.md-shell--create-board-new,
   #content .ember-view > .md-shell.md-shell--create-board-new {
-    min-height: 100vh !important;
+    min-height: calc(100vh - var(--safe-top)) !important;
   }
 
   /* ORGANISATION PAGES, same problem and the same remedy (2026-09-23). Reported on
@@ -65070,7 +65372,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   .md-shell.md-shell--org,
   #content > .md-shell.md-shell--org,
   #content .ember-view > .md-shell.md-shell--org {
-    min-height: 100vh !important;
+    min-height: calc(100vh - var(--safe-top)) !important;
   }
 }
 /* Suppress the .new-board--modern card chrome — .md-workspace is now the
@@ -65175,11 +65477,11 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
    ──────────────────────────────────────────────────────── */
 
 #within_ember.board-detail-view {
-  --topbar-height: 0px !important;
+  --topbar-height: var(--safe-top) !important;
 
 }
 #within_ember.board-detail-view #content {
-  padding: 0 !important;
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left) !important;
   margin: 0 !important;
   border: none !important;
   position: relative;
@@ -65207,15 +65509,20 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   padding-top: 0;
   position: relative;
 }
-.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) {
+.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit) {
   padding-top: 2px !important;
   /* Published for .md-board-detail-layout's min-height calc below. That calc sizes
      the layout to the full viewport, but the layout sits INSIDE this padding — so
      without subtracting it the page is always exactly this much taller than the
      screen and scrolls by 2px. Declared here, next to the padding it mirrors, so
-     the two cannot drift apart. Unset (→ 0px fallback) in edit/dark, which have
-     padding-top: 0. */
+     the two cannot drift apart. Unset (→ 0px fallback) in edit mode.
+     DARK SPEAK MODE TOO (2026-12-04): this rule used to skip dark mode along with
+     the background below. The app-wide `.md-shell { padding-top: 3rem !important }`
+     (30px, the root font is 10px) then won in dark mode, and the layout's height
+     calc did not subtract it, so the bottom 30px of the board ran off the screen. */
   --bd-shell-pad-top: 2px;
+}
+.md-shell.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) {
   /* SPEAK mode: flatten the atmospheric shell gradient (defined on
      .md-shell--board-detail below) to the SAME flat surface as
      .md-board-detail-main. The main is now $brand-charcoal-dark (design pass) —
@@ -71295,7 +71602,7 @@ span.md-board-detail-modeling-btn--badge {
   max-height: 100vh;
   width: var(--md-collection-drawer-w, 380px);
   max-width: calc(100vw - 24px);
-  padding: 0;
+  padding: var(--safe-top) 0 0; /* its own background fills the status bar */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -72717,7 +73024,7 @@ span.md-board-detail-modeling-btn--badge {
      ~30px of surrounding padding), tuned for the full-height MEDIUM sentence
      bar. On short/narrow viewports the bar shrinks (see the matching offset
      override below), so 120 would over-reserve and leave a dead gap. */
-  height: calc(100dvh - 120px - var(--bd-device-copy-h, 0px));
+  height: calc(100dvh - 120px - var(--safe-top) - var(--bd-device-copy-h, 0px));
 }
 
 /* ── Fitzgerald category grouping (flag: board_category_grouping) ─────────────
@@ -72908,7 +73215,7 @@ span.md-board-detail-modeling-btn--badge {
      fills the remainder. The min-height keeps the original floor so a SHORT board still
      fills the viewport rather than floating in the top corner. */
   height: auto;
-  min-height: calc(100dvh - 120px);
+  min-height: calc(100dvh - 120px - var(--safe-top));
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -73144,7 +73451,7 @@ span.md-board-detail-modeling-btn--badge {
      Rows are `1fr`, so the reserve comes out of button HEIGHT — the right place for it.
      Edit mode and the =<500px-tall rules keep their own `!important` heights (0,3,0). */
   --bd-compact-reserve: 113px;
-  height: calc(100dvh - var(--bd-compact-reserve, 113px));
+  height: calc(100dvh - var(--safe-top) - var(--bd-compact-reserve, 113px));
 }
 
 /* The SCROLLING variant of the tiling.
@@ -73171,7 +73478,7 @@ span.md-board-detail-modeling-btn--badge {
    in the non-scrolling case and why it cannot simply be dropped here. */
 .md-board-detail-grid--compact-scroll {
   height: auto;
-  min-height: calc(100dvh - var(--bd-compact-reserve, 113px));
+  min-height: calc(100dvh - var(--safe-top) - var(--bd-compact-reserve, 113px));
   overflow-y: auto;
   grid-template-rows: repeat(var(--bd-compact-rows, var(--board-rows)), minmax(var(--bd-scroll-row-min, 76px), auto));
   /* ── The last term in uniform button width ─────────────────────────────────
@@ -74121,38 +74428,25 @@ span.md-board-detail-modeling-btn--badge {
   display: none;
 }
 
-/* SHORT viewports (≤500px tall): the sentence bar shrinks ~27px here (the
-   --nb-sb var block also fires at this height — app.scss ~68633), but the grid's
-   fixed 120px offset above did not follow, so the top-aligned grid ended ~27px
-   short of its container and a dead gap opened below the last button row. Drop
-   the offset to 93px (= shrunk bar 63px + the same ~30px chrome) so the board
-   fills to the same small bottom residual (~16px) as full-height screens.
-   Scoped to max-HEIGHT only (NOT the var block's `(max-width:600px)` arm): at
-   narrow widths the chrome above the grid is taller (bar wraps / layout padding
-   differs), so 93px would over-shoot there and push the last row into a small
-   scroll — narrow-width keeps the 120px offset. Speak mode only — edit mode
-   hides the live sentence row (its grid keeps 120px via the edit-scoped rule). */
-@media (max-height: 500px) {
-  /* `:not(--compact-scroll)` for the same reason the edit clamp exempts it (see the
+/* SHORT viewports (≤700px tall), speak mode. Edit mode hides the live sentence row and keeps its own rule. */
+@media (max-height: 700px) {
+  /* FILLS WHAT IS LEFT (2026-11-23, requested): the sentence bar, the notice and the prediction rail take
+     their height and the grid takes the rest. It was the viewport less a constant (120px; 93px at <=500px
+     tall, 72px at <=400px), tuned to sentence bars taller than short screens use, which left 11 to 23px
+     unused under the last row.
+     `:not(--compact-scroll)` for the same reason the edit clamp exempts it (see the
      `.md-shell--board-detail-edit … .md-board-detail-grid--compact-scroll` rule below): a
      definite height collapses that mode's `minmax(76px, auto)` rows onto their floor and the
-     trays overflow their own frames. Added to BOTH short-viewport blocks so their relative
-     order — the =<400 one must still beat this — is unchanged. */
-  .md-shell--board-detail:not(.md-shell--board-detail-edit) .md-board-detail-grid-sidebar-wrap .md-board-detail-grid:not(.md-board-detail-grid--compact-scroll) {
-    height: calc(100dvh - 93px - var(--bd-device-copy-h, 0px));
-  }
-}
-/* EVEN SHORTER viewports (≤400px tall): the sentence bar shrinks a SECOND step
-   here (the --nb-sb var block fires again at max-height:400 — app.scss ~68715),
-   so the 93px offset over-reserves once more and the bottom gap returns on short
-   wide screens. Drop to 72px so the grid flushes to the ~8px structural bottom
-   padding (main 4 + wrap 4). Must come AFTER the ≤500 rule (same specificity) to
-   win where both queries match. Tuned so small/medium sentence bars fill cleanly;
-   a giant (large/huge) bar on a ≤400px screen is an extreme edge that can still
-   scroll a few px. Speak mode only. */
-@media (max-height: 400px) {
-  .md-shell--board-detail:not(.md-shell--board-detail-edit) .md-board-detail-grid-sidebar-wrap .md-board-detail-grid:not(.md-board-detail-grid--compact-scroll) {
-    height: calc(100dvh - 72px - var(--bd-device-copy-h, 0px));
+     trays overflow their own frames. */
+  .md-shell--board-detail:not(.md-shell--board-detail-edit) .md-board-detail-grid-sidebar-wrap:has(.md-board-detail-grid:not(.md-board-detail-grid--compact-scroll)) {
+    flex: 1 1 0 !important;
+    min-height: 0;
+    .md-board-detail-grid-fade,
+    .md-board-detail-grid-fade > .ember-view { height: 100%; }
+    .md-board-detail-grid {
+      height: 100%;
+      min-height: 0;
+    }
   }
 }
 /* SHORT viewports (≤700px tall): compact the board so a short screen isn't
@@ -74243,7 +74537,7 @@ span.md-board-detail-modeling-btn--badge {
     --bd-compact-top: 0px;
     /* Top inset reclaimed here too, so the reserve follows it down again. */
     --bd-compact-reserve: 102px;
-    height: calc(100dvh - 98px) !important;
+    height: calc(100dvh - 98px - var(--safe-top)) !important;
   }
   /* Zero the wrap's ~10px bottom padding on short screens — it was the last bit of
      content pushing the grid past the visible panel (a small scroll on a page
@@ -74300,7 +74594,7 @@ span.md-board-detail-modeling-btn--badge {
      up past it, so the grid ran a hair too tall and <main> (overflow-y:auto) scrolled. 140px
      covers it. (Short screens use the tighter offset in the @media block above, which already
      fits.) If a small bottom gap appears, trim this; if it still scrolls, raise it. */
-  height: calc(100dvh - 140px) !important;
+  height: calc(100dvh - 140px - var(--safe-top)) !important;
 }
 /* …EXCEPT the scrolling categorised grid, which must not be clamped at all.
 
@@ -74746,9 +75040,16 @@ span.md-board-detail-modeling-btn--badge {
 }
 .symbol_background_black .md-board-detail-symbol-card__label,
 .symbol_background_black .md-board-detail-symbol-card__label-input,
-.symbol_background_black .md-board-detail-symbol-card__text-symbol {
+.symbol_background_black .md-board-detail-symbol-card__text-symbol,
+.symbol_background_black .md-board-detail-symbol-card__finding-text {
   background: transparent;
   color: rgba(255, 255, 255, 0.9) !important;
+}
+/* The "Finding image..." spinner (create-board-new.hbs `cell.finding`) is navy on light cards; on
+   the black card it is drawn in white like the label. */
+.symbol_background_black .md-board-detail-symbol-card__finding-spinner {
+  border-color: rgba(255, 255, 255, 0.25);
+  border-top-color: rgba(255, 255, 255, 0.9);
 }
 .high_contrast .md-board-detail-symbol-card__label,
 .high_contrast .md-board-detail-symbol-card__label-input {
@@ -74914,6 +75215,54 @@ span.md-board-detail-modeling-btn--badge {
 .md-board-detail-symbol-card__image--placeholder {
   background: rgba($brand-verdigris, 0.08);
   border-radius: 16px;
+}
+/* FINDING AN IMAGE (2026-12-06): a create-board preview tile whose symbol search is still running
+   (create-board-new.hbs, `cell.finding`) shows a small spinner and a line of text in the image slot,
+   so a slow search does not read as an image that failed to load. */
+.md-board-detail-symbol-card__image--finding {
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  text-align: center;
+  /* The tile's width, not the screen's, decides whether the text fits: a 12-column preview at 820px
+     clipped it to "inding nage." The slot is already the tile's full width (`__image`, width 100%). */
+  container-type: inline-size;
+}
+.md-board-detail-symbol-card__finding-spinner {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba($la-navy, 0.20);
+  border-top-color: $la-navy;
+  border-radius: 50%;
+  animation: md-spin 0.7s linear infinite;
+}
+/* Spinning motion is a known trigger for some AAC users. The ring stops but keeps its navy arc: on a
+   phone the text is hidden (see the 640px block), so the arc is all that says an image is coming. */
+@media (prefers-reduced-motion: reduce) {
+  .md-board-detail-symbol-card__finding-spinner {
+    animation: none;
+  }
+}
+/* $la-navy, not a lighter grey: 11px text on the white and pastel tile fills needs 4.5:1. */
+.md-board-detail-symbol-card__finding-text {
+  font-size: 11px;
+  line-height: 1.2;
+  color: $la-navy;
+  overflow-wrap: break-word;
+}
+/* Too narrow for "Finding image..." on two lines: the spinner shows alone, the text stays for screen readers.
+   A browser without container queries (Safari before 16, still on older iPads) cannot tell the tile's
+   width, so it always gets the spinner alone. */
+@container (max-width: 55px) {
+  .md-board-detail-symbol-card__finding-text {
+    @include aac-sr-only;
+  }
+}
+@supports not (container-type: inline-size) {
+  .md-board-detail-symbol-card__finding-text {
+    @include aac-sr-only;
+  }
 }
 /* Two selectors, same declaration: the responsive board-button padding is set on
    `.md-board-detail-grid .md-board-detail-symbol-card` (two classes), which
@@ -77239,10 +77588,11 @@ span.md-board-detail-modeling-btn--badge {
         to read as a cell rather than a hole in the board.
      Both go in one `background:` shorthand so the !important wins
      against any earlier base rule reliably.
-     Navy (dark) wash: correct when the cell sits on a LIGHT surface — i.e. EDIT
-     mode (its board panel stays $surface-200) and the default. SPEAK mode
-     darkens the canvas, so it OVERRIDES this with a white wash (rule below) so
-     empty cells don't read as holes; dark mode does likewise. */
+     Navy (dark) wash: correct only where the cell sits on a LIGHT surface. The
+     board canvas is dark in both SPEAK and EDIT mode (edit's
+     .md-board-detail-main is rgb(55,65,81), checked 2026-12-01), so the rule
+     below gives both a white wash; without it, empty cells in edit mode were
+     invisible (#1399 section 5). Dark mode has its own rule. */
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.10) 0.8px, transparent 1.2px) 0 0 / 10px 10px,
     rgba($la-navy, 0.04) !important;
@@ -77269,11 +77619,11 @@ span.md-board-detail-modeling-btn--badge {
     linear-gradient(180deg, rgba(255, 255, 255, 0.043) 0%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.067) 100%),
     rgba(255, 255, 255, 0.08) !important;
 }
-/* SPEAK mode (light) + the create-board-new live preview: the board canvas
-   (.md-board-detail-main / .new-board-mockup-wrap) is the $brand-charcoal-dark
-   surface, so the base rule's navy wash would make empty cells read as holes.
-   Lift them with a white wash instead. Scoped to speak + light so EDIT (light
-   board panel) keeps the navy wash and dark mode keeps its own; the preview is
+/* SPEAK and EDIT mode (light) + the create-board-new live preview: the board
+   canvas (.md-board-detail-main / .new-board-mockup-wrap) is dark in all three,
+   so the base rule's navy wash would make empty cells read as holes (in edit
+   mode they could not be seen at all, #1399 section 5). Lift them with a white
+   wash instead. Scoped to light so dark mode keeps its own; the preview is
    listed explicitly because it has no .md-shell--board-detail ancestor.
    !important + higher specificity beat the base rule's !important.
 
@@ -77295,7 +77645,7 @@ span.md-board-detail-modeling-btn--badge {
    defined fill (and the "is the wash light enough" regression guard in
    e2e/create-board-new-theme.spec.js keeps working). Both modes use the same
    shape, scaled to their own alpha budget. */
-.md-shell--board-detail:not(.md-shell--board-detail-edit):not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
+.md-shell--board-detail:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty,
 .new-board-mockup-wrap:not(.md-board-detail--dark) .md-board-detail-symbol-card--empty {
   background:
     radial-gradient(circle at 50% 50%, rgba($la-navy, 0.20) 1.1px, transparent 1.6px) 0 0 / 14px 14px,
@@ -80016,13 +80366,20 @@ span.md-board-detail-modeling-btn--badge {
    surrounding `#within_ember` ancestor uses `position: fixed; inset: 0`
    under some routes (bento layout) which makes the auto-centered
    sizing fragile. Pinning directly to the viewport is deterministic
-   and survives both layouts. */
+   and survives both layouts.
+   EDGE TO EDGE (2026-12-04, requested: the board preview details "should expand to fit the whole
+   page" at every screen size, with no page background behind it). The insets were 12px, which
+   left a frame of page showing round the card; they are 0 now, and the content box below drops
+   the rounded corners, border and shadow that only made sense on a floating card. The installed
+   iOS app draws under the status bar (viewport-fit=cover), so the content box pads by the safe-area
+   insets to keep the close button and the action row clear of the status bar and home indicator;
+   the insets are 0 in a browser. */
 .md-board-details-modal__dialog.md-board-details-modal__dialog {
   position: fixed !important;
-  top: 12px !important;
-  left: 12px !important;
-  right: 12px !important;
-  bottom: 12px !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
   width: auto !important;
   max-width: none !important;
   height: auto !important;
@@ -80032,14 +80389,16 @@ span.md-board-detail-modeling-btn--badge {
   z-index: 1051; /* above the .modal-backdrop (1040) and the .modal (1050) */
 }
 .md-board-details-modal__content {
-  /* Fill the dialog box (which is sized to nearly the full viewport).
+  /* Fill the dialog box (which is sized to the full viewport).
      Body scrolls when content exceeds the available height. */
   height: 100%;
   max-height: 100%;
-  border-radius: 22px;
-  border: 1px solid rgba($la-navy, 0.08);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 0;
+  border: 0;
   background: #fff;
-  box-shadow: 0 24px 64px rgba($la-navy, 0.22);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -80584,6 +80943,11 @@ span.md-board-detail-modeling-btn--badge {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+/* Long buttons go on two lines on a phone instead of running off its left edge. */
+.md-modal-footer--wrap {
+  flex-wrap: wrap;
 }
 
 .md-modal-btn {
@@ -82931,6 +83295,14 @@ span.md-board-detail-modeling-btn--badge {
 .md-premium-required-icon {
   background: rgba(#E0A82E, 0.14);
   color: #B8860B;
+}
+/* Small screens: the title is long enough to run under the close button (44px wide, 16px from
+   the right), so it shrinks, and wraps before the button if a translation is longer still. */
+@media (max-width: $aac-breakpoint-sm) {
+  .md-premium-required-header h3 {
+    font-size: 18px;
+    padding-right: 44px;
+  }
 }
 .md-premium-required-body {
   text-align: left;
@@ -86620,6 +86992,41 @@ span.md-board-detail-modeling-btn--badge {
   outline-offset: 2px;
 }
 
+/* ── Beta feedback stop-recording button on board pages (#1479) ──
+   Shown only while a recording runs. Kept to one small round button in the bottom-RIGHT corner because
+   anything here lies over the board: a labelled pill at the bottom left covered yes, done and no. Just
+   under the toast's and drawers' z-index. The white ring keeps it visible on any button color. */
+.ll-recording-control {
+  position: fixed;
+  bottom: 6px;
+  right: calc(6px + var(--safe-right));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: $brand-danger;
+  box-shadow: 0 2px 8px rgba($la-navy, 0.45);
+  cursor: pointer;
+  z-index: 9999;
+}
+.ll-recording-control__stop {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: #fff;
+}
+.ll-recording-control:hover {
+  background: color.adjust($brand-danger, $lightness: -7%);
+}
+.ll-recording-control:focus-visible {
+  outline: 3px solid $la-navy;
+  outline-offset: 1px;
+}
+
 /* ── Background board-copy drawer ──────────────────────
    Bottom-RIGHT companion to .ll-toast: when a copy is sent to the background
    (click outside the "Copying Board" modal), it minimizes to this drawer, and
@@ -86990,10 +87397,18 @@ blockquote small {
      it on board-detail and on a rendered board in speak/edit mode, where
      application.hbs renders the bottom-centre --speak tab instead. */
   position: absolute;
-  top: 0;
+  top: calc(0px - var(--ll-feedback-tab-rise));
   left: 50%;
   right: auto;
   transform: translateX(-50%);
+  /* HIDDEN UP TO 900px (2026-12-05). The phone navbar is one row (see "PHONE NAVBAR" near the
+     drawer's `--phone` links), and at 768-849 this tab sat over the View button wherever the tour
+     disc pushes View right (board picker, search); a longer translated View label would reach it
+     on other pages too. The menu button shows up to 1024px, and its drawer lists "Beta feedback",
+     so the entry is still one tap away. */
+  @media (max-width: 900px) {
+    display: none;
+  }
 }
 /* Compact sizing through the 721-820 band as well as below 720 (that narrower
    breakpoint lives in the @media block further down and keeps its other rules).
@@ -87032,7 +87447,13 @@ blockquote small {
    base rule's `left: 50%` + `translateX(-50%)`.
    Card View is unaffected: it keeps the `--navbar` corner anchor (D10). */
 .beta-feedback-drawer-tab--classic-top {
-  top: 0;
+  top: calc(var(--safe-top) - var(--ll-feedback-tab-rise)); /* tucked under a notch, as the other tabs */
+  /* Hidden on phones (2026-12-05): the one-row phone navbar holds only the brand, View and the
+     menu button, whose drawer lists "Beta feedback". The 768-849 overlap that keeps the Modern
+     tab hidden to 900px was not seen in Basic, so Basic keeps the tab from 768px. */
+  @media (max-width: 767px) {
+    display: none;
+  }
 }
 
 .beta-feedback-drawer-tab--speak {
@@ -87080,13 +87501,13 @@ blockquote small {
   transition: transform 0.24s ease, opacity 0.18s ease;
 }
 #within_ember > header.header-index-with-dark-toggle:not(.header--hidden):not(:has(#inner_header #speak)):not(:has(#inner_header #nav_header)) + .beta-feedback-drawer {
-  --beta-feedback-drawer-offset: 70px;
+  --beta-feedback-drawer-offset: calc(70px + var(--safe-top));
 }
 #within_ember > header.header-index-with-dark-toggle:not(.header--hidden):has(#inner_header #nav_header) + .beta-feedback-drawer {
-  --beta-feedback-drawer-offset: 129px;
+  --beta-feedback-drawer-offset: calc(129px + var(--safe-top));
 }
 .beta-feedback-drawer--speak {
-  --beta-feedback-drawer-offset: 0px;
+  --beta-feedback-drawer-offset: var(--safe-top); /* its height limit only: it hangs from the bottom */
   /* Anchor to the BOTTOM in speak mode — the panel slides UP from below. */
   top: auto;
   bottom: 0;
@@ -87095,6 +87516,7 @@ blockquote small {
   /* Rounded TOP corners (it rises from the bottom); bottom padding clears the
      tab pill that now sits at the bottom edge. */
   border-radius: 20px 20px 0 0;
+  border-top: 0;
   padding: 1.5rem 1.5rem 5.5rem;
 }
 .beta-feedback-drawer--speak.beta-feedback-drawer--hidden {
@@ -87134,6 +87556,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   overflow-y: auto;
   pointer-events: auto;
   border-radius: 0 0 20px 20px;
+  border-top: var(--safe-top) solid #fff; /* the status bar; a border, so content scrolls away below it */
   background: #fff;
   box-shadow: 0 24px 70px rgba($brand-blue-black, 0.22), 0 8px 28px rgba($brand-blue-black, 0.12);
   padding: 5.5rem 1.5rem 1.5rem;
@@ -88071,7 +88494,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
      the tab now inside the bar there is nothing to clear, and leaving it at
      100% would have put small screens somewhere the tab no longer belongs. */
   .beta-feedback-drawer-tab--navbar {
-    top: 0;
+    top: calc(0px - var(--ll-feedback-tab-rise));
   }
   /* Speak mode keeps the bottom placement at narrow widths too (was top: 0,
      which overrode the bottom anchor). */
@@ -88087,7 +88510,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
      silently reverted to hanging below the navbar on every viewport <=720px while
      working correctly on desktop. */
   .beta-feedback-drawer-tab--classic-top {
-    top: 0;
+    top: calc(var(--safe-top) - var(--ll-feedback-tab-rise));
   }
   .beta-feedback-drawer__panel {
     width: calc(100vw - 16px);
@@ -88116,7 +88539,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 .modal .modal-dialog:has(.beta-feedback-modal-wrap) {
   max-width: 845px; /* find-button modal is 676px; this is ~25% wider. */
   width: calc(100vw - 16px);
-  height: calc(100vh - 8px);
+  height: calc(100vh - 8px - var(--safe-top));
   max-height: calc(100vh - 8px);
   margin: 4px auto;
   display: flex;
@@ -94279,7 +94702,7 @@ body:not(.ll-layout-focused) .app-navbar__home-actions .md-tour__trigger::before
 @media (max-height: 800px) {
   .shepherd-element.md-tour__step--intro,
   .shepherd-element.md-tour__step--intro.md-tour__step--welcome {
-    top: 12px !important;
+    top: calc(12px + var(--safe-top)) !important;
     margin-top: 0 !important;
     transform: translateX(-50%) !important;
     max-height: calc(100dvh - 24px);
@@ -95712,14 +96135,19 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__org-label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   max-width: 420px;
 }
 .la-system-settings__org-select {
   width: 100%;
 }
+/* Tabs, not buttons (2026-11-24, requested): the app's underline tabs
+   (`.ub-boards-page__tabs--underline`), here for links and for the email editor's own tabs. */
 .la-system-settings__tabs {
-  margin-bottom: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4px 0 16px;
+  border-bottom: 1px solid rgba($la-navy, 0.10);
 }
 .la-system-settings__toolbar {
   display: flex;
@@ -95732,16 +96160,19 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
 .la-system-settings__filter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-width: 180px;
 }
 .la-system-settings__search-label {
   flex: 1 1 220px;
+  margin-bottom: 0;
 }
 .la-system-settings__search-input {
   width: 100%;
+  min-height: 44px; // as the dropdown beside it
 }
 .la-system-settings__label-text {
+  margin-bottom: 2px;
   font-size: 14px;
   font-weight: 600;
   color: var(--md-muted, $la-navy);
@@ -95765,10 +96196,31 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
   max-width: 640px;
 }
 .la-system-settings__tab {
-  margin-right: 8px;
-  margin-bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  margin-bottom: -1px; // over the row's line, so the active underline replaces it
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: $brand-slate-blue;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease;
+  &:hover,
+  &:focus {
+    color: $la-navy;
+    border-bottom-color: rgba($la-navy, 0.25);
+    text-decoration: none;
+  }
 }
-.la-system-settings__tab--active {
+.la-system-settings__tab--active,
+.la-system-settings__tab--active:hover,
+.la-system-settings__tab--active:focus {
+  color: $la-navy;
+  border-bottom-color: $brand-verdigris-aa;
   font-weight: 700;
 }
 .la-system-settings__actions {
@@ -95819,24 +96271,27 @@ body.md-tour--centered-step .shepherd-modal-overlay-container.shepherd-modal-is-
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px 0;
   font-size: 16px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
+
 /* An env-locked feature cannot be toggled here: say so in the box itself. */
 .la-system-settings__feature-label input[type="checkbox"]:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* 8px from the name; the checkbox's own margin is the space before it. */
 .la-system-settings__feature-key {
+  margin-left: 8px;
   font-size: 14px;
   font-weight: 400;
   color: var(--md-muted, $la-navy);
 }
 .la-system-settings__feature-desc {
   font-size: 14px;
-  margin: 4px 0 8px;
+  margin: 0 0 8px;
   color: var(--md-muted, $la-navy);
 }
 .la-system-settings__preview {
@@ -97835,6 +98290,7 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
    lives in. It needs an opaque background or the content scrolls visibly underneath it. */
 .ll-appshell__main {
   margin-left: var(--ll-rail-width);
+  padding-right: var(--safe-right);   /* a sideways phone's notch on the right; 0 elsewhere */
   min-width: 0;   /* a flex/grid child with long content would otherwise force the page wider */
 }
 .ll-appshell__main {
@@ -97908,8 +98364,10 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
   /* THE RAIL'S WIDTH, stated once (2026-09-28). Read by `.md-acct-rail` (its width),
      `.ll-appshell__main` (margin-left) and the fixed `.ll-appshell__navbar` (left), which were
      three separate 208px literals until the rail became collapsible and had to be able to
-     change all three at once. The collapsed value is set in THE COLLAPSED RAIL block. */
-  --ll-rail-width: var(--dn-rail-width, 208px);
+     change all three at once. The collapsed value is set in THE COLLAPSED RAIL block.
+     PLUS --safe-left: a phone held sideways puts its notch or Dynamic Island on that side, and the
+     rail's own padding takes the same amount, so its rows keep their width clear of it. 0 elsewhere. */
+  --ll-rail-width: calc(var(--dn-rail-width, 208px) + var(--safe-left));
 }
 .ll-appshell.ll-appshell--no-nav {
   /* The value the base `.md-shell` rule gives a shell with no nav floating over it -- 3rem,
@@ -97921,82 +98379,7 @@ body.ll-layout-focused .ub-boards-page__set-home-btn:hover {
 .ll-appshell .md-shell {
   padding-top: var(--ll-nav-clearance) !important;
 }
-/* CASELOAD TAKES NO NAV CLEARANCE (requested 2026-09-21, for Gentle: "on gentle view, the
-   caseload page, this top padding needs to be removed" -- the inspector showed
-   `.md-shell--caseload` at `112px 0 0`).
-   FOCUSED ALREADY DID THIS, at _focused-view.scss:1072, which is why the two views disagreed:
-   that page's own top spacing comes from `.md-shell--caseload > .md-workspace`, so the
-   shell's clearance was a second helping on top of it. Written here, unscoped, both views now
-   agree and the focused rule becomes a no-op rather than the only thing holding the layout.
-   THREE CLASSES on purpose: the rule it answers is `.ll-appshell .md-shell` (0,2,0) and
-   carries `!important`, so `.md-shell--caseload` alone (0,1,0) could not reach it. */
-.ll-appshell .md-shell.md-shell--caseload {
-  padding-top: 0 !important;
-}
-
-/* ── GENTLE: EVERY HOME-SECTION PAGE STARTS WHERE CASELOAD DOES (2026-09-21) ────────────
-   Requested: "on gentle view modern view the dashboard, boards, extras, and updates content
-   all needs to begin in the same place it does on the caseload page: make it consistent".
-   Measured at 1280 before this, as the y of the first thing actually visible inside the
-   workspace: caseload 106, dashboard / boards / extras 218, updates 238. Two separate causes,
-   so it takes two rules:
-     - the shell's 112px nav clearance, which caseload alone does not take (above); and
-     - `#content`'s own top padding, which is `calc(--topbar-height + 1rem)` = 26px on the
-       pages that carry a page class and the bare `+ 3rem` = 46px default on Updates, which
-       has none. That 20px is the whole of Updates' extra offset.
-
-   `:has(.ll-appshell)` IS THE SCOPE AS OF 2026-09-23 -- it was `:has(.ll-appshell__navbar)`,
-   which reached only the pages that render the pill nav. Requested: "make all of the page
-   content for account, goals, logs, profile, recordings, reports, settings, subscriptions, and
-   supervision move up on the page to the same place it begins on the home page", plus Rooms.
-   That is every page in the app shell, so the scope is now the shell itself rather than the nav
-   inside it -- one rule for "a page in this shell starts here" instead of two sets that have to
-   be kept level with each other.
-
-   MEASURED, at 1280, with scripts/account-pages-top-alignment-qa.mjs. The account pages sat at
-   y=156 and Reports at y=136 against the home section's y=106, and the whole of both gaps was
-   these two declarations: `#content` at the bare `calc(--topbar-height + 3rem)` = 46px because
-   those routes carry no page class (controllers/application.js `content_class` labels only
-   stats/home/boards/extras/caseload), and the shell's `--ll-nav-clearance`, which is 3rem =
-   30px on `.ll-appshell--no-nav`. 46+30+40+40 = 156, 26+30+40+40 = 136, 26+0+40+40 = 106 --
-   the chain reproduces all three, so setting the pair lands every one of them on 106.
-   (Reports already had 26px via `#content.stats-page`; only its 30px of clearance moves.)
-
-   GENTLE ONLY, as asked. Focused sets these per page in _focused-view.scss and is untouched. */
-body:not(.ll-layout-focused) #within_ember #content:has(.ll-appshell) {
-  padding-top: calc(var(--topbar-height) + 1rem) !important;
-  /* What this padding adds beyond `--topbar-height`, for the pill bar's sticky offset at 900px and
-     below (see `--ll-navbar-sticky-top` on `.ll-appshell__navbar`). `!important` like the padding,
-     so whichever rule wins the padding also wins this. */
-  --ll-content-pad-extra: 1rem !important;
-}
-/* Not the Updates arrival (2026-10-10): it takes Focused's positioning in both layouts — the
-   shell keeps its nav clearance (`.ll-appshell .md-shell`); see `md-main--updates-arrival` in
-   _focused-view.scss.
-   Not the Organizations directory either (2026-11-08): its first element is its title, so it keeps
-   its own clearance (`.md-shell--org-directory` below). This rule's `:has()` qualifiers made it
-   one class heavier than that one, so it zeroed the directory too and the title sat under the nav.
-   Nor an org page under the org tabs (`ll-appshell--org-tabs`, same reason; see beside the
-   directory rule).
-   BOTH EXCLUSIONS ARE IN `:where()`, WHICH ADDS NO WEIGHT. As plain `:not()`s they made this rule
-   two classes heavier, and the page rules that give clearance back on top of it (Goals and
-   Recordings 30px, Stats 52px at 900px and below) then lost to it: measured 2026-11-09 against
-   develop, those pages' content rose 30px and 52px. With `:where()` the rule skips the two shells
-   and keeps the weight those rules were written against. */
-body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updates-arrival)) .ll-appshell:where(:not(.ll-appshell--org-tabs)) .md-shell:where(:not(.md-shell--org-directory)) {
-  padding-top: 0 !important;
-}
-/* ...AND 52px OF IT BACK AT 1024 AND BELOW (requested 2026-09-21: "the main page content
-   needs to be pushed down 52px on each of the pages (dashboard, caseload, boards, extras, and
-   updates)"). A RELATIVE push, as asked, not a target: the five pages already agree at these
-   widths (all five measured at y=66 at 1024, where the workspace's own 40px padding drops to
-   0), so adding the same 52px to the shell keeps them agreeing and moves them together.
-   On the same `:has(.ll-appshell)` scope as the rule above (widened 2026-09-23), so the account
-   pages take the same push and the whole shell stays level at these widths too -- leaving them
-   on the old 30px clearance here would have aligned the pages at 1280 and split them again at
-   1024, which is the failure this block exists to prevent. */
 @media (max-width: 1024px) {
-  /* (The 52px moved to the <=900px block at the end of this one, 2026-10-01; see there.) */
   /* NO SIDE GUTTER ON THE WORKSPACE AT THESE WIDTHS (requested 2026-09-21: "the md-workspace
      l/r padding needs to be 0"). It was not one value to halve or zero -- measured at 1024 the
      five pages ran 40px (caseload, dashboard, extras), 14px (boards) and 16px (updates), and
@@ -98011,43 +98394,6 @@ body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updat
   body:not(.ll-layout-focused) #content:has(.ll-appshell__navbar) .md-workspace {
     padding-left: 0 !important;
     padding-right: 0 !important;
-  }
-  /* BOARDS SITS 24px LOWER THAN THE REST (requested 2026-09-21: "boards content needs to move
-     down by 24px"). 52px + 24px, written as the sum's result on the same property the rule
-     above sets, so there is one padding value per page rather than a base and a nudge.
-     `#content.boards-page` matches the general scope's specificity exactly -- both are
-     (1,2,1) once `body:not(...)` is counted -- so this has to come AFTER it to win, which is
-     why it is here rather than beside the other boards rules. */
-}
-/* ...AND BOTH PUSHES START AT 900, NOT 1024 (2026-10-01, requested: "hold the full-size spacing").
-   They made up for the workspace's 40px top margin, which used to go at 1024; that margin now holds
-   down to 901 (the <=900 block after the general <=1024 block), so above 900 these would push the
-   page 12px (36px on Boards) below where it sits at full size. Below 900 nothing changes.
-   NOT THE ORG PAGES UNDER THE ORG TABS OR THE ORGANIZATIONS DIRECTORY (2026-11-09, reported: "on
-   small screens, the org page header is pushed way down low"): their 900px-and-below clearance is
-   set beside their own rules further down. Excluded in `:where()`, so this rule's weight is
-   unchanged for every page it still covers. Nor an org page with no top menu at all (an org member
-   who cannot edit it: `ll-appshell--no-nav`; red-team review 2026-11-09), for the same reason. The
-   rooms-only supervisor's Rooms list keeps it: that page has the pill nav, and its label spacing
-   (_focused-view.scss `.md-compact-head--rooms`) was measured with it. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updates-arrival)) .ll-appshell:where(:not(.ll-appshell--org-tabs)) .md-shell:where(:not(.md-shell--org-directory, .ll-appshell--no-nav .md-shell--org)) {
-    padding-top: 52px !important;
-  }
-  body:not(.ll-layout-focused) #content.boards-page .ll-appshell .md-shell {
-    padding-top: 76px !important;
-  }
-  /* THE HOME PAGE HAS NONE (requested 2026-10-10: "on 900px and lower, modern view, the top
-     padding of the md-shell on the home page needs to be removed"). This clearance kept content
-     out from under a pill bar that floated over the shell; at these widths the bar and the
-     account-rail dropdown now sit above the shell in the flow, so on the dashboard it was only a
-     gap. Same two selectors as the Focused dashboard rule below (the dashboard answers to
-     `home-page` and to `index`, and Extras also carries `index`). `:has(.ll-appshell)` matches the
-     general rule's weight, (1,5,1): without it this lost to that rule, as the Boards line above
-     still does (Boards measures 52px, not 76). */
-  body:not(.ll-layout-focused) #content.home-page:has(.ll-appshell) .ll-appshell .md-shell,
-  body:not(.ll-layout-focused) #content.index:not(.extras-page):has(.ll-appshell) .ll-appshell .md-shell {
-    padding-top: 0 !important;
   }
 }
 /* NO TOP PADDING OR MARGIN ON THE WORKSPACE BELOW 901px (requested 2026-09-21, Gentle:
@@ -98071,165 +98417,6 @@ body:not(.ll-layout-focused) #content:has(.ll-appshell):not(:has(.md-main--updat
   }
 }
 
-/* ── THE ORGANIZATIONS DIRECTORY CLEARS THE NAV, IN BOTH LAYOUTS (2026-09-24) ───────────
-   Requested as two moves in opposite directions: "gentle organizations - move the content down
-   on the page" and "focused organizations - move the content up on the page (significantly)".
-   They meet in the middle, and the measurement says why.
-
-   MEASURED AT 1280, Modern `/organizations`, as the y of the page hero:
-     gentle  #content 26 + shell   0 + workspace 20/40 -> hero at  86
-     focused #content 46 + shell 112 + workspace 20/40 -> hero at 218
-   The floating pill nav occupies 70-146. So in Gentle the hero was UNDER the nav -- this page's
-   first element is its title, with none of the leading whitespace the dashboard's cards have, so
-   it was the one page where the shell's deliberate nav overlap actually collided with content.
-   In Focused the full 112px clearance plus this page's own insets pushed it 72px past where it
-   needed to be.
-
-   ONE TARGET FOR BOTH: 156, which is 10px under the nav's underside. That is why the two
-   requests resolve to one rule with two values rather than to two independent nudges -- the
-   page wants to sit just below the nav, and each layout was missing it from a different side.
-   The values are the arithmetic, not a taste: gentle needs 156 - 86 = 70, focused needs
-   156 - 106 = 50 (focused's `#content` already carries 20px more than gentle's).
-
-   ON THE SHELL, not the workspace: the workspace's 20/40 is this page's own inner rhythm and is
-   shared with the org DETAIL pages, which were not asked about and do not have this problem.
-   `!important` matched, not added -- the rules being overridden
-   (`.ll-appshell .md-shell`, and the gentle `:has(.ll-appshell)` block above) both carry one.
-   GENTLE RE-MEASURED 2026-11-08 (reported: the title was under the nav). This rule had stopped
-   applying -- the gentle zeroing block above outweighed it and now skips this shell -- and its 70px
-   was worked out when gentle `#content` padded 26px; it now pads `--topbar-height + 1rem`, which
-   puts the hero at 114 with no shell padding. 156 - 114 = 42, the same target as Focused. */
-body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--org-directory {
-  padding-top: 42px !important;
-}
-/* Focused 50 -> 80 (2026-11-09): the directory now takes the home page's `#content` padding (the
-   Focused rule at the end of this group, requested: "fix the organizations focused at 900px to
-   match the home page menu position"), 30px less, and the 30px moves here so the title stays. */
-body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory {
-  padding-top: 80px !important;
-}
-/* THE ORG PAGES UNDER THE ORG TABS CLEAR THEM THE SAME WAY (2026-11-08). In Modern an org editor's
-   org pages now carry the org tabs in the app shell's nav slot (requested: in the same place as
-   the home pill nav), so, like this directory, their first element (the switcher or the title)
-   needs clearance under it. Same target as above: the title at 156 at desktop widths.
-   Measured without it: Gentle `#content` 26 + shell 0 + workspace 40/40 + hero 20 -> title at 126,
-   under the tabs (86-128). Focused first kept its usual `#content` 46 for these pages and so took
-   10 here; since the rule just below gives these pages the home page's `#content` (30px less), the
-   30px moved into this value: 40. Gentle stays 30.
-   At 900px and below neither applies: see the <=900px block after the Focused `#content` rule. */
-body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--org-tabs .md-shell {
-  padding-top: 30px !important;
-}
-body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell {
-  padding-top: 40px !important;
-}
-/* FOCUSED: THE TABS AT THE HOME PILL NAV'S HEIGHT AT 900px AND BELOW TOO (reported 2026-11-08:
-   "still positioned down from where it should be"). The rule applies at every width; above 900px
-   the nav slot is out of the flow, so only the title would move, and the shell's +30 above keeps
-   it still. At 900px and below the nav slot is in the flow, so
-   `#content`'s top padding places it: the home page takes `var(--topbar-height)` (the Focused home
-   rule, `#content.index.with_user:has(.md-shell--layout-focused)`), every other page the base
-   `+ 3rem`, which put the tabs 30px under the home pill nav. The same value here; the 30px it
-   removes moves into the shell's padding just above (10 -> 40), so the title does not move.
-   THE ORGANIZATIONS DIRECTORY TOO (2026-11-09, requested: "fix the organizations focused at 900px
-   to match the home page menu position"): its pill nav sat 30px under the home page's for the same
-   reason; its shell clearance above took the 30px (50 -> 80). MODERN ONLY: Basic's directory carries
-   `.md-shell--org-directory` too (templates/organizations.hbs) but never sits in the app shell, and
-   matching it moved Basic's rail up 10px (red-team review 2026-11-09), so the directory counts only
-   inside `.ll-appshell`. That ancestor is in `:where()`, so each `:has()` argument weighs one class
-   and the rule's weight is unchanged. */
-body.ll-layout-focused #within_ember #content:has(.ll-appshell--org-tabs, :where(.ll-appshell) .md-shell--org-directory) {
-  padding-top: var(--topbar-height) !important;
-}
-/* ...AND NONE OF THAT CLEARANCE AT 900px AND BELOW (2026-11-09, reported: "on small screens, the org
-   page header is pushed way down low"). The shell values above (30/40 under the tabs, 42/80 on the
-   directory) clear a nav that sits OUT of the flow above 900px. At 900px and below the nav and the
-   rail's dropdown are both in the flow above the content, so that clearance, Focused's general 52px
-   workspace padding (`.md-workspace` in the <=900px block) and Gentle's shared 52px shell push
-   (excluded from these pages above) only stacked empty space: the title sat 112px (Gentle) and 152px
-   (Focused) under the dropdown, against 20px on the home page. Same selectors as the rules above, so
-   these win on source order alone.
-   ALSO AN ORG PAGE WITH NO TOP MENU (red-team review 2026-11-09): an org member who cannot edit the
-   org gets the app shell but no tabs (`ll-appshell--no-nav`), and kept Gentle's 52px push and
-   Focused's 52px workspace padding, 166-216px under the dropdown. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--org-directory,
-  body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory,
-  body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--org-tabs .md-shell,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell,
-  body:not(.ll-layout-focused) #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org {
-    padding-top: 0 !important;
-  }
-  body.ll-layout-focused #content .ll-appshell .md-shell.md-shell--org-directory .md-workspace,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--org-tabs .md-shell .md-workspace,
-  body.ll-layout-focused #content .ll-appshell.ll-appshell--no-nav .md-shell.md-shell--org .md-workspace {
-    padding-top: 0 !important;
-  }
-}
-
-/* FOCUSED DASHBOARD: 32px OFF THE TOP BELOW 901px (requested 2026-09-21: "reduce the top
-   padding on the dashboard content by 32px"). 112px -> 80px.
-   THE SHELL'S CLEARANCE IS THE ONLY TOP PADDING LEFT AT THESE WIDTHS, which is why it is the
-   one reduced: measured on the focused dashboard at 900 and 820, `.md-workspace` is already
-   `padding-top: 0; margin-top: 0` and `.md-main` is 0, so the 112px nav clearance is the whole
-   gap. Taking the 32px off anything else would have had no effect.
-   TWO SELECTORS, because the dashboard answers to two routes and `content_class`
-   (controllers/application.js) labels them differently: `user.home` gets `home-page`, while
-   the top-level `index` route gets `index`. The `:not(.extras-page)` is load-bearing -- the
-   extras page ALSO carries `index` (its live class list is "index modern-dashboard
-   extras-page"), so a bare `#content.index` would have moved Extras too. */
-/* THEN TO 0 (requested 2026-10-10: "the top padding of the md-shell on the home page needs to be
-   removed"). The pill bar and the account-rail dropdown now sit above the shell in the flow at
-   these widths, so there is nothing left for this clearance to clear. Gentle's home is set to
-   match beside its 52px general rule. */
-@media (max-width: 900px) {
-  body.ll-layout-focused #content.home-page .ll-appshell .md-shell,
-  body.ll-layout-focused #content.index:not(.extras-page) .ll-appshell .md-shell {
-    padding-top: 0 !important;
-  }
-}
-
-/* BOARDS, EXTRAS AND UPDATES START WHERE THE DASHBOARD DOES, BELOW 901px (requested
-   2026-09-21, Focused: "the boards, extras, and updates content all need to move up to the
-   same level as the dashboard content").
-   THREE INDEPENDENT OFFSETS STACK HERE, which is why one declaration could not do it.
-   Measured at 900, the content y was dashboard 361, extras 425, updates 443, boards 473, and
-   the gap is made of three different things:
-     - `#content`'s own top padding: 16px on the dashboard and extras, 46px on updates, 52px
-       on boards -- which moves the whole appshell, rail band included;
-     - the shell's nav clearance: 80px on the dashboard (reduced earlier today), 112px on the
-       other three;
-     - `.md-workspace`'s top padding: 0 on the dashboard, 20px updates, 32px extras, 44px
-       boards.
-   All three are set to the dashboard's values, so the four pages compute the same sum rather
-   than being nudged to look equal at one width: 16 + rail + nav + 80 + 0.
-
-   CASELOAD IS DELIBERATELY NOT INCLUDED. It was not named, and it sits 16px ABOVE the
-   dashboard (345 at 900), so folding it in would have MOVED it to satisfy a request about
-   three other pages.
-   UPDATES HAS NO PAGE CLASS to select, unlike boards and extras, so it is identified by what
-   is true of it alone: it is the only `.md-shell--user` page that renders the pill nav -- the
-   account pages share the shell class but have no nav.
-   `#within_ember` for the two-id weight: the `#content` padding these override is itself set
-   by `#within_ember #content...` rules at (2,1,0), which a one-id selector cannot reach. */
-@media (max-width: 900px) {
-  body.ll-layout-focused #within_ember #content.boards-page,
-  body.ll-layout-focused #within_ember #content.extras-page,
-  // UPDATES IN BOTH MODERN LAYOUTS (2026-10-10, requested: Gentle's logs page positioned as Focused's).
-  body.ll-view-modern #within_ember #content:has(.ll-appshell__navbar):has(.md-shell--user) {
-    padding-top: var(--topbar-height) !important;
-    --ll-content-pad-extra: 0px !important; /* see the Gentle `#content:has(.ll-appshell)` rule */
-
-    .ll-appshell .md-shell {
-      padding-top: 80px !important;
-    }
-
-    .md-workspace {
-      padding-top: 0 !important;
-    }
-  }
-}
 /* THE NAV FITS ITS CONTENT. `.md-pillnav` is a block-level flex container with no width of
    its own, so it stretched to the shell's full 1232px (capped by its own 1120px max-width)
    once mounted here instead of inside each page's narrower column. `fit-content` restores
@@ -98261,6 +98448,7 @@ body.ll-layout-focused #within_ember #content:has(.ll-appshell--org-tabs, :where
 @media (max-width: 900px) {
   .ll-appshell__main {
     margin-left: 0;
+    padding-left: var(--safe-left);   /* the notch on a sideways phone, which the rail cleared above 900px; 0 elsewhere */
   }
   /* THE PILLS SIT 16px LOWER BELOW 900 (requested 2026-09-21, both Gentle and Focused:
      "the pillnav needs to be pushed down 16px (while keeping the bottom content bg above
@@ -98423,180 +98611,63 @@ body.ll-layout-focused .md-stats-compare-filter-group__badge {
   text-align: center;
 }
 
-/* ── GENTLE ACCOUNT SECTION: THE CONTENT STARTS WITH THE RAIL (2026-09-24) ───────────────
-   Requested: "modern gentle My Account page, move the page content up considerably".
-   MEASURED at 1280 before this, as the chain down to the first thing on the page:
-     #content 26 + shell 0 + workspace 40 margin + 40 padding = main at 106
-     + main's own 35 padding = hero at 141, + the hero's 28 = the title near 169.
-   Meanwhile the ACCOUNT RAIL beside it starts at y=70, so the page read as though its content
-   had been pushed a third of the way down the panel next to it.
-   THE WORKSPACE'S 80px IS WHAT GOES -- its 40px margin and 40px padding are the two largest
-   terms and the only ones that are pure gap. `.md-main--user`'s 35px and the hero's 28px are the
-   CARD's own inset and the header's own rhythm; cutting those would have tightened the content
-   against its container rather than moving the block up.
-   16px of padding is kept so the card does not start flush against the shell's edge. Result:
-   main at 42, hero at 77 -- level with the rail's 70, which is the alignment the page was
-   missing.
-   GENTLE ONLY, as asked; Focused sets these per page in _focused-view.scss and is untouched.
-   BOUNDED AT 901 for the same reason the 1024 step below it is (read that note): under 901 the
-   rail drops in flow above the content and the shell-wide `@media (max-width: 900px)` rule at
-   the foot of the gentle block takes this box to 0. Leaving the 16px unbounded outweighed that
-   rule and held 16px of the 64 this section was asked to give up at those widths. */
-@media (min-width: 901px) {
-  body:not(.ll-layout-focused) #content:has(.md-hero--dashboard-user) .ll-appshell .md-shell--user > .md-workspace {
-    margin-top: 0 !important;
-    padding-top: 16px !important;
+/* ── WHERE EVERY MODERN PAGE STARTS (2026-11-24) ─────────────────────────────────────────────
+   Requested: "in modern view, we need to make sure all of the pages start at the same height",
+   "the stats page is the only page that looks right -> make the others match that height".
+   One line for the first thing on every page in the app shell, Gentle and Focused. Measured before,
+   1440 wide, from the header to the page's first line of text: Reports 28, others -8 (under the
+   header) to 135. Each page's `#content`, shell, workspace, main and hero had its own top space;
+   here `--ll-page-start`, on the shell, is all of it. It replaces the per-page steps that stood
+   here (2026-09-24 and 09-25: the account page, its inner pages and Reports, at 901, 1024 and 900).
+   A hero's title sits 8px lower than other titles: its line box is 8px shorter than its letters,
+   so this lines the letters up.
+   --ll-page-start: from the top of `#content`'s padding box, so the fixed header's 72px of cover and,
+   with the floating pill nav, that too. At 900 and below the menu is in the flow above the page. */
+body.ll-view-modern .ll-appshell {
+  --ll-page-start: 72px;
+  &:has(.ll-appshell__navbar) { --ll-page-start: 118px; }
+  @media (max-width: 900px) {
+    --ll-page-start: 11px;
+    &:has(.ll-appshell__navbar) { --ll-page-start: 3px; }
   }
 }
+body.ll-view-modern #within_ember #content:has(> .ll-appshell):has(.ll-appshell__content) {
+  padding-top: calc(var(--topbar-height) + 1rem) !important;
+  /* What this padding adds beyond `--topbar-height`, for the pill bar's sticky offset at 900px and
+     below (see `--ll-navbar-sticky-top` on `.ll-appshell__navbar`). */
+  --ll-content-pad-extra: 1rem !important;
 
-/* ...AND 64px FURTHER UP AT 1024 AND BELOW (requested 2026-09-24: "move it up another 64px" /
-   "on 1024px and smaller").
-   THE 64 IS NOT ONE NUMBER, it is two, and measuring is what showed that. At 1280 the account
-   page's title sits at y=105; at 1024 it sits at 149 -- 44px lower for the same page, because
-   the gentle alignment block above gives `.ll-appshell .md-shell` 52px of top padding at this
-   breakpoint that desktop does not have. So the move is that 52px, plus 12 of the workspace's
-   own 16px inset:
-     shell    52 -> 0   (the breakpoint's clearance, which this section does not need: it has no
-                         floating pill nav to clear -- that is what the 52px was reserving)
-     workspace 16 -> 20
-   THEN 16px BACK DOWN, asked for straight after seeing it (net 48 up from 149, title at 101).
-   The two steps are folded into the single workspace value rather than left as a 4px rule plus a
-   16px correction -- one declaration per box, so the next person reads a position rather than an
-   argument. The shell's 52 -> 0 is untouched by that second step.
-   The title clears the fixed header either way; its bottom edge is y=70. */
-@media (max-width: 1024px) {
-  body:not(.ll-layout-focused) #content:not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell.md-shell--user {
-    padding-top: 0 !important;
-  }
-}
-/* THE WORKSPACE'S 20px STOPS AT 901. Below that the rail is no longer a side column: it drops
-   in flow as a full-width grid ABOVE the content, and the shell-wide rule at the foot of the
-   gentle block (`@media (max-width: 900px) ... .md-workspace { padding-top: 0; margin-top: 0 }`)
-   already says every page in this shell starts flush there. This rule outweighs it (0,4,1 against
-   0,3,1) and was quietly reinstating a gap those six pages had been told to drop, so it is bounded
-   rather than repeated -- one statement per range instead of one rule undoing another.
-   The shell's `padding-top: 0` above is NOT bounded: it stays 0 all the way down, or the narrow
-   widths would take back the 52px push the account section is exempt from. */
-@media (min-width: 901px) and (max-width: 1024px) {
-  body:not(.ll-layout-focused) #content:has(.md-hero--dashboard-user) .ll-appshell .md-shell--user > .md-workspace {
-    padding-top: 20px !important;
-  }
-}
-
-/* ── 64px UP AT 900 AND BELOW, ACCOUNT SECTION AND REPORTS (2026-09-24) ─────────────────
-   Requested as two lines: "modern gentle on 900px and smaller: move account page content up
-   64px / move stats page content up 64px".
-
-   WHY THIS IS A SEPARATE BREAKPOINT FROM THE 1024 WORK ABOVE. At 901 and up the account rail is
-   a fixed side column and the content begins at the top of the page. Below 901 the rail is in
-   flow: a full-width grid of nine links, 202px tall at 900, sitting ABOVE the content. So what
-   the eye reads as "the page content" starts under the rail, and the gap complained of is the
-   band between the rail's bottom edge and the page title -- measured 95px on the account page
-   and 112px on Reports.
-
-   NOTHING IN THAT BAND PAINTS. Checked before cutting, on both pages at 900:
-   `.ll-appshell__main`, `.md-shell`, `.md-workspace`, `.md-main--user` and `.md-hero` all report
-   a transparent background, no border and no shadow. The band is empty space in four or five
-   stacked boxes, so removing it moves the content up without tightening it against any edge --
-   the reason the cuts below are safe and the rail's own 20px margin-bottom is left alone.
-   THE RAIL IS DELIBERATELY UNTOUCHED, and not only for that: it renders on BOTH pages, so any
-   cut to it would count toward both budgets at once and the two moves could not be sized
-   independently. Each page's 64 comes out of boxes only that page has.
-     account (95 available): workspace 20 -> 0, `.md-main--user` 35 -> 0, title lead 20 -> 11
-     Reports (112 available): shell 52 -> 0, hero 24 -> 12
-   Each cut lives at the rule that owns the box (see `.md-shell--user > .md-workspace >
-   .md-main--user`, `.md-hero.md-hero--dashboard .md-hero__title`, and
-   `.md-shell--reports-view .md-hero--reports-dashboard`); only Reports' shell exception is here,
-   beside the account one it copies.
-
-   REPORTS' 52px IS THE SAME EXEMPTION THE ACCOUNT PAGES ALREADY HAVE. The gentle block's 1024
-   rule pushes every shell page down 52px; the account section was exempted from it above. Reports
-   is one of the nine pages of that section (it is the rail's "Reports" row), so zeroing it here
-   brings Reports back in line with its own section rather than making it an exception. */
-@media (max-width: 900px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--stats {
-    padding-top: 0 !important;
-  }
-}
-
-
-/* ── ABOVE 900: THE SEVEN INNER SECTION PAGES SIT WHERE FOCUSED PUTS THEM (2026-09-25) ──
-   Requested: "modern view gentle: on >900px width move the Goals, Logs, Profile, Recordings,
-   Preferences, Subscription, & Supervision page contents down ... position them down the same
-   level they are on focused view".
-
-   WHICH PAGES, AND HOW THEY ARE TOLD APART. All nine account-section pages share
-   `.md-shell--user`, so the class alone cannot separate them. The account page is the one that
-   renders `.md-hero--dashboard-user` (templates/user/index.hbs), so `:has()` on it names the
-   account page and `:not(:has())` names the other seven. Reports is not in either set: it is a
-   bare route with its own `.md-shell--stats` (see the block below).
-   The account page keeps the position it was given on 2026-09-24 ("move the page content up
-   considerably", then another 64px), which is why the two rules that do that now carry the same
-   `:has(.md-hero--dashboard-user)` scope. They were written when the section moved as one; it
-   does not any more, and scoping them is the honest way to say so.
-
-   MEASURED IN THE BROWSER, Modern, `/goals` as the representative (all seven agree to the
-   pixel), as the y of the page title:
-                gentle before   focused   delta
-     1280            77           171      +94
-     1024            81           131      +50
-      950            81           131      +50
-   Focused reaches 171/131 as #content 46 + shell 30 + workspace 40/0 margin + 20 padding +
-   `.md-main--user` 35. Three of those four are simply the values these pages have when the
-   gentle alignment block leaves them alone, so this block restores them rather than inventing
-   numbers: #content to the bare `+ 3rem` those routes get without a page class, and the shell
-   to its own `--ll-nav-clearance`. THE WORKSPACE MARGIN IS DELIBERATELY NOT DECLARED -- the base
-   is already 40 at 1280 and 0 at 1024 and below, which is exactly what Focused has at each
-   width, and writing it out would freeze one width's value across both.
-   Only the padding needs stating, and 20px is the number Focused itself uses.
-
-   GENTLE ONLY and >900 ONLY, as asked. The 900-and-below work of 2026-09-24 (the section moving
-   up 64px when the rail drops in flow) is a different range and is untouched. */
-@media (min-width: 901px) {
-  /* Not Basic (2026-10-01): its rail pages take the home page's `#content` padding so the rail
-     starts at one height on every page (_classic-home.scss, "ONE MENU HEIGHT"). */
-  /* THE UPDATES ARRIVAL IS EXCLUDED FROM THE SHELL AND WORKSPACE RULES BELOW (2026-10-10). The
-     logs page opened from the home pill-nav's Updates (`md-main--updates-arrival`,
-     templates/user.hbs) shares `.md-shell--user` with the account pages but, unlike them, HAS the
-     floating pill-nav. Cutting the shell's nav clearance lifted its title into the nav's blur band
-     (measured 131 against the band's 146 at 1280). It takes Focused's positioning instead (shell
-     clearance kept; workspace and main zeroed by the arrival rules in _focused-view.scss). The
-     `#content` rule just below is NOT excluded: its 46px is exactly Focused's value. */
-  body:not(.ll-layout-focused):not(.ll-view-basic) #within_ember #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)) {
-    padding-top: calc(var(--topbar-height) + 3rem) !important;
-  }
-  body:not(.ll-layout-focused) #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)):not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell {
-    padding-top: 3rem !important;
-  }
-  body:not(.ll-layout-focused) #content:has(.md-shell--user):not(:has(.md-hero--dashboard-user)):not(:has(.md-main--updates-arrival)) .ll-appshell .md-shell--user > .md-workspace {
-    padding-top: 20px !important;
-  }
-}
-
-/* ── ABOVE 900: REPORTS COMES UP TO THE SECTION'S LANDING LINE (2026-09-25) ─────────────
-   Requested: "modern view gentle: On >900px width move the stats page content up on the page".
-
-   IT WAS THE LOWEST PAGE IN THE SECTION, measured as the y of "Activity for <user>": 146 at
-   1280, 158 at 1024, 170 at 950, against the account page's 105/101/101. Two boxes held it
-   there and both are doubled-up gaps rather than anything of the page's own:
-     shell     52 -> 0   the 1024-step push, which the rest of this section is already exempt
-                         from; Reports is in the section and was not
-     workspace 40 margin -> 0, and its padding pinned at 40 rather than the base's 40/40/52
-   That leaves the workspace's own 40px inset, the hero's 24 and the title's 16, and lands the
-   title on y=106 at every width above 900 -- the line the gentle alignment block names as this
-   section's landing line, and within a pixel of the account page's 105.
-
-   SCOPED TO `.md-shell--stats`, not `--reports-view`: the latter is also on user.hbs,
-   user/boards.hbs and the dashboard's authenticated view, none of which were asked to move.
-   >900 ONLY: below 901 Reports has its own 2026-09-24 rules (52 -> 0 and the hero's 24 -> 12),
-   which this must not reach past. */
-@media (min-width: 901px) {
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell.md-shell--stats {
-    padding-top: 0 !important;
-  }
-  body:not(.ll-layout-focused) #content .ll-appshell .md-shell--stats > .md-workspace {
-    margin-top: 0 !important;
-    padding-top: 40px !important;
+  .ll-appshell__content {
+    .md-shell,
+    .ub-find-board-page {
+      padding-top: var(--ll-page-start) !important;
+    }
+    .md-shell > .md-workspace,
+    .md-shell > div > .md-workspace {
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+    }
+    .md-workspace > .md-main,
+    .md-workspace .md-hero--dashboard,
+    .ub-boards-page:not(.ub-find-board-page),
+    .ub-search-page__header {
+      padding-top: 0 !important;
+      margin-top: 0 !important;
+    }
+    .md-workspace .md-hero--dashboard .md-hero__title,
+    .ub-boards-page__page-header .la-hero-title {
+      padding-top: 0 !important;
+      margin-top: 8px !important;
+      @media (max-width: 640px) { margin-top: 0 !important; } // the smaller title's line box holds its letters
+    }
+    .md-workspace > .md-pillnav,
+    .md-extras-page,
+    .ub-boards-page__getting-started {
+      margin-top: 0 !important;
+    }
+    .md-shell--caseload .md-card--sup {
+      padding-top: 0 !important;
+    }
   }
 }
 

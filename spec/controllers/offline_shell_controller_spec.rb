@@ -216,6 +216,35 @@ describe OfflineShellController, :type => :controller do
           end
         end
 
+        {'dev.lingolinq.com' => ['DEV', 'dev'], 'staging.lingolinq.com' => ['STAGING', 'staging']}.each do |host, (label, slug)|
+          it "labels the installed app's name and badges its icons on #{host}" do
+            request.host = host
+            get :manifest
+            expect(response.status).to eq(200)
+            json = JSON.parse(response.body)
+            name = controller.instance_variable_get(:@domain_overrides)['settings']['app_name'] || 'LingoLinq'
+            expect(json['name']).to eq("#{name} [#{label}]")
+            expect(json['short_name']).to eq("#{name} [#{label}]")
+            expect(json['icons'].length).to eq(5)
+            json['icons'].each do |icon|
+              expect(icon['src']).to match(/\A\/icons\/logo-\d+-#{slug}\.png\z/)
+              path = Rails.root.join('public', icon['src'].delete_prefix('/'))
+              expect(File.file?(path)).to eq(true), "missing #{icon['src']}"
+              width, height = File.open(path, 'rb') { |f| f.read(16); f.read(8).unpack('NN') }
+              expect(icon['sizes']).to eq("#{width}x#{height}")
+            end
+          end
+        end
+
+        it "keeps the production name and icons on a lookalike host" do
+          request.host = 'dev.lingolinq.com.example.com'
+          get :manifest
+          json = JSON.parse(response.body)
+          expect(json['name']).not_to include('[')
+          expect(json['icons'].map { |icon| icon['src'] }).to eq(OfflineShell.manifest_icons.map { |icon| icon['src'] })
+          expect(json['icons'].map { |icon| icon['src'] }).to all(match(/\A\/icons\/logo-\d+\.png\z/))
+        end
+
         it "takes the name from the domain's settings" do
           get :manifest
           name = controller.instance_variable_get(:@domain_overrides)['settings']['app_name']

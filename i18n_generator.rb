@@ -196,7 +196,7 @@ files.each do |fn|
           idx = line.index(close_regex, idx)
           if str.length > 0 && key.length > 0
             original = nil
-            if count_key
+            if count_key && !str.include?('%{count}') # a sentence that says the count itself has one form
               check = str.downcase
               plural_form = str
               original = str

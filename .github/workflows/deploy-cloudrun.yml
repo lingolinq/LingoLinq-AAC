@@ -206,6 +206,11 @@ name: Deploy to Cloud Run
 #                             topic per environment; a second topic (SMS) needs its own change.
 #   APP_SNS_REGION -- optional. Region for the SNS client in Api::CallbacksController.
 #                             Required for SubscriptionConfirmation; omitted when blank.
+#   APP_COPPA_OFFBOARDING_SWEEP_ENABLED -- optional; unset = the sweep is off. Scheduler Job only:
+#                             '<env>:report' (dry run) or '<env>:true' (deletes), naming THIS
+#                             environment. Any other value fails the run before any deploy, so set
+#                             it only in the environment it names, never at repository or
+#                             organization scope. Steps: docs/INFRASTRUCTURE.md.
 #
 # RUNTIME IDENTITY: the web service, worker pool, and Jobs all RUN AS the runtime service
 # account lingolinq-run@${GCP_PROJECT_ID}.iam.gserviceaccount.com (derived inline from
@@ -454,7 +459,7 @@ jobs:
       # out untagged, and the lingolinq-transactional configuration set's SNS->SQS event
       # destination (verified live, 1 confirmed subscription) receives nothing -- so there is no
       # per-message delivery/bounce/complaint record for any real user email.
-      APP_ENV_VARS_STATIC: BEDROCK_EXPECTED_AWS_ACCOUNT=239044785114,AWS_REGION=us-west-2,SES_REGION=us-west-2,SES_CONFIGURATION_SET=lingolinq-transactional,UPLOADS_S3_NO_ACL=1,RAILS_LOG_TO_STDOUT=true,RAILS_SERVE_STATIC_FILES=true,RUBY_YJIT_ENABLE=1,WEB_CONCURRENCY=2
+      APP_ENV_VARS_STATIC: BEDROCK_EXPECTED_AWS_ACCOUNT=239044785114,AWS_REGION=us-west-2,SES_REGION=us-west-2,SES_CONFIGURATION_SET=lingolinq-transactional,UPLOADS_S3_NO_ACL=1,RAILS_LOG_TO_STDOUT=true,RAILS_SERVE_STATIC_FILES=true,RUBY_YJIT_ENABLE=1
       # REDIS_TLS_VERIFY_HOSTNAME=false is set on every deploy below: Memorystore is reached by
       # private IP and its server cert is issued for the instance, not the IP, so hostname
       # matching cannot pass. CA-chain verification (VERIFY_PEER against REDIS_CA_CERT) stays on.
@@ -640,6 +645,12 @@ jobs:
         # SES_EVENTS_QUEUE_URL (GitHub var APP_SES_EVENTS_QUEUE_URL) turns on SesEventsWorker in
         # the scheduler Job. Set it in the production environment ONLY: staging sends use the same
         # SES configuration set and land on the same queue, and two consumers would split it.
+        # WEB_CONCURRENCY and MAX_THREADS are Puma's worker and thread counts (config/puma.rb:2-3).
+        # WEB_CONCURRENCY is always set: GitHub var APP_WEB_CONCURRENCY, or 2 when blank. MAX_THREADS
+        # (GitHub var APP_MAX_THREADS) is omitted when blank, so Puma uses 5. Both are refused in
+        # every environment but dev: they exist for the dev-only libcurl crash test
+        # (docs/task-management/2026-11-29_libcurl-worker-crash.md), and a repository-level value
+        # would otherwise fall back into staging and production and change their capacity.
         # Omission matters: REMOTE_EXTRA_DATA is a presence check in Ruby, and
         # config/initializers/resque.rb only falls through to its default namespace when
         # REDIS_NAMESPACE_SUFFIX is UNSET, not when it is empty.
@@ -659,6 +670,9 @@ jobs:
           V_SNS_REGION: ${{ vars.APP_SNS_REGION }}
           V_OFFLINE_APP_SHELL: ${{ vars.APP_OFFLINE_APP_SHELL }}
           V_SES_EVENTS_QUEUE_URL: ${{ vars.APP_SES_EVENTS_QUEUE_URL }}
+          V_WEB_CONCURRENCY: ${{ vars.APP_WEB_CONCURRENCY }}
+          V_MAX_THREADS: ${{ vars.APP_MAX_THREADS }}
+          V_COPPA_OFFBOARDING_SWEEP: ${{ vars.APP_COPPA_OFFBOARDING_SWEEP_ENABLED }}
         run: |
           set -euo pipefail
           missing=""
@@ -752,7 +766,43 @@ jobs:
             fi
             ev="$ev,SES_EVENTS_QUEUE_URL=$V_SES_EVENTS_QUEUE_URL"
           fi
+          # Puma sizing. Whole numbers 1-16 only: config/puma.rb passes them to Integer(), and any
+          # other value would crash-loop the revision instead of failing here.
+          for pair in "APP_WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-}" "APP_MAX_THREADS=${V_MAX_THREADS:-}"; do
+            val="${pair#*=}"
+            [ -n "$val" ] || continue
+            if [ "$ENV_NAME" != "dev" ]; then
+              echo "::error::GitHub variable ${pair%%=*} resolved to a value in environment '$ENV_NAME'. It is for the dev-only crash test; set it in the dev environment only (never at repository scope)."
+              exit 1
+            fi
+            case "$val" in
+              [1-9]|1[0-6]) ;;
+              *)
+                echo "::error::GitHub variable ${pair%%=*} in environment '$ENV_NAME' must be a whole number from 1 to 16."
+                exit 1 ;;
+            esac
+          done
+          ev="$ev,WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}"
+          [ -n "${V_MAX_THREADS:-}" ]            && ev="$ev,MAX_THREADS=$V_MAX_THREADS"
           echo "APP_ENV_VARS=$ev" >> "$GITHUB_ENV"
+          # COPPA offboarding sweep mode, for the scheduler Job only (never APP_ENV_VARS). A
+          # repository- or organization-level value is the FALLBACK for every environment (see the
+          # header), so the value must name the environment it is for: '<env>:report' or
+          # '<env>:true'. Refuse anything else rather than skip it, so a value meant for staging
+          # cannot reach production and a misplaced or mistyped value is seen before any deploy.
+          coppa_mode=""
+          if [ -n "${V_COPPA_OFFBOARDING_SWEEP:-}" ]; then
+            case "$V_COPPA_OFFBOARDING_SWEEP" in
+              "$ENV_NAME:report") coppa_mode=report ;;
+              "$ENV_NAME:true")   coppa_mode=true ;;
+              *)
+                echo "::error::APP_COPPA_OFFBOARDING_SWEEP_ENABLED resolved to a value in environment '$ENV_NAME' that is not '$ENV_NAME:report' or '$ENV_NAME:true'. Set it only in the environment it names, never at repository or organization scope."
+                exit 1 ;;
+            esac
+          fi
+          # The scheduler step applies it, reads it back and reports it; that step runs only when
+          # DEPLOY_WORKER is 'true', so nothing here claims the Job has it.
+          echo "SCHEDULER_COPPA_SWEEP_MODE=$coppa_mode" >> "$GITHUB_ENV"
           # The migrate Job keeps its boot-only env, plus the workers' namespace suffix: operators
           # run one-off rake tasks through it, and without the suffix every job they enqueued in
           # nonprod went to a namespace no worker reads (lingolinq_mobile#3). Omitted when blank,
@@ -1283,6 +1333,11 @@ jobs:
         if: steps.guard.outputs.enabled == 'true' && steps.guard.outputs.deploy_worker == 'true'
         run: |
           set -euo pipefail
+          scheduler_env_vars="RACK_ENV=production,RAILS_ENV=production,REDIS_TLS_VERIFY_HOSTNAME=false,$APP_ENV_VARS"
+          # Validated against this environment by the assemble step; empty means the sweep is off.
+          if [ -n "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
+            scheduler_env_vars+=",COPPA_OFFBOARDING_SWEEP_ENABLED=$SCHEDULER_COPPA_SWEEP_MODE"
+          fi
           gcloud run jobs deploy "$SCHEDULER_JOB" \
             --image "$IMAGE" \
             --region "$GCP_REGION" \
@@ -1299,8 +1354,18 @@ jobs:
             --task-timeout 3000s \
             --cpu 1 \
             --memory 512Mi \
-            --set-env-vars "RACK_ENV=production,RAILS_ENV=production,REDIS_TLS_VERIFY_HOSTNAME=false,$APP_ENV_VARS" \
+            --set-env-vars "$scheduler_env_vars" \
             --set-secrets "$BOOT_SECRETS,$NON_BOOT_SECRETS"
+          # First, before the step's other checks: the COPPA sweep mode on the Job must be the one the
+          # assemble step resolved (absent = off), and the mode it runs is reported even if a later
+          # check fails after this deploy.
+          sweep="$(gcloud run jobs describe "$SCHEDULER_JOB" --region "$GCP_REGION" --format=json \
+            | jq -r '.spec.template.spec.template.spec.containers[0].env[] | select(.name == "COPPA_OFFBOARDING_SWEEP_ENABLED") | .value // empty')"
+          if [ "$sweep" != "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
+            echo "::error::Scheduler Job $SCHEDULER_JOB has COPPA_OFFBOARDING_SWEEP_ENABLED='${sweep:-<unset>}', expected '${SCHEDULER_COPPA_SWEEP_MODE:-<unset>}'."
+            exit 1
+          fi
+          echo "::notice::Scheduler Job $SCHEDULER_JOB COPPA offboarding sweep mode (read back): ${sweep:-off}"
           # Read back what landed on the Job (assert-runtime-secrets.sh covers services and worker
           # pools only): every required secret must be present AND backed by a secretKeyRef.
           missing=""

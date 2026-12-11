@@ -446,9 +446,48 @@ page (`/offline-shell`) and the files it loads; board data is already on the dev
 - **Do not remove the `/sw.js` route** to turn the feature off, now or later: a 404 there does not
   unregister an installed worker. The route must keep serving the removal worker.
 
+### COPPA offboarding sweep (`COPPA_OFFBOARDING_SWEEP_ENABLED`)
+
+The daily 06:00 UTC scheduler run includes `OffboardingCoppaExpirationWorker`
+(`app/workers/offboarding_coppa_expiration_worker.rb`). For a legacy offboarding account whose
+parent declined and whose export did not go through, it exports the account and schedules its
+deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless this is set.
+
+- **Setting:** the GitHub environment variable `APP_COPPA_OFFBOARDING_SWEEP_ENABLED`, read by
+  `deploy-cloudrun.yml` and passed to the scheduler Job only (never the web service, worker pool or
+  migrations). The value must name the environment it is in: `staging:report` or `staging:true` in
+  the `staging` environment, `production:report` or `production:true` in `production`. `report` is a
+  dry run that logs what it would do and changes nothing; `true` deletes. Unset means off.
+- **Scope:** set it only under Settings > Environments > <env> > Environment variables, never at
+  repository or organization scope. A value at those scopes is the fallback for every environment;
+  a value naming another environment, or any other value, fails the deploy before anything is
+  deployed.
+- **Which deploys apply it:** only a deploy that updates the scheduler Job, which happens when the
+  environment's `DEPLOY_WORKER` is `true` (production and staging). That step reads the value back
+  from the Job and prints `Scheduler Job <name> COPPA offboarding sweep mode (read back): <mode>`;
+  that line is the confirmation for turning it on or off. It is printed right after the Job is
+  updated, before the step's other checks. No line means the mode is unconfirmed (the step did not
+  run, or reading the Job failed): check it with `gcloud run jobs describe <name>`.
+- **Dry run before turning it on:** set `<env>:report`, deploy, and read the next 06:00 UTC run's
+  `[OffboardingCoppaExpiration] mode=report` line: the count, and up to 200 `global_id`s with
+  their reason. Do this again right before enabling, not from an old count. A one-off dry run on
+  the `lingolinq-migrate` Job (as in #902) needs `RAILS_LOG_TO_STDOUT=true` in the execution
+  overrides, or its log lines never reach Cloud Logging.
+- **Turning it on:** set `<env>:true` and deploy. Not before a retry cap exists: an account whose
+  export keeps failing is claimed and released, and so rewritten, on every daily run with no limit,
+  which also keeps it out of the 12-month inactivity purge (that purge selects on `updated_at`).
+- **Staging:** it has no Cloud Scheduler trigger, so its scheduler Job only runs when started by
+  hand, and the daily tasks, the sweep included, run only when it starts between 06:00 and 06:59
+  UTC (`lib/tasks/scheduler.rake`, `hour == 6`). Started at any other hour it prints no sweep line.
+- **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
+  (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
+  while the variable still exists, so always delete the variable too. A run already in progress
+  finishes in the mode it started with (a daily run can last up to 50 minutes), so also check
+  `gcloud run jobs executions list --job <name>` and cancel a running execution.
+
 ## Development environment
 
-WSL2; Ruby 3.4.4 (`.ruby-version`); Node 22 (`.nvmrc`); Ember 5.12; Rails per Gemfile;
+WSL2; Ruby 3.4.13 (`.ruby-version`); Node 22 (`.nvmrc`); Ember 5.12; Rails per Gemfile;
 Bundler and npm. AI tooling: Claude Code (rules in `CLAUDE.md`), Codex (`AGENTS.md`),
 Copilot (`.github/copilot-instructions.md`); project MCP servers in `.mcp.json`.
 

@@ -13,6 +13,7 @@ import { set_owner_gone_listener } from 'frontend/utils/live_service';
 import { fetchProbeDelay, timingStrictForRun } from './helpers/fetch-probe';
 import { installFetchTracking } from './helpers/fetch-tracking';
 import { install_symbol_filters } from 'frontend/utils/symbol_filters';
+import { cancelLeftoverSpeakModeWork, cancelLeftoverSpeakModeWorkBeforeTest } from './helpers/speak-mode-leftovers';
 
 QUnit.config.testTimeout = 15000;
 
@@ -54,6 +55,10 @@ QUnit.hooks.afterEach(function(assert) {
     assert.pushResult({ result: false, actual: 'another listener', expected: 'the harness [owner-gone] listener', message: 'this test left the owner-gone listener swapped out (restore its recorder in a finally block or afterEach); the harness listener is now back' });
   }
 });
+// Stops a test's leftover speak-mode work (sync.message re-sends, the fullscreen check): see
+// tests/helpers/speak-mode-leftovers.js for what each hook catches and its limits.
+QUnit.hooks.beforeEach(cancelLeftoverSpeakModeWorkBeforeTest);
+QUnit.hooks.afterEach(cancelLeftoverSpeakModeWork);
 QUnit.done(function() {
   // eslint-disable-next-line no-console
   console.warn(`[owner-gone] ${ownerGoneSkips.length} piece(s) of late work skipped after their app was torn down`);
@@ -178,6 +183,11 @@ import 'frontend/tests/unit/utils/dashboard-sections-test';
 import 'frontend/tests/unit/utils/session-user-wait-test';
 import 'frontend/tests/unit/routes/setup-retired-test';
 import 'frontend/tests/unit/routes/board-cold-boot-view-test';
+import 'frontend/tests/unit/controllers/application-beta-feedback-off-boards-test';
+import 'frontend/tests/unit/serializers/board-key-save-test';
+import 'frontend/tests/unit/controllers/board-save-by-address-test';
+import 'frontend/tests/unit/components/beta-feedback-form-recording-test';
+import 'frontend/tests/integration/components/beta-feedback-recording-control-test';
 /* eslint-enable ember/no-test-import-export */
 
 // loadTests: false — we already pre-loaded all test modules above

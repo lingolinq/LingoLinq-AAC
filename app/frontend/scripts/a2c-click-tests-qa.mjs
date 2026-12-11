@@ -59,89 +59,39 @@ async function dismissPortraitOverlay(page) {
   if (await dis.isVisible({ timeout: 3000 }).catch(() => false)) { await dis.click(); await page.waitForTimeout(1200); }
 }
 
-/* Geometric overlap, in the browser. Returns the interactive elements a given
-   element actually covers, plus whether it wins its own centre hit-test --
-   z-index alone does not tell you whether something is reachable. */
-/* Destructured on purpose: page.evaluate passes ONE argument, so a
-   `(sel, targetSel)` signature silently binds the whole array to `sel` and
-   leaves `targetSel` undefined — which is how the first run of this harness
-   threw "Cannot read properties of undefined" and skipped group A entirely. */
-const OVERLAP_FN = ([sel, targetSel]) => {
-  const el = document.querySelector(sel);
-  if (!el) return { missing: true };
-  const r = el.getBoundingClientRect();
-  if (!r.width || !r.height) return { zero: true };
-  const covered = [];
-  document.querySelectorAll(targetSel).forEach((o) => {
-    if (o === el || el.contains(o) || o.contains(el)) return;
-    const cs = getComputedStyle(o);
-    if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none') return;
-    if (o.closest('[inert]') || o.closest('[aria-hidden="true"]')) return;
-    const q = o.getBoundingClientRect();
-    if (!q.width || !q.height) return;
-    const ix = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left));
-    const iy = Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top));
-    if (ix > 4 && iy > 4) {
-      covered.push({
-        label: (o.innerText || o.getAttribute('aria-label') || o.className || '').toString().trim().replace(/\s+/g, ' ').slice(0, 30),
-        area: Math.round(ix * iy)
-      });
-    }
-  });
-  return {
-    rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
-    centre: Math.round(r.left + r.width / 2),
-    viewportCentre: Math.round(window.innerWidth / 2),
-    covered
-  };
-};
-
 /* ---------------------------------------------------------------- A ------- */
-/* The tab hangs UP from the bottom edge in speak/edit mode. Corner-anchoring it
-   there (which the base rule briefly did) parks an opaque z-index:1078 pill over
-   the bottom-RIGHT communication cell. On an AAC app that is a product defect,
-   not a cosmetic one. Bottom-CENTRE is where it has always sat. */
+/* The tab must never render on a board page, in speak or edit mode
+   (`hide_beta_feedback_on_boards`, controllers/application.js, Traci 2026-11-28).
+   It once sat bottom-centre over the board and covered the bottom row of
+   communication buttons on short screens. People exit the board to give feedback. */
 async function checkA(page) {
-  console.log('\n=== A. beta-feedback tab does not cover a communication button ===');
+  console.log('\n=== A. beta-feedback tab is not on any board page ===');
 
-  /* NOT board-detail SPEAK mode (`user.board-detail.index`). The tab is
-     deliberately suppressed there by `hide_beta_feedback_temporarily`
-     (controllers/application.js, TEMPORARY 2026-07-27) — the first version of
-     this check pointed at exactly that route and skipped twice, which looked
-     like a clean result and verified nothing. Edit mode is where the --speak
-     variant actually renders on board-detail, and it is the surface the H7
-     analysis named: the foot of the right edit rail. If the temporary
-     suppression is ever removed, add the index route back here. */
   const [owner, ...rest] = BOARD.split('/');
   const key = rest.join('/');
   for (const [label, url] of [
+    ['board-detail speak', `${BASE}/${owner}/board-detail/${key}`],
     ['board-detail edit', `${BASE}/${owner}/board-detail/${key}/edit`],
+    ['board-alt', `${BASE}/${owner}/board/${key}`],
     ['classic board', `${BASE}/${BOARD}`],
   ]) {
     await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
     await page.waitForTimeout(3500);
     await dismissPortraitOverlay(page);
 
-    const speakTab = await page.evaluate(OVERLAP_FN,
-      ['.beta-feedback-drawer-tab--speak', 'button, a, [role="button"], .button, .btn']);
+    const state = await page.evaluate(() => {
+      const boardShown = !!document.querySelector('.md-board-detail-symbol-card, .button, .board');
+      const tabs = [...document.querySelectorAll('.beta-feedback-drawer-tab')]
+        .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+      return { boardShown, tabs: tabs.length, path: location.pathname };
+    });
 
-    if (speakTab.missing) {
-      const route = await page.evaluate(() => location.pathname);
-      record(`A-${label}-tab-present`, null,
-        `no --speak tab rendered (landed on ${route}) — NOT a pass; check hide_beta_feedback_temporarily and showBetaFeedbackDrawer before reading this as safe`);
+    if (!state.boardShown) {
+      record(`A-${label}-no-tab`, null, `no board rendered (landed on ${state.path}); NOT a pass`);
       continue;
     }
-    if (speakTab.zero) { record(`A-${label}-tab-present`, null, 'tab has zero size (hidden); nothing to cover'); continue; }
-
-    record(`A-${label}-not-corner-anchored`,
-      Math.abs(speakTab.centre - speakTab.viewportCentre) < 60,
-      `tab centre ${speakTab.centre} vs viewport centre ${speakTab.viewportCentre} — corner-anchored would be far right`);
-
-    record(`A-${label}-covers-nothing`,
-      speakTab.covered.length === 0,
-      speakTab.covered.length
-        ? `COVERS ${JSON.stringify(speakTab.covered.slice(0, 4))}`
-        : `covers no interactive element at ${JSON.stringify(speakTab.rect)}`);
+    record(`A-${label}-no-tab`, state.tabs === 0,
+      state.tabs ? `${state.tabs} visible beta-feedback tab(s) on ${state.path}` : `no beta-feedback tab on ${state.path}`);
   }
 }
 

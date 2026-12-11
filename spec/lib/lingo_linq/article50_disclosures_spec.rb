@@ -115,46 +115,35 @@ describe LingoLinq::Article50Disclosures do
     end
   end
 
-  describe 'truthfulness gate 2: tiered retention' do
+  # Rewritten 2026-11-29 (#1282, approved by Scot 2026-11-10): the tiered rule
+  # (24 months general, 12 months under-13, 5 years EU, 6 years healthcare) was
+  # replaced by one 12-month window for every account, on a business-need basis.
+  describe 'truthfulness gate 2: one retention window for every account' do
     it 'has all required retention keys' do
       retention = described_class.metadata(1)['retention']
-      %w[vendor_side lingolinq_general lingolinq_children lingolinq_eu lingolinq_hipaa_floor ip_address account_deletion].each do |key|
+      %w[vendor_side lingolinq_window ip_address account_deletion].each do |key|
         expect(retention).to have_key(key)
       end
     end
 
-    it 'states the general tier as 24 months' do
-      retention = described_class.metadata(1)['retention']
-      expect(retention['lingolinq_general']['window_months']).to eq(24)
+    # The notice keeps the purpose it was published with ("kept separately for auditing"), so
+    # its registry entry adds no new basis or purpose (Traci, 2026-11-30).
+    it 'states one LingoLinq window of 12 months, enforced by a daily job, with no new purpose' do
+      window = described_class.metadata(1)['retention']['lingolinq_window']
+      expect(window['window_months']).to eq(12)
+      expect(window).not_to have_key('basis')
+      expect(window['note']).to include('12 months')
+      expect(window['note']).to include('every account')
+      expect(window['note']).to match(/daily job/)
     end
 
-    it 'states the children tier as a rolling 12 months' do
+    it 'cites no retracted basis and no old tier value for retention' do
       retention = described_class.metadata(1)['retention']
-      expect(retention['lingolinq_children']['window_months']).to eq(12)
-      expect(retention['lingolinq_children']['rolling']).to eq(true)
-    end
-
-    it 'states the EU tier as up to 5 years' do
-      retention = described_class.metadata(1)['retention']
-      expect(retention['lingolinq_eu']['window_years']).to eq(5)
-    end
-
-    # Until 2026-08-30 this example pinned the RETRACTED claim: it required the
-    # note to present 45 CFR 164.316(b)(2) as a retention "hard floor". That rule
-    # governs a covered entity's written policies and procedures, not AI request
-    # logs (#888 retraction). The note may now cite the regulation only to
-    # retract it, and must say the window is under counsel review.
-    it 'states the healthcare window as 6 years without reasserting the retracted 164.316(b)(2) hard floor' do
-      retention = described_class.metadata(1)['retention']
-      floor = retention['lingolinq_hipaa_floor']
-      expect(floor['window_years']).to eq(6)
-      expect(floor['note']).to include('45 CFR 164.316(b)(2)')
-      expect(floor['note']).to match(/under review with counsel/i)
-      # The retracted assertion shape: "a hard floor" NOT immediately followed by
-      # the retraction's "required by ..." framing. Mirrors the BANNED_CLAIMS row
-      # in spec/support/ai_disclosure_claims.rb.
-      expect(floor['note']).not_to match(/a hard floor(?! required by)/i)
-      expect(floor['note']).not_to match(/This (?:is a )?hard floor/)
+      serialized = JSON.generate(retention)
+      expect(serialized).not_to include('164.316')
+      expect(serialized).not_to match(/Article 50/i)
+      expect(serialized).not_to match(/24 months|5 years|6 years/i)
+      expect(serialized).not_to include('window_years')
     end
   end
 
@@ -165,34 +154,25 @@ describe LingoLinq::Article50Disclosures do
       expect(serialized).not_to match(/all (data|accounts|records).{0,40}24 months/i)
     end
 
-    it 'states that the general tier note is overridden upward by the EU and HIPAA floors' do
-      note = described_class.metadata(1)['retention']['lingolinq_general']['note']
-      expect(note).to match(/override/i)
-      expect(note).to match(/upward/i)
-    end
-
-    it 'states that the children tier note is overridden upward by the EU and HIPAA floors' do
-      note = described_class.metadata(1)['retention']['lingolinq_children']['note']
-      expect(note).to match(/override/i)
-      expect(note).to match(/upward/i)
+    it 'states exactly one LingoLinq retention window, with no other lingolinq_* tier keys' do
+      retention = described_class.metadata(1)['retention']
+      expect(retention.keys.grep(/\Alingolinq_/)).to eq(['lingolinq_window'])
     end
   end
 
   describe 'truthfulness gate 4: vendor-side retention is separate from LingoLinq retention' do
-    it 'describes vendor_side and lingolinq_* retention as distinct facts under distinct keys' do
+    it 'describes vendor_side and lingolinq_window retention as distinct facts under distinct keys' do
       retention = described_class.metadata(1)['retention']
       vendor_side = retention['vendor_side']
       expect(vendor_side).to be_a(String)
       expect(vendor_side).to match(/Anthropic/)
 
-      general_note = retention['lingolinq_general']['note']
-      children_note = retention['lingolinq_children']['note']
-      # LingoLinq's own retention notes describe LingoLinq's own record-keeping, not
+      window_note = retention['lingolinq_window']['note']
+      # LingoLinq's own retention note describes LingoLinq's own record-keeping, not
       # Anthropic's vendor-side retention -- the two facts must not be merged into one
       # sentence under one key.
-      expect(general_note).not_to match(/Anthropic/)
-      expect(children_note).not_to match(/Anthropic/)
-      expect(vendor_side).not_to eq(general_note)
+      expect(window_note).not_to match(/Anthropic/)
+      expect(vendor_side).not_to eq(window_note)
     end
   end
 

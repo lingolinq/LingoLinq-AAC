@@ -10,8 +10,9 @@ import app_state from '../utils/app_state';
 import i18n from '../utils/i18n';
 import Utils from '../utils/misc';
 import persistence from '../utils/persistence';
+import RSVP from 'rsvp';
 import word_suggestions from '../utils/word_suggestions';
-import LingoLinq from '../app';
+import LingoLinq from '../app'; import editManager from '../utils/edit_manager'; import { begin_pending_media, finish_pending_media, is_cancelled } from '../utils/pending_media';
 
 /**
  * Batch Recording modal (Phase 2).
@@ -98,6 +99,7 @@ export default Component.extend({
               };
               if (button.sound_id) {
                 phrase.sound = { id: button.sound_id, unloaded: true };
+                phrase.button_sound_id = button.sound_id; // what the button plays now (attach_sound, clear_button_sound)
               }
               cats_hash[button.board_key].push(phrase);
             }
@@ -145,7 +147,7 @@ export default Component.extend({
     'repository.categories.length',
     function() {
       if (this.get('repository.id') && this.get('recordings')) {
-        const sounds = this.get('recordings') || [];
+        const recordings = this.get('recordings') || [], sounds = recordings.filter(has_file);
         const sounds_hash = {};
         sounds.forEach(function(s) {
           (s.get('tags') || []).forEach(function(tag) {
@@ -158,7 +160,7 @@ export default Component.extend({
           (cat.phrases || []).forEach(function(phrase) {
             if (emberGet(phrase, 'pending_sound')) {
               emberSet(phrase, 'sound', false);
-              emberSet(phrase, 'pending_sound', false);
+              emberSet(phrase, 'pending_sound', !!phrase.typed); // keeps an added phrase's row (count_totals)
             }
             const tag = rep.id + ':' + cat.id + ':' + phrase.id;
             if (sounds_hash[tag]) {
@@ -187,13 +189,13 @@ export default Component.extend({
               });
             }
           });
-          sounds.forEach(function(s) {
-            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1) {
+          recordings.forEach(function(s) {
+            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1 && !lists_recording(cat, s)) {
               cat.phrases.push({
                 id: s.get('id'),
                 text: s.get('transcription'),
-                custom: true,
-                sound: s
+                custom: true, pending_sound: !has_file(s), // keeps the row (count_totals)
+                sound: has_file(s) ? s : null
               });
             }
           });
@@ -252,26 +254,24 @@ export default Component.extend({
     }
   }),
 
-  save_to_button(sound) {
-    const _this = this;
-    if (sound.get('id') && _this.get('phrase.saved_sound_id') === sound.get('id')) { return; }
-    if (_this.get('phrase.button_id') && _this.get('phrase.board_id')) {
-      persistence.ajax('/api/v1/boards/' + _this.get('phrase.board_id'), {
-        type: 'POST',
-        data: {
-          '_method': 'PUT',
-          'button': {
-            id: _this.get('phrase.button_id'),
-            sound_id: sound.get('id')
-          }
-        }
-      }).then(function(data) {
-        _this.set('phrase.saved_sound_id', sound.get('id'));
-        LingoLinq.store.findRecord('board', data.board.id).then(function(b) { b.reload(); }, function() {});
-      }, function() {
-        modal.error(i18n.t('error_updating_button', "There was an unexpected error adding the sound to the button"));
-      });
+  // Clear Sound on a phrase whose recording is on its button takes it off the button too, the same way a
+  // recording is attached: through the editor for the board open in edit mode, directly otherwise. Like every
+  // write here it names its phrase, so it never lands on the phrase the person has since moved to.
+  clear_button_sound(phrase, sound) {
+    const on_button = emberGet(phrase, 'button_sound_id');
+    if (!emberGet(phrase, 'button_id') || !on_button || !sound || sound.get('id') !== on_button) { return; }
+    if (this.editing_phrase_board(phrase)) {
+      editManager.change_button(emberGet(phrase, 'button_id'), {sound: null, sound_id: null});
+      emberSet(phrase, 'button_sound_id', null);
+      emberSet(phrase, 'saved_sound_id', null);
+      return;
     }
+    this.put_button_sound(phrase, null).then(function() {
+      emberSet(phrase, 'button_sound_id', null);
+      emberSet(phrase, 'saved_sound_id', null);
+    }, function() {
+      modal.error(i18n.t('error_updating_button', "There was an unexpected error adding the sound to the button"));
+    });
   },
 
   _return_to_details: function() {
@@ -293,10 +293,10 @@ export default Component.extend({
     },
     decide_on_recording(decision) {
       const sound = this.get('phrase.sound');
-      const _this = this;
-      if (sound) {
-        let tag = this.get('repository.id') + ':' + this.get('category.id') + ':' + this.get('phrase.id');
-        if (this.get('phrase.custom')) {
+      const _this = this, phrase = this.get('phrase'), clearing = this.is_clear_sound(decision, phrase);
+      if (sound && phrase) {
+        let tag = this.get('repository.id') + ':' + this.get('category.id') + ':' + emberGet(phrase, 'id');
+        if (emberGet(phrase, 'custom')) {
           tag = this.get('repository.id') + ':' + this.get('category.id');
         }
         if (decision === 'reject') {
@@ -304,11 +304,11 @@ export default Component.extend({
         }
         sound.set('tag', tag);
         sound.save().then(function() {
-          _this.set('phrase.pending_sound', false);
+          emberSet(phrase, 'pending_sound', false);
           if (decision === 'reject') {
-            _this.set('phrase.sound', null);
+            _this.reject_recording(phrase, sound, clearing);
           } else {
-            _this.save_to_button(sound);
+            _this.attach_sound(sound, phrase);
           }
           _this.count_totals();
         }, function() {
@@ -347,11 +347,11 @@ export default Component.extend({
       this.set('phrase', phrase);
       this.set('next_phrase', next_phrase);
       if (this.get('phrase.sound.unloaded')) {
-        const _this = this;
-        LingoLinq.store.findRecord('sound', this.get('phrase.sound.id')).then(function(sound) {
-          _this.set('phrase.sound', sound);
+        // The person may have moved on by the time it loads, so these write to the phrase it was loaded for.
+        LingoLinq.store.findRecord('sound', emberGet(phrase, 'sound.id')).then(function(sound) {
+          emberSet(phrase, 'sound', has_file(sound) ? sound : null);
         }, function() {
-          _this.set('phrase.sound.errored', true);
+          emberSet(phrase, 'sound.errored', true);
         });
       }
       runLater(function() {
@@ -363,7 +363,7 @@ export default Component.extend({
         modal.close('batch-recording');
       } else if (this.get('phrase')) {
         this.set('phrase.sound', sound);
-        this.save_to_button(sound);
+        this.attach_sound(sound, this.get('phrase'));
         this.set('phrase.sound_unloaded', false);
         this.send('decide_on_recording', 'accept');
       }
@@ -376,12 +376,12 @@ export default Component.extend({
     add_phrase(confirm) {
       if (confirm) {
         if (this.get('custom_phrase.text')) {
-          this.get('category.phrases').push({
+          this.set('category.phrases', A(this.get('category.phrases').concat({ // a new list, so the template sees it
             id: (new Date()).getTime() + ':' + Math.random(),
             text: this.get('custom_phrase.text'),
-            custom: true,
+            custom: true, typed: true, // added by the person, not made from a saved recording
             pending_sound: true
-          });
+          })));
           this.set('category.pending_sound', true);
         }
         this.set('custom_phrase', null);
@@ -397,6 +397,147 @@ export default Component.extend({
     },
     cancel_add_phrase() {
       this.set('custom_phrase', null);
+    },
+    // The recorder's upload for this phrase began (audio-recorder.js report_upload). A recording
+    // for a button of the board open in edit mode holds board Save until it lands or fails.
+    upload_started() {
+      this.set('uploading', true); // Back is disabled until it lands (batch-recording.hbs)
+      if (this._upload_token || !this.editing_phrase_board(this.get('phrase'))) { return; }
+      const button = editManager.find_button(this.get('phrase.button_id'));
+      this._upload_token = button ? begin_pending_media(button, 'pending_sound', 'user') : null;
+    },
+    // Lowered after a landing (attach_sound already ended the wait) or on a failed upload.
+    upload_ended() {
+      // The recorder's observer also fires once when it is created, during render: only a raised flag changes.
+      if (this.get('uploading')) { this.set('uploading', false); }
+      this.end_upload_wait('failed');
     }
+  },
+
+  willDestroyElement() {
+    this._super(...arguments);
+    // Closed mid-upload: the recorder is gone, so nothing lands; never leave board Save waiting.
+    this.end_upload_wait('superseded');
+  },
+
+  // True while the phrase's board is the board open in the editor, in edit mode (Basic keeps edit
+  // mode on app_state, Modern on its board controller; both set editManager.controller).
+  // A board opened by its key keeps the key as its id; the server id the phrase carries is on
+  // _actual_id, which the board model's global_id prefers (models/board.js).
+  editing_phrase_board(phrase) {
+    const controller = editManager.controller;
+    const phrase_board_id = phrase && emberGet(phrase, 'board_id');
+    if (!controller || !phrase_board_id) { return false; }
+    const editing = !!(controller.get('edit_mode') || app_state.get('edit_mode'));
+    const board_id = controller.get('model.global_id') || controller.get('model.id');
+    return editing && String(board_id) === String(phrase_board_id);
+  },
+
+  // A recording for the board open in edit mode goes through the editor, so the board's next
+  // Save includes it and nothing writes behind the editor's back; any other phrase (a linked
+  // board, or no board being edited) is saved on its button directly (save_to_button). A recording
+  // whose edit session ended while it uploaded (pending_media cancel_pending_media) lands nowhere,
+  // including on the second call decide_on_recording makes after the token is gone.
+  attach_sound(sound, phrase) {
+    if (!phrase) { return; }
+    if (is_cancelled(this._upload_token)) {
+      this._dropped_sound_id = sound.get('id');
+      return;
+    }
+    if (sound.get('id') && sound.get('id') === this._dropped_sound_id) { return; }
+    if (!this.editing_phrase_board(phrase)) {
+      this.save_to_button(sound, phrase);
+      this.end_upload_wait('landed');
+      return;
+    }
+    if (sound.get('id') && emberGet(phrase, 'saved_sound_id') === sound.get('id')) { return; }
+    editManager.change_button(emberGet(phrase, 'button_id'), {sound: sound, sound_id: sound.get('id')});
+    emberSet(phrase, 'saved_sound_id', sound.get('id'));
+    emberSet(phrase, 'button_sound_id', sound.get('id'));
+    this.end_upload_wait('landed');
+  },
+
+  end_upload_wait(outcome) {
+    if (!this._upload_token) { return; }
+    finish_pending_media(this._upload_token, outcome);
+    this._upload_token = null;
+  },
+
+  // Keeps each direct button save on the options the modal was opened with, so the opener
+  // (components/board-actions.js batch_recording) can wait for them before it reloads the board.
+  track_button_save(promise) {
+    const options = this.get('model');
+    if (options && typeof options === 'object') {
+      options.button_saves = (options.button_saves || []).concat([promise]);
+    }
+    return promise;
+  },
+
+  // Clear Sound is a reject with no suggestion pending; Cancel on a suggestion leaves the button alone.
+  // Read when the person decides (decide_on_recording), since a new suggestion can arrive before the save returns.
+  is_clear_sound(decision, phrase) {
+    return !!(decision === 'reject' && phrase && !emberGet(phrase, 'pending_sound'));
+  },
+
+  // A rejected recording leaves its phrase; Clear Sound also takes it off the phrase's button.
+  reject_recording(phrase, sound, clearing) {
+    emberSet(phrase, 'sound', null);
+    if (clearing) { this.clear_button_sound(phrase, sound); }
+  },
+
+  // One button's sound, saved on the server board directly; a blank sound_id removes it (models/board.rb process_button).
+  put_button_sound(phrase, sound_id) {
+    if (!emberGet(phrase, 'button_id') || !emberGet(phrase, 'board_id')) { return RSVP.reject({ error: 'no button' }); }
+    return this.track_button_save(persistence.ajax('/api/v1/boards/' + emberGet(phrase, 'board_id'), {
+      type: 'POST',
+      data: {
+        '_method': 'PUT',
+        'button': {
+          id: emberGet(phrase, 'button_id'),
+          sound_id: sound_id || ''
+        }
+      }
+    }).then(function(data) {
+      LingoLinq.store.findRecord('board', data.board.id).then(function(b) { b.reload(); }, function() {});
+      return data;
+    }));
+  },
+
+  // Names the phrase the recording was made for: the person can move to another phrase before the save
+  // returns, and the recording must not follow them. A caller with no phrase means the current one.
+  // A typed phrase or a Message Bank one has no button: its recording is already saved, so there is nothing to do.
+  save_to_button(sound, phrase = this.get('phrase')) {
+    if (!phrase || !emberGet(phrase, 'button_id') || !emberGet(phrase, 'board_id')) { return; }
+    const sound_id = sound.get('id');
+    // The recorder can report the same recording twice; one save is in flight or done per recording.
+    if (sound_id && (emberGet(phrase, 'saved_sound_id') === sound_id || emberGet(phrase, 'saving_sound_id') === sound_id)) { return; }
+    emberSet(phrase, 'saving_sound_id', sound_id);
+    const done = function() {
+      if (emberGet(phrase, 'saving_sound_id') === sound_id) { emberSet(phrase, 'saving_sound_id', null); }
+    };
+    this.put_button_sound(phrase, sound_id).then(function() {
+      emberSet(phrase, 'saved_sound_id', sound_id);
+      emberSet(phrase, 'button_sound_id', sound_id);
+      done();
+    }, function() {
+      done();
+      modal.error(i18n.t('error_updating_button', "There was an unexpected error adding the sound to the button"));
+    });
   }
 });
+
+// Whether a saved recording has anything to play. One whose upload never finished has no url; offered to the
+// recorder it can be neither played nor recorded over (audio-recorder.hbs), so here it counts as no recording.
+// Until the page reloads, one that failed this session keeps a local data: url while the server has it pending.
+function has_file(sound) {
+  const url = sound.get('url');
+  return !!url && !(sound.get('pending') && url.match(/^data:/));
+}
+
+// Whether a custom row already shows this recording: align_repository runs more than once, and a phrase the person
+// added shows its recording before the saved ones load. A suggestion (pending_sound) can still change, so not that.
+function lists_recording(category, sound) {
+  return category.phrases.some(function(p) {
+    return emberGet(p, 'custom') && !emberGet(p, 'pending_sound') && emberGet(p, 'sound.id') === sound.get('id');
+  });
+}

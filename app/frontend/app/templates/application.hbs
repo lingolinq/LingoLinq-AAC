@@ -4,6 +4,9 @@
 <AppToast />
 <CopyProgressDrawer />
 <SyncProgressDrawer />
+{{#if this.hide_beta_feedback_on_boards}}
+  <BetaFeedbackRecordingControl />
+{{/if}}
 {{!-- The global header is not rendered on board-detail. It used to render on every route and
      board-detail merely translated it off screen, which left its controls in the tab order:
      walking the tab order landed on three of them, all at negative rectTop, so focus moved
@@ -1381,12 +1384,13 @@
       {{/unless}}
     {{/if}}
     {{#if this.app_state.currentUser}}
-    {{!-- NOT ON BOARD-ALT (requested 2026-09-22), for both Focused and Gentle. Gated here
+    {{!-- NOT ON ANY BOARD PAGE (board-alt 2026-09-22; every board page, Traci 2026-11-28:
+         people exit the board to give feedback), for both Focused and Gentle. Gated here
          rather than hidden in SCSS so it leaves the DOM entirely: a `display: none` link
          is still in the tab order's source and still reachable by a screen reader on a
          page it is not meant to be on. The circular variant below carries the same guard --
          they are one control at two breakpoints, so they have to agree. --}}
-    {{#unless this.on_board_alt}}
+    {{#unless this.hide_beta_feedback_on_boards}}
     <a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}} class="app-navbar__beta-feedback-link app-navbar__beta-feedback-link--full app-navbar__large-only" aria-label={{t "Beta feedback" key="beta_feedback_nav"}} title={{t "Beta feedback" key="beta_feedback_nav"}}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       {{t "Beta feedback" key="beta_feedback_nav"}}
@@ -1407,8 +1411,8 @@
          elements up) already renders before the settings gear, while the circular β that
          replaces it below 1200px used to render after it, so the pair visibly traded places
          as the window crossed that threshold. --}}
-    {{!-- Same board-alt guard as the full pill above; see its note. --}}
-    {{#unless this.on_board_alt}}
+    {{!-- Same board-page guard as the full pill above; see its note. --}}
+    {{#unless this.hide_beta_feedback_on_boards}}
     <a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}} class="app-navbar__beta-feedback-link app-navbar__beta-feedback-link--circular app-navbar__small-only" aria-label={{t "Beta feedback" key="beta_feedback_nav"}} title={{t "Beta feedback" key="beta_feedback_nav"}}>
       <span class="app-navbar__beta-feedback-symbol" aria-hidden="true">&#946;</span>
     </a>
@@ -1479,7 +1483,9 @@
           {{t "Messages" key="messages"}}
         </LinkTo></li>
         <li><a href="#" {{on "click" (this.ctrlAction "support")}}>{{t "Help" key="help"}}</a></li>
+        {{#unless this.hide_beta_feedback_on_boards}}
         <li class="app-navbar__beta-feedback-menu-item"><a href="#" {{on "click" (this.ctrlAction "openBetaFeedback")}}>{{t "Beta feedback" key="beta_feedback_nav"}}</a></li>
+        {{/unless}}
         {{#if this.showBetaFeedbackAdminLink}}
         <li class="app-navbar__beta-feedback-admin-menu-item"><LinkTo @route="beta-feedback-admin">{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo></li>
         {{/if}}
@@ -1555,24 +1561,14 @@
 </header>
 {{/unless}}
 {{#if (or this.app_state.currentUser this.app_state.sessionUser)}}
-  {{!-- TEMPORARY (2026-07-27): the beta-feedback drawer + its bottom-center tab are
-       suppressed on board-detail SPEAK mode only (route user.board-detail.index).
-       Every other surface — board-detail EDIT mode, classic board speak/edit, the
-       home dashboard, all other authenticated pages — still renders it.
-       TO RESTORE: remove this {{#unless}} wrapper (and its {{/unless}} below), and
-       delete `hide_beta_feedback_temporarily` from controllers/application.js. --}}
-  {{#unless this.hide_beta_feedback_temporarily}}
-  {{#if this.showBetaFeedbackDrawer}}
-  {{!-- NOT IN BOARD-ALT SPEAK MODE (requested 2026-09-22). Speak mode on board-alt is the
-       communicator's actual talking surface: a floating "Beta feedback" tab sits over the
-       board there, and it is the one screen where an accidental tap costs the user their
-       sentence. The header's beta buttons were already gated off board-alt entirely; this is
-       the bottom-centre drawer tab, which reaches this point through `speak_mode` in the
-       condition below.
+  {{!-- NOT ON ANY BOARD PAGE: the bottom-centre tab and its drawer never render on the
+       Modern, Basic or older board pages, in speak or edit mode. See
+       `hide_beta_feedback_on_boards` in controllers/application.js.
        THE DRAWER IS WRAPPED TOO, not just the tab. Leaving the panel mounted would let a
-       drawer opened on another page follow the user into speak mode with its trigger gone,
+       drawer opened on another page follow the user onto a board with its trigger gone,
        so the only way to shut it would be the panel's own buttons. --}}
-  {{#unless (and this.on_board_alt this.app_state.speak_mode)}}
+  {{#unless this.hide_beta_feedback_on_boards}}
+  {{#if this.showBetaFeedbackDrawer}}
     {{#if (or this.app_state.speak_mode this.app_state.edit_mode this.on_board_detail)}}
       <button type="button" class="beta-feedback-drawer-tab beta-feedback-drawer-tab--speak {{if this.betaFeedbackDrawerOpen "beta-feedback-drawer-tab--open"}}" {{on "click" this.onToggleBetaFeedbackDrawer}} aria-expanded={{if this.betaFeedbackDrawerOpen "true" "false"}} aria-controls="beta-feedback-top-drawer">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -1585,9 +1581,8 @@
         <BetaFeedbackPanel @isDrawer={{true}} @onSubmitSuccess={{this.onCloseBetaFeedbackDrawer}} @onCancel={{this.onCloseBetaFeedbackDrawer}} @onClose={{this.onCloseBetaFeedbackDrawer}} />
       </aside>
     </div>
-  {{/unless}}
   {{/if}}
-  {{/unless}}{{!-- TEMPORARY (2026-07-27) — remove with the {{#unless}} above --}}
+  {{/unless}}
 {{/if}}
 <div id="content" class="{{this.content_class}} {{if this.hide_header "content--no-top-padding"}}">
   {{!-- Supervising context pill. It lives INSIDE #content on purpose: #content is
