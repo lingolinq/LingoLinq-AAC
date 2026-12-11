@@ -4,12 +4,12 @@ Branch: `traci/fix/ui-translation-review`, off `develop` at `5784dfe09`. Follows
 
 ## Scope
 
-- **One word for an AAC board in each language** (#1321): Tafel (de), tablero (es), tableau (fr), tablica (pl),
+- **Replaced the wrong words for an AAC board** (#1321) with one agreed word per language: Tafel (de), tablero (es), tableau (fr), tablica (pl),
   prancha (pt), доска (ru), дошка (uk), ボード (ja), 沟通板 (zh), 溝通板 (zh_TW), bord (ga).
 - **The strings #1321 and #1340 list for a fluent read:** changed only where wrong.
 - **Exit Boards and Like/Unlike this board**, which read as "exit signs" and "similar to this board".
-- Values only, in the text before ` [[ `. No keys or English text changed. 4,365 strings: de 233, es 242, fr 388, ga 51,
-  ja 61, pl 318, pt 1133, ru 318, uk 145, zh 764, zh_TW 712.
+- Values only, in the text before ` [[ `. No keys or English text changed. 4,732 strings: de 239, es 256, fr 413, ga 60,
+  ja 174, pl 417, pt 1139, ru 383, uk 155, zh 774, zh_TW 722.
 - Arabic left to #1392 and #1393, which a native speaker wrote.
 
 ## This is not a native-speaker review
@@ -24,18 +24,29 @@ reviewers were least sure of:
 ## How it was checked
 
 - One agent per language (ja and ga shared one) read each string against its English and where the app uses it. A second
-  set of agents then read every changed line looking for errors: 10 confirmed fixes, all applied.
-- Script: same keys in the same order, English references unchanged, placeholders and tags match the English, count
-  strings have three forms, every file parses.
+  set of agents then read every changed line looking for errors: 10 confirmed fixes, all applied. The PR's adversarial
+  review found more, including prompts that asked the opposite of Unlike; those are fixed too. Nobody has re-read the
+  strings changed after that review, beyond a spot check.
+- Script: same keys in the same order, English references unchanged, in the changed strings, placeholders and tags match the
+  English (`no_home_board_set` drops its `<br/>` on purpose, since it shows as text), count strings have three forms, every file parses.
 - Privacy and legal strings: the reviewers compared old and new, and three changed more than the board word, each
   closer to the English: ru `privacy_sharing_ai` said "exam hints" for "board suggestions", zh `pp_user_data_4_bold`,
   and zh_TW `pp_personal_pre`.
 
 ## Follow-ups
 
-- German still says "Board" or "Home-Board" in many strings. It is understandable, but mixed with Tafel.
+- Not every string uses the agreed word: about 740 in German still say "Board" or "Home-Board", about 400 in zh and 450
+  in zh_TW say a plain 板, and about 300 in Irish say clár. All are understandable.
+- Privacy and consent wording that was wrong before this branch and is left for a person to decide:
+  `privacy_sharing_ai_vendors` (zh, zh_TW, fr, de), `eu_ai_consent_modal_how_it_works` (zh, zh_TW),
+  `pp_user_data_1_pre` (fr) and `privacy_sharing_ai` (pl).
 - `supervisee_sync_failed` puts the name in the English default text (`services/persistence.js`), so a translation never
   shows it.
+
+## Overlap with #1520
+
+#1520 fixed the messages that showed their count twice, so #1522 was not needed. Its wording of those three messages
+moved here, with `%{count}`.
 
 ## Consulted
 
