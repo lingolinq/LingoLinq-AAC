@@ -5680,6 +5680,31 @@ describe Board, :type => :model do
     end
     end
 
+    # Characterization (expected to pass today): the server lets an author who connected their own
+    # LessonPix account swap to LessonPix without extras, but not to PCS or SymbolStix. The client's
+    # symbol-library dialogs must match this rule (docs/task-management/2026-12-07_lessonpix-own-account.md).
+    env_wrap('LESSONPIX_PID' => 'spec-lessonpix-pid', 'LESSONPIX_SECRET' => 'spec-lessonpix-secret') do
+      it "lets an author with their own LessonPix account and no extras swap to lessonpix only" do
+        u = User.create
+        u.settings['extras_disabled'] = true
+        u.save
+        template = UserIntegration.create(template: true, integration_key: 'lessonpix')
+        secret, salt = GoSecure.encrypt(Digest::MD5.hexdigest('spec-password'), 'integration_password')
+        UserIntegration.create(user: u, template_integration: template, settings: {
+          'user_settings' => {
+            'username' => {'value' => 'spec-lessonpix-user'},
+            'password' => {'value_crypt' => secret, 'salt' => salt}
+          }
+        })
+        u.reload
+        expect(u.subscription_hash['extras_enabled']).to eq(nil)
+        b = Board.create(user: u)
+        expect(b.swap_images('pcs', u, [], u.id, [], [])).to eq({done: true, id: b.global_id, swapped: false, reason: 'not authorized to access premium library'})
+        expect(b.swap_images('symbolstix', u, [], u.id, [], [])).to eq({done: true, id: b.global_id, swapped: false, reason: 'not authorized to access premium library'})
+        expect(b.swap_images('lessonpix', u, [], u.id, [], [])).to eq({done: true, id: b.global_id, library: 'lessonpix', board_ids: [], updated: [b.global_id], visited: [b.global_id]})
+      end
+    end
+
     it "should not swap images if there were previously no images on the button" do
       u = User.create
       b = Board.create(user: u)

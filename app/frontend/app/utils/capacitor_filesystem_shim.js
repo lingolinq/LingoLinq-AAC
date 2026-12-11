@@ -17,7 +17,9 @@ function fsPlugin() {
   return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
 }
 
-var DIRECTORY = 'DATA';
+// LIBRARY_NO_CLOUD is excluded from iCloud backup; DATA is the iOS Documents folder, which
+// iCloud backs up. Matches the shell bridge (lingolinq_mobile www/filesystem_bridge.js).
+var DIRECTORY = 'LIBRARY_NO_CLOUD';
 
 function joinPath() {
   var parts = [];

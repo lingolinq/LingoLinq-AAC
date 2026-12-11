@@ -43,14 +43,9 @@ function findStarterBoard() {
   });
 }
 
+/* The copy is swapped as this user (User#copy_board_links): their preferred set when they can use it. */
 function copyLibraryForUser(user) {
-  var lib = user.get('preferences.preferred_symbols') || 'original';
-  if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-    if (!user.get('extras_enabled') && !user.get('subscription.extras_enabled')) {
-      lib = 'original';
-    }
-  }
-  return lib;
+  return usable_symbol_library(user, user.get('preferences.preferred_symbols'));
 }
 
 /* `saveHomeBoard` rejects when the server accepted the request but stored no
@@ -140,3 +135,4 @@ export function assignStarterBoardAsHome(user, options) {
 }
 
 export default assignStarterBoardAsHome;
+import { usable_symbol_library } from './symbol-access';

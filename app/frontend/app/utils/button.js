@@ -480,18 +480,18 @@ var Button = EmberObject.extend({
           holder_style = "style='position: absolute;'";
         }
       }
-      /* NO SHRINK-TO-FIT FOR LABELLED BUTTONS (removed 2026-09-15, requested). An `else if`
-         here estimated a character width and scaled the font down whenever a label looked
-         too long for its button, to a floor of 8px. A label is meant to KEEP ITS SIZE: on
-         an AAC board the same word should be the same size on every button, and type that
-         silently resizes per button makes the grid harder to read at a glance, not easier.
-         Long labels now stay at full size and clip at one line — see
-         `.button span.button-label` in app.scss, which sets `white-space: nowrap` and does
-         the clipping for BOTH render paths.
+      /* LABELLED BUTTONS ARE NOT SIZED HERE. An `else if` here once estimated a character width and
+         scaled long labels down to 8px (removed 2026-09-15). On 2026-12-06 Traci chose to fit long
+         labels again, but by MEASURING after render, not by estimating here: only a label wider than
+         its button shrinks, to a 9px floor, and labels that fit keep the board's size
+         (utils/label_fit.js#applyClassic, run by modifiers/fit-classic-labels.js on the board in
+         templates/board/index.hbs). That covers this renderer and the speak-mode one alike.
+         `.button span.button-label` in app.scss still keeps the label to one line.
 
          The TEXT-ONLY branch above is deliberately kept. Those buttons carry no symbol, so
          the label is the whole tile rather than a caption under a picture, and it is fitted
          to the tile by design. Removing it there would overflow text-only boards. */
+
       res = res + "<div class='" + button_class + "' " + holder_style + ">";
       res = res + "<span " + text_style + " class='" + (this.get('hide_label') ? "button-label hide-label" : "button-label") + "'>" + txt + "</span>";
       res = res + "</div>";

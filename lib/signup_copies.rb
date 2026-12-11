@@ -31,16 +31,28 @@ module SignupCopies
   # Source board key => status_url, for each copy that has not finished (an errored job sets finished_at too). One
   # query, and none at all for the accounts with no record, which is everyone past TTL.
   def self.pending(user)
+    unfinished(user).each_with_object({}) do |(board_key, progress), h|
+      h[board_key] = "#{JsonApi::Json.current_host}/api/v1/progress/#{progress.global_id}"
+    end
+  end
+
+  # Source board keys of the pending copies that are a start code's FULL home-board copy
+  # (Organization.parse_activation_code schedules User#copy_to_home_board). They can take minutes, so the app
+  # waits for them longer than for a library copy (utils/board-copy.js signup_copy_timeout).
+  def self.pending_home_copies(user)
+    unfinished(user).select { |_key, progress| progress.settings['method'].to_s == 'copy_to_home_board' }.map(&:first)
+  end
+
+  # [[source board key, Progress]] for each recorded copy that has not finished. Never raises.
+  def self.unfinished(user)
     ids = user ? RedisInit.default.hgetall(redis_key(user)) : {}
-    return {} if ids.blank?
+    return [] if ids.blank?
     by_global_id = ids.invert
     db_ids = ids.values.map { |gid| gid.split('_')[1] }.compact
-    Progress.where(id: db_ids, finished_at: nil).each_with_object({}) do |progress, h|
-      board_key = by_global_id[progress.global_id]
-      h[board_key] = "#{JsonApi::Json.current_host}/api/v1/progress/#{progress.global_id}" if board_key
-    end
+    Progress.where(id: db_ids, finished_at: nil).map { |progress| [by_global_id[progress.global_id], progress] }.select(&:first)
   rescue StandardError => e
     Rails.logger.warn("[SignupCopies] could not read signup copies for #{user && user.global_id}: #{e.class}")
-    {}
+    []
   end
+  private_class_method :unfinished
 end

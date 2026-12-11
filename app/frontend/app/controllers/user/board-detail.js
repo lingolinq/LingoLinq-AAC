@@ -2104,7 +2104,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       if(_this._board_detail_images && _this._board_detail_images.length) {
         raw.images = _this._board_detail_images;
       } else {
-        var cached_raw = boardDetailCache.get(raw.key || raw.id);
+        var cached_raw = boardDetailCache.peek(raw.key || raw.id); // pictures from the session copy, at any age
         if(cached_raw && cached_raw.images && cached_raw.images.length) {
           raw.images = cached_raw.images;
         }
@@ -3027,7 +3027,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         _this._board_detail_images = merged.images;
       }
       boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true });
-      _this._build_from_raw(merged);
+      _this._build_from_raw(merged); if(_this.get('model.key') === key) { _this.set('served_stale', false); } // the server's copy is on screen now, if the page is still on this board
       if(_this.get('edit_mode') && editManager.controller === _this) {
         editManager.process_for_displaying(true);
       }
@@ -5798,7 +5798,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         // from prior folder navigation (or another phrase walk). Cache
         // hit = skip the network entirely. On cache miss we still fetch,
         // but we populate the cache so future folder navigation hits.
-        var cached_sub = boardDetailCache.get(lookup);
+        var cached_sub = boardDetailCache.peek(lookup); // the session copy, at any age
         if(cached_sub) {
           walk(cached_sub, depth - 1);
           return;
@@ -8445,7 +8445,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     set_as_home: function() { if(this._blocked_on_device_copy()) { return; }
       this._close_options_menu();
       var board = this.get('model');
-      modal.open('set-as-home', {board: board});
+      modal.open('set-as-home', {board: board}).then(function(res) { if(res && res.updated) { modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true); } }, function() { }); // as Basic's opener says it (controllers/application.js#setAsHome)
     },
 
     add_to_sidebar: function() {
@@ -8754,7 +8754,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
           // The model hook will then also hit the cache for an instant
           // navigation with zero network. Wrapped in actionLock so rapid
           // taps don't queue duplicate transitions.
-          var cached_raw = boardDetailCache.get(lookup);
+          var cached_raw = boardDetailCache.peek(lookup); // in this session at any age: the route opens it from the cache and checks it in the background
           if(cached_raw && cached_raw.key && cached_raw.key.indexOf('/') !== -1) {
             actionLock.run('board-link:' + (_this.get('model.key') || _this.get('model.id') || 'board-detail') + ':' + cached_raw.key, function() {
               _this._push_nav_history();
@@ -9877,7 +9877,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       var board = this.get('model');
       var _this = this;
       if(!board) { return; }
-      modal.open('switch-languages', { board: board, device_copy: !!this.get('served_from_device'), refresh_device_copy: this.get('device_copy_gate') }).then(function(res) {
+      modal.open('switch-languages', { board: board, device_copy: !!(this.get('served_from_device') || this.get('served_stale')), refresh_device_copy: this.get('device_copy_gate') }).then(function(res) {
         if(res && res.switched) {
           if(board && board.set) {
             board.set('last_cb', null);
@@ -10504,7 +10504,7 @@ BoardDetailController.reopen({
     return function() { return _this._blocked_on_device_copy(); };
   }),
   _blocked_on_device_copy: function() {
-    if(!this.get('served_from_device')) { return false; }
+    if(!this.get('served_from_device') && !this.get('served_stale')) { return false; } // served_stale: an old memory copy (routes/user/board-detail.js#_mark_device_copy)
     this._close_options_menu();
     if(persistence.get('online')) {
       modal.warning(i18n.t('board_action_updating', "Getting the latest version of this board. Try again in a moment."));
@@ -10523,14 +10523,14 @@ BoardDetailController.reopen({
     var route = getOwner(this).lookup('route:user/board-detail');
     this._refreshing_device_copy = true;
     var done = function() { _this._refreshing_device_copy = false; };
-    persistence.ajax('/api/v1/boards/' + key, { type: 'GET' }).then(function(data) {
+    boardDetailCache.latest_board(key).then(function(data) { // joins a background fetch already on the way
       done();
       var merged = boardDetailCache.normalize_board_payload(data);
       if(_this.isDestroyed || _this.isDestroying || !usable_copy(merged)) { return; }
-      if(_this.get('model.key') !== key || !_this.get('served_from_device')) { return; }
-      boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: true });
-      LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged))));
-      _this.set('served_from_device', false);
+      if(_this.get('model.key') !== key || !(_this.get('served_from_device') || _this.get('served_stale'))) { return; }
+      boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: !!_this.get('served_from_device') || boardDetailCache.is_root_only(key) });
+      mark_copy(LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged)))), false); // the server's copy (utils/old_copy_gate.js)
+      _this.set('served_from_device', false); _this.set('served_stale', false);
       route.set('_raw_board_data', merged);
       _this._build_from_raw(merged);
     }, function(err) {
@@ -10580,3 +10580,4 @@ import { set_word_prediction } from '../../utils/word_prediction_pref';
 import { save_listed_preferences } from '../../utils/preference_save';
 
 import { reload_live_user_if_other_record } from '../../utils/backend_user_id';
+import { mark_copy } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

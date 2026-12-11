@@ -5,6 +5,7 @@ import editManager from './edit_manager';
 import i18n from './i18n';
 import { saveHomeBoard } from './home_board';
 import progress_tracker from './progress_tracker';
+import { HOME_COPY_TIMEOUT_MS } from './org_home_copy';
 
 /* Resolve the current user's already-owned copy of `board`, or null when there
    isn't one we can POSITIVELY confirm.
@@ -89,9 +90,17 @@ export default findExistingUserCopy;
    record and on their supervisors' view of it (`pending_signup_copies`: source board key => status_url;
    lib/signup_copies.rb), so a caller waits here, then looks for the copy as before and reuses it.
    Always resolves: when the job finishes or errors, when it cannot be read (progress_tracker gives up after its
-   retries), at `opts.timeout` (default 60 s), or as soon as `opts.isCancelled()` is true. The poll is always
+   retries), at `opts.timeout` (default signup_copy_timeout below: 60 s, longer for a start code's full home copy), or as soon as `opts.isCancelled()` is true. The poll is always
    stopped. Resolves `true` when it waited, and `false` at once when nothing is pending for this board. */
 export var SIGNUP_COPY_WAIT_MS = 60000;
+/* How long to wait for `board`'s signup copy: a start code's FULL home-board copy (listed in
+   `pending_signup_home_copies`, lib/signup_copies.rb) can take minutes, so it gets the home-copy timeout
+   (utils/org_home_copy.js) instead of 60 s; otherwise the picker would start a second copy of it. */
+export function signup_copy_timeout(board, user) {
+  var key = board && board.get && board.get('key');
+  var home_copies = (user && user.get && user.get('pending_signup_home_copies')) || [];
+  return (key && home_copies.indexOf(key) !== -1) ? HOME_COPY_TIMEOUT_MS : SIGNUP_COPY_WAIT_MS;
+}
 export function wait_for_signup_copy(board, user, opts) {
   opts = opts || {};
   var key = board && board.get && board.get('key');
@@ -110,7 +119,7 @@ export function wait_for_signup_copy(board, user, opts) {
       progress_tracker.untrack(track_id);
       resolve(true);
     };
-    timer = window.setTimeout(finish, opts.timeout || SIGNUP_COPY_WAIT_MS);
+    timer = window.setTimeout(finish, opts.timeout || signup_copy_timeout(board, user));
     track_id = progress_tracker.track({ status_url: status_url }, function(event) {
       if (progress_tracker.is_terminal(event) || isCancelled()) { finish(); }
     });
@@ -124,8 +133,8 @@ export function wait_for_signup_copy(board, user, opts) {
    one (findExistingUserCopy, above) and sets it through utils/home_board so the save is confirmed
    against what the server stored; otherwise copies the board and its links and sets the COPY
    (`links_copy_as_home`). Resolves with the home board; rejects with a display string.
-   The symbol library for a copy is the user's preferred set, gated by extras access (mirrors
-   set-as-home.js#updateSelectedUser); it falls back to 'original'. */
+   The symbol library for a copy is the user's preferred set when they can use it
+   (utils/symbol-access.js#usable_symbol_library); it falls back to 'original'. */
 export function copy_or_reuse_as_home(board, user, locale, opts) {
   var isCancelled = opts && typeof opts.isCancelled === 'function' ? opts.isCancelled : null;
   if (isCancelled && !can_cancel_home_copy(board, user)) { isCancelled = null; }
@@ -139,12 +148,7 @@ export function copy_or_reuse_as_home(board, user, locale, opts) {
     var asked = isCancelled;
     isCancelled = function() { return asked() || signed_in_user_changed(startedFor); };
   }
-  var lib = user.get('preferences.preferred_symbols') || 'original';
-  if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-    if (!user.get('extras_enabled') && !user.get('subscription.extras_enabled')) {
-      lib = 'original';
-    }
-  }
+  var lib = usable_symbol_library(user, user.get('preferences.preferred_symbols'));
   var copyFailed = function(err) {
     // copy_board rejects with an already-localized string or an internal-code object; only a
     // string is shown as it is.
@@ -272,3 +276,4 @@ function signed_in_user_changed(startedFor) {
 function record_id(record) {
   return record ? (record.id || (record.get && record.get('id'))) : null;
 }
+import { usable_symbol_library } from './symbol-access';

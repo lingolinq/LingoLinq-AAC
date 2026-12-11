@@ -2,6 +2,7 @@ import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
 import modalUtil from '../utils/modal';
+import i18n from '../utils/i18n';
 import editManager from '../utils/edit_manager';
 import RSVP from 'rsvp';
 
@@ -228,7 +229,10 @@ export default Component.extend({
     set_as_home() {
       const model = this.get('model');
       if (!model || !model.board) { return; }
-      modalUtil.open('set-as-home', { board: model.board });
+      // Say it once the dialog has set it, as Basic's opener does (controllers/application.js#setAsHome).
+      modalUtil.open('set-as-home', { board: model.board }).then(function(res) {
+        if (res && res.updated) { modalUtil.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true); }
+      }, function() { });
     },
   },
 
