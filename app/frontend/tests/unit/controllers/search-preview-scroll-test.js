@@ -44,4 +44,21 @@ module('Unit | Controller | search preview scrolls into view when stacked', func
     assert.strictEqual(this.window_scrolls.length, 1);
     assert.strictEqual(this.window_scrolls[0].top, 0);
   });
+
+  // Basic's left panel stacks the two at wider widths, so it is where they are that decides.
+  test('wider than 900px but below the list: the preview is scrolled into view', function(assert) {
+    stacked(false);
+    assert.expect(2);
+    const list = document.createElement('div');
+    list.className = 'ub-find-board__panel';
+    list.style.height = '200px';
+    document.body.insertBefore(list, this.preview);
+    try {
+      this.owner.lookup('controller:search').send('select_preview_board', { name: 'Test Board' });
+      assert.strictEqual(this.scrolled.length, 1);
+      assert.strictEqual(this.window_scrolls.length, 0);
+    } finally {
+      list.remove();
+    }
+  });
 });

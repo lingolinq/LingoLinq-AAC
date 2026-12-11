@@ -113,6 +113,25 @@ test.describe('Basic view', () => {
     });
   }
 
+  // The panel and the two search columns share the window: a chosen board must still be openable.
+  for (const width of [1180, 1024, 915]) {
+    test(`at ${width}px wide a board picked on Search can be opened`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await openBasic(page);
+      await page.goto('/search/any/_');
+      await expectRailBeside(page, 'search');
+      await page.locator('.ub-find-board__panel button.md-board-collection__item').first().click(SLOW);
+      const open = page.locator('.ub-find-board__preview-open');
+      await expect(open).toBeInViewport({ ratio: 1, ...SLOW });
+      const clipped = await open.evaluate((el) => {
+        const b = el.getBoundingClientRect(), p = el.closest('.ub-find-board__preview').getBoundingClientRect();
+        return b.left < p.left || b.right > p.right;
+      });
+      expect(clipped, 'Open Board is cut off').toBe(false);
+      expect((await page.locator('.ub-find-board__preview-name').boundingBox()).width, 'the board name can be read').toBeGreaterThan(100);
+    });
+  }
+
   // No one is stranded on a page without the panel: it has the top menu, or its own way out.
   test('pages without the panel still have the top menu', async ({ page }) => {
     await openBasic(page);
