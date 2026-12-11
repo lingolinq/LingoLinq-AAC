@@ -1,7 +1,6 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
-import RSVP from 'rsvp';
 import modal from '../utils/modal';
 import BoardHierarchy from '../utils/board_hierarchy';
 import i18n from '../utils/i18n';
@@ -12,14 +11,20 @@ import progress_tracker from '../utils/progress_tracker';
 import stashes from '../utils/_stashes';
 import speecher from '../utils/speecher';
 
-// The refresh at the end of a translation rebuilds the grid from the server, which would drop unsaved edits.
-// `since_reload` asks only about the undo history: the reload brings in the translation, which the fuller
-// check (controllers/user/board-detail.js edit_session_has_changes) would count as the user's own edit.
-function has_unsaved_edits(since_reload) {
+// Unsaved changes to the board's grid (the undo history, or a pending recolor or border match, which skip it). The
+// refresh after a translation would drop them, and saving them after it would put the old language back.
+// Not edit_session_has_changes (controllers/user/board-detail.js): it compares the record with how the edit
+// session began, so it counts an earlier translation as the user's own edit.
+function has_unsaved_edits() {
   const controller = editManager.controller;
   if (!app_state.get('edit_mode') || !controller || !controller.get) { return false; }
-  if (!since_reload && typeof controller.edit_session_has_changes === 'function') { return controller.edit_session_has_changes(); }
-  return controller.get('noUndo') === false;
+  return controller.get('noUndo') === false || !!controller.get('board_recolored') || !!controller.get('borders_matched');
+}
+
+function blocked_by_unsaved_edits() {
+  if (!has_unsaved_edits()) { return false; }
+  modal.flash(i18n.t('save_or_cancel_before_translating', "Save or cancel your changes to this board before translating it."), 'error');
+  return true;
 }
 
 /**
@@ -219,9 +224,8 @@ export default Component.extend({
   // `board` is passed in because this dialog may already be gone: a path read through a destroyed component
   // (this.get('model.board')) is undefined.
   done_translating(board, new_default) {
-    if (has_unsaved_edits()) { return RSVP.resolve(); }
     return board.reload(true).then(function() {
-      if (has_unsaved_edits(true)) { return; }
+      if (has_unsaved_edits()) { return; }
       if (new_default) {
         const new_locale = board.get('locale');
         /* Update the session locale whenever the user explicitly set
@@ -308,6 +312,7 @@ export default Component.extend({
         modal.flash(i18n.t('board_translate_edit_permission_required', "You need editing permission for this board before you can translate it."), 'error');
         return;
       }
+      if (blocked_by_unsaved_edits()) { return; }
       const board = this.get('model.board');
       _this.set('switch_status', { pending: true });
       let board_ids_to_include = null;
@@ -339,7 +344,7 @@ export default Component.extend({
             _this.done_translating(board, true);
             if (!gone) {
               _this.set('switch_status', null);
-              _this.get('modal').close({ switched: true });
+              modal.close({ switched: true });
             }
           }
         }, 'switching_language', "Switching Language...");
@@ -353,6 +358,7 @@ export default Component.extend({
         modal.flash(i18n.t('board_translate_edit_permission_required', "You need editing permission for this board before you can translate it."), 'error');
         return;
       }
+      if (blocked_by_unsaved_edits()) { return; }
       let board_ids_to_include = null;
       if (this.get('hierarchy') && this.get('hierarchy').selected_board_ids) {
         board_ids_to_include = this.get('hierarchy').selected_board_ids();

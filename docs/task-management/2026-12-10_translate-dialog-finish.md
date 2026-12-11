@@ -23,8 +23,12 @@ set on destroyed object, translate.
 - "Translate a Copy" no longer closes anything: the copy dialog already replaced it.
 - `done_translating` is given the board. Its caller is destroyed by then, and Ember returns undefined for a path read
   through a destroyed object (`this.get('model.board')`).
-- The end-of-translation refresh now really runs, and it rebuilds the grid from the server, so it is skipped when the
-  board is being edited and has unsaved edits.
+- The end-of-translation refresh now really runs, and it rebuilds the grid from the server. With unsaved edits in the
+  editor a translation is refused up front ("Save or cancel your changes..."), and the refresh is skipped if edits are
+  made while the job runs. The check reads the undo history and pending recolor, not `edit_session_has_changes`: that
+  one counts an earlier translation as the user's edit, which would ignore the second switch in an edit session.
+- A finished job closes the dialog with `utils/modal.close`, not the service's: the service leaves
+  `modal._component_based_template` set, `modal.is_open()` stays true, and switch scanning and keyboard typing stay off.
 
 Not changed: `controllers/button-set.js` and `controllers/translation-select.js` have the same line; they are the
 orphaned pre-component twins.
@@ -32,3 +36,10 @@ orphaned pre-component twins.
 ## Tests
 
 `app/frontend/tests/integration/translate-dialog-finish-test.js`.
+
+## Seen, not changed here
+
+- Other boards of a translated set can open from the board cache in the old language for a few minutes
+  (`utils/board_detail_cache.js`). Board cache work: PR #1470.
+- A dialog closed while its job runs: the job's result is not shown (develop does the same).
+- "Edit a Copy" with a language ends on the original board (develop does the same).

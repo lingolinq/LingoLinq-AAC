@@ -96,6 +96,7 @@ QUnit.module('Integration | translate dialog, when the job ends', function(hooks
     assert.deepEqual(result, { translated: true });
     assert.notOk(svc.get('flashMessage'), 'the banner is down');
     assert.strictEqual(svc.get('currentTemplate'), null, 'the dialog is closed');
+    assert.false(modal.is_open(), 'no dialog counts as open, so scanning and the keyboard work again');
   });
 
   QUnit.test('a failed translation keeps the dialog open with its error', async function(assert) {
@@ -130,15 +131,54 @@ QUnit.module('Integration | translate dialog, when the job ends', function(hooks
     assert.notStrictEqual(app_state.get('board_reload_key'), before, 'the board on screen is told to refresh');
   });
 
-  QUnit.test('Start Translation does not refresh over unsaved edits', async function(assert) {
-    var board = make_board();
-    await render(hbs`<ModalContainer />`);
-    await start_translation(this.owner, board);
-    var before = app_state.get('board_reload_key');
-    swap(editManager, 'controller', EmberObject.create({ edit_session_has_changes: function() { return true; } }));
+  var edit_mode = function(state) {
     app_state.set('edit_mode', true);
+    swap(editManager, 'controller', EmberObject.create(Object.assign({ noUndo: true, edit_session_has_changes: function() { return true; } }, state)));
+  };
+
+  [{ noUndo: false }, { board_recolored: true }, { borders_matched: true }].forEach(function(state) {
+    QUnit.test('unsaved edits stop a translation before it starts: ' + Object.keys(state)[0], async function(assert) {
+      var select = make_select(this.owner, make_board());
+      var flashes = [];
+      swap(modal, 'flash', function(text) { flashes.push(text); });
+      edit_mode(state);
+      select.send('translate');
+      select.send('switch_language');
+      await settled();
+      assert.strictEqual(svc.get('currentTemplate'), null, 'no translate dialog');
+      assert.deepEqual(posts, [], 'nothing sent to the server');
+      assert.strictEqual(flashes.length, 2, 'the user is told why, both times');
+    });
+  });
+
+  QUnit.test('Switch to Existing Translation refreshes the board each time, in edit mode too', async function(assert) {
+    var board = make_board();
+    edit_mode();
+    for (var round = 1; round <= 2; round++) {
+      var result = 'PENDING';
+      modal.open('translation-select', { board: board }).then(function(r) { result = r; }, function(r) { result = { rejected: r }; });
+      track_cb = null;
+      var select = make_select(this.owner, board);
+      select.send('switch_language');
+      await waitUntil(function() { return track_cb; });
+      var before = app_state.get('board_reload_key');
+      await finish();
+      assert.deepEqual(result, { switched: true }, 'round ' + round);
+      assert.strictEqual(board.reloads, round);
+      assert.notStrictEqual(app_state.get('board_reload_key'), before, 'the board on screen is told to refresh');
+      assert.notOk(svc.get('flashMessage'), 'the banner is down');
+    }
+  });
+
+  QUnit.test('edits made while the job runs are not refreshed over', async function(assert) {
+    var board = make_board();
+    edit_mode();
+    var select = make_select(this.owner, board);
+    select.send('switch_language');
+    await waitUntil(function() { return track_cb; });
+    var before = app_state.get('board_reload_key');
+    editManager.controller.set('noUndo', false);
     await finish();
-    assert.strictEqual(board.reloads, 0);
     assert.strictEqual(app_state.get('board_reload_key'), before);
   });
 

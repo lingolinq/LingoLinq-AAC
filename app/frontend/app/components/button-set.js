@@ -563,7 +563,7 @@ export default Component.extend({
           } else if (progress_tracker.is_finished(event)) {
             _this.set('saving_translations', null);
             _this.set('error_saving_translations', null);
-            _this.get('modal').close({ translated: true });
+            modal.close({ translated: true });
           }
         });
       }, function(res) {
