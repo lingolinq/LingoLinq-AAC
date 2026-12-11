@@ -431,18 +431,25 @@ class Api::SearchController < ApplicationController
     so_far = 0
     done = false
     url_response = nil
+    redirect_url = nil
     request.on_headers do |response|
       # For some reason, headers aren't populated until first body chunk
      url_response = response
     end
+    # This block runs inside libcurl (Ethon's Curl.easy_perform). Never leave it with `return`: that jumps
+    # out through libcurl's C frames mid-transfer, which ffi does not guard (it rescues only exceptions)
+    # and which abandons the handle. Answering :abort ends the transfer through libcurl instead.
     request.on_body do |chunk|
+      next :abort if redirect_url
       if url_response
         response = url_response
         # Some services (ahem, flickr) are returning a Location header, along with the response body
         if response.headers['Location'] && (response.code >= 300 || (response.headers['Content-Length'] && response.headers['Content-Length'].to_i <= response.headers['Location'].length))
-          return ['redirect', URI.escape(response.headers['Location'])]
+          redirect_url = URI.escape(response.headers['Location'])
+          next :abort
         elsif response.code == 302 && response.headers['Link']
-          return ['redirect', URI.escape(response.headers['Link'].split(/<|>/)[1])]
+          redirect_url = URI.escape(response.headers['Link'].split(/<|>/)[1])
+          next :abort
         end
         if response.success? || response.code == 200
           content_type = response.headers['Content-Type']
@@ -462,6 +469,8 @@ class Api::SearchController < ApplicationController
       end
     end
     request.on_complete do |response|
+      # An aborted redirect ends with curl's write_error; it is not a failed download.
+      next if redirect_url
       if !response.success? && response.code != 200
         raise DownloadTimeoutError, 'Download timed out' if response.try(:timed_out?)
         raise BadFileError, "Bad file, #{response.code}"
@@ -474,6 +483,7 @@ class Api::SearchController < ApplicationController
       done = true
     end
     request.run
+    return ['redirect', redirect_url] if redirect_url
     content_type ||= request.headers['Content-Type']
     return [content_type, body]
   end
