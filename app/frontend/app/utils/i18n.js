@@ -507,11 +507,14 @@ var i18n = EmberObject.extend({
     return str;
   },
   // Locale count strings hold "zero || one || many" forms, e.g. "0 boards || 1 board || %{n} boards".
-  // A string with fewer forms uses its last one, which is the one holding %{n}.
+  // Machine translation can lose a separator: a string with fewer forms uses its
+  // last one, which is the one holding %{n}.
   count_form: function(str, count) {
     var forms = str.split(/\s*\|\|\s*/);
-    var idx = count == 0 ? 0 : (count == 1 ? 1 : 2);
-    if(forms.length < 3) { idx = forms.length - 1; }
+    var idx = 2;
+    if(forms.length < 3) {
+      idx = forms.length - 1;
+    } else if(count == 0 || count == 1) { idx = Number(count); }
     return forms[idx].replace(/%\{n\}/g, escapeHtmlForInterpolation(count));
   },
   pluralize: function(str) {
