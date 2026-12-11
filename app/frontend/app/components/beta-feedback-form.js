@@ -246,8 +246,8 @@ export default Component.extend({
       this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
       return RSVP.reject({ error: 'recording too large' });
     }
-    var _this = this;
-    this.set('recordingUploading', true);
+    var _this = this, recording = this.get('recording'); // results land on the service: this form may be gone by then (#1479)
+    recording.set('recordingUploading', true);
     const uploadViaServer = function(rec) {
       var serverFd = new FormData();
       serverFd.append('token', rec.token);
@@ -335,15 +335,15 @@ export default Component.extend({
       });
     }).then(function(json) {
       var rec = json && json.beta_feedback_recording;
-      _this.setProperties({
+      recording.setProperties({
         recordingUploading: false,
         recordingUploadId: rec && rec.id,
         recordingUploadToken: rec && rec.token
       });
       return rec;
     }).catch(function(err) {
-      _this.set('recordingUploading', false);
-      _this.set('recordingError', i18n.t('beta_feedback_recording_upload_failed', "Recording upload failed. Please remove it or try again."));
+      recording.set('recordingUploading', false);
+      recording.set('recordingError', i18n.t('beta_feedback_recording_upload_failed', "Recording upload failed. Please remove it or try again."));
       return RSVP.reject(err);
     });
   },

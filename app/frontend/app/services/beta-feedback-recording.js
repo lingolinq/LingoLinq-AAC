@@ -18,8 +18,9 @@ const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
  * The form reads and writes these properties through aliases of the same names, so the
  * attachment, consent and upload code there works on this one copy.
  *
- * App lifetime only. Every sign-out path reloads the page (services/session.js), so a clip
- * never outlives the session it was recorded in.
+ * Per person: `reset()` runs from app-state `clear_user_state`, which the no-reload sign-out
+ * calls (services/session.js, `auth_spa_transition`); every other sign-out reloads the page. So
+ * a clip, a running recording and the consent given for it never reach the next account.
  */
 export default Service.extend({
   recordingConsent: false,
@@ -95,8 +96,10 @@ export default Service.extend({
           }
         };
       });
+      _this.set('recordingStream', stream);
+      // Started before any state says "recording": if it throws, nothing claims a recording is running.
+      recorder.start(1000);
       _this.setProperties({
-        recordingStream: stream,
         mediaRecorder: recorder,
         isRecording: true,
         recordingBlob: null,
@@ -104,7 +107,6 @@ export default Service.extend({
         recordingError: ''
       });
       _this._setCapturableSpeech(true);
-      recorder.start(1000);
     }).catch(function(err) {
       // Release the screen and microphone a failed start already holds. A clip attached
       // earlier is left alone.
@@ -143,8 +145,9 @@ export default Service.extend({
     }
   },
 
-  /** Drops the clip (and any recording in progress). Consent is the form's to reset. */
+  /** Drops the clip, and discards a recording in progress. Consent is the form's to reset. */
   clear() {
+    this._discardRecorder();
     this._stopStreams();
     this._revokeUrl();
     this.setProperties({
@@ -162,10 +165,32 @@ export default Service.extend({
     });
   },
 
+  /** Everything, consent included: the person is signing out (app-state `clear_user_state`). */
+  reset() {
+    this.clear();
+    this.setProperties({
+      recordingConsent: false,
+      recordingConsentAcceptedAt: null
+    });
+  },
+
   willDestroy() {
     this._super(...arguments);
+    this._discardRecorder();
     this._stopStreams();
     this._revokeUrl();
+  },
+
+  // A recorder stops by itself once its tracks end, and its onstop would bring the clip back.
+  // Unhook it first, so a discarded recording stays discarded.
+  _discardRecorder() {
+    const recorder = this.get('mediaRecorder');
+    if (!recorder) { return; }
+    recorder.ondataavailable = null;
+    recorder.onstop = null;
+    if (recorder.state === 'recording') {
+      try { recorder.stop(); } catch (e) { /* already stopping */ }
+    }
   },
 
   // Recorder events can land after the app is torn down (tests, page unload).
