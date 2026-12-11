@@ -114,7 +114,7 @@ test.describe('Basic view', () => {
   }
 
   // The panel and the two search columns share the window: a chosen board must still be openable.
-  for (const width of [1180, 1024, 915]) {
+  for (const width of [1210, 1180, 1024, 915]) {
     test(`at ${width}px wide a board picked on Search can be opened`, async ({ page }) => {
       await page.setViewportSize({ width, height: 820 });
       await openBasic(page);

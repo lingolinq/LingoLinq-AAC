@@ -61,4 +61,22 @@ module('Unit | Controller | search preview scrolls into view when stacked', func
       list.remove();
     }
   });
+
+  test('beside the list: the page goes back to the top', function(assert) {
+    assert.expect(2);
+    stacked(false);
+    const list = document.createElement('div'), row = document.createElement('div');
+    list.className = 'ub-find-board__panel';
+    list.style.height = '200px';
+    row.style.display = 'flex';
+    document.body.appendChild(row);
+    row.append(list, this.preview);
+    try {
+      this.owner.lookup('controller:search').send('select_preview_board', { name: 'Test Board' });
+      assert.strictEqual(this.scrolled.length, 0);
+      assert.strictEqual(this.window_scrolls.length, 1);
+    } finally {
+      row.remove();
+    }
+  });
 });

@@ -16,6 +16,8 @@ full-window layer, so beside the panel that layer joins the page (`_classic-home
 
 ## Status
 
-- [x] panel, unit tests, screenshots at 1440 and 800 wide
+- [x] panel, unit tests, screenshots at 1440, 1024 and 800 wide
 - [x] browser test
-- [ ] review
+- [x] review: two adversarial passes. The first found Search's board preview squeezed at 901 to
+  1180px wide (reproduced, fixed); the second passed the fix and suggested 1220px and a taller preview
+- [x] browser test: 25 of 25 locally

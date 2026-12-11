@@ -304,9 +304,9 @@
 }
 /* Beside Basic's left panel, open, there is not room for both until wider (measured: at 1024px the
    preview was 200px, at 901px 77px with Open Board cut off). Collapsed, there is. */
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   body.ll-view-basic .md-shell--basic-rail:has(> .ch-rail:not(.ch-rail--collapsed)) .ub-find-board {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(320px, 1fr);
+    grid-template-rows: auto minmax(560px, 1fr); /* tall enough to read the board */
   }
 }
