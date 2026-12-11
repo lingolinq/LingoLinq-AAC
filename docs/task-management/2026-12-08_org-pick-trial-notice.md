@@ -50,13 +50,20 @@ the caller's own success toast right after would replace it.
 `all_symbol_library_options`, so the dialogs' list and the label cannot drift). `is_protected_library` there is
 the exact-name check (`pcs_hc` is not included, matching the server, which copies it as a job).
 
-**"Set this board as the home board again" is true.** Verified by reading: with purchased extras, `home_copy_library('pcs')`
+**"Choose your organization's board as the home board again" is true.** Verified by reading: with purchased extras, `home_copy_library('pcs')`
 returns `'pcs'`, `process_home_board` schedules the job, and `copy_to_home_board` does not stop at a shallow-clone
 home when a library is to be kept (the "already home" check excludes it), finds no reusable copy with
 `swapped_library` `pcs`, and makes the full copy (`copy_home_board_as_self`). The picker's
 `findExistingUserCopy` looks for `<user>/<slug>`, which a shallow clone (`<user>/my:<org>:<slug>`) does not match,
-so the re-pick reaches the server. Caveat: a board with protected vocabulary the member may not copy still falls
+so re-picking the organization's board reaches the server. Caveat: a board with protected vocabulary the member may not copy still falls
 back to the shallow clone (decision 4 of the 2026-12-07 log); the message does not mention it.
+
+**Why not "set this board".** The first wording said "set this board as the home board again". The senior-dev review
+of c2093540c showed it does nothing, and Traci approved the change on 2026-12-11. After the pick, "this board" is the
+shallow clone, which is already the home board: `can_set_as_home` hides the option on the current home board
+(`board-detail.js`), and from the picker `findExistingUserCopy` returns the clone itself, because its key
+`<user>/my:<org>:<slug>` equals `<user>/` plus its own last path segment (`utils/board-copy.js`, the
+`origKey === expectedKey` check). Only re-picking the organization's original board reaches the server.
 
 ## Wording (en.json)
 
@@ -70,11 +77,11 @@ The two tests that asserted phrases from the first draft were updated to the new
 this change, and the spec changed.
 
 - `org_home_library_not_kept`: "This home board is using its original pictures for now. It can switch to
-  %{library} pictures once premium symbols are purchased for this account. After that, set this board as the home
-  board again."
+  %{library} pictures once premium symbols are purchased for this account. After that, choose your organization's
+  board as the home board again."
 - `org_home_lessonpix_not_kept`: "This home board is using its original pictures for now. It can switch to
   LessonPix pictures once premium symbols are purchased or a LessonPix account is connected for this account.
-  After that, set this board as the home board again."
+  After that, choose your organization's board as the home board again."
 
 ## Files
 

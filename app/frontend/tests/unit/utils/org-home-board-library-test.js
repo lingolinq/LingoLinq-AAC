@@ -324,7 +324,7 @@ module('Unit | Utility | org home board copy: notice when the chosen library was
     var text = (notices[0] && notices[0].text) || '';
     assert.notStrictEqual(text.indexOf('original pictures'), -1, 'says the board uses its original pictures');
     assert.notStrictEqual(text.indexOf('PCS Symbols by Tobii Dynavox'), -1, 'names the library with its display label');
-    assert.notStrictEqual(text.indexOf('set this board as the home board again'), -1, 'says what to do');
+    assert.notStrictEqual(text.indexOf("choose your organization's board as the home board again"), -1, 'says what to do');
     assert.strictEqual(text.indexOf('\u2014'), -1, 'no em dash');
     assert.true(!!(notices[0] && notices[0].sticky), 'stays until dismissed (a caller\'s success toast does not replace it)');
   });

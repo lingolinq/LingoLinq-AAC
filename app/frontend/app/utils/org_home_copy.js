@@ -81,9 +81,9 @@ export function notice_library_not_kept(library) {
   var name = symbol_library_label(library);
   var text = null;
   if(library === 'lessonpix') {
-    text = i18n.t('org_home_lessonpix_not_kept', "This home board is using its original pictures for now. It can switch to LessonPix pictures once premium symbols are purchased or a LessonPix account is connected for this account. After that, set this board as the home board again.");
+    text = i18n.t('org_home_lessonpix_not_kept', "This home board is using its original pictures for now. It can switch to LessonPix pictures once premium symbols are purchased or a LessonPix account is connected for this account. After that, choose your organization's board as the home board again.");
   } else {
-    text = i18n.t('org_home_library_not_kept', "This home board is using its original pictures for now. It can switch to %{library} pictures once premium symbols are purchased for this account. After that, set this board as the home board again.", {library: name});
+    text = i18n.t('org_home_library_not_kept', "This home board is using its original pictures for now. It can switch to %{library} pictures once premium symbols are purchased for this account. After that, choose your organization's board as the home board again.", {library: name});
   }
   modal.notice(text, true, true);
   return true;
