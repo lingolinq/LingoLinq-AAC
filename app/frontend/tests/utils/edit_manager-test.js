@@ -19,6 +19,7 @@ import modal from '../../utils/modal';
 import stashes from '../../utils/_stashes';
 import contentGrabbers from '../../utils/content_grabbers';
 import persistence from '../../utils/persistence';
+import boardDetailCache from '../../utils/board_detail_cache';
 import progress_tracker from '../../utils/progress_tracker';
 import LingoLinq from '../../app';
 import EmberObject, { observer, set as emberSet } from '@ember/object';
@@ -1159,6 +1160,33 @@ describe('editManager', function() {
         runs(function() {
           expect(success.visible).toEqual(true);
           expect(success.button).toNotEqual(null);
+        });
+      });
+
+      // The target folder is saved here, so its copy in the in-memory board cache is out of date; both pages read that
+      // cache first on the next open (routes/user/board-alt.js:43-46, routes/user/board-detail.js:145-146).
+      it("should drop the target folder's copy from the board cache after saving it", function() {
+        editManager.setup(board);
+        boardDetailCache.clear();
+        boardDetailCache.set({id: 'a/b', key: 'a/b', buttons: []});
+        boardDetailCache.set({id: '1_99', key: 'example/other', buttons: []});
+        var saved = false;
+        prepareMoveTargetBoard('a/b', {
+          permissions: {edit: true},
+          onSave: function() { saved = true; }
+        });
+
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var done = false;
+        editManager.move_button(a.get('id'), b.get('id')).then(function() { done = true; });
+        waitsFor(function() { return saved && done; });
+        runs(function() {
+          expect(boardDetailCache.peek('a/b')).toEqual(null);
+          expect(!!boardDetailCache.peek('example/other')).toEqual(true);
+          boardDetailCache.clear();
         });
       });
 

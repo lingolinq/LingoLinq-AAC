@@ -1703,7 +1703,7 @@ var editManager = EmberObject.extend({
     var new_id;
     var update_buttons = ready_for_update.then(function(board) {
       new_id = board.add_button(button);
-      return board.save();
+      return board.save().then(function(saved) { boardDetailCache.invalidate_board(board); return saved; }); // the folder changed: drop its cached copy (routes/user/board-alt.js:43-46)
     });
 
     return update_buttons.then(function(board) {
@@ -3060,5 +3060,6 @@ editManager.set_auto_symbol_status = function(button, status) {
 
 export default editManager;
 import { with_device_sound } from './playback_sound';
+import boardDetailCache from './board_detail_cache'; // last, so the lint baseline rows above keep their lines
 import { copy_progress_report } from './copy_status_text';
 import { finish_org_home_copy } from './org_home_copy';

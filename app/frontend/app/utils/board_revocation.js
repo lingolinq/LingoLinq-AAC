@@ -621,6 +621,15 @@ export function denial_body(err) {
   return null;
 }
 
+// The server says the board does not exist (a 404 with an error body): deleted, or never there. Read by the board routes'
+// refusal checks (utils/board_device_copy.js server_refused) and by the board cache's background refreshes
+// (utils/board_detail_cache.js _drop_if_refused).
+export function board_missing(err) {
+  var body = (err && err.fakeXHR && err.fakeXHR.responseJSON) || (err && err.result) || {};
+  var status = (err && err.fakeXHR && err.fakeXHR.status === 404) ? 404 : body.status;
+  return status === 404 && !!body.error;
+}
+
 // A real, current refusal to show this board to this user: a 400 "Not
 // authorized" for the view permission. Valet, device-scope and scope-limited
 // refusals, token problems, timeouts and server errors are not.
