@@ -287,9 +287,11 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
   QUnit.test('a sound that fails to load marks its own phrase, not the one opened since', async function(assert) {
     view_mode();
     ready_recorder();
-    var slow = RSVP.defer();
+    var slow = RSVP.defer(), slow_loads = 0;
     swap(LingoLinq.store, 'findRecord', function(type, id) {
-      return id === '1_slow' ? slow.promise : RSVP.resolve(fake_sound(id));
+      if (id !== '1_slow') { return RSVP.resolve(fake_sound(id)); }
+      slow_loads++; // reopening the phrase loads it again; that load never settles, so only the first can mark it
+      return slow_loads === 1 ? slow.promise : RSVP.defer().promise;
     });
     await open_phrase(this.owner, second_has_sound('1_slow'));
     await click(button_by_text('Next Phrase'));

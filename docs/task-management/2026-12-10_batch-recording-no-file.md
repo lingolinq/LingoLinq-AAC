@@ -62,3 +62,21 @@ loaded sound to the current phrase.
   board. A new recording for "ball" was saved and landed on its button in the editor. The bucket upload and its
   confirmation were answered by the test (no S3 locally). The probe is not committed.
 - **Not run:** Basic view (same component), the full Ember suite (CI runs it).
+
+## Adversarial review before the push (2026-12-10)
+
+Verdict on a8ad79c60: ship, no Critical or High. Each finding was checked in the code:
+
+1. Medium, same dead end: after a failed upload the record keeps a local `data:` url for the session
+   (`content-grabbers.js` `save_record`), so `has_file` passed it. Fixed: a `data:` url on a pending record is no file.
+   Red first.
+2. Medium, a side effect of this fix: Next Phrase from a newly recordable phrase left the recorder up over the next
+   phrase's own recording (`audio-recorder.hbs` shows a ready recorder first). Develop did this after any unrecorded
+   phrase. Fixed in `audio-recorder.js` `hide_idle_recorder`; a recorder still recording stays up. Red first.
+3. Medium, already on develop since #1384, separate cause, not fixed here: recording a phrase with no button (Message
+   Bank, custom phrases) saves, then says it failed, because `save_to_button` runs without a `button_id`.
+4. Low: no test for a sound that fails to load after moving on. Added.
+
+After these: 20 of 20 in the test file; the related groups 240 tests, 239 pass, 1 skip (existing), 0 fail; lint new=0.
+Mutations: letting Next hide a recorder that is recording, and marking the current phrase on a failed load, each
+turned exactly its test red. The browser run above was on a8ad79c60, before items 1 and 2.
