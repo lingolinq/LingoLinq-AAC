@@ -50,5 +50,5 @@ Open: more slots can mean more simultaneous proxy requests per device (3 to 6 on
 - slots per platform (mutants: installed Android raised; iPad raised; iOS raised);
 - through the real file-storage path (`tests/utils/filesystem-test.js`): two clashing URLs end as two files.
 
-Existing tests that encode the old behaviour (Rule 14, needs Traci's yes): `tests/utils/filesystem-test.js:917-926` pins the
+Existing tests that encode the old behaviour (Rule 14: Traci approved updating both, 2026-12-11): `tests/utils/filesystem-test.js:917-926` pins the
 exact old file name; `tests/unit/services/store-url-queue-test.js` fills 3 slots to make later items wait.
