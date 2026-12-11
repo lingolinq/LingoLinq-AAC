@@ -1,0 +1,21 @@
+# Basic view: left panel on more pages (KAN-47), browser test (KAN-53)
+
+Traci, 2026-12-11: add the panel to the recommended pages and skip the rest.
+
+- Added: Search, public Goals and a goal, Trends, a communication profile, Support, Beta feedback.
+- Home Boards needs nothing: signed in, it opens the board picker, which has the panel.
+- Left out after reading the code, though first recommended: Emergency boards (an unfinished
+  placeholder nothing links to) and Board Details (the board itself, full screen).
+- Left out as decided: Create Board, Setup, Quick Screen Eval, Redeem, Speech, Inflections, Device.
+
+The panel is mounted once, by the app shell (`showBasicRail` in `controllers/application.js`, list in
+`utils/basic_rail_pages.js`), instead of in six templates. Support and Beta feedback are a fixed,
+full-window layer, so beside the panel that layer joins the page (`_classic-home.scss`).
+
+`e2e/basic-view.spec.js` covers KAN-53's list. It does not run in CI.
+
+## Status
+
+- [x] panel, unit tests, screenshots at 1440 and 800 wide
+- [x] browser test
+- [ ] review
