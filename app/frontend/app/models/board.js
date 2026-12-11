@@ -1156,7 +1156,7 @@ LingoLinq.Board = BaseModel.extend({
     if(affected_board_ids.indexOf(this.get('id')) == -1) {
       affected_board_ids.push(this.get('id'));
     }
-    var found_board_ids = [];
+    var found_board_ids = []; affected_board_ids.forEach(function(id) { boardDetailCache.invalidate_board({id: id}); }); // relinked on the server (this board's id is in the list, pushed above): drop cached copies, see routes/user/board-alt.js:43-46
     // when a board is copied, we need to reload all the original versions,
     // so if any of them are in-memory or in indexeddb, then we need to
     // reload or fetch them remotely to get the latest, updated version,
@@ -2226,3 +2226,4 @@ export default LingoLinq.Board;
 
 // Imported last so the .eslint-todo rows above keep their lines.
 import { like_message } from '../utils/like_limit';
+import boardDetailCache from '../utils/board_detail_cache'; // last, so the .eslint-todo rows above keep their lines
