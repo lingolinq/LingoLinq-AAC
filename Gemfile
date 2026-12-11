@@ -33,11 +33,15 @@ gem 'matrix'
 
 # CVE-2026-54904/54905/54906; bundler-audit minimum
 gem 'concurrent-ruby', '>= 1.3.7'
-# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc; bundler-audit minimum (transitive via actioncable)
-gem 'websocket-driver', '>= 0.9.0'
+# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc, GHSA-q3c8-h5pg-2836, GHSA-xr87-hm5c-qpwp; bundler-audit minimum (transitive via actioncable)
+gem 'websocket-driver', '>= 0.9.2'
 # GHSA-4w5q-wg7v-w6gp, GHSA-9f42-57jx-vpp3, GHSA-j82w-28jv-3pmj, GHSA-qq38-m9mg-xjj5,
-# GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j; bundler-audit minimum (transitive via signet)
-gem 'addressable', '>= 2.9.1', require: false
+# GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j,
+# GHSA-q5vw-6v74-fg2g, GHSA-jrfq-gw62-2f3j, GHSA-xfg6-27c4-wr4r, GHSA-grhv-8jgq-r74x,
+# GHSA-xj9m-f88p-5j38, GHSA-h78h-gj97-g737, GHSA-fccw-gx6q-mh6c, GHSA-x378-rg7m-2c49,
+# GHSA-cwmp-x65r-27fv, GHSA-c7j3-jq7p-v3pr, GHSA-qg8x-qm93-fw27, GHSA-v6hg-69pc-4f3f,
+# GHSA-qrq6-rcpx-pmm6, GHSA-mrrj-5mhw-rcf2; bundler-audit minimum (transitive via signet)
+gem 'addressable', '>= 2.10.0', require: false
 
 # Rails 7.2 with Ruby 3.4 support (Phase 3: final upgrade)
 # 7.2.3.1+ addresses Active Storage proxy DoS (GHSA-p9fm-f462-ggrg / CVE-2026-33658)

@@ -59,6 +59,38 @@ class AiFocusWordSet < ApplicationRecord
     deleted
   end
 
+  # EU AI Act Article 50(2), one-time backfill (Scot, 2026-12-07). Sets the AI generated before
+  # marking reached production (2026-07-13) carry no marker, and cached sets are shared across users. Each
+  # source 'ai' set without a marker that verifies gets one now. Which provider and model wrote
+  # those words was not recorded, so both read "unknown", dated when the set was created. The
+  # words are not regenerated. A later AI accretion replaces this marker with a real one
+  # (record_generation!). Staff-curated sets (curated, workshop) are not AI output and stay
+  # unmarked. update_column leaves updated_at and validations alone: only the marker changes.
+  # Safe to run again: a set that verifies is skipped.
+  #
+  # Run once per environment from the audited console:
+  #   bin/audit_console runner 'puts AiFocusWordSet.mark_legacy_ai_sets!'
+  #
+  # Returns the number of sets marked.
+  LEGACY_MARKER_PROVIDER = 'unknown'
+  LEGACY_MARKER_MODEL = 'unknown'
+
+  def self.mark_legacy_ai_sets!(batch_size: 500)
+    raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.class == Integer && batch_size > 0
+    marked = 0
+    where(source: 'ai').find_each(batch_size: batch_size) do |set|
+      next if set.ai_generated_marker
+      marker = Art50Marker.build(
+        provider: LEGACY_MARKER_PROVIDER,
+        model: LEGACY_MARKER_MODEL,
+        generated_at: set.created_at.utc
+      )
+      set.update_column(:ai_generated, Art50Marker.normalized(marker).to_json)
+      marked += 1
+    end
+    marked
+  end
+
   def self.normalize_prompt(prompt)
     prompt.to_s.downcase.gsub(/\s+/, ' ').strip
   end

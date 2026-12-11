@@ -63,4 +63,31 @@ describe SignupCopies do
       expect(described_class.pending(user)).to eq({})
     end
   end
+
+  # A start code's FULL home-board copy (Organization.parse_activation_code, a copy_to_home_board job) can take
+  # minutes, so the app waits for it longer than for a library copy (utils/board-copy.js signup_copy_timeout;
+  # docs/task-management/2026-12-07_org-home-board-library.md, dual review round 1, fix 5).
+  describe ".pending_home_copies" do
+    def home_copy(attrs = {})
+      Progress.create(attrs.merge(settings: {'class' => 'User', 'method' => 'copy_to_home_board', 'id' => user.id}))
+    end
+
+    it "lists the source board keys of unfinished home-board copies only" do
+      running = home_copy(started_at: 1.minute.ago)
+      done = home_copy(started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+      library = progress
+      described_class.record(user, {'org/core' => running, 'org/done' => done, 'lingolinq/vocal-flair-60' => library})
+      expect(described_class.pending_home_copies(user)).to eq(['org/core'])
+    end
+
+    it "is empty, with no database lookup, for a user with no record" do
+      expect(Progress).to_not receive(:where)
+      expect(described_class.pending_home_copies(user)).to eq([])
+    end
+
+    it "is empty when Redis cannot be read" do
+      allow(RedisInit.default).to receive(:hgetall).and_raise(Redis::CannotConnectError)
+      expect(described_class.pending_home_copies(user)).to eq([])
+    end
+  end
 end

@@ -23,6 +23,8 @@ Key characteristics:
 - **Ruby 3.4.13** (`.ruby-version`) and **Node 22** (`.nvmrc`). No TypeScript conversion.
 - **Styling:** edit the governing SCSS selector in place; never add a higher-specificity override, an override block, or `!important`. Preserve class names.
 - **Refactors** never remove or change functionality.
+- **Freshness.** When an answer or change depends on how a library, framework, API, GitHub Action, cloud service or AI model works now, search its official docs or changelog first, without being asked, and say the URL and date checked. If you can't search, say it's unverified.
+- **Docs vs code.** When these docs and the existing code disagree on a coding convention, follow the existing code and list each mismatch in your final reply. When a legal, compliance or security rule disagrees with the code, stop and ask.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP Secret Manager.
 - **No production data in this repo or in any non-production environment** (dev, staging, a local database). Test data is generated or obviously fake: `example.com` addresses, phone numbers from 555-0100 to 555-0199, names like "Test Student". The `data-bearing-paths` check scans the lines a PR adds under data-bearing paths (emails, phone numbers, SSN-shaped numbers, base64 image, audio or video `data:` URIs, binary files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning. This rule is about what goes in, not a statement about what is there: Tier 1 handling of dev and staging is unchanged.
 - **No em dashes** in user-facing prose.

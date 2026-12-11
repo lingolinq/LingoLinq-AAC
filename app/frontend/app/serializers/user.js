@@ -73,6 +73,8 @@ export default ApplicationSerializer.extend({
     eu_ai_parental_consent_pending: { serialize: false },
     eu_ai_parental_consent_active: { serialize: false },
     eu_ai_parental_consent_parent_email: { serialize: false },
+    // Which protected symbol libraries the user may use (lib/json_api/user.rb, utils/symbol-access.js).
+    enabled_protected_sources: { serialize: false },
   },
   serialize(snapshot, options) {
     var json = this._super(snapshot, options);
@@ -137,15 +139,17 @@ export default ApplicationSerializer.extend({
   },
 });
 
-// Consent state the server sends and never accepts back (lib/json_api/user.rb), also marked
-// `serialize: false` in attrs above.
+// State the server sends and never accepts back (lib/json_api/user.rb), also marked `serialize: false` in attrs
+// above: the consent flags, and the protected symbol libraries the user may use, which the offline copy must keep
+// or a LessonPix-only user restored offline loses LessonPix again.
 var RESPONSE_ONLY_KEYS = [
   'coppa_parental_consent_pending',
   'school_handoff_ai_blocked',
   'eu_under_16',
   'eu_ai_parental_consent_pending',
   'eu_ai_parental_consent_active',
-  'eu_ai_parental_consent_parent_email'
+  'eu_ai_parental_consent_parent_email',
+  'enabled_protected_sources'
 ];
 
 /* A plain-data copy for storage: primitives, arrays and plain objects are kept; anything else
