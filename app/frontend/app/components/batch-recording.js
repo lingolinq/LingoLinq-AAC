@@ -147,7 +147,7 @@ export default Component.extend({
     'repository.categories.length',
     function() {
       if (this.get('repository.id') && this.get('recordings')) {
-        const sounds = this.get('recordings') || [];
+        const recordings = this.get('recordings') || [], sounds = recordings.filter(has_file);
         const sounds_hash = {};
         sounds.forEach(function(s) {
           (s.get('tags') || []).forEach(function(tag) {
@@ -189,13 +189,13 @@ export default Component.extend({
               });
             }
           });
-          sounds.forEach(function(s) {
+          recordings.forEach(function(s) {
             if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1) {
               cat.phrases.push({
                 id: s.get('id'),
                 text: s.get('transcription'),
-                custom: true,
-                sound: s
+                custom: true, pending_sound: !has_file(s), // keeps the row (count_totals)
+                sound: has_file(s) ? s : null
               });
             }
           });
@@ -347,11 +347,11 @@ export default Component.extend({
       this.set('phrase', phrase);
       this.set('next_phrase', next_phrase);
       if (this.get('phrase.sound.unloaded')) {
-        const _this = this;
-        LingoLinq.store.findRecord('sound', this.get('phrase.sound.id')).then(function(sound) {
-          _this.set('phrase.sound', sound);
+        // The person may have moved on by the time it loads, so these write to the phrase it was loaded for.
+        LingoLinq.store.findRecord('sound', emberGet(phrase, 'sound.id')).then(function(sound) {
+          emberSet(phrase, 'sound', has_file(sound) ? sound : null);
         }, function() {
-          _this.set('phrase.sound.errored', true);
+          emberSet(phrase, 'sound.errored', true);
         });
       }
       runLater(function() {
@@ -524,3 +524,9 @@ export default Component.extend({
     });
   }
 });
+
+// Whether a saved recording has anything to play. One whose upload never finished has no url; offered to the
+// recorder it can be neither played nor recorded over (audio-recorder.hbs), so here it counts as no recording.
+function has_file(sound) {
+  return !!sound.get('url');
+}
