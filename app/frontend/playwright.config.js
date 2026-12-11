@@ -145,6 +145,13 @@ module.exports = defineConfig({
       testMatch: /basic-speak-home\.spec\.js/,
       use: { ...devices['Desktop Chrome'] },
     },
+    // The Basic view as a whole: its left panel, redirects and view switch (KAN-53). Signs in as its
+    // own synthetic user (e2e/support/users-basic-view.rb), so it needs no setup project.
+    {
+      name: 'basic-view',
+      testMatch: /basic-view\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Board Save waits for uploads (PR #1354). Signs in as its own synthetic users
     // (e2e/support/users-save-waits.rb), so it needs no setup project.
     {
