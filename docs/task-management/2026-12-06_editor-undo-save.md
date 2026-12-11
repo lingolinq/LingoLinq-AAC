@@ -65,7 +65,7 @@ Candidates:
 
 Chosen: **A**. Risks: a state array copied without its `board_buttons` property would restore nothing (checked:
 `history`/`future` only `concat` and `pop`, so identity is kept); memory grows by one copy of the button list per
-undo step (small next to the `Button` copies already kept). Unresolved: none known.
+undo step (small next to the `Button` copies already kept). Unresolved: see "Adversarial review and retest".
 
 Tests: the Playwright spec (Modern "dogx" and cleared, Basic both as guards), red now; a unit test in
 `tests/utils/edit_manager-test.js` that undo and redo restore `board.buttons`. Mutation that must make them fail:
@@ -116,5 +116,19 @@ Session "1424" reported that Basic reproduces (issue #1492 section 1), against t
 - Why the first probe's Basic runs passed on develop's code is not known.
 - **Separate, not fixed here:** shortly after edit mode opens, `board.buttons` is sometimes replaced by a new array with
   the saved labels, which drops the edit from it (seen in several runs, from the event log; what replaces it was not
-  traced). It may be why an edit in the first moment is sometimes lost. Undo and Redo are no worse off for this fix: the
-  list was already stale before either ran.
+  traced). It may be why an edit in the first moment is sometimes lost.
+
+## Adversarial review and retest (2026-12-10, on merge fe75d7d1a)
+
+- Retest: browser 8 of 8; the unit group above 161 pass, 1 skip, 0 fail; `lint:js:ci` new=0.
+- Review verdict: ship, nothing to fix before merge. Its findings, checked against the code but not run:
+  - **Translated boards (follow-up, same on develop).** `translated_buttons` puts the stored translation's label over
+    `board.buttons` even in the board's own language (`models/board.js:568`), and translating stores that label
+    (`app/models/board.rb:2762`). So an Undo or Redo can still drop label edits there.
+  - **Button Settings (follow-up, same on develop).** Its fields change the live button before `change_button` takes the
+    undo copy (`components/button-settings.js:319-334`), and closing adds a step (`:1615`), so Undo there is uneven.
+    The specs cover only the tile's label field.
+  - **Undo past a mid-edit reload (left as is, very unlikely).** If another change to the board reloads it mid-edit,
+    Undo to an earlier step now also brings back the older labels, where develop kept the newer ones. Redo recovers it.
+- Why Basic relabels after Undo: `change_button` marks the edited button `user_modified`, which stops `find_button`
+  relabelling it; the undo copy does not carry that mark.
