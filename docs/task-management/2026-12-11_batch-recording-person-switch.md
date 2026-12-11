@@ -30,3 +30,8 @@ Learnings consulted: `learnings-archive/2026-12.md` (Batch Recording, #1384 and 
   phrases and reloads the board.
 - **Re-record (chosen):** accepting a recording puts its phrase back if it is missing. Alternative: Clear Sound keeps
   the row; rejected, it is the only way to remove an added phrase.
+
+## Result
+
+- Red first: 4 of 6 new tests failed on develop; the other two guard what must not change.
+- `switch_recordings`, `relist`, and a check in `load_recordings` that the recordings are still for the same person.

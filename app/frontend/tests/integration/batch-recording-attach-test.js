@@ -27,7 +27,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     saved.push([obj, key, obj[key]]);
     obj[key] = fn;
   };
-  var ajax_calls, changes, prior_controller, opened_with;
+  var ajax_calls, changes, prior_controller, opened_with, restore_people;
 
   hooks.beforeEach(function() {
     modalUtil.last_template = null;
@@ -58,6 +58,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
       var s = saved.pop();
       s[0][s[1]] = s[2];
     }
+    if (restore_people) { restore_people(); restore_people = null; }
     editManager.controller = prior_controller;
     reset_pending_media();
   });
@@ -425,6 +426,122 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
     await click('.la-batch-recording-list-item');
     assert.strictEqual(rows_named('good morning').length, 1);
+  });
+
+  // "Recording For": a supporter with two communicators. Recordings are per person, by user id.
+  var as_supporter = function(owner, recordings_for) {
+    var app_state = owner.lookup('service:app-state');
+    var prior = {currentUser: app_state.get('currentUser'), sessionUser: app_state.get('sessionUser')};
+    var people = [{id: '1_2', user_name: 'ann', edit_permission: true}, {id: '1_3', user_name: 'ben', edit_permission: true}];
+    var user = EmberObject.create({id: '1_1', user_name: 'sam', supervisees: people, known_supervisees: people});
+    app_state.set('sessionUser', user);
+    app_state.set('currentUser', user);
+    restore_people = function() {
+      app_state.set('sessionUser', prior.sessionUser);
+      app_state.set('currentUser', prior.currentUser);
+    };
+    swap(Utils, 'all_pages', function(type, opts) { return RSVP.resolve(recordings_for[opts.user_id] || []); });
+  };
+  var record_for = async function(name) {
+    // the dropdown ignores a second opening within 250 ms (bound-select.js toggle), so keep asking
+    await waitUntil(function() {
+      document.querySelector('#for_user_id').click();
+      return document.querySelector('.bound-select__option');
+    });
+    await click(Array.from(document.querySelectorAll('.bound-select__option')).find(function(o) { return o.textContent.trim() === name; }));
+  };
+  var recorded = function(text) { return rows_named(text).map(function(b) { return b.textContent.includes('\u2713'); }); };
+  var sams = function() {
+    return [
+      saved_recording('s20', 'cat', 'https://example.com/s20.mp3', ['board_buttons:tester/home:3']),
+      saved_recording('s21', 'good morning', 'https://example.com/s21.mp3', ['board_buttons:tester/home'])
+    ];
+  };
+  var anns = function() {
+    return [saved_recording('s22', 'dog', 'https://example.com/s22.mp3', ['board_buttons:tester/home:4'])];
+  };
+
+  QUnit.test('Recording For shows only that person\'s recordings', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {'1_1': sams(), '1_2': anns()});
+    await open_phrase(this.owner, two_phrases);
+    await click('.la-batch-recording-back-btn');
+    var shown = function() { return {cat: recorded('cat'), dog: recorded('dog'), added: recorded('good morning')}; };
+    assert.deepEqual(shown(), {cat: [true], dog: [false], added: [true]}, 'the supporter\'s own');
+    await record_for('ann');
+    assert.deepEqual(shown(), {cat: [false], dog: [true], added: []}, 'the communicator\'s');
+    await record_for('ben');
+    assert.deepEqual(shown(), {cat: [false], dog: [false], added: []}, 'one with none');
+    await record_for('me');
+    assert.deepEqual(shown(), {cat: [true], dog: [false], added: [true]}, 'and back');
+  });
+
+  QUnit.test('a recording just made for one person is not shown for the next', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    contentGrabbersTarget().soundGrabber.controller.set('model.sound', fake_sound('s23'));
+    await settled();
+    await record_for('ann');
+    assert.notOk(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('see you soon'), 'its phrase is closed');
+    assert.strictEqual(rows_named('see you soon').length, 0, 'and not listed');
+  });
+
+  QUnit.test('Recording For keeps what is not one person\'s: a button\'s sound, and an added phrase not yet recorded', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner, phrase_with_sound);
+    await add_phrase('see you soon');
+    await record_for('ann');
+    assert.deepEqual(recorded('cat'), [true], 'the sound is on the board\'s button, whoever it is for');
+    assert.strictEqual(rows_named('see you soon').length, 1);
+  });
+
+  QUnit.test('recordings that load after the person changed are not shown for the new person', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    var slow = RSVP.defer();
+    swap(Utils, 'all_pages', function(type, opts) { return opts.user_id === '1_1' ? slow.promise : RSVP.resolve([]); });
+    await open_phrase(this.owner, two_phrases);
+    await click('.la-batch-recording-back-btn');
+    await record_for('ann');
+    slow.resolve(sams());
+    await settled();
+    assert.deepEqual(recorded('cat'), [false]);
+    assert.strictEqual(rows_named('good morning').length, 0);
+  });
+
+  var record_again = async function(id) {
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', fake_sound(id));
+    recorder.set('model.pending_sound', false);
+    await settled();
+  };
+
+  QUnit.test('an added phrase that is cleared and recorded again is still listed', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    await record_again('s24');
+    await click(button_by_text('Clear Sound'));
+    await record_again('s25');
+    await click('.la-batch-recording-back-btn');
+    assert.deepEqual(recorded('see you soon'), [true]);
+  });
+
+  QUnit.test('Clear Sound still removes an added phrase', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    await record_again('s26');
+    await click(button_by_text('Clear Sound'));
+    await click('.la-batch-recording-back-btn');
+    assert.strictEqual(rows_named('see you soon').length, 0);
   });
 
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.
