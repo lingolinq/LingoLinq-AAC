@@ -698,7 +698,7 @@ export default Component.extend({
       }).then(function() {
         _this.set('disabled', false);
         _this.clearAllErrors();
-        _this.get('recording').clear();
+        _this.get('recording').reset();
         _this.setProperties({
           general_feedback: '',
           workflow_context: '',

@@ -223,12 +223,14 @@ module('Unit | Component | beta feedback form recording', function(hooks) {
       await startRecordingIn(form);
       form.send('stopRecording');
       await settled();
-      form.setProperties({ reaction: 'great', general_feedback: 'This is long enough to send.' });
-      form.send('submit_feedback');
+      var sending = form.uploadRecordingIfNeeded().catch(function() { });
       assert.true(form.get('recordingUploading'));
 
       form.destroy();
+      await settled();
+      assert.true(form.isDestroyed, 'the form is really gone before the upload ends');
       upload.reject({ error: 'offline' });
+      await sending;
       await settled();
 
       var next = newForm(this);
