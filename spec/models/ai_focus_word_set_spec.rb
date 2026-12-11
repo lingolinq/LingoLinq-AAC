@@ -186,4 +186,73 @@ describe AiFocusWordSet, type: :model do
       expect { AiFocusWordSet.purge_old_sets!(batch_size: 0) }.to raise_error(ArgumentError)
     end
   end
+
+  # One-time backfill (Scot, 2026-12-07): AI-generated sets cached before marking shipped
+  # (production, 2026-07-13) carry no marker. They are shared across users, so each existing source 'ai'
+  # set gets a marker with provider and model "unknown" and generated_at = created_at. The
+  # words are not regenerated, and staff-curated sets are not AI output.
+  describe "mark_legacy_ai_sets!" do
+    def legacy_set(prompt, attrs = {})
+      set = AiFocusWordSet.create!({ scrubbed_prompt: prompt, locale: 'en', include_core_words: true, words: ['go'] }.merge(attrs))
+      set.update_columns(created_at: Time.utc(2026, 5, 4, 10, 0, 0), updated_at: Time.utc(2026, 5, 5, 10, 0, 0))
+      set.reload
+    end
+
+    it "marks an unmarked AI set as unknown provider and model, dated when the set was created" do
+      set = legacy_set('legacy lesson')
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(1)
+
+      set.reload
+      marker = set.ai_generated_marker
+      expect(Art50Marker.verify(marker)).to eq(true)
+      expect(marker['provider']).to eq('unknown')
+      expect(marker['model']).to eq('unknown')
+      expect(marker['generated_at']).to eq(set.created_at.utc.iso8601)
+      expect(set.words).to eq(['go'])
+      expect(set.updated_at).to eq(Time.utc(2026, 5, 5, 10, 0, 0))
+    end
+
+    it "marks hidden AI sets too" do
+      set = legacy_set('hidden lesson', status: 'hidden')
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(1)
+      expect(set.reload.ai_generated_marker).not_to be_nil
+    end
+
+    it "leaves staff-curated sets unmarked" do
+      curated = legacy_set('curated lesson', source: 'curated')
+      workshop = legacy_set('workshop lesson', source: 'workshop')
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(0)
+      expect(curated.reload.ai_generated_marker).to be_nil
+      expect(workshop.reload.ai_generated_marker).to be_nil
+    end
+
+    it "keeps a marker that still verifies" do
+      set = legacy_set('marked lesson')
+      real = Art50Marker.build(provider: 'claude', model: 'claude-haiku-4-5-20251001')
+      set.ai_generated_marker = real
+      set.save!
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(0)
+      expect(set.reload.ai_generated_marker).to eq(real)
+    end
+
+    it "replaces a marker that no longer verifies" do
+      set = legacy_set('forged lesson')
+      forged = Art50Marker.build(provider: 'claude', model: 'x').merge('model' => 'tampered')
+      set.update_column(:ai_generated, forged.to_json)
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(1)
+      expect(set.reload.ai_generated_marker['model']).to eq('unknown')
+    end
+
+    it "does nothing on a second run" do
+      3.times { |n| legacy_set("legacy topic #{n}") }
+      expect(AiFocusWordSet.mark_legacy_ai_sets!(batch_size: 2)).to eq(3)
+      expect(AiFocusWordSet.mark_legacy_ai_sets!).to eq(0)
+    end
+
+    it "refuses a batch size under one" do
+      [0, -1, 1.5, '10', nil].each do |size|
+        expect { AiFocusWordSet.mark_legacy_ai_sets!(batch_size: size) }.to raise_error(ArgumentError)
+      end
+    end
+  end
 end

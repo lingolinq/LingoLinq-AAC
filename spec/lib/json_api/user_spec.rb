@@ -1094,6 +1094,58 @@ describe JsonApi::User do
       end
     end
 
+    # #1143: the app waits for a board's signup copy instead of copying the same board alongside it. The person and
+    # their supervisors (who set a new communicator's home board) see it; always sent to them, as {} when there is
+    # nothing, so a cached record's old list is overwritten.
+    describe "pending_signup_copies" do
+      let(:pending) { {'lingolinq/vocal-flair-60' => 'http://example.com/api/v1/progress/1_1_abc'} }
+
+      it "is sent on the person's own record" do
+        u = User.create
+        allow(SignupCopies).to receive(:pending).with(u).and_return(pending)
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_copies']).to eq(pending)
+      end
+
+      it "is sent to a supervisor" do
+        u = User.create
+        sup = User.create
+        User.link_supervisor_to_user(sup, u, nil, 'edit')
+        u.reload
+        allow(SignupCopies).to receive(:pending).with(u).and_return(pending)
+        expect(JsonApi::User.build_json(u, permissions: sup)['pending_signup_copies']).to eq(pending)
+      end
+
+      it "is an empty list when nothing is pending" do
+        u = User.create
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_copies']).to eq({})
+      end
+
+      it "is not sent to anyone else" do
+        u = User.create
+        other = User.create
+        expect(SignupCopies).to_not receive(:pending)
+        expect(JsonApi::User.build_json(u, permissions: other).key?('pending_signup_copies')).to eq(false)
+        expect(JsonApi::User.build_json(u).key?('pending_signup_copies')).to eq(false)
+      end
+    end
+
+    # Dual review round 1, fix 5 (docs/task-management/2026-12-07_org-home-board-library.md): which pending signup
+    # copies are a start code's full home-board copy, so the app waits for those longer. Same audience.
+    describe "pending_signup_home_copies" do
+      it "is sent with pending_signup_copies" do
+        u = User.create
+        allow(SignupCopies).to receive(:pending_home_copies).with(u).and_return(['org/core'])
+        expect(JsonApi::User.build_json(u, permissions: u)['pending_signup_home_copies']).to eq(['org/core'])
+      end
+
+      it "is not sent to anyone else" do
+        u = User.create
+        other = User.create
+        expect(SignupCopies).to_not receive(:pending_home_copies)
+        expect(JsonApi::User.build_json(u, permissions: other).key?('pending_signup_home_copies')).to eq(false)
+      end
+    end
+
     describe "site_admin" do
       it "should be true for a site admin viewing their own record" do
         u = User.create
@@ -1288,6 +1340,145 @@ describe JsonApi::User do
         u = User.create(settings: {'preferences' => {'locale' => 'en'}})
         expect(EuJurisdiction).not_to receive(:disclosure_required?)
         JsonApi::User.build_json(u, limited_identity: true)
+      end
+    end
+
+    # The symbol-library dialogs (set-as-home, copy-board, eval-status, assessment-settings, the
+    # copy helpers) decide which protected libraries to offer from the user JSON. The server
+    # allows LessonPix to a user who connected their OWN LessonPix account even without extras
+    # (User#enabled_protected_sources, Board#swap_images), but no user JSON said so: only
+    # extras_enabled was sent, so those users were hidden from LessonPix or silently copied with
+    # 'original'. The record must report the libraries exactly as the server enforces them.
+    describe "enabled_protected_sources" do
+      # Connect a LessonPix account the way UserIntegration#process stores one (an encrypted
+      # md5 under user_settings), without the credential check's network call.
+      def connect_lessonpix(user)
+        template = UserIntegration.find_by(template: true, integration_key: 'lessonpix') ||
+                   UserIntegration.create(template: true, integration_key: 'lessonpix')
+        secret, salt = GoSecure.encrypt(Digest::MD5.hexdigest('spec-password'), 'integration_password')
+        UserIntegration.create(user: user, template_integration: template, settings: {
+          'user_settings' => {
+            'username' => {'value' => "spec-lessonpix-#{user.id}"},
+            'password' => {'value_crypt' => secret, 'salt' => salt}
+          }
+        })
+        user.reload
+      end
+
+      # A new account is in its trial, which turns extras on (Subscription#subscription_hash);
+      # extras_disabled is the switch that leaves it off.
+      def no_extras_user
+        u = User.create
+        u.settings['extras_disabled'] = true
+        u.save
+        u.reload
+        expect(u.subscription_hash['extras_enabled']).to eq(nil)
+        u
+      end
+
+      env_wrap('LESSONPIX_PID' => 'spec-lessonpix-pid', 'LESSONPIX_SECRET' => 'spec-lessonpix-secret') do
+        it "reports lessonpix on the user's own record when they connected LessonPix without extras" do
+          u = connect_lessonpix(no_extras_user)
+          expect(Uploader.lessonpix_credentials(u)).not_to eq(nil)
+          json = JsonApi::User.build_json(u, permissions: u)
+          expect(json['enabled_protected_sources']).to eq(['lessonpix'])
+        end
+
+        it "reports no protected library on the user's own record without LessonPix or extras" do
+          u = no_extras_user
+          json = JsonApi::User.build_json(u, permissions: u)
+          expect(json['enabled_protected_sources']).to eq([])
+        end
+
+        it "reports pcs and symbolstix only with extras" do
+          u = User.create
+          expect(u.subscription_hash['extras_enabled']).to eq(true)
+          json = JsonApi::User.build_json(u, permissions: u)
+          expect(json['enabled_protected_sources']).to eq(['lessonpix', 'pcs', 'symbolstix'])
+
+          lpx = connect_lessonpix(no_extras_user)
+          json = JsonApi::User.build_json(lpx, permissions: lpx)
+          expect(json['enabled_protected_sources']).to eq(['lessonpix'])
+        end
+
+        it "reports the supervisee's own libraries on the full record their supervisor loads" do
+          sup = User.create
+          comm = connect_lessonpix(no_extras_user)
+          User.link_supervisor_to_user(sup, comm, nil, true)
+          json = JsonApi::User.build_json(comm.reload, permissions: sup.reload)
+          expect(json['permissions']['model']).to eq(true)
+          expect(json['enabled_protected_sources']).to eq(['lessonpix'])
+        end
+
+        it "reports the supervisee's own libraries on the limited supervisee row" do
+          sup = User.create
+          comm = connect_lessonpix(no_extras_user)
+          User.link_supervisor_to_user(sup, comm, nil, true)
+          json = JsonApi::User.build_json(comm.reload, limited_identity: true, supervisor: sup.reload)
+          expect(json['enabled_protected_sources']).to eq(['lessonpix'])
+
+          plain = no_extras_user
+          User.link_supervisor_to_user(sup, plain, nil, true)
+          json = JsonApi::User.build_json(plain.reload, limited_identity: true, supervisor: sup.reload)
+          expect(json['enabled_protected_sources']).to eq([])
+        end
+
+        it "reports the supervisee's own libraries on the nested supervisees list, not the supervisor's" do
+          sup = no_extras_user
+          comm = connect_lessonpix(no_extras_user)
+          User.link_supervisor_to_user(sup, comm, nil, true)
+          json = JsonApi::User.build_json(sup.reload, permissions: sup)
+          expect(json['enabled_protected_sources']).to eq([])
+          row = (json['supervisees'] || []).detect{|s| s['id'] == comm.global_id }
+          expect(row).not_to eq(nil)
+          expect(row['enabled_protected_sources']).to eq(['lessonpix'])
+        end
+
+        # Characterization (passes today and must keep passing): a limited row built without a
+        # supervisor (goal authors, utterance senders, gift givers, board version authors) does
+        # not carry it.
+        it "is not sent on a limited row with no supervisor" do
+          u = connect_lessonpix(no_extras_user)
+          json = JsonApi::User.build_json(u, limited_identity: true)
+          expect(json.key?('enabled_protected_sources')).to eq(false)
+        end
+
+        # Privacy guards (pass today; they go red if the field is placed under
+        # `args.key?(:permissions)` or on every limited row instead of where the plan puts it).
+        it "is not sent to a stranger viewing a public user (the users#show view_existence path)" do
+          u = connect_lessonpix(no_extras_user)
+          u.settings['public'] = true
+          u.save
+          stranger = User.create
+          json = JsonApi::User.build_json(u.reload, permissions: stranger)
+          expect(json['permissions']['model']).to eq(nil)
+          expect(json.key?('enabled_protected_sources')).to eq(false)
+        end
+
+        it "is not sent on a supervisor row (the supervisee: branch)" do
+          sup = connect_lessonpix(no_extras_user)
+          comm = User.create
+          User.link_supervisor_to_user(sup, comm, nil, true)
+          json = JsonApi::User.build_json(sup.reload, limited_identity: true, supervisee: comm.reload)
+          expect(json.key?('enabled_protected_sources')).to eq(false)
+        end
+
+        # A stored LessonPix password that cannot be decrypted (or a record missing its hash) makes
+        # Uploader.lessonpix_credentials raise. One such account must not break the record it is on,
+        # a supervisor's JSON or a roster page: the field is left out, and the client falls back to
+        # the extras rule. Passes today (the field is not built yet); the fix must keep it passing.
+        it "leaves the field out, without failing, when the credentials cannot be read" do
+          sup = User.create
+          comm = connect_lessonpix(no_extras_user)
+          User.link_supervisor_to_user(sup, comm, nil, true)
+          allow(Uploader).to receive(:lessonpix_credentials).and_raise(ArgumentError.new('bad decrypt'))
+          own = JsonApi::User.build_json(comm.reload, permissions: comm)
+          expect(own.key?('enabled_protected_sources')).to eq(false)
+          row = JsonApi::User.build_json(comm, limited_identity: true, supervisor: sup.reload)
+          expect(row.key?('enabled_protected_sources')).to eq(false)
+          json = JsonApi::User.build_json(sup, permissions: sup)
+          expect((json['supervisees'] || []).map{|s| s['id'] }).to include(comm.global_id)
+        end
       end
     end
   end

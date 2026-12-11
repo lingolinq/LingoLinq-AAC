@@ -206,6 +206,11 @@ name: Deploy to Cloud Run
 #                             topic per environment; a second topic (SMS) needs its own change.
 #   APP_SNS_REGION -- optional. Region for the SNS client in Api::CallbacksController.
 #                             Required for SubscriptionConfirmation; omitted when blank.
+#   APP_COPPA_OFFBOARDING_SWEEP_ENABLED -- optional; unset = the sweep is off. Scheduler Job only:
+#                             '<env>:report' (dry run) or '<env>:true' (deletes), naming THIS
+#                             environment. Any other value fails the run before any deploy, so set
+#                             it only in the environment it names, never at repository or
+#                             organization scope. Steps: docs/INFRASTRUCTURE.md.
 #
 # RUNTIME IDENTITY: the web service, worker pool, and Jobs all RUN AS the runtime service
 # account lingolinq-run@${GCP_PROJECT_ID}.iam.gserviceaccount.com (derived inline from
@@ -667,6 +672,7 @@ jobs:
           V_SES_EVENTS_QUEUE_URL: ${{ vars.APP_SES_EVENTS_QUEUE_URL }}
           V_WEB_CONCURRENCY: ${{ vars.APP_WEB_CONCURRENCY }}
           V_MAX_THREADS: ${{ vars.APP_MAX_THREADS }}
+          V_COPPA_OFFBOARDING_SWEEP: ${{ vars.APP_COPPA_OFFBOARDING_SWEEP_ENABLED }}
         run: |
           set -euo pipefail
           missing=""
@@ -779,6 +785,24 @@ jobs:
           ev="$ev,WEB_CONCURRENCY=${V_WEB_CONCURRENCY:-2}"
           [ -n "${V_MAX_THREADS:-}" ]            && ev="$ev,MAX_THREADS=$V_MAX_THREADS"
           echo "APP_ENV_VARS=$ev" >> "$GITHUB_ENV"
+          # COPPA offboarding sweep mode, for the scheduler Job only (never APP_ENV_VARS). A
+          # repository- or organization-level value is the FALLBACK for every environment (see the
+          # header), so the value must name the environment it is for: '<env>:report' or
+          # '<env>:true'. Refuse anything else rather than skip it, so a value meant for staging
+          # cannot reach production and a misplaced or mistyped value is seen before any deploy.
+          coppa_mode=""
+          if [ -n "${V_COPPA_OFFBOARDING_SWEEP:-}" ]; then
+            case "$V_COPPA_OFFBOARDING_SWEEP" in
+              "$ENV_NAME:report") coppa_mode=report ;;
+              "$ENV_NAME:true")   coppa_mode=true ;;
+              *)
+                echo "::error::APP_COPPA_OFFBOARDING_SWEEP_ENABLED resolved to a value in environment '$ENV_NAME' that is not '$ENV_NAME:report' or '$ENV_NAME:true'. Set it only in the environment it names, never at repository or organization scope."
+                exit 1 ;;
+            esac
+          fi
+          # The scheduler step applies it, reads it back and reports it; that step runs only when
+          # DEPLOY_WORKER is 'true', so nothing here claims the Job has it.
+          echo "SCHEDULER_COPPA_SWEEP_MODE=$coppa_mode" >> "$GITHUB_ENV"
           # The migrate Job keeps its boot-only env, plus the workers' namespace suffix: operators
           # run one-off rake tasks through it, and without the suffix every job they enqueued in
           # nonprod went to a namespace no worker reads (lingolinq_mobile#3). Omitted when blank,
@@ -1307,18 +1331,13 @@ jobs:
       # --task-timeout 3000s (50 min) keeps one dispatch inside its hourly slot.
       - name: Deploy scheduler Job (create or update)
         if: steps.guard.outputs.enabled == 'true' && steps.guard.outputs.deploy_worker == 'true'
-        env:
-          # Set only in the intended GitHub environment, never at repository scope
-          # (vars can fall back to repository variables). Leave unset to disable.
-          COPPA_SWEEP_MODE: ${{ vars.APP_COPPA_OFFBOARDING_SWEEP_ENABLED }}
         run: |
           set -euo pipefail
           scheduler_env_vars="RACK_ENV=production,RAILS_ENV=production,REDIS_TLS_VERIFY_HOSTNAME=false,$APP_ENV_VARS"
-          case "$COPPA_SWEEP_MODE" in
-            true|report) scheduler_env_vars+=",COPPA_OFFBOARDING_SWEEP_ENABLED=$COPPA_SWEEP_MODE" ;;
-            '') ;;
-            *) echo "::warning::Invalid APP_COPPA_OFFBOARDING_SWEEP_ENABLED; leaving the COPPA sweep disabled." ;;
-          esac
+          # Validated against this environment by the assemble step; empty means the sweep is off.
+          if [ -n "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
+            scheduler_env_vars+=",COPPA_OFFBOARDING_SWEEP_ENABLED=$SCHEDULER_COPPA_SWEEP_MODE"
+          fi
           gcloud run jobs deploy "$SCHEDULER_JOB" \
             --image "$IMAGE" \
             --region "$GCP_REGION" \
@@ -1337,6 +1356,16 @@ jobs:
             --memory 512Mi \
             --set-env-vars "$scheduler_env_vars" \
             --set-secrets "$BOOT_SECRETS,$NON_BOOT_SECRETS"
+          # First, before the step's other checks: the COPPA sweep mode on the Job must be the one the
+          # assemble step resolved (absent = off), and the mode it runs is reported even if a later
+          # check fails after this deploy.
+          sweep="$(gcloud run jobs describe "$SCHEDULER_JOB" --region "$GCP_REGION" --format=json \
+            | jq -r '.spec.template.spec.template.spec.containers[0].env[] | select(.name == "COPPA_OFFBOARDING_SWEEP_ENABLED") | .value // empty')"
+          if [ "$sweep" != "${SCHEDULER_COPPA_SWEEP_MODE:-}" ]; then
+            echo "::error::Scheduler Job $SCHEDULER_JOB has COPPA_OFFBOARDING_SWEEP_ENABLED='${sweep:-<unset>}', expected '${SCHEDULER_COPPA_SWEEP_MODE:-<unset>}'."
+            exit 1
+          fi
+          echo "::notice::Scheduler Job $SCHEDULER_JOB COPPA offboarding sweep mode (read back): ${sweep:-off}"
           # Read back what landed on the Job (assert-runtime-secrets.sh covers services and worker
           # pools only): every required secret must be present AND backed by a secretKeyRef.
           missing=""

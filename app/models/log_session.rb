@@ -1205,10 +1205,13 @@ class LogSession < ApplicationRecord
   end
 
   # The log read rule (User#logs_readable_by?) plus the reader's logging cutoff, which hides logs
-  # older than the cutoff. Used by logs#show and by reply quotes.
-  def readable_by?(reader, true_reader: reader, scopes: nil, logging_code: nil)
+  # older than the cutoff. Used by logs#show and by reply quotes. owner_sees_at_zero: the owner is
+  # not held to a 0-hour cutoff ("Don't Show Any Logs"), as in the logs list (logs_controller.rb:87);
+  # reply quotes pass it, logs#show does not.
+  def readable_by?(reader, true_reader: reader, scopes: nil, logging_code: nil, owner_sees_at_zero: false)
     return false unless self.user && self.user.logs_readable_by?(reader, true_reader: true_reader, scopes: scopes)
     cutoff = self.user.effective_logging_cutoff_for(reader, logging_code)
+    cutoff = nil if owner_sees_at_zero && cutoff == 0 && reader == self.user && true_reader == reader
     return false if cutoff && (!self.started_at || self.started_at < cutoff.hours.ago)
     true
   end
@@ -1277,12 +1280,32 @@ class LogSession < ApplicationRecord
     contact_written = prior_note.data['author_contact'].is_a?(Hash)
     return true if prior_author && prior_author == reader && true_reader == reader && !contact_written
     if prior_note.is_a?(LogSession)
-      prior_note.readable_by?(reader, true_reader: true_reader)
+      prior_note.readable_by?(reader, true_reader: true_reader, owner_sees_at_zero: true)
     else
       shared_with = (prior_note.data['share_user_ids'] || []).any? { |id| id == reader.global_id || id.to_s.start_with?("#{reader.global_id}x") }
       return true if true_reader == reader && shared_with
       !!(prior_note.user && prior_note.user.logs_readable_by?(reader, true_reader: true_reader))
     end
+  end
+
+  # Whether the quote saved on a reply (data['note']['prior'] and 'prior_contact', written by
+  # LogSession.message or by the app's note recorder) may be shown to reader now: the inbox
+  # (JsonApi::Alert) and the log page (JsonApi::Log). The saved prior_record_code names the quoted
+  # record. It can come from the client, so only a note or a shared sentence is looked up here
+  # (Webhook.find_record would constantize any class name). No reader, or a code that is not text,
+  # names anything else, or finds nothing, hides the quote.
+  def self.saved_quote_readable?(note, reader, true_reader: reader)
+    return false unless reader && note.data['note'].is_a?(Hash)
+    code = note.data['note']['prior_record_code']
+    return false unless code.is_a?(String)
+    klass, id = code.split(':', 2)
+    record = case klass
+      when 'LogSession' then LogSession.where(log_type: 'note').find_by_global_id(id)
+      when 'Utterance' then Utterance.find_by_global_id(id)
+    end
+    return false unless record
+    author = record.is_a?(Utterance) ? record.user : record.author
+    reply_quote_readable?(record, author, reader, true_reader: true_reader || reader)
   end
 
   def self.handle_alert(args)

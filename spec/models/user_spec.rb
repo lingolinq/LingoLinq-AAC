@@ -4080,10 +4080,13 @@ describe User, :type => :model do
       it "serves a contact's saved bucket avatar from this host in messages and alerts" do
         u = User.create
         d = Device.create(user: u)
+        # The quoted author shows only to a viewer who may read the quoted note (PR #1486), so the
+        # reply names a real earlier note and the owner reads it.
+        quoted = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier'}})
         contact_note = LogSession.create(user: u, author: u, device: d, log_type: 'note',
-          data: {'author_contact' => {'name' => 'Bob', 'image_url' => bucket_avatar(3)}, 'note' => {'text' => 'hello', 'prior_contact' => {'name' => 'Ann', 'image_url' => bucket_avatar(1)}}})
+          data: {'author_contact' => {'name' => 'Bob', 'image_url' => bucket_avatar(3)}, 'note' => {'text' => 'hello', 'prior_contact' => {'name' => 'Ann', 'image_url' => bucket_avatar(1)}, 'prior_record_code' => Webhook.get_record_code(quoted)}})
         expect(JsonApi::Alert.build_json(contact_note)['author']['image_url']).to eq('https://test.host/avatars/avatar-3.png')
-        expect(JsonApi::Alert.build_json(contact_note)['prior_author']).to eq({'name' => 'Ann', 'image_url' => 'https://test.host/avatars/avatar-1.png'})
+        expect(JsonApi::Alert.build_json(contact_note, permissions: u)['prior_author']).to eq({'name' => 'Ann', 'image_url' => 'https://test.host/avatars/avatar-1.png'})
         expect(JsonApi::Log.build_json(contact_note)['author']['contact']['image_url']).to eq('https://test.host/avatars/avatar-3.png')
         expect(contact_note.reload.data['author_contact']['image_url']).to eq(bucket_avatar(3)) # stored value untouched
       end
@@ -4154,20 +4157,25 @@ describe User, :type => :model do
         expect(session).to_not eq(false)
         expect(session.reload.data['note']['prior_contact']['image_url']).to eq("/avatars/avatar-#{sender.id % 10}.png")
 
-        sent = LogSession.process_new({'note' => {'text' => 'again', 'prior_contact' => {'name' => 'Ann', 'image_url' => 'https://staging.lingolinq.com/avatars/avatar-8.png'}}},
+        # The quote shows only to a viewer who may read the quoted note (PR #1486), so the client copy
+        # names the earlier note and the recipient reads it.
+        sent = LogSession.process_new({'note' => {'text' => 'again', 'prior_contact' => {'name' => 'Ann', 'image_url' => 'https://staging.lingolinq.com/avatars/avatar-8.png'}, 'prior_record_code' => Webhook.get_record_code(note)}},
           {user: recipient, author: sender, device: d})
         expect(sent.reload.data['note']['prior_contact']['image_url']).to eq('/avatars/avatar-8.png')
         JsonApi::Json.set_host('https://dev.lingolinq.com')
-        expect(JsonApi::Log.build_json(sent)['note']['prior_contact']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
-        expect(JsonApi::Alert.build_json(sent)['prior_author']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
+        expect(JsonApi::Log.build_json(sent, viewer: recipient)['note']['prior_contact']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
+        expect(JsonApi::Alert.build_json(sent, permissions: recipient)['prior_author']['image_url']).to eq('https://dev.lingolinq.com/avatars/avatar-8.png')
       end
 
       it "builds an alert whose note carries a prior_contact that is not a contact" do
         u = User.create
         d = Device.create(user: u)
+        # The quote shows only to a viewer who may read the quoted note (PR #1486), so each reply
+        # names a real earlier note and the owner reads it.
+        quoted = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier'}})
         ['x', ['a', 'b'], 7].each do |bad|
-          note = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'hello', 'prior' => 'earlier', 'prior_contact' => bad}})
-          json = JsonApi::Alert.build_json(note)
+          note = LogSession.create(user: u, author: u, device: d, log_type: 'note', data: {'note' => {'text' => 'hello', 'prior' => 'earlier', 'prior_contact' => bad, 'prior_record_code' => Webhook.get_record_code(quoted)}})
+          json = JsonApi::Alert.build_json(note, permissions: u)
           expect(json['prior']).to eq('earlier')
           expect(json['prior_author']).to eq(nil)
         end
@@ -5549,6 +5557,96 @@ describe User, :type => :model do
       bb = Board.find_by_global_id(u.settings['preferences']['home_board']['id'])
       expect(bb.parent_board).to eq(b1)
     end
+
+    # The org branch of links_copy_as_home (app/frontend/app/utils/edit_manager.js copy_board) saves
+    # preferences.home_board = {id, key, swap_library, shallow: true, copy: true, copy_from_org} on a
+    # plain user PUT. The member's chosen symbol library must reach copy_to_home_board, whether it
+    # runs inline or as a Progress job. Older clients send it as `swap_library`.
+    def org_member_with_public_home_board
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      member = User.create
+      o.add_user(member.user_name, false, false)
+      b1 = Board.create(user: manager, public: true)
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      [o, manager, member.reload, b1]
+    end
+
+    it "passes the symbol library a member picked for an org home board copy to copy_to_home_board" do
+      o, manager, member, b1 = org_member_with_public_home_board
+      libraries = []
+      allow(member).to receive(:copy_to_home_board) { |_hb, _updater, lib| libraries << lib; true }
+      allow(Progress).to receive(:schedule).and_wrap_original do |orig, *args, **kwargs|
+        libraries << args[4] if args[1] == :copy_to_home_board
+        args[1] == :copy_to_home_board ? Progress.create(settings: {}) : orig.call(*args, **kwargs)
+      end
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'swap_library' => 'arasaac',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => member})
+      expect(libraries).to eq(['arasaac'])
+    end
+
+    # Decision (Traci, 2026-12-07): the full copy runs as a background job with progress, never
+    # inside the PUT (Rack::Timeout is 16 s, config/initializers/rack_timeout.rb:1).
+    it "schedules the org home board copy as a Progress job for a non-default library instead of copying inline" do
+      o, manager, member, b1 = org_member_with_public_home_board
+      expect(member).to_not receive(:copy_to_home_board)
+      # stale_after (review M2): a dead job must not be handed back to re-picks for hours.
+      expect(Progress).to receive(:schedule).with(member, :copy_to_home_board, hash_including('id' => b1.global_id, 'shallow' => true, 'background' => true), manager.global_id, 'arasaac', for_user: member, stale_after: anything).and_return(Progress.create(settings: {}))
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'arasaac',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => member})
+    end
+
+    # Decision H1 (Traci, 2026-12-07): every account's preferred_symbols defaults to 'opensymbols'
+    # (user.rb preference_defaults), so 'opensymbols' counts as default: the linked shallow clone,
+    # inline, exactly as today. CHARACTERIZATION (passes before the fix).
+    ['opensymbols', 'original', 'default', nil, ''].each do |library|
+      it "keeps the inline shallow org home board copy for library #{library.inspect}" do
+        o, manager, member, b1 = org_member_with_public_home_board
+        expect(Progress).to_not receive(:schedule).with(member, :copy_to_home_board, anything, anything, anything, anything)
+        expect(member).to receive(:copy_to_home_board).and_return(true)
+        member.process({'preferences' => {'home_board' => {
+          'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => library,
+          'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+        }}}, {'updater' => member})
+      end
+    end
+
+    # Review M1: a premium library the member is not entitled to (board.rb:3010-3012: pcs and
+    # symbolstix need extras) counts as default. Only PURCHASED extras count: trial extras
+    # (subscription.rb:1075) end with the trial, and a full copy is permanent, so a trial account keeps
+    # the shallow clone (render-time substitution follows its current entitlement). With purchased
+    # extras, pcs is a real choice (RED before the fix); in trial only, it stays the inline shallow
+    # clone (GUARD: passes now, red if M1 is dropped).
+    it "schedules the full copy for pcs when the member has extras" do
+      o, manager, member, b1 = org_member_with_public_home_board
+      member.settings['subscription'] ||= {}
+      member.settings['subscription']['extras'] = {'enabled' => true}
+      member.save
+      expect(member.subscription_hash['extras_enabled']).to eq(true)
+      expect(member).to_not receive(:copy_to_home_board)
+      expect(Progress).to receive(:schedule).with(member, :copy_to_home_board, anything, manager.global_id, 'pcs', for_user: member, stale_after: anything).and_return(Progress.create(settings: {}))
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'pcs',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => member})
+    end
+
+    it "keeps the inline shallow clone for pcs when the member has only trial extras" do
+      o, manager, member, b1 = org_member_with_public_home_board
+      expect(member.subscription_hash['extras_enabled']).to eq(true)
+      expect((member.settings['subscription'] || {})['extras']).to eq(nil)
+      expect(Progress).to_not receive(:schedule).with(member, :copy_to_home_board, anything, anything, anything, anything)
+      expect(member).to receive(:copy_to_home_board).and_return(true)
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'pcs',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => member})
+    end
   end
 
   describe "copy_board_to_library" do
@@ -5719,6 +5817,360 @@ describe User, :type => :model do
       expect(ue).to_not eq(nil)
       expect(ue.settings['replaced_roots']).to_not eq(nil)
       expect(ue.settings['replaced_roots'][b1.global_id]).to_not eq(nil)
+    end
+
+    # A shallow clone reads the original's buttons, so it can never show another symbol library
+    # (Board#swap_images only runs inside copy_board_links). Decision (Traci, 2026-12-07): with a
+    # non-default library the org home-board pick makes a full copy and swaps it.
+    it "makes a full copy and swaps the library when a shallow copy asks for a non-default library" do
+      u = User.create
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      bi = ButtonImage.create
+      b1.process({'buttons' => [
+        {'id' => '1_2', 'label' => 'hat', 'image_id' => bi.global_id},
+      ]}, {})
+      expect(u).to receive(:copy_board_links) do |opts|
+        expect(opts[:old_board_id]).to eq(b1.global_id)
+        expect(opts[:swap_library]).to eq('arasaac')
+        # Copied AS THE MEMBER: BoardSetCopier (board_set_copier.rb:75) then copies only boards the
+        # member can view, never what only the owner can view.
+        expect(opts[:auth_user]).to eq(u)
+        {}
+      end
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, 'arasaac')).to eq(true)
+      home = Board.find_by_path(u.settings['preferences']['home_board']['id'])
+      expect(home.instance_variable_get('@sub_id')).to eq(nil)
+      expect(home.user).to eq(u)
+      expect(home.parent_board).to eq(b1)
+    end
+
+    # A private org home board (owned by a manager, organization.rb:2549-2557) is shared with the
+    # member first, as the shallow branch does today, and then copied as the member.
+    it "shares a private org home board with the member before copying it as the member for a non-default library" do
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      member = User.create
+      o.add_user(member.user_name, false, false)
+      b1 = Board.create(user: manager)
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      member.reload
+      expect(member).to receive(:copy_board_links) do |opts|
+        expect(opts[:auth_user]).to eq(member)
+        expect(opts[:swap_library]).to eq('arasaac')
+        share = UserLink.links_for(User.find(member.id)).detect{|l| l['type'] == 'board_share' && l['record_code'] == Webhook.get_record_code(b1) }
+        expect(share).to_not eq(nil)
+        expect(share['state']['include_downstream']).to eq(true)
+        expect(share['state']['allow_editing']).to_not eq(true)
+        {}
+      end
+      expect(member.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, manager.global_id, 'arasaac')).to eq(true)
+      home = Board.find_by_path(member.settings['preferences']['home_board']['id'])
+      expect(home.instance_variable_get('@sub_id')).to eq(nil)
+      expect(home.user).to eq(member)
+    end
+
+    # Decision (Traci, 2026-12-07): when protected vocabulary refuses the full copy
+    # (board_cloner.rb:28-33), fall back to today's shallow clone with original symbols, and leave no
+    # partial copies behind. GUARD: passes on current code (which always makes the shallow clone);
+    # it goes red if the fix drops the fallback.
+    it "falls back to the shallow clone when protected vocabulary refuses the full copy" do
+      u = User.create
+      u2 = User.create
+      vocab_owner = User.create
+      b1 = Board.create(user: u2, public: true)
+      b1.settings['protected'] = {'vocabulary' => true, 'vocabulary_owner_id' => vocab_owner.global_id}
+      b1.save
+      expect(b1.copyable_if_authorized?(b1.user)).to eq(false)
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, 'arasaac')).to eq(true)
+      expect(u.settings['preferences']['home_board']['id']).to eq("#{b1.global_id}-#{u.global_id}")
+      expect(Board.where(user_id: u.id).count).to eq(0)
+    end
+
+    # GUARD as above, for a protected SUB-board the member can view: BoardCloner raises inside
+    # BoardSetCopier after the root copy exists, so the fallback must decide before copying anything.
+    # A protected board is never public (probe 2026-12-07), so the realistic case is a private org home
+    # board whose manager-authored sub-board carries vocabulary protected for someone else; the deep
+    # share lets the member view it (sharing.rb:290-311).
+    it "falls back to the shallow clone, with no partial copies, when a protected sub-board refuses the full copy" do
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      u = User.create
+      o.add_user(u.user_name, false, false)
+      vocab_owner = User.create
+      b2 = Board.create(user: manager)
+      b2.settings['protected'] = {'vocabulary' => true, 'vocabulary_owner_id' => vocab_owner.global_id}
+      b2.save
+      b1 = Board.create(user: manager)
+      b1.settings['buttons'] = [{'id' => 1, 'label' => 'more', 'load_board' => {'id' => b2.global_id, 'key' => b2.key}}]
+      b1.save!
+      b1.track_downstream_boards!
+      expect(b1.settings['downstream_board_ids']).to eq([b2.global_id])
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      u = User.find(u.id)
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, manager.global_id, 'arasaac')).to eq(true)
+      expect(u.settings['preferences']['home_board']['id']).to eq("#{b1.global_id}-#{u.global_id}")
+      expect(Board.where(user_id: u.id).count).to eq(0)
+    end
+
+    # A member who already got the shallow clone (before the fix) and picks the board again must get
+    # the swapped copy. Today the "already home" early return matches the shallow clone, because
+    # global_id(true) drops the sub id (concerns/global_id.rb), and nothing is copied.
+    it "replaces a shallow-clone home of the same board with a swapped full copy for a non-default library" do
+      u = User.create
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, nil)).to eq(true)
+      expect(u.settings['preferences']['home_board']['id']).to eq("#{b1.global_id}-#{u.global_id}")
+
+      expect(u).to receive(:copy_board_links) do |opts|
+        expect(opts[:swap_library]).to eq('arasaac')
+        {}
+      end
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, 'arasaac')).to eq(true)
+      home = Board.find_by_path(u.settings['preferences']['home_board']['id'])
+      expect(home.instance_variable_get('@sub_id')).to eq(nil)
+      expect(home.parent_board).to eq(b1)
+      # The old shallow clone is not deleted: it stays remembered in replaced_roots (user.rb:4284-4290),
+      # which keeps it listed in the member's boards (boards_controller.rb:110-118).
+      expect(UserExtra.find_by(user: u).settings['replaced_roots'][b1.global_id]).to_not eq(nil)
+    end
+
+    # CHARACTERIZATION (passes before the fix): the default libraries keep the shallow clone.
+    # 'opensymbols' is every account's default preferred_symbols (decision H1); 'pcs' without extras
+    # on a trial-only account is a premium library it is not entitled to keep (review M1).
+    ['original', 'default', nil, '', 'opensymbols', 'pcs'].each do |library|
+      it "keeps the shallow clone for a shallow copy with library #{library.inspect}" do
+        u = User.create
+        u2 = User.create
+        b1 = Board.create(user: u2, public: true)
+        expect(u).to_not receive(:copy_board_links)
+        expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, library)).to eq(true)
+        expect(u.settings['preferences']['home_board']['id']).to eq("#{b1.global_id}-#{u.global_id}")
+      end
+    end
+
+    # Review M1, the other half: with extras, pcs makes the full copy. RED before the fix.
+    it "makes a full copy for pcs when the member has extras" do
+      u = User.create
+      u.settings['subscription'] ||= {}
+      u.settings['subscription']['extras'] = {'enabled' => true}
+      u.save
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      expect(u).to receive(:copy_board_links) do |opts|
+        expect(opts[:swap_library]).to eq('pcs')
+        {}
+      end
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, 'pcs')).to eq(true)
+      home = Board.find_by_path(u.settings['preferences']['home_board']['id'])
+      expect(home.instance_variable_get('@sub_id')).to eq(nil)
+    end
+
+    # Review M5: the REAL copier (no copy_board_links stub). After the manager's private org home board
+    # is shared with the member, the manager's own private sub-board IS copied; a third party's private
+    # board that only the manager can see is NOT (board_set_copier.rb:75 with auth_user = member;
+    # deep shares cover boards by the root's authors only, sharing.rb:290-311).
+    def private_org_board_with_sub_boards
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      member = User.create
+      o.add_user(member.user_name, false, false)
+      third = User.create
+      own_sub = Board.create(user: manager)
+      third_sub = Board.create(user: third)
+      third_sub.share_with(manager)
+      User.find(manager.id).update_available_boards
+      root = Board.create(user: manager)
+      root.settings['buttons'] = [
+        {'id' => 1, 'label' => 'mine', 'load_board' => {'id' => own_sub.global_id, 'key' => own_sub.key}},
+        {'id' => 2, 'label' => 'theirs', 'load_board' => {'id' => third_sub.global_id, 'key' => third_sub.key}}
+      ]
+      root.save!
+      root.track_downstream_boards!
+      o.process({'home_board_keys' => [root.key]}, {'updater' => manager})
+      expect(third_sub.reload.allows?(manager.reload, 'view')).to eq(true)
+      allow(Uploader).to receive(:default_images).and_return({})
+      [manager, User.find(member.id), root, own_sub, third_sub]
+    end
+
+    it "copies the manager's private sub-boards for the member after the share (real copier)" do
+      manager, member, root, own_sub, third_sub = private_org_board_with_sub_boards
+      expect(member.copy_to_home_board({'id' => root.global_id, 'shallow' => true}, manager.global_id, 'arasaac')).to eq(true)
+      home = Board.find_by_path(member.settings['preferences']['home_board']['id'])
+      expect(home.user_id).to eq(member.id)
+      expect(home.parent_board).to eq(root)
+      expect(Board.where(user_id: member.id, parent_board_id: own_sub.id).count).to eq(1)
+    end
+
+    it "does not copy a third party's private sub-board that only the manager can view (real copier)" do
+      manager, member, root, own_sub, third_sub = private_org_board_with_sub_boards
+      expect(member.copy_to_home_board({'id' => root.global_id, 'shallow' => true}, manager.global_id, 'arasaac')).to eq(true)
+      home = Board.find_by_path(member.settings['preferences']['home_board']['id'])
+      expect(home.instance_variable_get('@sub_id')).to eq(nil)
+      expect(Board.where(user_id: member.id, parent_board_id: third_sub.id).count).to eq(0)
+    end
+
+    # Decision H3: a start code's full copy runs after signup and must not replace a home board the
+    # person set while it ran ('only_if_unset', set by Organization.parse_activation_code). RED before
+    # the fix (today the job always writes the home board).
+    it "does not replace a home board set while an only_if_unset copy ran" do
+      u = User.create
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      chosen = Board.create(user: u)
+      job_copy = User.find(u.id)
+      u.settings['preferences']['home_board'] = {'id' => chosen.global_id, 'key' => chosen.key}
+      u.save
+      expect(job_copy).to receive(:copy_board_links).and_return({})
+      job_copy.copy_to_home_board({'id' => b1.global_id, 'shallow' => true, 'background' => true, 'only_if_unset' => true}, u2.global_id, 'arasaac')
+      expect(User.find(u.id).settings['preferences']['home_board']['id']).to eq(chosen.global_id)
+    end
+  end
+
+  # Dual review round 1 (docs/task-management/2026-12-07_org-home-board-library.md).
+  describe "org home board pick, dual review round 1" do
+    def round1_org_member
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      member = User.create
+      o.add_user(member.user_name, false, false)
+      b1 = Board.create(user: manager, public: true)
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      [o, manager, member.reload, b1]
+    end
+
+    def round1_pick(member, o, b1, library, updater = nil)
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => library,
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => updater || member})
+    end
+
+    def round1_scheduled_copy(member)
+      Progress.where(finished_at: nil).detect{|p| p.settings['method'].to_s == 'copy_to_home_board' && p.settings['id'] == member.id }
+    end
+
+    # Fix 1: the member-PUT job (User#process_home_board) runs for minutes; a home board chosen
+    # meanwhile must survive it, as the start-code job's only_if_unset already does. The job is run
+    # as the worker runs it (Progress.perform_action, arguments read back from the record).
+    it "keeps a home board chosen while the member-PUT copy job ran" do
+      o, manager, member, b1 = round1_org_member
+      round1_pick(member, o, b1, 'arasaac')
+      progress = round1_scheduled_copy(member)
+      expect(progress).to_not eq(nil)
+      chosen = Board.create(user: member)
+      later = User.find(member.id)
+      later.settings['preferences']['home_board'] = {'id' => chosen.global_id, 'key' => chosen.key}
+      later.save
+      allow_any_instance_of(User).to receive(:copy_board_links).and_return({})
+      Progress.perform_action(progress.id)
+      expect(User.find(member.id).settings['preferences']['home_board']['id']).to eq(chosen.global_id)
+      expect(progress.reload.settings['result']).to eq(false)
+    end
+
+    # Fix 1, the other half (CHARACTERIZATION): with nothing chosen meanwhile, the job stores its copy.
+    it "stores the member-PUT job's copy when the home board did not change while it ran" do
+      o, manager, member, b1 = round1_org_member
+      round1_pick(member, o, b1, 'arasaac')
+      progress = round1_scheduled_copy(member)
+      allow_any_instance_of(User).to receive(:copy_board_links).and_return({})
+      Progress.perform_action(progress.id)
+      home = Board.find_by_path(User.find(member.id).settings['preferences']['home_board']['id'])
+      expect(home.parent_board).to eq(b1)
+      expect(home.user_id).to eq(member.id)
+      expect(progress.reload.settings['result']).to eq(true)
+    end
+
+    # Fix 2: with a default library ('opensymbols' is every account's default) the shallow pick hands
+    # copy_to_home_board no library, as it did before this change (the org branch's library never
+    # arrived), so the reuse checks still match an existing unswapped copy ('original').
+    # Red on the round-2 code, which passed 'opensymbols' through and made a shallow clone instead.
+    it "reuses the member's existing unswapped copy for a default-library org pick" do
+      o, manager, member, b1 = round1_org_member
+      existing = b1.copy_for(member)
+      expect(existing.settings['swapped_library']).to eq(nil)
+      round1_pick(member, o, b1, 'opensymbols')
+      expect(User.find(member.id).settings['preferences']['home_board']['id']).to eq(existing.global_id)
+    end
+
+    # Fix 2 leaves the non-shallow path alone: it still passes the library it was given.
+    it "still passes the library to a non-shallow home board copy" do
+      o, manager, member, b1 = round1_org_member
+      libraries = []
+      allow(member).to receive(:copy_to_home_board) { |_hb, _updater, lib| libraries << lib; true }
+      member.process({'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'opensymbols',
+        'copy' => true, 'copy_from_org' => o.global_id
+      }}}, {'updater' => member})
+      expect(libraries).to eq(['opensymbols'])
+    end
+
+    # Fix 4 (Traci's rule): LessonPix is kept with purchased extras OR the member's own LessonPix
+    # account, also during a trial (every trialing account has extras_enabled, and
+    # Uploader.lessonpix_credentials then answers with the platform account, not the member's).
+    def round1_own_lessonpix(user)
+      template = UserIntegration.create(template: true, integration_key: 'lessonpix', settings: {'name' => 'LessonPix'})
+      UserIntegration.create(user: user, template_integration: template, settings: {'user_settings' => {'username' => {'value' => 'testpix'}}})
+    end
+
+    it "keeps lessonpix for a trialing member with their own LessonPix account" do
+      u = User.create
+      expect(u.subscription_hash['extras_enabled']).to eq(true)
+      expect((u.settings['subscription'] || {})['extras']).to eq(nil)
+      round1_own_lessonpix(u)
+      expect(u.home_copy_library('lessonpix')).to eq('lessonpix')
+    end
+
+    it "does not keep lessonpix for a trialing member without their own LessonPix account" do
+      u = User.create
+      expect(u.subscription_hash['extras_enabled']).to eq(true)
+      expect(u.home_copy_library('lessonpix')).to eq(nil)
+    end
+
+    it "keeps lessonpix for a member with purchased extras" do
+      u = User.create
+      u.settings['subscription'] ||= {}
+      u.settings['subscription']['extras'] = {'enabled' => true}
+      u.save
+      expect(u.home_copy_library('lessonpix')).to eq('lessonpix')
+    end
+
+    # Fix 6: the copy is authorized as the member (auth_user), but PaperTrail records who asked for it.
+    it "records who requested a member-PUT copy in the job's arguments" do
+      o, manager, member, b1 = round1_org_member
+      round1_pick(member, o, b1, 'arasaac')
+      progress = round1_scheduled_copy(member)
+      expect(progress.settings['arguments'][0]['requested_by']).to eq(member.global_id)
+    end
+
+    it "attributes the copy to the requester in PaperTrail while copying as the member" do
+      u = User.create
+      sup = User.create
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      expect(u).to receive(:copy_board_links) do |opts|
+        expect(opts[:auth_user]).to eq(u)
+        expect(opts[:user_for_paper_trail]).to eq("user:#{sup.global_id}")
+        {}
+      end
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true, 'requested_by' => sup.global_id}, u2.global_id, 'arasaac')).to eq(true)
+    end
+
+    it "attributes the copy to the member in PaperTrail when no requester is named" do
+      u = User.create
+      u2 = User.create
+      b1 = Board.create(user: u2, public: true)
+      expect(u).to receive(:copy_board_links) do |opts|
+        expect(opts[:auth_user]).to eq(u)
+        expect(opts[:user_for_paper_trail]).to eq("user:#{u.global_id}")
+        {}
+      end
+      expect(u.copy_to_home_board({'id' => b1.global_id, 'shallow' => true}, u2.global_id, 'arasaac')).to eq(true)
     end
   end
 

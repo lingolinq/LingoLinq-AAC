@@ -53,31 +53,27 @@ $bp-shadow-card-hover: 0 8px 20px rgba($la-navy, 0.10);
 $bp-target: 44px;
 
 /* --------------------------------------------------------------
-   0. Shell background stability
+   0. Shell background: none of its own
    --------------------------------------------------------------
-   The page background visibly CHANGED when switching Compact <-> Detailed. It is not a
-   toggle bug: the background declaration is byte-identical in both states (verified —
-   same image, size and colour). `.md-shell`'s mesh is six radial-gradients positioned in
-   PERCENTAGES, and the shell's height is content-driven — measured 1269px in compact vs
-   2550px in detailed. Percentage positions resolve against the painting area, so the
-   whole mesh re-positions and re-stretches when the list gets shorter.
-   `background-attachment: fixed` resolves that area against the VIEWPORT instead, so the
-   mesh is identical regardless of how tall the content is.
-   SCOPED TO THIS PAGE: fixed attachment is known to be expensive to repaint while
-   scrolling on some mobile browsers, so it is not applied app-wide — only here, where a
-   control flips the content height dramatically in place.
+   ONE BACKGROUND FOR THE WHOLE PAGE (2026-12-04, requested: "the board picker page needs to
+   have the same background showing on the whole page (it now shows several)"). The page had
+   three: `#within_ember`'s full-viewport mesh (app.scss, `#within_ember:has(.page-footer)
+   :has(.md-shell--board-picker)`), `#content`'s flat `--md-bg` over it, and this shell's own
+   copy of the mesh over that, starting below the account menu. The shell is now transparent
+   and `#content` is too on this page (app.scss, `#within_ember #content:has(.md-shell)`), so
+   the viewport mesh is the one background everywhere.
+   This used to set `background-attachment: fixed` so the shell's mesh held still when Compact
+   <-> Detailed changed the content height. The viewport mesh is `position: fixed` on the
+   footer layout, so it already does not move with the content.
 
    `!important` IS REQUIRED here, not decoration: `.md-shell`'s background is declared as
-   an `!important` SHORTHAND (app.scss ~44170), and a shorthand resets every sub-property
-   — so it sets `background-attachment: scroll !important` and silently outranked a plain
-   longhand. Verified: without it the computed value stayed `scroll`.
+   an `!important` SHORTHAND (app.scss ~44170).
 
    SPECIFICITY IS ALSO REQUIRED: this partial is `@use`d, so it emits BEFORE app.scss. At
    equal specificity (0,1,0) with both sides `!important`, source order decided and
-   app.scss still won — verified, the computed value stayed `scroll` even with the flag.
-   `.md-shell.md-shell--board-picker` is (0,2,0) and wins outright. */
+   app.scss still won. `.md-shell.md-shell--board-picker` is (0,2,0) and wins outright. */
 .md-shell.md-shell--board-picker {
-  background-attachment: fixed !important;
+  background: transparent !important;
 }
 
 /* --------------------------------------------------------------
@@ -856,6 +852,12 @@ $bp-target: 44px;
 }
 
 @media (max-width: 900px) {
+  /* 24px LESS ABOVE THE CARD ONCE THE ACCOUNT RAIL IS A DROPDOWN (2026-12-04, requested).
+     The space below the "Account menu" button was the rail's 20px bottom margin plus the
+     shell's 30px nav clearance (app.scss, `.ll-appshell.ll-appshell--no-nav`, 3rem), 50px
+     at 440. Set on this shell itself, so it replaces the inherited value for this page only
+     and the one padding declaration (`.ll-appshell .md-shell`) is unchanged. */
+  .md-shell.md-shell--board-picker { --ll-nav-clearance: 6px; }
   .bp-toolbar__controls { width: 100%; }
   /* Search takes the slack once the toolbar wraps, up to its own ceiling — the
      switcher stays its natural size at the right end of the row. */

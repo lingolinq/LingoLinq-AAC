@@ -2,6 +2,28 @@ require 'spec_helper'
 
 describe Progress, :type => :model do
   describe "permissions" do
+    let(:owner) { User.create }
+    def owned(method)
+      Progress.create(settings: {'class' => 'User', 'method' => method, 'for_user_global_id' => owner.global_id})
+    end
+
+    it "lets the user it was scheduled for view it, and nobody else" do
+      p = owned('generate_export')
+      expect(p.allows?(owner, 'view')).to eq(true)
+      expect(p.allows?(User.create, 'view')).to eq(false)
+      expect(p.allows?(nil, 'view')).to eq(false)
+    end
+
+    # #1143: a supervisor setting a new communicator's home board waits for that board's signup copy. Only the copy
+    # job: its progress carries state and a true/false result. Exports and the like stay the owner's alone.
+    it "lets a supervisor view the communicator's signup copy job, and only that kind of job" do
+      sup = User.create
+      User.link_supervisor_to_user(sup, owner, nil, 'edit')
+      owner.reload
+      expect(owned('copy_board_to_library').allows?(sup, 'view')).to eq(true)
+      expect(owned('generate_export').allows?(sup, 'view')).to eq(false)
+      expect(owned('copy_board_to_library').allows?(User.create, 'view')).to eq(false)
+    end
   end
   
   describe "global_id (overrides standard global_id)" do
@@ -114,6 +136,26 @@ describe Progress, :type => :model do
       p = Progress.schedule(u, :touch, true, false)
       expect(Worker.scheduled_for?('priority', Progress, :perform_action, p.id)).to eq(true)
       expect(p.settings).to eq({'class' => 'User', 'id' => u.id, 'method' => 'touch', 'arguments' => [true, false], 'for_user_global_id' => nil, 'state' => 'pending'})
+    end
+
+    # Review M2 (docs/task-management/2026-12-07_org-home-board-library.md): the org home-board copy job
+    # is reused while it runs, but a job older than stale_after is treated as dead, so a re-pick gets a
+    # new job instead of the dead one for up to 4 hours.
+    it "reuses a running job younger than stale_after and schedules a new one past it" do
+      u = User.create
+      fresh = Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)
+      expect(Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)).to eq(fresh)
+      fresh.update_columns(created_at: 31.minutes.ago, started_at: 31.minutes.ago)
+      again = Progress.schedule(u, :touch, true, for_user: u, stale_after: 30.minutes)
+      expect(again).to_not eq(fresh)
+    end
+
+    # Without stale_after the existing 4-hour window is unchanged. CHARACTERIZATION.
+    it "keeps reusing a started job for hours when no stale_after is given" do
+      u = User.create
+      first = Progress.schedule(u, :touch, true, for_user: u)
+      first.update_columns(created_at: 2.hours.ago, started_at: 2.hours.ago)
+      expect(Progress.schedule(u, :touch, true, for_user: u)).to eq(first)
     end
   end
 
