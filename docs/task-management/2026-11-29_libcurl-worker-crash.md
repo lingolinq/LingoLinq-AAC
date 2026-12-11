@@ -5,7 +5,9 @@ Found while diagnosing the 503s Scot saw on dev during the #1399 click-test (PR 
 
 ## Status
 
-Option B (dev-only thread test): PR #1476 open, three review rounds done. The dev variables are not set yet. The counts in the next section are from 11-29/11-30 and are superseded by the 12-04 census below (66 crashes, 60 in `extra_data.rb:253`).
+Root cause found and reproduced 2026-12-10 (last section). The fix is in `lib/safe_http.rb`, on branch
+`traci/fix/pinned-request-url-crash`. The thread test (option B) ended early and inconclusive; the Typhoeus/Ethon upgrade
+(option C) is not needed for this crash. Earlier sections are kept as the record of what was tried.
 
 ## Evidence (CONFIRMED from logs, read-only)
 
@@ -391,3 +393,54 @@ Request counts from `run.googleapis.com/request_count`, crashes from the `[BUG]`
   with each other; each is compared with its own baseline.
 - Dev had several near-idle days (11-30 to 12-03: 364 to 1,011 requests). Such days add little expected count and are
   not counted toward the "3 typical days" condition.
+
+## 2026-12-10: root cause, reproduction and fix
+
+**Thread test result (option B).** The dev variables were removed between 2026-12-08 03:26 and 19:51 UTC and dev went back
+to 2x5 at 20:02. Counted window on 3x1 (12-06 06:02 to 12-08 20:02 UTC): 1 crash in 3,387 requests, 1.88 expected:
+inconclusive. A 20,000-request synthetic load on 3x1 (read-only button-set fetches, one test account) had no crash.
+
+**Where it dies (CONFIRMED).** 80 crashes on dev and staging from 11-15 to 12-08 all have the same three libcurl frames. With
+Debian's symbols for `libcurl4 7.88.1-10+deb12u15` they are `multi_runsingle` -> `Curl_pretransfer` ->
+`Curl_loadhostpairs` (`hostip.c:1081`), which walks the `CURLOPT_RESOLVE` list. The crashing requests never set that
+list. Only `SafeHttp` does (`lib/safe_http.rb`, `build_resolve_slist`), as memory Ruby frees with the request.
+
+**How a stale list gets there (CONFIRMED).**
+1. `Typhoeus::Request#url` (1.5.0, `request.rb:129`) takes a curl handle from the shared pool, sets all the request's
+   options on it, pins included, reads the URL and returns the handle to the pool without performing it.
+2. libcurl clears its pointer to the list only when a transfer reads the whole list successfully. `curl_easy_reset` does
+   not clear it.
+3. The image proxy calls `request.url` on a pinned request whenever it refuses a file
+   (`search_controller.rb:450`, "File not retrieved, status 403 for ..."): 2,799 times on nonprod from 11-26 to 12-10.
+4. Ruby frees the list. The next fetch to take that handle without pins of its own reads freed memory. That is usually
+   the stored-button fetch (`extra_data.rb:253`), which is why it looked like the culprit.
+68 of the 80 crashes had a proxy error on the same instance in the 10 minutes before. That share has no base rate beside
+it, and the other 12 are not individually explained (a poisoned handle can wait longer than 10 minutes).
+
+**Why earlier reproductions found nothing.** They ran the crashing call sites, not the proxy. Nothing in them poisoned a
+handle. Threads only change how often it happens.
+
+**Reproduction** (loopback server, local libcurl 8.5.0). Refused pinned request, garbage collection, plain fetch:
+with `request.url`, 3 of 3 runs crashed; without it, 0 of 3. Through the app's own `SafeHttp`: before the fix 3 of 3 runs
+failed (1 segfault, 2 fetches broken by the corrupted list); after, 3 of 3 clean over 200 rounds each.
+
+**Candidates**
+- A. Upgrade to Typhoeus 1.8 / Ethon 0.19 (option C). Its `#url` no longer sets the pins; 3 of 3 runs clean. Rejected for this
+  fix: it changes behaviour under every outbound call (fork safety, raised option errors, multipart uploads, callbacks).
+- B. Change the proxy's line to `request.base_url`. Works, but the next caller of `#url` brings the crash back.
+- C. **Chosen:** `SafeHttp.build_typhoeus_request` gives its request a `url` that returns the URL without a handle. One
+  place, covers both callers (the proxy and `obf_get_url_hardening.rb:23`), and the error text is unchanged.
+
+**Test:** `spec/lib/safe_http_spec.rb`, "answers url without using a pooled curl handle". Fails with the fix reverted.
+The wider related set has the same 22 failures with and without the fix (local credentials make specs reach for S3).
+
+**Second way in, found in review and fixed here:** a pin libcurl cannot parse (a port above 65535) also leaves the pointer
+set, and that handle does go back to the pool. `resolve_pins` now refuses such a port; its spec fails without the check.
+
+**Not covered:** `SafeHttp.get/head/post` go through `Typhoeus.get` and so on, whose `response.request.url` has the same
+trap; nothing in the app calls it.
+
+**After it ships:** crashes on dev and staging should stop. Read it per request, as in the round-4 rule.
+
+**Follow-up (not in this PR):** the proxy's download has no timeout. On 12-08 one hung for 300 s on dev, and
+`rack-timeout` cannot interrupt libcurl, so it held a worker the whole time.

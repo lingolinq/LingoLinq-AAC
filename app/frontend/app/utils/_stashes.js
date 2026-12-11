@@ -491,7 +491,7 @@ var stashes = EmberObject.extend({
           timestamp: timestamp,
           user_id: user_id,
           geo: geo,
-          utterance: obj
+          utterance: Object.assign({}, obj, {buttons: (obj.buttons || []).map(function(b) { return without_device_addresses(b); })}) // no device addresses leave the device (utils/device_address.js)
         };
       } else if(obj.button_id) {
         log_event = {
@@ -499,7 +499,7 @@ var stashes = EmberObject.extend({
           timestamp: timestamp,
           user_id: user_id,
           geo: geo,
-          button: obj
+          button: without_device_addresses(obj) // a copy: the press object keeps its device copies (utils/device_address.js)
         };
         stashes.notify_observers(obj);
       } else if(obj.tallies || (obj.assessment && obj.assessment.tallies)) {
@@ -894,3 +894,4 @@ function keep_offline_goal_fields(log_event, obj) {
 
 export default stashes_export;
 import { same_person } from './backend_user_id';
+import { without_device_addresses } from './device_address';

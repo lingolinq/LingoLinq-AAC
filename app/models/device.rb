@@ -68,8 +68,10 @@ class Device < ApplicationRecord
     self.device_key == 'default' && self.system_generated?
   end
   
+  # Removed from the user's device list. One that holds a sign-in is not hidden, so
+  # signing in again on a removed device brings it back where it can be removed again.
   def hidden?
-    !!self.settings['hidden']
+    !!self.settings['hidden'] && (self.settings['keys'] || []).empty?
   end
   
   def disabled?

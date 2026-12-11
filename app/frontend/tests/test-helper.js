@@ -186,6 +186,8 @@ import 'frontend/tests/unit/routes/board-cold-boot-view-test';
 import 'frontend/tests/unit/controllers/application-beta-feedback-off-boards-test';
 import 'frontend/tests/unit/serializers/board-key-save-test';
 import 'frontend/tests/unit/controllers/board-save-by-address-test';
+import 'frontend/tests/unit/components/beta-feedback-form-recording-test';
+import 'frontend/tests/integration/components/beta-feedback-recording-control-test';
 /* eslint-enable ember/no-test-import-export */
 
 // loadTests: false — we already pre-loaded all test modules above

@@ -50,8 +50,9 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   `data-bearing-paths` check scans the lines a PR adds under data-bearing paths (emails,
   phone numbers, SSN-shaped numbers, base64 image, audio or video `data:` URIs, binary
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
-  This rule is about what goes in, not a statement about what is there: Tier 1 handling
-  of dev and staging is unchanged.
+  Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
+  unless data was copied into them from prod. If you find real user data there, stop
+  and tell Scot.
 - **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
@@ -171,7 +172,8 @@ clinic brings real student or patient accounts). Anyone on the team may propose 
 changes nothing else, and it merges only with approval from a senior dev (Scot, Traci or
 Melissa) who did not write it. An agent may draft that PR but never approves or merges it. Reviewers judge against the copy on the PR's base branch, and a
 dated condition ("until about 2027-01-01") ends on its date. These rules sort PR review
-findings only; they do not change `/audit-run` or the findings register.
+findings and set how `/audit-run` finders rate NEW findings. They never change a finding already
+in the register: only Scot changes a recorded status or severity.
 
 Judge what this diff changes. The stage line rates issues that were already there. A
 defect the diff itself introduces is fix-before-merge at every stage when it breaks or

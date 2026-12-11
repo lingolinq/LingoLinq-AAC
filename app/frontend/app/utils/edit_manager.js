@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons } from './edit_snapshots';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1319,7 +1319,7 @@ var editManager = EmberObject.extend({
       }
       clone_state.push(arr);
     }
-    return clone_state;
+    clone_state.board_buttons = snapshot_board_buttons(board); return clone_state; // undo/redo put board.buttons back (utils/edit_snapshots.js)
   },
   undo: function() {
     if(!this.controller) { return; }
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1703,7 +1703,7 @@ var editManager = EmberObject.extend({
     var new_id;
     var update_buttons = ready_for_update.then(function(board) {
       new_id = board.add_button(button);
-      return board.save();
+      return board.save().then(function(saved) { boardDetailCache.invalidate_board(board); return saved; }); // the folder changed: drop its cached copy (routes/user/board-alt.js:43-46)
     });
 
     return update_buttons.then(function(board) {
@@ -3060,5 +3060,6 @@ editManager.set_auto_symbol_status = function(button, status) {
 
 export default editManager;
 import { with_device_sound } from './playback_sound';
+import boardDetailCache from './board_detail_cache'; // last, so the lint baseline rows above keep their lines
 import { copy_progress_report } from './copy_status_text';
 import { finish_org_home_copy } from './org_home_copy';

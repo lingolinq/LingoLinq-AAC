@@ -1,0 +1,6 @@
+{{#if this.recording.isRecording}}
+  <span class="sr-only" role="status">{{t "Recording..." key="beta_feedback_recording_in_progress"}}</span>
+  <button type="button" class="ll-recording-control" aria-label={{t "Stop recording" key="beta_feedback_recording_stop"}} title={{t "Stop recording" key="beta_feedback_recording_stop"}} {{on "click" this.onStop}}>
+    <span class="ll-recording-control__stop" aria-hidden="true"></span>
+  </button>
+{{/if}}

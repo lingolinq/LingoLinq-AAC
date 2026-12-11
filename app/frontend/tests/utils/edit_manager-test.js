@@ -19,6 +19,7 @@ import modal from '../../utils/modal';
 import stashes from '../../utils/_stashes';
 import contentGrabbers from '../../utils/content_grabbers';
 import persistence from '../../utils/persistence';
+import boardDetailCache from '../../utils/board_detail_cache';
 import progress_tracker from '../../utils/progress_tracker';
 import LingoLinq from '../../app';
 import EmberObject, { observer, set as emberSet } from '@ember/object';
@@ -1162,6 +1163,33 @@ describe('editManager', function() {
         });
       });
 
+      // The target folder is saved here, so its copy in the in-memory board cache is out of date; both pages read that
+      // cache first on the next open (routes/user/board-alt.js:43-46, routes/user/board-detail.js:145-146).
+      it("should drop the target folder's copy from the board cache after saving it", function() {
+        editManager.setup(board);
+        boardDetailCache.clear();
+        boardDetailCache.set({id: 'a/b', key: 'a/b', buttons: []});
+        boardDetailCache.set({id: '1_99', key: 'example/other', buttons: []});
+        var saved = false;
+        prepareMoveTargetBoard('a/b', {
+          permissions: {edit: true},
+          onSave: function() { saved = true; }
+        });
+
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var done = false;
+        editManager.move_button(a.get('id'), b.get('id')).then(function() { done = true; });
+        waitsFor(function() { return saved && done; });
+        runs(function() {
+          expect(boardDetailCache.peek('a/b')).toEqual(null);
+          expect(!!boardDetailCache.peek('example/other')).toEqual(true);
+          boardDetailCache.clear();
+        });
+      });
+
       it("should fail if the user has no view permissions", function() {
         editManager.setup(board);
         var matched = false;
@@ -1437,6 +1465,59 @@ describe('editManager', function() {
       expect(editManager.get('future').length).toEqual(0);
     });
 
+    // change_button also writes each edit into board.buttons, which Modern's shift observer reads back
+    // over ordered_buttons (controllers/user/board-detail.js _apply_shift_to_ordered_buttons), so undo
+    // and redo must put board.buttons back too (docs/task-management/2026-12-06_editor-undo-save.md).
+    describe("board.buttons follows undo and redo", function() {
+      var labelOf = function(list, id) {
+        var found = (list || []).find(function(b) { return String(b.id) === String(id); });
+        return found ? found.label : 'missing';
+      };
+      var start = function(buttons) {
+        editManager.setup(board);
+        board.set('model.buttons', buttons.map(function(b) { return Object.assign({}, b); }));
+        board.set('ordered_buttons', [buttons.map(function(b) { return Button.create(Object.assign({}, b)); })]);
+      };
+
+      it("puts back a changed label, and redo brings it back", function() {
+        start([{id: 1, label: 'apple'}, {id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: 'dogx'});
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dogx');
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+        expect(board.get('ordered_buttons')[0][1].get('label')).toEqual('dog');
+        editManager.redo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dogx');
+        expect(labelOf(board.get('model.buttons'), 1)).toEqual('apple');
+      });
+
+      it("puts back a cleared label", function() {
+        start([{id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: ''});
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+      });
+
+      it("takes away a label added to a button that had none", function() {
+        start([{id: 4}]);
+        editManager.change_button(4, {label: 'cup'});
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual(undefined);
+      });
+
+      it("does not share objects between board.buttons and the stored copies", function() {
+        start([{id: 4, label: 'dog'}]);
+        editManager.change_button(4, {label: 'dogx'});
+        editManager.undo();
+        // focusing a label field starts a new undo step (components/label-field.js handleFocusIn)
+        editManager.clear_text_edit();
+        editManager.change_button(4, {label: 'dogz'});
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+      });
+    });
+
     // A picture or sound still uploading when the person presses undo or redo (utils/pending_media.js).
     describe("during an upload", function() {
       afterEach(function() { reset_pending_media(); });
@@ -1473,6 +1554,21 @@ describe('editManager', function() {
         editManager.redo();
         expect(current(9302).get('label')).toEqual('dog');
         expect(current(9302).get('image_id')).toEqual('img_new');
+      });
+
+      it("puts a picture that lands after undo into board.buttons when redo brings it back", function() {
+        editManager.setup(board);
+        board.set('model.buttons', [{id: 9304, label: 'cat', image_id: 'img_old'}]);
+        board.set('ordered_buttons', [[Button.create({id: 9304, label: 'cat', image_id: 'img_old'})]]);
+        editManager.change_button(9304, {label: 'dog'});
+        var token = begin_pending_media(current(9304), 'pending_image', 'user');
+        editManager.undo();
+        editManager.change_button(9304, {image_id: 'img_new', _media_landing: token});
+        finish_pending_media(token, 'landed');
+        editManager.redo();
+        var raw = board.get('model.buttons')[0];
+        expect(raw.label).toEqual('dog');
+        expect(raw.image_id).toEqual('img_new');
       });
 
       it("lets undo take the landed picture back off", function() {
