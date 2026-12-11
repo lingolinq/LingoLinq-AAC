@@ -1406,3 +1406,79 @@ describe('speecher speak_audio in a sentence replay', function() {
     });
   });
 });
+
+// Own describe, at the end of the file, so the line-anchored lint baseline holds
+describe('speecher speak_text in a sentence replay', function() {
+  var words;
+  beforeEach(function() {
+    speecher.appState = app_state;
+    speecher.register_services(app_state, null, stashes, null);
+    speecher.audio = {};
+    speecher.speaks = [];
+    speecher.speaking = false;
+    speecher.speaking_from_collection = false;
+    speecher.last_spoken_text = speecher.speak_pending_text = null;
+    speecher.last_spoken_text_time = speecher.speak_pending_time = 0;
+    speecher.last_utterance = null;
+    capabilities.output = capabilities.output || {};
+    stub(capabilities.output, 'set_target', function() { return RSVP.resolve(); });
+    words = [];
+    var scope = {};
+    window.polyfillSpeechSynthesis(scope);
+    speecher.scope = scope;
+    stub(scope.speechSynthesis, 'speak', function(u) {
+      words.push(u.text);
+      u.trigger('end');
+    });
+  });
+
+  afterEach(function() {
+    try { speecher.stop('all'); } catch (e) { /* mid-teardown */ }
+    speecher.scope = window;
+    speecher.speaking_from_collection = null;
+    speecher.audio = {};
+    speecher.last_utterance = null;
+    speecher.last_spoken_text = speecher.speak_pending_text = null;
+    speecher.last_spoken_text_time = speecher.speak_pending_time = 0;
+  });
+
+  // Tapping "go" and pressing the sentence bar within a second asks for the same text twice. speak_text's
+  // duplicate-tap check must not drop the queue's own request: the queue never advanced, so speaking_from_collection
+  // stayed set and every later button tap was silent (#1422 fixed the same stall for recorded sounds).
+  it("should speak a sentence matching a word just spoken, then let the next button speak", function() {
+    // The word was just tapped, and has finished
+    speecher.last_spoken_text = speecher.speak_pending_text = 'go';
+    speecher.last_spoken_text_time = speecher.speak_pending_time = (new Date()).getTime();
+    var next_id = speecher.speak_id;
+    speecher.speak_text('go');
+    expect(speecher.speak_id).toEqual(next_id); // a duplicate tap is still dropped
+    speecher.speak_collection([{text: 'go'}], 'utterance-1');
+    waitsFor(function() { return words.length == 1 && !speecher.speaking_from_collection; });
+    runs(function() {
+      expect(words).toEqual(['go']);
+      speecher.speak_text('stop');
+    });
+    waitsFor(function() { return words.length == 2; });
+    runs(function() {
+      expect(words).toEqual(['go', 'stop']);
+    });
+  });
+
+  // A picture button with a blank label adds an entry with nothing to say
+  it("should let the next button speak after a sentence that ends with nothing to say", function() {
+    speecher.speak_collection([{text: ''}], 'utterance-3');
+    speecher.speak_text('stop');
+    waitsFor(function() { return words.length == 1; });
+    runs(function() {
+      expect(words).toEqual(['stop']);
+    });
+  });
+
+  it("should speak the same word twice in one sentence", function() {
+    speecher.speak_collection([{text: 'go'}, {text: 'go'}], 'utterance-2');
+    waitsFor(function() { return words.length == 2 && !speecher.speaking_from_collection; });
+    runs(function() {
+      expect(words).toEqual(['go', 'go']);
+    });
+  });
+});

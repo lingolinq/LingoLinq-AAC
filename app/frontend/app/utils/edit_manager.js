@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons } from './edit_snapshots';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1319,7 +1319,7 @@ var editManager = EmberObject.extend({
       }
       clone_state.push(arr);
     }
-    return clone_state;
+    clone_state.board_buttons = snapshot_board_buttons(board); return clone_state; // undo/redo put board.buttons back (utils/edit_snapshots.js)
   },
   undo: function() {
     if(!this.controller) { return; }
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },

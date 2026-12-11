@@ -159,6 +159,14 @@ module.exports = defineConfig({
       testMatch: /save-waits\.spec\.js/,
       use: { ...devices['Desktop Chrome'] },
     },
+    // Board editor Undo changes what Save stores. Same synthetic users as save-waits
+    // (e2e/support/users-save-waits.rb), so it needs no setup project.
+    {
+      name: 'editor-undo',
+      testMatch: /editor-undo\.spec\.js/,
+      timeout: 180_000,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // The offline board sync (#1322 and the sync proposal) on every platform: e2e/sync.spec.js has the setup.
     // PCs:
     syncProject('sync-desktop-chrome', { ...devices['Desktop Chrome'] }),
