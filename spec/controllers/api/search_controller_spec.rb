@@ -423,6 +423,37 @@ describe Api::SearchController, :type => :controller do
       expect(JSON.parse(response.body)['error']).to eq('Download did not finish (recv_error)')
     end
 
+    # 504, not 400: a sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+    it "should report a download that ran out of time part way as a timeout" do
+      token_user
+      stub_proxy_request(body: '0123456789', return_code: :operation_timedout)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should report a server that never answered as a timeout" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :operation_timedout))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should still answer 400 when the server could not be reached" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :couldnt_connect))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(400)
+      expect(JSON.parse(response.body)['error']).to eq('Bad file, 0')
+    end
+
     it "should accept a download that finished" do
       token_user
       stub_proxy_request(return_code: :ok)
