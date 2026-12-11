@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -73,7 +73,7 @@ var editManager = EmberObject.extend({
 
   setup: function(board, appState, persistence, stashes) {
     editManager.Button = Button;
-    this.controller = board;
+    if(this.controller !== board) { this.auto_image_words = {}; } this.controller = board;
     this.appState = appState;
     this.persistence = persistence;
     this.stashes = stashes;
@@ -225,7 +225,7 @@ var editManager = EmberObject.extend({
     };
   },
   overlay_button_from: function(button, board) {
-    return editManager.Button.create({
+    return with_device_sound(editManager.Button.create({ // keeps the device copy of the sound (utils/playback_sound.js)
       overlay: true,
       board: board,
       id: button.get('id'),
@@ -233,7 +233,7 @@ var editManager = EmberObject.extend({
       image_id: button.get('image_id'),
       sound_id: button.get('sound_id'),
       part_of_speech: button.get('part_of_speech')
-    });
+    }), button);
   },
   parse_rules: function(str) {
     var lines = str.split(/\n/);
@@ -1230,7 +1230,7 @@ var editManager = EmberObject.extend({
       'history': [],
       'future': []
     });
-    this.lastChange = {};
+    this.lastChange = {}; this.dialog_edit = null; // utils/dialog_edit.js
     this.bogus_id_counter = 0;
     if(this.controller && this.controller.get('ordered_buttons')) {
       var neg_ids = [0];
@@ -1264,12 +1264,12 @@ var editManager = EmberObject.extend({
   clear_text_edit: function() {
     this.lastChange = {};
   },
-  save_state: function(details) {
+  save_state: function(details, keep_future) {
     // TODO: needs revisit
     // currently if you reset state to exactly what it was before it'll still add to undo history. this is dumb.
     // also if I change the label, then change the color on the same button, only counts as one undo event. is that dumb? unsure.
-    this.set('future', []);
-    if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
+    if(!keep_future) { this.set('future', []); } // a landing upload keeps redo (pending_media land_media_in_snapshots)
+    if(covers_dialog_edit(this)) { /* one step for the whole visit to Button Settings */ } else if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
       // don't add to state if it's the same as the previous edit (i.e. add'l change to label)
     } else if(details && this.lastChange && details.mode == 'paint' && details.paint_id == this.lastChange.paint_id) {
       // don't add to state if it's the same paint as the previous edit.
@@ -1308,7 +1308,7 @@ var editManager = EmberObject.extend({
         raw.pending_sound = false;
         // board-detail speak grid adds this plain bool; Button defines it as a
         // computed — passing it into create clobbers the computed (Ember 3.28+).
-        delete raw.display_as_hidden;
+        delete raw.display_as_hidden; complete_copy(btn, raw);
         var b = editManager.Button.create(raw, {board: board});
         if(b.get('board') != board || (b.get('pending_image') || b.get('pending_sound'))) { alert('blech!'); }
         b.set('id', (btn.get && typeof btn.get === 'function') ? btn.get('id') : btn.id);
@@ -1319,7 +1319,7 @@ var editManager = EmberObject.extend({
       }
       clone_state.push(arr);
     }
-    return clone_state;
+    clone_state.board_buttons = snapshot_board_buttons(board); return clone_state; // undo/redo put board.buttons back (utils/edit_snapshots.js)
   },
   undo: function() {
     if(!this.controller) { return; }
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', lastState);
+      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', state);
+      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1484,7 +1484,7 @@ var editManager = EmberObject.extend({
       this.save_state({
         button_id: id,
         changes: Object.keys(options)
-      });
+      }, land_media_in_snapshots(this, id, options));
     } catch(e) {
       console.warn('edit_manager: save_state failed during change_button', e);
     }
@@ -1510,7 +1510,7 @@ var editManager = EmberObject.extend({
       }
       for(var key in options) {
         if(deferImageId && key === 'image_id') { continue; }
-        if(key === '_picked_display_url') { continue; }
+        if(key === '_picked_display_url' || key === '_media_landing') { continue; }
         emberSet(button, key, options[key]);
       }
       // Sync changes to board.buttons so contextualized_buttons/fast_html see them immediately
@@ -1526,7 +1526,7 @@ var editManager = EmberObject.extend({
         for(var bi = 0; bi < boardButtons.length; bi++) {
           if(boardButtons[bi] && String(boardButtons[bi].id) === String(id)) {
             for(var key in options) {
-              if(key === '_picked_display_url') { continue; }
+              if(key === '_picked_display_url' || key === '_media_landing') { continue; }
               if(rawAttrs.indexOf(key) >= 0 && isSerializable(options[key])) {
                 boardButtons[bi][key] = options[key];
               }
@@ -1568,7 +1568,7 @@ var editManager = EmberObject.extend({
       if(options.sound && button.get('sound')) {
         emberSet(button, 'local_sound_url', button.get('sound.best_url'));
       }
-      emberSet(button, 'user_modified', true);
+      emberSet(button, 'user_modified', true); if(options.image || options.label !== undefined) { editManager.set_auto_symbol_status(button, null); }
       this.check_button(id);
       this.update_color_key_id();
     } else {
@@ -1703,7 +1703,7 @@ var editManager = EmberObject.extend({
     var new_id;
     var update_buttons = ready_for_update.then(function(board) {
       new_id = board.add_button(button);
-      return board.save();
+      return board.save().then(function(saved) { boardDetailCache.invalidate_board(board); return saved; }); // the folder changed: drop its cached copy (routes/user/board-alt.js:43-46)
     });
 
     return update_buttons.then(function(board) {
@@ -1805,7 +1805,7 @@ var editManager = EmberObject.extend({
             // Stash original hidden once so clear_preview_levels can
             // restore untagged buttons we're about to gray out.
             if(button._preview_original_hidden === undefined) {
-              button._preview_original_hidden = button.get('hidden');
+              button._preview_original_hidden = !!button.get('hidden'); // a stored undefined would read as not kept yet, and the button would stay hidden
             }
             button.apply_level(level);
             var mods = button.get('level_modifications');
@@ -2468,7 +2468,7 @@ var editManager = EmberObject.extend({
       var board_id = _this.controller.get('model.id');
       var button = _this.find_button(id);
       var force_refresh = button && button.label && button.image && (button.image.url || '').match(/empty_22_g/i) && !button.text_only;
-      var needs_check = force_refresh || (button && button.label && !button.image && !button.local_image_url && !button.text_only);
+      var needs_check = force_refresh || (button && button.label && !button.text_only && (editManager.clear_stale_auto_image(id, button) || (!button.image && !button.local_image_url)));
       // Batch part-of-speech lookups below — per-button GETs hit Rack::Attack (429) on large boards.
       if(button && button.label && !button.get('background_color') && !button.get('border_color')) {
         var posText = (button.get('vocalization') || button.get('label') || '').trim();
@@ -2481,14 +2481,14 @@ var editManager = EmberObject.extend({
         // every operation that begins also reaches its finish below. 'auto': a failed lookup is
         // silent and never blocks a board save (utils/pending_media.js).
         var pendingButton = button;
-        var pendingToken = begin_pending_image(button, 'auto');
-        var startImageId = button.get('image_id');
+        var pendingToken = begin_pending_image(button, 'auto'); editManager.set_auto_symbol_status(button, null);
+        var startImageId = button.get('image_id'), searchedLabel = button.label;
         var outcome = 'superseded';
         var locale = _this.controller.get('model.locale') || 'en';
         // A manual image picked while the lookup or save runs changes image_id;
         // the automatic symbol must not replace it.
         var still_wanted = function(btn) {
-          return !!(btn && btn.label && (!btn.image || force_refresh) && btn.get('image_id') == startImageId);
+          return !!(btn && btn.label && (!btn.image || force_refresh) && btn.get('image_id') == startImageId && editManager.auto_word(btn.label) === editManager.auto_word(searchedLabel));
         };
         var search;
         try {
@@ -2498,7 +2498,7 @@ var editManager = EmberObject.extend({
         }
         search.then(function(data) {
           button = _this.find_button(id);
-          var image = data[0];
+          var image = data[0]; if(!image && still_wanted(button)) { editManager.set_auto_symbol_status(button, 'none'); }
           if(image && still_wanted(button)) {
             var license = {
               type: image.license,
@@ -2538,7 +2538,7 @@ var editManager = EmberObject.extend({
                   button = _this.find_button(id);
                   if(!button || is_cancelled(pendingToken) || _this.controller.get('model.id') !== board_id || !still_wanted(button)) { return; }
                   var serverId = (image.get && image.get('id')) || image.id;
-                  emberSet(button, 'image_id', serverId);
+                  emberSet(button, 'image_id', serverId); editManager.mark_auto_image(serverId, searchedLabel); editManager.set_auto_symbol_status(button, null);
                   emberSet(button, 'image', image);
                   if(imgUrl) {
                     button.set('image_url', imgUrl);
@@ -2573,7 +2573,7 @@ var editManager = EmberObject.extend({
           finish_pending_image(pendingButton, pendingToken, outcome);
         }, function() {
           // nothing to do here, this can be a silent failure and it's ok
-          finish_pending_image(pendingButton, pendingToken, 'failed');
+          var failedButton = _this.find_button(id); if(still_wanted(failedButton)) { editManager.set_auto_symbol_status(failedButton, 'failed'); } finish_pending_image(pendingButton, pendingToken, 'failed');
         });
       }
     });
@@ -2671,8 +2671,8 @@ var editManager = EmberObject.extend({
          It is a FRACTION (0.0-1.0), not a percentage: Progress#update_current_progress
          clamps to [0,1] and rounds to 2dp (progress.rb:197,205). Multiply here, once, so the
          two surfaces both receive a real 0-100 figure. */
-      var pct = event && event.percent;
-      opts.on_progress(pct == null ? null : Math.round(pct * 1000) / 10);
+      var report = copy_progress_report(event); // percent as 0-100, plus what the copy is doing (KAN-31)
+      opts.on_progress(report.percent, report.detail);
     };
     return new RSVP.Promise(function(resolve, reject) {
       var ids_to_copy = old_board.get('downstream_board_ids_to_copy') || [];
@@ -2691,26 +2691,25 @@ var editManager = EmberObject.extend({
              rejection and surfaced as the generic "we couldn't set up your
              board". Fall through to the normal copy path instead — it does not
              need the org reference. */
-          /* NOT COVERED BY A CLICK-TEST (2026-08-14). The other two `as_home`
-             cases — supervisor-picks-for-communicator, and communicator with no
-             existing copy — were both driven end to end and confirmed by
-             re-reading the user from the server. This org branch was not: the org
-             home board is private, appears in no board-picker category, and the
-             picker in that layout renders no search box, so the flow cannot be
-             reached from the picker at all. The other producer of this same
-             `links_copy_as_home` decision (board-detail -> "Set as Home Board" ->
-             "Make a New Copy", components/set-as-home.js:180) lives in the board
-             edit panel, which only renders under `edit_mode`. Both guards below
-             fail SAFE — falling through to the normal copy path, or rejecting with
-             a message — so the risk is unverified-not-broken. If you touch this
-             branch, exercise it manually first. See
-             docs/task-management/2026-08-14-click-test-adversarial-fixes.md. */
+          /* REACHABLE (corrected 2026-12-07; the 2026-08-14 note here said it was not): an
+             org admin can make a PUBLIC board an org home board (Organization#process,
+             default_home_boards), and both the board picker's "Pick this Board" and
+             "Set as Home Board" (utils/board-copy.js copy_or_reuse_as_home) reach this
+             branch for it. The server copies (User#process_home_board): the default
+             libraries (none, original, default, opensymbols) and premium ones the member
+             may not keep get the linked shallow clone inline; any other library is a full
+             copy in a background job, which utils/org_home_copy.js follows to its end. A
+             failed, no-op or timed-out job rejects with the failure message below, so the
+             picker's "Preparing your Board" overlay never waits for ever. See
+             docs/task-management/2026-12-07_org-home-board-library.md. */
           var org = (user.get('organizations') || []).find(function(org) { return org.home_board_keys.indexOf(old_board.get('key')) != -1; });
           if(org && org.id) {
+            var before_home_id = user.get('preferences.home_board.id');
             user.set('preferences.home_board', {
               id: old_board.get('id'),
               key: old_board.get('key'),
-              swap_library: swap_library,
+              symbol_library: swap_library, // the name User#process_home_board reads
+              swap_library: swap_library, // the name it was sent under before 2026-12-07
               shallow: true,
               copy: true,
               copy_from_org: org.id
@@ -2718,24 +2717,25 @@ var editManager = EmberObject.extend({
             if(level && level > 0 && level < 10) {
               user.set('preferences.home_board.level', level);
             }
+            user.set('home_board_progress', null); // a job from an earlier answer is not this pick's
             user.save().then(function() {
               /* Deliberately NOT saveHomeBoard's identity check: this request
                  asks the server to COPY the org board, so it legitimately
                  stores a different id than the one sent (user.rb#
-                 copy_to_home_board ~2869). What must be true is that an id came
-                 back at all — without this guard a skipped write fell through to
-                 findRecord(undefined), which reads as "couldn't retrieve the
-                 copied board" rather than "nothing was stored". */
-              var stored_id = user.get('preferences.home_board.id');
-              if(!stored_id) {
-                reject(i18n.t('user_home_failed', "Failed to update user's home board"));
-                return;
-              }
-              LingoLinq.store.findRecord('board', stored_id).then(function(board) {
-                resolve(board);
-              }, function(err) {
-                reject(i18n.t('user_home_find_failed', "Failed to retrieve the copied home board"));
-              })
+                 copy_to_home_board). What must be true is that an id came back
+                 (or, for a full copy, that its job stored a new one) — without
+                 this guard a skipped write fell through to findRecord(undefined),
+                 which reads as "couldn't retrieve the copied board" rather than
+                 "nothing was stored". A full copy's job writes the home board
+                 itself, so this PUT's own answer still carries the old one (or
+                 none) until utils/org_home_copy.js reloads the user. */
+              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state(), library: swap_library, board_id: old_board.get('id') }).then(function(stored_id) {
+                LingoLinq.store.findRecord('board', stored_id).then(function(board) {
+                  resolve(board);
+                }, function(err) {
+                  reject(i18n.t('user_home_find_failed', "Failed to retrieve the copied home board"));
+                });
+              }, reject);
             }, function() {
               reject(i18n.t('user_home_failed', "Failed to update user's home board"));
             });
@@ -3019,4 +3019,47 @@ editManager.register_services = function(appStateService, persistenceService, st
   if(stashesService) { editManager._services.stashes = stashesService; }
 };
 
+// #1399 section 2A: a picture the automatic symbol lookup chose belongs to the word it searched.
+// Keyed by image id, not stored on the Button: undo (clone_state), swaps (raw()) and the Modern
+// page's rebuilds replace Button objects, but keep image_id. A picture picked by hand is a new
+// image record with its own id, so it is never in this map and a rename never touches it.
+// Reset in setup() when the board controller changes.
+editManager.auto_image_words = {};
+
+editManager.auto_word = function(label) {
+  return String(label || '').trim().toLowerCase();
+};
+
+editManager.mark_auto_image = function(image_id, searched_label) {
+  if(image_id) { editManager.auto_image_words[image_id] = editManager.auto_word(searched_label); }
+};
+
+// Called by lucky_symbols before it decides whether to look a word up. A tile renamed after its
+// automatic picture landed must not keep the old word's picture: clear it (through change_button,
+// so it can be undone) and report true so the new word is looked up. Only for a label the person
+// changed (user_modified): find_button rewrites the label of an untouched button to its
+// translation, which is not a rename.
+editManager.clear_stale_auto_image = function(id, button) {
+  var image_id = button && button.get('image_id');
+  if(!image_id || !Object.prototype.hasOwnProperty.call(editManager.auto_image_words, image_id)) { return false; }
+  if(!button.get('user_modified') || editManager.auto_image_words[image_id] === editManager.auto_word(button.get('label'))) { return false; }
+  delete editManager.auto_image_words[image_id];
+  editManager.change_button(id, {image: null, image_id: null});
+  return true;
+};
+
+// #1399 section 2B: why the last automatic lookup left this tile without a picture, for the tile
+// message (components/auto-symbol-status): 'failed' (the search failed; the tile offers Try again)
+// or 'none' (the word has no symbol). Not in Button.attributes, so never saved. Cleared when a
+// lookup starts, a picture lands, or the label or picture is changed (change_button).
+editManager.set_auto_symbol_status = function(button, status) {
+  if(button && typeof button.set === 'function' && button.get('auto_symbol_status') !== status) {
+    emberSet(button, 'auto_symbol_status', status);
+  }
+};
+
 export default editManager;
+import { with_device_sound } from './playback_sound';
+import boardDetailCache from './board_detail_cache'; // last, so the lint baseline rows above keep their lines
+import { copy_progress_report } from './copy_status_text';
+import { finish_org_home_copy } from './org_home_copy';

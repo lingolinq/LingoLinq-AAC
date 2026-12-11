@@ -108,10 +108,8 @@ const VIEWS = [
       await page.locator('button.btn-primary', { hasText: /^\s*Save\s*$/ }).first().click();
     },
     editing: (page) => page.locator('button.btn-primary', { hasText: /^\s*Save\s*$/ }),
-    // A drop onto the button: the upload starts with no settings dialog. In a development build,
-    // Basic's button settings do not close at all (a pre-existing Ember assertion when closing:
-    // editManager.update_color_key_id writes app-state color_key_id after the render read it;
-    // the same on develop, with nothing uploading), so the settings path cannot be driven here.
+    // A drop onto the button: the upload starts with no settings dialog. Modern picks its picture in
+    // button settings, so between the two views both ways of adding a picture are covered.
     pictureHow: 'drop',
   },
 ];
@@ -228,12 +226,10 @@ for (const view of VIEWS) {
       await expect(page.locator(sel.waiting)).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByText('A picture or recording did not upload, so the board was not saved.')).toBeVisible({ timeout: 20_000 });
       await expect(view.editing(page), 'still editing').toBeVisible();
-      // A failed pick in settings also shows the browser's upload-failed alert. A failed drop's own
-      // "Upload failed" error shares the one error slot (utils/modal.js flash) with the message
-      // above, which replaces it and says the same thing.
-      if (view.pictureHow !== 'drop') {
-        expect(dialogs.some((m) => /upload failed/i.test(m)), 'the upload-failed alert showed').toBe(true);
-      }
+      // #1399 section 6 (rewritten with Traci's approval, 2026-12-01): a failed pick no longer opens the
+      // browser's blocking alert. Its in-app message shares the one error slot (utils/modal.js flash) with
+      // the message above, which replaces it and says the same thing, as a failed drop's always did.
+      expect(dialogs, 'no blocking browser alert').toEqual([]);
       expect((await savedButton(page, BOARD, 3)).image_id).toBeNull();
     });
 
@@ -251,14 +247,22 @@ for (const view of VIEWS) {
     });
 
     test('Save during a recording upload waits, then saves with the sound', async ({ page }) => {
-      // A recording is added in button settings only, which a development build cannot close in
-      // Basic (see pictureHow above), so this runs in Modern.
-      test.skip(view.name === 'Basic', 'Basic button settings do not close in a development build (pre-existing)');
       const gate = await controlUploads(page);
       await saveWhileUploading(page, view, gate, 1, 'sound');
       gate.open();
       await expect(page.locator(sel.waiting)).toHaveCount(0, { timeout: 30_000 });
       await expect.poll(async () => (await savedButton(page, BOARD, 1)).sound_id, { timeout: 30_000 }).not.toBeNull();
+    });
+
+    test('button settings close with nothing uploading, and the page keeps drawing', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); } });
+      await view.openEdit(page);
+      await openSettings(page, view, 2);
+      await closeSettings(page);
+      expect(errors.filter((m) => /Assertion Failed/.test(m)), 'no Ember assertion while closing').toEqual([]);
+      await expect(view.editing(page)).toBeVisible();
     });
   });
 }

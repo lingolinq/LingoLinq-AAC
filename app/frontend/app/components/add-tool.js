@@ -111,7 +111,8 @@ export default Component.extend({
       });
       integration.set('user_parameters', params);
       integration.save().then(function() {
-        modal.close({ added: true });
+        // The key lets the caller refresh what depends on it (LessonPix: the user's symbol libraries).
+        modal.close({ added: true, integration_key: integration.get('integration_key') });
       }, function(err) {
         _this.set('selected_tool.installing', null);
         _this.set('selected_tool.error', true);

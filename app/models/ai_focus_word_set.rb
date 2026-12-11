@@ -25,6 +25,72 @@ class AiFocusWordSet < ApplicationRecord
     where('cache_hit_count = 0 AND applied_count = 0 AND created_at < ?', 90.days.ago)
   }
 
+  # Retention (#1282, Scot 2026-11-10: the same 12-month purge as AiApiLog). An AI-generated set
+  # keeps a scrubbed prompt and the id of the person who first asked for it, so it is deleted 12
+  # months after it was created, however often it has been reused since; the next request for
+  # that topic generates a fresh set. Sets staff curated (source curated or workshop) are not AI
+  # request records and are kept. created_at never moves, so a plucked row is still eligible
+  # when deleted, and the cutoff is computed once, so the loop always ends.
+  #
+  # Returns the number of sets deleted.
+  RETENTION_MONTHS = 12
+
+  # RetentionPurgePause is require_relative'd (not autoloaded) so it is defined even on the
+  # Resque-worker path where lib/ autoload is skipped, matching app/models/board.rb.
+  require_relative '../../lib/retention_purge_pause'
+
+  def self.purge_old_sets!(months: RETENTION_MONTHS, batch_size: 1000)
+    raise ArgumentError, 'months must be an integer of at least 1' unless months.class == Integer && months >= 1
+    raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.class == Integer && batch_size > 0
+    # Paused from the audited console with RetentionPurgePause.pause!('ai_focus_word_sets').
+    if RetentionPurgePause.paused?('ai_focus_word_sets')
+      Rails.logger.warn("AiFocusWordSet.purge_old_sets! paused (RetentionPurgePause 'ai_focus_word_sets'); nothing deleted")
+      return 0
+    end
+    cutoff = months.months.ago
+    deleted = 0
+    loop do
+      ids = where(source: 'ai').where('created_at < ?', cutoff).limit(batch_size).pluck(:id)
+      break if ids.empty?
+      batch = where(id: ids).delete_all
+      break if batch.zero?
+      deleted += batch
+    end
+    deleted
+  end
+
+  # EU AI Act Article 50(2), one-time backfill (Scot, 2026-12-07). Sets the AI generated before
+  # marking reached production (2026-07-13) carry no marker, and cached sets are shared across users. Each
+  # source 'ai' set without a marker that verifies gets one now. Which provider and model wrote
+  # those words was not recorded, so both read "unknown", dated when the set was created. The
+  # words are not regenerated. A later AI accretion replaces this marker with a real one
+  # (record_generation!). Staff-curated sets (curated, workshop) are not AI output and stay
+  # unmarked. update_column leaves updated_at and validations alone: only the marker changes.
+  # Safe to run again: a set that verifies is skipped.
+  #
+  # Run once per environment from the audited console:
+  #   bin/audit_console runner 'puts AiFocusWordSet.mark_legacy_ai_sets!'
+  #
+  # Returns the number of sets marked.
+  LEGACY_MARKER_PROVIDER = 'unknown'
+  LEGACY_MARKER_MODEL = 'unknown'
+
+  def self.mark_legacy_ai_sets!(batch_size: 500)
+    raise ArgumentError, 'batch_size must be a positive integer' unless batch_size.class == Integer && batch_size > 0
+    marked = 0
+    where(source: 'ai').find_each(batch_size: batch_size) do |set|
+      next if set.ai_generated_marker
+      marker = Art50Marker.build(
+        provider: LEGACY_MARKER_PROVIDER,
+        model: LEGACY_MARKER_MODEL,
+        generated_at: set.created_at.utc
+      )
+      set.update_column(:ai_generated, Art50Marker.normalized(marker).to_json)
+      marked += 1
+    end
+    marked
+  end
+
   def self.normalize_prompt(prompt)
     prompt.to_s.downcase.gsub(/\s+/, ' ').strip
   end

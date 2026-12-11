@@ -36,8 +36,15 @@ export default modal.ModalController.extend({
       modal.open('confirm-delete-integration', {integration: this.get('model.integration')}).then(function(res) {
         if(res.deleted) {
           _this.get('model.user').check_integrations(true);
+          // Removing a LessonPix account ends the user's LessonPix access (enabled_protected_sources).
+          var integration = _this.get('model.integration');
+          if(integration && (integration.get('template_key') || integration.get('integration_key')) == 'lessonpix') {
+            refresh_after_symbol_access_change(_this.get('model.user'), app_state);
+          }
         }
       });
     }
   }
 });
+import app_state from '../utils/app_state';
+import { refresh_after_symbol_access_change } from '../utils/symbol-access';

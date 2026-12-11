@@ -1204,29 +1204,108 @@ class LogSession < ApplicationRecord
     true
   end
 
-  def self.find_reply(reply_id, sender=nil, recipient=nil)
+  # The log read rule (User#logs_readable_by?) plus the reader's logging cutoff, which hides logs
+  # older than the cutoff. Used by logs#show and by reply quotes. owner_sees_at_zero: the owner is
+  # not held to a 0-hour cutoff ("Don't Show Any Logs"), as in the logs list (logs_controller.rb:87);
+  # reply quotes pass it, logs#show does not.
+  def readable_by?(reader, true_reader: reader, scopes: nil, logging_code: nil, owner_sees_at_zero: false)
+    return false unless self.user && self.user.logs_readable_by?(reader, true_reader: true_reader, scopes: scopes)
+    cutoff = self.user.effective_logging_cutoff_for(reader, logging_code)
+    cutoff = nil if owner_sees_at_zero && cutoff == 0 && reader == self.user && true_reader == reader
+    return false if cutoff && (!self.started_at || self.started_at < cutoff.hours.ago)
+    true
+  end
+
+  # reader: who will read the quote. A User, an outside contact's id ("<user id>x<hash>"), nil for
+  # an address that is neither, or an Array when several people will read it (all must pass).
+  # Omitted, it is the recipient, else the sender. true_reader: the person behind an act-as session.
+  def self.find_reply(reply_id, sender=nil, recipient=nil, reader=:default, true_reader: nil)
     prior_note = Webhook.find_record(reply_id) rescue nil
     prior_note = nil if prior_note.is_a?(LogSession) && prior_note.log_type != 'note'
-    prior_note ||= LogSession.where(log_type: 'note').find_by_global_id(reply_id)
+    # A shared sentence's id carries a nonce ("1_123_abc"); a note's id does not. LogSession ids
+    # are unprotected, so the nonce would be ignored and an unrelated note with the same database
+    # id found first (utterances#reply passes a bare utterance id).
+    prior_note ||= LogSession.where(log_type: 'note').find_by_global_id(reply_id) unless reply_id.to_s.split('_').length > 2
     prior_note ||= Utterance.find_by_global_id(reply_id)
+    # Only a note or a shared sentence can be replied to (find_record takes any class).
+    prior_note = nil unless prior_note.is_a?(Utterance) || prior_note.is_a?(LogSession)
     sender ||= prior_note.author if prior_note.is_a?(LogSession)
     sender ||= prior_note.user if prior_note.is_a?(Utterance)
     recipient ||= prior_note.user if prior_note.is_a?(LogSession)
     return nil unless sender
     return nil unless prior_note && (prior_note.user == sender || prior_note.user == recipient)
+    reader = recipient || sender if reader == :default
+    prior_author = prior_note.is_a?(Utterance) ? prior_note.user : prior_note.author
+    # The quote (text and author) goes only to a reader who could read the earlier record anyway.
+    # Otherwise the reply is still threaded (record_code) but quotes nothing.
+    readers = reader.is_a?(Array) ? reader.uniq : [reader]
+    unless readers.all? { |r| reply_quote_readable?(prior_note, prior_author, r, true_reader: (true_reader || r)) }
+      return {:message => nil, :contact => nil, :record_code => Webhook.get_record_code(prior_note)}
+    end
     prior_message = prior_note.data['note']['text'] if prior_note.is_a?(LogSession)
     prior_message = prior_note.data['sentence'] if prior_note.is_a?(Utterance)
     prior_contact = DefaultAvatar.stored_contact(prior_note.data['author_contact'])
-    prior_contact ||= {
-      'id' => sender.global_id,
-      'name' => sender.user_name,
-      'image_url' => DefaultAvatar.stored(sender.generated_avatar_url)
-    }
+    # Name whoever wrote the earlier message, never the person replying (sender). Left out when
+    # that account was erased (Flusher clears author_id).
+    if !prior_contact && prior_author
+      prior_contact = {
+        'id' => prior_author.global_id,
+        'name' => prior_author.user_name,
+        'image_url' => DefaultAvatar.stored(prior_author.generated_avatar_url)
+      }
+    end
     {
       :message => prior_message,
       :contact => prior_contact,
       :record_code => Webhook.get_record_code(prior_note)
     }
+  end
+
+  # A reader may see the earlier message if they wrote it, or if they may read the log it is on
+  # (for a shared sentence, its owner's logs). An outside contact sees only a message that contact
+  # wrote: the note's author_contact id, written by the server (LogSession.message), must match.
+  # A shared sentence is also readable by a user it was shared with, or one of whose contacts it
+  # was shared with ("<user id>x<hash>").
+  def self.reply_quote_readable?(prior_note, prior_author, reader, true_reader: reader)
+    return false unless reader
+    if reader.is_a?(String)
+      contact = prior_note.data['author_contact']
+      return contact.is_a?(Hash) && contact['id'].present? && contact['id'] == reader
+    end
+    # A session signed in by modeling password (valet mode) gets no quote, not even of its own
+    # account's records, which logs#show would still serve it.
+    return false if reader.valet_mode?
+    # A note an outside contact wrote is saved with the contact's owner as its author, so the owner
+    # is not its writer: only the contact-id match above lets the writer see it.
+    contact_written = prior_note.data['author_contact'].is_a?(Hash)
+    return true if prior_author && prior_author == reader && true_reader == reader && !contact_written
+    if prior_note.is_a?(LogSession)
+      prior_note.readable_by?(reader, true_reader: true_reader, owner_sees_at_zero: true)
+    else
+      shared_with = (prior_note.data['share_user_ids'] || []).any? { |id| id == reader.global_id || id.to_s.start_with?("#{reader.global_id}x") }
+      return true if true_reader == reader && shared_with
+      !!(prior_note.user && prior_note.user.logs_readable_by?(reader, true_reader: true_reader))
+    end
+  end
+
+  # Whether the quote saved on a reply (data['note']['prior'] and 'prior_contact', written by
+  # LogSession.message or by the app's note recorder) may be shown to reader now: the inbox
+  # (JsonApi::Alert) and the log page (JsonApi::Log). The saved prior_record_code names the quoted
+  # record. It can come from the client, so only a note or a shared sentence is looked up here
+  # (Webhook.find_record would constantize any class name). No reader, or a code that is not text,
+  # names anything else, or finds nothing, hides the quote.
+  def self.saved_quote_readable?(note, reader, true_reader: reader)
+    return false unless reader && note.data['note'].is_a?(Hash)
+    code = note.data['note']['prior_record_code']
+    return false unless code.is_a?(String)
+    klass, id = code.split(':', 2)
+    record = case klass
+      when 'LogSession' then LogSession.where(log_type: 'note').find_by_global_id(id)
+      when 'Utterance' then Utterance.find_by_global_id(id)
+    end
+    return false unless record
+    author = record.is_a?(Utterance) ? record.user : record.author
+    reply_quote_readable?(record, author, reader, true_reader: true_reader || reader)
   end
 
   def self.handle_alert(args)
@@ -1266,7 +1345,16 @@ class LogSession < ApplicationRecord
     prior_contact = nil
     prior_note =  nil
     if opts[:reply_id]
-      prior = LogSession.find_reply(opts[:reply_id], sender, recipient)
+      # The saved reply shows in the recipient's inbox, which their supervisors can read
+      # (users#alerts). A sender who supervises the recipient chose what to quote, so they must be
+      # able to read it too: by permission (including a modeling-only supporter, 'model' without
+      # 'supervise', user.rb:69), or by a supervision link alone, since a session signed in by
+      # modeling password (valet mode) holds neither permission but keeps its links.
+      readers = [recipient]
+      supervising = recipient.allows?(sender, 'supervise') || recipient.allows?(sender, 'model') ||
+                    sender.supervised_user_ids.include?(recipient.global_id)
+      readers << sender if sender != recipient && supervising
+      prior = LogSession.find_reply(opts[:reply_id], sender, recipient, readers)
       return false unless prior && prior[:record_code]
     end
     prior ||= {}

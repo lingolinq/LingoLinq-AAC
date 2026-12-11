@@ -1,6 +1,7 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
+import { alias } from '@ember/object/computed';
 import { run, scheduleOnce } from '@ember/runloop';
 import RSVP from 'rsvp';
 import modal from '../utils/modal';
@@ -12,6 +13,9 @@ export default Component.extend({
   appState: service('app-state'),
   persistence: service('persistence'),
   router: service('router'),
+  // Owns the recording and the clip: they must outlive this form, which is destroyed when
+  // the person opens a board (#1479). See services/beta-feedback-recording.js.
+  recording: service('beta-feedback-recording'),
 
   feedback_type: '',
   reaction: '',
@@ -24,18 +28,18 @@ export default Component.extend({
   screenshotData: null,
   screenshotDragActive: false,
   recordingSupported: false,
-  recordingConsent: false,
-  recordingConsentAcceptedAt: null,
-  isRecording: false,
-  recordingUploading: false,
-  recordingUploadId: null,
-  recordingUploadToken: null,
-  recordingBlob: null,
-  recordingUrl: null,
-  recordingSize: 0,
-  recordingMimeType: '',
-  recordingError: '',
-  recordingBrowserSoundHint: '',
+  recordingConsent: alias('recording.recordingConsent'),
+  recordingConsentAcceptedAt: alias('recording.recordingConsentAcceptedAt'),
+  isRecording: alias('recording.isRecording'),
+  recordingUploading: alias('recording.recordingUploading'),
+  recordingUploadId: alias('recording.recordingUploadId'),
+  recordingUploadToken: alias('recording.recordingUploadToken'),
+  recordingBlob: alias('recording.recordingBlob'),
+  recordingUrl: alias('recording.recordingUrl'),
+  recordingSize: alias('recording.recordingSize'),
+  recordingMimeType: alias('recording.recordingMimeType'),
+  recordingError: alias('recording.recordingError'),
+  recordingBrowserSoundHint: alias('recording.recordingBrowserSoundHint'),
 
   errors: null,
 
@@ -209,112 +213,6 @@ export default Component.extend({
     });
   },
 
-  _stopRecordingStream() {
-    this._setCapturableSpeechRecording(false);
-    const stream = this.get('recordingStream');
-    if (stream && stream.getTracks) {
-      stream.getTracks().forEach(function(track) {
-        track.stop();
-      });
-    }
-    const displayStream = this.get('recordingDisplayStream');
-    if (displayStream && displayStream !== stream && displayStream.getTracks) {
-      displayStream.getTracks().forEach(function(track) {
-        track.stop();
-      });
-    }
-    const audioStream = this.get('recordingAudioStream');
-    if (audioStream && audioStream.getTracks) {
-      audioStream.getTracks().forEach(function(track) {
-        track.stop();
-      });
-    }
-    const audioContext = this.get('recordingAudioContext');
-    if (audioContext && audioContext.close) {
-      audioContext.close();
-    }
-    this.set('recordingStream', null);
-    this.set('recordingDisplayStream', null);
-    this.set('recordingAudioStream', null);
-    this.set('recordingAudioContext', null);
-    this.set('recordingAudioSources', null);
-  },
-
-  _clearRecordingObjectUrl() {
-    const url = this.get('recordingUrl');
-    if (url && typeof window !== 'undefined' && window.URL && window.URL.revokeObjectURL) {
-      window.URL.revokeObjectURL(url);
-    }
-  },
-
-  _setCapturableSpeechRecording(active) {
-    if (typeof window !== 'undefined') {
-      window.LingoLinqBetaFeedbackRecordingActive = !!active;
-    }
-  },
-
-  _getMicrophoneAudioStream() {
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      return RSVP.resolve(null);
-    }
-    return navigator.mediaDevices.getUserMedia({
-      video: false,
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false
-      }
-    }).catch(function() {
-      return null;
-    });
-  },
-
-  _recordingStreamWithAudio(displayStream) {
-    const _this = this;
-    return this._getMicrophoneAudioStream().then(function(audioStream) {
-      var videoTracks = displayStream && displayStream.getVideoTracks ? displayStream.getVideoTracks() : [];
-      var displayAudioTracks = displayStream && displayStream.getAudioTracks ? displayStream.getAudioTracks() : [];
-      var micAudioTracks = audioStream && audioStream.getAudioTracks ? audioStream.getAudioTracks() : [];
-      var audioTracks = displayAudioTracks.concat(micAudioTracks);
-      _this.set('recordingDisplayStream', displayStream);
-      _this.set('recordingAudioStream', audioStream);
-      _this.set('recordingAudioContext', null);
-      _this.set('recordingAudioSources', null);
-      if (displayAudioTracks.length === 0) {
-        _this.set('recordingBrowserSoundHint', i18n.t('beta_feedback_recording_no_tab_audio_with_mic', "Browser sound was not shared. To include Speak Mode audio, choose a browser tab and enable Share tab audio. Microphone audio will be included if you allow it."));
-      } else {
-        _this.set('recordingBrowserSoundHint', '');
-      }
-      if (audioTracks.length === 0) {
-        return displayStream;
-      }
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext || !window.MediaStream) {
-        return new MediaStream(videoTracks.concat(audioTracks));
-      }
-      const audioContext = new AudioContext();
-      const destination = audioContext.createMediaStreamDestination();
-      const sources = [];
-      audioTracks.forEach(function(track) {
-        try {
-          var source = audioContext.createMediaStreamSource(new MediaStream([track]));
-          source.connect(destination);
-          sources.push(source);
-        } catch(e) { }
-      });
-      if (sources.length === 0) {
-        audioContext.close();
-        return new MediaStream(videoTracks.concat(audioTracks));
-      }
-      if (audioContext.state === 'suspended' && audioContext.resume) {
-        audioContext.resume();
-      }
-      _this.set('recordingAudioContext', audioContext);
-      _this.set('recordingAudioSources', sources);
-      return new MediaStream(videoTracks.concat(destination.stream.getAudioTracks()));
-    });
-  },
-
   _severityForReaction(reaction) {
     if (reaction === 'frustrating') {
       return 'major';
@@ -348,8 +246,8 @@ export default Component.extend({
       this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
       return RSVP.reject({ error: 'recording too large' });
     }
-    var _this = this;
-    this.set('recordingUploading', true);
+    var _this = this, recording = this.get('recording'); // results land on the service: this form may be gone by then (#1479)
+    recording.set('recordingUploading', true);
     const uploadViaServer = function(rec) {
       var serverFd = new FormData();
       serverFd.append('token', rec.token);
@@ -437,15 +335,15 @@ export default Component.extend({
       });
     }).then(function(json) {
       var rec = json && json.beta_feedback_recording;
-      _this.setProperties({
+      recording.setProperties({
         recordingUploading: false,
         recordingUploadId: rec && rec.id,
         recordingUploadToken: rec && rec.token
       });
       return rec;
     }).catch(function(err) {
-      _this.set('recordingUploading', false);
-      _this.set('recordingError', i18n.t('beta_feedback_recording_upload_failed', "Recording upload failed. Please remove it or try again."));
+      recording.set('recordingUploading', false);
+      recording.set('recordingError', i18n.t('beta_feedback_recording_upload_failed', "Recording upload failed. Please remove it or try again."));
       return RSVP.reject(err);
     });
   },
@@ -497,24 +395,11 @@ export default Component.extend({
   },
 
   applyRecordingFile(file) {
-    this._clearRecordingObjectUrl();
     if (!file || !file.type || file.type.indexOf('video/') !== 0) {
       modal.error(i18n.t('beta_feedback_recording_invalid_type', "Please use a video file for the screen recording."));
       return;
     }
-    this.setProperties({
-      recordingBlob: file,
-      recordingUrl: window.URL.createObjectURL(file),
-      recordingSize: file.size,
-      recordingMimeType: file.type || 'video/webm',
-      recordingUploadId: null,
-      recordingUploadToken: null,
-      recordingError: '',
-      recordingBrowserSoundHint: ''
-    });
-    if (file.size > 100 * 1024 * 1024) {
-      this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
-    }
+    this.get('recording').attachFile(file);
   },
 
   applyAttachmentFiles(files) {
@@ -614,16 +499,6 @@ export default Component.extend({
     return u.substring(0, userBudget - ellipsis.length) + ellipsis + sep + auto;
   },
 
-  willDestroy() {
-    this._super(...arguments);
-    const recorder = this.get('mediaRecorder');
-    if (recorder && recorder.state === 'recording') {
-      try { recorder.stop(); } catch (e) { /* ignore */ }
-    }
-    this._stopRecordingStream();
-    this._clearRecordingObjectUrl();
-  },
-
   actions: {
     clearFieldError(field) {
       this.clearError(field);
@@ -658,98 +533,21 @@ export default Component.extend({
         modal.error(i18n.t('beta_feedback_recording_consent_required', "Please confirm the privacy and consent statement before recording."));
         return;
       }
-      const _this = this;
+      const recording = this.get('recording');
       const mimeType = this._preferredRecordingMimeType();
-      this.set('recordingBrowserSoundHint', '');
+      recording.set('recordingBrowserSoundHint', '');
       this._getDisplayMediaWithCurrentTabHint().then(function(displayStream) {
-        return _this._recordingStreamWithAudio(displayStream);
-      }).then(function(stream) {
-        const opts = {
-          videoBitsPerSecond: 1400000,
-          audioBitsPerSecond: 64000
-        };
-        if (mimeType) {
-          opts.mimeType = mimeType;
-        }
-        const recorder = new window.MediaRecorder(stream, opts);
-        const chunks = [];
-        let total = 0;
-        recorder.ondataavailable = function(event) {
-          if (event.data && event.data.size) {
-            chunks.push(event.data);
-            total += event.data.size;
-            run(_this, function() {
-              _this.set('recordingSize', total);
-            });
-          }
-        };
-        recorder.onstop = function() {
-          run(_this, function() {
-            _this._stopRecordingStream();
-            _this._clearRecordingObjectUrl();
-            const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
-            _this.setProperties({
-              isRecording: false,
-              recordingBlob: blob,
-              recordingUrl: window.URL.createObjectURL(blob),
-              recordingSize: blob.size,
-              recordingMimeType: blob.type || mimeType || 'video/webm',
-              recordingUploadId: null,
-              recordingUploadToken: null,
-              recordingError: ''
-            });
-            if (blob.size > 100 * 1024 * 1024) {
-              _this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
-            } else {
-              modal.success(i18n.t('beta_feedback_recording_attached', "Recording attached. It will upload when you send feedback."));
-            }
-          });
-        };
-        stream.getVideoTracks().forEach(function(track) {
-          track.onended = function() {
-            if (recorder.state === 'recording') {
-              recorder.stop();
-            }
-          };
-        });
-        _this.setProperties({
-          recordingStream: stream,
-          mediaRecorder: recorder,
-          isRecording: true,
-          recordingBlob: null,
-          recordingSize: 0,
-          recordingError: ''
-        });
-        _this._setCapturableSpeechRecording(true);
-        recorder.start(1000);
+        return recording.start(displayStream, mimeType);
       }).catch(function() {
-        run(_this, function() {
-          _this.set('isRecording', false);
-          _this._setCapturableSpeechRecording(false);
-        });
+        // Picker dismissed or recorder refused: nothing started, and a clip already
+        // attached stays attached. The service tidies up its own half-started capture.
       });
     },
     stopRecording() {
-      const recorder = this.get('mediaRecorder');
-      if (recorder && recorder.state === 'recording') {
-        recorder.stop();
-      }
+      this.get('recording').stop();
     },
     clearRecording() {
-      this._stopRecordingStream();
-      this._clearRecordingObjectUrl();
-      this.setProperties({
-        isRecording: false,
-        recordingUploading: false,
-        recordingUploadId: null,
-        recordingUploadToken: null,
-        recordingBlob: null,
-        recordingUrl: null,
-        recordingSize: 0,
-        recordingMimeType: '',
-        recordingError: '',
-        recordingBrowserSoundHint: ''
-      });
+      this.get('recording').clear();
       const el = document.getElementById('beta_feedback_attachments');
       if (el) {
         el.value = '';
@@ -837,7 +635,7 @@ export default Component.extend({
       if (detail.length < 10) {
         mark('details', 'beta_general');
       }
-      if (this.get('recordingBlob') && !this.get('recordingConsent')) {
+      if ((this.get('recordingBlob') || this.get('isRecording')) && !this.get('recordingConsent')) {
         mark('recording', 'beta_recording_consent');
       }
 
@@ -886,7 +684,7 @@ export default Component.extend({
       this.set('disabled', true);
       this.set('error', false);
       modal.success(i18n.t('beta_feedback_sending', "Sending beta feedback..."));
-      this.uploadRecordingIfNeeded().then(function(rec) {
+      this.get('recording').finish().then(function() { return _this.uploadRecordingIfNeeded(); }).then(function(rec) { // a recording still running is sent too
         if (rec && rec.id) {
           message.recording_id = rec.id;
           message.recording_token = rec.token;
@@ -900,7 +698,7 @@ export default Component.extend({
       }).then(function() {
         _this.set('disabled', false);
         _this.clearAllErrors();
-        _this._clearRecordingObjectUrl();
+        _this.get('recording').reset();
         _this.setProperties({
           general_feedback: '',
           workflow_context: '',

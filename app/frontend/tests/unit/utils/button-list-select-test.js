@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import scanner from 'frontend/utils/scanner';
 import buttonTracker from 'frontend/utils/raw_events';
@@ -14,6 +15,7 @@ import modal from 'frontend/utils/modal';
    Measured live on a tap: jQuery `select` 1, native 0, vocalize_list 0. */
 module('Unit | Utility | the sentence bar hears select', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var bar, heard;
   hooks.beforeEach(function() {
     heard = 0;

@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
 import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
@@ -11,6 +12,7 @@ import { start_talking_now, STARTER_BOARD_KEY } from 'frontend/utils/tours/start
    tour (1 min) link." The board choices are found by their ACTIONS, not their wording. */
 module('Unit | Utility | tours | communicator welcome', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var text = function(html) {
     var d = document.createElement('div'); d.innerHTML = html.replace(/<br\s*\/?>/gi, ' ');
     return d.textContent.replace(/\s+/g, ' ').trim();
@@ -169,5 +171,36 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     var steps = buildClassicHomeSteps({});
     assert.strictEqual(steps.length, 1, 'just the welcome, no appended home steps in Basic');
     assert.false(actions(steps[0].text).includes('home_tour'), 'and no home-page tour link');
+  });
+
+  /* START TALKING NOW SAVES THE NEW HOME BOARD ON THE DEVICE (#1312). A brand-new person's first home board is the one
+     they most need offline. The sync starts once the copy resolves (utils/home_board.js#sync_after_home_change), only
+     when a home board was actually set, and only when it is the signed-in person's own. */
+  function withSync(d, sessionUser) {
+    d.calls.syncs = [];
+    var get = d.opts.appState.get;
+    d.opts.appState.get = function(k) { return k === 'sessionUser' ? (sessionUser === undefined ? d.user : sessionUser) : get(k); };
+    d.opts.persistence = EmberObject.create({ online: true, auto_sync: true,
+      local_db_is_current_user: function() { return true; },
+      sync: function() { d.calls.syncs.push(Array.prototype.slice.call(arguments)); return Promise.resolve(); } });
+    return d;
+  }
+
+  test('Start talking now: once the copy is their home board, one home-board sync', async function(assert) {
+    var d = withSync(deps(false));
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.syncs, [['self', null, null, 'home_board_changed']]);
+  });
+
+  test('Start talking now starts no sync when nothing was set, the copy failed, or it is not your home board', async function(assert) {
+    var has = withSync(withHome(deps(false)));
+    await start_talking_now(has.opts);
+    assert.deepEqual(has.calls.syncs, [], 'already had a home board');
+    var failed = withSync(deps(false, true));
+    await start_talking_now(failed.opts);
+    assert.deepEqual(failed.calls.syncs, [], 'copy failed');
+    var other = withSync(deps(false), EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'slp' }));
+    await start_talking_now(other.opts);
+    assert.deepEqual(other.calls.syncs, [], "someone else's home board");
   });
 });

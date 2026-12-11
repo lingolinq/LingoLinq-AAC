@@ -170,7 +170,7 @@ class Api::LogsController < ApplicationController
       logs = logs.where(['ended_at < ?', options[:end_at]])
     end
     logs = logs.order('started_at DESC, id')
-    json = JsonApi::Log.paginate(params, logs)
+    json = JsonApi::Log.paginate(params, logs, viewer: @api_user, true_user: @true_user)
     if user_id_cutoffs.keys.length > 0
       json[:meta]['logging_cutoffs'] = true 
       json[:meta]['logging_cutoff_min'] = user_id_cutoffs.values.compact.min
@@ -197,14 +197,12 @@ class Api::LogsController < ApplicationController
     return unless exists?(log, params['id'])
     user = log && log.user
     return unless log_viewable?(user)
-    if user.private_logging? && (@true_user || @api_user) != user
+    # Private logging and the logging cutoff; the same rule decides reply quotes (LogSession.find_reply),
+    # which also refuse a modeling-password (valet) session.
+    unless log.readable_by?(@api_user, true_reader: (@true_user || @api_user), scopes: api_permission_scopes, logging_code: logging_code_for(user))
       return unless allowed?(user, 'never_allow')
     end
-    cutoff = user.effective_logging_cutoff_for(@api_user, logging_code_for(user))
-    if cutoff && log.started_at < cutoff.hours.ago
-      return unless allowed?(user, 'never_allow')
-    end
-    render json: JsonApi::Log.as_json(log, :wrapper => true, :permissions => @api_user, :encryption_allowed => (request.headers["X-SUPPORTS-REMOTE-ENCRYPTION"] == 'true'))
+    render json: JsonApi::Log.as_json(log, :wrapper => true, :permissions => @api_user, :true_user => @true_user, :encryption_allowed => (request.headers["X-SUPPORTS-REMOTE-ENCRYPTION"] == 'true'))
   end
 
   def create
@@ -236,7 +234,7 @@ class Api::LogsController < ApplicationController
       Rails.logger.warn("Log creation failed: errors=#{errs.inspect}")
       api_error(400, {error: "log creation failed", errors: errs})
     else
-      render json: JsonApi::Log.as_json(log, :wrapper => true).to_json
+      render json: JsonApi::Log.as_json(log, :wrapper => true, :viewer => @api_user, :true_user => @true_user).to_json
     end
   end
   
@@ -282,7 +280,7 @@ class Api::LogsController < ApplicationController
       :update_only => true
     })
     
-    render json: JsonApi::Log.as_json(log, :wrapper => true).to_json
+    render json: JsonApi::Log.as_json(log, :wrapper => true, :viewer => @api_user, :true_user => @true_user).to_json
   end
   
   def lam

@@ -11,6 +11,8 @@ import persistence from '../../utils/persistence';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import backend_user_id, { same_person } from '../../utils/backend_user_id';
+import { get as emberGet } from '@ember/object';
+import { refresh_after_symbol_access_change } from '../../utils/symbol-access';
 
 export default Controller.extend({
   appState: service('app-state'),
@@ -227,13 +229,22 @@ export default Controller.extend({
       } else {
         user.set('external_device', false);
       }
+      var password_changed = !!user.get('password');
       user.save().then(function(user) {
         user.set('password', null);
         user.set('valet_password', null);
-        if(action == 'qr') {
-          modal.open('modals/valet-mode', {user: user});
+        var done = function() {
+          if(action == 'qr') {
+            modal.open('modals/valet-mode', {user: user});
+          } else {
+            _this.get('router').transitionTo('user', user.get('user_name'));
+          }
+        };
+        // Offered, never required. Offline the new password has not reached the server yet.
+        if(password_changed && _this.get('own_account_2fa') && persistence.get('online')) {
+          modal.open('sign-out-devices', {user: user}).then(done, done);
         } else {
-          _this.get('router').transitionTo('user', user.get('user_name'));
+          done();
         }
       }, function(err) {
         if(err.responseJSON && err.responseJSON.errors && err.responseJSON.errors[0] == "incorrect current password") {
@@ -289,6 +300,10 @@ export default Controller.extend({
         if(res && res.added) {
           _this.load_integrations(true);
           _this.load_webhooks();
+          // A LessonPix account changes which symbol libraries the user may use (enabled_protected_sources).
+          if(res.integration_key == 'lessonpix' || (!res.integration_key && tool == 'lessonpix')) {
+            refresh_after_symbol_access_change(_this.get('model'), _this.get('appState'));
+          }
         }
       });
     },
@@ -301,6 +316,11 @@ export default Controller.extend({
         if(res && res.deleted) {
           _this.load_integrations(true);
           _this.load_webhooks();
+          // Removing a LessonPix account ends the user's LessonPix access (enabled_protected_sources).
+          var key = integration && (emberGet(integration, 'template_key') || emberGet(integration, 'integration_key'));
+          if(key == 'lessonpix') {
+            refresh_after_symbol_access_change(_this.get('model'), _this.get('appState'));
+          }
         }
       });
     },

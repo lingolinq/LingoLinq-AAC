@@ -84,7 +84,7 @@ expect_fail() {
   build_register "$TMP/f.json" "$2" "${4:-$DEFAULT_META}"
   local out; out="$(ruby "$LINT" "$TMP/f.json" 2>&1)"
   if [ $? -eq 0 ]; then fail "$1 (rule did NOT fire)"; return; fi
-  if ! printf '%s' "$out" | grep -qiE "$3"; then
+  if ! grep -qiE "$3" <<<"$out"; then
     fail "$1 (failed, but not on the expected rule: $(printf '%s' "$out" | tail -1))"; return
   fi
   pass "$1"
@@ -321,7 +321,7 @@ build_register "$TMP/FINDINGS-EMBER.json" \
   '[{"id":"LL-0000000000","ruleKey":"minimized-finding-ll-0000000000","title":"fixture","severity":"low","status":"open","evidence":{"type":"runtime"}}]'
 ember_out="$(ruby "$LINT" "$TMP/FINDINGS-EMBER.json" 2>&1)"
 if [ $? -eq 0 ]; then fail "withheld form in FINDINGS-EMBER.json is refused (rule did NOT fire)"
-elif ! printf '%s' "$ember_out" | grep -qiE 'withheld form'; then
+elif ! grep -qiE 'withheld form' <<<"$ember_out"; then
   fail "withheld form in FINDINGS-EMBER.json is refused (failed, but not on the expected rule: $(printf '%s' "$ember_out" | tail -1))"
 else pass "withheld form in FINDINGS-EMBER.json is refused"; fi
 
@@ -491,9 +491,9 @@ write_raw_list '{"ids":["LL-0000000000"]}\n'
 build_register "$TMP/f.json" "[$FORM_ROW]"
 canon_out="$(ruby "$LINT" "$TMP/f.json" 2>&1)"
 if [ $? -eq 0 ]; then fail "compact list is refused and the expected form is shown (rule did NOT fire)"
-elif ! printf '%s' "$canon_out" | grep -qiE 'closed list .*is not in its canonical form'; then
+elif ! grep -qiE 'closed list .*is not in its canonical form' <<<"$canon_out"; then
   fail "compact list is refused and the expected form is shown (failed, but not on the expected rule: $(printf '%s' "$canon_out" | tail -1))"
-elif ! printf '%s\n' "$canon_out" | grep -qxF '    "LL-0000000000"'; then
+elif ! grep -qxF '    "LL-0000000000"' <<<"$canon_out"; then
   fail "compact list is refused and the expected form is shown (expected form not shown)"
 else pass "compact list is refused and the expected form is shown"; fi
 clear_list
@@ -537,7 +537,7 @@ write_list '{"ids":["LL-0000000000"]}'
 build_register "$TMP/FINDINGS-EMBER.json" "[$FORM_ROW]"
 ember_out="$(ruby "$LINT" "$TMP/FINDINGS-EMBER.json" 2>&1)"
 if [ $? -eq 0 ]; then fail "listed row in the form in FINDINGS-EMBER.json is refused (rule did NOT fire)"
-elif ! printf '%s' "$ember_out" | grep -qiE 'not used in this register'; then
+elif ! grep -qiE 'not used in this register' <<<"$ember_out"; then
   fail "listed row in the form in FINDINGS-EMBER.json is refused (failed, but not on the expected rule: $(printf '%s' "$ember_out" | tail -1))"
 else pass "listed row in the form in FINDINGS-EMBER.json is refused"; fi
 clear_list
@@ -607,7 +607,7 @@ build_register "$TMP/FINDINGS-EMBER.json" \
   '[{"id":"LL-0000000000","ruleKey":"fixture-rule","title":"fixture","severity":"low","status":"open","evidence":{"type":"runtime"}}]'
 ember_out="$(ruby "$LINT" "$TMP/FINDINGS-EMBER.json" 2>&1)"
 if [ $? -eq 0 ]; then fail "planted id in FINDINGS-EMBER.json is refused (rule did NOT fire)"
-elif ! printf '%s' "$ember_out" | grep -qiE 'LL-0000000000: id mismatch'; then
+elif ! grep -qiE 'LL-0000000000: id mismatch' <<<"$ember_out"; then
   fail "planted id in FINDINGS-EMBER.json is refused (failed, but not on the expected rule: $(printf '%s' "$ember_out" | tail -1))"
 else pass "planted id in FINDINGS-EMBER.json is refused"; fi
 
@@ -643,8 +643,8 @@ cc_expect_fail() {
   build_register "$TMP/cc.json" "$2" "${4:-$DEFAULT_META}"
   local out; out="$(cd "$REPO_ROOT" && ruby "$CITATION_CHECK" "$TMP/cc.json" 2>&1)"
   if [ $? -eq 0 ]; then fail "$1 (check did NOT fire)"; return; fi
-  if ! printf '%s' "$out" | grep -qiE "$3"; then
-    fail "$1 (failed, but not on the expected check: $(printf '%s' "$out" | grep -E '\[FAIL\]' | head -1))"; return
+  if ! grep -qiE "$3" <<<"$out"; then
+    fail "$1 (failed, but not on the expected check: $(grep -E '\[FAIL\]' <<<"$out" | head -1))"; return
   fi
   pass "$1"
 }

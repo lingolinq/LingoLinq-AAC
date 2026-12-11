@@ -9,7 +9,7 @@ import $ from 'jquery';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import { inject as service } from '@ember/service';
-
+import apiErrorMessage from '../utils/api_error_message';
 export default Component.extend({
   appState: service('app-state'),
   persistence: service('persistence'),
@@ -247,20 +247,31 @@ export default Component.extend({
             }
           });
         }, function(err) {
-          _this.set('purchase_state', null);
+          // finalizing_purchase hides this component. Clear it on the subscription
+          // first: set() on a destroyed component asserts in dev and would skip
+          // the rest of this handler (ember-source property_set).
+          subscription.set('finalizing_purchase', false);
+          if (!_this.isDestroyed && !_this.isDestroying) {
+            _this.set('purchase_state', null);
+          }
           console.log(err);
           console.error('purchase_subscription_start_failed');
-          _this.send('reset');
-          var message = (err.result && err.result.error) || err.error || err;
-          if(message && message.match(/Access token required/)) {
+          // Server sentence: fakeXHR.responseJSON.error, else result.error
+          // (utils/api_error_message.js). Offline is {offline, error:'not online'}
+          // (services/persistence.js) and keeps the translated fallback.
+          var fallback = i18n.t('user_subscription_update_failed_logout', "Purchase failed unexpectedly. Please try logging out and back in. If that doesn't work, please contact support for help.");
+          var serverText = (err && err.offline) ? '' : apiErrorMessage(err, '');
+          if(serverText && serverText.match(/Access token required/)) {
             console.error('purchase_subscription_missing_token');
-            if (_this.subscription_authentication_error) {
-              _this.subscription_authentication_error(i18n.t('user_subscription_unauthenticated', "Purchase failed, it looks like your login may have timed out. Please try logging out and back in. If that doesn't help, please contact support and we'll help figure things out."));
+            var authMessage = i18n.t('user_subscription_unauthenticated', "Purchase failed, it looks like your login may have timed out. Please try logging out and back in. If that doesn't help, please contact support and we'll help figure things out.");
+            if (typeof _this.subscription_authentication_error === 'function') {
+              _this.subscription_authentication_error(authMessage);
             }
-          } else {
-            if (_this.subscription_error) {
-              _this.subscription_error(i18n.t('user_subscription_update_failed_logout', "Purchase failed unexpectedly. Please try logging out and back in. If that doesn't work, please contact support for help."));
+            if (typeof _this.subscription_error === 'function') {
+              _this.subscription_error(authMessage);
             }
+          } else if (typeof _this.subscription_error === 'function') {
+            _this.subscription_error(serverText || fallback);
           }
         });
       };

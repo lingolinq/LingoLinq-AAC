@@ -205,9 +205,11 @@ step "render: capability ledger (validate at HEAD + write .md)" \
 NOTION_PAGE="audit-reports/notion/compliance-audit-page.md"
 if git diff --quiet -- "$NOTION_PAGE" 2>/dev/null; then
   : # unchanged, nothing to do
-elif git diff -- "$NOTION_PAGE" 2>/dev/null \
-       | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' \
-       | grep -qv 'Page generated'; then
+# The changed lines are captured first, not piped into `grep -qv`: under pipefail, grep -q exits on its first match
+# and the writer upstream can take SIGPIPE, which would make a real change look like timestamp-only churn and restore
+# HEAD over it.
+elif notion_changed=$(git diff -- "$NOTION_PAGE" 2>/dev/null | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)'); \
+     [ -n "$notion_changed" ] && grep -qv 'Page generated' <<<"$notion_changed"; then
   : # a non-timestamp line changed -> a real content change, keep the render
 else
   git checkout -- "$NOTION_PAGE" 2>/dev/null || true  # timestamp-only churn, restore
