@@ -55,9 +55,9 @@ everything else in this file.
 9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
    independent slices (a wide multi-file investigation, unrelated modules); do work you
    can finish in a handful of tool calls yourself, and do not use a subagent to re-check
-   your own work. Brief each one once, in one message, with explicit file lists and the
-   CONFIRMED versus PLAUSIBLE labelling rule. A subagent's report is evidence to verify,
-   not a verified finding.
+   your own work, unless a review is required or the user asks for one. Brief each one
+   once, in one message, with explicit file lists and the CONFIRMED versus PLAUSIBLE
+   labelling rule. A subagent's report is evidence to verify, not a verified finding.
 10. **Do not assert anything about a system you have not just checked.** "CI hits this
     too", "this is covered by specs", "that path is unused" are each cheap to verify;
     verify or say the claim is unverified. When a claim you made turns out wrong,
@@ -191,7 +191,7 @@ data isolation between district accounts is mandatory.
   the `data-bearing-paths` check is the automated check; it sees shapes (emails, phone
   numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
   and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
-  was copied into them from prod.
+  was copied into them from prod. If you find real user data there, stop and tell Scot.
 - No em dashes in user-facing prose.
 
 ## Backend architecture

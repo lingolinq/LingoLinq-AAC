@@ -51,7 +51,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   phone numbers, SSN-shaped numbers, base64 image, audio or video `data:` URIs, binary
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
   Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
-  unless data was copied into them from prod.
+  unless data was copied into them from prod. If you find real user data there, stop
+  and tell Scot.
 - **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
