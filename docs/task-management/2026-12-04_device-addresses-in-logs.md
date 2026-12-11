@@ -65,3 +65,5 @@ own loss of Safari pictures), shares queued offline, live updates (they send onl
   new tests fail with develop's `i18n.js`. Locale specs: 156 examples, 0 failures.
 - The local lint gate shows one `no-orphaned-action` in develop's own `device-settings.js`. False: in a worktree that
   plugin reads the main checkout's templates, which do not have the button yet.
+- After merging #1518: 194 passed, 0 failed, 5 skipped (existing) under `--filter "/i18n|speecher|stashes|device_address/"`;
+  160 RSpec examples, 0 failures.
