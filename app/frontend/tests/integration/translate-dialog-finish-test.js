@@ -152,6 +152,7 @@ QUnit.module('Integration | translate dialog, when the job ends', function(hooks
   });
 
   QUnit.test('Switch to Existing Translation refreshes the board each time, in edit mode too', async function(assert) {
+    assert.expect(8); // four for each of the two rounds
     var board = make_board();
     edit_mode();
     for (var round = 1; round <= 2; round++) {
