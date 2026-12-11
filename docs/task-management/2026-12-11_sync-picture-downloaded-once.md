@@ -46,7 +46,23 @@ Conclusions:
 - The measuring harness cannot show a fix that relies on the browser's cache, because it answers pictures through
   `page.route` (D). A cache-based fix would need a harness that does not intercept pictures.
 
-## Open
+(d) When the first sync starts (subagent trace, key lines re-read):
+- A new browser device has auto-sync OFF: `models/user.js:786-805` (`ever_synced` false gives false),
+  `lib/json_api/user.rb:158-159` (`ever_synced ||= false` for devices after `browser_no_autosync`),
+  `services/app-state.js:2316-2318`. CONFIRMED. So in a browser the first sync starts when the person taps Sync;
+  the installed apps sync on their own about 10 s after sign-in (`services/persistence.js:3914-3942`, 4864; PLAUSIBLE
+  for the apps' download route, not traced).
+- The whole-set warm-up starts at sign-in (`services/app-state.js:3103-3129` to `prefetch_for_user`,
+  `utils/board_detail_cache.js:919-942`, `warm_images` at 408) and checks nothing about sync. So in a browser the
+  warm-up has usually finished long before the person taps Sync; "hold the warm-up while a sync runs" would only
+  help the overlap case (the 72.5 MB run).
+- After a sync the grid shows the saved copy (`controllers/user/board-detail.js:2410-2435`,
+  `components/board-detail-grid.hbs:152-154`). CONFIRMED. The board page's warm-up still loads the remote address
+  (`utils/board_detail_cache.js` `_urls_to_warm` 107-136 never reads `url_cache`); `utils/board_preview_warmer.js:72`
+  already skips saved pictures.
 
-- When the first sync starts on a browser and what code could know a sync is coming; whether the grid shows the
-  device's saved copy after a sync (research running).
+## Where this leaves 1.8 (waiting on Traci)
+
+Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
+included. Remaining choices: limit the sign-in warm-up to fewer boards' pictures; pause it while a sync runs (overlap
+only); make it skip saved pictures (after a sync, not the first one); or park 1.8.
