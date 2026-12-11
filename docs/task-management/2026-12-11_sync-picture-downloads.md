@@ -52,3 +52,21 @@ Open: more slots can mean more simultaneous proxy requests per device (3 to 6 on
 
 Existing tests that encode the old behaviour (Rule 14: Traci approved updating both, 2026-12-11): `tests/utils/filesystem-test.js:917-926` pins the
 exact old file name; `tests/unit/services/store-url-queue-test.js` fills 3 slots to make later items wait.
+
+## Review of the proposal (2026-12-11), each claim checked in the code
+- Changed: a repeat request for a picture being saved JOINS that save ("run after it" let two waiters overlap and could
+  strand the queue). Button sets (json) are never joined.
+- Added: downloads our own server answers (the proxy, and protected pictures, which Rails fetches) keep today's limits.
+- Added: the limits are tested through `store_url` itself.
+- Corrected: a picture already saved from a trusted address is NOT downloaded again, so a name that already clashes on a
+  device stays. Still not repaired: no real clash has been seen, and production has no real users yet.
+- `utils/persistence.js`' own `store_url` never runs (the Proxy finds the service's), so it is left alone.
+
+## Built (2026-12-11)
+`utils/picture_downloads.js`; line-neutral edits in `services/persistence.js`. Red first against the old service: 8 of the
+new service tests failed, plus the updated file-name test. Green: 1,036 tests in the wider filter, 0 failed, 10 skipped.
+16 mutants, each built and run alone, all caught: slots not wired; installed Android raised; iOS and iPad raised; no
+fingerprint; fingerprint of the file name only; an order-blind fingerprint; never joins; token not stripped; join not
+released on failure; join never released; json joined; type not in the join name; proxy not gated; protected pictures not
+gated; gate not released on failure; gate using the larger limit.
+`store-url-queue-test.js` also pins the platform: an earlier test leaves another device type behind in a wide run.
