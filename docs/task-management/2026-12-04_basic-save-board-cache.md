@@ -978,6 +978,22 @@ the record then had the server's name, unmarked; the next Edit entered edit mode
   ahead of `new Date()`. A real browser keeps them equal, so the harness was wrong, not the app: the shift now moves both clock
   sources, and the app code is unchanged.
 
+**2026-12-10: develop merged (932981715), one more fix, pushed.** Clean merge; the one shared app file (`utils/edit_manager.js`) holds
+unrelated develop changes. Wide filter on the merge: 1480, 0 failed (4 skips, 2 todos, all develop's); lint new=0. Traci told of the
+under-5-minutes window with a recommendation to accept and said to proceed; treated as accepted.
+- Own check of d1aa83276 before the push: the gate's refresh redrew the grid whenever it settled, also in edit mode
+  (`process_for_displaying` rebuilds there; its early return is commented out). Scenario: Edit refused, the connection drops,
+  the next Edit is let in (offline is not gated), and the hung request's redraw discards unsaved edits. FIXED (ca85f31d6): redraw
+  only after a server answer and never in edit mode (`redraw_board`, shared by both callers). Red 2 of 2; 58 of 58; two mutants,
+  each red on its own test.
+- Adversary review of d1aa83276 and ca85f31d6: APPROVE. One Low, not fixed: outside Speak Mode, if Basic's reload answers before
+  the revisions check, the check can mark a record that is already current (one unneeded "try again", clears itself).
+- Correction to the public record: the posted `/review-pr` review rated the Basic finding Medium and approved; it is High. Posted
+  with the fix's review; the PR description's "pre-existing" line for Basic is replaced.
+
+**RESUME HERE (2026-12-10):** check CI on the pushed head; merge #1470 when Traci says so; then the note to the Off Sync E2E session
+(changed download points) and the Priorities artifact. The older resume note below is done.
+
 **RESUME HERE (2026-12-07, after the review fixes):** 0) DONE: mutants. 1) DONE: review posted. 2) DONE: pushed, CI green. 3) DONE: in-app checks (above). Left from 4). 1) post the adversarial review and its outcome on #1470 (memory:
 always post reviews; the six findings and what was done, above). 2) push with Traci's OK (never force), check CI and
 mergeable_state. 3) in-app checks from the handoff (expectation-check.js both views; edit after an old open shows the server's
