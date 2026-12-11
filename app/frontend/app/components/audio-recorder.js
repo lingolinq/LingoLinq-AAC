@@ -123,5 +123,12 @@ export default Component.extend({
   report_upload: observer('model.pending_sound', function() {
     var fn = this.get(this.get('model.pending_sound') ? 'upload_started' : 'upload_ended');
     if (typeof fn === 'function') { fn(); }
+  }),
+  // Next Phrase keeps this component: a phrase with its own sound must not show the recorder left up by the
+  // phrase before it (audio-recorder.hbs shows a ready recorder ahead of a sound). One still recording stays up.
+  hide_idle_recorder: observer('id', function() {
+    if (this.get('sound') && this.get('sound_recording.ready') && !this.get('sound_recording.recording')) {
+      this.set('sound_recording.ready', false);
+    }
   })
 });
