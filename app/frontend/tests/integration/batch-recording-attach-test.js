@@ -7,6 +7,7 @@ import RSVP from 'rsvp';
 import modalUtil from 'frontend/utils/modal';
 import editManager from 'frontend/utils/edit_manager';
 import LingoLinq from 'frontend/app';
+import Utils from 'frontend/utils/misc';
 import { persistenceTarget, contentGrabbersTarget } from 'frontend/tests/helpers/service-stub';
 import { has_live_media, reset_pending_media, cancel_pending_media } from 'frontend/utils/pending_media';
 
@@ -355,6 +356,75 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
     await click('.la-batch-recording-list-item');
     assert.deepEqual(await record_without_a_button('s14'), {tag: 'bank:greetings:p1', errors: [], board_saves: 0}, 'kept for its phrase, no error, no board save');
+  });
+
+  var rows_named = function(text) {
+    return Array.from(document.querySelectorAll('button.la-batch-recording-list-item')).filter(function(b) { return b.textContent.includes(text); });
+  };
+  var add_phrase = async function(text) {
+    await click('.la-batch-recording-back-btn');
+    await click('.la-batch-recording-list-item--add');
+    await fillIn('#custom_phrase_text', text);
+    await click('.la-batch-recording-add-btn');
+  };
+  // The person's saved recordings arrive whenever they arrive; a test resolves this to make them.
+  var slow_recordings = function() {
+    var loading = RSVP.defer();
+    swap(Utils, 'all_pages', function() { return loading.promise; });
+    return loading;
+  };
+
+  QUnit.test('an added phrase stays listed when the saved recordings load after it', async function(assert) {
+    view_mode();
+    ready_recorder();
+    var loading = slow_recordings();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    assert.strictEqual(rows_named('see you soon').length, 1, 'listed to begin with');
+    loading.resolve([]);
+    await settled();
+    assert.strictEqual(rows_named('see you soon').length, 1, 'still listed');
+  });
+
+  QUnit.test('an added phrase that was recorded is listed once when the saved recordings load after it', async function(assert) {
+    view_mode();
+    var loading = slow_recordings();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', fake_sound('s15'));
+    recorder.set('model.pending_sound', false);
+    await settled();
+    await click('.la-batch-recording-back-btn');
+    loading.resolve([saved_recording('s15', 'see you soon', 'https://example.com/s15.mp3', ['board_buttons:tester/home'])]);
+    await settled();
+    assert.strictEqual(rows_named('see you soon').length, 1);
+  });
+
+  QUnit.test('a saved phrase with a recording is listed once on a board linked to others', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner, [
+      {id: 3, board_id: '1_7', board_key: 'tester/home', label: 'cat'},
+      {id: 4, board_id: '1_8', board_key: 'tester/food', label: 'apple'},
+      {id: 5, board_id: '1_9', board_key: 'tester/toys', label: 'ball'}
+    ], [saved_recording('s16', 'good morning', 'https://example.com/s16.mp3', ['board_buttons:tester/home'])]);
+    await click('.la-batch-recording-back-btn');
+    assert.strictEqual(rows_named('good morning').length, 1);
+  });
+
+  QUnit.test('a saved phrase with a recording is listed once in the Message Bank', async function(assert) {
+    swap(persistenceTarget(), 'ajax', function(url) {
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}]}]}]);
+    });
+    await render(hbs`<ModalContainer />`);
+    this.owner.lookup('service:modal').open('batch-recording', {user: EmberObject.create({id: '1_1'}),
+      recordings: [saved_recording('s17', 'good morning', 'https://example.com/s17.mp3', ['bank:greetings'])]});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    await click('.la-batch-recording-list-item');
+    assert.strictEqual(rows_named('good morning').length, 1);
   });
 
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.

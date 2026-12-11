@@ -160,7 +160,7 @@ export default Component.extend({
           (cat.phrases || []).forEach(function(phrase) {
             if (emberGet(phrase, 'pending_sound')) {
               emberSet(phrase, 'sound', false);
-              emberSet(phrase, 'pending_sound', false);
+              emberSet(phrase, 'pending_sound', !!phrase.typed); // keeps an added phrase's row (count_totals)
             }
             const tag = rep.id + ':' + cat.id + ':' + phrase.id;
             if (sounds_hash[tag]) {
@@ -190,7 +190,7 @@ export default Component.extend({
             }
           });
           recordings.forEach(function(s) {
-            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1) {
+            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1 && !lists_recording(cat, s)) {
               cat.phrases.push({
                 id: s.get('id'),
                 text: s.get('transcription'),
@@ -379,7 +379,7 @@ export default Component.extend({
           this.set('category.phrases', A(this.get('category.phrases').concat({ // a new list, so the template sees it
             id: (new Date()).getTime() + ':' + Math.random(),
             text: this.get('custom_phrase.text'),
-            custom: true,
+            custom: true, typed: true, // added by the person, not made from a saved recording
             pending_sound: true
           })));
           this.set('category.pending_sound', true);
@@ -532,4 +532,12 @@ export default Component.extend({
 function has_file(sound) {
   const url = sound.get('url');
   return !!url && !(sound.get('pending') && url.match(/^data:/));
+}
+
+// Whether a custom row already shows this recording: align_repository runs more than once, and a phrase the person
+// added shows its recording before the saved ones load. A suggestion (pending_sound) can still change, so not that.
+function lists_recording(category, sound) {
+  return category.phrases.some(function(p) {
+    return emberGet(p, 'custom') && !emberGet(p, 'pending_sound') && emberGet(p, 'sound.id') === sound.get('id');
+  });
 }

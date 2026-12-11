@@ -92,3 +92,17 @@ upload) and the Message Bank page have automated tests only.
 "Add another phrase" pushed onto the category's plain list, which the template does not see change, so the phrase
 only appeared after leaving the list and coming back. `add_phrase` now sets a new list. Test first: "a phrase the
 person adds is listed at once and can be recorded", red before the change.
+
+## Added phrases lost or listed twice (2026-12-11, Traci asked: fix here if real)
+
+Two suspicions from the review of the previous change, both already on develop. Tested before any change; all four
+tests failed, so both are real:
+
+- **Lost:** when the saved recordings load or reload, `align_repository` clears `pending_sound` on every phrase, and
+  `count_totals` drops a custom phrase with neither that nor a sound. An added phrase is now marked `typed` and keeps
+  the flag. Test: "an added phrase stays listed when the saved recordings load after it" (0 rows, expected 1).
+- **Listed more than once:** `align_repository` observes three values, runs once per change, and added a row for each
+  tagged recording every time. `lists_recording` skips one already shown. Tests: 3 rows on a board linked to two
+  others, 2 in the Message Bank, 2 for a phrase added and recorded before the saved recordings loaded; expected 1.
+
+Green: 27 of 27 in the file; related groups 253 tests, 252 pass, 1 skip (existing), 0 fail.
