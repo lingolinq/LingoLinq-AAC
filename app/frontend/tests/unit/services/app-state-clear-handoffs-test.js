@@ -138,4 +138,20 @@ module('Unit | Service | app-state clear_user_state handoffs', function(hooks) {
     assert.false(persistence._board_verdicts_unsaved);
     persistence.set('board_verdicts', saved);
   });
+
+  // #1479: the beta feedback recording lives in a service so it survives opening a board. It must not survive sign-out:
+  // the next person would see the clip, and could send it under the consent the previous person gave.
+  test("the previous person's beta feedback recording and consent are cleared", function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    recording.setProperties({
+      recordingBlob: new Blob(['clip'], { type: 'video/webm' }),
+      recordingConsent: true,
+      recordingConsentAcceptedAt: '2026-12-07T00:00:00.000Z'
+    });
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.strictEqual(recording.get('recordingBlob'), null, 'the clip');
+    assert.false(recording.get('recordingConsent'), 'the consent tick');
+    assert.strictEqual(recording.get('recordingConsentAcceptedAt'), null, 'when consent was given');
+  });
 });

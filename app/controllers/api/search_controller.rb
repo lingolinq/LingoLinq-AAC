@@ -233,6 +233,7 @@ class Api::SearchController < ApplicationController
     end
     
     error = nil
+    error_status = 400
     s3_cache_miss = false
     fetched_content_type = nil
     fetched_body = nil
@@ -250,6 +251,8 @@ class Api::SearchController < ApplicationController
       end
     rescue BadFileError => e
       error = e.message
+      # A sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+      error_status = 504 if e.is_a?(DownloadTimeoutError)
       s3_cache_miss = e.message.match?(/(?:status |, )(403|404)\b/)
       Rails.logger.error("Proxy error for #{url}: #{error}")
     rescue => e
@@ -278,7 +281,7 @@ class Api::SearchController < ApplicationController
       # Rails 7: render json: expects a hash, not a pre-encoded string
       render json: {content_type: fetched_content_type, data: str}
     else
-      api_error 400, {error: error}
+      api_error error_status, {error: error}
     end
   end
 
@@ -469,11 +472,13 @@ class Api::SearchController < ApplicationController
       # An aborted redirect ends with curl's write_error; it is not a failed download.
       next if redirect_url
       if !response.success? && response.code != 200
+        raise DownloadTimeoutError, 'Download timed out' if response.try(:timed_out?)
         raise BadFileError, "Bad file, #{response.code}"
       end
       # A transfer cut off part way still reports HTTP 200; curl's return code says it did not finish
       # (e.g. :partial_file). Refuse it, or the app saves a broken picture (#1221).
       return_code = response.respond_to?(:return_code) ? response.return_code : nil
+      raise DownloadTimeoutError, 'Download timed out' if return_code == :operation_timedout
       raise BadFileError, "Download did not finish (#{return_code})" if return_code && return_code != :ok
       done = true
     end
@@ -484,5 +489,8 @@ class Api::SearchController < ApplicationController
   end
   
   class BadFileError < StandardError
+  end
+
+  class DownloadTimeoutError < BadFileError
   end
 end

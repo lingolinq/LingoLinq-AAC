@@ -9199,7 +9199,11 @@ body > .popover.bottom {
   padding-top: var(--topbar-height, 70px) !important;
 }
 #within_ember.board-alt-view #content {
-  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px)); /* --safe-top: the toolbar clears the status bar */
+  /* --safe-top: the toolbar clears the status bar. --speak-bar-extra: outside Speak Mode, the rows the
+     toolbar adds when it wraps in a narrower window, measured by board/index.js _updateFromToolbarWrap,
+     which reserves the same amount in the board's height (#1480). It replaced a fixed 6px bump at 1200px
+     and below that the board's height did not follow. */
+  padding-top: calc(58px + var(--safe-top) + var(--speak-bar-extra, 0px));
   overflow-x: hidden;
   overflow-y: auto;
   /* A FLOOR AS WELL AS A CAP. This element paints the slate speak-mode background
@@ -9234,14 +9238,6 @@ body > .popover.bottom {
      instead of leaving a dead strip. Higher specificity (:has(#speak))
      wins over `#within_ember.board-alt-view #content`. */
   padding-bottom: 0;
-}
-/* Narrow viewports: bump the top padding by 6px so the board grid doesn't
-   sit under the header action buttons that wrap/stack on smaller screens.
-   Applied at both <=1200px and <=1024px (1024 inherits the same value). */
-@media (max-width: 1200px) {
-  #within_ember.board-alt-view #content {
-    padding-top: calc(64px + var(--safe-top) + var(--speak-bar-extra, 0px));
-  }
 }
 /* Default: allow page scroll. Do not apply when bento footer layout is active (so full-height chain rules can take effect). */
 html:not(:has(#within_ember.bento-page-with-footer)):not(:has(#within_ember:has(.page-footer))),
@@ -86935,6 +86931,41 @@ span.md-board-detail-modeling-btn--badge {
 .ll-tour-offer__btn:focus-visible {
   outline: 3px solid $brand-verdigris-aa;
   outline-offset: 2px;
+}
+
+/* ── Beta feedback stop-recording button on board pages (#1479) ──
+   Shown only while a recording runs. Kept to one small round button in the bottom-RIGHT corner because
+   anything here lies over the board: a labelled pill at the bottom left covered yes, done and no. Just
+   under the toast's and drawers' z-index. The white ring keeps it visible on any button color. */
+.ll-recording-control {
+  position: fixed;
+  bottom: 6px;
+  right: calc(6px + var(--safe-right));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: $brand-danger;
+  box-shadow: 0 2px 8px rgba($la-navy, 0.45);
+  cursor: pointer;
+  z-index: 9999;
+}
+.ll-recording-control__stop {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: #fff;
+}
+.ll-recording-control:hover {
+  background: color.adjust($brand-danger, $lightness: -7%);
+}
+.ll-recording-control:focus-visible {
+  outline: 3px solid $la-navy;
+  outline-offset: 1px;
 }
 
 /* ── Background board-copy drawer ──────────────────────
