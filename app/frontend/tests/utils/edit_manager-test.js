@@ -12,6 +12,7 @@ import {
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
+import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -1515,6 +1516,92 @@ describe('editManager', function() {
         expect(editManager.get('history').length).toEqual(1);
         editManager.undo();
         expect(labelOf(board.get('model.buttons'), 4)).toEqual('dog');
+      });
+    });
+
+    // Button Settings writes to the button on the board before change_button runs
+    // (docs/task-management/2026-12-11_button-settings-undo.md).
+    describe("a visit to Button Settings", function() {
+      var cell = function() { return board.get('ordered_buttons')[0][0]; };
+      var open = function(attrs) {
+        editManager.setup(board);
+        board.set('model.buttons', [Object.assign({id: 4}, attrs)]);
+        board.set('ordered_buttons', [[Button.create(Object.assign({id: 4}, attrs))]]);
+        return begin_dialog_edit(editManager);
+      };
+      var type = function(key, values) {
+        values.forEach(function(value) {
+          cell().set(key, value);
+          var change = {}; change[key] = value;
+          editManager.change_button(4, change);
+        });
+      };
+
+      it("is undone in one step, back to what was there when it opened, and redone in one step", function() {
+        var visit = open({label: 'dog'});
+        type('label', ['w', 'wo', 'wolf']);
+        type('vocalization', ['h', 'howl']);
+        cell().set('background_color', '#f00');
+        cell().set('hidden', true);
+        editManager.change_button(4, {vocalization: 'howl', background_color: '#f00'});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(cell().get('label')).toEqual('dog');
+        expect(cell().get('vocalization')).toEqual(undefined);
+        expect(cell().get('background_color')).toEqual(undefined);
+        expect(!!cell().get('hidden')).toEqual(false);
+        expect(board.get('model.buttons')[0].label).toEqual('dog');
+        editManager.redo();
+        expect(cell().get('label')).toEqual('wolf');
+        expect(cell().get('vocalization')).toEqual('howl');
+        expect(cell().get('hidden')).toEqual(true);
+      });
+
+      it("has its undo step from the first change, so leaving still asks about unsaved changes", function() {
+        open({label: 'dog'});
+        expect(editManager.get('history').length).toEqual(0);
+        type('label', ['w']);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("is undoable when the only change never went through change_button", function() {
+        var visit = open({label: 'dog'});
+        cell().set('hidden', true);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+        editManager.undo();
+        expect(!!cell().get('hidden')).toEqual(false);
+      });
+
+      it("makes no step when nothing was changed or sent", function() {
+        var visit = open({label: 'dog'});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      it("keeps the edits before and after it as their own steps", function() {
+        var visit = open({label: 'dog'});
+        end_dialog_edit(editManager, visit);
+        editManager.change_button(4, {label: 'cat'});
+        visit = begin_dialog_edit(editManager);
+        type('label', ['w', 'wolf']);
+        end_dialog_edit(editManager, visit);
+        editManager.change_button(4, {label: 'cow'});
+        expect(editManager.get('history').length).toEqual(3);
+        ['wolf', 'cat', 'dog'].forEach(function(label) {
+          editManager.undo();
+          expect(cell().get('label')).toEqual(label);
+        });
+      });
+
+      it("ends when the history is cleared", function() {
+        open({label: 'dog'});
+        editManager.clear_history();
+        editManager.change_button(4, {label: 'cat'});
+        editManager.clear_text_edit();
+        editManager.change_button(4, {label: 'cow'});
+        expect(editManager.get('history').length).toEqual(2);
       });
     });
 

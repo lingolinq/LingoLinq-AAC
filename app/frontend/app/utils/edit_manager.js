@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons } from './edit_snapshots';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1230,7 +1230,7 @@ var editManager = EmberObject.extend({
       'history': [],
       'future': []
     });
-    this.lastChange = {};
+    this.lastChange = {}; this.dialog_edit = null; // utils/dialog_edit.js
     this.bogus_id_counter = 0;
     if(this.controller && this.controller.get('ordered_buttons')) {
       var neg_ids = [0];
@@ -1269,7 +1269,7 @@ var editManager = EmberObject.extend({
     // currently if you reset state to exactly what it was before it'll still add to undo history. this is dumb.
     // also if I change the label, then change the color on the same button, only counts as one undo event. is that dumb? unsure.
     if(!keep_future) { this.set('future', []); } // a landing upload keeps redo (pending_media land_media_in_snapshots)
-    if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
+    if(covers_dialog_edit(this)) { /* one step for the whole visit to Button Settings */ } else if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
       // don't add to state if it's the same as the previous edit (i.e. add'l change to label)
     } else if(details && this.lastChange && details.mode == 'paint' && details.paint_id == this.lastChange.paint_id) {
       // don't add to state if it's the same paint as the previous edit.
