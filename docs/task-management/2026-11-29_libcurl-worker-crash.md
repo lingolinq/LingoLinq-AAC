@@ -408,12 +408,14 @@ list. Only `SafeHttp` does (`lib/safe_http.rb`, `build_resolve_slist`), as memor
 **How a stale list gets there (CONFIRMED).**
 1. `Typhoeus::Request#url` (1.5.0, `request.rb:129`) takes a curl handle from the shared pool, sets all the request's
    options on it, pins included, reads the URL and returns the handle to the pool without performing it.
-2. libcurl clears its pointer to the list only when a transfer runs. `curl_easy_reset` does not clear it.
+2. libcurl clears its pointer to the list only when a transfer reads the whole list successfully. `curl_easy_reset` does
+   not clear it.
 3. The image proxy calls `request.url` on a pinned request whenever it refuses a file
    (`search_controller.rb:450`, "File not retrieved, status 403 for ..."): 2,799 times on nonprod from 11-26 to 12-10.
 4. Ruby frees the list. The next fetch to take that handle without pins of its own reads freed memory. That is usually
    the stored-button fetch (`extra_data.rb:253`), which is why it looked like the culprit.
-68 of the 80 crashes had a proxy error on the same instance in the 10 minutes before.
+68 of the 80 crashes had a proxy error on the same instance in the 10 minutes before. That share has no base rate beside
+it, and the other 12 are not individually explained (a poisoned handle can wait longer than 10 minutes).
 
 **Why earlier reproductions found nothing.** They ran the crashing call sites, not the proxy. Nothing in them poisoned a
 handle. Threads only change how often it happens.
@@ -431,6 +433,9 @@ failed (1 segfault, 2 fetches broken by the corrupted list); after, 3 of 3 clean
 
 **Test:** `spec/lib/safe_http_spec.rb`, "answers url without using a pooled curl handle". Fails with the fix reverted.
 The wider related set has the same 22 failures with and without the fix (local credentials make specs reach for S3).
+
+**Second way in, found in review and fixed here:** a pin libcurl cannot parse (a port above 65535) also leaves the pointer
+set, and that handle does go back to the pool. `resolve_pins` now refuses such a port; its spec fails without the check.
 
 **Not covered:** `SafeHttp.get/head/post` go through `Typhoeus.get` and so on, whose `response.request.url` has the same
 trap; nothing in the app calls it.

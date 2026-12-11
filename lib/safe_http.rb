@@ -83,6 +83,9 @@ module SafeHttp
 
       host = uri.host
       port = uri.port
+      # libcurl never lets go of a pin it cannot parse, so the pooled handle would point at freed memory.
+      return nil unless port.between?(0, 65_535)
+
       formatted = ips.map { |ip| format_pin_address(ip) }.join(',')
       ["#{host}:#{port}:#{formatted}"]
     end

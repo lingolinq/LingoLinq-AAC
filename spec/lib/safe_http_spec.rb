@@ -122,6 +122,14 @@ describe SafeHttp, own_resolver: true do
       expect(prepared[:effective_url]).to eq('https://media.example.com:8443/a.png')
       expect(prepared[:pins]).to eq(['media.example.com:8443:93.184.216.34'])
     end
+
+    # libcurl keeps its pointer to pins it fails to parse, so the pooled handle outlives their memory.
+    it 'refuses a port libcurl cannot parse in a pin' do
+      allow(SafeHttp).to receive(:resolve_addresses).with('media.example.com').and_return(['93.184.216.34'])
+
+      expect(SafeHttp.send(:prepare_request, 'https://media.example.com:65536/a.png')).to eq(nil)
+      expect(SafeHttp.send(:prepare_request, 'https://media.example.com:65535/a.png')[:pins]).to eq(['media.example.com:65535:93.184.216.34'])
+    end
   end
 
   describe 'Ethon resolve slist' do
