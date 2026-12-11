@@ -107,7 +107,7 @@ export default Component.extend({
     this.onClosing = function() { self.send('closing'); };
     var opts = this.get('model');
     var button = opts && opts.button;
-    if (!button) { return; }
+    if (!button) { return; } this.set('undo_visit', begin_dialog_edit(editManager, button.id)); // before anything here changes the button
     button.load_image('remote');
     button.load_sound('remote');
     this.set('board', opts.board);
@@ -310,7 +310,7 @@ export default Component.extend({
     this._super(...arguments);
     this.onClose = null;
     this.onOpening = null;
-    this.onClosing = null;
+    this.onClosing = null; var visit = this.get('undo_visit'); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
     if (this.get('model') && this.get('model.id')) {
       this._symbol_for_new_label(); this._runClosing();
     }
@@ -1738,3 +1738,4 @@ export default Component.extend({
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
+import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit';

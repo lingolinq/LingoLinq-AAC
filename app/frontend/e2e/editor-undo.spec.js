@@ -130,3 +130,135 @@ for (const view of VIEWS) {
     await expect.poll(() => savedLabel(page, view), { timeout: 20_000 }).toBe('dogx');
   });
 }
+
+// Button Settings writes to the button on the board as it goes, so Undo used to keep the change (color, Hide) or
+// leave its first keystroke (docs/task-management/2026-12-11_button-settings-undo.md). One Undo now takes back
+// everything done in one visit to the dialog.
+async function settingsTab(page, name) {
+  await page.locator('[role="dialog"] a:visible', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
+}
+const SETTINGS_EDITS = {
+  async label(page) {
+    await settingsTab(page, 'General');
+    await page.locator('#label:visible').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('wolf', { delay: 50 });
+  },
+  async 'speak text'(page) {
+    await settingsTab(page, 'Sound');
+    await page.locator('#vocalization:visible').click();
+    await page.keyboard.type('woof', { delay: 50 });
+  },
+  async color(page, view) {
+    if (view.name === 'Modern') {
+      await settingsTab(page, 'Color');
+      await page.locator('.md-bs-color__swatch:visible').nth(3).click();
+    } else {
+      await settingsTab(page, 'General');
+      await page.locator('#fill:visible').fill('rgb(255, 0, 0)');
+    }
+  },
+  async hide(page) {
+    await page.locator('#button_settings button:visible', { hasText: 'Hide this Button' }).click();
+  },
+};
+
+// Button 4 in the editor, or as saved: only what the edits above change.
+const asEdited = (page) => page.evaluate(() => {
+  const btn = [].concat(...window.editManager.controller.get('ordered_buttons')).find((b) => String(b.id) === '4');
+  const get = (key) => (btn.get ? btn.get(key) : btn[key]);
+  return { label: get('label'), speak: get('vocalization') || null, color: get('background_color') || null, hidden: !!get('hidden') };
+});
+const asSaved = (page, view) => page.evaluate(async (key) => {
+  const res = await window.persistence.ajax(`/api/v1/boards/${key}`, { type: 'GET' });
+  const btn = (res.board.buttons || []).find((b) => String(b.id) === '4') || {};
+  return { label: btn.label, speak: btn.vocalization || null, color: btn.background_color || null, hidden: !!btn.hidden };
+}, `${view.user}/save-waits`);
+
+for (const view of VIEWS) {
+  for (const name of Object.keys(SETTINGS_EDITS)) {
+    test(`${view.name}: one Undo takes back a ${name} changed in Button Settings`, async ({ page }) => {
+      await signIn(page, view.user, 'users-save-waits.rb');
+      await view.openEdit(page);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+      const before = await asEdited(page);
+      expect(before).toEqual(await asSaved(page, view));
+      // anywhere on the tile but its label field
+      await page.locator(view.button(4)).click({ position: view.name === 'Modern' ? { x: 12, y: 12 } : { x: 40, y: 200 } });
+      await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
+      await page.waitForTimeout(500);
+      await SETTINGS_EDITS[name](page, view);
+      const close = page.locator('.modal.in button.la-modal-close, .modal.in button[aria-label="Close"]').first();
+      if (await close.count()) { await close.click(); }
+      await expect(page.locator('#image_upload')).toHaveCount(0, { timeout: 20_000 });
+      expect(await asEdited(page)).not.toEqual(before);
+      await view.undo(page);
+      await expect.poll(() => asEdited(page)).toEqual(before);
+      expect(await page.evaluate(() => window.editManager.get('history').length)).toBe(0);
+      await view.save(page);
+      await page.waitForTimeout(3000);
+      expect(await asSaved(page, view)).toEqual(before);
+    });
+  }
+}
+
+// Undo's copies of the buttons left out what Button Settings and the level preview keep on them until Save.
+async function pick(page, id, option) {
+  await page.locator(`button#${id}:visible`).click();
+  await page.locator('.bound-select--open [role="option"]', { hasText: option }).first().click();
+}
+const savedButtons = (page, view) => page.evaluate(async (key) => {
+  const res = await window.persistence.ajax(`/api/v1/boards/${key}`, { type: 'GET' });
+  return (res.board.buttons || []).map((b) => ({ id: b.id, hidden: !!b.hidden, levels: b.level_modifications || null }));
+}, `${view.user}/save-waits`);
+
+for (const view of VIEWS.filter((v) => v.name === 'Modern')) {
+  for (const undo of [true, false]) {
+    test(`${view.name}: painting a level${undo ? ', then Undo,' : ''} hides nothing else`, async ({ page }) => {
+      await signIn(page, view.user, 'users-save-waits.rb');
+      await view.openEdit(page);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+      const panel = page.locator('[data-bd-action="toggle_right_panel"]');
+      if ((await panel.getAttribute('aria-expanded')) !== 'true') { await panel.click(); }
+      await page.locator('.md-board-edit-right-panel__section-toggle:has([data-section="button-levels"])').click();
+      await page.locator('button:visible', { hasText: 'Add Levels to Buttons' }).click();
+      await page.waitForTimeout(500);
+      await page.locator(view.button(2)).click({ position: { x: 60, y: 200 } });
+      await expect.poll(() => page.evaluate(() => window.editManager.get('history').length)).toBe(1);
+      if (undo) { await view.undo(page); }
+      await view.save(page);
+      await page.waitForTimeout(3000);
+      const saved = await savedButtons(page, view);
+      expect(saved.filter((b) => b.hidden)).toEqual([]);
+      expect(saved.map((b) => !!b.levels)).toEqual([false, !undo, false, false]);
+    });
+  }
+}
+
+for (const view of VIEWS) {
+  test(`${view.name}: Undo keeps another button's unsaved level`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await page.locator(view.button(3)).click({ position: view.name === 'Modern' ? { x: 12, y: 12 } : { x: 40, y: 200 } });
+    await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
+    await settingsTab(page, 'Extras');
+    await pick(page, 'levels', /Basic Level/);
+    await pick(page, 'hidden_level', /^\s*3 /);
+    await page.locator('.modal.in button.la-modal-close, .modal.in button[aria-label="Close"]').first().click();
+    await expect(page.locator('#image_upload')).toHaveCount(0, { timeout: 20_000 });
+    const field = page.locator(view.label(1));
+    await field.click();
+    await field.fill('kiwi');
+    await field.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.editManager.get('history').length)).toBe(2);
+    await view.undo(page);
+    await expect(page.locator(view.label(1))).toHaveValue('apple');
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).find((b) => b.id === 3).levels).toEqual({ pre: { hidden: true }, 3: { hidden: false } });
+  });
+}

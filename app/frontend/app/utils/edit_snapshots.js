@@ -1,4 +1,5 @@
 import $ from 'jquery';
+import { get as emberGet } from '@ember/object';
 
 // The board editor's undo and redo states (utils/edit_manager.js clone_state) hold copies of the
 // buttons on screen. change_button also writes each edit into board.buttons, and Modern relabels the
@@ -36,4 +37,37 @@ export function land_in_board_buttons(state, id, changes) {
       if(Object.prototype.hasOwnProperty.call(changes, key)) { button[key] = changes[key]; }
     });
   });
+}
+
+// What a button holds that its raw() leaves out but Save still reads (utils/edit_manager.js process_for_saving)
+// or the editor needs. Without these, undoing one edit dropped another button's unsaved level or translation.
+// Kept here, not in Button.attributes, which change_button, clear_button and the stash also act on.
+var UNSAVED_KEYS = ['level_style', 'hidden_level', 'link_disabled_level', 'level_json', '_pending_cascade_level',
+  'translations', 'translations_hash', 'user_modified', 'suggested_part_of_speech', 'painted_part_of_speech'];
+
+// For clone_state: completes `raw`, the values a copy of `button` is made from, before the copy is made.
+export function complete_copy(button, raw) {
+  UNSAVED_KEYS.forEach(function(key) {
+    var value = emberGet(button, key);
+    if(value !== undefined && value !== null) { raw[key] = value; }
+  });
+  // Opening Button Settings sets 'none' on a button that has no levels; Save reads that as "remove its levels".
+  if(raw.level_style === 'none' && !Object.keys(raw.level_modifications || {}).length) { delete raw.level_style; }
+  // The level preview hides buttons for show and keeps the real value here (edit_manager.js apply_preview_level).
+  if(button._preview_original_hidden !== undefined) { raw.hidden = button._preview_original_hidden; }
+  // Some settings are edited in place (a video's start time, a level rule), which would change the copy as well.
+  Object.keys(raw).forEach(function(key) {
+    if(Array.isArray(raw[key])) {
+      raw[key] = $.extend(true, [], raw[key]);
+    } else if($.isPlainObject(raw[key])) {
+      raw[key] = $.extend(true, {}, raw[key]);
+    }
+  });
+}
+
+// After undo or redo: the copies hold real hidden values, so a level preview still on is drawn again.
+export function redraw_level_preview(manager) {
+  var controller = manager.controller;
+  var level = controller.get('preview_levels_mode') && parseInt(controller.get('preview_level'), 10);
+  if(level) { manager.apply_preview_level(level); }
 }
