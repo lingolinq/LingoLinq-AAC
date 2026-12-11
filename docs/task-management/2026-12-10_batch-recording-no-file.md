@@ -106,3 +106,12 @@ tests failed, so both are real:
   others, 2 in the Message Bank, 2 for a phrase added and recorded before the saved recordings loaded; expected 1.
 
 Green: 27 of 27 in the file; related groups 253 tests, 252 pass, 1 skip (existing), 0 fail.
+
+Browser (Playwright, local stack, on the fixed code): on a board in Modern edit mode with the saved recordings held
+back, an added phrase was listed, stayed after they loaded, and opened to Start Recording. In the Message Bank, an
+added phrase was recorded with no error and was listed once on reopening.
+
+Adversarial review of this change (63c57e1fa): ship. It ran develop's and this branch's component side by side in Node
+and confirmed both bugs on develop; nothing broken. Two Low findings, both already on develop, not fixed here:
+re-recording an added phrase drops it from the list, and changing "Recording For" keeps showing the first person's
+recordings (drafts in the PR description).
