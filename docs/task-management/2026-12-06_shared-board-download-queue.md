@@ -288,4 +288,10 @@ RESUME HERE, in order:
 4. `reserved`: reject or normalize a number; cap screen+entry at slots-1; fix the risk note (sync gets 4 of 6).
 5. Decide the joiner-after-cap case (restart the entry for joiners, or U2 retries once).
 6. Adversarial check of those fixes, then U2.
-Waiting on Traci: Q1 (the adapter already saves browsed boards to the device) and Q2 (sign-out cancels a running sync).
+Traci decided 2026-12-10:
+- Q1: the adapter's existing save of browsed boards to the device is stopped in a SEPARATE PR after the queue; PR 1
+  leaves it alone.
+- Q2: yes, sign-out cancels a running sync (U4); it shows as cancelled in that person's sync log.
+- The branch is pushed as a backup; no PR yet.
+2026-12-10: develop merged in (clean). Overlap with #1490 is one line in each persistence copy
+(`capabilities.storage.fix_url(storage.local_url)`), not in any path the queue touches.
