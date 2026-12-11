@@ -27,7 +27,7 @@ module('Unit | Utility | old_copy_gate', function(hooks) {
     var target = persistenceTarget();
     var priorGet = (target && typeof target.get === 'function') ? target.get.bind(target) : null;
     stubOnPersistence('get', function(key) { return key === 'online' ? online : (priorGet ? priorGet(key) : undefined); });
-    chainPersistenceAjax(function(url) { return /\/api\/v1\/boards\/me\/board$/.test(url) ? ajax_answer(url) : undefined; });
+    chainPersistenceAjax(function(url) { return /\/api\/v1\/boards\/me\/(board|other)$/.test(url) ? ajax_answer(url) : undefined; });
   });
   hooks.afterEach(function() {
     boardDetailCache.clear();
@@ -124,6 +124,33 @@ module('Unit | Utility | old_copy_gate', function(hooks) {
     await refresh_copy(throwing, {});
     assert.strictEqual(calls, 2, 'the second refresh ran: the lock was released');
     assert.true(throwing.get('served_stale'), 'and the mark stays');
+  });
+
+  // The redraw rebuilds the grid from the record, which discards edits not yet saved. A refused Edit can be followed by edit mode
+  // before its refresh settles: offline is not gated, so a lost connection lets the next try in.
+  function basic_page(r) {
+    var board = EmberObject.create({ model: r, redraws: 0, processButtons: function() { this.redraws += 1; } });
+    var app = EmberObject.create({ current_route: 'user.board-alt.index', edit_mode: false, controller: EmberObject.create({ board: board }),
+      stashes: { get: function() { return 'speak'; } } });
+    return { app: app, board: board };
+  }
+
+  test('a refresh that lands while the board is being edited does not redraw over the edits', async function(assert) {
+    var page = basic_page(record({ served_stale: true }));
+    assert.true(blocks_basic_edit(page.app, 'edit', {}), 'refused, and refreshing');
+    page.app.set('edit_mode', true);
+    await wait(30);
+    assert.strictEqual(page.board.redraws, 0, 'the grid being edited is left alone');
+  });
+
+  test('a refresh the server did not answer does not redraw; an answered one does', async function(assert) {
+    var unanswered = basic_page(record({ key: 'me/other', served_stale: true, reload: function() { return RSVP.reject({ fakeXHR: { status: 0 } }); } }));
+    blocks_basic_edit(unanswered.app, 'edit', {});
+    var answered = basic_page(record({ served_stale: true }));
+    blocks_basic_edit(answered.app, 'edit', {});
+    await wait(30);
+    assert.strictEqual(unanswered.board.redraws, 0, 'nothing new to draw');
+    assert.strictEqual(answered.board.redraws, 1, 'the server copy is drawn');
   });
 
   test('blocks_basic_edit: only entering edit on the Basic board page', function(assert) {

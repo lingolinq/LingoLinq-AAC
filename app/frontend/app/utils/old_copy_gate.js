@@ -50,7 +50,17 @@ export function blocks_basic_edit(appState, mode, opts) {
   var controller = appState.get('controller');
   var board = controller && typeof controller.get === 'function' ? controller.get('board') : null;
   var record = board && typeof board.get === 'function' ? board.get('model') : null;
-  return blocks_old_copy(record, { redraw: function() { if (board && typeof board.processButtons === 'function' && !board.isDestroyed) { board.processButtons(true); } } });
+  return blocks_old_copy(record, redraw_board(board, appState));
+}
+
+// The refresh's redraw of the Basic board. Never in edit mode: rebuilding the grid discards edits not yet saved, and a
+// refused Edit can be followed by edit mode before its refresh settles (offline is not gated).
+export function redraw_board(board, appState) {
+  return { redraw: function() {
+    if (!board || board.isDestroyed || board.isDestroying || typeof board.processButtons !== 'function') { return; }
+    if (appState && appState.get('edit_mode')) { return; }
+    board.processButtons(true);
+  } };
 }
 
 var _refreshing = {};
@@ -68,6 +78,6 @@ export function refresh_copy(record, opts) {
     if (results[0].state === 'fulfilled') { clear_if_server_answered(results[0].value, started); }
     var raw = results[1].state === 'fulfilled' ? boardDetailCache.normalize_board_payload(results[1].value) : null;
     if (raw && (raw.key || raw.id) && generation === cache_generation()) { boardDetailCache.set(JSON.parse(JSON.stringify(raw)), { force: true, root_only: boardDetailCache.is_root_only(key) }); }
-    if (opts && typeof opts.redraw === 'function') { opts.redraw(); }
+    if (opts && typeof opts.redraw === 'function' && !record.get('served_stale')) { opts.redraw(); } // only what the server answered
   });
 }
