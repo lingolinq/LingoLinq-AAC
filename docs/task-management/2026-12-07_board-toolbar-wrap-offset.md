@@ -97,3 +97,10 @@ the bottom is the same at every width before and after; left alone.
   offset, which already includes it).
 - Speak Mode's own 5px overflow at the bottom (board bottom 572 in a 567 window) is the same on develop and
   out of scope.
+
+## Adversary review (e38b54aa7): nothing blocking, two Low, both fixed
+
+- Leaving the Basic page in Speak Mode (a Basic user opening an `obf/` board) cleared the speak bar's
+  measurement and the next board jumped for about 200 ms. `resetController` now resets only outside Speak Mode.
+- The tests did not cover the lines that turn the fix on. Added: the `compute_height` action followed by a real
+  resize, ending Speak Mode, and leaving in Speak Mode.

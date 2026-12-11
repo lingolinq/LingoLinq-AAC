@@ -1,4 +1,5 @@
 import { module, test } from 'qunit';
+import { waitUntil } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
 import EmberObject from '@ember/object';
 import BoardIndexController from 'frontend/controllers/board/index';
@@ -83,6 +84,24 @@ module('Unit | Controller | board/index toolbar wrap', function(hooks) {
       assert.strictEqual(calls === 1, c[2], c[0] + (c[1] ? ' in Speak Mode' : ''));
       ctrl.destroy();
     });
+  });
+
+  test('asking for a height on the Basic board starts measuring, and a later resize is followed', async function(assert) {
+    this.header = header(400);
+    this.controller = controller('user.board-alt.index', this);
+    this.controller.actions.compute_height.call(this.controller);
+    assert.strictEqual(this.controller.get('appState.extra_header_height'), 0, 'one row to start with');
+
+    this.header.querySelector('#normal_mode').style.width = '150px';
+    await waitUntil(() => this.controller.get('appState.extra_header_height') === 48, { timeout: 2000 });
+    assert.strictEqual(document.documentElement.style.getPropertyValue('--speak-bar-extra'), '48px');
+  });
+
+  test('ending Speak Mode on the Basic board measures the toolbar again', function(assert) {
+    this.header = header(150);
+    this.controller = controller('user.board-alt.index', this);
+    this.controller._watchSpeakMode();
+    assert.strictEqual(this.controller.get('appState.extra_header_height'), 48);
   });
 
   test('other board pages are left alone', function(assert) {

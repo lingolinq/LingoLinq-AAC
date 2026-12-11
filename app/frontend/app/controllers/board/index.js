@@ -677,8 +677,8 @@ export default Controller.extend(prefClasses, {
       runLater(function() { _this._setupSpeakBarObserver(); }, 100);
     } else {
       // Clear Speak Mode's measurement. Back on the Basic board, the same observer then
-      // measures the toolbar's wrap instead (#1480): the #inner_header it watches stays in the
-      // page, but a fresh observer is needed for its first reading of the normal-mode toolbar.
+      // measures the toolbar's wrap instead (#1480). A fresh observer gives the first reading of
+      // the normal-mode toolbar.
       _this.reset_header_measurement();
       _this._watch_basic_toolbar();
     }
