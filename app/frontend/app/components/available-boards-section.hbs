@@ -444,7 +444,7 @@
                       <p class="ub-boards-page__folder-context-empty">{{t "No boards in this folder yet. Drag a board onto a folder, or use \"Tag a board\" to add one." key="folder_empty_hint"}}</p>
                     {{/each}}
                     {{#if this.boardsCtrl.boards_page_search_truncated}}
-                      <p class="ub-boards-page__filter-truncated-hint">{{t "Showing the first %{count} matches. Keep typing to narrow results." key="boards_filter_truncated_hint" count=this.boardsCtrl.boards_page_search_limit}}</p>
+                      <p class="ub-boards-page__filter-truncated-hint">{{t "Showing the first %{num} matches. Keep typing to narrow results." key="boards_filter_truncated_hint" num=this.boardsCtrl.boards_page_search_limit}}</p>
                     {{/if}}
                     {{#if this.boardsCtrl.board_list.has_more}}
                       {{#unless this.boardsCtrl.filterString}}
@@ -856,7 +856,7 @@
           {{/if}}
         {{/each}}
         {{#if this.boardsCtrl.boards_page_search_truncated}}
-          <p class="ub-boards-page__filter-truncated-hint">{{t "Showing the first %{count} matches. Keep typing to narrow results." key="boards_filter_truncated_hint" count=this.boardsCtrl.boards_page_search_limit}}</p>
+          <p class="ub-boards-page__filter-truncated-hint">{{t "Showing the first %{num} matches. Keep typing to narrow results." key="boards_filter_truncated_hint" num=this.boardsCtrl.boards_page_search_limit}}</p>
         {{/if}}
         {{#if this.boardsCtrl.board_list.has_more}}
           {{#unless this.boardsCtrl.filterString}}

@@ -9695,7 +9695,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       // transitions in a single pass.
       editManager.update_color_key_id();
       if(count > 0) {
-        modal.notice(i18n.t('reveal_all_done', "Revealed %{count} hidden buttons.", { count: count }));
+        modal.notice(i18n.t('reveal_all_done', "Revealed %{num} hidden buttons.", { num: count }));
       } else {
         modal.notice(i18n.t('reveal_all_none', "No hidden buttons to reveal."));
       }

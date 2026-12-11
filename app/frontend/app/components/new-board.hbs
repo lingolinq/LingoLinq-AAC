@@ -202,7 +202,7 @@
                       </span>
                       <div class="nb-alert__body">
                         <p class="nb-alert__title">{{t "Too many labels" key="too_many_labels_title"}}</p>
-                        <p class="nb-alert__text">{{t "You've entered %{count} labels — %{unused} of them won't be used because the grid maximum is %{max} buttons (20 × 20). Remove the extras or split them into a second board." key="too_many_labels_message" count=this.label_count unused=this.unused_label_count max=this.max_grid_labels}}</p>
+                        <p class="nb-alert__text">{{t "You've entered %{num} labels — %{unused} of them won't be used because the grid maximum is %{max} buttons (20 × 20). Remove the extras or split them into a second board." key="too_many_labels_message" num=this.label_count unused=this.unused_label_count max=this.max_grid_labels}}</p>
                       </div>
                     </div>
                   {{/if}}
