@@ -914,8 +914,8 @@ describe("filesystem", function() {
           data_uri: null,
           persisted: true,
           content_type: 'image/png',
-          local_filename: '52920000.picture.png.5292.png',
-          local_url: 'http://www.example.com/52920000.picture.png.5292.png',
+          local_filename: '52920000.picture.png.5292-2fn3b4intcd.png',
+          local_url: 'http://www.example.com/52920000.picture.png.5292-2fn3b4intcd.png',
           url: 'http://opensymbols.s3.amazonaws.com/remote/picture.png'
         });
         var images = LingoLinq.quota_settings.root_dir.children[0];
@@ -923,7 +923,7 @@ describe("filesystem", function() {
         expect(images.children.length).toEqual(1);
         expect(images.children[0].name).toEqual('5292');
         expect(images.children[0].children.length).toEqual(1);
-        expect(images.children[0].children[0].name).toEqual('52920000.picture.png.5292.png');
+        expect(images.children[0].children[0].name).toEqual('52920000.picture.png.5292-2fn3b4intcd.png');
       });
     });
 
