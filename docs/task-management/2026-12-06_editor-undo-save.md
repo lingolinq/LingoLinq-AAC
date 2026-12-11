@@ -132,3 +132,5 @@ Session "1424" reported that Basic reproduces (issue #1492 section 1), against t
     Undo to an earlier step now also brings back the older labels, where develop kept the newer ones. Redo recovers it.
 - Why Basic relabels after Undo: `change_button` marks the edited button `user_modified`, which stops `find_button`
   relabelling it; the undo copy does not carry that mark.
+- **Retest with #1470 (board cache) merged in (9005dff0d):** browser 8 of 8; the unit group widened to the board cache
+  and old-copy tests, 323 pass, 1 skip, 0 fail; `lint:js:ci` new=0.
