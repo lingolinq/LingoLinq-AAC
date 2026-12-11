@@ -222,6 +222,23 @@ describe UserLink, :type => :model do
       ])
     end
     
+    # The database returns rows in no promised order (seen 2026-12-11: this file's "old and new board
+    # links" example failed in CI with the same two links swapped)
+    it "should list links oldest first, whatever order the database returns them in" do
+      u = User.create
+      u2 = User.create
+      b = Board.create(user: u)
+      UserLink.generate(u, b, 'first').save
+      UserLink.generate(u2, b, 'second').save
+      # A database free to return rows in any order: here, newest first unless told otherwise
+      allow(UserLink).to receive(:where).and_wrap_original do |original, *args|
+        rows = original.call(*args)
+        rows.define_singleton_method(:to_ary) { order_values.empty? ? to_a.reverse : to_a }
+        rows
+      end
+      expect(UserLink.links_for(b, true).map{|l| l['type'] }).to eq(['first', 'second'])
+    end
+
     it "should include both old and new unit links" do
       o = Organization.create
       ou = OrganizationUnit.create(organization: o)

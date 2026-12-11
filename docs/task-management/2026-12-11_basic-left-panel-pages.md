@@ -21,3 +21,11 @@ full-window layer, so beside the panel that layer joins the page (`_classic-home
 - [x] review: two adversarial passes. The first found Search's board preview squeezed at 901 to
   1180px wide (reproduced, fixed); the second passed the fix and suggested 1220px and a taller preview
 - [x] browser test: 25 of 25 locally
+
+## Test that failed on the PR at random
+
+`spec/models/user_link_spec.rb` "should include both old and new board links" failed once in CI with its
+two links swapped. `UserLink.links_for` reads its links with no `ORDER BY`, so the database may return them
+in any order (inherited from CoughDrop, 2017). Each lookup is now ordered oldest first, keeping the existing
+grouping (the account's own links, then links it is the second party to, then links to the record), which
+`sharing_spec.rb` pins. A red test stands in a database that returns rows newest first.
