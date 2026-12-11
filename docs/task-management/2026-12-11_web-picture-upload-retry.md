@@ -25,7 +25,54 @@ Branch `traci/fix/web-picture-upload-retry`, from develop `4aa38c486`. Mobile #3
 5. CONFIRMED `uploadable.rb:250-300` `upload_to_remote`: fetches through `SafeHttp.get` with `Uploader.sanitize_url`,
    sanitizes, records failures; a failed server fetch leaves `errored_pending_url`, which `build_json` serves as `url`.
 
-## Open design question (for Traci)
+## Design decision (2026-12-11)
 
-Facts 3 to 5 give a second route the 11-29 design did not weigh: on a failed client upload, ask the server to fetch
-the picture (one PUT of the image), instead of re-running the client upload from the device.
+Facts 3 to 5 give a route the 11-29 design did not weigh: on a failed client upload, ask the server to fetch the
+picture (one PUT of the image) instead of re-running the client upload from the device. Asked to choose, Traci said
+"follow current industry best practices". Checked 2026-12-11:
+
+- Upload-from-URL services fetch the remote picture server-side (Cloudinary fetch,
+  https://cloudinary.com/documentation/fetch_remote_images; Payload's paste-URL,
+  https://github.com/payloadcms/payload/commit/38a06e7). Our server path already does this with SafeHttp and sanitizing.
+- Retries: capped exponential backoff with jitter, only for errors that can succeed later, only for idempotent calls
+  (https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter,
+  https://docs.aws.amazon.com/wellarchitected/latest/framework/rel05-bp03.md).
+
+So: on a failed client upload, PUT the image so the server fetches it (idempotent: once `pending_url` is moved into
+`url`, a second PUT changes nothing). Retry that PUT with capped backoff and full jitter, not on a 4xx. Only when every
+attempt fails: the "Picture not saved" notice with a secondary Try again in both views. This replaces the 11-29
+device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api/image.rb`.
+
+## Fact sheet (/fix-proposal)
+
+- (a) Where the picture is READ. CONFIRMED `content-grabbers.js:1563` `save_image_preview` creates the record with the
+  web address and resolves with whatever `save_record` resolves. CONFIRMED `images_controller.rb:11-18` + `image.rb`
+  `build_json`: the create answers `url = best_url = Uploader.fronted_url(nil) = nil` (`uploader.rb:694-695`) for a
+  pending picture, so the record the pick gets back has no url. After a reload the server serves the same nil.
+- (b) Shapes of a web-address picture after create. (1) Stored already (`valid_remote_url?`): url set, no form.
+  (2) Pending with its own form, client upload succeeds: url = S3. (3) Pending, client upload fails: url nil,
+  `pending_url` on the server, nothing ever retries (THE BUG). (4) Pending, no form of its own: left pending
+  (`content_grabbers-test.js:1240`). Writers: the create, `upload_success`, and any later save without
+  `@remote_upload_possible` (`check_for_pending`).
+- (c) Cross-file claims. CONFIRMED a second editor PUT is a no-op: after the first, `url` is set and `pending_url`
+  cleared, so `check_for_pending` computes `pending = false` and `process_params` skips url handling (`if !self.url`,
+  `button_image.rb`). CONFIRMED the existing test `content_grabbers-test.js:1268` pins "left pending when the upload
+  fails"; with the server fetch also failing that stays true, so it is not rewritten.
+
+## Proposal
+
+- **A (chosen): server fetch as the fallback.** When `upload_saved_record` fails in the URL branch, PUT
+  `/api/v1/images/:id` with an empty image so the server takes over (`check_for_pending` + `upload_to_remote`), and
+  take `url`/`pending` from its answer. Up to 3 attempts, full-jitter backoff (base 1 s, cap 4 s), retry only on no
+  answer or 5xx, before the pick resolves. If all fail: the record is marked not saved, the button shows "Picture not
+  saved" with a secondary Try again, which runs the same server fetch.
+- **B: the 11-29 device retry** at 5 s, 30 s and 2 min. Re-runs the failed path from the same device and network;
+  needs `pending_url` exposed for the after-reload notice. Rejected by the best-practice check above.
+- **Simplest alternative rejected:** create every web-address picture with `remote_upload_possible: false` so the
+  server always fetches. Changes every URL pick, not only failures, and drops whatever the client upload was for.
+- **Risks:** the pick waits up to about 10 s longer when the upload fails; the server now fetches outside addresses
+  that used to be fetched by the device (same SafeHttp path as imports).
+- **Unresolved:** a picture stranded before this fix, or when every attempt fails and the app is closed, stays
+  pending after a reload. Options: an editor-side heal on load, or a server sweep. Not in this PR unless Traci says.
+- **Test and mutation:** red test "asks the server to fetch the picture when the upload fails": the record resolves
+  with the web address and `pending` false after one PUT. Mutation: drop the fallback call, the test goes red.
