@@ -20,6 +20,9 @@ off `develop` at `aca635d0d`.
 ## Verification
 
 - Placeholders in every changed string match its English reference; each file parses as JSON; same keys as before.
+- `spec/lib/lingo_linq/ai_disclosure_surfaces_spec.rb`, which reads every locale file: 19 examples, 0 failures.
+- An independent agent read all 254 strings; its three wording errors were fixed (`home_tour_slp_model_b3` in fr and
+  es, `modify_linked_communicator_boards` in de).
 - No native speaker has read these. #1321 stays open for that.
 
 ## Follow-ups
@@ -28,4 +31,5 @@ off `develop` at `aca635d0d`.
   "plateau" and "forum", and the other languages.
 - **Count strings show the wrong number** (reproduced by running the split logic, not in the app).
   `app/frontend/app/utils/i18n.js` splits on a single `|`, but the strings use `||`, so
-  "0 A || 1 B || %{n} C" gives "1 B" for every count above 1 and "0 A" for a count of 1. `n_boards` is one of them.
+  "0 A || 1 B || %{n} C" gives "1 B" for every count above 1 and "0 A" for a count of 1. It then calls
+  `str.sub`, the browser's own method, which wraps the text in `<sub>` tags. `n_boards` is one of them.
