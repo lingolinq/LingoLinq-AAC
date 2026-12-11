@@ -519,7 +519,8 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     owner.lookup('service:modal').open('batch-recording', options);
     await settled();
   };
-  var ann = function() { return EmberObject.create({id: '1_2', user_name: 'ann'}); };
+  // A Recordings page's person carries the signed-in person's rights on them (permissions.edit).
+  var ann = function(edit) { return EmberObject.create({id: '1_2', user_name: 'ann', permissions: {supervise: true, edit: edit !== false}}); };
 
   QUnit.test('Message Bank opened from a communicator\'s page is for that communicator', async function(assert) {
     var bank = function(id, text, phrase) { return saved_recording(id, text, 'https://example.com/' + id + '.mp3', ['bank:greetings:' + phrase]); };
@@ -559,6 +560,27 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.deepEqual(recorded('cat'), [true], 'the list shows their recording');
     await click(rows_named('cat')[0]);
     assert.ok(button_by_text('Clear Sound'), 'and opening it shows it');
+  });
+
+  // A view-only supporter may see a communicator's recordings but not tag them (the server checks edit on the sound's
+  // owner), so the dialog records into their own account, as it always has for them.
+  QUnit.test('a view-only supporter on a communicator\'s page records for themselves', async function(assert) {
+    var asked = [];
+    as_supporter(this.owner, {});
+    swap(Utils, 'all_pages', function(type, opts) { asked.push(opts.user_id); return RSVP.resolve([]); });
+    await open_for(this.owner, {user: ann(false), recordings: [saved_recording('s33', 'goodbye', 'https://example.com/s33.mp3')], single: true});
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me', 'the dropdown says so');
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_1', 'and records for them');
+  });
+
+  QUnit.test('changing the person while a recording uploads keeps its phrase open', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    await settled();
+    await record_for('ann');
+    assert.true(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('cat'), 'the upload is not dropped');
   });
 
   var record_again = async function(id) {

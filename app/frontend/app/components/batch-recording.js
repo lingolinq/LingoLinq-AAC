@@ -465,9 +465,17 @@ export default Component.extend({
 
   // Who the dialog is for, as the dropdown names them (user-select.js): 'self' for the signed-in person. With nothing
   // selected when it renders, the dropdown picks "me" itself, whoever the dialog was opened for.
+  // Someone the signed-in person may only view (permissions loaded, edit off) cannot have recordings tagged in their account
+  // (sounds_controller.rb update), so the dialog is then the signed-in person's own, as it always was for them.
   starting_person() {
-    const id = this.get('model.user.id');
-    return id && id === app_state.get('currentUser.id') ? 'self' : id;
+    const user = this.get('model.user'), id = user && emberGet(user, 'id');
+    if (!id || id === app_state.get('currentUser.id')) { return id ? 'self' : id; }
+    if (emberGet(user, 'permissions') && !emberGet(user, 'permissions.edit')) {
+      this.set('model.user', app_state.get('currentUser'));
+      this.set('model.recordings', null); // the page's list is the other person's
+      return 'self';
+    }
+    return id;
   },
 
   // The person in "Recording For" changed: what shows as recorded is theirs, so the last person's recordings come
