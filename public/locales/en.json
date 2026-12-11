@@ -5272,6 +5272,8 @@
   "device_boards_empty_subtitle": "Connect to the internet and sync to use your boards offline.",
   "last_used": "last used",
   "remove_device": "Remove device",
+  "confirm_remove_device": "Remove this device? It will be signed out the next time it goes online, and someone will need to sign in on it again.",
+  "remove_device_failed": "The device could not be removed. Please try again.",
   "display_style": "Display Style",
   "open_board_for_printing": "Open board(s) for printing",
   "board_download_available": "Download board(s) to your computer",

@@ -271,8 +271,8 @@ include Replicate
   # no location for a missing cluster (api/logs_controller.rb, lib/exporter.rb,
   # lib/json_api/log.rb); a stats request filtered by that location raises StatsError
   # "cluster not found" (lib/stats.rb), which the stats endpoints handle. This does not
-  # remove the IP address or coordinates stored on the sessions themselves, nor the
-  # copies in WeeklyStatsSummary `locations` (Stats.location_use_for_sessions).
+  # remove the IP address or coordinates stored on the sessions themselves.
+  # WeeklyStatsSummary keeps no copy of either (WeeklyStatsSummary.without_location_details).
   #
   # Batched like Flusher.delete_by_id_in_slices. The DELETE repeats the updated_at test so
   # a cluster whose stats job ran between the pluck and the delete is kept. A join alone

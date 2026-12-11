@@ -1,5 +1,6 @@
 import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
+import { land_in_board_buttons } from './edit_snapshots';
 
 // Tracks every picture or sound upload still running on a board button, so board Save can wait
 // for them (utils/save_after_media.js) and so an upload whose edit session ended never lands.
@@ -158,6 +159,7 @@ export function land_media_in_snapshots(manager, id, options) {
   token.landed_on = [];
   var patch = function(state) {
     if(!state) { return; }
+    land_in_board_buttons(state, id, changes);
     state.forEach(function(row) {
       (row || []).forEach(function(button) {
         if(button && String(emberGet(button, 'id')) === String(id)) {

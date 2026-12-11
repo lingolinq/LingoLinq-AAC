@@ -31689,6 +31689,16 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   color: var(--md-muted);
   line-height: 1.5;
 }
+.la-devices-item__confirm {
+  margin-top: 8px;
+}
+.la-devices-item__confirm p {
+  font-size: 16px;
+  color: var(--md-ink);
+}
+.la-devices-item__confirm .md-modal-status {
+  margin-bottom: 10px;
+}
 .la-devices-item__rename {
   display: flex;
   align-items: center;

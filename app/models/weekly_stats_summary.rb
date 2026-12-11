@@ -38,6 +38,62 @@ class WeeklyStatsSummary < ApplicationRecord
     (cwyear * 100) + cweek
   end
   
+  # Summaries keep which locations were used and when, never the address or coordinates:
+  # nothing reads them here, and they would outlive ClusterLocation.purge_unused!.
+  LOCATION_DETAIL_KEYS = ['ip_address', 'readable_ip_address', 'geo']
+
+  def self.without_location_details(locations)
+    locations && locations.map{|loc| loc.reject{|key, val| LOCATION_DETAIL_KEYS.include?(key.to_s) } }
+  end
+
+  LOCATION_SCRUB_SETTING = 'weekly_summary_location_scrub'
+
+  # Removes those details from rows written before they were dropped. Run daily; each run
+  # handles up to `limit` rows and stores the last id it reached, or 'done' after the last row.
+  # A row that can't be read is logged and passed over.
+  def self.scrub_location_details!(limit: 2000)
+    cursor = Setting.get(LOCATION_SCRUB_SETTING)
+    res = {:scrubbed => 0, :failed => 0, :done => cursor == 'done'}
+    return res if res[:done]
+
+    # One extra id, to tell whether this run reaches the last row
+    ids = where('id > ?', cursor.to_i).order(:id).limit(limit + 1).pluck(:id)
+    res[:done] = ids.length <= limit
+    ids = ids.first(limit)
+    ids.each do |id|
+      begin
+        res[:scrubbed] += 1 if scrub_location_details_for(id)
+      rescue => e
+        res[:failed] += 1
+        Rails.logger.error("[WeeklyStatsSummary] location scrub failed for row #{id}: #{e.class}")
+      end
+    end
+    Setting.set(LOCATION_SCRUB_SETTING, res[:done] ? 'done' : ids.last.to_s)
+    res
+  end
+
+  # Returns true if the row had details to remove. update_column, because a save would
+  # re-run the badge check and trend tracking for old weeks.
+  def self.scrub_location_details_for(id)
+    transaction do
+      row = lock.find_by(:id => id)
+      stats = row && row.data && row.data['stats']
+      next false unless stats
+      days = (stats['days'] || {}).values.compact
+      holders = [stats] + days.map{|d| d['total'] } + days.map{|d| d['group_counts'] }.flatten
+      changed = false
+      holders.compact.each do |holder|
+        cleaned = without_location_details(holder['locations'])
+        next if cleaned == holder['locations']
+        holder['locations'] = cleaned
+        changed = true
+      end
+      row.update_column(:data, GoSecure::SecureJson.dump(row.data)) if changed
+      changed
+    end
+  end
+  private_class_method :scrub_location_details_for
+
   def update!
     summary = self
     all = (self.user_id == 0)
@@ -67,7 +123,7 @@ class WeeklyStatsSummary < ApplicationRecord
         group_stats.merge!(Stats.sensor_stats(group_sessions))
         group_stats.merge!(Stats.time_block_use_for_sessions(group_sessions))
         group_stats.merge!(Stats.parts_of_speech_stats(group_sessions))
-        group_stats[:locations] = Stats.location_use_for_sessions(group_sessions)
+        group_stats[:locations] = WeeklyStatsSummary.without_location_details(Stats.location_use_for_sessions(group_sessions))
         groups << group_stats
       end
       
@@ -76,7 +132,7 @@ class WeeklyStatsSummary < ApplicationRecord
       day_stats.merge!(Stats.sensor_stats(day_sessions))
       day_stats.merge!(Stats.time_block_use_for_sessions(day_sessions))
       day_stats.merge!(Stats.parts_of_speech_stats(day_sessions))
-      day_stats[:locations] = Stats.location_use_for_sessions(day_sessions)
+      day_stats[:locations] = WeeklyStatsSummary.without_location_details(Stats.location_use_for_sessions(day_sessions))
       
       days[date.to_s] = {
         'total' => day_stats,
@@ -111,7 +167,7 @@ class WeeklyStatsSummary < ApplicationRecord
     total_stats[:avg_speech] = [(speech_lengths.sum.to_f / [speech_lengths.length, 1].max.to_f).round(3), speech_lengths.length]
 
     total_stats[:days] = days
-    total_stats[:locations] = Stats.location_use_for_sessions(sessions)
+    total_stats[:locations] = WeeklyStatsSummary.without_location_details(Stats.location_use_for_sessions(sessions))
     total_stats[:goals] = Stats.goals_for_user(user, start_at, end_at)
     total_stats[:buttons_used] = Stats.buttons_used(sessions)
     if current_weekyear == summary.weekyear
