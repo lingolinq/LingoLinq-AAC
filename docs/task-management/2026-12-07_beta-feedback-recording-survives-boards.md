@@ -41,8 +41,11 @@ its template is unchanged. `willDestroy` no longer stops the recorder. The drawe
 board pages (no change to #1404's decision); while on a board, the browser's own
 "Stop sharing" control ends the recording, and the clip is waiting in the form afterwards.
 
-Not done (decision for Traci): an in-app "Recording... Stop" control on board pages. It would be
-a floating element on a board, which #1404 removed on purpose.
+On board pages a small round stop button (`components/beta-feedback-recording-control`) shows while a
+recording runs (Scot's suggestion in #1479; Traci agreed 2026-12-10). A first version, a labelled
+"Recording... Stop recording" pill at the bottom left, covered yes, done and no on Vocal Flair 60, so it
+became one 48px button at the bottom right: over the Modern board's side panel, and over a corner of the
+last button on the Basic board.
 
 ## Verification
 
@@ -89,4 +92,10 @@ a floating element on a board, which #1404 removed on purpose.
   same line, so it never ran, and lint and the tests stayed green because they called the service
   directly; it is now tested through the real `clear_user_state`. And a mutant showed the upload test
   passed without its fix, because the form was not destroyed yet when the upload ended.
-- Final run: `beta feedback` 24 of 24, `clear_user_state handoffs` 9 of 9. Each fix's mutant fails a test.
+- Final run: `beta feedback` 26 of 26, `clear_user_state handoffs` 9 of 9. Each fix's mutant fails a test.
+- In the app after the review fixes (Playwright, same local setup): the stop button appears on the Modern
+  and Basic boards in Speak Mode, not on the home page; it stops the recording, shows the toast, goes away,
+  and the clip is in the form. Send during a recording (the request intercepted) ends on "Thank you!" with no
+  clip left. Calling the real `clear_user_state` during a recording clears the recording, clip and consent.
+- Not covered: the stop button is not a dwell or switch-scanning target, and a copy or sync notice in the same
+  corner covers it until dismissed. The browser's own "Stop sharing" works in both cases.
