@@ -42,7 +42,7 @@ Speak text and label took two Undos, the first with no effect on them.
 
 Risks: opening and closing with no change still makes a step that does nothing, as today (dropping it could hide an
 unsaved change the comparison does not know about). An upload for another button that lands while the dialog is open is
-undone with the visit; Redo brings it back. `clear_history` (entering edit mode, switching boards) ends the visit.
+undone with the visit; Redo brings it back. `clear_history` (switching boards; entering edit mode too, in Basic) ends the visit.
 
 Mutation that must fail the tests: never start the visit.
 
@@ -77,3 +77,11 @@ Save (read in code by the reviewer, not run).
 
 The edit lost right after opening edit mode (from #1488) was also measured: 28 of 28 edits saved, with server answers up to
 8 s late. Only a script typing the instant the field appears loses one. Left alone.
+
+## Last review (2026-12-11, 811693c1c)
+
+Adversarial review: ship, nothing blocking. Unit group after it: 589 pass, 1 skip, 0 fail. Two new Low findings left as
+they are, both very unlikely: Undo back past a language switch made without leaving the board (Modern), and Undo showing
+a hidden button that also has a painted level (Basic). Read in code, the same on develop, not fixed: Modern keeps the undo
+history across leaving and entering edit, so Undo can bring back discarded edits; and reopening Button Settings before
+Save resets an unsaved word on the Language tab.
