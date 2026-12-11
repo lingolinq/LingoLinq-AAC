@@ -95,7 +95,14 @@ last button on the Basic board.
 - Final run: `beta feedback` 26 of 26, `clear_user_state handoffs` 9 of 9. Each fix's mutant fails a test.
 - In the app after the review fixes (Playwright, same local setup): the stop button appears on the Modern
   and Basic boards in Speak Mode, not on the home page; it stops the recording, shows the toast, goes away,
-  and the clip is in the form. Send during a recording (the request intercepted) ends on "Thank you!" with no
-  clip left. Calling the real `clear_user_state` during a recording clears the recording, clip and consent.
-- Not covered: the stop button is not a dwell or switch-scanning target, and a copy or sync notice in the same
+  and the clip is in the form. (Send during a recording discarded it at this point; see the PR review below.) Calling the real `clear_user_state` during a recording clears the recording, clip and consent.
+- Not covered: the stop button is a dwell target on the Modern board only, is not a switch-scanning target, and a copy or sync notice in the same
   corner covers it until dismissed. The browser's own "Stop sharing" works in both cases.
+
+## PR reviews (9e639b2a0, PR #1515)
+
+- Both reviews found that Send during a recording threw the recording away, which is #1479's own loss by
+  another route, and that a test pinned it. Send now stops the recording, waits for the clip and sends it.
+- A recording stopped on a board and over 100 MB showed nothing; it now shows the error.
+- Left: a sign-out while the microphone prompt or an upload is pending (needs `auth_spa_transition`, off by
+  default); Enter or Space on a focused control in Speak Mode types a space (already so for other controls).

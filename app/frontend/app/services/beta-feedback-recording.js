@@ -83,10 +83,13 @@ export default Service.extend({
             recordingError: ''
           });
           if (blob.size > MAX_RECORDING_BYTES) {
-            _this.set('recordingError', i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback."));
-          } else {
+            const tooLarge = i18n.t('beta_feedback_recording_too_large_upload', "This recording is still over 100 MB after compression. Please make a shorter recording before sending feedback.");
+            _this.set('recordingError', tooLarge);
+            modal.error(tooLarge); // the form that shows recordingError is not on screen on a board
+          } else if (!_this._finishing) {
             modal.success(i18n.t('beta_feedback_recording_attached', "Recording attached. It will upload when you send feedback."));
           }
+          _this._settleFinish();
         });
       };
       stream.getVideoTracks().forEach(function(track) {
@@ -125,6 +128,23 @@ export default Service.extend({
     if (recorder && recorder.state === 'recording') {
       recorder.stop();
     }
+  },
+
+  /** Stops a recording in progress and resolves once its clip is attached, so Send can include it. */
+  finish() {
+    if (!this.get('isRecording')) { return RSVP.resolve(); }
+    if (!this._finishing) {
+      this._finishing = RSVP.defer();
+      this.stop();
+    }
+    return this._finishing.promise;
+  },
+
+  _finishing: null,
+  _settleFinish() {
+    const finishing = this._finishing;
+    this._finishing = null;
+    if (finishing) { finishing.resolve(); }
   },
 
   /** Attaches a video file chosen or dropped on the form in place of a recording. */
@@ -191,6 +211,7 @@ export default Service.extend({
     if (recorder.state === 'recording') {
       try { recorder.stop(); } catch (e) { /* already stopping */ }
     }
+    this._settleFinish();
   },
 
   // Recorder events can land after the app is torn down (tests, page unload).

@@ -200,17 +200,45 @@ module('Unit | Component | beta feedback form recording', function(hooks) {
       next.destroy();
     });
 
-    test('sending while a recording runs ends it without bringing the clip back', async function(assert) {
-      this.owner.lookup('service:persistence').ajax = function() { return RSVP.resolve({}); };
-      var form = newForm(this);
-      await startRecordingIn(form);
+    async function sendFrom(form) {
       form.setProperties({ reaction: 'great', general_feedback: 'This is long enough to send.' });
       form.send('submit_feedback');
       await settled();
+    }
 
-      assert.false(form.get('isRecording'));
-      assert.notOk(form.get('recordingBlob'), 'no clip reappears in the emptied form');
-      assert.strictEqual(this.successes[this.successes.length - 1], 'Thank you! Your beta feedback was sent.', 'the last word is that it was sent');
+    test('sending while a recording runs stops it and sends its clip', async function(assert) {
+      var messages = [];
+      var clip = null;
+      this.owner.lookup('service:persistence').ajax = function(url, opts) {
+        messages.push(JSON.parse(opts.data).message);
+        return RSVP.resolve({});
+      };
+      var form = newForm(this);
+      form.uploadRecordingIfNeeded = function() {
+        clip = this.get('recordingBlob');
+        return RSVP.resolve({ id: '9', token: 'tok' });
+      };
+      await startRecordingIn(form);
+      await sendFrom(form);
+
+      assert.ok(clip, 'the clip was ready when the upload ran');
+      assert.strictEqual(messages.length, 1);
+      assert.strictEqual(messages[0].recording_id, '9', 'the feedback carries the recording');
+      assert.true(this.track.stopped, 'the shared screen is released');
+      assert.notOk(form.get('recordingBlob'), 'the sent clip is gone from the form');
+      assert.deepEqual(this.successes, ['Sending beta feedback...', 'Thank you! Your beta feedback was sent.'], 'no "Recording attached" in between');
+      form.destroy();
+    });
+
+    test('sending while a recording runs needs consent, and keeps recording without it', async function(assert) {
+      this.owner.lookup('service:persistence').ajax = function() { throw new Error('nothing should be sent'); };
+      var form = newForm(this);
+      await startRecordingIn(form);
+      form.set('recordingConsent', false);
+      await sendFrom(form);
+
+      assert.true(form.get('errors.recording'));
+      assert.true(form.get('isRecording'), 'the recording is not lost');
       form.destroy();
     });
 

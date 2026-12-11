@@ -635,7 +635,7 @@ export default Component.extend({
       if (detail.length < 10) {
         mark('details', 'beta_general');
       }
-      if (this.get('recordingBlob') && !this.get('recordingConsent')) {
+      if ((this.get('recordingBlob') || this.get('isRecording')) && !this.get('recordingConsent')) {
         mark('recording', 'beta_recording_consent');
       }
 
@@ -684,7 +684,7 @@ export default Component.extend({
       this.set('disabled', true);
       this.set('error', false);
       modal.success(i18n.t('beta_feedback_sending', "Sending beta feedback..."));
-      this.uploadRecordingIfNeeded().then(function(rec) {
+      this.get('recording').finish().then(function() { return _this.uploadRecordingIfNeeded(); }).then(function(rec) { // a recording still running is sent too
         if (rec && rec.id) {
           message.recording_id = rec.id;
           message.recording_token = rec.token;
