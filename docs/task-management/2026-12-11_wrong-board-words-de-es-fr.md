@@ -29,7 +29,18 @@ off `develop` at `aca635d0d`.
 
 - Off words that were left: de "Brett" and the loanword "Board", es "placa" and "foro", fr "planche", "carte",
   "plateau" and "forum", and the other languages.
-- **Count strings show the wrong number** (reproduced by running the split logic, not in the app).
-  `app/frontend/app/utils/i18n.js` splits on a single `|`, but the strings use `||`, so
-  "0 A || 1 B || %{n} C" gives "1 B" for every count above 1 and "0 A" for a count of 1. It then calls
-  `str.sub`, the browser's own method, which wraps the text in `<sub>` tags. `n_boards` is one of them.
+- `too_many_labels_message` and `boards_filter_truncated_hint` pass a `count` that the sentence already shows, so the
+  count path adds it again. English reads "50 Showing the first 50 matches. ...s". Arabic keeps two garbled
+  separators, left for #1392 and #1393, which change `ar.json`.
+
+## Count strings (added to this branch)
+
+- **Fault:** `i18n.t` split on a single `|`, but the strings use `||`, so "0 A || 1 B || %{n} C" gave "1 B" for every
+  count above 1 and "0 A" for a count of 1. It then called `str.sub`, the browser's own method, which adds `<sub>` tags
+  and never fills in `%{n}`. Both date from the first i18n commit. English loads no locale file
+  (`initializers/attempt_lang.js`), which is why nobody saw it in English.
+- **Reach:** about 35 to 48 strings in each of the 12 other languages (board, session, minute, supervisor counts).
+- **Fix:** `i18n.count_form` splits on `||` and replaces `%{n}`. A translation with fewer than three forms uses its
+  last one. Machine translation had turned `||` into `_._` in 41 strings (zh 36, ru 2, zh_TW 2, de 1); restored.
+- **Tests:** four examples in `tests/utils/i18n-test.js`, red before the fix (`<sub>0 tableros </sub>`), green after.
+  i18n filter: 58 pass, 0 fail, 1 skipped (already skipped).

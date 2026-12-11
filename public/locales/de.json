@@ -9637,7 +9637,7 @@
   "start_codes": "Startcodes [[ Start Codes",
   "n_start_codes": "0 Startcodes || 1 Startcode || %{n} Startcodes [[ 0 Start Codes || 1 Start Code || %{n} Start Codes",
   "none_defined": "Keine definiert [[ None Defined",
-  "n_templates": "0 Vorlagen __._ 1 Vorlage || %{n} Vorlagen [[ 0 Templates || 1 Template || %{n} Templates",
+  "n_templates": "0 Vorlagen || 1 Vorlage || %{n} Vorlagen [[ 0 Templates || 1 Template || %{n} Templates",
   "modify_templates": "Vorlagen ändern [[ Modify Templates",
   "cache_memory": "Cache-Speicher [[ Cache Memory",
   "background_queues": "Hintergrundwarteschlangen [[ Background Queues",
