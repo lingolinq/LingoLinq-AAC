@@ -244,6 +244,7 @@ LingoLinq::Application.routes.draw do
       post 'flush/user' => 'users#flush_user'
       delete 'devices/:device_id' => 'users#hide_device'
       put 'devices/:device_id' => 'users#rename_device'
+      post 'sign_out_other_devices' => 'users#sign_out_other_devices'
       get 'supervisors' => 'users#supervisors'
       get 'supervisees' => 'users#supervisees'
       post 'claim_voice' => 'users#claim_voice'
