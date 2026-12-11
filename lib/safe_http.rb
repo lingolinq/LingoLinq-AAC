@@ -10,6 +10,9 @@ require 'ethon'
 module SafeHttp
   MAX_REDIRECTS = 5
   DNS_RESOLVE_TIMEOUT = 5
+  # The longest a build_typhoeus_request fetch may take, in seconds. Just under rack-timeout's 15, which ends the
+  # web request anyway but cannot interrupt curl. Not shorter: production has fetches that succeed after 10 s.
+  STREAM_TIMEOUT = 14
   # Carrier-grade NAT (RFC 6598). Intentionally blocked for SSRF defense even
   # though some cloud/CDN ranges overlap; hostname fetches should use public names.
   CGN_RANGE = IPAddr.new('100.64.0.0/10')
@@ -99,7 +102,7 @@ module SafeHttp
       prepared = prepare_request(url)
       return nil unless prepared
 
-      request_opts = apply_typhoeus_request_opts(opts, prepared[:pins])
+      request_opts = apply_typhoeus_request_opts({ timeout: STREAM_TIMEOUT }.merge(opts), prepared[:pins])
       request = Typhoeus::Request.new(prepared[:effective_url], **request_opts)
       attach_effective_url(request, prepared[:effective_url])
       # Typhoeus 1.5's own #url sets the DNS pins on a pooled curl handle and puts it back unused. The pins
