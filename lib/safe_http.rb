@@ -83,6 +83,9 @@ module SafeHttp
 
       host = uri.host
       port = uri.port
+      # libcurl never lets go of a pin it cannot parse, so the pooled handle would point at freed memory.
+      return nil unless port.between?(0, 65_535)
+
       formatted = ips.map { |ip| format_pin_address(ip) }.join(',')
       ["#{host}:#{port}:#{formatted}"]
     end
@@ -99,6 +102,9 @@ module SafeHttp
       request_opts = apply_typhoeus_request_opts(opts, prepared[:pins])
       request = Typhoeus::Request.new(prepared[:effective_url], **request_opts)
       attach_effective_url(request, prepared[:effective_url])
+      # Typhoeus 1.5's own #url sets the DNS pins on a pooled curl handle and puts it back unused. The pins
+      # are freed with this request, so the next fetch on that handle reads freed memory and crashes the worker.
+      request.define_singleton_method(:url) { effective_url }
       request
     end
 
