@@ -119,16 +119,36 @@ fetch sent to the real local Rails. 4 of 4 pass after two findings:
 
 No Critical or High. Each finding checked against the code before acting:
 
-- **Medium, CONFIRMED, fixed: no notice when the server cannot read the address.** The PUT answer always carries the
+- **Medium, CONFIRMED, fixed for the first attempt only (see the second review): no notice when the server cannot read the address.** The PUT answer always carries the
   address as `url` (`check_for_pending` copies it before any fetch), so a failed server fetch looked saved and kept the
   outside address. The device read goes through the server's proxy (`search_controller.rb` proxy: 400 for a non-image or
   a failed download, 504 for a timeout), so a proxy 4xx means the server cannot fetch it either. Now: the proxy failure
   is tagged (`from_proxy`, `upload_saved_record`), and `ask_server_to_fetch` marks the picture not saved without asking
   the server after a 4xx; after a 504 or no answer it still asks.
-- **Medium, CONFIRMED, fixed: Save while the fallback ran saved the board without the picture.** Both pick paths finish
+- **Medium, CONFIRMED, fixed for a Save pressed during the upload only (see the second review): Save while the fallback ran saved the board without the picture.** Both pick paths finish
   their token 'landed' (drop `content-grabbers.js:635`, Button Settings `:1763`), so `save_after_media` never called
   `failed()`. Now `land_media_in_snapshots` keeps the landing's image on the token, and `finish_pending_media` counts a
   'landed' picture with `picture_not_saved` as 'failed': Save says the picture did not upload and stays in edit mode.
 - **Low, CONFIRMED, fixed: test gaps.** Asserted the PUT's URL and empty body; added a Try again that fails again (the
   button must be enabled). Not changed: the `err.offline` part of the retry check is never what decides (an offline
   answer has no status, so `status >= 500` is already false); it stays as a readable guard, untested on its own.
+
+## Second adversarial review, of the review fixes (8bd0800a5)
+
+No Critical or High. Four findings, each CONFIRMED in code; none fixed in code, by Traci's decision (2026-12-11): all are
+unlikely, and in each but the fourth the PR is still better than develop, which loses the picture silently.
+
+1. **Save pressed after the picture landed still saves** (`save_after_media.js:37` steps in only while an upload runs);
+   the "Picture not saved" notice was on the tile before that Save. Blocking Save was weighed and not done: it could
+   leave an AAC user unable to save a board over one picture.
+2. **Try again after a proxy refusal clears the notice.** It sends the server request without the earlier error, and
+   the answer puts the outside address in `url`. The end state equals having no shortcut. Belongs to F6 (is the
+   picture stored by us or only pointing elsewhere).
+3. **The proxy's 400 is not "permanent".** It answers 400 for nearly every failure, a brief outage included; only a
+   timeout is 504 (`search_controller.rb:236,255`). So the shortcut can mark a passing failure not saved; Try again
+   then usually works. Changing the proxy's codes was not done: `sync_board_fallback.js` reads 4xx as "give up".
+   Belongs to F6. The code comment that called a 4xx "not an image, missing, too large" was corrected.
+4. **Two picks racing on one button make Save fail once.** Saving again works; nothing is lost.
+
+Removing the proxy shortcut (to drop findings 2 and 3) was weighed and rejected: it is the fix for the first review's
+first Medium (a dropped link to a web page showing a broken picture with no notice).

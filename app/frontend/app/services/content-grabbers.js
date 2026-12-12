@@ -3397,9 +3397,10 @@ contentGrabbers.reopen({
   // picture_not_saved says whether the picture is still missing.
   ask_server_to_fetch: function(record, upload_err) {
     var _this = this;
-    // The proxy that read the picture for the device runs on the server; when it refused the
-    // address (a 4xx: not an image, missing, too large), the server's own fetch would fail too,
-    // after its answer had already put the outside address in url. Not saved, without asking.
+    // The proxy that read the picture for the device runs on the server. It answers 400 for most
+    // failures (not an image, too large, a remote error or a brief outage; only a timeout is 504,
+    // search_controller.rb proxy), so the server's own fetch would usually fail too, after its answer
+    // had already put the outside address in url. Not saved, without asking; Try again asks.
     var proxy_status = upload_err && upload_err.from_proxy && ((upload_err.fakeXHR && upload_err.fakeXHR.status) || upload_err.status);
     if(proxy_status >= 400 && proxy_status < 500) {
       record.set('picture_not_saved', true);
