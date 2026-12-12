@@ -310,3 +310,25 @@ every shape of `held()` (constrained; syncing; auto_sync with last_sync_at undef
 saved filter; treat `url_uncache` as saved.
 Measurement: whole-session harness copy with `auto_sync` on (the installed-app case) vs today; expect about 2,168
 pictures and ~44 MB vs 4,208 and ~78 MB.
+
+### Proposal 2 review (adversary, 2026-12-12, reviewed 3052780c4) and the revised design
+
+Re-checked in code:
+- The hold must release after a first sync that fails or is cancelled: `last_sync_at` can stay 1 (it advances on
+  failure only when the previous sync also failed, `services/persistence.js:2444-2449`; cancel `2442`). CONFIRMED.
+  Revised: the "first sync due" clause also needs that no sync has started this app session: `last_sync_event_at`, set
+  at every sync start (`2040`) and on cancel (`5131`), memory only, cleared at sign-out (`utils/persistence.js:1982`).
+  `sync_status` cannot serve: cancel resets it to null (`2442`, `5126`).
+- A warm already running ignores a later hold: `_warm_urls_batched` (`utils/board_detail_cache.js:154-185`) checks
+  nothing between batches. CONFIRMED. Revised: speculative warms re-check `held()` before each batch; on a stop the
+  unsent addresses are un-marked and the board is not marked warmed, so a later warm can still run.
+- Reuse `persistence.has_local_copy` (`services/persistence.js:1461`: `url_cache` truthy and not `url_uncache`); it reaches
+  the running service through the Proxy (`utils/persistence.js:4593-4599`). `board_preview_warmer.js:72` checks only
+  `url_cache`, so my earlier "same rule" was wrong.
+- My claim to Traci that the sync saves the home board's folders first (#1493) was WRONG: #1493 (717c1f499) changed
+  only `/tree` on the server; the sync walks its own queue (home, sidebar and liked boards, then their folders in
+  button-list order, `models/board.js:842-855`). Corrected in chat.
+- Owned and public boards held at sign-in are not sync seeds, so no saved copy replaces their preload that session
+  (performance only; accepted, PR body).
+- SPA sign-in (`auth_spa_transition`, off) nulls `last_sync_at` and the sync is blocked, so the hold could last the
+  session there; flag off by default; noted for the PR body.
