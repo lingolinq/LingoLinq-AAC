@@ -932,6 +932,33 @@ describe('editManager', function() {
       expect(function() { editManager.clear_button('cat'); }).not.toThrow();
       expect(model.get('tracked_levels')).toEqual(0);
     });
+    it("should not keep the tile's shown picture, sentence setting or other-language words", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', image_id: '9', image_url: 'http://www.example.com/cat.png',
+        local_image_url: 'http://www.example.com/cat-local.png', local_sound_url: 'http://www.example.com/meow.mp3',
+        translations: [{locale: 'es', code: 'es', label: 'gato'}], translations_hash: {es: {label: 'gato'}},
+        painted_part_of_speech: 'noun'});
+      b.setProperties({prevent_adding_to_vocalization: true, force_add_to_vocalization: false});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'dog', image_id: '12'}));
+      editManager.apply_stashed_button('cat');
+      expect([b.get('image_id'), b.get('image_url'), b.get('local_image_url'), b.get('local_sound_url')]).toEqual(['12', null, null, null]);
+      // An observer rebuilds translations from the new label, as an empty list; Save stores none then (process_for_saving).
+      expect([(b.get('translations') || []).length, b.get('translations_hash'), b.get('painted_part_of_speech')]).toEqual([0, null, null]);
+      expect([b.get('prevent_adding_to_vocalization'), b.get('force_add_to_vocalization')]).toEqual([null, null]);
+    });
+    it("should make each applied stash its own undo step", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat'});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'apple'}));
+      editManager.apply_stashed_button('cat');
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'kiwi'}));
+      editManager.apply_stashed_button('cat');
+      expect(editManager.get('history').length).toEqual(2);
+      editManager.undo();
+      expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('apple');
+    });
     it("should not keep the cell's levels, sound or picture when the stash has none", function() {
       editManager.setup(board);
       var b = Button.create({id: 'cat', label: 'cat', image_id: '9', sound_id: '4', hidden: true,
@@ -1172,6 +1199,25 @@ describe('editManager', function() {
         waitsFor(function() { return errored; });
         runs(function() {
           expect(cleared).toEqual(false);
+        });
+      });
+
+      it("should keep the dropped button when the folder's board fails to save", function() {
+        editManager.setup(board);
+        var cleared = [];
+        stub(editManager, 'clear_button', function(id) { cleared.push(id); });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        stub(LingoLinq.store.peekRecord('board', 'a/b'), 'save', function() { return RSVP.reject({error: 'save failed'}); });
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var failed = null;
+        editManager.move_button(a.get('id'), b.get('id')).then(null, function(err) { failed = err; });
+        waitsFor(function() { return failed; });
+        runs(function() {
+          expect(failed).toEqual({error: 'save failed'});
+          expect(cleared).toEqual([]);
         });
       });
 

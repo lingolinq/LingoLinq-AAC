@@ -1608,7 +1608,7 @@ var editManager = EmberObject.extend({
   },
   apply_stashed_button: function(id) {
     if(this.stashedButtonToApply) {
-      this.change_button(id, stash_options(this.Button.attributes, this.stashedButtonToApply)); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // the stash replaces the cell (utils/stash_apply.js)
+      this.clear_text_edit(); this.change_button(id, stash_options(this.Button.attributes, this.stashedButtonToApply)); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // the stash replaces the cell (utils/stash_apply.js)
       this.stashedButtonToApply = null;
     }
   },
