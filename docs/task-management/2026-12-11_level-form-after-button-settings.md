@@ -71,9 +71,10 @@ Candidates:
    inside the dialog (:398), where dropping the form would lose the dialog's own level choice. Rejected.
 4. **Do not stamp 'none' on open.** Fixes only the first repro; "Remove level rules" would still be reverted. Rejected.
 
-Trade-off of 1: when a person changes the level in the dialog AND then paints or removes levels on the same button
-before Save, the later edit wins and the dialog's choice is dropped. Painting "Un-Hide at level N" already replaces
-every other hidden level, so that only loses a dialog "link" choice followed by a hidden paint.
+Trade-off of 1: when a person changes the level in the dialog and then anything else changes that button's levels
+before Save, the later edit wins and the dialog's choice is dropped. Corrected after review: "anything else" includes a
+level paint of either kind, and a link or color paint whose attribute also has a level rule, because
+`Button.set_attribute` (`utils/button.js:1349-1361`) then stamps `override` into the levels.
 
 Risks: a form without a stored basis (none today but the legacy controller) keeps today's behaviour. JSON comparison
 depends on key order; every writer copies the rules with `$.extend` / `Object.assign`, which keep it.
@@ -87,3 +88,59 @@ Tests:
 - QUnit (runs in CI): `tests/utils/edit_manager-test.js` Save with a stale form; `button-settings-undo-test.js`-style
   open and close recording the basis.
 - Mutation that must turn them red: drop the basis check at `edit_manager.js:2325`.
+
+## As built
+
+- `app/frontend/app/utils/level_form.js`: `record_level_form_basis` (dialog close, `components/button-settings.js:313`),
+  `level_form_is_current` (Save, `utils/edit_manager.js:2325`), `drop_stale_level_form` (dialog open,
+  `components/button-settings.js:153`), `drop_level_form` / `drop_level_form_by_id`.
+- After the review, the writers that empty the levels also drop the form: `clear_button` (`edit_manager.js:1480`,
+  every caller including the dialog's Clear), the paint tool's "Clear All Level Settings" (`edit_manager.js:1928`) and
+  "Remove level rules" (`controllers/user/board-detail.js:10301`).
+- `level_form_basis` travels in Undo copies (`utils/edit_snapshots.js:45`).
+- Every edit in the three line-anchored files is on an existing line; the imports are folded into existing import lines.
+
+Trace to the read: Save reads the form only inside `edit_manager.js:2325`, whose condition now checks
+`level_form_is_current` first on every path; `drop_stale_level_form` runs before the only derivation of the form
+(`button-settings.js:153`).
+
+## Adversarial review (adversary agent, ce53d0010)
+
+Verdict "ship with conditions", no Critical or High. Each finding re-checked here:
+1. Medium, no CI test for the dialog hooks: agreed. Added `tests/unit/components/button-settings-level-form-test.js`.
+2. Medium, Clear inside the dialog: CONFIRMED (`clear_button` empties only `Button.attributes`, `edit_manager.js:1470-1480`;
+   the close then records the emptied levels as the basis). Pre-existing, same cause: fixed in this branch.
+3. Low, the two clear tools on a button whose only level is the dialog's: CONFIRMED by reading, same cause: fixed. The
+   A-B-A case (a paint that rebuilds exactly the recorded levels) is left: very unlikely.
+4. Low, the trade-off sentence understated the cases: corrected above.
+
+## Tests
+
+- Playwright `e2e/editor-undo.spec.js`, four new tests. Red on develop's code: three (painted level saved as `null`,
+  removed level came back). The fourth ("Remove level rules" with a level chosen in the dialog) was red with only the
+  `board-detail.js` hook removed. Full `editor-undo` project: 23 passed on ce53d0010, 24 passed on the final code.
+- QUnit, filter `/level form|Button Settings closed|unsaved work|undo visit/`: 29 tests, all new ones green on the fix.
+- Falsified, each mutation red in the expected tests only:
+  - Save check removed (`edit_manager.js:2325`): the three "levels changed after Button Settings closed" tests that
+    depend on it.
+  - `level_form_basis` out of `UNSAVED_KEYS`: "keeps that through undoing another button's edit".
+  - open hook removed: "opening again makes the form again from levels painted since".
+  - close hook removed: "closing records the levels the form was made from".
+  - `clear_button` hook removed: "clearing the button clears a level chosen in Button Settings" (red only after that
+    test was corrected; see the learnings entry).
+  - paint clear hook removed: "the paint tool's Clear All Level Settings clears a level chosen in Button Settings".
+- Flaky, pre-existing: `Unit | Component | button-settings undo visit: closing ends it even when the closing work fails`
+  failed 2 of 4 runs on this branch and 1 of 4 on develop's code (same filter, same error: `edit_mode` read on a
+  destroyed app-state). PLAUSIBLE cause: that test does not stub `_symbol_for_new_label`, whose
+  `requestAnimationFrame` reads `edit_mode` after teardown (`components/button-settings.js:1729-1731`).
+
+## Follow-ups (not in this branch)
+
+- The flaky test above (#1527's test file): stubbing `_symbol_for_new_label` there changes an existing test, so it needs
+  Traci's OK.
+- Inside Button Settings, an 'advanced' `level_json` is not refreshed after `clear_override`, so Save restores the
+  override. Dialog-only, different cause.
+- Opening and closing Button Settings with no change added an undo step in the probes (history 2, not 1, before the
+  paint). Not traced.
+- Moving a button into a folder (`move_button`) copies it through `raw()`, which leaves out a form set in the dialog.
+  Not checked for reachability.
