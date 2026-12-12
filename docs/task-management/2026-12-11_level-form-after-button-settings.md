@@ -160,3 +160,45 @@ edit route never reached it. CONFIRMED by a stack trace in the browser: leaving 
 `services/app-state.js` `global_transition` -> `toggle_edit_mode` -> `clear_history` (`app-state.js:767-769`, skipped
 only when the destination is the edit route itself). The exit it skips leads to another board's edit page, and changing
 board runs `editManager.setup`, which clears too (`routes/user/board-detail.js:509`). The draft in #1527's description can be dropped.
+
+## Already on develop: the full-PR review's P1 to P4, checked in the browser (2026-12-12)
+
+Traci asked to verify each and fold the real ones into this PR. Probe: `probes/prior-bugs.spec.js` in the handoff
+folder; P3 needs `probes/seed-folder.rb` (a second synthetic user's public board as tile 3's folder).
+
+| # | Claim | Browser result | Verdict |
+|---|---|---|---|
+| P1 | Raising a level in Button Settings has no effect | Level 3 raised to 5 saved `{3, 5, pre}`; the lowest level wins (`utils/button.js:352-366`, `app/models/board_downstream_button_set.rb:569`) | REAL, fixed |
+| P2 | A level-only change can be discarded without a prompt | History 1, `edit_session_has_changes` true, Home showed the discard prompt | NOT REAL |
+| P3 | Move to a view-only folder, then Copy the Board, moves an empty button | Tile 1 was emptied before the prompt; the copied folder got a blank button | REAL, fixed |
+| P4 | Applying a stash keeps the tile's old level | Stashing "apple" onto tile 2 saved "apple" with ball's level 3 | REAL, fixed |
+
+Found while fixing P4, also on develop: Clear on a button with a level threw Ember's tracking assertion in a
+development build (Basic: the label cleared, the dialog stayed open). `change_button` copied each change onto the
+board's own button list with a bare assignment (`utils/edit_manager.js:1531`), and `models/board.js:461` `levels`
+tracks `buttons.@each.level_modifications`. Production builds strip the assertion, so there it left `levels` stale.
+Fixed with `set`.
+
+Fixes:
+- P1: `set_basic_level` (`utils/level_form.js`), called at `utils/edit_manager.js:2333,2337`: the rule moves to the new
+  level. Also fixes hidden and link rules at the same level (the second assignment replaced the first).
+- P3: `move_button` clears the dropped button after the folder's board is saved (`utils/edit_manager.js:1675,1710`),
+  so a refusal, Cancel or failure keeps it and Copy moves the real button.
+- P4: `stash_options` (`utils/stash_apply.js`), at `utils/edit_manager.js:1611`: the stash replaces the tile, as one undo
+  step, and the tile's Button Settings level draft goes too.
+
+Two existing tests encoded the old behaviour and changed with Traci's approval ("follow best practice", 2026-12-12):
+- `edit_manager-test.js` "should clear the dropped button" is now "should keep the dropped button when the move fails"
+  (same setup, the assertion flipped);
+- "should apply a stashed button properly" now expects the tile's vocalization to go.
+
+The repo e2e seed (`e2e/support/users-save-waits.rb`) now also resets the board's translations. A test that relabels a
+button stores the label there too, and Basic shows it, so the next run started with a stale label.
+
+Tests for these fixes:
+- Browser: the full `editor-undo` project passes, 28 of 28 (4 new tests: raising a level in both views, a stash
+  replacing a tile, Clear on a button with a level).
+- QUnit, filter `/level form|Button Settings closed|unsaved work|undo visit|move_button|stash/i`: 124 of 124 pass.
+- Falsified in one build, with develop's code put back for P1's two lines, P3's clear timing, P4's stash line and the
+  bare assignment: exactly the 9 tests aimed at them failed (3 level moves, 3 folder moves, 2 stash, 1 tracked clear),
+  and the other 115 passed.
