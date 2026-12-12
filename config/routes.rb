@@ -109,14 +109,15 @@ LingoLinq::Application.routes.draw do
 
   get 'profile' => ember_handler
   get 'profile/:user_id/:profile_id' => ember_handler
-  get 'search/:query' => ember_handler
-  get 'search/:locale/:query' => ember_handler
+  # A typed word can end in a dot ("Dr."); without format: false Rails reads it as a format and 404s.
+  get 'search/:query' => ember_handler, :constraints => {:query => /[^\/]+/}, :format => false
+  get 'search/:locale/:query' => ember_handler, :constraints => {:query => /[^\/]+/}, :format => false
   get 'setup' => ember_handler
   get 'database' => ember_handler
   get 'system-settings' => ember_handler
   get 'system-settings/*path' => ember_handler
   # The Quick Screen page (Ember route eval.quick, app/frontend/app/router.js:120-122), so a reload or
-  # shared link of /eval/quick/:user_id loads the app instead of a 404. 'eval' is reserved above.
+  # shared link of /eval/quick/:user_id loads the app instead of a 404: no other route has its shape.
   get 'eval/quick/:user_id' => ember_handler, :constraints => {:user_id => user_id_regex}
   get 'beta-feedback/admin' => ember_handler
   get 'beta-feedback/admin/:feedback_id' => ember_handler, :constraints => {:feedback_id => /[\w\-]+/}

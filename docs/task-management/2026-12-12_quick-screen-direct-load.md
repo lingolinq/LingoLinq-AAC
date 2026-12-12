@@ -31,3 +31,22 @@ Not changed: a catch-all `eval/*path` was rejected so a future server route unde
 - Green: `spec/routing` 16 examples, 0 failures.
 - Falsified: removing the route line turned both examples red (2 of 2); restored from my own copy.
 - After deploy: `curl -s -o /dev/null -w '%{http_code}' https://<env>/eval/quick/<user>` should be 200.
+
+## Adversarial review (2026-12-12) and what changed
+
+Verdict: ship, three Low findings (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-evalroute-fix.md`, may
+be cleared). Re-checked and applied:
+- **Wrong cause in the first lesson.** The router never reads `RESERVED_ROUTES` (only user-name generation and rename
+  do); the 404 came from no Rails route having that three-segment shape. Lesson, route comment and this log corrected.
+- **Open issue #1360 is this bug.** It asks for a request spec. A request spec here renders the layout, which needs
+  the built Ember assets (`couldn't find file 'vendor.js'` in `log/test.log`), so it 500s in an RSpec run without a
+  frontend build; routing specs pin the fallback instead, as `spec/routing/classic_board_routes_spec.rb` does.
+- **Same root cause, folded in (Rule #0.16): a board search for a word with a dot 404s on reload** (`/search/en/Dr.`,
+  staging curl, 2026-12-11). `search/:query` and `search/:locale/:query` now allow dots (`:query => /[^\/]+/`,
+  `format: false`). Red first against the old routes (1 failure), green after.
+- Not changed (report only): `/modern-dashboard/boards/new` (no app link) and `/<user>/<board>/stats` (no route file,
+  template or links; a dead Ember route) also 404 on reload.
+
+Runs: `spec/routing` 4 new examples green; `spec/routing` plus `boards_controller_spec`: the 9 `render_views` failures
+in `boards_controller_spec` are the same with develop's own `config/routes.rb` (38 examples, 9 failures), so they come
+from the missing local Ember build, not this change.

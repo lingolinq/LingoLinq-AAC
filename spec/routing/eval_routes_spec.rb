@@ -16,3 +16,17 @@ describe "Quick Screen routes" do
     )
   end
 end
+
+# Board search puts the typed word in the path (app/frontend/app/controllers/search.js). Rails read a
+# trailing ".xyz" as a format, so a reload of a search for a word with a dot ("Dr.", "a.m.") 404ed.
+describe "Board search routes" do
+  it "hands a search for a word with a dot to the Ember app" do
+    expect(get: '/search/Dr.').to route_to(controller: 'boards', action: 'index', query: 'Dr.')
+    expect(get: '/search/en/a.m.').to route_to(controller: 'boards', action: 'index', locale: 'en', query: 'a.m.')
+  end
+
+  it "still hands a plain search to the Ember app" do
+    expect(get: '/search/hello').to route_to(controller: 'boards', action: 'index', query: 'hello')
+    expect(get: '/search/en/hello').to route_to(controller: 'boards', action: 'index', locale: 'en', query: 'hello')
+  end
+end
