@@ -14,6 +14,13 @@ import contentGrabbers from '../utils/content_grabbers';
 export default class AutoSymbolStatusComponent extends Component {
   @tracked saving = false;
 
+  // The server could not store the picture because it is too large (Uploadable#shrink_large_picture!).
+  // Trying again cannot help, so there is no Try again: the person picks a smaller one.
+  get too_large() {
+    var button = this.args.button;
+    return !!button && get(button, 'image.upload_error') === 'too_large';
+  }
+
   get not_saved() {
     var button = this.args.button;
     return !!button && get(button, 'image.picture_not_saved') === true;

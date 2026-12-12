@@ -1,4 +1,8 @@
-{{#if this.not_saved}}
+{{#if this.too_large}}
+  <div class="auto-symbol-status auto-symbol-status--failed" role="status">
+    <span class="auto-symbol-status__text">{{t "Picture too large. Use one under 10 MB." key="picture_too_large"}}</span>
+  </div>
+{{else if this.not_saved}}
   <div class="auto-symbol-status auto-symbol-status--failed" role="status">
     <span class="auto-symbol-status__text">{{t "Picture not saved" key="picture_not_saved"}}</span>
     <button type="button" class="auto-symbol-status__retry" disabled={{this.saving}} {{on "click" this.save_again}} {{on "keydown" this.keepKey}} {{on "keyup" this.keepKey}}>{{t "Try Again" key="try_again"}}</button>

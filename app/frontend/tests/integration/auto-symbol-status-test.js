@@ -109,6 +109,19 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
     assert.strictEqual(fetches, 2);
   });
 
+  // F6: the server could not store the picture because it is too large (lib/json_api/image.rb upload_error).
+  test('a picture too large to store says so, with no Try again', async function(assert) {
+    var image = EmberObject.create({ id: '1_9233', upload_error: 'too_large', picture_not_saved: true });
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: image }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    assert.dom('.auto-symbol-status').includesText("Picture too large. Use one under 10 MB.");
+    assert.dom('.auto-symbol-status').doesNotIncludeText("Picture not saved", 'the size message wins');
+    assert.dom('.auto-symbol-status button').doesNotExist();
+    set(image, 'upload_error', null);
+    await settled();
+    assert.dom('.auto-symbol-status').includesText("Picture not saved");
+  });
+
   test('a picture that is saved shows nothing', async function(assert) {
     this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: EmberObject.create({ id: '1_9231', picture_not_saved: false }) }));
     await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);

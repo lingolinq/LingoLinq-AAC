@@ -248,3 +248,13 @@ the outside address. NOT verified: production's libcurl version (bookworm, belie
   frames that would fit once shrunk) and the 20 MB test (garbage reached the header read and was also "too large";
   now it must refuse before ImageMagick runs).
 - Not testable by output: the `jpeg:size` decode hint only lowers memory (measured in the investigation).
+
+## Unit 3: "Picture too large. Use one under 10 MB." (tile)
+
+- The image model takes `upload_error`; `AutoSymbolStatus` shows the message, with no Try again, ahead of "Picture
+  not saved". New key `picture_too_large` in 13 locales (`***` placeholder outside English); generator dry run 0 dups.
+- Not built: the message in Button Settings at pick time. The server learns "too large" in its background job, after
+  the dialog has closed; the app could know at pick time only for files over the proxy's 200 MB. The tile shows it
+  once the picture's data arrives (edit mode, after a reload or the board's next load).
+- Ember: auto-symbol-status 9/9, "an image saved by URL" 12/12, pending media 13/13; lint clean. Mutant check: with
+  unit 4, in one build.

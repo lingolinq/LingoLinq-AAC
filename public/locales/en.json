@@ -645,6 +645,7 @@
   "user": "User",
   "try_again": "Try Again",
   "picture_not_saved": "Picture not saved",
+  "picture_too_large": "Picture too large. Use one under 10 MB.",
   "no_visible_buttons": "This board hasn't been set up yet, or doesn't have any visible buttons.",
   "action": "Action",
   "edit_this_board": "Edit this Board",
