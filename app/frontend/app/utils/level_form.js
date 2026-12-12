@@ -26,8 +26,26 @@ export function level_form_is_current(button) {
   return basis == null || basis === levels_now(button);
 }
 
+// When the button's levels are all removed (clearing the button, "Remove level rules", the paint tool's
+// "Clear All Level Settings"): a level chosen in Button Settings goes with them. Clearing inside the dialog records
+// the emptied levels as the form's basis when the dialog closes, so the form has to go here.
+export function drop_level_form(button) {
+  if(!button || !emberGet(button, 'level_style')) { return; }
+  FORM_KEYS.forEach(function(key) { emberSet(button, key, undefined); });
+}
+
+// The same, for the button with this id in the editor's rows (controller.ordered_buttons). Not through
+// find_button, which relabels the button it returns.
+export function drop_level_form_by_id(rows, id) {
+  (rows || []).forEach(function(row) {
+    (row || []).forEach(function(button) {
+      if(button && String(emberGet(button, 'id')) === String(id)) { drop_level_form(button); }
+    });
+  });
+}
+
 // When Button Settings opens: a form the levels no longer match is dropped, so the dialog makes it again from them.
 export function drop_stale_level_form(button) {
-  if(!emberGet(button, 'level_style') || level_form_is_current(button)) { return; }
-  FORM_KEYS.forEach(function(key) { emberSet(button, key, undefined); });
+  if(level_form_is_current(button)) { return; }
+  drop_level_form(button);
 }

@@ -338,3 +338,31 @@ for (const view of VIEWS.filter((v) => v.name === 'Modern')) {
     expect((await savedButtons(page, view)).find((b) => b.id === 2).levels).toEqual(null);
   });
 }
+
+for (const view of VIEWS.filter((v) => v.name === 'Modern')) {
+  test(`${view.name}: "Remove level rules" also removes a level chosen in Button Settings`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    // The tool shows only while a button on the board has saved levels.
+    await paintLevel(page, view, 3);
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await page.locator(view.button(2)).click({ position: { x: 12, y: 12 } });
+    await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
+    await settingsTab(page, 'Extras');
+    await pick(page, 'levels', /Basic Level/);
+    await pick(page, 'hidden_level', /^\s*3 /);
+    await page.locator('.modal.in button.la-modal-close, .modal.in button[aria-label="Close"]').first().click();
+    await expect(page.locator('#image_upload')).toHaveCount(0, { timeout: 20_000 });
+    await levelsPanel(page);
+    await page.locator('button:visible', { hasText: 'Remove level rules' }).click();
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).map((b) => b.levels)).toEqual([null, null, null, null]);
+  });
+}

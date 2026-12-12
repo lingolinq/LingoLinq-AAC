@@ -13,6 +13,7 @@ import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/help
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
 import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
+import { record_level_form_basis } from '../../utils/level_form';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -1589,6 +1590,24 @@ describe('editManager', function() {
           tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
           edit_and_undo();
           expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        // Clear inside Button Settings: the dialog closes after the clear and records the emptied levels.
+        it("clearing the button clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3});
+          editManager.clear_button(1);
+          record_level_form_basis(tile(0));
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        it("the paint tool's Clear All Level Settings clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          editManager.paint_mode = {level: 'clear', paint_id: 1};
+          editManager.paint_button(1);
+          editManager.paint_mode = null;
+          expect(saved(0).level_modifications).toEqual(null);
         });
       });
 
