@@ -38,8 +38,7 @@ picture (one PUT of the image) instead of re-running the client upload from the 
   (https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter,
   https://docs.aws.amazon.com/wellarchitected/latest/framework/rel05-bp03.md).
 
-So: on a failed client upload, PUT the image so the server fetches it (idempotent: once `pending_url` is moved into
-`url`, a second PUT changes nothing). Retry that PUT with capped backoff and full jitter, not on a 4xx. Only when every
+So: on a failed client upload, PUT the image so the server fetches it. Retry that PUT with capped backoff and full jitter, not on a 4xx. Only when every
 attempt fails: the "Picture not saved" notice with a secondary Try again in both views. This replaces the 11-29
 device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api/image.rb`.
 
@@ -54,9 +53,10 @@ device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api
   `pending_url` on the server, nothing ever retries (THE BUG). (4) Pending, no form of its own: left pending
   (`content_grabbers-test.js:1240`). Writers: the create, `upload_success`, and any later save without
   `@remote_upload_possible` (`check_for_pending`).
-- (c) Cross-file claims. CONFIRMED a second editor PUT is a no-op: after the first, `url` is set and `pending_url`
-  cleared, so `check_for_pending` computes `pending = false` and `process_params` skips url handling (`if !self.url`,
-  `button_image.rb`). CONFIRMED the existing test `content_grabbers-test.js:1268` pins "left pending when the upload
+- (c) Cross-file claims. CORRECTED: I first wrote that a second editor PUT is a no-op. The new controller spec showed
+  otherwise: `pending_url` is cleared only when `upload_to_remote` runs (`uploadable.rb:256`), so a PUT before that
+  schedules the fetch again, and `boy_band` `schedule_for` does not dedupe. The duplicate fetches the same address
+  into the same `full_filename`; the answer's `url` is the same. Only a retry after a request that did land repeats. CONFIRMED the existing test `content_grabbers-test.js:1268` pins "left pending when the upload
   fails"; with the server fetch also failing that stays true, so it is not rewritten.
 
 ## Proposal

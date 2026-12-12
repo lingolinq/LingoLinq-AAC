@@ -1168,9 +1168,10 @@ describe("contentGrabbers", function() {
         pushed_ids.forEach(function(id) { window.lingoLinqExtras.upload_params_take(id); });
         pushed_ids = [];
       });
-      // opts.form: push an upload form for the created id; opts.upload: makes upload_to_remote's answer
+      // opts.form: push an upload form for the created id; opts.upload: makes upload_to_remote's answer;
+      // opts.server_fetch: answers the PUT that asks the server to fetch the picture (default: a 404, no retry)
       var setup = function(url, response, opts) {
-        var res = {uploads: []};
+        var res = {uploads: [], server_fetches: []};
         if(opts.form) {
           pushed_ids.push(response.image.id);
           window.lingoLinqExtras.upload_params_by_id[response.image.id] = {a: 2};
@@ -1179,6 +1180,10 @@ describe("contentGrabbers", function() {
         stub(persistence, 'ajax', function(req) {
           if(req === '/api/v1/search/proxy?url=' + encodeURIComponent(url)) {
             return RSVP.resolve({data: 'data:image/png;base64,AAAA'});
+          }
+          if(req === '/api/v1/images/' + response.image.id && arguments[1] && arguments[1].type === 'PUT') {
+            res.server_fetches.push(arguments[1]);
+            return opts.server_fetch ? opts.server_fetch(res.server_fetches.length) : RSVP.reject({fakeXHR: {status: 404}});
           }
           return ajax.apply(this, arguments);
         });
@@ -1292,6 +1297,58 @@ describe("contentGrabbers", function() {
         runs(function() {
           expect(second.record && second.record.get('id')).toEqual('1_9226');
           expect(net.uploads.length).toEqual(2);
+        });
+      });
+
+      // The server keeps the address of a picture still waiting for its upload, and an editor's save of the
+      // record makes it fetch the picture itself (uploadable.rb check_for_pending, images_controller.rb update).
+      it("asks the server to fetch the picture when the upload from this device fails", function() {
+        var url = 'https://example.com/by-url-6.png';
+        var net = setup(url, {image: {id: '1_9227', url: null, pending: true, content_type: 'image/png'}},
+          {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
+           server_fetch: function() { return RSVP.resolve({image: {id: '1_9227', url: url, pending: false}}); }});
+        var res = save(url);
+        waitsFor(function() { return res.done; });
+        runs(function() {
+          expect(res.error).toEqual(undefined);
+          expect(net.server_fetches.length).toEqual(1);
+          expect(res.record && res.record.get('url')).toEqual(url);
+          expect(res.record && res.record.get('pending')).toEqual(false);
+          expect(res.record && res.record.get('picture_not_saved')).toEqual(false);
+        });
+      });
+
+      it("tries the server fetch again after no answer or a 5xx, then marks the picture not saved", function() {
+        var url = 'https://example.com/by-url-7.png';
+        var waits = [];
+        stub(contentGrabbers, 'server_fetch_wait', function(n) { waits.push(n); return RSVP.resolve(); });
+        var net = setup(url, {image: {id: '1_9228', url: null, pending: true, content_type: 'image/png'}},
+          {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
+           server_fetch: function(n) { return RSVP.reject(n === 1 ? {fakeXHR: {status: 0}} : {fakeXHR: {status: 503}}); }});
+        var res = save(url);
+        waitsFor(function() { return res.done; });
+        runs(function() {
+          expect(res.error).toEqual(undefined);
+          expect(net.server_fetches.length).toEqual(3);
+          expect(waits).toEqual([0, 1]);
+          expect(res.record && res.record.get('pending')).toEqual(true);
+          expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
+        });
+      });
+
+      it("does not try the server fetch again after a 4xx or when offline", function() {
+        var url = 'https://example.com/by-url-8.png';
+        var waits = [];
+        stub(contentGrabbers, 'server_fetch_wait', function(n) { waits.push(n); return RSVP.resolve(); });
+        var net = setup(url, {image: {id: '1_9229', url: null, pending: true, content_type: 'image/png'}},
+          {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
+           server_fetch: function() { return RSVP.reject({offline: true, error: "not online"}); }});
+        var res = save(url);
+        waitsFor(function() { return res.done; });
+        runs(function() {
+          expect(net.server_fetches.length).toEqual(1);
+          expect(waits).toEqual([]);
+          expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
         });
       });
     });

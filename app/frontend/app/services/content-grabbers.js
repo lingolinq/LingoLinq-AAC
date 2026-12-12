@@ -19,6 +19,11 @@ import boardKeyFromInput from '../utils/board-key-from-input';
 import { begin_pending_image, finish_pending_image } from '../utils/pending_image';
 import { begin_pending_media, finish_pending_media, is_cancelled } from '../utils/pending_media';
 
+// ask_server_to_fetch: three tries at most, waits drawn from 0-1 s, then 0-2 s
+var SERVER_FETCH_ATTEMPTS = 3;
+var SERVER_FETCH_WAIT_BASE_MS = 1000;
+var SERVER_FETCH_WAIT_CAP_MS = 4000;
+
 let appStateService;
 let stashesService;
 let persistenceService;
@@ -211,8 +216,8 @@ var contentGrabbers = Service.extend({
           var _take = window.lingoLinqExtras && window.lingoLinqExtras.upload_params_take;
           var remote_upload = _take ? _take(saved.get('id')) : null;
           var uploaded = !remote_upload ? RSVP.resolve(saved) : _this.upload_saved_record(saved, remote_upload, original_url).then(null, function(err) {
-            console.warn("image upload failed, left pending", saved.get('id'), err);
-            return saved;
+            console.warn("image upload failed, asking the server to fetch it", saved.get('id'), err);
+            return _this.ask_server_to_fetch(saved);
           });
           return uploaded.then(function(saved) {
             delete pendingMap[normalized_url];
@@ -264,6 +269,47 @@ var contentGrabbers = Service.extend({
       }, function(err) { reject({error: "record failed to save", ref: err}); });
     });
     return promise;
+  },
+  // A picture picked by web address whose upload from this device failed. The server still holds
+  // the address (settings['pending_url']), and a save of the record by its editor makes the server
+  // fetch the picture itself (uploadable.rb check_for_pending, images_controller.rb update); its
+  // answer carries the address as url. A repeat answers the same; one made before the server's
+  // fetch runs schedules that fetch again, which stores the same file. Tried again with capped,
+  // fully jittered backoff, only when a later try can
+  // succeed (no answer, or a 5xx), never offline or after a 4xx. Resolves with the record either
+  // way; picture_not_saved says whether the picture is still missing.
+  ask_server_to_fetch: function(record) {
+    var _this = this;
+    var attempt = function(n) {
+      return persistenceService.ajax('/api/v1/images/' + record.get('id'), {type: 'PUT', data: {image: {}}}).then(null, function(err) {
+        var status = err && ((err.fakeXHR && err.fakeXHR.status) || err.status);
+        var may_succeed_later = !(err && err.offline) && (!status || status >= 500);
+        if(may_succeed_later && n + 1 < SERVER_FETCH_ATTEMPTS) {
+          return _this.server_fetch_wait(n).then(function() { return attempt(n + 1); });
+        }
+        return RSVP.reject(err);
+      });
+    };
+    return attempt(0).then(function(res) {
+      var image = (res && res.image) || {};
+      if(image.url) {
+        record.set('url', image.url);
+        record.set('pending', !!image.pending);
+      }
+      record.set('picture_not_saved', !image.url);
+      return record;
+    }, function(err) {
+      console.warn("server fetch of image failed", record.get('id'), err);
+      record.set('picture_not_saved', true);
+      return record;
+    });
+  },
+  // Full jitter: a random wait up to an exponential ceiling, so retries from many devices spread out.
+  server_fetch_wait: function(n) {
+    var ceiling = Math.min(SERVER_FETCH_WAIT_CAP_MS, SERVER_FETCH_WAIT_BASE_MS * Math.pow(2, n));
+    return new RSVP.Promise(function(resolve) {
+      runLater(resolve, Math.floor(Math.random() * ceiling));
+    });
   },
   // Uploads a just-created record's picture to S3 with the form the server sent for it, from its
   // data URL or else fetched through the proxy from original_url; resolves with the record.
