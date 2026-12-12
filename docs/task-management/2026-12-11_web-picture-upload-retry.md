@@ -200,7 +200,10 @@ be stored keep loading from the outside site.
 
 - Built as designed, with two corrections found by existing specs (no test changed):
   - The hourly query keeps the old two-week window on `updated_at` for the new column too ("leaves failures older than
-    two weeks alone").
+    two weeks alone"). Not a production defect: the first query windowed on `upload_retry_at`, which is set at the
+    failure and so moves with `updated_at`; the two differ only when the dates drift apart (that test moves
+    `updated_at` alone, or a record edited long after its failure). The change follows the window the existing test
+    specifies.
   - "No answer" is curl's own return code (could not connect, timed out, ...), not code 0 alone: SafeHttp's own
     refusals (blocked address, too many redirects; `SafeHttp.failed_response`) also have code 0 and must never be
     retried. Found through "never retries the replaced copy…", whose fake failure has no code. Probe: that record's
