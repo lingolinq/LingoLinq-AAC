@@ -134,7 +134,8 @@
    too, which nobody asked for. */
 body.ll-view-basic .md-shell--org-directory,
 body.ll-view-basic .md-shell--board-picker,
-body.ll-view-basic .md-shell--system-settings {
+body.ll-view-basic .md-shell--system-settings,
+body.ll-view-basic .md-shell--basic-rail {
   flex-direction: row !important;
   align-items: flex-start;
   gap: 24px;
@@ -143,12 +144,42 @@ body.ll-view-basic .md-shell--system-settings {
 }
 body.ll-view-basic .md-shell--org-directory > .md-workspace,
 body.ll-view-basic .md-shell--board-picker > .md-workspace,
-body.ll-view-basic .md-shell--system-settings > .md-workspace {
+body.ll-view-basic .md-shell--system-settings > .md-workspace,
+body.ll-view-basic .md-shell--basic-rail > .ll-basic-rail__page {
   flex: 1 1 auto !important;
   min-width: 0;
   margin-top: 0 !important;
   padding-top: 0 !important;
 }
+/* PAGES THE APP SHELL GIVES THE RAIL (2026-12-11, KAN-47; utils/basic_rail_pages.js). They were
+   built to fill the window, so beside the rail their own outer layer stops doing that: Trends'
+   inner `.md-shell` drops its page insets, and Support and Beta feedback's `.la-wrapper` (a
+   fixed, full-window layer that covered the rail) joins the page's flow. `!important` only where
+   the declaration it replaces carries one. */
+body.ll-view-basic .md-shell--basic-rail > .ll-basic-rail__page {
+  width: 100%;
+}
+body.ll-view-basic .ll-basic-rail__page .md-shell {
+  padding: 0 !important;
+  min-height: 0 !important;
+  background: none;
+}
+body.ll-view-basic .ll-basic-rail__page .la-wrapper {
+  position: static;
+  z-index: auto;
+  overflow: visible;
+  background: none;
+  animation: none;
+
+  .la-main {
+    padding: 0;
+    background: none;
+  }
+  .md-workspace--support {
+    margin-top: 0;
+  }
+}
+
 /* NO TOP PADDING ON THE DIRECTORY'S HERO (2026-09-24, requested: "basic view: organizations -
    remove the top padding from the hero"). The header is `.md-hero.md-hero--dashboard` and takes
    `padding: 28px 2px 10px` from the base `.md-hero`; with the workspace's own padding now gone
@@ -233,7 +264,8 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 @media (max-width: 900px) {
   body.ll-view-basic .md-shell--org-directory,
   body.ll-view-basic .md-shell--board-picker,
-  body.ll-view-basic .md-shell--system-settings {
+  body.ll-view-basic .md-shell--system-settings,
+  body.ll-view-basic .md-shell--basic-rail {
     flex-direction: column !important;
   }
 }
@@ -241,7 +273,8 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell--org-directory,
   body.ll-view-basic .md-shell--board-picker,
-  body.ll-view-basic .md-shell--system-settings {
+  body.ll-view-basic .md-shell--system-settings,
+  body.ll-view-basic .md-shell--basic-rail {
     padding-right: 22px !important;
     padding-left: 22px !important;
     padding-bottom: 28px !important;
