@@ -15,7 +15,6 @@ export default Component.extend({
   app_state: alias('appState'),
   router: service('router'),
   willInsertElement: function() {
-    this.set('include_canvas', window.outerWidth > 800);
     this.set('app_state', this.appState);
     this.set('model', {loading: true});
     /* Two-phase loading: the modal overlay only hides once both the
@@ -23,11 +22,12 @@ export default Component.extend({
        every button-image promise has settled. We track each phase
        independently and emit the combined state to the parent. */
     this.set('_model_loaded', false);
-    /* When the canvas isn't rendered (narrow viewports), there are no
-       button-image promises to wait for; the canvas phase is trivially
-       complete from the start. Otherwise we wait for board-preview-canvas
-       to emit `onCanvasReady`. */
-    this.set('_canvas_ready', !this.get('include_canvas'));
+    /* The canvas renders at every width (2026-12-04, requested: the board
+       preview did not show on small screens). It used to be skipped when
+       window.outerWidth was 800 or less, from before the canvas sized itself to
+       its column. So the canvas phase always waits for board-preview-canvas to
+       emit `onCanvasReady`. */
+    this.set('_canvas_ready', false);
     var _this = this;
     var emitLoading = function(value) {
       var cb = _this.get('onLoadingChange');

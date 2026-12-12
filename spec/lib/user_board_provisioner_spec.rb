@@ -144,5 +144,28 @@ describe UserBoardProvisioner do
 
       described_class.provision_for(user)
     end
+
+    # #1143: the app waits for a board's signup copy instead of copying the same board alongside it.
+    it "records each scheduled copy by its source board's key" do
+      source = User.create(user_name: 'lingolinq')
+      user = User.create
+      vf = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+      qc = Board.process_new({name: 'Quick Core 60', public: true}, {user: source, key: 'quick-core-60'})
+      allow(FeatureFlags).to receive(:signup_default_library_boards_enabled?).and_return(true)
+      p_vf = Progress.create
+      p_qc = Progress.create
+      allow(Progress).to receive(:schedule) do |_u, _m, board_ref, *_rest|
+        board_ref['id'] == vf.global_id ? p_vf : p_qc
+      end
+      expect(SignupCopies).to receive(:record).with(user, {vf.key => p_vf, qc.key => p_qc})
+      described_class.provision_for(user)
+    end
+
+    it "records nothing when the signup library is off" do
+      user = User.create
+      allow(FeatureFlags).to receive(:signup_default_library_boards_enabled?).and_return(false)
+      expect(SignupCopies).to_not receive(:record)
+      described_class.provision_for(user)
+    end
   end
 end

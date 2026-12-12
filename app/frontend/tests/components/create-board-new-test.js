@@ -509,6 +509,72 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
     });
   }
 
+  // #1399 section 10. A symbol lookup that FAILED (503, timeout, blocked) used to be cached
+  // exactly like a word with no symbol, so it was never searched again and the preview kept a
+  // placeholder. A failure is now searched again on the next lookup pass. Save does not wait on
+  // it a second time: the word goes out with suggest_symbol and the server fills it
+  // (Board#process_suggested_symbols). A word that genuinely has no symbol is not searched again.
+  describe('failed symbol lookups', function() {
+    function symbolStub(answers) {
+      var calls = [];
+      stub(persistence, 'ajax', function(url) {
+        if(String(url).indexOf('/search/symbols') !== -1) {
+          calls.push(String(url));
+          var answer = answers[Math.min(calls.length, answers.length) - 1];
+          return answer === 'fail' ? RSVP.reject({ status: 503 }) : RSVP.resolve(answer);
+        }
+        return RSVP.resolve({});
+      });
+      return calls;
+    }
+
+    itAsync('searches a failed word again on the next lookup pass and keeps the picture it finds', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+      await c._lookup_label_images();
+      expect(calls.length).toEqual(2);
+      expect(c.get('_label_images.hat.image_url')).toEqual('https://example.com/hat.png');
+    });
+
+    itAsync('does not hold Save on a word whose lookup failed', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      await c._ensure_label_images_before_save();
+      expect(calls.length).toEqual(1);
+    });
+
+    // Each label edit starts a lookup pass, so an uncapped retry searched every failed word again on
+    // every edit during an outage (n words cost about n(n+1)/2 searches against the one shared
+    // symbol-service token). A failed word is tried twice in all; Save leaves it to the server.
+    itAsync('searches a failed word at most twice, however many lookup passes run', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub(['fail', 'fail', [{ image_url: 'https://example.com/hat.png' }]]);
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      expect(calls.length).toEqual(2);
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+    });
+
+    itAsync('does not search again for a word that has no symbol', async function() {
+      var c = makeComponent();
+      c.set('model.grid.labels', 'hat');
+      var calls = symbolStub([[]]);
+      await c._lookup_label_images();
+      await c._lookup_label_images();
+      await c._ensure_label_images_before_save();
+      expect(calls.length).toEqual(1);
+      expect(c.get('_label_images.hat.image_url')).toEqual(null);
+    });
+  });
+
   describe('bilingual English lookup on create', function() {
     itAsync('previews legacy symbol URLs before saving', async function() {
       var c = makeComponent();
@@ -1220,11 +1286,8 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
    * calls; the gate itself runs for real, so the grid maths, the model writes and the
    * resolve/reject contract are all under test. */
   describe('Save Board completeness gate', function() {
-    /* Labels go in BEFORE the size, because `autoFitGrid` observes `model.grid.labels` and
-       re-shapes the grid to the tightest near-square that holds them. Setting the size last
-       is therefore not a test convenience -- it is the only way a grid with room to spare
-       exists at all, and it mirrors the one real route to one: typing the words, then
-       widening the grid with the row/column steppers. */
+    /* Labels and size are set independently: typing never reshapes the grid (#1399 section 4),
+       so any grid with room to spare, or too little room, is reachable just by typing. */
     function savableComponent(labels, rows, columns, order) {
       var c = makeComponent();
       c.set('model.name', 'Test Board');
@@ -1288,11 +1351,32 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(seen.template).toEqual('confirm-partial-board');
       expect(seen.options.filled).toEqual(5);
       expect(seen.options.total).toEqual(9);
-      expect(seen.options.can_trim).toEqual(true);
+      expect(seen.options.can_fit).toEqual(true);
+      expect([seen.options.fit_rows, seen.options.fit_columns]).toEqual([2, 3]);
     });
 
-    itAsync('scattered gaps that clear no whole row or column are not offered a trim', async function() {
-      // 2x2 with three words: one blank cell, but every row and column still has a word.
+    /* #1399 section 4, the case in the issue: the default 5 x 6 left alone and four words typed.
+       Both choices come with a picture of the board they would make. */
+    itAsync('four words on the default 5 x 6 offer Keep 5 x 6 or Shrink to 2 x 2, each with a preview', async function() {
+      var c = savableComponent('cup,hat,go,eat', 5, 6);
+      var seen = null;
+      stub(modalUtil, 'open', function(template, options) {
+        seen = { template: template, options: options };
+        return RSVP.resolve('save_as_is');
+      });
+      var outcome = await settle(c);
+      expect(outcome).toEqual('proceed');
+      expect(seen.template).toEqual('confirm-partial-board');
+      expect([seen.options.fit_rows, seen.options.fit_columns]).toEqual([2, 2]);
+      expect(seen.options.keep_cells.length).toEqual(5);
+      expect(seen.options.keep_cells[0]).toEqual(['cup', 'hat', 'go', 'eat', '', '']);
+      expect(seen.options.fit_cells).toEqual([['cup', 'hat'], ['go', 'eat']]);
+      expect(c.get('model.grid.rows')).toEqual(5, 'keeping saves the size that was there');
+      expect(c.get('model.grid.columns')).toEqual(6);
+    });
+
+    itAsync('no smaller near-square grid holds the words, so no shrink is offered', async function() {
+      // 2x2 with three words: the near-square grid for three words is 2x2 itself.
       var c = savableComponent('a,b,c', 2, 2);
       var seen = null;
       stub(modalUtil, 'open', function(template, options) {
@@ -1300,18 +1384,15 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
         return RSVP.resolve('save_as_is');
       });
       await settle(c);
-      expect(seen.options.can_trim).toEqual(false);
-      expect(seen.options.empty_rows_count).toEqual(0);
-      expect(seen.options.empty_columns_count).toEqual(0);
+      expect(seen.template).toEqual('confirm-partial-board');
+      expect(seen.options.can_fit).toEqual(false);
     });
 
-    itAsync('choosing the trim shrinks the grid before the save runs', async function() {
-      // 3x3 holding six words: the last row is untouched.
+    itAsync('choosing Shrink saves the near-square grid that holds the words', async function() {
       var c = savableComponent('a,b,c,d,e,f', 3, 3);
       stub(modalUtil, 'open', function(template, options) {
-        expect(options.trim_rows).toEqual(2);
-        expect(options.trim_columns).toEqual(3);
-        return RSVP.resolve('save_trimmed');
+        expect([options.fit_rows, options.fit_columns]).toEqual([2, 3]);
+        return RSVP.resolve('save_fit');
       });
       var outcome = await settle(c);
       expect(outcome).toEqual('proceed');
@@ -1320,23 +1401,51 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(c.get('model.grid.labels')).toEqual('a,b,c,d,e,f');
     });
 
-    /* PINS THE WRITE ORDER. A 2x6 grid with its last column empty trims to 2x5, whereas
-       `autoFitGrid` would re-shape the same ten words to 3x4. Writing the labels after the
-       size lets the observer win and the board saves at 3x4 -- a size nobody asked for and
-       a different shape from the one the dialog offered. The earlier trim case cannot catch
-       this: its trimmed size and autoFit's happen to coincide. */
-    itAsync('a trim holds the offered shape against the auto-fit observer', async function() {
-      var c = savableComponent('a,b,c,d,e,,f,g,h,i,j,', 2, 6);
+    itAsync('Shrink keeps the gaps the person typed between words', async function() {
+      var c = savableComponent('a,b,,c', 3, 3);
+      stub(modalUtil, 'open', function() { return RSVP.resolve('save_fit'); });
+      var outcome = await settle(c);
+      expect(outcome).toEqual('proceed');
+      expect([c.get('model.grid.rows'), c.get('model.grid.columns')]).toEqual([2, 2]);
+      expect(c.get('model.grid.labels')).toEqual('a,b,,c');
+    });
+
+    /* More words than spaces: the save used to drop the words past the grid
+       (`_completeSaveBoard` places a button only when row < rows && col < cols). */
+    itAsync('words past the end of the grid offer to grow it, with a preview', async function() {
+      var c = savableComponent('a,b,c,d,e,f,g,h,i,j', 2, 2);
+      var seen = null;
       stub(modalUtil, 'open', function(template, options) {
-        expect(options.trim_rows).toEqual(2);
-        expect(options.trim_columns).toEqual(5);
-        return RSVP.resolve('save_trimmed');
+        seen = { template: template, options: options };
+        return RSVP.resolve('save_grown');
       });
       var outcome = await settle(c);
       expect(outcome).toEqual('proceed');
-      expect(c.get('model.grid.rows')).toEqual(2);
-      expect(c.get('model.grid.columns')).toEqual(5);
-      expect(c.get('model.grid.labels')).toEqual('a,b,c,d,e,f,g,h,i,j');
+      expect(seen.template).toEqual('confirm-grow-board');
+      expect(seen.options.words).toEqual(10);
+      expect(seen.options.total).toEqual(4);
+      expect([seen.options.grow_rows, seen.options.grow_columns]).toEqual([3, 4]);
+      expect(seen.options.grow_cells.length).toEqual(3);
+      expect([c.get('model.grid.rows'), c.get('model.grid.columns')]).toEqual([3, 4]);
+    });
+
+    itAsync('going back from the grow dialog saves nothing and leaves the grid', async function() {
+      var c = savableComponent('a,b,c,d,e,f,g,h,i,j', 2, 2);
+      stub(modalUtil, 'open', function() { return RSVP.reject({ reason: 'force close' }); });
+      var outcome = await settle(c);
+      expect(outcome).toEqual('cancel');
+      expect([c.get('model.grid.rows'), c.get('model.grid.columns')]).toEqual([2, 2]);
+    });
+
+    itAsync('a full 20 x 20 grid has nowhere to grow, so it saves with no dialog as before', async function() {
+      var many = [];
+      for(var i = 0; i < 405; i++) { many.push('w' + i); }
+      var c = savableComponent(many.join(','), 20, 20);
+      var opened = [];
+      stub(modalUtil, 'open', function(template) { opened.push(template); return RSVP.resolve(); });
+      var outcome = await settle(c);
+      expect(outcome).toEqual('proceed');
+      expect(opened.length).toEqual(0);
     });
 
     itAsync('keeping the grid saves it at the size that was chosen', async function() {
@@ -1384,15 +1493,12 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
     });
   });
 
-  /* THE CHOSEN GRID SIZE MUST SURVIVE TYPING LABELS.
+  /* THE GRID SIZE MUST SURVIVE TYPING LABELS.
    *
-   * `autoFitGrid` observes `model.grid.labels` and re-shapes the board to the tightest
-   * near-square that holds them. That is a reasonable default for someone who never thinks
-   * about size -- and it was silently overruling everyone who did, including the wizard's
-   * own grid-size step, the moment the first word was typed.
-   *
-   * The split these tests draw: auto-fit is the behaviour for a size NOBODY chose, and stops
-   * being the behaviour the instant somebody does. */
+   * An `autoFitGrid` observer used to re-shape the board to the tightest near-square that held
+   * the labels whenever nobody had picked a size, so the default 5 x 6 with four words typed
+   * became 2 x 2 (#1399 section 4). Typing now never changes the size, chosen or not; the
+   * near-square shape is offered at Create instead (the completeness gate above). */
   describe('grid size chosen by the user', function() {
     function namedComponent() {
       var c = makeComponent();
@@ -1400,12 +1506,11 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       return c;
     }
 
-    it('still auto-fits for someone who never picks a size', function() {
+    it('typing labels never changes a size nobody chose', function() {
       var c = namedComponent();
       c.set('model.grid.labels', 'a,b,c,d,e');
-      // ceil(sqrt(5)) = 3 columns, ceil(5/3) = 2 rows.
-      expect(c.get('model.grid.columns')).toEqual(3);
-      expect(c.get('model.grid.rows')).toEqual(2);
+      expect(c.get('model.grid.rows')).toEqual(5);
+      expect(c.get('model.grid.columns')).toEqual(6);
     });
 
     it('keeps a size picked in the grid step when labels are added', function() {
@@ -1453,12 +1558,12 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       expect(c.get('too_many_labels')).toEqual(true);
     });
 
-    it('treats agreeing to a trim as choosing that size', function() {
+    it('a size picked at Create is not changed by later label edits', function() {
       var c = namedComponent();
       c.set('model.grid.labels', 'a,b,c,d,e,f');
       c.set('model.grid.rows', 3);
       c.set('model.grid.columns', 3);
-      stub(modalUtil, 'open', function() { return RSVP.resolve('save_trimmed'); });
+      stub(modalUtil, 'open', function() { return RSVP.resolve('save_fit'); });
       return c._confirm_grid_completeness().then(function() {
         expect(c.get('model.grid.rows')).toEqual(2);
         expect(c.get('model.grid.columns')).toEqual(3);
@@ -1477,6 +1582,89 @@ describe('CreateBoardNewComponent', 'component:create-board-new', function() {
       c.set('model.grid.labels', 'a,b,c,d,e');
       expect(c.get('model.grid.rows')).toEqual(5);
       expect(c.get('model.grid.columns')).toEqual(6);
+    });
+  });
+
+  // A dictated word showed a blank square until its image arrived, which read as an image that
+  // failed to load (lingolinq_mobile PR #11 device test, 2026-12-06). A tile with no image yet says it
+  // is finding one while a search is waiting or running, and stops however the search settles.
+  describe('finding an image', function() {
+    function cell(c, label) {
+      return c.get('preview_grid')[0].find(function(x) { return x.label === label; });
+    }
+
+    itAsync('shows finding on each new label until its search settles, found or failed', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      expect(cell(c, 'apple').finding).toEqual(true);
+      // Runs the search now and cancels the 700ms debounce, so nothing outlives the test.
+      var done = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'apple').finding).toEqual(true);
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.reject({ status: 503 });
+      await done;
+      expect(cell(c, 'apple').finding).toEqual(false);
+      expect(cell(c, 'apple').image_url).toEqual('https://example.com/apple.png');
+      expect(cell(c, 'ball').finding).toEqual(false);
+      expect(cell(c, 'ball').image_url).toEqual(null);
+    });
+
+    // A search that failed once is tried again on the next lookup (_lookup_label_images_with_english),
+    // so the tile says it is finding an image during that retry, then shows the square if it fails again.
+    itAsync('shows finding while a failed search is retried', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'ball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.ball.reject({ status: 503 });
+      await first;
+      expect(cell(c, 'ball').finding).toEqual(false);
+      var retry = c._lookup_label_images();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      expect(cell(c, 'ball').finding).toEqual(true);
+      searches.ball.reject({ status: 503 });
+      await retry;
+      expect(cell(c, 'ball').finding).toEqual(false);
+    });
+
+    // The tile loop has no key, so each flag flip rebuilds every tile (and drops an inline edit's focus).
+    // Removing a word whose image is already in place needs no search, so neither flag moves.
+    itAsync('does not set the finding flags when no label needs a search', async function() {
+      var c = makeComponent();
+      var searches = {};
+      stub(persistence, 'ajax', function(url) {
+        var word = decodeURIComponent((String(url).match(/[?&]q=([^&]*)/) || [])[1] || '');
+        searches[word] = RSVP.defer();
+        return searches[word].promise;
+      });
+      c.set('model.grid.labels', 'apple\nball');
+      var first = c._ensure_label_images_before_save();
+      await new RSVP.Promise(function(r) { setTimeout(r, 10); });
+      searches.apple.resolve([{ image_url: 'https://example.com/apple.png' }]);
+      searches.ball.resolve([{ image_url: 'https://example.com/ball.png' }]);
+      await first;
+      c.set('model.grid.labels', 'apple');
+      expect(c.get('_image_lookup_waiting')).toEqual(false);
+      var running = [];
+      var again = c._ensure_label_images_before_save();
+      running.push(c.get('_image_lookups_running'));
+      await again;
+      expect(running).toEqual([0]);
+      expect(cell(c, 'apple').finding).toEqual(false);
     });
   });
 });

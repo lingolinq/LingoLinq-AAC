@@ -97,7 +97,7 @@ gate_ember() {
 # expect <name> <exit code> <text the output must contain>; reads the gate's result from $out/$rc.
 expect() {
   total=$((total + 1))
-  if [ "$rc" = "$2" ] && printf '%s' "$out" | grep -qF -- "$3"; then
+  if [ "$rc" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
     printf '  ok   %s\n' "$1"
   else
     printf '  FAIL %s (expected exit %s with "%s", got exit %s)\n%s\n' "$1" "$2" "$3" "$rc" "$out"

@@ -1063,7 +1063,7 @@ export default Service.extend({
       var isDark = true;
       var themeMode = _this.get('themeMode');
       if(themeMode === 'light' || themeMode === 'midDay' || themeMode === 'default') { isDark = false; }
-      paint_view_switch_overlay({ routerSvc: router, isDark: isDark });
+      paint_view_switch_overlay({ routerSvc: router, isDark: isDark, subtitle: i18n.t('loading_boards_title', "Loading boards") }); // the one loading message, on both pages
     }, 200);
   },
   // Public entry point for flows that navigate to a board via a DIRECT transitionTo
@@ -1632,7 +1632,7 @@ export default Service.extend({
   },
   toggle_mode: function(mode, opts) {
     LingoLinq.log.track('setting mode to ' + mode);
-    opts = opts || {};
+    opts = opts || {}; if(blocks_basic_edit(this, mode, opts)) { return; } // an old cached copy on Basic: the latest version first, before the sentence is cleared (utils/old_copy_gate.js)
     utterance.clear({skip_logging: true});
     var current_mode = this.stashes.get('current_mode');
     var temporary_root_state = null;
@@ -1960,7 +1960,7 @@ export default Service.extend({
     if(preferred && speak_mode_user && speak_mode_user.get('preferences.home_board') && preferred.id == speak_mode_user.get('preferences.home_board.id')) {
       preferred = speak_mode_user.get('preferences.home_board') || preferred;
     }
-    if(!preferred) {
+    if(!preferred) { var no_board_user = opts.user || this.get('referenced_speak_mode_user') || speak_mode_user; // whom Speak was for, read before the lines below clear it (offline landing)
       if(!this.get('speak_mode')) {
         this.set('speakModeUser', null);
         this.set('referenced_speak_mode_user', null);
@@ -1971,9 +1971,9 @@ export default Service.extend({
       if(speak_mode_user && this.get('sessionUser') && !same_person(speak_mode_user, this.get('sessionUser'))) {
         msg = i18n.t('speak_mode_communicator_needs_home_board', "%{name} does not have a home board set yet. Set a home board for this communicator, then try Model for or Speak as again.", { name: speak_mode_user.get('user_name') || speak_mode_user.get('id') });
       } else {
-        msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet.");
+        if(opts.when_no_board && opts.when_no_board(speak_mode_user)) { return; } msg = i18n.t('no_home_board_yet', "You haven't selected a home board yet."); // when_no_board: the caller took the tap (Basic's Speak tile offline, utils/offline_speak_landing.js)
       }
-      modal.warning(msg);
+      if(!offlineSpeak.landing(this, no_board_user)) { modal.warning(msg); } // offline: Boards on This Device or /offline-boards (utils/offline_speak_landing.js)
       return;
     }
     // Resolve board key for URL (route uses key, e.g. example/yesno)
@@ -2193,7 +2193,7 @@ export default Service.extend({
        a previous account's record surviving a logout is exactly what this method
        exists to prevent. */
     this.set('page_user', null);
-    this.setProperties({ pairing: null, basic_try_home: null, pending_index_nav: null, pending_open_extras: null, pending_open_supervisee: null, board_picker_recent: null, board_picker_return: null, board_picker_category: null, board_picker_restore: false, home_copy_pending: null, board_alt_tour_pending: null, tour_offer_visible: false, tour_offer_user: null, board_detail_try_origin: null, board_detail_nav_history: null }); // Basic Try marker + home-page handoffs (2026-10-01), and the trial, picker and tour-offer state (2026-10-13): per-user, must not reach the next account. board_detail_try_origin/nav_history (the Modern trial marker + trail, which carry the trial subject's id/name) added 2026-10-14 (adversary review) so they do not survive to the next account on a shared device
+    this.setProperties({ pairing: null, basic_try_home: null, pending_index_nav: null, pending_open_extras: null, pending_open_supervisee: null, board_picker_recent: null, board_picker_return: null, board_picker_category: null, board_picker_restore: false, board_picker_options_seen_for: null, home_copy_pending: null, board_alt_tour_pending: null, tour_offer_visible: false, tour_offer_user: null, board_detail_try_origin: null, board_detail_nav_history: null, board_detail_trial_boards: null }); // Basic Try marker + home-page handoffs (2026-10-01), and the trial, picker and tour-offer state (2026-10-13): per-user, must not reach the next account. board_detail_try_origin/nav_history (the Modern trial marker + trail, which carry the trial subject's id/name) added 2026-10-14 (adversary review) so they do not survive to the next account on a shared device; board_detail_trial_boards (the boards that trial reached) added 2026-11-20
 
     // Per-user route memory (next route transition would overwrite anyway,
     // but clearing here removes stale "previous user" context from any
@@ -2251,7 +2251,7 @@ export default Service.extend({
 
     // In-memory board JSON / ordered_buttons / image-warm state must not
     // leak across users on SPA sign-out (full reload clears module state).
-    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); /* the previous person's sync results, memory only, never saved (utils/sync_log_store.js) */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
+    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); p.set('board_verdicts', null); p._board_verdicts_unsaved = false; /* the previous person's sync results and board verdicts, cleared from memory (their saved copies stay in that person's own database: utils/sync_log_store.js, utils/board_verdicts.js) */ } var beta_recording = getOwner(this).lookup('service:beta-feedback-recording'); if(beta_recording) { beta_recording.reset(); /* their beta feedback recording, clip and consent: services/beta-feedback-recording.js */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
     // Dashboard Boards-card preview cache (names + image urls) is module-scoped and survives the
     // component; drop it so it does not linger in memory on a shared device after sign-out.
     try { previewBoardCache.reset(); } catch(e) { /* non-critical */ }
@@ -3117,7 +3117,7 @@ export default Service.extend({
   on_online_board_prefetch: observer('persistence.online', function() {
     if(!this.get('persistence.online')) { return; }
     var user = this.get('currentUser');
-    this.prefetch_board_details_for_user(user);
+    if(user && boardDetailCache && boardDetailCache.check_revisions) { boardDetailCache.check_revisions(user, { reconnect: true }); } this.prefetch_board_details_for_user(user); // a revisions check that failed when the network dropped asks again once on reconnect (board_detail_cache.js _check_revisions)
   }),
   prefetch_board_details_for_user: function(user) {
     if(user && user.get && user.get('id') && boardDetailCache) {
@@ -4423,7 +4423,7 @@ export default Service.extend({
             var doSpeak = function() {
               if(speakDone) { return; }
               speakDone = true;
-              var to_speak = button_to_speak;
+              var to_speak = button_to_speak, heard = to_speak && device_sound_for(to_speak.sound, button, window.persistence); if(to_speak && heard !== to_speak.sound) { to_speak = Object.assign({}, to_speak, {sound: heard}); } // play the device copy; the logged obj keeps the remote address (utils/playback_sound.js)
               if(keyboard_letter && to_speak) {
                 to_speak = Object.assign({}, to_speak, {
                   vocalization: keyboard_letter,
@@ -5546,6 +5546,7 @@ export function logout_already_under_way(session) {
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import { board_saved_here, warn_board_not_saved } from '../utils/board_device_copy';
 import backend_user_id, { same_person, backend_id_of } from '../utils/backend_user_id';
+import { device_sound_for } from '../utils/playback_sound';
 
 /* A loaded user's feature_flags come from FeatureFlags.frontend_flags_for and already
  * follow System Settings. The window list (globals.js, fixed at asset build) and the
@@ -5564,3 +5565,5 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
   });
   return fallback;
 }
+import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
+import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds

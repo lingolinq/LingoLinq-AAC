@@ -76,7 +76,7 @@ expect_fail() {
   local out; out="$(ruby "$LINT" "$TMP/f.json" 2>&1)"
   if [ $? -eq 0 ]; then fail "$1 (rule did NOT fire)"; return; fi
   local needle="${3:-evidence.sha|evidence must carry}"
-  if ! printf '%s' "$out" | grep -qiE "$needle"; then
+  if ! grep -qiE "$needle" <<<"$out"; then
     fail "$1 (failed, but not on the expected rule: $(printf '%s' "$out" | tail -1))"; return
   fi
   pass "$1"

@@ -3,7 +3,7 @@ import LingoLinq from '../app';
 import i18n from './i18n';
 import modal from './modal';
 import editManager from './edit_manager';
-import { findExistingUserCopy } from './board-copy';
+import { findExistingUserCopy, wait_for_signup_copy } from './board-copy';
 import { saveHomeBoard } from './home_board';
 import { STARTER_BOARD_KEY, STARTER_BOARD_NAME, STARTER_BOARD_SLUG } from './starter_board';
 
@@ -43,14 +43,9 @@ function findStarterBoard() {
   });
 }
 
+/* The copy is swapped as this user (User#copy_board_links): their preferred set when they can use it. */
 function copyLibraryForUser(user) {
-  var lib = user.get('preferences.preferred_symbols') || 'original';
-  if (['pcs', 'symbolstix', 'lessonpix'].indexOf(lib) !== -1) {
-    if (!user.get('extras_enabled') && !user.get('subscription.extras_enabled')) {
-      lib = 'original';
-    }
-  }
-  return lib;
+  return usable_symbol_library(user, user.get('preferences.preferred_symbols'));
 }
 
 /* `saveHomeBoard` rejects when the server accepted the request but stored no
@@ -113,7 +108,10 @@ export function assignStarterBoardAsHome(user, options) {
     }
 
     var lib = copyLibraryForUser(user);
-    return findExistingUserCopy(board, user).then(function(existing) {
+    // The signup copy of the starter, if still running, is waited for and then reused (#1143, utils/board-copy.js).
+    return wait_for_signup_copy(board, user).then(function() {
+      return findExistingUserCopy(board, user);
+    }).then(function(existing) {
       if (existing) {
         return saveHomeBoard(user, existing, locale).then(function() {
           if (onSuccess) { onSuccess(existing); }
@@ -137,3 +135,4 @@ export function assignStarterBoardAsHome(user, options) {
 }
 
 export default assignStarterBoardAsHome;
+import { usable_symbol_library } from './symbol-access';

@@ -260,12 +260,12 @@ const BoardDetailController = Controller.extend(prefClasses, {
   try_origin_board: computed(
     'app_state.board_detail_try_origin',
     'user.user_name',
-    'boardname', 'app_state.board_detail_nav_history.[]',
+    'boardname', 'app_state.board_detail_nav_history.[]', 'app_state.board_detail_trial_boards',
     function() {
       var origin = this.get('app_state.board_detail_try_origin');
       if(!origin || !origin.key) { return null; }
       var here = (this.get('user.user_name') || '') + '/' + (this.get('boardname') || '');
-      return trial_includes(origin, here, this.get('app_state.board_detail_nav_history')) ? origin : null;
+      return trial_includes(origin, here, this.get('app_state.board_detail_nav_history'), this.get('app_state.board_detail_trial_boards')) ? origin : null;
     }
   ),
   show_try_back_nav: computed('try_origin_board', function() {
@@ -762,7 +762,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       var key = typeof boardOrKey === 'string' ? boardOrKey : ((boardOrKey.get && boardOrKey.get('key')) || boardOrKey.key);
       // Keep the collection PINNED (do NOT clear board_collection_open) so the drawer
       // stays open while the chosen board loads in the grid on the left.
-      _this.set('show_options_menu', false);
+      _this.set('show_options_menu', false); _this._end_trial_for_drawer_board(key);
       if(key && _this.router) {
         var parts = key.split('/');
         if(parts.length >= 2) {
@@ -799,7 +799,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       if(!key) { return; }
       var parts = key.split('/');
       if(parts.length < 2) { return; }
-      _this.set('show_options_menu', false);
+      _this.set('show_options_menu', false); _this._end_trial_for_drawer_board(key);
       return _this.router.transitionTo('user.board-detail.edit', parts[0], parts.slice(1).join('/'));
     };
     this._closeDropdownsHandler = function(e) {
@@ -2104,7 +2104,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       if(_this._board_detail_images && _this._board_detail_images.length) {
         raw.images = _this._board_detail_images;
       } else {
-        var cached_raw = boardDetailCache.get(raw.key || raw.id);
+        var cached_raw = boardDetailCache.peek(raw.key || raw.id); // pictures from the session copy, at any age
         if(cached_raw && cached_raw.images && cached_raw.images.length) {
           raw.images = cached_raw.images;
         }
@@ -2847,7 +2847,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     var appState = this.get('app_state');
     var board = this.get('model');
     var ob = this.get('ordered_buttons');
-    if(!appState || !board || !ob || !ob.length) { return; }
+    if(!appState || !board || !ob || !ob.length || this.get('edit_mode')) { return; } // the editor's own labels are the ones being edited
     var cap = !!(appState.get('capitalizing') || appState.get('shift') || appState.get('caps_lock'));
     var history = this.get('stashes.working_vocalization') || [];
     var contextualized = board.contextualized_buttons(
@@ -3027,7 +3027,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         _this._board_detail_images = merged.images;
       }
       boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true });
-      _this._build_from_raw(merged);
+      _this._build_from_raw(merged); if(_this.get('model.key') === key) { _this.set('served_stale', false); } // the server's copy is on screen now, if the page is still on this board
       if(_this.get('edit_mode') && editManager.controller === _this) {
         editManager.process_for_displaying(true);
       }
@@ -3159,10 +3159,10 @@ const BoardDetailController = Controller.extend(prefClasses, {
     return ((this.get('model.key') || '').split('/')[1] || '') === 'yesno';
   }),
   show_word_suggestions: computed('edit_mode', 'is_yes_no_board', 'app_state.referenced_user.preferences.word_suggestions', function() {
-    // Global user preference gates word prediction in speak mode. NEW users get
-    // it ON at registration (user.rb generate_defaults, new_record? only); for
-    // everyone else only an explicit `true` shows it (null/undefined = off), so
-    // existing users are never silently enabled. Never shown in edit mode.
+    // Global user preference gates word prediction in speak mode. It is off by
+    // default for every account, new ones included (user.rb generate_defaults
+    // does not seed it): only an explicit `true` shows it (null/undefined = off),
+    // so no one is silently enabled. Never shown in edit mode.
     if(this.get('edit_mode')) { return false; }
     /* Board-level override. Deliberately NOT applied to `word_suggestions_enabled` below:
        that drives the Board Settings toggle and must keep reflecting the user's actual
@@ -5798,7 +5798,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         // from prior folder navigation (or another phrase walk). Cache
         // hit = skip the network entirely. On cache miss we still fetch,
         // but we populate the cache so future folder navigation hits.
-        var cached_sub = boardDetailCache.get(lookup);
+        var cached_sub = boardDetailCache.peek(lookup); // the session copy, at any age
         if(cached_sub) {
           walk(cached_sub, depth - 1);
           return;
@@ -7537,7 +7537,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
        Clears the marker first: the button is gone the moment it is used, and the
        picker route re-arms its own state on entry. */
     try_back_to_picker: function() {
-      var _this = this; var go = function() { _this.set('app_state.board_detail_try_origin', null); _this.set('app_state.board_picker_restore', true); _this.get('router').transitionTo('board-picker'); }; // the picker returns to its place (components/board-picker.js)
+      var _this = this; var back = picker_return_args(this.get('app_state.board_detail_try_origin'), this.get('app_state')); var go = function() { _this.set('app_state.board_detail_try_origin', null); return_to_picker(_this.get('router'), _this.get('app_state'), back); }; // the picker returns to its place (components/board-picker.js), for the person the trial was for (utils/board_picker_trials.js)
       this.set('show_options_menu', false); var pin = this.get('app_state.open_speak_mode_exit_pin');
       if(typeof pin !== 'function') { go(); } else { RSVP.resolve(pin.call(this.get('app_state'), 'none')).then(function(res) { if(res && res.correct_pin) { go(); } }); } // the Speak Mode PIN when set, as Close asks (exit_to_home) (2026-10-13)
     },
@@ -8445,7 +8445,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     set_as_home: function() { if(this._blocked_on_device_copy()) { return; }
       this._close_options_menu();
       var board = this.get('model');
-      modal.open('set-as-home', {board: board});
+      modal.open('set-as-home', {board: board}).then(function(res) { if(res && res.updated) { modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true); } }, function() { }); // as Basic's opener says it (controllers/application.js#setAsHome)
     },
 
     add_to_sidebar: function() {
@@ -8754,7 +8754,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
           // The model hook will then also hit the cache for an instant
           // navigation with zero network. Wrapped in actionLock so rapid
           // taps don't queue duplicate transitions.
-          var cached_raw = boardDetailCache.get(lookup);
+          var cached_raw = boardDetailCache.peek(lookup); // in this session at any age: the route opens it from the cache and checks it in the background
           if(cached_raw && cached_raw.key && cached_raw.key.indexOf('/') !== -1) {
             actionLock.run('board-link:' + (_this.get('model.key') || _this.get('model.id') || 'board-detail') + ':' + cached_raw.key, function() {
               _this._push_nav_history();
@@ -9877,7 +9877,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       var board = this.get('model');
       var _this = this;
       if(!board) { return; }
-      modal.open('switch-languages', { board: board, device_copy: !!this.get('served_from_device'), refresh_device_copy: this.get('device_copy_gate') }).then(function(res) {
+      modal.open('switch-languages', { board: board, device_copy: !!(this.get('served_from_device') || this.get('served_stale')), refresh_device_copy: this.get('device_copy_gate') }).then(function(res) {
         if(res && res.switched) {
           if(board && board.set) {
             board.set('last_cb', null);
@@ -10452,17 +10452,43 @@ const BoardDetailController = Controller.extend(prefClasses, {
 // Imported last so the .eslint-todo rows above keep their lines.
 import { maybe_offer_tour } from '../../utils/tours/tour_offer';
 import { board_saved_here, usable_copy, warn_board_not_saved } from '../../utils/board_device_copy';
+import { picker_return_args, return_to_picker } from '../../utils/board_picker_trials';
 
 /* A TRIAL LASTS THROUGH THE TRIED BOARD'S FOLDERS (2026-10-13, see `try_origin_board` above). True on the
    tried board itself, and on any board whose trail (`board_detail_nav_history`, the boards navigated FROM)
-   includes it. */
-function trial_includes(origin, here, history) {
+   includes it, or that the trial has already reached (`reached`, board_detail_trial_boards: Home starts the trail
+   again, so after Home the device back gesture returned to a folder with no trail; 2026-11-20). */
+function trial_includes(origin, here, history, reached) {
   if(!origin || !origin.key) { return false; }
   if(origin.key === here) { return true; }
+  if(reached && reached.key === origin.key && (reached.boards || []).indexOf(here) !== -1) { return true; }
   return (history || []).some(function(h) { return h && (h.user_name + '/' + h.boardname) === origin.key; });
 }
 
 BoardDetailController.reopen({
+  /* THE BOARDS A TRIAL HAS REACHED (2026-11-20). Measured live on develop: try a board, open a folder, Home, then the
+     device back gesture: the folder came back without the trial bar, because Home starts the trail again
+     (`_trial_home`) and the trail was the only record that the folder belonged to the trial. Each board shown while
+     it is part of the trial is recorded here, for that tried board only (`key`), and `trial_includes` accepts it.
+     Cleared when a trial starts (components/board-preview-overlay.js#try_board) and with the user's other state
+     (services/app-state.js#clear_user_state). Sync, so the board is recorded before anything reads the trial.
+     Only the board that is loaded: the route sets the model, then the owner, then the board name, so in between the
+     two halves name no board (routes/user/board-detail.js#setupController); a failed load has no key at all. */
+  _recordTrialBoard: observer({ dependentKeys: ['app_state.board_detail_try_origin', 'user.user_name', 'boardname', 'app_state.board_detail_nav_history.[]'], sync: true, fn: function() {
+    var origin = this.get('try_origin_board');
+    if(!origin || !origin.key) { return; }
+    var here = (this.get('user.user_name') || '') + '/' + (this.get('boardname') || '');
+    var model = this.get('model'); if(model && this.get('model.key') !== here) { return; }
+    var reached = this.get('app_state.board_detail_trial_boards');
+    var boards = (reached && reached.key === origin.key) ? (reached.boards || []) : [];
+    if(boards.indexOf(here) !== -1) { return; }
+    this.set('app_state.board_detail_trial_boards', { key: origin.key, boards: boards.concat([here]).slice(-50) });
+  } }),
+  // A board opened from the Board Collection drawer (speak or edit) leaves any trial, as a sidebar board does (decided
+  // 2026-11-24). The drawer also lists the board on screen: choosing that one opens nothing, so the trial stays.
+  _end_trial_for_drawer_board: function(key) {
+    if(key && key !== this.get('model.key')) { this.set('app_state.board_detail_try_origin', null); }
+  },
   // Home during a trial goes to the tried board's main page, not the user's own home board, and the trail
   // starts again there. Returns true when it handled Home. Board lock is checked first, as go_home does.
   // Also while a home board chosen with the trial bar's "Use this board" is still being copied
@@ -10478,7 +10504,7 @@ BoardDetailController.reopen({
     return function() { return _this._blocked_on_device_copy(); };
   }),
   _blocked_on_device_copy: function() {
-    if(!this.get('served_from_device')) { return false; }
+    if(!this.get('served_from_device') && !this.get('served_stale')) { return false; } // served_stale: an old memory copy (routes/user/board-detail.js#_mark_device_copy)
     this._close_options_menu();
     if(persistence.get('online')) {
       modal.warning(i18n.t('board_action_updating', "Getting the latest version of this board. Try again in a moment."));
@@ -10497,14 +10523,14 @@ BoardDetailController.reopen({
     var route = getOwner(this).lookup('route:user/board-detail');
     this._refreshing_device_copy = true;
     var done = function() { _this._refreshing_device_copy = false; };
-    persistence.ajax('/api/v1/boards/' + key, { type: 'GET' }).then(function(data) {
+    boardDetailCache.latest_board(key).then(function(data) { // joins a background fetch already on the way
       done();
       var merged = boardDetailCache.normalize_board_payload(data);
       if(_this.isDestroyed || _this.isDestroying || !usable_copy(merged)) { return; }
-      if(_this.get('model.key') !== key || !_this.get('served_from_device')) { return; }
-      boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: true });
-      LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged))));
-      _this.set('served_from_device', false);
+      if(_this.get('model.key') !== key || !(_this.get('served_from_device') || _this.get('served_stale'))) { return; }
+      boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: !!_this.get('served_from_device') || boardDetailCache.is_root_only(key) });
+      mark_copy(LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged)))), false); // the server's copy (utils/old_copy_gate.js)
+      _this.set('served_from_device', false); _this.set('served_stale', false);
       route.set('_raw_board_data', merged);
       _this._build_from_raw(merged);
     }, function(err) {
@@ -10554,3 +10580,4 @@ import { set_word_prediction } from '../../utils/word_prediction_pref';
 import { save_listed_preferences } from '../../utils/preference_save';
 
 import { reload_live_user_if_other_record } from '../../utils/backend_user_id';
+import { mark_copy } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

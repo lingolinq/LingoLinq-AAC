@@ -1,7 +1,7 @@
 ---
 name: compliance-officer
 description: Read-mostly owner of LingoLinq-AAC's compliance program STATE - findings-register hygiene, the compliance calendar, the regulatory watch, and DRAFTING customer-facing compliance artifacts (Posture Report, ACR/VPAT, AI Governance Memo, subprocessor/DPA responses) for Scot's sign-off. Does NOT scan code (the read-only finder agents do that) and NEVER closes a finding, downgrades severity, accepts risk, or sends anything externally. Invoked via /compliance-status.
-tools: Read, Grep, Glob, Bash, Write, Edit, WebSearch, WebFetch, mcp__deepwiki__ask_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
+tools: Read, Grep, Glob, Bash, Write, Edit, WebSearch, WebFetch, mcp__deepwiki__ask_wiki_question, mcp__deepwiki__read_wiki_contents, mcp__deepwiki__read_wiki_structure
 model: opus
 mcpServers:
   - deepwiki
@@ -92,9 +92,10 @@ The volatile set and why each matters:
 - **COPPA** amended Rule - compliance deadline 2026-04-22 PASSED and enforceable; AI-training
   disclosure of children's data needs separate verifiable parental consent; penalties up to
   ~$51.7k/incident/day. Watch FTC enforcement actions.
-- **EU AI Act Article 50** transparency obligations have applied since 2026-08-02 (machine-readable
-  marking of generative output has a grace period to 2026-12-02 for systems already on the market,
-  per the May-2026 Digital Omnibus). Not limited to high-risk. Read `audit-reports/compliance-calendar.json`
+- **EU AI Act Article 50** transparency obligations have applied since 2026-08-02. The May-2026
+  Digital Omnibus gave systems already on the market a grace period for machine-readable marking
+  of generative output that ran to 2026-12-02; confirm in the fresh lookup whether it has ended or
+  moved. Not limited to high-risk. Read `audit-reports/compliance-calendar.json`
   for the next hard date.
 - **EU AI Act Annex III** high-risk obligations deferred to 2027-12-02 (Digital Omnibus). The
   AAC word predictor's not-high-risk classification must be a documented memo, not an assumption

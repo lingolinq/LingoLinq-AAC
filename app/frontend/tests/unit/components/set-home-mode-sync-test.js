@@ -2,7 +2,8 @@ import { module, test } from 'qunit';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { setupTest } from '../../helpers';
-import { settled } from '@ember/test-helpers';
+// settledAfterOwnTimers: this module sets currentUser after setup, which starts about 2 s of check_scanning timers.
+import { settledAfterOwnTimers } from 'frontend/tests/helpers/boot-timers';
 import modal from 'frontend/utils/modal';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import { stubOnPersistence } from 'frontend/tests/helpers/persistence-stub';
@@ -59,7 +60,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     var comp = section(this.owner, EmberObject.create({ id: '1_3', user_name: 'example', preferences: {} }));
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.strictEqual(opened.length, 1, 'the dialog asks whether to open it');
     assert.deepEqual(this.syncs, [HOME_SYNC], 'one home-board sync');
     comp.destroy();
@@ -72,7 +73,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     comp.copyAsHome = function() { return RSVP.reject('nope'); };
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, []);
     comp.destroy();
   });
@@ -83,10 +84,10 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     var comp = section(this.owner, EmberObject.create({ id: '1_3', user_name: 'example', preferences: {} }));
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('lingolinq/quick-core-24'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [], 'no sync while the copy question is open');
     await runCopy(opened[0], 'lingolinq/quick-core-24');
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [HOME_SYNC], 'one home-board sync once the copy is the home board');
     comp.destroy();
   });
@@ -98,9 +99,9 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     comp.copyAsHome = function() { return RSVP.reject({ cancelled: true }); };
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('lingolinq/quick-core-24'));
-    await settled();
+    await settledAfterOwnTimers();
     await runCopy(opened[0], 'lingolinq/quick-core-24').then(null, function() { });
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, []);
     comp.destroy();
   });
@@ -112,12 +113,12 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     var comp = section(this.owner, EmberObject.create({ id: '1_8', user_name: 'sam', preferences: {} }));
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('sam/two'));
-    await settled();
+    await settledAfterOwnTimers();
     comp.send('toggleSetHomeMode'); // the first tap ended the mode
     comp.onOpenBoardInUserView(board('lingolinq/quick-core-24'));
-    await settled();
+    await settledAfterOwnTimers();
     await runCopy(opened[opened.length - 1], 'lingolinq/quick-core-24');
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [], 'no sync');
     comp.destroy();
   });
@@ -128,7 +129,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     var comp = section(this.owner, EmberObject.create({ id: '1_3', user_name: 'example', preferences: {} }));
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, []);
     comp.destroy();
   });
@@ -139,7 +140,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     var comp = section(this.owner, EmberObject.create({ id: '1_3', user_name: 'example', preferences: {} }));
     comp.send('toggleSetHomeMode');
     comp.onOpenBoardInUserView(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, []);
     comp.destroy();
   });
@@ -158,7 +159,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     stub(modal, 'open', function() { return RSVP.resolve(); });
     var comp = classic(this.owner);
     await comp._basicAssign(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [HOME_SYNC]);
     comp.destroy();
   });
@@ -168,10 +169,10 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     stub(modal, 'open', function(template, o) { opts = o; return RSVP.resolve(); });
     var comp = classic(this.owner);
     await comp._basicAssign(board('lingolinq/quick-core-24'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [], 'no sync while the copy question is open');
     await runCopy(opts, 'lingolinq/quick-core-24');
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, [HOME_SYNC]);
     comp.destroy();
   });
@@ -181,7 +182,7 @@ module('Unit | Component | set-home modes start the home-board sync', function(h
     stub(modal, 'error', function() { });
     var comp = classic(this.owner, function() { return RSVP.reject('nope'); });
     await comp._basicAssign(board('example/two'));
-    await settled();
+    await settledAfterOwnTimers();
     assert.deepEqual(this.syncs, []);
     comp.destroy();
   });

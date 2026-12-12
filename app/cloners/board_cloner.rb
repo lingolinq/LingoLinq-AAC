@@ -5,6 +5,11 @@ require_relative '../../lib/art50_marker'
 class BoardCloner < Clowne::Cloner
   adapter :active_record
 
+  # Raised when protected vocabulary may not be copied (below). A RuntimeError, as the plain `raise`
+  # it replaces, so existing callers and specs see the same class and message; its own class lets
+  # User#copy_to_home_board fall back to a shallow clone on this refusal and nothing else.
+  class CopyRefused < RuntimeError; end
+
   # Board links live in the buttons JSON, not in AR associations.
   # The orchestrator (BoardSetCopier) handles graph traversal and relinking.
   # This cloner handles a SINGLE board copy.
@@ -29,7 +34,7 @@ class BoardCloner < Clowne::Cloner
     if source.settings.dig('protected', 'vocabulary')
       unless source.copyable_if_authorized?(source.user(true))
         Progress.set_error("the board #{source.key} is not authorized for copying")
-        raise "not authorized to copy #{source.global_id} by #{source.user.global_id}"
+        raise CopyRefused, "not authorized to copy #{source.global_id} by #{source.user.global_id}"
       end
     end
 

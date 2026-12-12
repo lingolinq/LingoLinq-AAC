@@ -18,6 +18,8 @@ import RSVP from 'rsvp';
 import i18n from '../i18n';
 import modal from '../modal';
 import { copy_or_reuse_as_home } from '../board-copy';
+import { sync_after_home_change } from '../home_board';
+import { same_person } from '../backend_user_id';
 import { arm_board_tour, mark_tour_offered } from './tour_offer';
 
 import { STARTER_BOARD_KEY } from '../starter_board';
@@ -38,6 +40,12 @@ export function start_talking_now(opts) {
   var ready = (current && current.key) ? RSVP.resolve({ id: current.id, key: current.key }) :
     RSVP.resolve(findBoard(STARTER_BOARD_KEY)).then(function(board) {
       return copyAsHome(board, user, appState.get('label_locale'));
+    }).then(function(home) {
+      // Their first home board is on the device only after a sync saves it (utils/home_board.js#sync_after_home_change,
+      // as the picker does; #1312). Only for the signed-in person's own: the session user may be keyed 'self' or by id.
+      var me = appState.get('sessionUser');
+      if (same_person(user, me, me)) { sync_after_home_change(opts.persistence); }
+      return home;
     });
   return ready.then(function(home) {
     var key = home.get ? home.get('key') : home.key;

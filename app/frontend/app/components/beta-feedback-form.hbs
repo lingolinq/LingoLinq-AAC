@@ -168,14 +168,7 @@
     <p class="la-support-form-error">{{t "Submission failed, please try again" key="ticket_failed"}}</p>
   {{/if}}
   <p class="la-contact-form__hint la-beta-feedback__submit-context-note">{{t "When you send your feedback, we'll add a few details about your device and the page you were on (viewport, time zone, app route, path, and online status). This helps us figure out what was happening on your end." key="beta_feedback_device_auto_hint"}}</p>
-  <div class="la-contact-form__actions la-support-form__actions md-support-form__actions">
-    <button disabled={{this.disabled}} type="button" class="la-btn la-btn--primary" {{on "click" this.onSubmitFeedback}}>
-      {{#if this.disabled}}
-        {{t "Sending..." key="sending"}}
-      {{else}}
-        {{t "Send beta feedback" key="beta_feedback_submit"}}
-      {{/if}}
-    </button>
+  <div class="la-contact-form__actions la-support-form__actions md-support-form__actions la-beta-feedback__actions">
     {{#if this.onCancel}}
       <button type="button" class="la-btn la-btn--ghost" {{on "click" this.onCancel}}>
         {{#if this.isDrawer}}
@@ -187,5 +180,12 @@
     {{else}}
       <LinkTo @route="support" class="la-btn la-btn--ghost">{{t "Go to Support" key="faq_cta_support"}}</LinkTo>
     {{/if}}
+    <button disabled={{this.disabled}} type="button" class="la-btn la-btn--primary" {{on "click" this.onSubmitFeedback}}>
+      {{#if this.disabled}}
+        {{t "Sending..." key="sending"}}
+      {{else}}
+        {{t "Send beta feedback" key="beta_feedback_submit"}}
+      {{/if}}
+    </button>
   </div>
 </form>

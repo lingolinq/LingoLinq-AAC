@@ -124,6 +124,36 @@ describe Api::UsersController, :type => :controller do
       expect(json['user'].key?('site_admin')).to eq(false)
     end
 
+    it "should mark an admin's own record with admin" do
+      token_user
+      @user.settings['admin'] = true
+      @user.save
+      get :show, params: {:id => 'self'}
+      json = assert_success_json
+      expect(json['user']['admin']).to eq(true)
+    end
+
+    it "should not send admin when a signed-out caller reads an admin's record" do
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
+    it "should not send admin when another signed-in user reads an admin's record" do
+      token_user
+      admin = User.create
+      admin.settings['admin'] = true
+      admin.save
+      get :show, params: {:id => admin.global_id}
+      json = assert_success_json
+      expect(json['user']['id']).to eq(admin.global_id)
+      expect(json['user'].key?('admin')).to eq(false)
+    end
+
     it "should return self information with a limited api scope" do
       token_user
       @device.developer_key_id = 1
@@ -544,6 +574,31 @@ describe Api::UsersController, :type => :controller do
 
       post :update, params: {:id => u.global_id, :reset_token => token, :user => {'password' => '98765432'}}
       assert_unauthorized
+    end
+
+    # The org home-board copy with a non-default library runs as a Progress job
+    # (docs/task-management/2026-12-07_org-home-board-library.md). The PUT answers with that job, the
+    # way start codes answer with `start_progress` (users_controller.rb update), so the client can
+    # follow it (edit_manager.js copy_board, org branch).
+    it "answers an org home board pick with a non-default library with the copy job's progress" do
+      token_user
+      o = Organization.create
+      manager = User.create
+      o.add_manager(manager.user_name)
+      o.add_user(@user.user_name, false, false)
+      b1 = Board.create(user: manager, public: true)
+      o.process({'home_board_keys' => [b1.key]}, {'updater' => manager})
+      post :update, params: {:id => @user.global_id, :user => {'preferences' => {'home_board' => {
+        'id' => b1.global_id, 'key' => b1.key, 'symbol_library' => 'arasaac',
+        'shallow' => true, 'copy' => true, 'copy_from_org' => o.global_id
+      }}}}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user']['home_board_progress']).to_not eq(nil)
+      expect(json['user']['home_board_progress']['status_url']).to match(/\/api\/v1\/progress\//)
+      progress = Progress.find_by_global_id(json['user']['home_board_progress']['id'])
+      expect(progress.settings['method']).to eq('copy_to_home_board')
+      expect(progress.settings['for_user_global_id']).to eq(@user.global_id)
     end
 
     it "should reject a short password on reset (LL-5617f4e17d)" do
@@ -1402,6 +1457,34 @@ describe Api::UsersController, :type => :controller do
       expect(b2.instance_variable_get('@sub_id')).to eq(u.global_id)
     end
 
+    # Decision H3 (docs/task-management/2026-12-07_org-home-board-library.md): signup with a start code
+    # that names a library the new account may keep does not wait for the full copy. The response
+    # carries no start_progress (which routes/index.js and routes/register.js track before finishing
+    # signup), and the copy is listed as a pending signup copy instead. RED before the fix.
+    it "does not make signup wait for a start code's full home board copy" do
+      o = Organization.create
+      s = User.create
+      b = Board.create(user: s, public: true)
+      o.process({:home_board_key => b.key}, {updater: s})
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'symbol_library' => 'arasaac', 'home_board_key' => b.key})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_bg_copy', 'start_code' => code)}
+      json = assert_success_json
+      expect(json['user']['start_progress']).to eq(nil)
+      expect(json['user']['pending_signup_copies'].keys).to include(b.key)
+    end
+
+    # CHARACTERIZATION (passes before the fix): no library, signup still gets the shallow-clone job.
+    it "still hands signup the start code's home board job when the code names no library" do
+      o = Organization.create
+      s = User.create
+      b = Board.create(user: s, public: true)
+      o.process({:home_board_key => b.key}, {updater: s})
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'home_board_key' => b.key})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_shallow_copy', 'start_code' => code)}
+      json = assert_success_json
+      expect(json['user']['start_progress']).to_not eq(nil)
+    end
+
     it "should omit beta_program_access when org disables default for start code registrations" do
       o = Organization.create
       o.settings['default_beta_program_access'] = false
@@ -1880,6 +1963,42 @@ describe Api::UsersController, :type => :controller do
       delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
       expect(response.successful?).to eq(true)
       expect(JSON.parse(response.body)['hidden']).to eq(true)
+    end
+
+    it "should sign out the removed device and no other" do
+      token_user
+      d = Device.create(:user => @user, :developer_key_id => 0, :device_key => 'tablet')
+      d.generate_token!(true)
+      d.generate_token!(true)
+      tokens = d.settings['keys'].map{|k| k['value'] }
+      expect(tokens.length).to eq(2)
+      # Checked first, so the answer is in the token cache
+      tokens.each{|t| expect(Device.check_token(t, nil)[:user]).to eq(@user) }
+
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(response.successful?).to eq(true)
+
+      tokens.each do |t|
+        expect(Device.check_token(t, nil)[:user]).to eq(nil)
+        expect(RedisInit.permissions.get("revoked_token/#{t}")).to eq('true')
+      end
+      expect(Device.find(d.id).settings['keys']).to eq([])
+      expect(Device.check_token(@device.tokens[0], nil)[:user]).to eq(@user)
+    end
+
+    it "should list a removed device again once someone signs in on it" do
+      token_user
+      listed = -> { JsonApi::User.build_json(@user.reload, permissions: @user)['devices'].map{|h| h['id'] } }
+      d = Device.create(:user => @user, :developer_key_id => 0, :device_key => 'tablet')
+      d.generate_token!(true)
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(listed.call).to eq([@device.global_id])
+
+      Device.find(d.id).generate_token!(true)
+      expect(listed.call.sort).to eq([@device.global_id, d.global_id].sort)
+
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(listed.call).to eq([@device.global_id])
     end
   end
   
@@ -4582,6 +4701,80 @@ describe Api::UsersController, :type => :controller do
       expect(json['alert']).to_not eq(nil)
       expect(json['alert'].length).to eq(0)
     end
+
+    it "does not show a supervisor the quoted message from a privately logged communicator's log" do
+      token_user
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      User.link_supervisor_to_user(@user, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "does not show the quoted private message to an admin acting as the communicator" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'private words'}})
+      LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'private words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      request.headers['X-As-User-Id'] = communicator.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "judges the quote by the supervisor an admin acts as, not by the admin" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      supervisor = User.create
+      co_supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(co_supervisor, communicator)
+      cd = Device.create(user: communicator)
+      td = Device.create(user: co_supervisor)
+      quoted = LogSession.create(user: co_supervisor, author: co_supervisor, device: td, log_type: 'note', data: {'note' => {'text' => 'co-supervisor words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'co-supervisor words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      expect(LogSession.saved_quote_readable?(LogSession.last, @user.reload)).to eq(true)
+      request.headers['X-As-User-Id'] = supervisor.global_id
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'].length).to eq(1)
+      expect(json['alert'][0]['text']).to eq('my reply')
+      expect(json['alert'][0]['prior']).to eq(nil)
+    end
+
+    it "still shows the quoted message to the communicator and to a supervisor who may read it" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => @user.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('earlier words')
+
+      communicator = User.create
+      User.link_supervisor_to_user(@user, communicator)
+      cd = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'note' => {'text' => 'readable words'}})
+      LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'notify_user' => true, 'note' => {'text' => 'my reply', 'prior' => 'readable words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get 'alerts', params: {'user_id' => communicator.global_id}
+      json = assert_success_json
+      expect(json['alert'][0]['prior']).to eq('readable words')
+    end
   end
 
   describe "GET ws_settings" do
@@ -5649,6 +5842,31 @@ describe Api::UsersController, :type => :controller do
       post :update_2fa, params: {'user_id' => @user.global_id, 'action_2fa' => 'confirm', 'code_2fa' => code}
       assert_success_json
       expect(Device.check_token(other_token, nil)[:error]).to eq('Invalid token')
+    end
+  end
+
+  # The "Trust this Device" step sends only its answer, listed as the one preference it changes
+  # (frontend components/login-form.js login_followup). The server must keep the device's other
+  # settings and every account field it was not sent.
+  describe "update, the device-trust answer alone" do
+    it "changes the trust keys and keeps the device's other settings and the account" do
+      token_user
+      key = @device.unique_device_key
+      @user.settings['name'] = 'Test Admin'
+      @user.settings['email'] = 'test-admin@example.com'
+      @user.settings['preferences']['devices'] = {key => {'voice' => {'voice_uris' => ['voice-a']}, 'scanning' => true}}
+      @user.save!
+      put :update, params: {id: 'self', user: {preferences: {device: {long_token: true, long_token_chosen_at: Time.now.to_i, asserted: true}}, preference_keys: ['device']}}, as: :json
+      assert_success_json
+      @user.reload
+      stored = @user.settings['preferences']['devices'][key]
+      expect(stored['long_token']).to eq(true)
+      expect(stored['asserted']).to eq(true)
+      expect(stored['scanning']).to eq(true)
+      expect(stored['voice']['voice_uris']).to eq(['voice-a'])
+      expect(@user.settings['name']).to eq('Test Admin')
+      expect(@user.settings['email']).to eq('test-admin@example.com')
+      expect(@device.reload.settings['long_token']).to eq(true)
     end
   end
 end

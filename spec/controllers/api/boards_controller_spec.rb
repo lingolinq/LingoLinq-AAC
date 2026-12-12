@@ -3989,6 +3989,63 @@ describe Api::BoardsController, :type => :controller do
       expect(pages[1]['root']).to eq(nil)
     end
 
+    # Nearest folders first: the boards the root's own buttons open come first, in the order a person reads the
+    # grid (row by row), then every other descendant in the stored order. The stored list itself is unchanged.
+    def root_opening(owner, grid_order, links, stored)
+      root = Board.create(user: owner)
+      root.settings['buttons'] = links.map { |button_id, board| { 'id' => button_id, 'label' => "f#{button_id}", 'load_board' => { 'id' => board.global_id, 'key' => board.key } } }
+      root.settings['grid'] = { 'rows' => grid_order.length, 'columns' => grid_order[0].length, 'order' => grid_order }
+      root.save
+      root.settings['downstream_board_ids'] = stored.map(&:global_id)
+      root.save
+      root.reload
+    end
+
+    it "lists the root's own folders first, in grid reading order, then the rest in stored order" do
+      token_user
+      deep1, deep2, near_a, near_b = Array.new(4) { board_with_image(@user) }
+      # Grid reads button 2 (near_b) before button 1 (near_a); the stored list has both folders last.
+      root = root_opening(@user, [[2, 1]], { 1 => near_a, 2 => near_b }, [deep1, deep2, near_a, near_b])
+      stub_const("Api::BoardsController::TREE_PAGE_BYTES", 1)
+      pages = walk_tree_pages(root)
+      expect(pages.flat_map { |p| p['descendants'].map { |d| d['board']['id'] } }).to eq([near_b, near_a, deep1, deep2].map(&:global_id))
+      expect(root.reload.settings['downstream_board_ids']).to eq([deep1, deep2, near_a, near_b].map(&:global_id))
+    end
+
+    it "ignores a button that opens a board outside the stored list, and lists a folder opened twice once" do
+      token_user
+      deep, near, outside = Array.new(3) { board_with_image(@user) }
+      root = root_opening(@user, [[1, 2, 3]], { 1 => outside, 2 => near, 3 => near }, [deep, near])
+      # One board per page, so a folder listed twice would be sent on two pages (a page only dedupes within itself).
+      stub_const("Api::BoardsController::TREE_PAGE_BYTES", 1)
+      pages = walk_tree_pages(root)
+      expect(pages.flat_map { |p| p['descendants'].map { |d| d['board']['id'] } }).to eq([near, deep].map(&:global_id))
+    end
+
+    it "lists the root's own folders first when the root is opened as a shallow clone (suffixed id)" do
+      # Board#buttons rewrites each load_board id with the viewer's suffix on a shallow clone, while the stored list
+      # keeps the plain ids (Codex review of #1493).
+      token_user
+      deep, near = Array.new(2) { board_with_image(@user) }
+      author = User.create
+      root = root_opening(author, [[1]], { 1 => near }, [deep, near])
+      root.public = true
+      root.save
+      get :tree, params: { board_id: "#{root.global_id}-#{@user.global_id}", offset: 0 }
+      json = assert_success_json
+      expect(json['descendants'].map { |d| d['board']['id'] }).to eq([near, deep].map(&:global_id))
+    end
+
+    it "keeps the root's own folders inside the cap when the set is larger than MAX_TREE" do
+      token_user
+      deep1, deep2, near = Array.new(3) { board_with_image(@user) }
+      root = root_opening(@user, [[1]], { 1 => near }, [deep1, deep2, near])
+      stub_const("Api::BoardsController::MAX_TREE", 2)
+      get :tree, params: { board_id: root.global_id }
+      json = assert_success_json
+      expect(json['descendants'].map { |d| d['board']['id'] }).to eq([near, deep1].map(&:global_id))
+    end
+
     it "keeps a sub-board the viewer has replaced, under the replacement's own id" do
       token_user
       source = User.create(user_name: 'lingolinq')

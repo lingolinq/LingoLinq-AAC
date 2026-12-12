@@ -27,7 +27,7 @@ everything else in this file.
 1. **Diagnose before fixing; never guess.** Identify the root cause and verify it with
    evidence (read the real code paths end to end, inspect the real data, reproduce the
    behaviour). If you cannot verify the cause, say so and keep investigating.
-2. **Be thorough.** Trace the full path the bug travels, including shared code, the
+2. **Trace the whole path.** Follow the bug through shared code, the
    working and broken variants, and the data. A fix that addresses a symptom without
    explaining the verified cause is not acceptable.
 3. **Never break working functionality.** If a fix risks regressing anything, stop and
@@ -47,12 +47,17 @@ everything else in this file.
    log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the
    dash form is gitignored and never reaches a PR). Before starting, grep the curated
    `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
-   keywords and read the matching entries. On completion, append durable lessons to
-   `learnings-archive/YYYY-MM.md`; promotion into the curated file is a reviewed edit.
-9. **Spawn subagents when it makes the task more efficient; do not ask first.** Fan out
-   independent slices in one message with explicit file lists and the CONFIRMED versus
-   PLAUSIBLE labelling rule. A subagent's report is evidence to verify, not a verified
-   finding.
+   keywords and read the matching entries. The log and the lessons ship in the PR where
+   the work happened, never in a follow-up docs PR: the log is the branch's first commit and
+   is updated with each push, and the durable lessons are appended to
+   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
+   file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
+9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
+   independent slices (a wide multi-file investigation, unrelated modules); do work you
+   can finish in a handful of tool calls yourself, and do not use a subagent to re-check
+   your own work, unless a review is required or the user asks for one. Brief each one
+   once, in one message, with explicit file lists and the CONFIRMED versus PLAUSIBLE
+   labelling rule. A subagent's report is evidence to verify, not a verified finding.
 10. **Do not assert anything about a system you have not just checked.** "CI hits this
     too", "this is covered by specs", "that path is unused" are each cheap to verify;
     verify or say the claim is unverified. When a claim you made turns out wrong,
@@ -163,6 +168,13 @@ data isolation between district accounts is mandatory.
   a shipped feature, or a bug fix restoring intended behaviour, needs no flag; do not
   raise the question for those.
 - **Deprecations:** never suppress or hide one; migrate to the recommended API.
+- **Freshness:** When an answer or change depends on how a library, framework, API, GitHub
+  Action, cloud service or AI model works now, search its official docs or changelog first,
+  without being asked, and say the URL and date checked. If you can't search, say it's
+  unverified.
+- **Docs vs code:** When these docs and the existing code disagree on a coding convention,
+  follow the existing code and list each mismatch in your final reply. When a legal,
+  compliance or security rule disagrees with the code, stop and ask.
 - **Refactors** never remove or change functionality. Preserve styling class names unless
   there is a clear need, and ask first.
 - **Security:** avoid the OWASP Top 10; use the `secure_serialize` concern for sensitive
@@ -177,9 +189,9 @@ data isolation between district accounts is mandatory.
   a local database). Test data is generated or obviously fake: `example.com` addresses,
   phone numbers from 555-0100 to 555-0199, names like "Test Student". The content scan in
   the `data-bearing-paths` check is the automated check; it sees shapes (emails, phone
-  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. This
-  rule is about what goes in, not a statement about what is there: Tier 1 handling of dev
-  and staging is unchanged.
+  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
+  and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
+  was copied into them from prod. If you find real user data there, stop and tell Scot.
 - No em dashes in user-facing prose.
 
 ## Backend architecture
@@ -213,7 +225,7 @@ The frontend map, hotspots, and Ember gotchas are in `app/frontend/CLAUDE.md`.
 Setup, `foreman start`, scheduled rake tasks, and troubleshooting recipes are in `README.md`
 and `docs/CODE_INVESTIGATION.md`. `bin/fresh_start` (kill everything, reset, start) and
 `bin/kill_all` are documented only in their own headers.
-Required: PostgreSQL, Redis, Ruby 3.4.4 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
+Required: PostgreSQL, Redis, Ruby 3.4.13 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
 ImageMagick, Ghostscript. Copy `.env.example` to `.env`; dev DB `lingolinq-development`,
 test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 `rake extras:desktop`.
@@ -258,6 +270,8 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
+  Cosmetic findings that change no behaviour and that no app user sees are dropped, not
+  listed (`AGENTS.md`, "Drop, don't list").
 
 The `/review-pr` pass ships the diff to an external model on an account with no BAA, so run
 the PII pre-flight first and match the form to the argument: for a PR number,

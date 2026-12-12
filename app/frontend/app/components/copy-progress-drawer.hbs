@@ -21,6 +21,11 @@
         {{#if this.copy_progress.percent}}
           <p class="ll-copy-drawer__percent">{{this.copy_progress.percent}}%</p>
         {{/if}}
+        {{#if this.details_available}}
+          <div class="ll-copy-drawer__actions">
+            <button type="button" class="ll-copy-drawer__btn" {{on "click" this.onDetails}}>{{t "Details" key='copy_drawer_details'}}</button>
+          </div>
+        {{/if}}
       </div>
     {{else}}
       <span class="ll-copy-drawer__icon" aria-hidden="true">
