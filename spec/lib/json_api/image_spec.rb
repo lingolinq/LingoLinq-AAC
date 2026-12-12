@@ -20,6 +20,19 @@ describe JsonApi::Image do
       end
     end
 
+    # F6: Uploadable#record_upload_rejection keeps the reason; the app says the picture is too large.
+    it "tells only the picture's editors that it was too large to store" do
+      owner = User.create
+      other = User.create
+      i = ButtonImage.create(user: owner, settings: {'content_type' => 'image/png', 'upload_rejection_reason' => 'too_large'})
+      expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq('too_large')
+      expect(JsonApi::Image.build_json(i, :permissions => other)['upload_error']).to eq(nil)
+      expect(JsonApi::Image.build_json(i)['upload_error']).to eq(nil)
+      i.settings.delete('upload_rejection_reason')
+      i.save
+      expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq(nil)
+    end
+
     it "includes preserve_source_image only when the image is stamped" do
       plain = ButtonImage.new(settings: {})
       expect(JsonApi::Image.build_json(plain).keys).not_to be_include('preserve_source_image')

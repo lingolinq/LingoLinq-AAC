@@ -1494,6 +1494,149 @@ describe Uploadable, :type => :model do
       expect(bi.upload_retry_at).to eq(nil)
     end
 
+    describe "large outside pictures (F6)" do
+      before(:each) do
+        skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+        @dir = Dir.mktmpdir('f6-pictures')
+      end
+      after(:each) { FileUtils.rm_rf(@dir) if @dir }
+
+      # Made-up pictures, tuned to the limits: noise compresses like a photo.
+      def make_picture(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        File.binread(path)
+      end
+
+      def download(body, content_type)
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, code: 200, return_code: :ok, headers: {'Content-Type' => content_type}, body: body))
+      end
+
+      def capture_upload
+        uploaded = {}
+        allow(Typhoeus).to receive(:post) { |_url, args|
+          f = args[:body][:file]
+          f.rewind
+          uploaded[:bytes] = f.read
+        }.and_return(OpenStruct.new(success?: true))
+        uploaded
+      end
+
+      def picture_size(bytes)
+        path = File.join(@dir, 'check')
+        File.binwrite(path, bytes)
+        `identify -ping -format '%m %w %h %n\n' #{path}`.lines.first.split
+      end
+
+      it "shrinks a photo over 5 MB to 1024 pixels and stores it" do
+        body = make_picture('big.jpg', '-size', '3000x2400', 'plasma:fractal', '-quality', '97')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        download(body, 'image/jpeg')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://pics.example.com/big.jpg')
+        expect(bi.url).to match(/\Ahttps?:/)
+        expect(bi.url).not_to eq('https://pics.example.com/big.jpg')
+        expect(uploaded[:bytes].bytesize).to be < SvgSanitizer::MAX_BYTES
+        expect(picture_size(uploaded[:bytes])[0..2]).to eq(['JPEG', '1024', '819'])
+        expect([bi.settings['width'], bi.settings['height']]).to eq([1024, 819])
+        expect(bi.settings['upload_rejection_reason']).to eq(nil)
+      end
+
+      it "leaves a picture at or under 5 MB as it was" do
+        body = make_picture('small.png', '-size', '800x600', 'plasma:fractal')
+        expect(body.bytesize).to be <= SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        download(body, 'image/png')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://pics.example.com/small.png')
+        expect(uploaded[:bytes]).to eq(body)
+      end
+
+      it "shrinks a GIF over 5 MB within its budget and keeps every frame" do
+        body = make_picture('anim.gif', '-size', '700x700', 'plasma:fractal', '-duplicate', '23', '-delay', '5')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        download(body, 'image/gif')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://gifs.example.com/anim.gif')
+        expect(bi.url).not_to eq('https://gifs.example.com/anim.gif')
+        out = picture_size(uploaded[:bytes])
+        expect(out[0]).to eq('GIF')
+        expect(out[3]).to eq('24')
+      end
+
+      it "keeps a GIF over its budget loading from its address, with no message and no retry" do
+        # 2 frames of 2600x2600: 13.5 MP, over the budget, yet it would shrink to about 0.5 MB
+        body = make_picture('long.gif', '-size', '2600x2600', 'plasma:fractal', '-duplicate', '1', '-delay', '5')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        download(body, 'image/gif')
+        expect(Typhoeus).not_to receive(:post)
+        bi.upload_to_remote('https://gifs.example.com/long.gif')
+        bi.reload
+        expect(bi.url).to eq('https://gifs.example.com/long.gif')
+        expect(bi.settings['pending']).to eq(false)
+        expect(bi.settings['upload_rejection_reason']).to eq(nil)
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "rejects a still picture over its pixel budget as too large, without decoding it" do
+        body = make_picture('huge.png', '-size', '5500x5000', 'gradient:red-blue', '-attenuate', '0.4', '+noise', 'Impulse')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        download(body, 'image/png')
+        expect(Typhoeus).not_to receive(:post)
+        expect(ImageMagickRunner).not_to receive(:run)
+        bi.upload_to_remote('https://pics.example.com/huge.png')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "rejects a download over 20 MB as too large" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        download("\xFF\xD8".b + ('x' * (Uploadable::LARGE_IMAGE_MAX_BYTES + 1)), 'image/jpeg')
+        expect(Typhoeus).not_to receive(:post)
+        expect(ImageMagickRunner).not_to receive(:capture) # refused before anything reads it
+        expect(ImageMagickRunner).not_to receive(:run)
+        bi.upload_to_remote('https://pics.example.com/enormous.jpg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+      end
+
+      it "asks curl to stop a picture download past 20 MB, and a sound past 5 MB" do
+        expect(SafeHttp).to receive(:get).with(anything, maxfilesize: Uploadable::LARGE_IMAGE_MAX_BYTES).and_return(SafeHttp.send(:failed_response))
+        ButtonImage.create(user: u, settings: {'content_type' => 'image/png'}).upload_to_remote('https://pics.example.com/a.png')
+        expect(SafeHttp).to receive(:get).with(anything, maxfilesize: SvgSanitizer::MAX_BYTES).and_return(SafeHttp.send(:failed_response))
+        ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'}).upload_to_remote('https://sounds.example.com/a.mp3')
+      end
+
+      it "treats curl stopping the download as too large" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 0, return_code: :filesize_exceeded, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/stopped.jpg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "still rejects a sound or an SVG over 5 MB" do
+        bs = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+        download('ID3'.b + ('x' * (SvgSanitizer::MAX_BYTES + 1)), 'audio/mpeg')
+        expect(Typhoeus).not_to receive(:post)
+        bs.upload_to_remote('https://sounds.example.com/long.mp3')
+        expect(bs.reload.url).not_to match(/amazonaws/)
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/svg+xml'})
+        download('<svg xmlns="http://www.w3.org/2000/svg">' + ('<!-- x -->' * 600_000) + '</svg>', 'image/svg+xml')
+        bi.upload_to_remote('https://pics.example.com/huge.svg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+      end
+
+      it "starts over when the picture gets a new address" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg', 'upload_rejection_reason' => 'too_large'})
+        bi.process({'url' => 'https://pics.example.com/other.jpg'}, {user: u})
+        expect(bi.reload.settings['upload_rejection_reason']).to eq(nil)
+      end
+    end
+
     # Every writer of an image's data_uri also stores data (button_image.rb:226-227,
     # uploadable.rb:447-448), so an SVG too large to embed is still a sweep candidate.
     it "retries a failed SVG too large to embed, created the way the app creates it" do

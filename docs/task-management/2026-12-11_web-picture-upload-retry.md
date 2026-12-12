@@ -212,3 +212,39 @@ be stored keep loading from the outside site.
   (1), SafeHttp refusals retried (1). Restored from a copy.
 - Migration run on the local test database only; `db/schema.rb` keeps only this change (an unrelated index line the
   local Postgres re-printed was restored).
+
+## Unit 2: large pictures (design)
+
+Facts (CONFIRMED): `upload_to_remote` rejects any download over `SvgSanitizer::MAX_BYTES` (5 MB) as `too_large`,
+sounds included; SafeHttp passes options to `Typhoeus.get` (`safe_http.rb` `apply_typhoeus_request_opts`). Today a
+web-address picture over 5 MB is uploaded by the device (proxy and upload form allow 200 MB), then the confirm save's
+`check_for_pending` puts the outside address back and the server download rejects it: the stored copy is replaced by
+the outside address. NOT verified: production's libcurl version (bookworm, believed 7.88), which enforces
+`maxfilesize` only from a Content-Length header (mid-transfer abort needs libcurl 8.4).
+
+- Download: images up to 20 MB (`maxfilesize` on the request, and the size check after); sounds and SVGs keep 5 MB.
+  curl's `filesize_exceeded` is `too_large`.
+- Only a raster image over 5 MB is touched (nothing changes at or under 5 MB). Its header is read with
+  `identify -ping` before any decode:
+  - JPEG: shrunk with a `jpeg:size` decode hint (any size up to 16K a side).
+  - Other stills: shrunk only within 24 MP, else `too_large`.
+  - GIF: shrunk (every frame kept) only within 12 MP over all frames.
+  - Shrink: fit 1024×1024, metadata removed, JPEG quality 85, same format.
+- After shrinking, a still still over 5 MB is `too_large`. A GIF over the budget or still over 5 MB keeps its outside
+  address (Traci 2026-12-12): `url` is the address, not pending, no retry, no message.
+- `too_large` is stored (`settings['upload_rejection_reason']`) and sent to editors as `upload_error` in the image
+  JSON; cleared by a successful upload or a new address.
+
+## Unit 2 result
+
+- Built as designed. Test pictures are generated in the spec with ImageMagick (noise, tuned to the limits); CI installs
+  ImageMagick and fails rather than skipping when it is missing (`ci.yml`, "Install ImageMagick").
+- RSpec: the related set (uploadable, json_api image, images and sounds controllers, button_image, button_sound,
+  scheduler, repair_embedded_images) 386 examples, 0 failures, 4 pending (existing).
+- Falsified one mutant at a time: no shrink (3 red), no GIF budget (1), no still budget (1), reason not stored (4), no
+  `maxfilesize` (1), curl's stop not `too_large` (1), a new address keeping the reason (1), JSON not editor-only (1),
+  the 20 MB cap ignored (1). Two first passed for the wrong reason and the tests were tightened before relying on
+  them: the over-budget GIF (700 px frames are never shrunk, so it reached "keep outside" another way; now 2600 px
+  frames that would fit once shrunk) and the 20 MB test (garbage reached the header read and was also "too large";
+  now it must refuse before ImageMagick runs).
+- Not testable by output: the `jpeg:size` decode hint only lowers memory (measured in the investigation).

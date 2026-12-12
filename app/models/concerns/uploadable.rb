@@ -16,7 +16,18 @@ module Uploadable
   # A failed server-side post is retried by retry_failed_uploads (hourly, through
   # scheduler:dispatch), never by check_for_pending, with back-off and a cap (lingolinq_mobile#3).
   UPLOAD_RETRY_LIMIT = 6
-  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at'].freeze
+  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at', 'upload_rejection_reason'].freeze
+
+  # F6 large pictures. A raster image may be downloaded up to LARGE_IMAGE_MAX_BYTES; one over
+  # SvgSanitizer::MAX_BYTES (5 MB, still the limit for sounds, SVGs and what is stored) is shrunk to fit
+  # SHRINK_MAX_SIDE first. Its header is read before any decode, and the decode is refused past these
+  # budgets: measured 2026-12-12 under Debian bookworm's ImageMagick limits, a shrink costs about 15-30
+  # bytes a pixel (temp files included, which are memory on Cloud Run), and the worker has 2 GiB.
+  LARGE_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+  SHRINK_MAX_SIDE = 1024
+  JPEG_MAX_SIDE = 16_384 # decoded with a jpeg:size hint, so the cost stays small
+  STILL_PIXEL_BUDGET = 24_000_000
+  GIF_PIXEL_BUDGET = 12_000_000 # all frames
 
   PROTECTED_IMAGE_URL_MATCHER = /\/api\/v1\/users\/.+\/protected_image/
 
@@ -95,6 +106,7 @@ module Uploadable
     else
       self.settings['pending_url'] = url
     end
+    self.settings.delete('upload_rejection_reason') # a new address starts over
     @remote_upload_possible = non_user_params[:remote_upload_possible]
     url
   end
@@ -276,11 +288,17 @@ module Uploadable
     else
       self.settings['source_url'] = url if !rasterize
       fetch_url = Uploader.sanitize_url(url) || url.to_s
-      res = SafeHttp.get(fetch_url)
+      max_download = file_type == 'images' ? LARGE_IMAGE_MAX_BYTES : SvgSanitizer::MAX_BYTES
+      res = SafeHttp.get(fetch_url, maxfilesize: max_download)
       response_content_type = res.headers && res.headers['Content-Type']
+      if !res.success? && res.respond_to?(:return_code) && res.return_code == :filesize_exceeded
+        record_upload_rejection(url, 'too_large')
+        return
+      end
       if res.success? && acceptable_remote_content_type?(response_content_type, url)
         body = res.body.to_s
-        if body.bytesize > SvgSanitizer::MAX_BYTES
+        over_store_limit = body.bytesize > SvgSanitizer::MAX_BYTES
+        if body.bytesize > max_download || (over_store_limit && (file_type != 'images' || SvgSanitizer.looks_like_svg?(body)))
           record_upload_rejection(url, 'too_large')
           return
         end
@@ -290,6 +308,17 @@ module Uploadable
           self.settings['content_type'] = stored_content_type_for_download(response_content_type, url)
         end
         file.write(body)
+        if over_store_limit
+          file.flush
+          case shrink_large_picture!(file)
+          when :too_large
+            record_upload_rejection(url, 'too_large')
+            return
+          when :keep_outside
+            keep_outside_address!(url)
+            return
+          end
+        end
 
         if file_type == 'images' && !self.settings['width'] && !SvgSanitizer.svg_content_type?(self.settings['content_type'])
           file.flush
@@ -421,6 +450,60 @@ module Uploadable
   def note_retriable_upload_failure
     self.settings['upload_failed_at'] = Time.now.to_i
     self.upload_retry_at = Time.now if has_attribute?(:upload_retry_at)
+  end
+
+  # A raster picture downloaded over the 5 MB store limit: shrink it in place to fit SHRINK_MAX_SIDE
+  # (every GIF frame kept), within the budgets above. Returns :shrunk, :too_large (a still picture that
+  # cannot be made to fit) or :keep_outside (a GIF that cannot: it keeps loading from its address,
+  # Traci 2026-12-12). The header is read with identify -ping, which decodes nothing.
+  def shrink_large_picture!(file)
+    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h\n", file.path).to_s.lines.map(&:split).select { |f| f.length == 3 }
+    return :too_large if frames.empty?
+    format = frames[0][0].upcase
+    width, height = frames[0][1].to_i, frames[0][2].to_i
+    gif = format == 'GIF'
+    if gif
+      return :keep_outside if frames.sum { |f| f[1].to_i * f[2].to_i } > GIF_PIXEL_BUDGET
+    elsif format == 'JPEG'
+      return :too_large if width > JPEG_MAX_SIDE || height > JPEG_MAX_SIDE
+    elsif width * height > STILL_PIXEL_BUDGET
+      return :too_large
+    end
+    fit = "#{SHRINK_MAX_SIDE}x#{SHRINK_MAX_SIDE}>"
+    out = "#{file.path}-shrunk.#{gif ? 'gif' : format.downcase}"
+    args = if gif
+      ['convert', file.path, '-coalesce', '-resize', fit, '-layers', 'optimize', out]
+    elsif format == 'JPEG'
+      ['convert', '-define', "jpeg:size=#{SHRINK_MAX_SIDE * 2}x#{SHRINK_MAX_SIDE * 2}", file.path, '-resize', fit, '-strip', '-quality', '85', out]
+    else
+      ['convert', "#{file.path}[0]", '-resize', fit, '-strip', out]
+    end
+    ImageMagickRunner.run(*args)
+    unless File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
+      return gif ? :keep_outside : :too_large
+    end
+    file.rewind
+    file.truncate(0)
+    file.write(File.binread(out))
+    file.flush
+    file.rewind
+    size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{out}[0]").to_s.match(/\A(\d+) (\d+)/)
+    if size
+      self.settings['width'] = size[1].to_i
+      self.settings['height'] = size[2].to_i
+    end
+    :shrunk
+  ensure
+    FileUtils.rm_f(out) if out
+  end
+
+  # A GIF too large to store keeps loading from its address: shown, not pending, never retried.
+  def keep_outside_address!(address)
+    self.url = address
+    self.settings['pending'] = false
+    self.settings['pending_url'] = nil
+    self.settings['errored_pending_url'] = nil
+    save(validate: false)
   end
 
   # curl's own codes for a server that did not answer. A refusal by SafeHttp (a blocked address, too many
@@ -720,6 +803,8 @@ module Uploadable
     safe_reason = reason.to_s.gsub(/[\r\n]/, '')[0, 200]
     self.settings['errored_pending_url'] = safe_source unless safe_source == UPLOAD_FROM_STORED_DATA_URI
     self.settings['errored_pending_url'] ||= self.settings['data_uri']
+    # Sent to editors as upload_error (json_api/image.rb), so the app can say the picture is too large.
+    self.settings['upload_rejection_reason'] = 'too_large' if safe_reason == 'too_large'
     Rails.logger.warn("Upload rejected for #{self.class.name} #{self.global_id}: #{safe_reason}")
     save(validate: false)
   rescue StandardError => e
