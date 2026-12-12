@@ -20,11 +20,15 @@ module('Unit | Utility | board-detail-cache on a constrained connection', functi
   var savedImage = null;
   var savedAppState = null;
   var loaded = [];
+  var savedHidden = null;
 
   hooks.beforeEach(function() {
     restoreStubs();
     boardDetailCache.clear();
     boardsPageListCache.setBoardsPageActive(false);
+    boardsPageListCache.setMineListBusy(false); // phase 4 waits while the Mine list is busy (board_detail_cache.js _wait_while_mine_list_busy)
+    savedHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: function() { return false; } }); // the pipeline stops on a hidden tab
     savedAppState = LingoLinq.appState;
     var target = persistenceTarget();
     var priorGet = (target && typeof target.get === 'function') ? target.get.bind(target) : null;
@@ -45,6 +49,8 @@ module('Unit | Utility | board-detail-cache on a constrained connection', functi
     window.Image = savedImage;
     if (savedCheck) { Object.defineProperty(capabilities, 'constrained_connection', savedCheck); } else { delete capabilities.constrained_connection; }
     LingoLinq.appState = savedAppState;
+    if (savedHidden) { Object.defineProperty(document, 'hidden', savedHidden); } else { delete document.hidden; }
+    boardsPageListCache.setMineListBusy(false);
     boardDetailCache.clear();
     restoreStubs();
   });
@@ -115,6 +121,7 @@ module('Unit | Utility | board-detail-cache on a constrained connection', functi
   test('a supervisee\'s pipeline on a constrained connection warms no root', async function(assert) {
     constrained = true;
     await pipeline(false);
+    assert.ok(boardDetailCache.get('user/home'), 'the pipeline ran: the home board itself is cached');
     assert.deepEqual(loaded, [], 'a communicator\'s home board is speculative for the supervisor');
   });
 
