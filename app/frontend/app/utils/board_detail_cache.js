@@ -128,7 +128,7 @@ function _urls_to_warm(raw, skin) {
   var urls = [];
   var seen = {};
   for (var id in image_map) {
-    if (image_map[id] && !seen[image_map[id]]) {
+    if (image_map[id] && !seen[image_map[id]] && !speculative_pictures.saved(image_map[id])) { // a picture saved on the device is shown from there (utils/speculative_pictures.js)
       seen[image_map[id]] = true;
       urls.push(image_map[id]);
     }
@@ -151,12 +151,12 @@ function normalize_board_payload(data) {
 
 // Load URLs in small batches so warming many sub-boards does not flood
 // the browser's per-origin connection pool (same constants as prefetch).
-function _warm_urls_batched(urls) {
+function _warm_urls_batched(urls, should_stop) { // should_stop: checked before each batch; a stop un-marks the unsent addresses and resolves false
   if (!urls.length) { return RSVP.resolve(); }
   return new RSVP.Promise(function(resolve) {
     var offset = 0;
     var run_batch = function() {
-      var batch = urls.slice(offset, offset + WARM_BATCH);
+      if (should_stop && should_stop()) { urls.slice(offset).forEach(function(u) { delete _warmed_urls[u]; }); return resolve(false); } var batch = urls.slice(offset, offset + WARM_BATCH);
       offset += WARM_BATCH;
       if (!batch.length) { return resolve(); }
       var promises = batch.map(function(url) {
@@ -377,7 +377,7 @@ function _process_roots_sequentially(cache, rootKeys, warm_opts, gapMs, seq_opts
     }
     return tree_req.then(function(data) {
       _ingest_tree_response(cache, data, warm_opts, {
-        warm_root_images: !boardsPageListCache.isBoardsPageActive() && (!!seq_opts.own_home || !capabilities.constrained_connection()), // on Data Saver or 2G only the signed-in person's own home board warms its pictures
+        warm_root_images: !boardsPageListCache.isBoardsPageActive() && (!!seq_opts.own_home || !speculative_pictures.held()), speculative_root: !seq_opts.own_home, // while held (Data Saver, 2G, a sync running or due) only the signed-in person's own home board warms its pictures
         root_only: true
       });
     }, function() {
@@ -405,7 +405,7 @@ function _ingest_tree_response(cache, data, warm_opts, options) {
     root_only: !!options.root_only
   });
   if (options.warm_root_images !== false) {
-    cache.warm_images(root_raw, warm_opts);
+    cache.warm_images(root_raw, options.speculative_root ? Object.assign({}, warm_opts, { speculative: true }) : warm_opts);
   }
   _push_board_to_store(root_raw);
   (data.descendants || []).forEach(function(wrapped) {
@@ -635,7 +635,7 @@ export default {
       return RSVP.resolve();
     }
     urls.forEach(function(url) { _warmed_urls[url] = true; });
-    return _warm_urls_batched(urls).then(function() {
+    return _warm_urls_batched(urls, opts.speculative ? speculative_pictures.held : null).then(function(done) { if (done === false) { return; } // stopped: not warmed
       if (warmKey) { _warmed[warmKey] = true; }
     });
   },
@@ -646,7 +646,7 @@ export default {
   // deduped across children and loaded in batches so opening a parent
   // with many folders does not flood the request queue.
   warm_linked_images: function(raw, opts) {
-    if (!raw || !raw.buttons || capabilities.constrained_connection()) { return RSVP.resolve(); } // folder pictures are speculative: none on Data Saver or 2G (capabilities.js), before anything is marked warmed
+    if (!raw || !raw.buttons || speculative_pictures.held()) { return RSVP.resolve(); } // folder pictures are speculative: none while held (utils/speculative_pictures.js), before anything is marked warmed
     opts = opts || {};
     var prefs = _display_prefs_for_warm();
     var skin = opts.skin !== undefined ? opts.skin : prefs.skin;
@@ -676,7 +676,7 @@ export default {
 
     if (!all_urls.length) { return RSVP.resolve(); }
     all_urls.forEach(function(url) { _warmed_urls[url] = true; });
-    return _warm_urls_batched(all_urls).then(function() {
+    return _warm_urls_batched(all_urls, speculative_pictures.held).then(function(done) { if (done === false) { return; } // stopped: no board marked warmed
       boards_to_mark.forEach(function(warmKey) {
         if (warmKey) { _warmed[warmKey] = true; }
       });
@@ -749,7 +749,7 @@ export default {
       if (!lookup) { return; }
       var existing = _lookup(lookup);
       if (existing && _is_fresh(existing)) {
-        if (existing.raw && !capabilities.constrained_connection()) { _this.warm_images(existing.raw, opts); } // the drawer's pictures are speculative (capabilities.js constrained_connection)
+        if (existing.raw && !speculative_pictures.held()) { _this.warm_images(existing.raw, Object.assign({}, opts, { speculative: true })); } // the drawer's pictures are speculative (utils/speculative_pictures.js)
         return;
       }
       if (_inflight[lookup]) { promises.push(_inflight[lookup]); return; }
@@ -760,7 +760,7 @@ export default {
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
           _this.set(board_raw);
-          if (!capabilities.constrained_connection()) { _this.warm_images(board_raw, opts); } // as above
+          if (!speculative_pictures.held()) { _this.warm_images(board_raw, Object.assign({}, opts, { speculative: true })); } // as above
         }
       }, function(err) {
         delete _inflight[lookup]; if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(lookup, err); } // a board the server refuses leaves the cache (below)
@@ -1681,3 +1681,4 @@ function _mark_old_records(entry) {
     });
   } catch (e) { /* best effort: the age mark and the server conflict follow-up still apply */ }
 }
+import speculative_pictures from './speculative_pictures'; // at the end, like the imports above, so the lint baseline rows keep their lines
