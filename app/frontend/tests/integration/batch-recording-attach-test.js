@@ -27,7 +27,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     saved.push([obj, key, obj[key]]);
     obj[key] = fn;
   };
-  var ajax_calls, changes, prior_controller, opened_with;
+  var ajax_calls, changes, prior_controller, opened_with, restore_people;
 
   hooks.beforeEach(function() {
     modalUtil.last_template = null;
@@ -58,6 +58,7 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
       var s = saved.pop();
       s[0][s[1]] = s[2];
     }
+    if (restore_people) { restore_people(); restore_people = null; }
     editManager.controller = prior_controller;
     reset_pending_media();
   });
@@ -425,6 +426,204 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
     await click('.la-batch-recording-list-item');
     assert.strictEqual(rows_named('good morning').length, 1);
+  });
+
+  // "Recording For": a supporter with two communicators. Recordings are per person, by user id.
+  var as_supporter = function(owner, recordings_for) {
+    var app_state = owner.lookup('service:app-state');
+    var prior = {currentUser: app_state.get('currentUser'), sessionUser: app_state.get('sessionUser')};
+    var people = [{id: '1_2', user_name: 'ann', edit_permission: true}, {id: '1_3', user_name: 'ben', edit_permission: true}];
+    var user = EmberObject.create({id: '1_1', user_name: 'sam', supervisees: people, known_supervisees: people});
+    app_state.set('sessionUser', user);
+    app_state.set('currentUser', user);
+    restore_people = function() {
+      app_state.set('sessionUser', prior.sessionUser);
+      app_state.set('currentUser', prior.currentUser);
+    };
+    swap(Utils, 'all_pages', function(type, opts) { return RSVP.resolve(recordings_for[opts.user_id] || []); });
+  };
+  var record_for = async function(name) {
+    // the dropdown ignores a second opening within 250 ms (bound-select.js toggle), so keep asking
+    await waitUntil(function() {
+      document.querySelector('#for_user_id').click();
+      return document.querySelector('.bound-select__option');
+    });
+    await click(Array.from(document.querySelectorAll('.bound-select__option')).find(function(o) { return o.textContent.trim() === name; }));
+  };
+  var recorded = function(text) { return rows_named(text).map(function(b) { return b.textContent.includes('\u2713'); }); };
+  var sams = function() {
+    return [
+      saved_recording('s20', 'cat', 'https://example.com/s20.mp3', ['board_buttons:tester/home:3']),
+      saved_recording('s21', 'good morning', 'https://example.com/s21.mp3', ['board_buttons:tester/home'])
+    ];
+  };
+  var anns = function() {
+    return [saved_recording('s22', 'dog', 'https://example.com/s22.mp3', ['board_buttons:tester/home:4'])];
+  };
+
+  QUnit.test('Recording For shows only that person\'s recordings', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {'1_1': sams(), '1_2': anns()});
+    await open_phrase(this.owner, two_phrases);
+    await click('.la-batch-recording-back-btn');
+    var shown = function() { return {cat: recorded('cat'), dog: recorded('dog'), added: recorded('good morning')}; };
+    assert.deepEqual(shown(), {cat: [true], dog: [false], added: [true]}, 'the supporter\'s own');
+    await record_for('ann');
+    assert.deepEqual(shown(), {cat: [false], dog: [true], added: []}, 'the communicator\'s');
+    await record_for('ben');
+    assert.deepEqual(shown(), {cat: [false], dog: [false], added: []}, 'one with none');
+    await record_for('me');
+    assert.deepEqual(shown(), {cat: [true], dog: [false], added: [true]}, 'and back');
+  });
+
+  QUnit.test('a recording just made for one person is not shown for the next', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    contentGrabbersTarget().soundGrabber.controller.set('model.sound', fake_sound('s23'));
+    await settled();
+    await record_for('ann');
+    assert.notOk(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('see you soon'), 'its phrase is closed');
+    assert.strictEqual(rows_named('see you soon').length, 0, 'and not listed');
+  });
+
+  QUnit.test('Recording For keeps what is not one person\'s: a button\'s sound, and an added phrase not yet recorded', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner, phrase_with_sound);
+    await add_phrase('see you soon');
+    await record_for('ann');
+    assert.deepEqual(recorded('cat'), [true], 'the sound is on the board\'s button, whoever it is for');
+    assert.strictEqual(rows_named('see you soon').length, 1);
+  });
+
+  QUnit.test('recordings that load after the person changed are not shown for the new person', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    var slow = RSVP.defer();
+    swap(Utils, 'all_pages', function(type, opts) { return opts.user_id === '1_1' ? slow.promise : RSVP.resolve([]); });
+    await open_phrase(this.owner, two_phrases);
+    await click('.la-batch-recording-back-btn');
+    await record_for('ann');
+    slow.resolve(sams());
+    await settled();
+    assert.deepEqual(recorded('cat'), [false]);
+    assert.strictEqual(rows_named('good morning').length, 0);
+  });
+
+  // From a communicator's Recordings page (controllers/user/recordings.js), which passes that person in.
+  var open_for = async function(owner, options) {
+    await render(hbs`<ModalContainer />`);
+    owner.lookup('service:modal').open('batch-recording', options);
+    await settled();
+  };
+  // A Recordings page's person carries the signed-in person's rights on them (permissions.edit).
+  var ann = function(edit) { return EmberObject.create({id: '1_2', user_name: 'ann', permissions: {supervise: true, edit: edit !== false}}); };
+
+  QUnit.test('Message Bank opened from a communicator\'s page is for that communicator', async function(assert) {
+    var bank = function(id, text, phrase) { return saved_recording(id, text, 'https://example.com/' + id + '.mp3', ['bank:greetings:' + phrase]); };
+    as_supporter(this.owner, {'1_1': [bank('s30', 'hello', 'p1')], '1_2': [bank('s31', 'goodbye', 'p2')]});
+    swap(persistenceTarget(), 'ajax', function(url) {
+      if (!url.match(/message_bank_suggestions$/)) { return RSVP.resolve({}); }
+      return RSVP.resolve([{id: 'bank', name: 'Bank', categories: [{id: 'greetings', name: 'Greetings', phrases: [{id: 'p1', text: 'hello'}, {id: 'p2', text: 'goodbye'}]}]}]);
+    });
+    await open_for(this.owner, {user: ann(), recordings: [bank('s31', 'goodbye', 'p2')]});
+    await waitUntil(function() { return document.querySelector('.la-batch-recording-list-item'); });
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'ann', 'the dropdown says so');
+    await click('.la-batch-recording-list-item');
+    assert.deepEqual([recorded('hello'), recorded('goodbye')], [[false], [true]], 'it shows their recordings');
+    await click(rows_named('hello')[0]);
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_2', 'and records for them');
+  });
+
+  QUnit.test('opened for yourself, Recording For says me', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    await open_phrase(this.owner);
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me');
+  });
+
+  // The signed-in user's record can have the id 'self' (serializers/application.js), while your own page, loaded
+  // cold, holds a record with your real id; models/user.js says to compare global_id.
+  QUnit.test('on your own page, Recording For says me whichever id your records have', async function(assert) {
+    as_supporter(this.owner, {});
+    var app_state = this.owner.lookup('service:app-state');
+    app_state.get('currentUser').setProperties({id: 'self', global_id: '1_1'});
+    var you = EmberObject.create({id: '1_1', global_id: '1_1', user_name: 'sam', permissions: {supervise: true, edit: true}});
+    await open_for(this.owner, {user: you, recordings: null, single: true});
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me');
+  });
+
+  QUnit.test('Record Message from a communicator\'s page records for that communicator', async function(assert) {
+    as_supporter(this.owner, {});
+    await open_for(this.owner, {user: ann(), recordings: null, single: true});
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_2');
+  });
+
+  QUnit.test('changing the person goes back to the list, so the recorder never covers their recording', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {'1_1': sams(), '1_2': [saved_recording('s32', 'cat', 'https://example.com/s32.mp3', ['board_buttons:tester/home:3'])]});
+    ready_recorder();
+    await open_phrase(this.owner, two_phrases);
+    await record_for('ann');
+    assert.deepEqual(recorded('cat'), [true], 'the list shows their recording');
+    await click(rows_named('cat')[0]);
+    assert.ok(button_by_text('Clear Sound'), 'and opening it shows it');
+  });
+
+  // A view-only supporter may see a communicator's recordings but not tag them (the server checks edit on the sound's
+  // owner), so the dialog records into their own account, as it always has for them.
+  QUnit.test('a view-only supporter on a communicator\'s page records for themselves', async function(assert) {
+    var asked = [];
+    as_supporter(this.owner, {});
+    swap(Utils, 'all_pages', function(type, opts) { asked.push(opts.user_id); return RSVP.resolve([]); });
+    await open_for(this.owner, {user: ann(false), recordings: [saved_recording('s33', 'goodbye', 'https://example.com/s33.mp3')], single: true});
+    assert.strictEqual(document.querySelector('#for_user_id').textContent.trim(), 'me', 'the dropdown says so');
+    assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_1', 'and records for them');
+    assert.deepEqual(asked, ['1_1'], 'with their own recordings, not the page\'s');
+  });
+
+  QUnit.test('changing the person while a recording uploads keeps its phrase open', async function(assert) {
+    view_mode();
+    as_supporter(this.owner, {});
+    var recorder = await open_phrase(this.owner);
+    recorder.set('model.pending_sound', true);
+    await settled();
+    await record_for('ann');
+    assert.true(document.querySelector('.la-batch-recording-phrase-title').textContent.includes('cat'), 'the upload is not dropped');
+  });
+
+  var record_again = async function(id) {
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    recorder.set('model.pending_sound', true);
+    recorder.set('model.sound', fake_sound(id));
+    recorder.set('model.pending_sound', false);
+    await settled();
+  };
+
+  QUnit.test('an added phrase that is cleared and recorded again is still listed', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    await record_again('s24');
+    await click(button_by_text('Clear Sound'));
+    await record_again('s25');
+    await click('.la-batch-recording-back-btn');
+    assert.deepEqual(recorded('see you soon'), [true]);
+  });
+
+  QUnit.test('Clear Sound still removes an added phrase', async function(assert) {
+    view_mode();
+    await open_phrase(this.owner);
+    await add_phrase('see you soon');
+    await click(rows_named('see you soon')[0]);
+    await record_again('s26');
+    await click(button_by_text('Clear Sound'));
+    await click('.la-batch-recording-back-btn');
+    assert.strictEqual(rows_named('see you soon').length, 0);
   });
 
   // While a recording uploads, leaving the phrase would drop it or let it land on another phrase.

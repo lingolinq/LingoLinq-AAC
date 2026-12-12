@@ -1636,6 +1636,13 @@
         </div>
       </div>
     </div>
+  {{else if this.showBasicRail}}
+    <div class="md-shell md-shell--basic-rail">
+      <Dashboard::ClassicRail @menuLabel={{this.basicRailLabel}} />
+      <div class="ll-basic-rail__page">
+        {{ outlet }}
+      </div>
+    </div>
   {{else}}
     {{ outlet }}
   {{/if}}
