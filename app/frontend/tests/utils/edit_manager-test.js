@@ -1558,6 +1558,40 @@ describe('editManager', function() {
         expect(saved(0).level_modifications).toEqual(null);
       });
 
+      // Button Settings leaves its level form on the button, with the levels the form was made from
+      // (utils/level_form.js). A level painted or removed after the dialog closed is the newer edit.
+      describe("levels changed after Button Settings closed", function() {
+        var LEVEL = {pre: {hidden: true}, 1: {hidden: false}};
+
+        it("saves a level painted on a button that had none", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        it("saves levels removed from a button that had some", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 1, level_form_basis: JSON.stringify(LEVEL)});
+          tile(0).set('level_modifications', null);
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        it("still saves the level chosen in Button Settings when nothing changed the levels since", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+        });
+
+        it("keeps that through undoing another button's edit", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          edit_and_undo();
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+      });
+
       it("keeps words typed in another language, and its own copy of them", function() {
         start();
         var words = [{locale: 'es', code: 'es', label: 'manzana'}];
