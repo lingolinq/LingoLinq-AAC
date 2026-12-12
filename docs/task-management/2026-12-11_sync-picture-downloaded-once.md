@@ -216,3 +216,19 @@ in CORS mode at a different address (`&cr=1`): shown. So switching the board gri
 would show broken pictures to anyone whose browser already holds plain copies (fresh for months, fact (f)). A full
 fix must give CORS-mode loads their own address (the sync's `?cr=1` address is the natural one) and fall back to a
 plain load if a CORS load fails.
+
+## Is the full fix needed? (adversary, 2026-12-11, reviewed f10cfbcf6; verdict: not now)
+
+- The installed apps cannot benefit. `lingolinq_mobile` `capacitor.config.json:17-19` sets `CapacitorHttp.enabled: true`
+  (CONFIRMED, shell repo at 90b04fd), and Capacitor's docs (https://capacitorjs.com/docs/apis/http, checked 2026-12-11)
+  say that patches `fetch` and `XMLHttpRequest` to use native libraries. So the sync's `?cr=1` XHR runs outside the
+  WebView and cannot reuse the WebView's copies, whatever mode the grid loads in. The apps are also where the double
+  download always happens: auto-sync is on there (`models/user.js:795-796`) and starts about 10 s after sign-in, while
+  the warm-up is running.
+- Correction (Rule 10): earlier I told Traci server-side `Vary: Origin` on every answer was the cleanest long-term
+  fix. Wrong: a plain image request sends no `Origin`, so `Vary: Origin` keeps plain and CORS copies apart, which
+  prevents reuse. Reuse would need `Access-Control-Allow-Origin: *` sent always with no `Vary`, plus a new address for
+  copies already cached. Who controls the symbol CDN (`d18vdu4p71yql0.cloudfront.net`) is unverified.
+- Cheaper candidates that do not change how Speak Mode draws pictures: (1) installed apps: hold speculative folder
+  and drawer warms until the device's first sync finishes; (2) browsers: pause them while a sync runs; (3) skip
+  pictures already saved on the device.
