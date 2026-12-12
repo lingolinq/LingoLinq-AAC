@@ -212,7 +212,7 @@ var contentGrabbers = Service.extend({
           var remote_upload = _take ? _take(saved.get('id')) : null;
           var uploaded = !remote_upload ? RSVP.resolve(saved) : _this.upload_saved_record(saved, remote_upload, original_url).then(null, function(err) {
             console.warn("image upload failed, asking the server to fetch it", saved.get('id'), err);
-            return _this.ask_server_to_fetch(saved); // in the reopen below the grabbers
+            return _this.ask_server_to_fetch(saved, err); // in the reopen below the grabbers
           });
           return uploaded.then(function(saved) {
             delete pendingMap[normalized_url];
@@ -274,7 +274,7 @@ var contentGrabbers = Service.extend({
       get_data_url = persistenceService.ajax('/api/v1/search/proxy?url=' + encodeURIComponent(original_url), { type: 'GET'
       }).then(function(data) {
         return data.data;
-      });
+      }, function(err) { if(err && typeof err === 'object') { err.from_proxy = true; } return RSVP.reject(err); }); // ask_server_to_fetch
     }
     return get_data_url.then(function(data_url) {
       remote_upload.data_url = data_url;
@@ -3395,8 +3395,16 @@ contentGrabbers.reopen({
   // PUT with no answer once more (utils/extras.js, the status 0 branch), and retrying at two layers
   // multiplies requests. Never offline or after a 4xx. Resolves with the record either way;
   // picture_not_saved says whether the picture is still missing.
-  ask_server_to_fetch: function(record) {
+  ask_server_to_fetch: function(record, upload_err) {
     var _this = this;
+    // The proxy that read the picture for the device runs on the server; when it refused the
+    // address (a 4xx: not an image, missing, too large), the server's own fetch would fail too,
+    // after its answer had already put the outside address in url. Not saved, without asking.
+    var proxy_status = upload_err && upload_err.from_proxy && ((upload_err.fakeXHR && upload_err.fakeXHR.status) || upload_err.status);
+    if(proxy_status >= 400 && proxy_status < 500) {
+      record.set('picture_not_saved', true);
+      return RSVP.resolve(record);
+    }
     var attempt = function(n) {
       return persistenceService.ajax('/api/v1/images/' + record.get('id'), {type: 'PUT', data: {image: {}}}).then(null, function(err) {
         var status = err && ((err.fakeXHR && err.fakeXHR.status) || err.status);

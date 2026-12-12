@@ -114,3 +114,21 @@ fetch sent to the real local Rails. 4 of 4 pass after two findings:
   after 500 ms (`utils/extras.js:361-376`), so 3 tries became 6 requests. Changed: the app retries only after a 5xx;
   no answer is left to the ajax layer (2 requests in all). Unit tests updated to match: a 500 then 503 is retried;
   offline, no answer and a 422 are not.
+
+## Adversarial review of the fix (2026-12-11, at 6690bad20)
+
+No Critical or High. Each finding checked against the code before acting:
+
+- **Medium, CONFIRMED, fixed: no notice when the server cannot read the address.** The PUT answer always carries the
+  address as `url` (`check_for_pending` copies it before any fetch), so a failed server fetch looked saved and kept the
+  outside address. The device read goes through the server's proxy (`search_controller.rb` proxy: 400 for a non-image or
+  a failed download, 504 for a timeout), so a proxy 4xx means the server cannot fetch it either. Now: the proxy failure
+  is tagged (`from_proxy`, `upload_saved_record`), and `ask_server_to_fetch` marks the picture not saved without asking
+  the server after a 4xx; after a 504 or no answer it still asks.
+- **Medium, CONFIRMED, fixed: Save while the fallback ran saved the board without the picture.** Both pick paths finish
+  their token 'landed' (drop `content-grabbers.js:635`, Button Settings `:1763`), so `save_after_media` never called
+  `failed()`. Now `land_media_in_snapshots` keeps the landing's image on the token, and `finish_pending_media` counts a
+  'landed' picture with `picture_not_saved` as 'failed': Save says the picture did not upload and stays in edit mode.
+- **Low, CONFIRMED, fixed: test gaps.** Asserted the PUT's URL and empty body; added a Try again that fails again (the
+  button must be enabled). Not changed: the `err.offline` part of the retry check is never what decides (an offline
+  answer has no status, so `status >= 500` is already false); it stays as a readable guard, untested on its own.

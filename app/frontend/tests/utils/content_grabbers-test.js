@@ -1171,7 +1171,7 @@ describe("contentGrabbers", function() {
       // opts.form: push an upload form for the created id; opts.upload: makes upload_to_remote's answer;
       // opts.server_fetch: answers the PUT that asks the server to fetch the picture (default: a 404, no retry)
       var setup = function(url, response, opts) {
-        var res = {uploads: [], server_fetches: []};
+        var res = {uploads: [], server_fetches: [], server_fetch_urls: []};
         if(opts.form) {
           pushed_ids.push(response.image.id);
           window.lingoLinqExtras.upload_params_by_id[response.image.id] = {a: 2};
@@ -1179,10 +1179,11 @@ describe("contentGrabbers", function() {
         var ajax = persistence.ajax;
         stub(persistence, 'ajax', function(req) {
           if(req === '/api/v1/search/proxy?url=' + encodeURIComponent(url)) {
-            return RSVP.resolve({data: 'data:image/png;base64,AAAA'});
+            return opts.proxy ? opts.proxy() : RSVP.resolve({data: 'data:image/png;base64,AAAA'});
           }
           if(String(req).indexOf('/api/v1/images/') === 0 && arguments[1] && arguments[1].type === 'PUT') {
             res.server_fetches.push(arguments[1]);
+            res.server_fetch_urls.push(req);
             return opts.server_fetch ? opts.server_fetch(res.server_fetches.length) : RSVP.reject({fakeXHR: {status: 404}});
           }
           return ajax.apply(this, arguments);
@@ -1312,6 +1313,8 @@ describe("contentGrabbers", function() {
         runs(function() {
           expect(res.error).toEqual(undefined);
           expect(net.server_fetches.length).toEqual(1);
+          expect(net.server_fetch_urls).toEqual(['/api/v1/images/1_9227']);
+          expect(net.server_fetches[0].data).toEqual({image: {}});
           expect(res.record && res.record.get('url')).toEqual(url);
           expect(res.record && res.record.get('pending')).toEqual(false);
           expect(res.record && res.record.get('picture_not_saved')).toEqual(false);
@@ -1333,6 +1336,37 @@ describe("contentGrabbers", function() {
           expect(waits).toEqual([0, 1]);
           expect(res.record && res.record.get('pending')).toEqual(true);
           expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
+        });
+      });
+
+      // The picture proxy runs on the server: when it refuses the address, the server cannot fetch it either.
+      it("does not ask the server when the picture proxy refused the address", function() {
+        var url = 'https://example.com/by-url-9.png';
+        var net = setup(url, {image: {id: '1_9240', url: null, pending: true, content_type: 'image/png'}},
+          {form: true, upload: function() { return RSVP.resolve({confirmed: true, url: 'https://uploads.example.com/9240.png'}); },
+           proxy: function() { return RSVP.reject({fakeXHR: {status: 400}}); }});
+        var res = save(url);
+        waitsFor(function() { return res.done; });
+        runs(function() {
+          expect(res.error).toEqual(undefined);
+          expect(net.uploads.length).toEqual(0);
+          expect(net.server_fetches.length).toEqual(0);
+          expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
+        });
+      });
+
+      it("asks the server when the picture proxy did not answer", function() {
+        var url = 'https://example.com/by-url-10.png';
+        var net = setup(url, {image: {id: '1_9241', url: null, pending: true, content_type: 'image/png'}},
+          {form: true, upload: function() { return RSVP.resolve({confirmed: true, url: 'https://uploads.example.com/9241.png'}); },
+           proxy: function() { return RSVP.reject({fakeXHR: {status: 504}}); },
+           server_fetch: function() { return RSVP.resolve({image: {id: '1_9241', url: url, pending: false}}); }});
+        var res = save(url);
+        waitsFor(function() { return res.done; });
+        runs(function() {
+          expect(net.server_fetches.length).toEqual(1);
+          expect(res.record && res.record.get('url')).toEqual(url);
+          expect(res.record && res.record.get('picture_not_saved')).toEqual(false);
         });
       });
 

@@ -77,6 +77,9 @@ export function finish_pending_media(token, outcome) {
   token.done = true;
   live.delete(token);
   outcome = outcome || 'landed';
+  // A picture that landed on the button but is still not stored (services/content-grabbers.js
+  // ask_server_to_fetch) did not upload: Save says so instead of saving a board that loses it.
+  if(outcome === 'landed' && token.image && emberGet(token.image, 'picture_not_saved') === true) { outcome = 'failed'; }
   // A lookup the person did not start (the automatic symbol) failing is not a failed upload: its
   // errors are silent by design (utils/edit_manager.js lucky_symbols), so it is not counted.
   var counted = !(outcome === 'failed' && token.kind !== 'user');
@@ -137,6 +140,7 @@ var MEDIA_KEYS = ['image', 'image_id', 'image_url', 'local_image_url', 'sound', 
 export function land_media_in_snapshots(manager, id, options) {
   var token = options && options._media_landing;
   if(!token) { return false; }
+  if(options.image) { token.image = options.image; } // for finish_pending_media
   var changes = {};
   MEDIA_KEYS.forEach(function(key) {
     if(Object.prototype.hasOwnProperty.call(options, key)) { changes[key] = options[key]; }

@@ -96,6 +96,19 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
     assert.dom('.auto-symbol-status').doesNotExist();
   });
 
+  test('a Try again that fails too keeps the message and can be pressed again', async function(assert) {
+    var image = EmberObject.create({ id: '1_9232', picture_not_saved: true });
+    var fetches = 0;
+    window.cg.ask_server_to_fetch = function(img) { fetches++; return Promise.resolve(img); };
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: image }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    await click('.auto-symbol-status button');
+    assert.dom('.auto-symbol-status').includesText("Picture not saved");
+    assert.dom('.auto-symbol-status button').isNotDisabled();
+    await click('.auto-symbol-status button');
+    assert.strictEqual(fetches, 2);
+  });
+
   test('a picture that is saved shows nothing', async function(assert) {
     this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: EmberObject.create({ id: '1_9231', picture_not_saved: false }) }));
     await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
