@@ -154,9 +154,8 @@
       {{#if this.recordingBrowserSoundHint}}
         <p class="la-contact-form__hint" role="status">{{this.recordingBrowserSoundHint}}</p>
       {{/if}}
-      {{#if this.recordingUploading}}
-        <p class="la-contact-form__hint" aria-live="polite">{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}</p>
-      {{/if}}
+      {{!-- Announced here and shown on the Send button: a visible line here pushed Send down as it was clicked (KAN-258). --}}
+      <p class="sr-only" aria-live="polite">{{#if this.recordingUploading}}{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}{{/if}}</p>
       {{#if this.recordingError}}
         <p class="la-contact-form__field-error" role="alert">{{this.recordingError}}</p>
       {{/if}}
@@ -180,8 +179,12 @@
     {{else}}
       <LinkTo @route="support" class="la-btn la-btn--ghost">{{t "Go to Support" key="faq_cta_support"}}</LinkTo>
     {{/if}}
-    <button disabled={{this.disabled}} type="button" class="la-btn la-btn--primary" {{on "click" this.onSubmitFeedback}}>
-      {{#if this.disabled}}
+    <button disabled={{or this.disabled this.sentConfirmation}} type="button" class="la-btn la-btn--primary" {{on "click" this.onSubmitFeedback}}>
+      {{#if this.sentConfirmation}}
+        {{t "Sent. Thank you!" key="beta_feedback_sent_button"}}
+      {{else if this.recordingUploading}}
+        {{t "Uploading recording..." key="beta_feedback_recording_uploading"}}
+      {{else if this.disabled}}
         {{t "Sending..." key="sending"}}
       {{else}}
         {{t "Send beta feedback" key="beta_feedback_submit"}}

@@ -724,7 +724,7 @@ export default Component.extend({
         modal.success(i18n.t('beta_feedback_sent', "Thank you! Your beta feedback was sent."));
         const onSuccess = _this.get('onSubmitSuccess');
         if (onSuccess) {
-          onSuccess();
+          _this._confirmSent(onSuccess); // the drawer says "Sent" before it closes (KAN-258)
         }
       }, function(xhr) {
         _this.set('error', true);
@@ -747,5 +747,34 @@ export default Component.extend({
         modal.error(detail);
       });
     }
+  },
+
+  // KAN-258: the drawer used to close in the same step as the "Thank you" toast, so nothing in it showed the
+  // click had worked. The Send button now reads "Sent. Thank you!" for a moment, then the caller closes it.
+  sentConfirmation: false,
+  sentConfirmationMs: 1500,
+  _sentTimer: null,
+
+  _confirmSent(onSuccess) {
+    this.set('sentConfirmation', true);
+    const waiting = sentWaiter.beginAsync(); // settled() in tests waits for the close, so it never lands in a later test
+    this._sentTimer = { waiting: waiting, handle: setTimeout(() => {
+      this._sentTimer = null;
+      sentWaiter.endAsync(waiting);
+      if (this.isDestroyed || this.isDestroying) { return; }
+      this.set('sentConfirmation', false); // the drawer is hidden, not destroyed: its next opening starts fresh
+      onSuccess();
+    }, this.get('sentConfirmationMs')) };
+  },
+
+  willDestroy() {
+    this._super(...arguments);
+    if (this._sentTimer) {
+      clearTimeout(this._sentTimer.handle);
+      sentWaiter.endAsync(this._sentTimer.waiting);
+      this._sentTimer = null;
+    }
   }
 });
+import { buildWaiter } from '@ember/test-waiters'; // at the end so no baselined lint row shifts (.eslint-todo)
+const sentWaiter = buildWaiter('beta-feedback-form:sent-confirmation');
