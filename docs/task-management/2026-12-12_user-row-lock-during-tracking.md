@@ -72,3 +72,25 @@ Mutation that must turn it red: call `expire_deep_shared_lists!` directly again.
 
 - Proving the lock holder with `pg_locks` during a real sign-up would need a write on staging; not done.
 - Production (lingolinq-prod) logs not read: starter-job duration and `users` timeouts there are unknown.
+
+## Result
+
+- Fix: `app/models/concerns/upstream_downstream.rb` `save_tracked_downstream` runs `expire_deep_shared_lists!` inside
+  `ActiveRecord.after_all_transactions_commit`. Comment at `sharing.rb:62-66` corrected (the update does lock the row).
+- Red first: the new spec's "only after the board save commits" example failed before the fix (1 `UPDATE "users"`
+  inside the transaction). Green after.
+- Falsified: put the direct call back, the example went red (`got: 1`), restored from my own copy; tree clean.
+- Wider run: `upstream_downstream_spec`, `board_spec`, `board_downstream_button_set_spec`, `relinking_spec`,
+  `sharing_spec`, `board_caching_spec`: 601 examples, 0 failures, 5 pending (existing). Includes the existing
+  "expires the lists when a deferred tracking write lands", so the expiry still runs under transactional fixtures.
+- Trace to the read: the lists are read by `Board.all_shared_board_ids_for` against `boards_updated_at`
+  (`sharing.rb` comment at `:59-60`); the expiry now lands after the tracked write is visible to other connections,
+  which is the order `upstream_downstream.rb:211-213` asks for.
+
+## Not covered
+
+- The 9-minute inline button-set build inside the star save (P8) is unchanged: the transaction is still long, it just
+  no longer holds a user row. Separate fix.
+- `User#registration_code` still saves on a GET (`user.rb:403-409`). With the lock gone that save is fast; left as is.
+- The starter-copy path is covered by the mechanism test, not an end-to-end spec of `like_library_copy!`. Staging
+  recheck after deploy: change a password within a minute of sign-up; expect a quick 200.
