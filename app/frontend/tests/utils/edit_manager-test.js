@@ -1598,15 +1598,18 @@ describe('editManager', function() {
           tile(0).setProperties({level_style: 'basic', hidden_level: 3});
           editManager.clear_button(1);
           record_level_form_basis(tile(0));
+          // Save leaves out an empty button; the cell is filled again before Save.
+          editManager.change_button(1, {label: 'kiwi'});
+          expect(saved(0).label).toEqual('kiwi');
           expect(saved(0).level_modifications).toEqual(null);
         });
 
         it("the paint tool's Clear All Level Settings clears a level chosen in Button Settings", function() {
           start();
           tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
-          editManager.paint_mode = {level: 'clear', paint_id: 1};
+          editManager.set_paint_mode('level', 'clear', NaN); // what the paint-level dialog sends (components/paint-level.js)
           editManager.paint_button(1);
-          editManager.paint_mode = null;
+          editManager.clear_paint_mode();
           expect(saved(0).level_modifications).toEqual(null);
         });
       });
