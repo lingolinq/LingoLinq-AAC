@@ -423,4 +423,76 @@ describe UpstreamDownstream, :type => :model do
       expect(b.instance_variable_get('@skip_post_process')).to eq(false)
     end
   end
+
+  # The users row moved by expire_deep_shared_lists! (an UPDATE, so a Postgres row lock) must not be
+  # written inside the transaction that saves the board. A star save of a new user's starter copy
+  # builds the button set inline (board.rb post_process) and tracks every downstream board in that one
+  # transaction, so the author's row stayed locked for minutes and every write to it timed out.
+  describe "save_tracked_downstream and the users row" do
+    self.use_transactional_tests = false
+
+    before(:each) do
+      @pre_user_ids = User.pluck(:id)
+      @pre_board_ids = Board.pluck(:id)
+    end
+
+    after(:each) do
+      return unless @pre_user_ids && @pre_board_ids
+      Board.where.not(id: @pre_board_ids).delete_all
+      User.where.not(id: @pre_user_ids).delete_all
+      Worker.flush_queues
+    end
+
+    def tracked_board_with_new_downstream
+      author = User.create
+      b = Board.create(:user => author)
+      b2 = Board.create(:user => author)
+      Worker.flush_queues
+      User.where(id: author.id).update_all(boards_updated_at: 1.hour.ago)
+      b.reload
+      b.settings['downstream_board_ids'] = [b2.global_id]
+      [author, b]
+    end
+
+    def users_updates_during
+      updates = []
+      sub = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+        updates << payload[:sql] if payload[:sql] =~ /\AUPDATE "users"/
+      end
+      yield updates
+    ensure
+      ActiveSupport::Notifications.unsubscribe(sub)
+    end
+
+    it "moves the author's boards_updated_at only after the board save commits" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      inside = nil
+      users_updates_during do |updates|
+        Board.transaction do
+          expect(b.save_tracked_downstream).to eq(true)
+          inside = updates.length
+        end
+      end
+      expect(inside).to eq(0)
+      expect(User.find(author.id).boards_updated_at).to be > before_stamp
+    end
+
+    it "does not move it when the board save rolls back" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      Board.transaction do
+        b.save_tracked_downstream
+        raise ActiveRecord::Rollback
+      end
+      expect(User.find(author.id).boards_updated_at).to eq(before_stamp)
+    end
+
+    it "still moves it at once outside a transaction" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      expect(b.save_tracked_downstream).to eq(true)
+      expect(User.find(author.id).boards_updated_at).to be > before_stamp
+    end
+  end
 end
