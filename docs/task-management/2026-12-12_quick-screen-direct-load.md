@@ -38,15 +38,25 @@ Verdict: ship, three Low findings (report `/tmp/claude-1000/s/909682524579/scrat
 be cleared). Re-checked and applied:
 - **Wrong cause in the first lesson.** The router never reads `RESERVED_ROUTES` (only user-name generation and rename
   do); the 404 came from no Rails route having that three-segment shape. Lesson, route comment and this log corrected.
-- **Open issue #1360 is this bug.** It asks for a request spec. A request spec here renders the layout, which needs
-  the built Ember assets (`couldn't find file 'vendor.js'` in `log/test.log`), so it 500s in an RSpec run without a
-  frontend build; routing specs pin the fallback instead, as `spec/routing/classic_board_routes_spec.rb` does.
+- **Open issue #1360 is this bug.** It asks for a request spec: added (`spec/requests/app_page_direct_load_spec.rb`,
+  see round 2 below), next to the routing specs.
 - **Same root cause, folded in (Rule #0.16): a board search for a word with a dot 404s on reload** (`/search/en/Dr.`,
   staging curl, 2026-12-11). `search/:query` and `search/:locale/:query` now allow dots (`:query => /[^\/]+/`,
   `format: false`). Red first against the old routes (1 failure), green after.
 - Not changed (report only): `/modern-dashboard/boards/new` (no app link) and `/<user>/<board>/stats` (no route file,
   template or links; a dead Ember route) also 404 on reload.
 
-Runs: `spec/routing` 4 new examples green; `spec/routing` plus `boards_controller_spec`: the 9 `render_views` failures
-in `boards_controller_spec` are the same with develop's own `config/routes.rb` (38 examples, 9 failures), so they come
-from the missing local Ember build, not this change.
+Runs: `spec/routing` 4 new examples green. (The 9 `render_views` failures first seen in `boards_controller_spec` were
+the missing asset placeholders in a fresh worktree; see round 2.)
+
+## Review round 2 (2026-12-12)
+
+Verdict: ship, one Low (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-evalroute-round2.md`, may be
+cleared): my claim that a request spec can't run without a frontend build was wrong. CI runs
+`bundle exec rails extras:assert_js` before RSpec (`.github/workflows/ci.yml:160-161`), which writes the asset
+placeholders. Ran it here (gitignored files only); with it, `boards_controller_spec`'s 9 `render_views` examples pass.
+Changes: added the request spec #1360 asked for (Quick Screen page and dotted searches return 200 with the app page;
+red against develop's routes, 2 of 3; green after); corrected the lesson; dropped `format: false`, which the review
+showed is redundant (the `:query` constraint is what fixes it), and the route comment now credits the constraint.
+Runs: `spec/routing`, the request spec and `boards_controller_spec`: 59 examples, 0 failures, 1 pending (existing).
+Two review rounds done (CLAUDE.md default).

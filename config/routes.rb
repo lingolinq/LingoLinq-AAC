@@ -109,9 +109,10 @@ LingoLinq::Application.routes.draw do
 
   get 'profile' => ember_handler
   get 'profile/:user_id/:profile_id' => ember_handler
-  # A typed word can end in a dot ("Dr."); without format: false Rails reads it as a format and 404s.
-  get 'search/:query' => ember_handler, :constraints => {:query => /[^\/]+/}, :format => false
-  get 'search/:locale/:query' => ember_handler, :constraints => {:query => /[^\/]+/}, :format => false
+  # A typed word can contain a dot ("Dr."). The default segment pattern stops at a dot (it starts an
+  # optional format), so without this constraint the URL matched no route and 404ed.
+  get 'search/:query' => ember_handler, :constraints => {:query => /[^\/]+/}
+  get 'search/:locale/:query' => ember_handler, :constraints => {:query => /[^\/]+/}
   get 'setup' => ember_handler
   get 'database' => ember_handler
   get 'system-settings' => ember_handler
