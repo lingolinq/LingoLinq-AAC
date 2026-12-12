@@ -1318,13 +1318,13 @@ describe("contentGrabbers", function() {
         });
       });
 
-      it("tries the server fetch again after no answer or a 5xx, then marks the picture not saved", function() {
+      it("tries the server fetch again after a 5xx, then marks the picture not saved", function() {
         var url = 'https://example.com/by-url-7.png';
         var waits = [];
         stub(contentGrabbers, 'server_fetch_wait', function(n) { waits.push(n); return RSVP.resolve(); });
         var net = setup(url, {image: {id: '1_9228', url: null, pending: true, content_type: 'image/png'}},
           {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
-           server_fetch: function(n) { return RSVP.reject(n === 1 ? {fakeXHR: {status: 0}} : {fakeXHR: {status: 503}}); }});
+           server_fetch: function(n) { return RSVP.reject(n === 1 ? {fakeXHR: {status: 500}} : {fakeXHR: {status: 503}}); }});
         var res = save(url);
         waitsFor(function() { return res.done; });
         runs(function() {
@@ -1336,19 +1336,22 @@ describe("contentGrabbers", function() {
         });
       });
 
-      it("does not try the server fetch again after a 4xx or when offline", function() {
-        var url = 'https://example.com/by-url-8.png';
-        var waits = [];
-        stub(contentGrabbers, 'server_fetch_wait', function(n) { waits.push(n); return RSVP.resolve(); });
-        var net = setup(url, {image: {id: '1_9229', url: null, pending: true, content_type: 'image/png'}},
-          {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
-           server_fetch: function() { return RSVP.reject({offline: true, error: "not online"}); }});
-        var res = save(url);
-        waitsFor(function() { return res.done; });
-        runs(function() {
-          expect(net.server_fetches.length).toEqual(1);
-          expect(waits).toEqual([]);
-          expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
+      // No answer is sent once more by the ajax layer itself (utils/extras.js), so not again here.
+      [{offline: true, error: "not online"}, {fakeXHR: {status: 0}}, {fakeXHR: {status: 422}}].forEach(function(answer, idx) {
+        it("does not try the server fetch again when offline, after no answer, or after a 4xx (" + idx + ")", function() {
+          var url = 'https://example.com/by-url-8-' + idx + '.png';
+          var waits = [];
+          stub(contentGrabbers, 'server_fetch_wait', function(n) { waits.push(n); return RSVP.resolve(); });
+          var net = setup(url, {image: {id: '1_929' + idx, url: null, pending: true, content_type: 'image/png'}},
+            {form: true, upload: function() { return RSVP.reject({error: "upload failed"}); },
+             server_fetch: function() { return RSVP.reject(answer); }});
+          var res = save(url);
+          waitsFor(function() { return res.done; });
+          runs(function() {
+            expect(net.server_fetches.length).toEqual(1);
+            expect(waits).toEqual([]);
+            expect(res.record && res.record.get('picture_not_saved')).toEqual(true);
+          });
         });
       });
     });

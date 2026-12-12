@@ -3380,7 +3380,7 @@ capabilities.data_uri_to_blob = function(uri) {
   return null;
 };
 
-// ask_server_to_fetch: three tries at most, waits drawn from 0-1 s, then 0-2 s
+// ask_server_to_fetch, after a 5xx: three tries at most, waits drawn from 0-1 s, then 0-2 s
 var SERVER_FETCH_ATTEMPTS = 3;
 var SERVER_FETCH_WAIT_BASE_MS = 1000;
 var SERVER_FETCH_WAIT_CAP_MS = 4000;
@@ -3390,16 +3390,17 @@ contentGrabbers.reopen({
   // the address (settings['pending_url']), and a save of the record by its editor makes the server
   // fetch the picture itself (uploadable.rb check_for_pending, images_controller.rb update); its
   // answer carries the address as url. A repeat answers the same; one made before the server's
-  // fetch runs schedules that fetch again, which stores the same file. Tried again with capped,
-  // fully jittered backoff, only when a later try can
-  // succeed (no answer, or a 5xx), never offline or after a 4xx. Resolves with the record either
-  // way; picture_not_saved says whether the picture is still missing.
+  // fetch runs schedules that fetch again, which stores the same file. After a 5xx it is tried
+  // again with capped, fully jittered backoff. Not after no answer: the ajax layer already sends a
+  // PUT with no answer once more (utils/extras.js, the status 0 branch), and retrying at two layers
+  // multiplies requests. Never offline or after a 4xx. Resolves with the record either way;
+  // picture_not_saved says whether the picture is still missing.
   ask_server_to_fetch: function(record) {
     var _this = this;
     var attempt = function(n) {
       return persistenceService.ajax('/api/v1/images/' + record.get('id'), {type: 'PUT', data: {image: {}}}).then(null, function(err) {
         var status = err && ((err.fakeXHR && err.fakeXHR.status) || err.status);
-        var may_succeed_later = !(err && err.offline) && (!status || status >= 500);
+        var may_succeed_later = !(err && err.offline) && status >= 500;
         if(may_succeed_later && n + 1 < SERVER_FETCH_ATTEMPTS) {
           return _this.server_fetch_wait(n).then(function() {
             // a torn-down app (tests) does not send another request

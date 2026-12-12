@@ -38,7 +38,8 @@ picture (one PUT of the image) instead of re-running the client upload from the 
   (https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter,
   https://docs.aws.amazon.com/wellarchitected/latest/framework/rel05-bp03.md).
 
-So: on a failed client upload, PUT the image so the server fetches it. Retry that PUT with capped backoff and full jitter, not on a 4xx. Only when every
+So: on a failed client upload, PUT the image so the server fetches it. Retry that PUT with capped backoff and full jitter, only after a 5xx (see "Browser check" below for why not after no
+answer), never on a 4xx. Only when every
 attempt fails: the "Picture not saved" notice with a secondary Try again in both views. This replaces the 11-29
 device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api/image.rb`.
 
@@ -100,3 +101,16 @@ device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api
   Restored from copies. The PUT fake first matched one record id, so test 5's second record reached the real
   network (2.2 s); it now matches any image PUT.
 - `lint:js:ci`: no new findings from this branch; template lint clean; `i18n_generator.rb --dry-run` 0 dups.
+
+## Browser check (Playwright, local stack, 2026-12-11)
+
+`e2e/web-picture-fetch.spec.js` (project `web-picture-fetch`, save-waits' synthetic users): a web address dropped on
+a button in Modern and in Basic, the bucket POST failed on purpose, the picture proxy answered by the test, the server
+fetch sent to the real local Rails. 4 of 4 pass after two findings:
+
+- **An SVG never takes the device upload.** The first address was an SVG; the server always fetches SVGs itself to
+  sanitize them (`uploadable.rb` `requires_server_sanitized_upload?`), so no failure path ran. The spec uses a PNG.
+- **Retries were stacked two layers deep.** The app's ajax layer already resends a POST or PUT with no answer once,
+  after 500 ms (`utils/extras.js:361-376`), so 3 tries became 6 requests. Changed: the app retries only after a 5xx;
+  no answer is left to the ajax layer (2 requests in all). Unit tests updated to match: a 500 then 503 is retried;
+  offline, no answer and a 422 are not.
