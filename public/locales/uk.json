@@ -790,6 +790,7 @@
   "board_offline_title": "Недоступно офлайн [[ Not available offline",
   "trying_again": "Спробуй знову... [[ Trying again...",
   "try_again": "Спробуйте ще раз [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "possible_upstream_boards": "Дошки, які можуть посилатися тут: [[ Boards that may link here:",
   "versions_explanation": "Ось список усіх випадків, коли ця дошка змінювалася, і хто вніс зміни: [[ Here's a listing of all the times this board has changed, and who made the change:",
   "rollback_to_version_before": "Відкат останньої версії раніше (обмежено останніми 6 місяцями): [[ Roll back newest version before (limited to last 6 months):",

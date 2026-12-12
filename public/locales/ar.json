@@ -790,6 +790,7 @@
   "board_offline_title": "غير متوفر في وضع عدم الاتصال بالإنترنت [[ Not available offline",
   "trying_again": "المحاولة مرة اخرى... [[ Trying again...",
   "try_again": "حاول ثانية [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "grid_size_suggestion_prompt": "يحتوي نمط اللوحة هذا على أحجام شبكية متعددة. أثناء اختيار حجم الشبكة، حاول التركيز على أصغر الأزرار التي يمكن للمستخدم الضغط عليها بشكل موثوق، بدلاً من القلق بشأن إظهار عدد كبير جدًا من الأزرار. يمكن \"إيقاف\" الشبكة ذات الأزرار المتعددة لإظهار عدد أقل من الأزرار بسهولة أكبر من إمكانية تعديل الشبكة ذات الأزرار القليلة لإضافة المزيد من الأزرار لاحقًا. [[ This board style has multiple grid sizes. As you choose a grid size, try to focus on the smallest buttons that the user can reliably hit, rather than worrying about showing too many buttons. A many-button grid can be \"turned down\" to show fewer buttons more easily than a few-button grid can be adjusted to add more buttons later.",
   "possible_upstream_boards": "اللوحات التي يمكن ربطها هنا: [[ Boards that may link here:",
   "versions_explanation": "فيما يلي قائمة بجميع الأوقات التي تغير فيها هذا المنتدى، ومن قام بالتغيير: [[ Here's a listing of all the times this board has changed, and who made the change:",

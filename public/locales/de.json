@@ -790,6 +790,7 @@
   "board_offline_title": "Offline nicht verfügbar [[ Not available offline",
   "trying_again": "Versuch es nochmal... [[ Trying again...",
   "try_again": "Versuch es noch einmal [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "possible_upstream_boards": "Boards, die hier verlinken können: [[ Boards that may link here:",
   "versions_explanation": "Hier ist eine Liste aller Zeiten, in denen sich dieses Board geändert hat, und wer die Änderung vorgenommen hat: [[ Here's a listing of all the times this board has changed, and who made the change:",
   "rollback_to_version_before": "Zurücksetzen der neuesten Version zuvor (begrenzt auf die letzten 6 Monate): [[ Roll back newest version before (limited to last 6 months):",

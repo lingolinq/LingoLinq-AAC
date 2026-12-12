@@ -17,6 +17,7 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
   hooks.beforeEach(function() {
     this.looked_up = [];
     this.original_lucky = editManager.lucky_symbol;
+    this.original_fetch = window.cg.ask_server_to_fetch;
     editManager.lucky_symbol = (id) => { this.looked_up.push(id); };
     this.tile_clicks = 0;
     this.set('tileClick', () => { this.tile_clicks++; });
@@ -24,6 +25,7 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
 
   hooks.afterEach(function() {
     editManager.lucky_symbol = this.original_lucky;
+    window.cg.ask_server_to_fetch = this.original_fetch;
   });
 
   test('a failed lookup says so and offers Try again, which looks the word up again', async function(assert) {
@@ -67,6 +69,50 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
     assert.dom('.auto-symbol-status').includesText("No picture found");
     assert.dom('.auto-symbol-status').doesNotIncludeText("failed");
     assert.dom('.auto-symbol-status button').doesNotExist();
+  });
+
+  /* F3. A picture picked by web address that never reached the server's storage carries
+   * picture_not_saved (services/content-grabbers.js ask_server_to_fetch). Try again asks the
+   * server to fetch it; the message goes once the picture is saved. */
+  test('a picture not saved says so, and Try again asks the server to fetch it', async function(assert) {
+    var image = EmberObject.create({ id: '1_9230', picture_not_saved: true });
+    var fetches = [];
+    var answer = null;
+    window.cg.ask_server_to_fetch = function(img) {
+      fetches.push(img);
+      return new Promise(function(resolve) { answer = resolve; });
+    };
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: image }));
+    await render(hbs`<div {{on "click" this.tileClick}}><AutoSymbolStatus @button={{this.button}} /></div>`);
+    assert.dom('.auto-symbol-status').includesText("Picture not saved");
+    await click('.auto-symbol-status button');
+    assert.deepEqual(fetches, [image]);
+    assert.strictEqual(this.tile_clicks, 0, 'the click does not reach the tile');
+    assert.dom('.auto-symbol-status button').isDisabled('no second request while one runs');
+    assert.deepEqual(this.looked_up, [], 'not a symbol lookup');
+    set(image, 'picture_not_saved', false);
+    answer(image);
+    await settled();
+    assert.dom('.auto-symbol-status').doesNotExist();
+  });
+
+  test('a Try again that fails too keeps the message and can be pressed again', async function(assert) {
+    var image = EmberObject.create({ id: '1_9232', picture_not_saved: true });
+    var fetches = 0;
+    window.cg.ask_server_to_fetch = function(img) { fetches++; return Promise.resolve(img); };
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: image }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    await click('.auto-symbol-status button');
+    assert.dom('.auto-symbol-status').includesText("Picture not saved");
+    assert.dom('.auto-symbol-status button').isNotDisabled();
+    await click('.auto-symbol-status button');
+    assert.strictEqual(fetches, 2);
+  });
+
+  test('a picture that is saved shows nothing', async function(assert) {
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: EmberObject.create({ id: '1_9231', picture_not_saved: false }) }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    assert.dom('.auto-symbol-status').doesNotExist();
   });
 
   test('nothing shows without a status, and the message follows the status', async function(assert) {
