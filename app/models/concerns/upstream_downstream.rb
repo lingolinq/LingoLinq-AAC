@@ -228,7 +228,12 @@ module UpstreamDownstream
           board.expire_deep_shared_lists!
         rescue => e
           Rails.logger.warn("expire_deep_shared_lists! failed after commit for board #{board.global_id}: #{e.class}")
-          board.schedule(:expire_deep_shared_lists!)
+          begin
+            board.schedule(:expire_deep_shared_lists!)
+          rescue => schedule_error
+            # Scheduling needs Redis too; when it is down, the list stays stale until its stamp next moves.
+            Rails.logger.warn("expire_deep_shared_lists! retry not scheduled for board #{board.global_id}: #{schedule_error.class}")
+          end
         end
       end
     end

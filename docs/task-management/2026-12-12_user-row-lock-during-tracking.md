@@ -117,3 +117,14 @@ may be cleared). Its three Low findings, each re-checked and applied here:
   `board_caching_spec`: 217 examples, 0 failures, 3 pending (existing).
 - Still open (P8, not this PR): the same star-save transaction locks the tracked board and button-set rows for
   minutes. Staging recheck after deploy: also edit the starter home board within the first minutes of a sign-up.
+
+## Review round 2 (2026-12-12)
+
+Verdict: ship, one Low (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-userlock-round2.md`, may be
+cleared). Confirmed: the retry job runs the real method, a deleted board is skipped, nothing loops, the log line
+carries only the board id and the error class, and `rescue => e` does not catch `Rack::Timeout` (it subclasses
+`Exception`). The Low: during a Redis outage the retry's own `schedule` raised out of the rescue. Fixed: the schedule
+call has its own rescue that logs the error class; the earlier example now raises `ActiveRecord::StatementInvalid`, and
+a new example has both the expiry and the schedule raise `Redis::CannotConnectError` and expects the committed save to
+stand. Falsified: without the inner rescue the new example is red. Group: 6 examples, 0 failures. The reviewer's 4
+leftover `remote_actions` rows in the local test database were deleted. Two review rounds done (CLAUDE.md default).

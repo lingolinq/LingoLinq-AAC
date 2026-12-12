@@ -489,11 +489,21 @@ describe UpstreamDownstream, :type => :model do
 
     it "retries the expiry in a job when it fails after the commit" do
       author, b = tracked_board_with_new_downstream
-      allow_any_instance_of(Board).to receive(:expire_deep_shared_lists!).and_raise(Redis::CannotConnectError)
+      allow_any_instance_of(Board).to receive(:expire_deep_shared_lists!).and_raise(ActiveRecord::StatementInvalid)
       expect {
         Board.transaction(requires_new: true) { b.save_tracked_downstream }
       }.not_to raise_error
       expect(Worker.scheduled?(Board, 'perform_action', {'id' => b.id, 'method' => 'expire_deep_shared_lists!', 'arguments' => []})).to eq(true)
+    end
+
+    it "does not fail the committed save when the retry cannot be scheduled either" do
+      author, b = tracked_board_with_new_downstream
+      allow_any_instance_of(Board).to receive(:expire_deep_shared_lists!).and_raise(Redis::CannotConnectError)
+      allow_any_instance_of(Board).to receive(:schedule).with(:expire_deep_shared_lists!).and_raise(Redis::CannotConnectError)
+      expect {
+        Board.transaction(requires_new: true) { b.save_tracked_downstream }
+      }.not_to raise_error
+      expect(Board.find(b.id).settings['downstream_board_ids']).to eq(b.settings['downstream_board_ids'])
     end
 
     # The real path: a star save of a copy whose button set was deferred (a starter copy) builds it
