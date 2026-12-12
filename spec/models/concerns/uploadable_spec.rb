@@ -481,12 +481,59 @@ describe Uploadable, :type => :model do
       expect(s.url).to eq(cdn_url)
     end
 
-    it "does not read large downloaded images when no CDN fallback is available" do
-      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
-      file = instance_double(File, size: Uploadable::DATA_URI_STORE_MAX_BYTES + 1)
-      expect(file).to receive(:rewind).once
-      expect(file).not_to receive(:read)
-      expect(s.store_downloaded_file_fallback!(file, 'http://example.com/huge.png')).to eq(false)
+    # F6 (Traci 2026-12-12, replacing "does not read large downloaded images when no CDN fallback is available",
+    # whose specification changed): a large downloaded still picture keeps a copy shrunk to fit
+    # DATA_URI_STORE_MAX_BYTES, within the decode budgets; a GIF or a picture past them keeps none.
+    describe "a stand-in for a large downloaded picture" do
+      before(:each) do
+        skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+        @dir = Dir.mktmpdir('f6-stand-in')
+      end
+      after(:each) { FileUtils.rm_rf(@dir) if @dir }
+
+      def picture_file(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        expect(File.size(path)).to be > Uploadable::DATA_URI_STORE_MAX_BYTES
+        File.open(path, 'rb')
+      end
+
+      it "keeps a copy shrunk to fit when no CDN fallback is available" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/jpeg', 'width' => 2400, 'height' => 1800 })
+        file = picture_file('photo.jpg', '-size', '2400x1800', 'plasma:fractal', '-quality', '95')
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/huge.jpg')).to eq(true)
+        expect(s.data).to start_with('data:image/jpeg;base64,')
+        bytes = Base64.strict_decode64(s.data.sub(/\Adata:[^,]*,/, ''))
+        expect(bytes.bytesize).to be <= Uploadable::DATA_URI_STORE_MAX_BYTES
+        expect([s.settings['width'], s.settings['height']].max).to be <= 1024
+        expect(s.settings['pending']).to eq(false)
+      end
+
+      it "tries smaller sizes until the copy fits" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+        # measured: palette copies of this are 1.3 MB at 1024, 0.7 MB at 768 and 0.35 MB at 512
+        file = picture_file('noisy.png', '-size', '1400x1400', 'plasma:fractal')
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/noisy.png')).to eq(true)
+        bytes = Base64.strict_decode64(s.data.sub(/\Adata:[^,]*,/, ''))
+        expect(bytes.bytesize).to be <= Uploadable::DATA_URI_STORE_MAX_BYTES
+        expect([s.settings['width'], s.settings['height']]).to eq([512, 512])
+      end
+
+      it "keeps no copy of a picture past the decode budget, without decoding it" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+        file = picture_file('poster.png', '-size', '5500x5000', 'gradient:red-blue', '-attenuate', '0.03', '+noise', 'Impulse')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/poster.png')).to eq(false)
+        expect(s.data).to eq(nil)
+      end
+
+      it "keeps no copy of a GIF, which keeps its outside address" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/gif' })
+        file = picture_file('anim.gif', '-size', '400x400', 'plasma:fractal', '-duplicate', '9', '-delay', '5')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/anim.gif')).to eq(false)
+        expect(s.data).to eq(nil)
+      end
     end
   end
 
@@ -1472,6 +1519,29 @@ describe Uploadable, :type => :model do
         Worker.flush_queues
         ButtonImage.retry_failed_uploads
         expect(upload_jobs(bi)).to eq([])
+      end
+    end
+
+    it "keeps a shrunk stand-in when the upload of a large outside photo fails, and retries from it" do
+      skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+      dir = Dir.mktmpdir('f6-e2e')
+      begin
+        path = File.join(dir, 'photo.jpg')
+        system('convert', '-size', '2400x1800', 'plasma:fractal', '-quality', '95', path, :out => File::NULL, :err => File::NULL)
+        expect(File.size(path)).to be > Uploadable::DATA_URI_STORE_MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'image/jpeg'}, body: File.binread(path)))
+        fail_post
+        bi.upload_to_remote('https://pics.example.com/photo.jpg')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.data).to start_with('data:image/jpeg;base64,')
+        expect(bi.upload_retry_at).to be_present
+        bi = age(bi, 2)
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq([Uploadable::UPLOAD_FROM_STORED_DATA_URI])
+      ensure
+        FileUtils.rm_rf(dir)
       end
     end
 

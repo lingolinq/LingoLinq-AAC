@@ -457,44 +457,92 @@ module Uploadable
   # cannot be made to fit) or :keep_outside (a GIF that cannot: it keeps loading from its address,
   # Traci 2026-12-12). The header is read with identify -ping, which decodes nothing.
   def shrink_large_picture!(file)
-    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h\n", file.path).to_s.lines.map(&:split).select { |f| f.length == 3 }
-    return :too_large if frames.empty?
-    format = frames[0][0].upcase
-    width, height = frames[0][1].to_i, frames[0][2].to_i
-    gif = format == 'GIF'
-    if gif
-      return :keep_outside if frames.sum { |f| f[1].to_i * f[2].to_i } > GIF_PIXEL_BUDGET
-    elsif format == 'JPEG'
-      return :too_large if width > JPEG_MAX_SIDE || height > JPEG_MAX_SIDE
-    elsif width * height > STILL_PIXEL_BUDGET
-      return :too_large
-    end
-    fit = "#{SHRINK_MAX_SIDE}x#{SHRINK_MAX_SIDE}>"
-    out = "#{file.path}-shrunk.#{gif ? 'gif' : format.downcase}"
-    args = if gif
-      ['convert', file.path, '-coalesce', '-resize', fit, '-layers', 'optimize', out]
-    elsif format == 'JPEG'
-      ['convert', '-define', "jpeg:size=#{SHRINK_MAX_SIDE * 2}x#{SHRINK_MAX_SIDE * 2}", file.path, '-resize', fit, '-strip', '-quality', '85', out]
-    else
-      ['convert', "#{file.path}[0]", '-resize', fit, '-strip', out]
-    end
-    ImageMagickRunner.run(*args)
+    header = picture_header(file.path)
+    return :too_large unless header
+    gif = header[:format] == 'GIF'
+    return(gif ? :keep_outside : :too_large) unless decode_affordable?(header)
+    out = "#{file.path}-shrunk.#{gif ? 'gif' : header[:format].downcase}"
+    ImageMagickRunner.run(*shrink_args(file.path, header, out, SHRINK_MAX_SIDE))
     unless File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
       return gif ? :keep_outside : :too_large
     end
+    replace_file_contents!(file, out)
+    :shrunk
+  ensure
+    FileUtils.rm_f(out) if out
+  end
+
+  # When the upload of a downloaded still picture over DATA_URI_STORE_MAX_BYTES fails, a copy shrunk to fit
+  # that limit is kept instead (store_downloaded_file_fallback!), so the picture shows from our own copy and
+  # the retry uploads it (F6, Traci 2026-12-12). Smaller sizes are tried until one fits; nil when none does,
+  # for a GIF (which keeps its outside address), or past the decode budgets.
+  STAND_IN_SIDES = [1024, 768, 512].freeze
+
+  def shrunk_stand_in(file)
+    path = file.respond_to?(:path) ? file.path : nil
+    return nil unless path
+    header = picture_header(path)
+    return nil unless header && header[:format] != 'GIF' && decode_affordable?(header)
+    STAND_IN_SIDES.each do |side|
+      out = "#{path}-stand-in-#{side}.#{header[:format].downcase}"
+      begin
+        ImageMagickRunner.run(*shrink_args(path, header, out, side, stand_in: true))
+        if File.exist?(out) && File.size(out) > 0 && File.size(out) <= DATA_URI_STORE_MAX_BYTES
+          size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{out}[0]").to_s.match(/\A(\d+) (\d+)/)
+          return [File.binread(out), size && size[1].to_i, size && size[2].to_i]
+        end
+      ensure
+        FileUtils.rm_f(out)
+      end
+    end
+    nil
+  end
+
+  # identify -ping reads the header only and decodes nothing: format, first-frame size and pixels over all
+  # frames, or nil when it is not a picture ImageMagick knows.
+  def picture_header(path)
+    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h\n", path).to_s.lines.map(&:split).select { |f| f.length == 3 }
+    return nil if frames.empty?
+    {format: frames[0][0].upcase, width: frames[0][1].to_i, height: frames[0][2].to_i,
+     pixels: frames.sum { |f| f[1].to_i * f[2].to_i }}
+  end
+
+  # Whether decoding it stays within the measured memory budgets above.
+  def decode_affordable?(header)
+    case header[:format]
+    when 'GIF' then header[:pixels] <= GIF_PIXEL_BUDGET
+    when 'JPEG' then header[:width] <= JPEG_MAX_SIDE && header[:height] <= JPEG_MAX_SIDE
+    else header[:width] * header[:height] <= STILL_PIXEL_BUDGET
+    end
+  end
+
+  # Fit side x side, every GIF frame kept; a JPEG decoded with a size hint. A stand-in is squeezed further:
+  # JPEG and WebP at quality 75, other stills to a 256-colour palette.
+  def shrink_args(path, header, out, side, stand_in: false)
+    fit = "#{side}x#{side}>"
+    case header[:format]
+    when 'GIF'
+      ['convert', path, '-coalesce', '-resize', fit, '-layers', 'optimize', out]
+    when 'JPEG'
+      ['convert', '-define', "jpeg:size=#{side * 2}x#{side * 2}", path, '-resize', fit, '-strip', '-quality', stand_in ? '75' : '85', out]
+    when 'WEBP'
+      ['convert', "#{path}[0]", '-resize', fit, '-strip', '-quality', stand_in ? '75' : '85', out]
+    else
+      ['convert', "#{path}[0]", '-resize', fit, '-strip'] + (stand_in ? ['-colors', '256'] : []) + [out]
+    end
+  end
+
+  def replace_file_contents!(file, path)
     file.rewind
     file.truncate(0)
-    file.write(File.binread(out))
+    file.write(File.binread(path))
     file.flush
     file.rewind
-    size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{out}[0]").to_s.match(/\A(\d+) (\d+)/)
+    size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{path}[0]").to_s.match(/\A(\d+) (\d+)/)
     if size
       self.settings['width'] = size[1].to_i
       self.settings['height'] = size[2].to_i
     end
-    :shrunk
-  ensure
-    FileUtils.rm_f(out) if out
   end
 
   # A GIF too large to store keeps loading from its address: shown, not pending, never retried.
@@ -599,10 +647,14 @@ module Uploadable
         self.settings['errored_pending_url'] = nil
         return true
       end
-      return false
+      stand_in = shrunk_stand_in(file)
+      return false unless stand_in
+      body, width, height = stand_in
+      self.settings['width'] = width if width
+      self.settings['height'] = height if height
+    else
+      body = file.read
     end
-
-    body = file.read
     return false if body.blank?
 
     ct = self.settings['content_type'].presence || 'application/octet-stream'

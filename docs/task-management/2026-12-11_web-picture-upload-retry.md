@@ -258,3 +258,20 @@ the outside address. NOT verified: production's libcurl version (bookworm, belie
   once the picture's data arrives (edit mode, after a reload or the board's next load).
 - Ember: auto-symbol-status 9/9, "an image saved by URL" 12/12, pending media 13/13; lint clean. Mutant check: with
   unit 4, in one build.
+
+## Unit 4: a shrunk stand-in when the upload of a large downloaded picture fails
+
+- `store_downloaded_file_fallback!` now keeps, for a still picture over 512 KB, a copy shrunk to fit (1024, then 768,
+  then 512 px; JPEG/WebP quality 75, other stills a 256-colour palette), within the same decode budgets. A GIF or a
+  picture past the budgets keeps no copy (GIFs keep their outside address and retry from it). The retry then uploads
+  the stand-in, not the original: the same 1024 px size every picture over 5 MB now gets, 3× what device uploads store.
+- The header read, budgets and shrink arguments are shared with unit 2 (`picture_header`, `decode_affordable?`,
+  `shrink_args`).
+- Test replaced with Traci's approval (2026-12-12, Rule #0.14): "does not read large downloaded images when no CDN
+  fallback is available" pinned "no copy over 512 KB", the specification this unit changes. Replaced by four tests:
+  a copy shrunk to fit, the size stepping (measured: 1.3 MB at 1024, 0.7 MB at 768, 0.35 MB at 512), no copy past the
+  decode budget (without decoding), no copy of a GIF. Plus an end-to-end: a failed upload of a large outside photo
+  keeps the stand-in and retries from it.
+- RSpec: related set 406 examples, 0 failures, 4 pending (existing). Falsified one at a time: no stand-in (3 red),
+  budget ignored (1), GIF allowed (1), fit unchecked (1), one size only (1). Unit 3's tile message, falsified in its
+  own build: with the check off, exactly its new test fails.
