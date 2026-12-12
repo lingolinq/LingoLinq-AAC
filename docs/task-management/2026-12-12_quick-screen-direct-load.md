@@ -24,3 +24,10 @@ app-page routes. Red test: `spec/routing/eval_routes_spec.rb` expects `/eval/qui
 route to `boards#index`. Mutation: remove the route line.
 
 Not changed: a catch-all `eval/*path` was rejected so a future server route under `/eval` isn't swallowed.
+
+## Result
+
+- Red first: `spec/routing/eval_routes_spec.rb` failed ("No route matches") before the route existed.
+- Green: `spec/routing` 16 examples, 0 failures.
+- Falsified: removing the route line turned both examples red (2 of 2); restored from my own copy.
+- After deploy: `curl -s -o /dev/null -w '%{http_code}' https://<env>/eval/quick/<user>` should be 200.

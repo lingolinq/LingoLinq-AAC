@@ -115,6 +115,9 @@ LingoLinq::Application.routes.draw do
   get 'database' => ember_handler
   get 'system-settings' => ember_handler
   get 'system-settings/*path' => ember_handler
+  # The Quick Screen page (Ember route eval.quick, app/frontend/app/router.js:120-122), so a reload or
+  # shared link of /eval/quick/:user_id loads the app instead of a 404. 'eval' is reserved above.
+  get 'eval/quick/:user_id' => ember_handler, :constraints => {:user_id => user_id_regex}
   get 'beta-feedback/admin' => ember_handler
   get 'beta-feedback/admin/:feedback_id' => ember_handler, :constraints => {:feedback_id => /[\w\-]+/}
   get 'u/:reply_code' => 'boards#utterance_redirect'
