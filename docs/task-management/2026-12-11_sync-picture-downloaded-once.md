@@ -89,7 +89,58 @@ known; asked again.
   folder pictures, which is what makes a folder open instantly online (`components/board-collection.js:217`).
   Stopped here under Rule 13 (two option descriptions corrected by checks in one session) and asked Traci.
 
-## Where this leaves 1.8 (waiting on Traci)
+## Decision (Traci 2026-12-11): "follow current best practice"
+
+Current guidance (web.dev "Adaptive loading", checked 2026-12-11, https://web.dev/articles/adaptive-loading-cds-2019;
+MDN NetworkInformation, https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation): build a core experience
+that works everywhere and add speculative extras (prefetching) only when the network can carry them; limit
+prefetching under Data Saver or a slow effective connection. `saveData` and `effectiveType` exist in Chromium (Chrome,
+Edge, Android Chrome and WebView); Safari and Firefox have neither, so there the value is unknown.
+
+(h) Throwaway checks before building:
+- No network plugin in the installed apps (no `cordova-plugin-network-information` / `@capacitor/network` in any
+  config): `navigator.connection` there is the WebView's own. CONFIRMED (grep).
+- Chrome's DevTools throttling (`Network.emulateNetworkConditions`) does NOT change `navigator.connection`: it read
+  `4g`, rtt 0, downlink ~10 at full speed, 4 Mbps, 0.8 Mbps, 0.4 Mbps and 0.8 Mbps/300 ms. So the harness can show
+  the effect only by setting the reported value itself. Chrome's thresholds put `3g` at an HTTP round trip of 270 ms
+  or more or under about 0.7 Mbps (ASSUMED from Chrome's network-quality estimator thresholds; not load-bearing:
+  the rule reads whatever the browser reports).
+
+## Proposal
+
+Diagnosis (CONFIRMED above): on a home board that opens its folders directly, `prefetch_linked`
+(`routes/user/board-detail.js:110`) -> `warm_linked_images` (`utils/board_detail_cache.js:648`, also via 699 and 725)
+loads every folder's pictures; the Board Collection drawer's `prefetch_boards` (`components/board-collection.js:232`,
+`utils/board_detail_cache.js:739-770`) does the same for the drawer's boards. Both are speculative: nothing on screen
+needs those pictures yet. The sync then downloads every picture again with `?cr=1`.
+
+Candidate A (chosen): a small module `utils/connection_quality.js`, `save_speculative_downloads()`, true when
+`navigator.connection.saveData === true` or `effectiveType` is `slow-2g`, `2g` or `3g`; false when the API or the value
+is missing (unchanged behaviour on Safari, Firefox, iPhone, iPad). `warm_linked_images` returns at its top when it is
+true (before any `_warmed_urls` mark, so a later call on a better connection still warms), and `prefetch_boards` skips
+its `warm_images` calls. Board JSON prefetching is unchanged (small, keeps folders' structure instant and offline).
+The board on screen still warms its own pictures (`routes/user/board-detail.js:102`), and sign-in still warms the
+home board's.
+Candidate B: also pause speculative warms while a sync is downloading pictures (`sync_status === 'syncing'`). Helps
+on any connection when Sync is tapped right after sign-in, but it is not the established pattern, and a sync is manual
+in a browser. Left out of this change; can follow.
+Rejected: removing the folder-picture warm-up everywhere (folders would open slower on every connection).
+
+Risks: on a slow or Data Saver connection a folder's pictures appear as they load, not at once (they were already
+slow there, and the warm-up competed with what is on screen). A fast but high-latency link (270 ms+, satellite)
+reports `3g` and loses instant folder pictures. The 0.8 Mbps case measured before likely reports `4g`, so it keeps
+today's double download.
+Unresolved: what real phones report on real slow links (cannot be emulated here; needs the device round #1314).
+
+Tests (new files, no existing test changed): `tests/unit/utils/connection-quality-test.js` for every shape (no
+`connection`; saveData true/false/undefined; each effectiveType; missing effectiveType); a board_detail_cache test
+that `warm_linked_images` creates no image on a slow connection and does on 4g and with no API, and that a call after
+the connection improves still warms (the `_warmed_urls` ordering). Mutations that must go red: drop the guard in
+`warm_linked_images`; move it below the `_warmed_urls` marking; return false for `3g`.
+Measurement: the harness with `navigator.connection` reported as `3g` (init script): `core`, Android Chrome; expect
+about 2,104 picture requests per first sync instead of 4,208.
+
+## Where this leaves 1.8 (decided above)
 
 Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
 included. Remaining choices: limit the sign-in warm-up to fewer boards' pictures; pause it while a sync runs (overlap
