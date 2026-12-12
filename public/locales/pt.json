@@ -790,6 +790,7 @@
   "board_offline_title": "Não disponível offline [[ Not available offline",
   "trying_again": "Tentando novamente... [[ Trying again...",
   "try_again": "Tente novamente [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "possible_upstream_boards": "Pranchas que podem linkar aqui: [[ Boards that may link here:",
   "versions_explanation": "Aqui está uma lista de todas as vezes que esta prancha foi alterada e quem fez a alteração: [[ Here's a listing of all the times this board has changed, and who made the change:",
   "rollback_to_version_before": "Reverter a versão mais recente anterior (limitada aos últimos 6 meses): [[ Roll back newest version before (limited to last 6 months):",

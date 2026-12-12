@@ -644,6 +644,7 @@
   "board_picker_recent_failed": "That board couldn't be opened. Please try again.",
   "user": "User",
   "try_again": "Try Again",
+  "picture_not_saved": "Picture not saved",
   "no_visible_buttons": "This board hasn't been set up yet, or doesn't have any visible buttons.",
   "action": "Action",
   "edit_this_board": "Edit this Board",

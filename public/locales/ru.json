@@ -786,6 +786,7 @@
   "board_offline_title": "Недоступно в офлайн-режиме [[ Not available offline",
   "trying_again": "Попытка снова ... [[ Trying again...",
   "try_again": "Попробуй снова [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "possible_upstream_boards": "Доски, которые могут ссылаться на эту: [[ Boards that may link here:",
   "versions_explanation": "Вот список всех случаев, когда эта доска менялась, и кто это вносил: [[ Here's a listing of all the times this board has changed, and who made the change:",
   "loading_history": "Загрузка истории ... [[ Loading history...",

@@ -1867,6 +1867,7 @@
   "board_offline_title": "Niedostępne offline [[ Not available offline",
   "trying_again": "Próbuję ponownie ... [[ Trying again...",
   "try_again": "Spróbuj ponownie [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "premium_voices_select": "%app_name% oferuje zestaw dodatkowych głosów dla płatnych użytkowników na Androida i iOS. Posłuchaj próbek głosu, aby znaleźć głos, który będzie dla Ciebie najlepszy. [[ %app_name% offers a set of additional voices for paid users on Android and iOS. Listen to the voice samples to find the voice that will work best for you.",
   "premium_voices_select_2": "Możesz pobrać do %{available} głosów premium do użytku na swoich urządzeniach. [[ You can download up to %{available} premium voices for use on your devices.",
   "premium_only_available_mobile": "Głosy premium są dostępne tylko w aplikacjach iOS, Android i Amazon. Zainstaluj ze sklepu z aplikacjami i spróbuj ponownie. [[ Premium voices are only available on the iOS, Android and Amazon apps. Please install from the app store and try again.",

@@ -790,6 +790,7 @@
   "board_offline_title": "Ní féidir é a fháil as líne [[ Not available offline",
   "trying_again": "Ag iarraidh arís... [[ Trying again...",
   "try_again": "Déan iarracht arís [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "possible_upstream_boards": "Boird a fhéadfaidh nasc a dhéanamh anseo: [[ Boards that may link here:",
   "versions_explanation": "Seo liosta de na hamanna ar fad a d’athraigh an bord seo, agus cé a rinne an t-athrú: [[ Here's a listing of all the times this board has changed, and who made the change:",
   "rollback_to_version_before": "Fill ar ais ar an leagan is déanaí roimhe seo (teoranta go dtí 6 mhí anuas): [[ Roll back newest version before (limited to last 6 months):",

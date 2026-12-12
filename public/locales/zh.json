@@ -1867,6 +1867,7 @@
   "board_offline_title": "离线不可用 [[ Not available offline",
   "trying_again": "再试一次... [[ Trying again...",
   "try_again": "再试一次 [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "premium_voices_select": "%app_name%为Android和iOS上的付费用户提供了一组其他语音。聆听语音样本以找到最适合您的语音。 [[ %app_name% offers a set of additional voices for paid users on Android and iOS. Listen to the voice samples to find the voice that will work best for you.",
   "premium_voices_select_2": "您最多可以下载%{available}高级语音以在设备上使用。 [[ You can download up to %{available} premium voices for use on your devices.",
   "premium_only_available_mobile": "高级语音仅在iOS，Android和Amazon应用上可用。请从App Store安装，然后重试。 [[ Premium voices are only available on the iOS, Android and Amazon apps. Please install from the app store and try again.",

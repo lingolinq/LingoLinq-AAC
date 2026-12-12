@@ -790,6 +790,7 @@
   "board_offline_title": "Non disponible hors ligne [[ Not available offline",
   "trying_again": "J'essaye à nouveau... [[ Trying again...",
   "try_again": "Essayer à nouveau [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "grid_size_suggestion_prompt": "Ce style de tableau a plusieurs tailles de grille. Lorsque vous choisissez une taille de grille, essayez de vous concentrer sur les plus petits boutons sur lesquels l'utilisateur peut appuyer de manière fiable, plutôt que de vous soucier d'afficher trop de boutons. Une grille à plusieurs boutons peut être « baissée » pour afficher moins de boutons plus facilement qu'une grille à quelques boutons peut être ajustée pour ajouter plus de boutons ultérieurement. [[ This board style has multiple grid sizes. As you choose a grid size, try to focus on the smallest buttons that the user can reliably hit, rather than worrying about showing too many buttons. A many-button grid can be \"turned down\" to show fewer buttons more easily than a few-button grid can be adjusted to add more buttons later.",
   "possible_upstream_boards": "Tableaux pouvant être liés ici : [[ Boards that may link here:",
   "versions_explanation": "Voici une liste de toutes les fois où ce tableau a été modifié et qui a effectué le changement : [[ Here's a listing of all the times this board has changed, and who made the change:",

@@ -790,6 +790,7 @@
   "board_offline_title": "オフラインでは利用できません [[ Not available offline",
   "trying_again": "もう一度試してみます... [[ Trying again...",
   "try_again": "もう一度やり直してください [[ Try Again",
+  "picture_not_saved": "*** Picture not saved",
   "grid_size_suggestion_prompt": "このボード スタイルには複数のグリッド サイズがあります。グリッド サイズを選択するときは、ボタンが多すぎることを心配するのではなく、ユーザーが確実に押すことができる最小のボタンに焦点を当てるようにしてください。ボタンの多いグリッドは、数個のボタンのグリッドを調整して後でボタンを追加できるよりも、ボタンの数を減らして簡単に表示することができます。 [[ This board style has multiple grid sizes. As you choose a grid size, try to focus on the smallest buttons that the user can reliably hit, rather than worrying about showing too many buttons. A many-button grid can be \"turned down\" to show fewer buttons more easily than a few-button grid can be adjusted to add more buttons later.",
   "possible_upstream_boards": "ここにリンクできるボード: [[ Boards that may link here:",
   "versions_explanation": "このボードが変更されたすべての時間と変更を行った人物のリストは次のとおりです。 [[ Here's a listing of all the times this board has changed, and who made the change:",
