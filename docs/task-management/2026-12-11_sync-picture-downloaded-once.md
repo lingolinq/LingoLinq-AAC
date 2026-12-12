@@ -232,3 +232,28 @@ plain load if a CORS load fails.
 - Cheaper candidates that do not change how Speak Mode draws pictures: (1) installed apps: hold speculative folder
   and drawer warms until the device's first sync finishes; (2) browsers: pause them while a sync runs; (3) skip
   pictures already saved on the device.
+
+## Measured: what one download per picture is worth on a first sign-in (2026-12-11)
+
+Throwaway copy of `e2e/sync-measure.spec.js` outside the repo (tracked harness unchanged): the link is slow from
+sign-in (100 ms each way), the app's code files (`/assets/`) bypass it because the local server sends them
+uncompressed (~35 MB, development assets), sign-in waits for network idle (`e2e/support/local-session.js` `signIn`),
+then Sync is tapped, and the session is timed to the sync's end. "One download" = the page reports 2g, so with #1538
+no speculative picture preloads run: the same bytes a "hold preloads until the first sync is done" change would move.
+Core shape, Android Chrome profile, production build of #1538 (identical to develop on a 4g report).
+
+| Link | Case | Runs | Sign-in until quiet | Sync | Sign-in to offline-ready | Data | Pictures saved |
+|---|---|---|---|---|---|---|---|
+| 0.8 Mbps | today | 3 | 428-430 s | 377-382 s | 807-810 s (13.5 min) | 77.7 MB | 2,104 each |
+| 0.8 Mbps | one download | 3 | 90-95 s | 379-382 s | 469-477 s (7.9 min) | 43.5-43.9 MB | 2,104 each |
+| 4 Mbps | today | 2 | 86-89 s | 157-158 s | 243-246 s (4.1 min) | 76.9 MB | 2,104 each |
+| 4 Mbps | one download | 3 | 41-42 s | 157-159 s | 198-201 s (3.3 min) | 43.2-43.3 MB | 2,104 each |
+
+- The sync itself takes the same time; the saving is the duplicate preloading, about 34 MB here: 42% less time to
+  offline-ready at 0.8 Mbps, 18% at 4 Mbps. On a link this slow the total is set by bytes, so tapping Sync earlier
+  (overlap, as the installed apps do) should give a similar total. PLAUSIBLE, not measured.
+- "Sign-in until quiet" includes the preloading itself (`signIn` waits for network idle); it is NOT a measure of when
+  the app becomes usable, which was not measured.
+- One 4 Mbps "today" run failed on a harness clash (parallel runs removed each other's output folder: ENOENT), no row.
+- Limits: simulated phone (Chrome's Pixel 7 profile), not the installed app (native HTTP, `CapacitorHttp`); the harness
+  answers pictures itself with a fixed delay; one set shape (60 folders on the home board, 2,104 pictures).
