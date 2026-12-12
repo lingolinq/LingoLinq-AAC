@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id } from './level_form';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level } from './level_form'; import { stash_options } from './stash_apply';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1528,7 +1528,7 @@ var editManager = EmberObject.extend({
             for(var key in options) {
               if(key === '_picked_display_url' || key === '_media_landing') { continue; }
               if(rawAttrs.indexOf(key) >= 0 && isSerializable(options[key])) {
-                boardButtons[bi][key] = options[key];
+                emberSet(boardButtons[bi], key, options[key]); // tracked by models/board.js levels: a bare assignment fails Ember's assertion
               }
             }
             break;
@@ -1608,7 +1608,7 @@ var editManager = EmberObject.extend({
   },
   apply_stashed_button: function(id) {
     if(this.stashedButtonToApply) {
-      this.change_button(id, this.stashedButtonToApply);
+      this.change_button(id, stash_options(this.Button.attributes, this.stashedButtonToApply)); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // the stash replaces the cell (utils/stash_apply.js)
       this.stashedButtonToApply = null;
     }
   },
@@ -1672,7 +1672,7 @@ var editManager = EmberObject.extend({
     }
     if(!button || !folder) { return RSVP.reject({error: "couldn't find a button"}); }
     if(!folder.load_board || !folder.load_board.key) { return RSVP.reject({error: "not a folder!"}); }
-    this.clear_button(a);
+    // The dropped button is cleared once the folder's board has it (below): a failed or cancelled move keeps it.
 
     var find = LingoLinq.store.findRecord('board', folder.load_board.key).then(function(ref) {
       return ref;
@@ -1707,7 +1707,7 @@ var editManager = EmberObject.extend({
     });
 
     return update_buttons.then(function(board) {
-      _this.update_color_key_id();
+      _this.clear_button(a); _this.update_color_key_id();
       return RSVP.resolve({visible: board.button_visible(new_id), button: button});
     });
   },
@@ -2330,11 +2330,11 @@ var editManager = EmberObject.extend({
               mods.pre = mods.pre || {};
               if(emberGet(currentButton, 'hidden_level')) {
                 mods.pre['hidden'] = true;
-                mods[emberGet(currentButton, 'hidden_level').toString()] = {hidden: false};
+                set_basic_level(mods, 'hidden', emberGet(currentButton, 'hidden_level')); // utils/level_form.js
               }
               if(emberGet(currentButton, 'link_disabled_level')) {
                 mods.pre['link_disabled'] = true;
-                mods[emberGet(currentButton, 'link_disabled_level').toString()] = {link_disabled: false};
+                set_basic_level(mods, 'link_disabled', emberGet(currentButton, 'link_disabled_level'));
               }
               for(var ref_key in mods.pre) {
                 var found_change = false;

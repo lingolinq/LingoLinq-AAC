@@ -1,6 +1,6 @@
 import { module, test } from 'qunit';
 import Button from 'frontend/utils/button';
-import { record_level_form_basis, level_form_is_current, drop_stale_level_form } from 'frontend/utils/level_form';
+import { record_level_form_basis, level_form_is_current, drop_stale_level_form, set_basic_level } from 'frontend/utils/level_form';
 
 /* Button Settings leaves a level form on its button (components/button-settings.js didInsertElement), and Save
  * builds the button's levels from it (utils/edit_manager.js process_for_saving). The form counts only while the
@@ -56,5 +56,17 @@ module('Unit | Utility | level form', function() {
     drop_stale_level_form(button);
     assert.strictEqual(button.get('level_style'), 'basic');
     assert.strictEqual(button.get('hidden_level'), 3);
+  });
+
+  test('the Basic form moves a rule to its new level and leaves the other rule alone', function(assert) {
+    const mods = { pre: { hidden: true, link_disabled: true }, 3: { hidden: false, link_disabled: false } };
+    set_basic_level(mods, 'hidden', 5);
+    assert.deepEqual(mods, { pre: { hidden: true, link_disabled: true }, 3: { link_disabled: false }, 5: { hidden: false } });
+  });
+
+  test('the Basic form drops a level left with no rules, and keeps an override', function(assert) {
+    const mods = { pre: { hidden: true }, 2: { hidden: false }, override: { hidden: true } };
+    set_basic_level(mods, 'hidden', '7');
+    assert.deepEqual(mods, { pre: { hidden: true }, 7: { hidden: false }, override: { hidden: true } });
   });
 });

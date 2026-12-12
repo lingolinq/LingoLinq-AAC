@@ -49,3 +49,17 @@ export function drop_stale_level_form(button) {
   if(level_form_is_current(button)) { return; }
   drop_level_form(button);
 }
+
+// For Save's Basic form: the button gets `attribute` (hidden or link_disabled) back at `level` and at no other level.
+// Adding the new level without removing the old one left the button showing from the old, lower level, since the app
+// and the server use the lowest level that has the rule (utils/button.js apply_level). The level's other rule stays.
+export function set_basic_level(mods, attribute, level) {
+  var key = String(level);
+  Object.keys(mods).forEach(function(idx) {
+    if(idx === key || !(parseInt(idx, 10) > 0) || !mods[idx]) { return; }
+    delete mods[idx][attribute];
+    if(Object.keys(mods[idx]).length === 0) { delete mods[idx]; }
+  });
+  mods[key] = mods[key] || {};
+  mods[key][attribute] = false;
+}
