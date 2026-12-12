@@ -128,3 +128,9 @@ call has its own rescue that logs the error class; the earlier example now raise
 a new example has both the expiry and the schedule raise `Redis::CannotConnectError` and expects the committed save to
 stand. Falsified: without the inner rescue the new example is red. Group: 6 examples, 0 failures. The reviewer's 4
 leftover `remote_actions` rows in the local test database were deleted. Two review rounds done (CLAUDE.md default).
+
+## Review round 3 (2026-12-12, Traci asked for a pre-push review)
+
+Verdict: ship (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-prepush.md`, may be cleared). The inner
+rescue, the log lines and the `schedule` stub were confirmed; 218 examples, 0 failures, 3 pending. One Low applied: the
+lesson now carries the after-commit caveat (a raise there fails a committed request and skips later blocks).
