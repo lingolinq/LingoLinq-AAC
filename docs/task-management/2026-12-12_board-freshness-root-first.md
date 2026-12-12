@@ -1,4 +1,4 @@
-# Boards open complete from their own data first, and stay current across devices
+# Boards stay current across devices (check on open, 2-minute check, update between taps)
 
 Date: 2026-12-12. Owner: Traci (decisions), written by Claude. Stage E part 1 of the board caching redesign (#1470),
 plus fix 2 of the proposal "Making boards load instantly" (https://claude.ai/artifact/DrrLHAnFtmR6tfrS9gH6BJ).
@@ -42,9 +42,9 @@ Code map: `~/lingolinq-handoff/2026-12-12-stage-e/CODE-MAP.md` (outside the repo
    last ~1.5 s (`app_state.button_list`, `app_state.last_activation`), never in edit mode or with unsaved edits. Until
    then, keep the fetched copy ready and apply it at the next safe moment or navigation.
 
-## Open question for Traci (blocks step 1)
+## Decision on step 1 (Traci, 2026-12-12)
 
-Step 1 changes the rule of 2026-11-29 ("the top board is not shown until it AND all its sub-boards are in the cache,
-so every folder tap after that is instant", `board_set_entry.js:2-6`). With step 1, the home board shows in about 1 s,
-but a folder tapped in the first seconds (until the background load reaches it: data for the whole Vocal Flair set
-took 2.5 s on Wi-Fi and 9 s on 4G; its pictures 17 s and 55 s) would show its own short loading message.
+Keep the 2026-11-29 rule: entering a top board still waits for the whole set's board data (up to 8 s,
+`board_set_entry.js:14`), so no folder tap ever waits. Step 1 is dropped from this PR. The entry wait is shortened by
+compressing API responses instead (proposal fix 1: the set's first page goes from 1,115 KB to about 161 KB), in its
+own PR. This PR is steps 2 to 4: check on open, the 2-minute check, and updating the board on screen at a safe moment.
