@@ -1392,6 +1392,108 @@ describe Uploadable, :type => :model do
       expect(upload_jobs(bi).length).to eq(1)
     end
 
+    # F6: a failed upload that kept no stored copy (an outside picture over 512 KB, any outside sound, or a download
+    # that got no answer) is retried from its address. The upload_retry_at column is how the hourly job finds it:
+    # settings, which hold the failure marker, are encrypted.
+    def big_png_body
+      "\x89PNG".b + ('x' * (Uploadable::DATA_URI_STORE_MAX_BYTES + 10))
+    end
+
+    def answer_get(res)
+      allow(Typhoeus).to receive(:get).and_return(res)
+    end
+
+    def outside_failed_image(address)
+      bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'width' => 10, 'height' => 10})
+      answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'image/png'}, body: big_png_body))
+      fail_post
+      bi.upload_to_remote(address)
+      Worker.flush_queues
+      bi.reload
+    end
+
+    it "retries an outside picture too large to keep a copy of, from its address" do
+      bi = outside_failed_image('https://pics.example.com/big.png')
+      expect(bi.data).to eq(nil)
+      expect(bi.settings['upload_failed_at']).to be_present
+      expect(bi.upload_retry_at).to be_present
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi).length).to eq(1)
+      expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq(['https://pics.example.com/big.png'])
+    end
+
+    it "retries an outside sound whose upload failed, from its address" do
+      bs = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+      answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'audio/mpeg'}, body: 'ID3fake'))
+      fail_post
+      bs.upload_to_remote('https://sounds.example.com/moo.mp3')
+      Worker.flush_queues
+      bs.reload
+      expect(bs.url).to eq('https://sounds.example.com/moo.mp3')
+      expect(bs.upload_retry_at).to be_present
+      bs = age(bs, 2)
+      ButtonSound.retry_failed_uploads
+      expect(upload_jobs(bs).length).to eq(1)
+      expect(upload_jobs(bs)[0]['args'][2]['arguments']).to eq(['https://sounds.example.com/moo.mp3'])
+    end
+
+    [[0, :couldnt_connect], [0, :operation_timedout], [503, :ok], [429, :ok]].each do |code, curl|
+      it "marks and retries an outside picture whose download got #{code == 0 ? curl : code}" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        answer_get(OpenStruct.new(success?: false, code: code, return_code: curl, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/down.png')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.settings['upload_failed_at']).to be_present
+        expect(bi.upload_retry_at).to be_present
+        bi = age(bi, 2)
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi).length).to eq(1)
+      end
+    end
+
+    [
+      ['a 404', OpenStruct.new(success?: false, code: 404, headers: {}, body: '')],
+      ['a refusal by SafeHttp', SafeHttp.send(:failed_response, 'blocked or invalid URL')],
+      ['a web page', OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'text/html'}, body: '<html></html>')]
+    ].each do |name, res|
+      it "does not retry an outside picture whose download got #{name}" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        answer_get(res)
+        bi.upload_to_remote('https://pics.example.com/gone.png')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.upload_retry_at).to eq(nil)
+        bi.settings['upload_failed_at'] = 2.hours.ago.to_i
+        bi.save
+        Worker.flush_queues
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi)).to eq([])
+      end
+    end
+
+    it "stops retrying at the cap and leaves the retry index" do
+      bi = outside_failed_image('https://pics.example.com/capped.png')
+      bi.settings['upload_failures'] = Uploadable::UPLOAD_RETRY_LIMIT
+      bi = age(bi, 1000)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.upload_retry_at).to eq(nil)
+    end
+
+    it "leaves the retry index once a retry from the address succeeds" do
+      bi = outside_failed_image('https://pics.example.com/later.png')
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      allow(Uploader).to receive(:remote_upload_exists?).and_return(true)
+      bi.upload_to_remote('https://pics.example.com/later.png')
+      bi.reload
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+      expect(bi.upload_retry_at).to eq(nil)
+    end
+
     # Every writer of an image's data_uri also stores data (button_image.rb:226-227,
     # uploadable.rb:447-448), so an SVG too large to embed is still a sweep candidate.
     it "retries a failed SVG too large to embed, created the way the app creates it" do

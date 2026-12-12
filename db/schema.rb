@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_12_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "plpgsql"
@@ -245,6 +245,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.string "nonce"
     t.boolean "removable"
+    t.datetime "upload_retry_at"
+    t.index ["upload_retry_at"], name: "index_button_images_on_upload_retry_at"
     t.index ["url"], name: "index_button_images_on_url"
   end
 
@@ -262,8 +264,10 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.string "nonce"
     t.boolean "removable"
+    t.datetime "upload_retry_at"
     t.index ["file_hash"], name: "index_button_sounds_on_file_hash"
     t.index ["removable"], name: "index_button_sounds_on_removable"
+    t.index ["upload_retry_at"], name: "index_button_sounds_on_upload_retry_at"
     t.index ["url"], name: "index_button_sounds_on_url"
   end
 
@@ -643,7 +647,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
     t.index ["communicator_user_id"], name: "index_supervisor_relationships_on_communicator_user_id"
     t.index ["consent_response_token"], name: "index_supervisor_rel_consent_token", unique: true, where: "(consent_response_token IS NOT NULL)"
     t.index ["consent_token_expires_at"], name: "index_supervisor_rel_pending_expiry", where: "((status)::text = 'pending'::text)"
-    t.index ["supervisor_user_id", "communicator_user_id"], name: "index_supervisor_rel_active_pair", unique: true, where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying])::text[]))"
+    t.index ["supervisor_user_id", "communicator_user_id"], name: "index_supervisor_rel_active_pair", unique: true, where: "((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text]))"
     t.index ["supervisor_user_id"], name: "index_supervisor_relationships_on_supervisor_user_id"
   end
 

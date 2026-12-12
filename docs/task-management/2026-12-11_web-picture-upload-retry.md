@@ -195,3 +195,20 @@ be stored keep loading from the outside site.
   keeping the existing guard that `url` is nil or still that address.
 - Shape 5 split: a download that failed with no answer, a 5xx, 408 or 429 is retriable and marked; a wrong content type
   or another 4xx stays a permanent rejection.
+
+## Unit 1 result
+
+- Built as designed, with two corrections found by existing specs (no test changed):
+  - The hourly query keeps the old two-week window on `updated_at` for the new column too ("leaves failures older than
+    two weeks alone").
+  - "No answer" is curl's own return code (could not connect, timed out, ...), not code 0 alone: SafeHttp's own
+    refusals (blocked address, too many redirects; `SafeHttp.failed_response`) also have code 0 and must never be
+    retried. Found through "never retries the replaced copy…", whose fake failure has no code. Probe: that record's
+    replaced copy was already dropped (`data` nil), so the retry targets the new address, never the replaced copy.
+- RSpec: `uploadable_spec.rb` 124/124; scheduler, repair_embedded_images, button_image, button_sound, user_video,
+  images and sounds controllers 247 examples, 0 failures, 4 pending (existing).
+- Falsified, one mutant at a time against the 13 new examples: no address source (7 red), query ignoring the column
+  (7), no-answer never retriable (2), 5xx never retriable (2), success keeping the column (1), cap keeping the column
+  (1), SafeHttp refusals retried (1). Restored from a copy.
+- Migration run on the local test database only; `db/schema.rb` keeps only this change (an unrelated index line the
+  local Postgres re-printed was restored).

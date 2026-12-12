@@ -300,6 +300,9 @@ module Uploadable
           end
         end
       else
+        # No answer, a 5xx, 408 or 429 can pass: mark it so retry_failed_uploads tries the address again.
+        # A wrong content type, another 4xx, or an address SafeHttp refused will not change: a plain rejection.
+        note_retriable_upload_failure if !res.success? && retriable_download_failure?(res)
         record_upload_rejection(url, 'fetch_failed')
         return
       end
@@ -367,7 +370,7 @@ module Uploadable
         end
         # Every failed post is marked, embedded or not, so check_for_pending stops re-scheduling
         # it (an SVG used to reschedule itself on each save) and retry_failed_uploads owns it.
-        self.settings['upload_failed_at'] = Time.now.to_i
+        note_retriable_upload_failure
         self.save
       end
     end
@@ -384,21 +387,58 @@ module Uploadable
   # address drops its old copy first (drop_replaced_failed_copy), so the copy is never the one it replaced.
   # Returns true when it scheduled the upload.
   def retry_upload!
-    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url']) && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url'])
+    source = retry_upload_source
+    return false unless source
     failures = self.settings['upload_failures'].to_i
-    return false if failures >= UPLOAD_RETRY_LIMIT
+    if failures >= UPLOAD_RETRY_LIMIT
+      # No more tries: leave the retry index so the hourly job stops loading this record.
+      if has_attribute?(:upload_retry_at) && self.upload_retry_at
+        self.upload_retry_at = nil
+        self.save
+      end
+      return false
+    end
     last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
     return false if last > ((2 ** failures).hours - 5.minutes).ago.to_i
     self.settings['upload_failures'] = failures + 1
     self.settings['upload_retry_at'] = Time.now.to_i
     self.save
-    self.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
+    self.schedule_for(:slow, :upload_to_remote, source)
     true
+  end
+
+  # The stored copy when there is one, else the outside address the failed upload came from (F6: an outside
+  # picture over DATA_URI_STORE_MAX_BYTES, an outside sound, or a download that got no answer keep no copy).
+  def retry_upload_source
+    return UPLOAD_FROM_STORED_DATA_URI if resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+    address = self.settings['source_url'].to_s
+    address.match?(%r{\Ahttps?://}i) ? address : nil
+  end
+
+  # A failure retry_failed_uploads owns: the marker in settings (encrypted, so not searchable) and the
+  # upload_retry_at column the hourly job selects on (button_images and button_sounds only).
+  def note_retriable_upload_failure
+    self.settings['upload_failed_at'] = Time.now.to_i
+    self.upload_retry_at = Time.now if has_attribute?(:upload_retry_at)
+  end
+
+  # curl's own codes for a server that did not answer. A refusal by SafeHttp (a blocked address, too many
+  # redirects: SafeHttp.failed_response) also has code 0 but no curl code, and is never retried.
+  NO_ANSWER_CURL_CODES = [:couldnt_connect, :couldnt_resolve_host, :operation_timedout, :got_nothing,
+                          :recv_error, :send_error, :ssl_connect_error, :partial_file].freeze
+
+  def retriable_download_failure?(res)
+    code = res.respond_to?(:code) ? res.code.to_i : 0
+    return true if code >= 500 || code == 408 || code == 429
+    curl = res.respond_to?(:return_code) ? res.return_code : nil
+    code == 0 && NO_ANSWER_CURL_CODES.include?(curl)
   end
 
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
+    self.upload_retry_at = nil if has_attribute?(:upload_retry_at)
   end
 
   # A record whose upload failed keeps its copy in data with the failure marker. When an update gives it a web
@@ -690,7 +730,8 @@ module Uploadable
   alias_method :reject_svg_upload, :record_upload_rejection
 
   module ClassMethods
-    # Retries server-side uploads that failed and kept a stored copy in data: url nil, or an outside address.
+    # Retries server-side uploads that failed: those that kept a stored copy in data (url nil, or an outside
+    # address), and those that kept none, found by the upload_retry_at index (F6).
     # Runs on a worker (scheduler:dispatch only enqueues it): a candidate row holds the picture
     # in data and again in settings, so records are loaded one at a time. The attempt is counted
     # when it is scheduled, so a backed-up queue does not schedule a record twice and a raise
@@ -698,7 +739,10 @@ module Uploadable
     # minutes of slack keep an hourly run from skipping a whole hour.
     def retry_failed_uploads(limit: 500)
       scheduled = 0
-      ids = self.where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
+      recent = self.where(['updated_at > ?', 2.weeks.ago])
+      ids = recent.where.not(data: nil).pluck(:id)
+      ids |= recent.where.not(upload_retry_at: nil).pluck(:id) if self.column_names.include?('upload_retry_at')
+      ids = ids.sort
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
