@@ -53,6 +53,10 @@ module('Unit | Component | button-settings undo visit', function(hooks) {
   test('closing ends it even when the closing work fails', async function(assert) {
     assert.throws(() => this.component.didInsertElement(), /opened/);
     this.component.set('model', this.tile);
+    // didInsertElement stopped at load_image, before it recorded the label at open. Record it as opening would,
+    // or closing takes the unchanged label for a new one and starts the automatic symbol a frame later, outliving
+    // the test and reading an app-state service that is already torn down (_symbol_for_new_label).
+    this.component.set('label_at_open', this.tile.get('label'));
     this.component._runClosing = () => { throw new Error('closing failed'); };
     assert.throws(() => this.component.willDestroyElement(), /closing failed/);
     await Promise.resolve();

@@ -131,13 +131,12 @@ Verdict "ship with conditions", no Critical or High. Each finding re-checked her
   - paint clear hook removed: "the paint tool's Clear All Level Settings clears a level chosen in Button Settings".
 - Flaky, pre-existing: `Unit | Component | button-settings undo visit: closing ends it even when the closing work fails`
   failed 2 of 4 runs on this branch and 1 of 4 on develop's code (same filter, same error: `edit_mode` read on a
-  destroyed app-state). PLAUSIBLE cause: that test does not stub `_symbol_for_new_label`, whose
-  `requestAnimationFrame` reads `edit_mode` after teardown (`components/button-settings.js:1729-1731`).
+  destroyed app-state). CONFIRMED cause: the frame `_symbol_for_new_label` schedules
+  (`components/button-settings.js:1729-1731`; the stack maps to it in a test build of develop). Fixed on develop by
+  #1533, merged into this branch.
 
 ## Follow-ups (not in this branch)
 
-- The flaky test above (#1527's test file): stubbing `_symbol_for_new_label` there changes an existing test, so it needs
-  Traci's OK.
 - Inside Button Settings, an 'advanced' `level_json` is not refreshed after `clear_override`, so Save restores the
   override. Dialog-only, different cause.
 - Opening and closing Button Settings with no change added an undo step in the probes (history 2, not 1, before the
