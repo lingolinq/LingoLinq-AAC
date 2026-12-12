@@ -64,3 +64,18 @@ Mutants: no middleware; `middleware.use` (below ETag); no `:if`.
 - `Rack::Attack` appears twice in the middleware stack (positions 27 and 28), which may count each request twice
   against the rate limits. Separate issue (follow-up draft in the PR).
 - Brotli; the 1.1 MB gzipped `application-*.css`.
+
+## Result
+
+- `config/initializers/response_compression.rb`: `Rack::Deflater` inserted before `Rack::ConditionalGet`, with
+  `ResponseCompression::COMPRESSIBLE_TYPES` (text types) and an `:if` that skips `ResponseCompression::CREDENTIAL_PATH`.
+  The path pattern was checked against 16 paths, including near-misses that must still compress (`/tokens`,
+  `/authors`, `/api/v1/tokenizer`).
+- Red first: 4 of 6 examples failed on develop (no compression, no middleware); the 304 and credential examples
+  passed there, as guards.
+- Mutants: `middleware.use` (below ETag) -> 3 red, including the functional 304 (the ETag really changed); no `:if`
+  -> the credential example red, also inside a full run. Restored from my copy (`cmp` identical).
+- The credential example first failed only in a wider run: earlier `/token` requests had tripped `Rack::Attack` (a
+  text/plain 429). It now uses a fresh in-memory throttle store, as `spec/features/throttling_spec.rb` does.
+- Runs: `spec/requests`, `spec/routing`, `spec/lib/offline_shell_spec.rb`, `spec/controllers/session_controller_spec.rb`,
+  `spec/controllers/boards_controller_spec.rb`, `spec/features/throttling_spec.rb`: 321 examples, 0 failures, 2 pending.
