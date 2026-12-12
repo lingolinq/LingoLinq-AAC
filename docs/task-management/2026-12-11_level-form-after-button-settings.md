@@ -143,3 +143,20 @@ Verdict "ship with conditions", no Critical or High. Each finding re-checked her
   paint). Not traced.
 - Moving a button into a folder (`move_button`) copies it through `raw()`, which leaves out a form set in the dialog.
   Not checked for reachability.
+
+## Follow-up 2 from #1527 ("Modern: Undo can bring back discarded edits"): not reproduced, no change
+
+Checked 2026-12-11 on this branch (local stack, Modern, probe kept in the handoff folder as
+`probes/history-after-exit.spec.js`):
+
+| Steps | History on return | Undo | Saved |
+|---|---|---|---|
+| Edit two labels, Discard, enter edit again, Undo, Save | 0 entries | nothing to undo | the original labels |
+| Edit a label, Save, enter edit again, Undo, Save | 0 entries | nothing to undo | the saved edit, kept |
+
+The unsaved-changes check (`controllers/user/board-detail.js` `edit_session_has_changes`) also reported no changes after
+re-entry. The draft assumed `clear_history` ran only from `editManager.setup`, `toggle_edit_mode` and the Home action, and that Modern's
+edit route never reached it. CONFIRMED by a stack trace in the browser: leaving edit mode by any route change runs
+`services/app-state.js` `global_transition` -> `toggle_edit_mode` -> `clear_history` (`app-state.js:767-769`, skipped
+only when the destination is the edit route itself). The exit it skips leads to another board's edit page, and changing
+board runs `editManager.setup`, which clears too (`routes/user/board-detail.js:509`). The draft in #1527's description can be dropped.
