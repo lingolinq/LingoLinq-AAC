@@ -257,3 +257,56 @@ Core shape, Android Chrome profile, production build of #1538 (identical to deve
 - One 4 Mbps "today" run failed on a harness clash (parallel runs removed each other's output folder: ENOENT), no row.
 - Limits: simulated phone (Chrome's Pixel 7 profile), not the installed app (native HTTP, `CapacitorHttp`); the harness
   answers pictures itself with a fixed delay; one set shape (60 folders on the home board, 2,104 pictures).
+
+## Decision (Traci, 2026-12-12): fix our July preloading, keep Brian's safeguard; no need to wait on Scot
+
+History (git): `?cr=1` and its comment ("I suspect that if a URL has already been retrieved by the browser, it's not
+sending CORS headers on the follow-up request, maybe?") are in Brian Whitmer's first public commit, 2016-01-04
+(`utils/persistence.js`; his 2021-11-25 "roll back image lookup changes" only touched `encodeURI`). Case C confirms his
+suspicion. His `prefetch_linked_boards` (`models/board.js`, 2016) pushed folder board DATA only; its content lookup is
+commented out. The folder PICTURE preloading (`utils/board_detail_cache.js`) is ours, July 2026 (PR #625).
+
+## Proposal 2: no speculative picture preloads while a sync runs or a first sync is due; skip saved pictures
+
+Facts:
+- A device's last sync is device-local `last_sync_at`, read from the device database at start; a device with none
+  gets 1 (`services/persistence.js:243-276`); set after a sync, also after a failed one (`2417`, `2444-2448`). CONFIRMED.
+  Before it loads it is undefined. ASSUMED short (a local read at start); a synced device would hold preloads that long.
+- `auto_sync` on the persistence service (`services/app-state.js:2311-2322`); a first sync starts on its own only when
+  it is true (`services/persistence.js:3970`, 4066). True in the installed apps, false on a new browser device. CONFIRMED.
+- `syncing` is computed from `sync_status` (`services/persistence.js:1844-1853`), set at the start of a sync. CONFIRMED.
+- A picture the sync saves to a file enters `url_cache` at once (`services/persistence.js:1775-1778`); the grid shows
+  `url_cache` copies online too (`controllers/user/board-detail.js:2410-2435`). CONFIRMED. Chrome 151 still opens
+  `webkitRequestFileSystem` (throwaway check), so Chrome browsers and the apps have file storage. Without file storage
+  (Safari, Firefox) the sync sets `url_uncache` and the grid shows the online address.
+- Holding alone would only move the duplicate: preloading after the sync would download the whole set again. So part 2
+  (skip saved pictures) is required, not optional.
+
+Change: a small module `utils/speculative_pictures.js` (default-export object, stubbable):
+- `held()`: `capabilities.constrained_connection()` (#1538) or `persistence.get('syncing')` or a first sync is due
+  (`auto_sync` true and `last_sync_at` not above 1).
+- `saved_on_device(url)`: `url_cache[url]` truthy and not `url_uncache[url]`, the rule `utils/board_preview_warmer.js:72`
+  already uses. Not the controller's full resolver: moving it would shift line-pinned rows in
+  `controllers/user/board-detail.js` (`.eslint-todo:520-529`). Misses (variant or s3/CloudFront twin addresses) only
+  cost an extra preload, never a missing picture.
+- `utils/board_detail_cache.js`: the three speculative guards from #1538 call `held()` instead of
+  `constrained_connection()`; `_urls_to_warm` drops `saved_on_device` addresses (every warm, the on-screen board too:
+  the grid shows the saved copy). All edits on existing lines; the import goes at the end of the file.
+
+Not changed: Brian's `?cr=1`; how Speak Mode draws pictures; the on-screen board and own home board still preload
+unless saved; board data prefetch.
+
+Effect for a person: on a new installed-app device, folder taps during the first sync show pictures as they load;
+after it, from the device. In a browser, preloads stop when Sync is tapped (those already loaded stay doubled).
+
+Risks: a held pipeline phase is not retried that session (performance only; after a sync those pictures are saved
+anyway). A synced device holds preloads briefly at start until `last_sync_at` loads.
+
+Tests (new file `tests/unit/utils/speculative-pictures-test.js`, plus new cases in a new cache test file; no existing
+test changed; the #1538 test file stubs `constrained_connection`, which `held()` still reads, so it stays valid):
+every shape of `held()` (constrained; syncing; auto_sync with last_sync_at undefined, 1, a time; auto_sync false) and
+`saved_on_device()` (cached string; false; null; uncached; missing caches); folder, drawer and pipeline warms skip on
+`held()`; `_urls_to_warm` drops a saved address and keeps an uncached one. Mutants: drop each `held()` clause; drop the
+saved filter; treat `url_uncache` as saved.
+Measurement: whole-session harness copy with `auto_sync` on (the installed-app case) vs today; expect about 2,168
+pictures and ~44 MB vs 4,208 and ~78 MB.
