@@ -99,6 +99,14 @@ module('Unit | Utility | board-detail-cache hold and saved pictures', function(h
     assert.deepEqual(loaded, []);
   });
 
+  test('a drawer preload stops between batches once held', async function(assert) {
+    boardDetailCache.set(board('user/cached', '1_4', urls('cached', 2)));
+    var calls = 0;
+    held = function() { calls++; return calls > 1; }; // free when the drawer asks, held by the first batch
+    await boardDetailCache.prefetch_boards(['user/cached']);
+    assert.deepEqual(loaded, [], 'the drawer\'s warm is speculative');
+  });
+
   test('saved folder pictures are never preloaded', async function(assert) {
     var list = urls('child', 3);
     boardDetailCache.set(board('user/child', '1_11', list));
