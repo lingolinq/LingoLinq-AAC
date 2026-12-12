@@ -190,3 +190,14 @@ board's own pictures, still warmed on purpose.
 Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
 included. Remaining choices: limit the sign-in warm-up to fewer boards' pictures; pause it while a sync runs (overlap
 only); make it skip saved pictures (after a sync, not the first one); or park 1.8.
+
+## Fix review (adversary, 2026-12-11, reviewed c0ff03970)
+
+No blocking findings. Confirmed by the reviewer and re-read: `own_home` reaches only phase 1's home board
+(`utils/board_prefetch_planner.js:31-37`, one call at `utils/board_detail_cache.js:799`); on a good connection behaviour
+matches develop; no other speculative picture warm is reachable; lint pins unchanged. Acted on: the new test file now
+pins `setMineListBusy(false)` (phase 4 waits on it, `board_detail_cache.js:869`) and `document.hidden`, and the
+supervisee test checks the pipeline ran (139 of 139 pass after the change); lessons added to
+`learnings-archive/2026-12.md`. For the PR body: on Data Saver or 2G, folder pictures in Speak Mode arrive after the tap
+(`routes/user/board-detail.js:107-111`); a pipeline warm skipped at sign-in is not retried that session (performance
+only; the board on screen still warms).
