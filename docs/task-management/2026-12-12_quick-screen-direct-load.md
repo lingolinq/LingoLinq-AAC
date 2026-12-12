@@ -41,8 +41,8 @@ be cleared). Re-checked and applied:
 - **Open issue #1360 is this bug.** It asks for a request spec: added (`spec/requests/app_page_direct_load_spec.rb`,
   see round 2 below), next to the routing specs.
 - **Same root cause, folded in (Rule #0.16): a board search for a word with a dot 404s on reload** (`/search/en/Dr.`,
-  staging curl, 2026-12-11). `search/:query` and `search/:locale/:query` now allow dots (`:query => /[^\/]+/`,
-  `format: false`). Red first against the old routes (1 failure), green after.
+  staging curl, 2026-12-11). `search/:query` and `search/:locale/:query` now allow dots (`:query => /[^\/]+/`;
+  an extra `format: false` was dropped in round 2 as redundant). Red first against the old routes (1 failure), green after.
 - Not changed (report only): `/modern-dashboard/boards/new` (no app link) and `/<user>/<board>/stats` (no route file,
   template or links; a dead Ember route) also 404 on reload.
 
@@ -60,3 +60,11 @@ red against develop's routes, 2 of 3; green after); corrected the lesson; droppe
 showed is redundant (the `:query` constraint is what fixes it), and the route comment now credits the constraint.
 Runs: `spec/routing`, the request spec and `boards_controller_spec`: 59 examples, 0 failures, 1 pending (existing).
 Two review rounds done (CLAUDE.md default).
+
+## Review round 3 (2026-12-12, Traci asked for a pre-push review)
+
+Verdict: ship (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-prepush.md`, may be cleared). The request
+spec was confirmed from a clean copy with only the CI asset placeholders (head 3/3; develop's routes 2 fail with 404;
+each route line removed fails only its own example); dropping `format: false` changes nothing on 13 paths. Note: a
+search URL ending in a real file extension (`.json`, `.pdf`) still answers 406 in a browser, as on develop. One Low
+applied: this log no longer credits `format: false`.
