@@ -377,7 +377,7 @@ function _process_roots_sequentially(cache, rootKeys, warm_opts, gapMs, seq_opts
     }
     return tree_req.then(function(data) {
       _ingest_tree_response(cache, data, warm_opts, {
-        warm_root_images: !boardsPageListCache.isBoardsPageActive(),
+        warm_root_images: !boardsPageListCache.isBoardsPageActive() && (!!seq_opts.own_home || !capabilities.constrained_connection()), // on Data Saver or 2G only the signed-in person's own home board warms its pictures
         root_only: true
       });
     }, function() {
@@ -646,7 +646,7 @@ export default {
   // deduped across children and loaded in batches so opening a parent
   // with many folders does not flood the request queue.
   warm_linked_images: function(raw, opts) {
-    if (!raw || !raw.buttons) { return RSVP.resolve(); }
+    if (!raw || !raw.buttons || capabilities.constrained_connection()) { return RSVP.resolve(); } // folder pictures are speculative: none on Data Saver or 2G (capabilities.js), before anything is marked warmed
     opts = opts || {};
     var prefs = _display_prefs_for_warm();
     var skin = opts.skin !== undefined ? opts.skin : prefs.skin;
@@ -749,7 +749,7 @@ export default {
       if (!lookup) { return; }
       var existing = _lookup(lookup);
       if (existing && _is_fresh(existing)) {
-        if (existing.raw) { _this.warm_images(existing.raw, opts); }
+        if (existing.raw && !capabilities.constrained_connection()) { _this.warm_images(existing.raw, opts); } // the drawer's pictures are speculative (capabilities.js constrained_connection)
         return;
       }
       if (_inflight[lookup]) { promises.push(_inflight[lookup]); return; }
@@ -760,7 +760,7 @@ export default {
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
           _this.set(board_raw);
-          _this.warm_images(board_raw, opts);
+          if (!capabilities.constrained_connection()) { _this.warm_images(board_raw, opts); } // as above
         }
       }, function(err) {
         delete _inflight[lookup]; if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(lookup, err); } // a board the server refuses leaves the cache (below)
@@ -796,7 +796,7 @@ export default {
             phaseDone.phase1 = true;
             return RSVP.resolve();
           }
-          return _process_roots_sequentially(_this, lookups, warm_opts, gapMs, { respectBoardsPage: true, app: pipeline_opts.app }).then(function(completed) {
+          return _process_roots_sequentially(_this, lookups, warm_opts, gapMs, { respectBoardsPage: true, app: pipeline_opts.app, own_home: !!pipeline_opts.home_set }).then(function(completed) {
             _complete_phase_if_done(phaseDone, 'phase1', completed); return pipeline_opts.home_set ? _load_home_sets(_this, lookups, pipeline_opts) : null; // the signed-in user's own sign-in (prefetch_for_user): the whole home set before phase 2, see _load_home_sets
           }, function() {
             delete phaseDone.phase1;
