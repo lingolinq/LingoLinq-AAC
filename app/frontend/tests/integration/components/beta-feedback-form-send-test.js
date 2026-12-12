@@ -6,6 +6,7 @@ import { render, click, settled, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import modal from 'frontend/utils/modal';
+import i18n from 'frontend/utils/i18n';
 
 // KAN-258 staging test: after Send, the drawer jumped so the Send button was only partly in view, then
 // closed with nothing in the drawer saying the feedback was sent.
@@ -16,10 +17,10 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     this.owner.register('service:app-state', Service.extend({ sessionUser: null }));
     this.owner.register('service:router', Service.extend({}));
     this.owner.register('service:persistence', Service.extend({}));
-    var test = this;
-    test.sent = [];
+    var context = this;
+    context.sent = [];
     this.owner.lookup('service:persistence').ajax = function(url) {
-      test.sent.push(url);
+      context.sent.push(url);
       return RSVP.resolve({});
     };
     stub(modal, 'success', function() { });
@@ -30,8 +31,21 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     restoreStubs();
   });
 
+  var labels = {
+    send: function() { return i18n.t('beta_feedback_submit', "Send beta feedback"); },
+    uploading: function() { return i18n.t('beta_feedback_recording_uploading', "Uploading recording..."); },
+    sending: function() { return i18n.t('sending', "Sending..."); },
+    sent: function() { return i18n.t('beta_feedback_sent_button', "Sent. Thank you!"); }
+  };
+
   function sendButton(element) {
-    return element.querySelector('.la-beta-feedback__actions .la-btn--primary');
+    return element.querySelector('[data-test-send-button]');
+  }
+
+  // What the button says: the label that is showing. The others are kept in the button, hidden, to hold its width.
+  function sendLabel(element) {
+    var current = sendButton(element).querySelector('.la-beta-feedback__send-label--current');
+    return current ? current.textContent.trim() : sendButton(element).textContent.trim();
   }
 
   // The drawer panel is a scroll box (.beta-feedback-drawer__panel, overflow-y: auto); the person is
@@ -54,10 +68,35 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     await settled();
 
     assert.strictEqual(offsetInScroller(this.element), before, 'the Send button stays where it was clicked');
-    assert.strictEqual(sendButton(this.element).textContent.trim(), 'Uploading recording...', 'the button says what is happening');
+    assert.strictEqual(sendLabel(this.element), labels.uploading(), 'the button says what is happening');
     var status = this.element.querySelector('[aria-live="polite"].sr-only');
     assert.ok(status, 'a live region announces the upload');
-    assert.strictEqual(status.textContent.trim(), 'Uploading recording...', 'so screen readers still hear it');
+    assert.strictEqual(status.textContent.trim(), labels.uploading(), 'so screen readers still hear it');
+  });
+
+  // The drawer's action row wraps (.la-contact-form__actions, flex-wrap). A label that changes the button's width
+  // moved Send onto its own line, or back up beside Hide, at some screen widths (390 px phones among them).
+  test('the Send button keeps its width whatever it says', async function(assert) {
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    this.set('noop', function() { });
+    await render(hbs`<div class="beta-feedback-drawer"><BetaFeedbackForm @isDrawer={{true}} @onCancel={{this.noop}} /></div>`);
+    var width = function(element) { return sendButton(element).getBoundingClientRect().width; };
+    var idle = width(this.element);
+    assert.strictEqual(sendLabel(this.element), labels.send());
+
+    recording.set('recordingUploading', true);
+    await settled();
+    assert.strictEqual(sendLabel(this.element), labels.uploading());
+    assert.strictEqual(width(this.element), idle, 'uploading');
+
+    recording.set('recordingUploading', false);
+    await render(hbs`<div class="beta-feedback-drawer"><BetaFeedbackForm @isDrawer={{true}} @onCancel={{this.noop}} @disabled={{true}} /></div>`);
+    assert.strictEqual(sendLabel(this.element), labels.sending());
+    assert.strictEqual(width(this.element), idle, 'sending');
+
+    await render(hbs`<div class="beta-feedback-drawer"><BetaFeedbackForm @isDrawer={{true}} @onCancel={{this.noop}} @sentConfirmation={{true}} /></div>`);
+    assert.strictEqual(sendLabel(this.element), labels.sent());
+    assert.strictEqual(width(this.element), idle, 'sent');
   });
 
   test('a successful send says so in the drawer before it closes', async function(assert) {
@@ -73,11 +112,10 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
 
     // click() settles only once the drawer has closed (the form's test waiter), so look while it is pending.
     var clicking = click(sendButton(element));
-    await waitUntil(function() { return sendButton(element).textContent.trim() === 'Sent. Thank you!'; }, { timeout: 2000 });
+    await waitUntil(function() { return sendLabel(element) === labels.sent(); }, { timeout: 2000 });
 
     assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
     assert.strictEqual(closed, 0, 'the drawer is still open');
-    assert.strictEqual(sendButton(this.element).textContent.trim(), 'Sent. Thank you!', 'and the button says it was sent');
     assert.true(sendButton(this.element).disabled, 'it cannot be sent twice');
     var box = scroller.getBoundingClientRect(), button = sendButton(this.element).getBoundingClientRect();
     assert.true(button.top >= box.top, 'the button top is in view once the sent clip leaves the form above it');
@@ -85,7 +123,26 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
 
     await clicking;
     assert.strictEqual(closed, 1, 'then the drawer closes');
-    assert.strictEqual(sendButton(this.element).textContent.trim(), 'Send beta feedback', 'ready for the next feedback when it opens again');
+    assert.strictEqual(sendLabel(this.element), labels.send(), 'ready for the next feedback when it opens again');
     assert.false(sendButton(this.element).disabled);
+  });
+
+  // The drawer is hidden, not destroyed, so a close still pending after Hide shut it again once it was reopened.
+  test('hiding the drawer while it says Sent ends the confirmation', async function(assert) {
+    var closed = 0, hidden = 0;
+    this.set('onSubmitSuccess', function() { closed++; });
+    this.set('onCancel', function() { hidden++; });
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} @reaction="great" @general_feedback="This is long enough to send." @sentConfirmationMs={{60000}} @onSubmitSuccess={{this.onSubmitSuccess}} @onCancel={{this.onCancel}} />`);
+    var element = this.element;
+
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sent(); }, { timeout: 2000 });
+    await click('[data-test-hide-button]');
+    await clicking; // settles at once: Hide ended the pending close, so nothing waits 60 s
+
+    assert.strictEqual(hidden, 1, 'Hide closed the drawer');
+    assert.strictEqual(closed, 0, 'and nothing closes it again later');
+    assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
+    assert.false(sendButton(element).disabled);
   });
 });

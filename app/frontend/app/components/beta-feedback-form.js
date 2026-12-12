@@ -767,13 +767,36 @@ export default Component.extend({
     }, this.get('sentConfirmationMs')) };
   },
 
+  // Which label the Send button shows (beta-feedback-form.hbs). The labels are all rendered, so this never changes its width.
+  sendState: computed('sentConfirmation', 'recordingUploading', 'disabled', function() {
+    if (this.get('sentConfirmation')) { return 'sent'; }
+    if (this.get('recordingUploading')) { return 'uploading'; }
+    return this.get('disabled') ? 'sending' : 'idle';
+  }),
+
+  // Hide closes the drawer, which is hidden rather than destroyed: a close still pending would shut it again
+  // once it is reopened, so Hide ends the confirmation first.
+  onHide: computed('onCancel', function() {
+    const self = this;
+    return function(event) {
+      if (self._stopSentTimer()) { self.set('sentConfirmation', false); }
+      const onCancel = self.get('onCancel');
+      if (onCancel) { onCancel(event); }
+    };
+  }),
+
+  // Cancels a pending close. Returns whether one was pending.
+  _stopSentTimer() {
+    if (!this._sentTimer) { return false; }
+    clearTimeout(this._sentTimer.handle);
+    sentWaiter.endAsync(this._sentTimer.waiting);
+    this._sentTimer = null;
+    return true;
+  },
+
   willDestroy() {
     this._super(...arguments);
-    if (this._sentTimer) {
-      clearTimeout(this._sentTimer.handle);
-      sentWaiter.endAsync(this._sentTimer.waiting);
-      this._sentTimer = null;
-    }
+    this._stopSentTimer();
   }
 });
 import { buildWaiter } from '@ember/test-waiters'; // at the end so no baselined lint row shifts (.eslint-todo)

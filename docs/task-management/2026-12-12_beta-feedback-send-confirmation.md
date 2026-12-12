@@ -54,3 +54,62 @@ nothing in it showed that the click had worked.
   and `onSubmitSuccess` does not run. The drawer's open flag then stays set, so the drawer is open (with an
   empty form) when they come back. The feedback itself was already sent. Likelihood: low, since it needs
   navigation within 1.5 s of sending.
+
+## Adversary review (local substitute, 2026-12-12)
+
+`/adversary-review-local`, two slices: the form change, and the test plus the written claims. This is the local
+substitute; the canonical `/adversary-review` did not run here. Each finding was checked again after the reviewers
+reported.
+
+- **CONFIRMED, Medium. The longer button label recreates the jump on 402 to 414 px screens.** A temporary probe
+  rendered the form inside `.beta-feedback-drawer` at widths from 300 to 480 px. With the form 318 to 330 px wide,
+  "Uploading recording..." (227 px) no longer fits beside Hide, while "Send beta feedback" (208 px) did, so Send
+  wraps and drops 62 px. That width range is a 402 to 414 px screen (the drawer is 36 px narrower than the screen,
+  less 48 px of padding), which includes 414 px iPhones. The committed test misses it: its scroller has no width and
+  no drawer styling.
+- **CONFIRMED, Low. Hide then reopen within 1.5 s closes the drawer again.** The drawer is hidden, not destroyed
+  (`betaFeedbackDrawerOpen`), so the pending timer still calls `onSubmitSuccess`. The reopened form also shows the
+  disabled "Sent" button until the timer fires.
+- **CONFIRMED in code, Low. Opening a board within 1.5 s leaves the drawer marked open.** `willDestroy` cancels the
+  timer, so `onSubmitSuccess` never runs. Calling it from `willDestroy` instead is not safe for every caller: on the
+  signed-out page it would transition to `index` over the person's own navigation. Recorded, not fixed.
+- **PLAUSIBLE, Low. Signed-out page: text typed during the 1.5 s is lost to the transition.** Needs a second report
+  started within 1.5 s. Recorded, not fixed.
+- **CONFIRMED, Low (convention). The test asserts English text and selects Send by a styling class**
+  (`.claude/rules/testing-frontend.md` section 4).
+- **CONFIRMED, Low. Test 2's "in view" assertions can hardly fail** with the upload preset. They are kept, but they
+  are not evidence for the jump fix; test 1 is.
+- **REFUTED. "Screen readers may not hear Sent."** The "Thank you!" toast is announced (`app-toast.hbs:2`,
+  `role="status" aria-live="polite"`).
+- **PLAUSIBLE, Low. Font loading between two measurements could flake test 1.** Not seen in any run.
+- **Checked and true:** the cited develop lines, "not introduced by #1515" (`git blame`: `9aa0007c06` and
+  `a94c951245`, both before #1515's `1ce02d61c`), test-waiter balance and production no-op, no double send, the
+  `.eslint-todo` rows unshifted.
+
+### Findings checked again, then fixed (2026-12-12)
+
+Each finding was challenged before fixing:
+
+- **The wrap, measured in Lexend** (the test page does not load it). Widths: Hide 83 px, Send beta feedback 200,
+  Uploading recording... 218, Sending... 122, Sent. Thank you! 176. With a gap of 12 px and the form 84 px narrower
+  than the screen:
+  - "Uploading recording..." wraps Send on screens about 379 to 397 px wide (390 and 393 px iPhones, many Android
+    phones);
+  - on screens about 300 to 378 px, where Send already sits on its own line, the shorter "Sending..." lets it jump up
+    beside Hide. That half is on develop too.
+  - Any label change can move the button. **Fixed:** all four labels are rendered in one grid cell
+    (`.la-beta-feedback__send-labels`), so the button is as wide as its longest label in every state, in any
+    language. Hidden labels are `visibility: hidden`, so they are not part of the button's accessible name.
+- **Hide then reopen: fixed.** Hide now runs `onHide`, which cancels a pending close (and its test waiter) before
+  calling `onCancel`.
+- **Test conventions: fixed.** Assertions read the labels through `i18n.t` with the app's keys, and Send and Hide are
+  found by `data-test-send-button` and `data-test-hide-button`.
+
+New tests, each red before its fix and red again when the fix is removed in a throwaway build:
+
+- "the Send button keeps its width whatever it says": in the drawer's styling, the width is the same in the idle,
+  uploading, sending and sent states. It was 104 px idle and 114 px uploading before the fix (half-size test frame).
+- "hiding the drawer while it says Sent ends the confirmation": before the fix, the pending close kept the click
+  pending, and the test timed out.
+
+All `beta feedback` tests pass in timing-strict mode: 31 of 31.
