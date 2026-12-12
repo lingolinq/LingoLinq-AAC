@@ -1,0 +1,234 @@
+# Sync plan item 1.8: pictures downloaded twice on a first sign-in
+
+Branch `traci/perf/sync-single-picture-download`, from develop 175936c19. Plan:
+`docs/task-management/2026-11-15_offline-sync-research-proposal.md` item 1.8. Earlier measurements:
+`2026-12-10_sync-batch-downloads.md`.
+
+## Handoff claims checked against develop (2026-12-11)
+
+- #1478, #1493, #1528, #1470 are merged to develop. CONFIRMED (git log origin/develop).
+- `utils/picture_downloads.js` and both measurement logs exist on develop. CONFIRMED.
+- `?cr=1` is still added to the sync's picture download: `services/persistence.js:1610`. A second copy of the same
+  code is at `utils/persistence.js:1648`. #1528 changed only the service copy.
+- The shared-queue branch is 20 commits behind develop (the handoff said 17; develop moved) and 3 ahead of its backup.
+
+## Fact sheet
+
+(a) Where the second download is made: `store_url_now`, `services/persistence.js:1580-1612`, an XHR to
+`url + "?cr=1"` (or `&cr=1`), blob response. It runs for addresses `cors_match` accepts (`services/persistence.js:1546-1552`:
+the library CDNs, the uploads bucket and CDN, protected pictures, `/api/v*/lang`). The first download is the Modern
+board page's warm-up: `utils/board_detail_cache.js` `_warm_urls_batched` (`new Image()`, no `crossOrigin`, line 154-185)
+via `warm_images` (line 618) and `warm_linked_images` / `prefetch_linked`.
+
+(b) What the picture host sends (checked 2026-12-11 with curl on a public library symbol,
+`d18vdu4p71yql0.cloudfront.net/libraries/arasaac/bed.png`): no `Cache-Control`, no `Expires`; `ETag` and
+`Last-Modified` only. With an `Origin` header it adds `access-control-allow-origin: *` and `Vary: Origin, ...`;
+without one it sends neither. So a copy stored from a plain image load carries no CORS header and no Vary.
+
+(c) Real-browser test (throwaway, Playwright Chromium 1234 against the real CDN, page on http://localhost, each case
+in a fresh context, Chrome's own `Network.responseReceived` events; script outside the repo):
+
+| Case | Result |
+|---|---|
+| A. plain image load, then XHR with `?cr=1` (today) | 2 network downloads |
+| B. image with `crossOrigin='anonymous'`, then XHR of the same address | 1 network download; XHR from disk cache |
+| C. plain image load, then XHR of the same address | XHR FAILS (CORS error): a plain copy poisons a CORS read |
+| D. as B, with any `page.route` active | 2 network downloads: request interception turns the browser cache off |
+| E. CORS image, then XHR with `?cr=1` | 2 network downloads |
+| F. CORS warm-up, then a plain image (the grid), then XHR | 3 network downloads |
+| G. CORS warm-up, then a CORS image, then XHR | 1 network download |
+
+Conclusions:
+- The comment at `services/persistence.js:1604-1606` is right: without `?cr=1` a sync after a plain load fails (C).
+- Warming in CORS mode and dropping `?cr=1` saves a download only if EVERY load of that picture is CORS mode (G).
+  With the grid's plain `<img>` it makes things worse (F). That would mean changing how the grid and Speak Mode show
+  pictures (Speak Mode stays untouched, decision 2026-11-16) and breaks display on hosts without CORS. Set aside.
+- The measuring harness cannot show a fix that relies on the browser's cache, because it answers pictures through
+  `page.route` (D). A cache-based fix would need a harness that does not intercept pictures.
+
+(d) When the first sync starts (subagent trace, key lines re-read):
+- A new browser device has auto-sync OFF: `models/user.js:786-805` (`ever_synced` false gives false),
+  `lib/json_api/user.rb:158-159` (`ever_synced ||= false` for devices after `browser_no_autosync`),
+  `services/app-state.js:2316-2318`. CONFIRMED. So in a browser the first sync starts when the person taps Sync;
+  the installed apps sync on their own about 10 s after sign-in (`services/persistence.js:3914-3942`, 4864; PLAUSIBLE
+  for the apps' download route, not traced).
+- The whole-set warm-up starts at sign-in (`services/app-state.js:3103-3129` to `prefetch_for_user`,
+  `utils/board_detail_cache.js:919-942`, `warm_images` at 408) and checks nothing about sync. So in a browser the
+  warm-up has usually finished long before the person taps Sync; "hold the warm-up while a sync runs" would only
+  help the overlap case (the 72.5 MB run).
+- After a sync the grid shows the saved copy (`controllers/user/board-detail.js:2410-2435`,
+  `components/board-detail-grid.hbs:152-154`). CONFIRMED. The board page's warm-up still loads the remote address
+  (`utils/board_detail_cache.js` `_urls_to_warm` 107-136 never reads `url_cache`); `utils/board_preview_warmer.js:72`
+  already skips saved pictures.
+
+(e) Saved-copy list vs the warm-up: `url_cache` is filled by `prime_caches` (`services/persistence.js:1290`) only
+where file storage exists (`utils/capabilities.js:1221-1250`: Cordova, Capacitor/Electron, or Chrome's
+`webkitRequestFileSystem`), via `prepare_local_files` (`services/persistence.js:4799`). The sign-in warm-up starts
+400 ms after the user change (`utils/board_detail_cache.js:919-942`) and does not wait for it: ASSUMED that priming
+can finish after the warm-up starts (not measured).
+
+(f) Revisit test (same throwaway setup, one browser profile, four library symbols, plain image loads): first visit 4
+network downloads; a later visit 4 from DISK cache, none from the network. With no `Cache-Control`, Chrome treats the
+pictures as fresh for a long time (heuristic freshness from a 2017 `Last-Modified`). So skipping saved pictures in
+the warm-up saves network only when Chrome's cache has dropped them (unmeasured; more likely on phones with small
+caches), plus the work of loading about 2,100 cached pictures. Traci picked "skip saved pictures" before (f) was
+known; asked again.
+
+(g) Which warm-up loads the whole set (Traci then picked "load fewer pictures early"):
+- Existing harness rows (`~/offline-sync-handoff/batch-measure/before-after.jsonl`, `ctrl.jsonl`, builds after #1470):
+  every first sync of `core` saw 4,208 picture requests for 2,104 pictures, split either 2,104 before the sync and
+  2,104 in it, or 0 before and 4,208 during it (the warm-up still running).
+- Sign-in's pipeline warms the home board only (`warm_root_images`, `root_only`, `utils/board_detail_cache.js:380-409`);
+  the home-set load (`_load_home_sets` 1553, `_load_set` pages 1283-1303) stores board JSON and warms no pictures;
+  `prefetch_all` (1079) has no callers. CONFIRMED.
+- The core shape's home board links all 60 folders directly (`e2e/support/sync-measure.rb:63-69`, 119), like Quick
+  Core 60. So the board page's `prefetch_linked` -> `warm_linked_images` (`routes/user/board-detail.js:110`,
+  `utils/board_detail_cache.js:648-684`), which warms every direct folder's pictures, IS the whole set there.
+  (ASSUMED that it is the only warmer in those runs: not separated by initiator.)
+- So "preload only the home board and its folders" saves nothing for this shape. Saving anything means not warming
+  folder pictures, which is what makes a folder open instantly online (`components/board-collection.js:217`).
+  Stopped here under Rule 13 (two option descriptions corrected by checks in one session) and asked Traci.
+
+## Decision (Traci 2026-12-11): "follow current best practice"
+
+Current guidance (web.dev "Adaptive loading", checked 2026-12-11, https://web.dev/articles/adaptive-loading-cds-2019;
+MDN NetworkInformation, https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation): build a core experience
+that works everywhere and add speculative extras (prefetching) only when the network can carry them; limit
+prefetching under Data Saver or a slow effective connection. `saveData` and `effectiveType` exist in Chromium (Chrome,
+Edge, Android Chrome and WebView); Safari and Firefox have neither, so there the value is unknown.
+
+(h) Throwaway checks before building:
+- No network plugin in the installed apps (no `cordova-plugin-network-information` / `@capacitor/network` in any
+  config): `navigator.connection` there is the WebView's own. CONFIRMED (grep).
+- Chrome's DevTools throttling (`Network.emulateNetworkConditions`) does NOT change `navigator.connection`: it read
+  `4g`, rtt 0, downlink ~10 at full speed, 4 Mbps, 0.8 Mbps, 0.4 Mbps and 0.8 Mbps/300 ms. So the harness can show
+  the effect only by setting the reported value itself. Chrome's thresholds put `3g` at an HTTP round trip of 270 ms
+  or more or under about 0.7 Mbps (ASSUMED from Chrome's network-quality estimator thresholds; not load-bearing:
+  the rule reads whatever the browser reports).
+
+## Proposal
+
+Diagnosis (CONFIRMED above): on a home board that opens its folders directly, `prefetch_linked`
+(`routes/user/board-detail.js:110`) -> `warm_linked_images` (`utils/board_detail_cache.js:648`, also via 699 and 725)
+loads every folder's pictures; the Board Collection drawer's `prefetch_boards` (`components/board-collection.js:232`,
+`utils/board_detail_cache.js:739-770`) does the same for the drawer's boards. Both are speculative: nothing on screen
+needs those pictures yet. The sync then downloads every picture again with `?cr=1`.
+
+Candidate A (chosen): a small module `utils/connection_quality.js`, `save_speculative_downloads()`, true when
+`navigator.connection.saveData === true` or `effectiveType` is `slow-2g`, `2g` or `3g`; false when the API or the value
+is missing (unchanged behaviour on Safari, Firefox, iPhone, iPad). `warm_linked_images` returns at its top when it is
+true (before any `_warmed_urls` mark, so a later call on a better connection still warms), and `prefetch_boards` skips
+its `warm_images` calls. Board JSON prefetching is unchanged (small, keeps folders' structure instant and offline).
+The board on screen still warms its own pictures (`routes/user/board-detail.js:102`), and sign-in still warms the
+home board's.
+Candidate B: also pause speculative warms while a sync is downloading pictures (`sync_status === 'syncing'`). Helps
+on any connection when Sync is tapped right after sign-in, but it is not the established pattern, and a sync is manual
+in a browser. Left out of this change; can follow.
+Rejected: removing the folder-picture warm-up everywhere (folders would open slower on every connection).
+
+Risks: on a slow or Data Saver connection a folder's pictures appear as they load, not at once (they were already
+slow there, and the warm-up competed with what is on screen). A fast but high-latency link (270 ms+, satellite)
+reports `3g` and loses instant folder pictures. The 0.8 Mbps case measured before likely reports `4g`, so it keeps
+today's double download.
+Unresolved: what real phones report on real slow links (cannot be emulated here; needs the device round #1314).
+
+Tests (new files, no existing test changed): `tests/unit/utils/connection-quality-test.js` for every shape (no
+`connection`; saveData true/false/undefined; each effectiveType; missing effectiveType); a board_detail_cache test
+that `warm_linked_images` creates no image on a slow connection and does on 4g and with no API, and that a call after
+the connection improves still warms (the `_warmed_urls` ordering). Mutations that must go red: drop the guard in
+`warm_linked_images`; move it below the `_warmed_urls` marking; return false for `3g`.
+Measurement: the harness with `navigator.connection` reported as `3g` (init script): `core`, Android Chrome; expect
+about 2,104 picture requests per first sync instead of 4,208.
+
+## Proposal review (adversary, 2026-12-11) and what changed
+
+Each finding re-checked in code:
+- 3g dropped: GoogleChromeLabs Quicklink skips prefetch only on `saveData` or `/2g/` (`src/index.mjs` lines 60-65,
+  checked 2026-12-11). A slow server answer can read as 3g on fast Wi-Fi. CONFIRMED; adopted.
+- Lint rows: `.eslint-todo:856-859` pins `board_detail_cache.js` 175, 268, 328, 936. CONFIRMED. Every edit sits on an
+  existing line; `capabilities` was already imported (line 1324); line count unchanged (1,683).
+- Platform checks belong in `capabilities` (`app/frontend/CLAUDE.md:90-91`). CONFIRMED; the check is
+  `capabilities.constrained_connection` (stubbable in tests).
+- The sign-in pipeline's other roots (liked, owned, public; a supervisor's communicators) also warm pictures
+  (`utils/board_detail_cache.js:380`, phases at 799, 821, 850, 894; caseload runs the same pipeline). CONFIRMED;
+  covered: only the signed-in person's own home board (phase 1 with `home_set`) warms on a constrained connection.
+- `prefetch_boards` needed its own tests and mutants. Added.
+- Nothing awaits these warm-ups (route and drawer fire and forget). Re-read `routes/user/board-detail.js:97-111`.
+
+## Built
+
+`capabilities.constrained_connection()` (`utils/capabilities.js`, after `video_player_host`): `saveData === true` or
+`effectiveType` matching `/2g/`; false when unknown or when reading throws. Guards in `utils/board_detail_cache.js`:
+`warm_linked_images` first line (before any `_warmed_urls` mark), both `prefetch_boards` warms, and line 380
+(`own_home` passed from phase 1 when `home_set`).
+
+Tests (new files only): `tests/unit/utils/capabilities-constrained-connection-test.js` (4),
+`tests/unit/utils/board-detail-cache-constrained-test.js` (7). One test build: 139 of 139 pass for
+`/constrained|board-detail-cache|capabilities/i` (the new 11 plus existing cache and capabilities tests).
+Falsified, one build per mutant: fix reverted, 8 red (the 3 good-connection tests stay green, as they should);
+guard dropped, guard after the warmed mark, each `prefetch_boards` skip dropped, `own_home` dropped, 3g counted: each
+turned exactly its own test red. `node scripts/eslint-todo-gate.js`: no new findings in these files (its one finding,
+`device-settings.js:54`, is the main-checkout read).
+
+## Measured (2026-12-11)
+
+Production build, `rake extras:assert_js`, served script checked for `constrained_connection`. Harness `core`,
+Android Chrome, full speed, 25 ms, run through a throwaway copy of `e2e/sync-measure.spec.js` outside the repo that
+only adds a page script reporting `effectiveType: '2g'` (Chrome 147 ignores `--force-effective-connection-type`, and
+DevTools throttling does not change the value). The tracked harness is unchanged.
+
+| Run | Picture requests, first sync | Pictures saved | First sync | Repeat sync |
+|---|---|---|---|---|
+| Reports 2G | 2,168 (2,104 sync + 64 home board) | 2,104 | 47.1 s | 9.6 s, 0 requests |
+| Control (4g) | 4,208 (2,104 sync + 2,104 warm-up) | 2,104 | 48.1 s | 9.5 s, 0 requests |
+
+Same time at full speed, as expected: the change saves bytes, which matters on a slow link. The 64 are the home
+board's own pictures, still warmed on purpose.
+
+## Where this leaves 1.8 (decided above)
+
+Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
+included. Remaining choices: limit the sign-in warm-up to fewer boards' pictures; pause it while a sync runs (overlap
+only); make it skip saved pictures (after a sync, not the first one); or park 1.8.
+
+## Fix review (adversary, 2026-12-11, reviewed c0ff03970)
+
+No blocking findings. Confirmed by the reviewer and re-read: `own_home` reaches only phase 1's home board
+(`utils/board_prefetch_planner.js:31-37`, one call at `utils/board_detail_cache.js:799`); on a good connection behaviour
+matches develop; no other speculative picture warm is reachable; lint pins unchanged. Acted on: the new test file now
+pins `setMineListBusy(false)` (phase 4 waits on it, `board_detail_cache.js:869`) and `document.hidden`, and the
+supervisee test checks the pipeline ran (139 of 139 pass after the change); lessons added to
+`learnings-archive/2026-12.md`. For the PR body: on Data Saver or 2G, folder pictures in Speak Mode arrive after the tap
+(`routes/user/board-detail.js:107-111`); a pipeline warm skipped at sign-in is not retried that session (performance
+only; the board on screen still warms).
+
+## Full fix: research (2026-12-11, after #1538 opened)
+
+Guidance checked 2026-12-11: Chrome's Workbox docs (https://developer.chrome.com/docs/workbox/caching-resources-during-runtime)
+recommend `crossorigin="anonymous"` where the provider sends CORS headers, so responses are readable and cacheable;
+browser bug reports (WebKit 64813, Mozilla 1075297) and "CORS and Vary" (https://textslashplain.com/2018/08/02/cors-and-vary)
+say: one CORS mode per picture address, set `crossOrigin` before `src`, and send `Vary: Origin` on every response
+when the CORS header depends on the request (our CDN sends `Vary` only on CORS answers, fact (b)).
+
+Real-Chrome test against the real CDN (same throwaway setup): a picture first shown the plain way (today), then shown
+with `crossOrigin='anonymous'` at the SAME address: BROKEN, also on a new page in the same profile. The same picture
+in CORS mode at a different address (`&cr=1`): shown. So switching the board grid to CORS mode at the same address
+would show broken pictures to anyone whose browser already holds plain copies (fresh for months, fact (f)). A full
+fix must give CORS-mode loads their own address (the sync's `?cr=1` address is the natural one) and fall back to a
+plain load if a CORS load fails.
+
+## Is the full fix needed? (adversary, 2026-12-11, reviewed f10cfbcf6; verdict: not now)
+
+- The installed apps cannot benefit. `lingolinq_mobile` `capacitor.config.json:17-19` sets `CapacitorHttp.enabled: true`
+  (CONFIRMED, shell repo at 90b04fd), and Capacitor's docs (https://capacitorjs.com/docs/apis/http, checked 2026-12-11)
+  say that patches `fetch` and `XMLHttpRequest` to use native libraries. So the sync's `?cr=1` XHR runs outside the
+  WebView and cannot reuse the WebView's copies, whatever mode the grid loads in. The apps are also where the double
+  download always happens: auto-sync is on there (`models/user.js:795-796`) and starts about 10 s after sign-in, while
+  the warm-up is running.
+- Correction (Rule 10): earlier I told Traci server-side `Vary: Origin` on every answer was the cleanest long-term
+  fix. Wrong: a plain image request sends no `Origin`, so `Vary: Origin` keeps plain and CORS copies apart, which
+  prevents reuse. Reuse would need `Access-Control-Allow-Origin: *` sent always with no `Vary`, plus a new address for
+  copies already cached. Who controls the symbol CDN (`d18vdu4p71yql0.cloudfront.net`) is unverified.
+- Cheaper candidates that do not change how Speak Mode draws pictures: (1) installed apps: hold speculative folder
+  and drawer warms until the device's first sync finishes; (2) browsers: pause them while a sync runs; (3) skip
+  pictures already saved on the device.
