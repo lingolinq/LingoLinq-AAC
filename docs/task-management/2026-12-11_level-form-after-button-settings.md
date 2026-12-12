@@ -184,8 +184,10 @@ Fixes:
   level. Also fixes hidden and link rules at the same level (the second assignment replaced the first).
 - P3: `move_button` clears the dropped button after the folder's board is saved (`utils/edit_manager.js:1675,1710`),
   so a refusal, Cancel or failure keeps it and Copy moves the real button.
-- P4: `stash_options` (`utils/stash_apply.js`), at `utils/edit_manager.js:1611`: the stash replaces the tile, as one undo
-  step, and the tile's Button Settings level draft goes too.
+- P4: `stash_options` (`utils/stash_apply.js`), at `utils/edit_manager.js:1611`: every `Button.attributes` value the
+  stash lacks is emptied, and so are the tile's shown picture and sound URLs, its "add to sentence" flags, its
+  other-language words and painted part of speech, and its Button Settings level draft. Each applied stash is one undo
+  step of its own. The tile's Button Settings Language-tab copy (`translations_hash`) is emptied as well.
 
 Two existing tests encoded the old behaviour and changed with Traci's approval ("follow best practice", 2026-12-12):
 - `edit_manager-test.js` "should clear the dropped button" is now "should keep the dropped button when the move fails"
@@ -202,3 +204,23 @@ Tests for these fixes:
 - Falsified in one build, with develop's code put back for P1's two lines, P3's clear timing, P4's stash line and the
   bare assignment: exactly the 9 tests aimed at them failed (3 level moves, 3 folder moves, 2 stash, 1 tracked clear),
   and the other 115 passed.
+
+## Adversarial review of the P1 to P4 fixes (397d7dcd2)
+
+Verdict "ship with conditions", no Critical or High. Each finding re-checked:
+1. Low, P3's later clear is not tied to its drop: CONFIRMED path. It needs the "Moving button..." dialog dismissed and
+   a second drop, a Save or a board change within the folder save (1 to 3 s). Left as a follow-up draft: very unlikely.
+2. Low, the stash replaced only `Button.attributes`: CONFIRMED by reading:
+   - the shown picture URL (`utils/button.js:798` skips loading while it is set);
+   - the "add to sentence" flags (`utils/button.js:102-110` ignores nulls);
+   - the other-language words (`utils/edit_manager.js:2372-2375`).
+
+   Same cause as P4: fixed in fe7803623.
+3. Low, two lines without a test: added "should keep the dropped button when the folder's board fails to save" and the
+   picture-URL assertions.
+4. Low, two stashes pasted in a row merged into one undo step (`save_state`'s same-button merge,
+   `utils/edit_manager.js:1272`), new with the fixed key list: fixed with `clear_text_edit()`.
+
+Falsified together (stash keys back to `Button.attributes` only, `clear_text_edit` removed, the folder clear moved
+before the save): exactly the 3 new tests failed, 124 passed. All editor-related modules, filter
+`/editManager|button-settings|level form|stash|board-detail/i`: 609 tests, 608 passed, 1 skipped, 0 failed.
