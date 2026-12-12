@@ -152,3 +152,46 @@ unlikely, and in each but the fourth the PR is still better than develop, which 
 
 Removing the proxy shortcut (to drop findings 2 and 3) was weighed and rejected: it is the fix for the first review's
 first Medium (a dropped link to a web page showing a broken picture with no notice).
+
+# Part 2: F6 folded into this PR (Traci, 2026-12-12)
+
+Traci asked for fewer PRs: the F6 work (retry without a stored copy, large pictures, "Picture too large") goes into
+#1539. Design and measurements: `~/lingolinq-handoff/2026-12-12-f6-large-pictures/INVESTIGATION.md`. Decisions
+(2026-12-12): migration column for the retry index; message "Picture too large. Use one under 10 MB."; GIFs that cannot
+be stored keep loading from the outside site.
+
+## Unit 1 fact sheet: retrying a failed upload that kept no copy
+
+- (a) Where is the candidate READ? CONFIRMED `uploadable.rb` `retry_failed_uploads` selects
+  `where.not(data: nil).where(updated_at > 2 weeks ago)`, then `retry_upload!` requires
+  `resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)` (a `data:` copy). A record with no copy is never selected or
+  scheduled. `settings` is encrypted (secure_serialize; the UPDATE in the 12-11 rails log is ciphertext), so the
+  marker in `settings['upload_failed_at']` cannot be queried.
+- (b) Shapes after a failed server upload (writers in `upload_to_remote`):
+  1. S3 post fails, source `data:` ≤ 512 KB: `data` kept, `upload_failed_at` set. Retried today.
+  2. S3 post fails, image downloaded ≤ 512 KB: `store_downloaded_file_fallback!` keeps a `data:` copy. Retried today.
+  3. S3 post fails, image downloaded > 512 KB (not a symbol CDN): no copy, `errored_pending_url`, `upload_failed_at`
+     set, `url` = the outside address (from `check_for_pending`). NOT retried.
+  4. S3 post fails, sound downloaded: `url` = the source, `upload_failed_at` set, no copy. NOT retried.
+  5. Download fails (`fetch_failed`, non-success or wrong type): `record_upload_rejection`, no `upload_failed_at`,
+     `url` = the outside address. NOT retried, never marked.
+  6. Permanent rejections (`too_large`, `invalid_data_uri`, SVG sanitizer errors, `missing_upload_source`): not retried
+     (correct).
+- (c) Claims checked:
+  - CONFIRMED the existing specs age a record through `settings['upload_failed_at']` only (`uploadable_spec.rb`
+    `age`). So the new column must be a candidate INDEX, not the timing; timing stays in `settings` (`retry_upload!`
+    back-off).
+  - CONFIRMED `UserVideo` also includes `Uploadable`; the column is added only to `button_images` and `button_sounds`,
+    so writes are guarded.
+  - CONFIRMED remote downloads are faked in specs by stubbing `Typhoeus.get`.
+
+## Unit 1 design
+
+- Migration: nullable `upload_retry_at` (datetime) on `button_images` and `button_sounds`, index built concurrently.
+  It means "has a retriable failure since"; it is set by every retriable failure (shapes 1-5) and cleared by
+  `clear_upload_failure` (success, new picture data, `drop_replaced_failed_copy`) and at the retry cap.
+- `retry_failed_uploads` selects the old candidates OR `upload_retry_at` within 2 weeks.
+- `retry_upload!` uploads from the stored copy when there is one, else from `settings['source_url']` (http only),
+  keeping the existing guard that `url` is nil or still that address.
+- Shape 5 split: a download that failed with no answer, a 5xx, 408 or 429 is retriable and marked; a wrong content type
+  or another 4xx stays a permanent rejection.
