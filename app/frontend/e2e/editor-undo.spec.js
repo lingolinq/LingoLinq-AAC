@@ -262,3 +262,107 @@ for (const view of VIEWS) {
     expect((await savedButtons(page, view)).find((b) => b.id === 3).levels).toEqual({ pre: { hidden: true }, 3: { hidden: false } });
   });
 }
+
+// Opening Button Settings leaves its level form on the button (components/button-settings.js didInsertElement), and
+// Save rebuilt the button's levels from that form (utils/edit_manager.js process_for_saving), so a level painted or
+// removed after the dialog closed was undone at Save (docs/task-management/2026-12-11_level-form-after-button-settings.md).
+async function openAndCloseSettings(page, view, id) {
+  await page.locator(view.button(id)).click({ position: view.name === 'Modern' ? { x: 12, y: 12 } : { x: 40, y: 200 } });
+  await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
+  await page.waitForTimeout(500);
+  await page.locator('.modal.in button.la-modal-close, .modal.in button[aria-label="Close"]').first().click();
+  await expect(page.locator('#image_upload')).toHaveCount(0, { timeout: 20_000 });
+}
+async function levelsPanel(page) {
+  const panel = page.locator('[data-bd-action="toggle_right_panel"]');
+  if ((await panel.getAttribute('aria-expanded')) !== 'true') { await panel.click(); }
+  const remove = page.locator('button:visible', { hasText: 'Remove level rules' });
+  const add = page.locator('button:visible', { hasText: 'Add Levels to Buttons' });
+  if (!(await add.count()) && !(await remove.count())) {
+    await page.locator('.md-board-edit-right-panel__section-toggle:has([data-section="button-levels"])').click();
+  }
+}
+// Modern: the right panel's "Add Levels to Buttons" (level 1). Basic: Paint > Level Modifications, "Un-Hide" at level 3.
+async function paintLevel(page, view, id) {
+  if (view.name === 'Modern') {
+    await levelsPanel(page);
+    await page.locator('button:visible', { hasText: 'Add Levels to Buttons' }).click();
+    await page.waitForTimeout(500);
+    await page.locator(view.button(id)).click({ position: { x: 60, y: 200 } });
+    return { pre: { hidden: true }, 1: { hidden: false } };
+  }
+  await page.locator('button:visible', { hasText: /^\s*Paint\s*$/ }).first().click();
+  // The item sits at the foot of a long menu that Playwright never reports as stable; the click is the item's own handler.
+  await page.locator('a[role="menuitem"]', { hasText: 'Level Modifications' }).first().dispatchEvent('click');
+  await pick(page, 'paint_type', 'Un-Hide the Button');
+  await pick(page, 'paint_level', /^\s*3 /);
+  await page.locator('.modal.in a.btn-primary', { hasText: 'Paint' }).click();
+  await page.waitForTimeout(500);
+  await page.locator(view.button(id)).click({ position: { x: 40, y: 200 } });
+  return { pre: { hidden: true }, 3: { hidden: false } };
+}
+
+for (const view of VIEWS) {
+  test(`${view.name}: a level painted after Button Settings is what Save stores`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await openAndCloseSettings(page, view, 2);
+    const painted = await paintLevel(page, view, 2);
+    await expect.poll(() => page.evaluate(() => window.editManager.get('history').length)).toBeGreaterThan(0);
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).find((b) => b.id === 2).levels).toEqual(painted);
+  });
+}
+
+for (const view of VIEWS.filter((v) => v.name === 'Modern')) {
+  test(`${view.name}: levels removed after Button Settings stay removed at Save`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    const painted = await paintLevel(page, view, 2);
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).find((b) => b.id === 2).levels).toEqual(painted);
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await openAndCloseSettings(page, view, 2);
+    await levelsPanel(page);
+    await page.locator('button:visible', { hasText: 'Remove level rules' }).click();
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).find((b) => b.id === 2).levels).toEqual(null);
+  });
+}
+
+for (const view of VIEWS.filter((v) => v.name === 'Modern')) {
+  test(`${view.name}: "Remove level rules" also removes a level chosen in Button Settings`, async ({ page }) => {
+    await signIn(page, view.user, 'users-save-waits.rb');
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    // The tool shows only while a button on the board has saved levels.
+    await paintLevel(page, view, 3);
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    await view.openEdit(page);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await page.locator(view.button(2)).click({ position: { x: 12, y: 12 } });
+    await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
+    await settingsTab(page, 'Extras');
+    await pick(page, 'levels', /Basic Level/);
+    await pick(page, 'hidden_level', /^\s*3 /);
+    await page.locator('.modal.in button.la-modal-close, .modal.in button[aria-label="Close"]').first().click();
+    await expect(page.locator('#image_upload')).toHaveCount(0, { timeout: 20_000 });
+    await levelsPanel(page);
+    await page.locator('button:visible', { hasText: 'Remove level rules' }).click();
+    await view.save(page);
+    await page.waitForTimeout(3000);
+    expect((await savedButtons(page, view)).map((b) => b.levels)).toEqual([null, null, null, null]);
+  });
+}

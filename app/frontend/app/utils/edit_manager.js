@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id } from './level_form';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1477,7 +1477,7 @@ var editManager = EmberObject.extend({
     opts.image_url = null;
     opts.local_image_url = null;
     opts.local_sound_url = null;
-    this.change_button(id, opts);
+    this.change_button(id, opts); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // a level chosen in Button Settings is cleared too
   },
   change_button: function(id, options) {
     try {
@@ -1925,7 +1925,7 @@ var editManager = EmberObject.extend({
         mods[level].link_disabled = false;
         emberSet(button, 'level_modifications', mods);
       } else if(this.paint_mode.level == 'clear') {
-        emberSet(button, 'level_modifications', null);
+        emberSet(button, 'level_modifications', null); drop_level_form(button);
       }
     }
     if(this.paint_mode.part_of_speech) {
@@ -2322,7 +2322,7 @@ var editManager = EmberObject.extend({
               newButton.add_vocalization = !!emberGet(currentButton, 'force_add_to_vocalization');
             }
           }
-          if(emberGet(currentButton, 'level_style')) {
+          if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
             if(emberGet(currentButton, 'level_style') == 'none') {
               emberSet(currentButton, 'level_modifications', null);
             } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level'))) {
