@@ -76,3 +76,27 @@ device retry at 5 s, 30 s and 2 min, and needs no `pending_url` in `lib/json_api
   pending after a reload. Options: an editor-side heal on load, or a server sweep. Not in this PR unless Traci says.
 - **Test and mutation:** red test "asks the server to fetch the picture when the upload fails": the record resolves
   with the web address and `pending` false after one PUT. Mutation: drop the fallback call, the test goes red.
+
+## Build notes
+
+- **Notice:** reused `AutoSymbolStatus`, the per-tile message with Try again already rendered in both views
+  (`templates/board/index.hbs:132`, `components/board-detail-grid.hbs:131`). It reads `button.image.picture_not_saved`;
+  every pick path sets `button.image` to the saved record (`components/button-settings.js:1497-1502`,
+  `utils/edit_manager.js` lucky_symbols, `content-grabbers.js` content_dropped `change_button`). A successful fetch
+  sets `url`, and `utils/button.js:670` `update_local_image_url` shows it.
+- **Lint baseline:** `.eslint-todo` rows are line-anchored; the new methods sit in the trailing
+  `contentGrabbers.reopen`, below the file's last row (2738), and the change in `save_record` keeps its line count.
+  `setTimeout`, not `runLater` (`ember/no-runloop`). `lint:js:ci` showed new=1 in `device-settings.js`: the known
+  worktree false report (the plugin reads the main checkout's templates); the worktree's own plugin reports nothing.
+- **i18n:** `picture_not_saved` added by hand in the 13 locales (`***` placeholder outside English).
+  `--generate` would also have rewritten 160 unrelated lines of develop's drifted `en.json`.
+
+## Verification
+
+- RSpec `spec/controllers/api/images_controller_spec.rb`: 33 examples, 0 failures. Falsified: with the
+  `pending_url` branch of `check_for_pending` disabled, the new example fails (`url` nil). Restored from a copy.
+- Ember, one build, string filters: "an image saved by URL" 8/8, "auto-symbol-status" 7/7. Combined mutant (the
+  fallback call replaced by `return saved`, the notice getter forced false): exactly the 4 new tests fail (3 + 1).
+  Restored from copies. The PUT fake first matched one record id, so test 5's second record reached the real
+  network (2.2 s); it now matches any image PUT.
+- `lint:js:ci`: no new findings from this branch; template lint clean; `i18n_generator.rb --dry-run` 0 dups.

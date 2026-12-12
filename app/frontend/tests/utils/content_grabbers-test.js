@@ -1181,7 +1181,7 @@ describe("contentGrabbers", function() {
           if(req === '/api/v1/search/proxy?url=' + encodeURIComponent(url)) {
             return RSVP.resolve({data: 'data:image/png;base64,AAAA'});
           }
-          if(req === '/api/v1/images/' + response.image.id && arguments[1] && arguments[1].type === 'PUT') {
+          if(String(req).indexOf('/api/v1/images/') === 0 && arguments[1] && arguments[1].type === 'PUT') {
             res.server_fetches.push(arguments[1]);
             return opts.server_fetch ? opts.server_fetch(res.server_fetches.length) : RSVP.reject({fakeXHR: {status: 404}});
           }
