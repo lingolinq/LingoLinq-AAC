@@ -221,7 +221,16 @@ module UpstreamDownstream
     res = self.save_without_post_processing
     if res && previous.sort != (self.settings['downstream_board_ids'] || []).sort
       board = self
-      ActiveRecord.after_all_transactions_commit { board.expire_deep_shared_lists! }
+      ActiveRecord.after_all_transactions_commit do
+        # Runs after the commit, where a raise would fail a request whose write already landed and
+        # skip later after-commit work; retry in a job instead.
+        begin
+          board.expire_deep_shared_lists!
+        rescue => e
+          Rails.logger.warn("expire_deep_shared_lists! failed after commit for board #{board.global_id}: #{e.class}")
+          board.schedule(:expire_deep_shared_lists!)
+        end
+      end
     end
     res
   end

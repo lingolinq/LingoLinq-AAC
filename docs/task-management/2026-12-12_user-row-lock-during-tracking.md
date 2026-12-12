@@ -94,3 +94,26 @@ Mutation that must turn it red: call `expire_deep_shared_lists!` directly again.
 - `User#registration_code` still saves on a GET (`user.rb:403-409`). With the lock gone that save is fast; left as is.
 - The starter-copy path is covered by the mechanism test, not an end-to-end spec of `like_library_copy!`. Staging
   recheck after deploy: change a password within a minute of sign-up; expect a quick 200.
+
+## Adversarial review of the fix (2026-12-12) and what changed
+
+Verdict: approve with conditions, no Critical/High (report: `/tmp/claude-1000/s/909682524579/scratchpad/adversary-userlock-fix.md`,
+may be cleared). Its three Low findings, each re-checked and applied here:
+- **F1, a failure after the commit.** A raise in the deferred expiry would fail a request whose write already landed
+  and skip later after-commit closures (activerecord `transaction.rb:298-324` runs them with no rescue). Now rescued,
+  logged and retried in a job (`board.schedule(:expire_deep_shared_lists!)`). New example: "retries the expiry in a job
+  when it fails after the commit".
+- **F2, rows left behind.** The first version of the spec group ran outside transactions and left button sets,
+  job_stashes and remote_actions on every run. The group now runs inside the fixture transaction: it is opened
+  non-joinable, so `Board.transaction(requires_new: true)` is the outermost joinable transaction and runs its
+  after-commit work on release (activerecord `active_record.rb:557-587`). Before/after row counts are now equal. The 30
+  job_stashes and 30 orphan button sets the earlier runs (mine and the reviewer's, 05:02-05:14 UTC) left in the local
+  test database were deleted with psql.
+- **F3, only the helper was tested.** New example drives the real path: `root.star!` on a set with no button sets
+  (the starter situation) builds them inline and tracks the set; no users-row write or lock inside the star save,
+  and the expiry after it.
+- Falsified again: expiry back inline -> 3 of 5 red; rescue removed -> the retry example red. Restored from my copy.
+- Runs: the group 5/5; `upstream_downstream_spec`, `sharing_spec`, `board_downstream_button_set_spec`,
+  `board_caching_spec`: 217 examples, 0 failures, 3 pending (existing).
+- Still open (P8, not this PR): the same star-save transaction locks the tracked board and button-set rows for
+  minutes. Staging recheck after deploy: also edit the starter home board within the first minutes of a sign-up.
