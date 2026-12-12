@@ -201,3 +201,18 @@ supervisee test checks the pipeline ran (139 of 139 pass after the change); less
 `learnings-archive/2026-12.md`. For the PR body: on Data Saver or 2G, folder pictures in Speak Mode arrive after the tap
 (`routes/user/board-detail.js:107-111`); a pipeline warm skipped at sign-in is not retried that session (performance
 only; the board on screen still warms).
+
+## Full fix: research (2026-12-11, after #1538 opened)
+
+Guidance checked 2026-12-11: Chrome's Workbox docs (https://developer.chrome.com/docs/workbox/caching-resources-during-runtime)
+recommend `crossorigin="anonymous"` where the provider sends CORS headers, so responses are readable and cacheable;
+browser bug reports (WebKit 64813, Mozilla 1075297) and "CORS and Vary" (https://textslashplain.com/2018/08/02/cors-and-vary)
+say: one CORS mode per picture address, set `crossOrigin` before `src`, and send `Vary: Origin` on every response
+when the CORS header depends on the request (our CDN sends `Vary` only on CORS answers, fact (b)).
+
+Real-Chrome test against the real CDN (same throwaway setup): a picture first shown the plain way (today), then shown
+with `crossOrigin='anonymous'` at the SAME address: BROKEN, also on a new page in the same profile. The same picture
+in CORS mode at a different address (`&cr=1`): shown. So switching the board grid to CORS mode at the same address
+would show broken pictures to anyone whose browser already holds plain copies (fresh for months, fact (f)). A full
+fix must give CORS-mode loads their own address (the sync's `?cr=1` address is the natural one) and fall back to a
+plain load if a CORS load fails.
