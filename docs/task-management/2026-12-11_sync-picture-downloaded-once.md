@@ -140,6 +140,51 @@ the connection improves still warms (the `_warmed_urls` ordering). Mutations tha
 Measurement: the harness with `navigator.connection` reported as `3g` (init script): `core`, Android Chrome; expect
 about 2,104 picture requests per first sync instead of 4,208.
 
+## Proposal review (adversary, 2026-12-11) and what changed
+
+Each finding re-checked in code:
+- 3g dropped: GoogleChromeLabs Quicklink skips prefetch only on `saveData` or `/2g/` (`src/index.mjs` lines 60-65,
+  checked 2026-12-11). A slow server answer can read as 3g on fast Wi-Fi. CONFIRMED; adopted.
+- Lint rows: `.eslint-todo:856-859` pins `board_detail_cache.js` 175, 268, 328, 936. CONFIRMED. Every edit sits on an
+  existing line; `capabilities` was already imported (line 1324); line count unchanged (1,683).
+- Platform checks belong in `capabilities` (`app/frontend/CLAUDE.md:90-91`). CONFIRMED; the check is
+  `capabilities.constrained_connection` (stubbable in tests).
+- The sign-in pipeline's other roots (liked, owned, public; a supervisor's communicators) also warm pictures
+  (`utils/board_detail_cache.js:380`, phases at 799, 821, 850, 894; caseload runs the same pipeline). CONFIRMED;
+  covered: only the signed-in person's own home board (phase 1 with `home_set`) warms on a constrained connection.
+- `prefetch_boards` needed its own tests and mutants. Added.
+- Nothing awaits these warm-ups (route and drawer fire and forget). Re-read `routes/user/board-detail.js:97-111`.
+
+## Built
+
+`capabilities.constrained_connection()` (`utils/capabilities.js`, after `video_player_host`): `saveData === true` or
+`effectiveType` matching `/2g/`; false when unknown or when reading throws. Guards in `utils/board_detail_cache.js`:
+`warm_linked_images` first line (before any `_warmed_urls` mark), both `prefetch_boards` warms, and line 380
+(`own_home` passed from phase 1 when `home_set`).
+
+Tests (new files only): `tests/unit/utils/capabilities-constrained-connection-test.js` (4),
+`tests/unit/utils/board-detail-cache-constrained-test.js` (7). One test build: 139 of 139 pass for
+`/constrained|board-detail-cache|capabilities/i` (the new 11 plus existing cache and capabilities tests).
+Falsified, one build per mutant: fix reverted, 8 red (the 3 good-connection tests stay green, as they should);
+guard dropped, guard after the warmed mark, each `prefetch_boards` skip dropped, `own_home` dropped, 3g counted: each
+turned exactly its own test red. `node scripts/eslint-todo-gate.js`: no new findings in these files (its one finding,
+`device-settings.js:54`, is the main-checkout read).
+
+## Measured (2026-12-11)
+
+Production build, `rake extras:assert_js`, served script checked for `constrained_connection`. Harness `core`,
+Android Chrome, full speed, 25 ms, run through a throwaway copy of `e2e/sync-measure.spec.js` outside the repo that
+only adds a page script reporting `effectiveType: '2g'` (Chrome 147 ignores `--force-effective-connection-type`, and
+DevTools throttling does not change the value). The tracked harness is unchanged.
+
+| Run | Picture requests, first sync | Pictures saved | First sync | Repeat sync |
+|---|---|---|---|---|
+| Reports 2G | 2,168 (2,104 sync + 64 home board) | 2,104 | 47.1 s | 9.6 s, 0 requests |
+| Control (4g) | 4,208 (2,104 sync + 2,104 warm-up) | 2,104 | 48.1 s | 9.5 s, 0 requests |
+
+Same time at full speed, as expected: the change saves bytes, which matters on a slow link. The 64 are the home
+board's own pictures, still warmed on purpose.
+
 ## Where this leaves 1.8 (decided above)
 
 Any fix where the sync reuses the warm-up's copy needs every picture load in CORS mode (case G): grid and Speak Mode
