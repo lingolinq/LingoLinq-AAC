@@ -28519,6 +28519,19 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 .la-beta-feedback__actions {
   justify-content: flex-end;
 }
+/* Send's labels share one grid cell, so the button is as wide as the longest in every state and never wraps
+   differently when its label changes (beta-feedback-form.hbs). Hidden labels have no accessible name. */
+.la-beta-feedback__send-labels {
+  display: inline-grid;
+  justify-items: center;
+}
+.la-beta-feedback__send-label {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.la-beta-feedback__send-label--current {
+  visibility: visible;
+}
 .la-wrapper--support .la-support-form__actions .la-btn--ghost {
   background: rgba($brand-charcoal-dark, 0.08);
   color: $brand-charcoal-dark;

@@ -64,6 +64,9 @@ class Board < ApplicationRecord
   before_save :process_client_supplied_images
   before_save :process_suggested_symbols
   before_save :process_suggested_sounds
+  # First of the commit callbacks, so the build still precedes the others as it did when it ran in post_process.
+  after_commit :build_missing_buttonset, on: %i[create update]
+  after_rollback :forget_missing_buttonset_build
   after_commit :enqueue_suggested_sounds_if_deferred, on: %i[create update]
   after_save :post_process
   after_save :assert_shallow_mapping
@@ -1317,29 +1320,9 @@ class Board < ApplicationRecord
           Rails.logger.debug("[Board#post_process] Deferring buttonset creation to :slow queue for board #{self.global_id} (#{defer_reason})")
           BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
         else
-          # No buttonset exists - create it immediately (whether new board or not)
-          Rails.logger.debug("[Board#post_process] Creating buttonset for board #{self.global_id} (no buttonset exists)")
-          begin
-            BoardDownstreamButtonSet.update_for(self.global_id, true)
-            # Reload to get the newly created buttonset
-            self.reload
-            buttonset = self.board_downstream_button_set
-            if buttonset
-              Rails.logger.debug("[Board#post_process] Buttonset created successfully: #{buttonset.global_id}, persisted: #{buttonset.persisted?}, saved?: #{buttonset.persisted? && buttonset.id.present?}")
-              # Ensure it's actually saved
-              if buttonset.persisted? && buttonset.changed?
-                buttonset.save!
-                Rails.logger.info("[Board#post_process] Buttonset saved after creation")
-              end
-            else
-              Rails.logger.warn("[Board#post_process] Buttonset update_for returned but buttonset not found for board #{self.global_id}")
-            end
-          rescue => e
-            # If immediate update fails, schedule it instead
-            Rails.logger.warn("[Board#post_process] Failed to create buttonset immediately for board #{self.global_id}: #{e.class}: #{e.message}")
-            Rails.logger.warn("[Board#post_process] Backtrace: #{e.backtrace.first(5).join("\n")}")
-            BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
-          end
+          # No buttonset exists - create it in this request or job, once the save has committed
+          # (build_missing_buttonset).
+          @build_buttonset_after_commit = true
         end
       elsif content_changed && (@buttons_changed || @button_links_changed || is_new_board)
         # Buttonset exists but content changed - update it
@@ -1353,6 +1336,42 @@ class Board < ApplicationRecord
     end
 
     schedule_downstream_checks(Board.last_scheduled_stamp)
+  end
+
+  # The missing-buttonset build post_process asks for, run after the save commits. Inside the save's
+  # transaction it held every row it wrote until the build ended, minutes on a large set: the owner's
+  # account row among them (BoardDownstreamButtonSet.update_for -> track_downstream_boards! ->
+  # Sharing#expire_deep_shared_lists!), so the person's own saves timed out meanwhile.
+  def build_missing_buttonset
+    return unless @build_buttonset_after_commit
+    @build_buttonset_after_commit = false
+    Rails.logger.debug("[Board#build_missing_buttonset] Creating buttonset for board #{self.global_id} (no buttonset exists)")
+    begin
+      BoardDownstreamButtonSet.update_for(self.global_id, true)
+      # Reload to get the newly created buttonset
+      self.reload
+      buttonset = self.board_downstream_button_set
+      if buttonset
+        Rails.logger.debug("[Board#build_missing_buttonset] Buttonset created successfully: #{buttonset.global_id}, persisted: #{buttonset.persisted?}, saved?: #{buttonset.persisted? && buttonset.id.present?}")
+        # Ensure it's actually saved
+        if buttonset.persisted? && buttonset.changed?
+          buttonset.save!
+          Rails.logger.info("[Board#build_missing_buttonset] Buttonset saved after creation")
+        end
+      else
+        Rails.logger.warn("[Board#build_missing_buttonset] Buttonset update_for returned but buttonset not found for board #{self.global_id}")
+      end
+    rescue => e
+      # If immediate update fails, schedule it instead
+      Rails.logger.warn("[Board#build_missing_buttonset] Failed to create buttonset immediately for board #{self.global_id}: #{e.class}: #{e.message}")
+      Rails.logger.warn("[Board#build_missing_buttonset] Backtrace: #{e.backtrace.first(5).join("\n")}")
+      BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
+    end
+  end
+
+  # A rolled-back save saved nothing to build for.
+  def forget_missing_buttonset_build
+    @build_buttonset_after_commit = false
   end
 
   def assert_shallow_mapping

@@ -22,6 +22,8 @@ def save_waits_board(user)
     # writes the button list directly.
     board.settings['buttons'] = BUTTONS.map(&:dup)
     board.settings['grid'] = GRID.dup
+    # A test that relabels a button also stores the new label in the board's translations, which Basic shows.
+    board.settings.delete('translations')
     board.save!
   else
     board = Board.process_new({
