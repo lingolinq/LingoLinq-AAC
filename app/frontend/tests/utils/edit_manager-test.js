@@ -13,6 +13,7 @@ import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/help
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
 import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
+import { record_level_form_basis } from '../../utils/level_form';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -23,7 +24,7 @@ import persistence from '../../utils/persistence';
 import boardDetailCache from '../../utils/board_detail_cache';
 import progress_tracker from '../../utils/progress_tracker';
 import LingoLinq from '../../app';
-import EmberObject, { observer, set as emberSet } from '@ember/object';
+import EmberObject, { observer, set as emberSet, computed, defineProperty } from '@ember/object';
 import { later } from '@ember/runloop';
 import $ from 'jquery';
 
@@ -912,7 +913,65 @@ describe('editManager', function() {
       editManager.stashedButtonToApply = {label: 'hiss'};
       editManager.apply_stashed_button('cat');
       expect(b.get('label')).toEqual('hiss');
-      expect(b.get('vocalization')).toEqual('meow');
+      // Changed 2026-12-11 with Traci's approval (PR #1537): the stash replaces the cell (utils/stash_apply.js), so
+      // the cell's own vocalization does not stay. It used to assert 'meow'.
+      expect(b.get('vocalization')).toEqual(null);
+    });
+    // models/board.js `levels` tracks buttons.@each.level_modifications; change_button copies each change onto
+    // the board's own button list, and a bare assignment there failed Ember's tracking assertion.
+    it("should clear a button whose levels the board is tracking", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}});
+      board.set('ordered_buttons', [[b]]);
+      var model = board.get('model');
+      model.set('buttons', [{id: 'cat', label: 'cat', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}}]);
+      defineProperty(model, 'tracked_levels', computed('buttons.@each.level_modifications', function() {
+        return this.get('buttons').filter(function(button) { return !!button.level_modifications; }).length;
+      }));
+      expect(model.get('tracked_levels')).toEqual(1);
+      expect(function() { editManager.clear_button('cat'); }).not.toThrow();
+      expect(model.get('tracked_levels')).toEqual(0);
+    });
+    it("should not keep the tile's shown picture, sentence setting or other-language words", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', image_id: '9', image_url: 'http://www.example.com/cat.png',
+        local_image_url: 'http://www.example.com/cat-local.png', local_sound_url: 'http://www.example.com/meow.mp3',
+        translations: [{locale: 'es', code: 'es', label: 'gato'}], translations_hash: {es: {label: 'gato'}},
+        painted_part_of_speech: 'noun'});
+      b.setProperties({prevent_adding_to_vocalization: true, force_add_to_vocalization: false});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'dog', image_id: '12'}));
+      editManager.apply_stashed_button('cat');
+      expect([b.get('image_id'), b.get('image_url'), b.get('local_image_url'), b.get('local_sound_url')]).toEqual(['12', null, null, null]);
+      // An observer rebuilds translations from the new label, as an empty list; Save stores none then (process_for_saving).
+      expect([(b.get('translations') || []).length, b.get('translations_hash'), b.get('painted_part_of_speech')]).toEqual([0, null, null]);
+      expect([b.get('prevent_adding_to_vocalization'), b.get('force_add_to_vocalization')]).toEqual([null, null]);
+    });
+    it("should make each applied stash its own undo step", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat'});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'apple'}));
+      editManager.apply_stashed_button('cat');
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'kiwi'}));
+      editManager.apply_stashed_button('cat');
+      expect(editManager.get('history').length).toEqual(2);
+      editManager.undo();
+      expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('apple');
+    });
+    it("should not keep the cell's levels, sound or picture when the stash has none", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', image_id: '9', sound_id: '4', hidden: true,
+        level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'basic', hidden_level: 3});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'apple'}));
+      editManager.apply_stashed_button('cat');
+      expect([b.get('label'), b.get('image_id'), b.get('sound_id'), b.get('hidden'), b.get('level_modifications')]).toEqual(['apple', null, null, null, null]);
+      expect(b.get('level_style')).toEqual(undefined);
+      expect(editManager.get('history').length).toEqual(1);
+      editManager.undo();
+      var back = board.get('ordered_buttons')[0][0];
+      expect([back.get('label'), back.get('level_modifications'), back.get('level_style')]).toEqual(['cat', {pre: {hidden: true}, 3: {hidden: false}}, 'basic']);
     });
     it("should not error if trying to apply a stashed button but none set", function() {
       expect(function() { editManager.apply_stashed_button(123); }).not.toThrow();
@@ -1117,7 +1176,9 @@ describe('editManager', function() {
         runs();
       });
 
-      it("should clear the dropped button", function() {
+      // Changed 2026-12-11 with Traci's approval (PR #1537): the dropped button is cleared only once the folder's board
+      // has it, so this failing move (no fixture for a/b) keeps it. It used to assert the button was cleared.
+      it("should keep the dropped button when the move fails", function() {
         var cleared = false;
         stub(editManager, 'clear_button', function() {
           cleared = true;
@@ -1137,7 +1198,69 @@ describe('editManager', function() {
         });
         waitsFor(function() { return errored; });
         runs(function() {
-          expect(cleared).toEqual(true);
+          expect(cleared).toEqual(false);
+        });
+      });
+
+      it("should keep the dropped button when the folder's board fails to save", function() {
+        editManager.setup(board);
+        var cleared = [];
+        stub(editManager, 'clear_button', function(id) { cleared.push(id); });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        stub(LingoLinq.store.peekRecord('board', 'a/b'), 'save', function() { return RSVP.reject({error: 'save failed'}); });
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var failed = null;
+        editManager.move_button(a.get('id'), b.get('id')).then(null, function(err) { failed = err; });
+        waitsFor(function() { return failed; });
+        runs(function() {
+          expect(failed).toEqual({error: 'save failed'});
+          expect(cleared).toEqual([]);
+        });
+      });
+
+      it("should clear the dropped button once the folder's board has it", function() {
+        editManager.setup(board);
+        var cleared = [];
+        stub(editManager, 'clear_button', function(id) { cleared.push(id); });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var success = false;
+        editManager.move_button(a.get('id'), b.get('id')).then(function(res) { success = res; });
+        expect(cleared).toEqual([]);
+        waitsFor(function() { return success; });
+        runs(function() {
+          expect(cleared).toEqual([123]);
+          expect(success.button.get('label')).toEqual('peanut butter');
+        });
+      });
+
+      // Drop on a folder whose board is view-only, then "Copy the Board" (components/swap-or-drop-button.js move_button).
+      it("should move the dropped button, not an empty one, when the folder's board is copied after a view-only refusal", function() {
+        editManager.setup(board);
+        prepareMoveTargetBoard('a/b', {permissions: {view: true}, cloneId: 'c/d'});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var refused = null;
+        var success = null;
+        editManager.move_button(a.get('id'), b.get('id')).then(null, function(err) { refused = err; });
+        waitsFor(function() { return refused; });
+        runs(function() {
+          expect(refused).toEqual({error: 'view only'});
+          expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('peanut butter');
+          editManager.move_button(a.get('id'), b.get('id'), 'copy').then(function(res) { success = res; });
+        });
+        waitsFor(function() { return success; });
+        runs(function() {
+          expect(success.button.get('label')).toEqual('peanut butter');
+          expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('');
         });
       });
 
@@ -1556,6 +1679,83 @@ describe('editManager', function() {
         tile(0).setProperties({level_style: 'none', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}});
         edit_and_undo();
         expect(saved(0).level_modifications).toEqual(null);
+      });
+
+      // Button Settings leaves its level form on the button, with the levels the form was made from
+      // (utils/level_form.js). A level painted or removed after the dialog closed is the newer edit.
+      describe("levels changed after Button Settings closed", function() {
+        var LEVEL = {pre: {hidden: true}, 1: {hidden: false}};
+
+        it("saves a level painted on a button that had none", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        it("saves levels removed from a button that had some", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 1, level_form_basis: JSON.stringify(LEVEL)});
+          tile(0).set('level_modifications', null);
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        it("still saves the level chosen in Button Settings when nothing changed the levels since", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+        });
+
+        it("keeps that through undoing another button's edit", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          edit_and_undo();
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        // Clear inside Button Settings: the dialog closes after the clear and records the emptied levels.
+        it("clearing the button clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3});
+          editManager.clear_button(1);
+          record_level_form_basis(tile(0));
+          // Save leaves out an empty button; the cell is filled again before Save.
+          editManager.change_button(1, {label: 'kiwi'});
+          expect(saved(0).label).toEqual('kiwi');
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        // Save builds the levels from the Basic form (utils/edit_manager.js process_for_saving). The level a button
+        // shows from is the lowest with a rule (utils/button.js apply_level; the server's visible_level).
+        it("moves a level changed in Button Settings instead of adding a second one", function() {
+          start();
+          tile(0).set('level_modifications', {pre: {hidden: true}, 3: {hidden: false}});
+          tile(0).setProperties({level_style: 'basic', hidden_level: 5});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 5: {hidden: false}});
+        });
+
+        it("keeps both rules when the hidden and link levels are the same", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 4, link_disabled_level: 4});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 4: {hidden: false, link_disabled: false}});
+        });
+
+        it("keeps the link level when only the hidden level moves", function() {
+          start();
+          tile(0).set('level_modifications', {pre: {hidden: true, link_disabled: true}, 3: {hidden: false}, 6: {link_disabled: false}});
+          tile(0).setProperties({level_style: 'basic', hidden_level: 5, link_disabled_level: 6});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 5: {hidden: false}, 6: {link_disabled: false}});
+        });
+
+        it("the paint tool's Clear All Level Settings clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          editManager.set_paint_mode('level', 'clear', NaN); // what the paint-level dialog sends (components/paint-level.js)
+          editManager.paint_button(1);
+          editManager.clear_paint_mode();
+          expect(saved(0).level_modifications).toEqual(null);
+        });
       });
 
       it("keeps words typed in another language, and its own copy of them", function() {
