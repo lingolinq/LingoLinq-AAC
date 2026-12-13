@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_12_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "plpgsql"
@@ -245,6 +245,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.string "nonce"
     t.boolean "removable"
+    t.datetime "upload_retry_at"
+    t.index ["upload_retry_at"], name: "index_button_images_on_upload_retry_at"
     t.index ["url"], name: "index_button_images_on_url"
   end
 
@@ -262,8 +264,10 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_08_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.string "nonce"
     t.boolean "removable"
+    t.datetime "upload_retry_at"
     t.index ["file_hash"], name: "index_button_sounds_on_file_hash"
     t.index ["removable"], name: "index_button_sounds_on_removable"
+    t.index ["upload_retry_at"], name: "index_button_sounds_on_upload_retry_at"
     t.index ["url"], name: "index_button_sounds_on_url"
   end
 
