@@ -61,7 +61,9 @@
     {{#if this.loading}}
       <p class="md-modal-status md-modal-status--info">{{t "Checking user..." key="checking_user"}}</p>
     {{else if this.error}}
-      <p class="md-modal-status md-modal-status--error">{{t "User lookup failed, please try again" key="user_lookup_failed"}}</p>
+      <p class="md-modal-status md-modal-status--error">{{t "User lookup failed, please try again" key="user_lookup_failed"}}
+        <button type="button" class="btn btn-default btn-sm" {{on "click" (this.ctrlAction "retry_user_lookup")}}>{{t "Try Again" key="try_again"}}</button>
+      </p>
     {{else if this.set_as_home}}
     {{else if this.home_board}}
       <p class="md-modal-hint">{{t "This board is currently the user's home board. Do you want to use the new copy as the user's new home board?" key="copy_home_board"}}</p>
@@ -188,40 +190,40 @@
          scenarios. --}}
     {{#if this.set_as_home}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{or this.loading this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         {{t "Copy as Full Board Set" key="copy_linked_boards_as"}}
       </button>
     {{else if this.home_board}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>{{t "Copy as New Home Board" key="copy_linked_boards_as_home"}}</button>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.loading}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_home")}}>{{t "Copy as New Home Board" key="copy_linked_boards_as_home"}}</button>
       <CopyJustThisBoard @parent={{this}} />
     {{else if this.sidebar_board}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_sidebar")}}>{{t "Copy To The Sidebar" key="copy_linked_boards_to_sidebar"}}</button>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{or this.loading this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy_as_sidebar")}}>{{t "Copy To The Sidebar" key="copy_linked_boards_to_sidebar"}}</button>
       <CopyJustThisBoard @parent={{this}} />
     {{else if this.in_board_set}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{or this.loading this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
         {{t "Copy Board & All Linked Boards" key="copy_everything"}}
       </button>
       <CopyJustThisBoard @parent={{this}} />
     {{else if this.in_sidebar_set}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{or this.loading this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
         {{t "Copy Board & All Linked Boards" key="copy_everything"}}
       </button>
       <CopyJustThisBoard @parent={{this}} />
     {{else if this.linked}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
       <CopyJustThisBoard @parent={{this}} />
-      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{or this.loading this.copy_full_set_disabled}} {{on "click" (this.ctrlAction "tweakBoard" "links_copy")}}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         {{t "Copy the Full Board Set" key="copy_linked_boards"}}
       </button>
     {{else}}
       <button class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Cancel" key="cancel"}}</button>
-      <button class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "tweakBoard" "keep_links")}}>
+      <button class="btn md-modal-btn md-modal-btn--primary" disabled={{this.loading}} {{on "click" (this.ctrlAction "tweakBoard" "keep_links")}}>
         {{t "Copy Just This Board" key="copy_just_this_board"}}
       </button>
     {{/if}}

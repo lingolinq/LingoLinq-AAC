@@ -115,8 +115,10 @@ export default Component.extend({
       }.bind(this));
       this.set('model.known_supervisees', supervisees);
       // Default to the supervisee being spoken as, else "me" (self), so the modal opens with a valid selection
-      // instead of a required-pick prompt. A copy made while speaking as a supervisee has always gone to them (the
-      // openers send a copy with no user to appState.currentUser), so the dialog now shows them as its person.
+      // instead of a required-pick prompt. A copy made while speaking as a supervisee you can edit went to them (the
+      // openers sent a copy with no user to appState.currentUser), so the dialog now shows them as its person. One you
+      // can only supervise stays unselectable ("me"): their set and sidebar copies need edit rights
+      // (users_controller.rb#replace_board), so offering those would fail after the copy was made.
       this.set('currently_selected_id', selected_user_id != null ? selected_user_id : (speaking_id || 'self'));
     } else {
       this.set('currently_selected_id', 'self');
@@ -224,6 +226,7 @@ export default Component.extend({
   // Load the picked person: who the copy is for, the libraries they can use, and where the board sits in their set.
   // `preselect`: also select their preferred library, as a pick does.
   load_selected_user(preselect) {
+    this._lookup_preselect = preselect;
     const for_user_id = this.get('currently_selected_id');
     this.set('self_currently_selected', for_user_id === 'self');
     const known = this.get('model.known_supervisees');
@@ -330,6 +333,10 @@ export default Component.extend({
     },
     updateCurrentlySelectedId(id) {
       this.set('currently_selected_id', id);
+    },
+    // "Try Again" after a failed lookup: picking the same person again changes nothing, so the observer would not run.
+    retry_user_lookup() {
+      this.load_selected_user(!!this._lookup_preselect);
     },
     toggle_board_picker() {
       var now = (window.performance && performance.now) ? performance.now() : Date.now();

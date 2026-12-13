@@ -49,6 +49,13 @@ module('Unit | Component | copy dialogs opened for a person', function(hooks) {
     this.owner.register('service:modal', Service.extend({ getSettingsFor() { return null; } }));
   });
 
+  // The copies the dialog sends: register before the dialog is created.
+  function sentCopies(owner) {
+    var closed = [];
+    owner.register('service:modal', Service.extend({ getSettingsFor() { return null; }, close(payload) { closed.push(payload); } }));
+    return closed;
+  }
+
   // Opened as the app opens it: with a board, so the person is picked during init.
   async function makeACopy(owner, appState, model, records) {
     var asked = [];
@@ -76,32 +83,77 @@ module('Unit | Component | copy dialogs opened for a person', function(hooks) {
   });
 
   test('Make a Copy opened for a supervisee (share-board passes their name): the copy is for them, not the current user', async function(assert) {
-    assert.expect(3);
+    assert.expect(4);
     var kidRow = { id: '1_2', user_name: 'kid', edit_permission: true };
     var me = person('1_1', 'me', [], 'original');
     me.set('supervisees', [kidRow]);
     me.set('known_supervisees', [kidRow]);
     var kid = person('1_2', 'kid', PREMIUM.slice(), 'symbolstix');
     var appState = EmberObject.create({ sessionUser: me, currentUser: me, label_locale: 'en' });
+    var closed = sentCopies(this.owner);
     var res = await makeACopy(this.owner, appState, { selected_user_name: 'kid' }, { '1_2': kid });
     assert.deepEqual(res.asked, ['1_2'], 'the preselected supervisee is loaded');
     assert.strictEqual(res.comp.get('current_user'), kid, 'the dialog knows the copy is for the supervisee');
     assert.strictEqual(res.comp.get('symbol_library'), 'original', 'it still opens on Default symbols');
+    res.comp.send('tweakBoard', 'keep_links');
+    assert.strictEqual((closed[0] || {}).user, kid, 'the copy is sent for the supervisee');
     res.comp.destroy();
   });
 
   test('Make a Copy while speaking as a supervisee you can edit: the copy is for them, as it always went to them', async function(assert) {
-    assert.expect(2);
+    assert.expect(3);
     var kidRow = { id: '1_2', user_name: 'kid', edit_permission: true };
     var me = person('1_1', 'me', [], 'original');
     me.set('supervisees', [kidRow]);
     me.set('known_supervisees', [kidRow]);
     var kid = person('1_2', 'kid', PREMIUM.slice(), 'original');
     var appState = EmberObject.create({ sessionUser: me, currentUser: kid, label_locale: 'en' });
+    var closed = sentCopies(this.owner);
     var res = await makeACopy(this.owner, appState, {}, { '1_2': kid });
     assert.deepEqual(res.asked, ['1_2'], 'the supervisee being spoken as is picked and loaded');
     assert.strictEqual(res.comp.get('current_user'), kid, 'the dialog knows the copy is for them');
+    res.comp.send('tweakBoard', 'keep_links');
+    assert.strictEqual((closed[0] || {}).user, kid, 'the copy is sent for them');
     res.comp.destroy();
+  });
+
+  // Their set and sidebar copies need edit rights (users_controller.rb#replace_board), so the dialog does not pick
+  // someone you can only supervise, and the copy is for you, as the dialog shows.
+  test('Make a Copy while speaking as a supervisee you can only supervise: the copy is for you, as the dialog shows', async function(assert) {
+    assert.expect(3);
+    var kidRow = { id: '1_2', user_name: 'kid', edit_permission: false };
+    var me = person('1_1', 'me', [], 'original');
+    me.set('supervisees', [kidRow]);
+    me.set('known_supervisees', [kidRow]);
+    var kid = person('1_2', 'kid', PREMIUM.slice(), 'original');
+    var appState = EmberObject.create({ sessionUser: me, currentUser: kid, label_locale: 'en' });
+    var closed = sentCopies(this.owner);
+    var res = await makeACopy(this.owner, appState, {}, { self: me, '1_2': kid });
+    assert.deepEqual(res.asked, ['self'], '"me" is picked and loaded');
+    assert.strictEqual(res.comp.get('current_user'), me, 'the dialog shows the copy is for you');
+    res.comp.send('tweakBoard', 'keep_links');
+    assert.strictEqual((closed[0] || {}).user, me, 'the copy is sent for you');
+    res.comp.destroy();
+  });
+
+  test('Make a Copy: after a failed lookup, Try Again looks the person up again', async function(assert) {
+    assert.expect(4);
+    var me = person('1_1', 'me', PREMIUM.slice(), 'original');
+    var calls = 0;
+    this.owner.lookup('service:store').findRecord = function() {
+      calls++;
+      return calls === 1 ? RSVP.reject({ error: 'offline' }) : RSVP.resolve(me);
+    };
+    var appState = EmberObject.create({ sessionUser: me, currentUser: me, label_locale: 'en' });
+    var comp = this.owner.factoryFor('component:copy-board').create({ appState: appState, model: { board: plainBoard() } });
+    await settled();
+    assert.true(comp.get('error'), 'the failed lookup shows its error');
+    comp.send('retry_user_lookup');
+    await settled();
+    assert.strictEqual(calls, 2, 'the person is looked up again');
+    assert.false(comp.get('error'), 'the error is gone');
+    assert.strictEqual(comp.get('current_user'), me, 'the person is loaded');
+    comp.destroy();
   });
 
   test('Make a Copy: a slow lookup for an earlier pick does not replace a later pick', async function(assert) {

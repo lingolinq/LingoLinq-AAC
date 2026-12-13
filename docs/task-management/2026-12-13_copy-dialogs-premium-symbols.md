@@ -131,3 +131,86 @@ Each finding checked against the code:
   - exclude: 4166 tests, 0 failures, 30 skipped.
   The logs have 26 `[owner-gone]` and 3 `[queued-fetch]` lines, all log-only. None name a copy-board, set-as-home or
   new test.
+
+## PR #1552 reviews (REVIEWED=PR lingolinq/LingoLinq-AAC#1552 at 23eba7881cb85dca8fe507dc225fba2adbb22aa9)
+
+Both passes ran on the preflight's DIFF_FILE (exit 0). Neither found anything that blocks.
+
+/review-pr (senior-dev pass): Approve with follow-ups.
+- Medium, "loading can stay true after a stale lookup": REFUTED. The no-person branch clears it
+  (`copy-board.js:298-299`); a stale return only happens when a newer pick has its own lookup.
+- The other items (silent buttons while loading, extra fetch on open) are the same as the adversary's Lows below or
+  were already noted.
+
+Adversary (red team, brief from `ai-company-brain/agents/adversary.md`): ship with follow-ups.
+- Medium, CONFIRMED: a supervisor with a supervise-only link, speaking as the communicator, now gets the copy in
+  their own account. `speaking_id` needs `edit_permission` (`copy-board.js:111`), so the dialog opens on "me" and
+  `payload.user` is the supervisor. Before, `payload.user` was null and the copy went to `appState.currentUser`, the
+  communicator, which the server allows through `supervise_copy` (`boards_controller.rb:748-751`). The dialog shows
+  "me", so it matches what happens, but the recipient changed. Product decision pending.
+- Low, CONFIRMED: copy buttons look live but do nothing while "Checking user..." shows (`copy-board.hbs:189-227` bind
+  no `disabled`).
+- Low, CONFIRMED: after a failed lookup on open there is no retry (picking the same person does not refire the
+  observer); the copy then goes to `currentUser`, as before this change.
+- Low: the share-board and speaking-as tests check `current_user`, not the closed payload's user.
+
+## Review findings: my verification, and the proposed fixes
+
+Medium, supervise-only speaking-as recipient: REAL.
+- Reachable: `board-detail.js` `enter_edit_mode` opens Make a Copy for a board the person cannot edit, and it works
+  in speak mode (it asks for the speak-mode PIN first, `board-detail.js:7455`). In speak mode `currentUser` is the
+  communicator (`app-state.js:2748-2749`).
+- Before this PR: the dialog showed "me" (`'self'`, scratchpad copy of the original `copy-board.js:109`) but the copy
+  went to the communicator. The server allows that on purpose: `supervise_copy` covers copies made for a
+  communicator by a supervise-only supervisor (`boards_controller.rb:731-751`).
+- Now: the copy goes to the supervisor. That changes where the copy lands, and it is not what the bug fix needed.
+- Proposed fix: the spoken-as communicator is the default whatever the supervisor's rights
+  (`copy-board.js:111`, drop `&& supervisee.edit_permission`). The dialog then shows them, already greyed out
+  (`user-select.hbs:26`), and the copy goes to them as before. The "Set as the User's Home Board" checkbox was
+  already offered for that copy, so showing the home-board or set buttons for them adds no new kind of action.
+  The share-board preselect keeps its `edit_permission` condition (unchanged from before).
+- Alternative rejected: keep "me". It is consistent with the greyed-out row, but it moves the copy into another
+  account than before, without notice.
+
+Low, buttons live while loading: REAL. Proposed fix: `disabled` on every copy button and on More Options while
+`loading` (`copy-board.hbs` footer, `copy-just-this-board.hbs`), using the existing `or` helper with
+`copy_full_set_disabled`. The `tweakBoard` guard stays.
+
+Low, no retry after a failed lookup: REAL, small. Proposed fix: a "Try Again" link in the error line (existing key
+`try_again`) that runs the same lookup again, with the same preselect setting as the failed one. Not changed: copies
+after a failed lookup still go to `currentUser`, as before this PR (blocking them could stop copies that work today).
+
+Low, tests check `current_user` not the payload: REAL. Proposed fix: the share-board and speaking-as tests also check
+the closed payload's user; a new test for the supervise-only speaking-as case; tests for the disabled buttons and the
+retry.
+
+## Proposal review (adversary-local), and what was applied
+
+- Medium fix DROPPED. Picking a supervise-only communicator would offer copies the server refuses after the board is
+  made: "Copy Into the Communication Set" and "Use Existing Copies" relink through `users#replace_board`, which needs
+  edit (`users_controller.rb:725`, checked), and "Copy To The Sidebar" saves the user's sidebar. Before this PR those
+  buttons never showed on open, and the row cannot be picked by hand (`user-select.hbs:26`). So the dialog keeps
+  "me" for a communicator you can only supervise, and the copy is yours, as the dialog shows. That is a change from
+  develop, where such a copy silently went to the communicator; it is stated in the PR. The comment in `runOpening`
+  that said the copy "has always gone to them" is corrected, and a test pins the behaviour.
+- Disabled buttons: applied with the reviewer's changes. `or this.loading this.copy_full_set_disabled` where a
+  button already had that binding; plain `this.loading` on "Copy as New Home Board" and "Copy Just This Board" (never
+  disabled by the picker); the More Options toggle and the single "Copy Just This Board" in
+  `copy-just-this-board.hbs` too (its menu items are links, which `disabled` does not stop). Cancel stays enabled.
+  The `tweakBoard` guard stays.
+- Retry: applied. A "Try Again" button in the error line (existing key `try_again`) runs the lookup again with the
+  failed lookup's preselect setting.
+- Tests: the share-board and speaking-as tests now check the sent copy's user; new tests for the supervise-only case,
+  Try Again, and (rendered) the disabled buttons with Cancel enabled.
+- Noted, not changed (pre-existing, Low): when the board arrives after init, the observer can run two or three times
+  for the same pick, each starting its own sidebar lookups.
+
+Results:
+- Dialog tests: 51 of 51 pass.
+- Falsified, each restored from my own copy (checked with cmp):
+  - bindings removed: the rendered test fails;
+  - retry emptied: the retry test fails;
+  - supervise-only communicator picked: the supervise-only test fails.
+- `lint:js:ci`: no new findings. Template lint and eslint on the new tests: clean.
+- Full Ember suite (CI shards, one test build): include 1842 tests, 0 failures, 7 skipped, 5 todo; exclude 4193
+  tests, 0 failures, 30 skipped.
