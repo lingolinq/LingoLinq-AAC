@@ -26,7 +26,9 @@ Learnings read first: nothing in LEARNINGS.md or learnings-archive/2026-12.md on
 - `translations_hash`:
   - CONFIRMED `components/button-settings.js:118`: set once per visit, from the board's saved words
     (`models/board.js:513`, a top-level copy whose per-language objects are shared with `board.translations`).
-  - Nothing else writes it.
+  - Undo and redo put back the copy each undo snapshot holds (`utils/edit_snapshots.js:45-64` deep-copies it). With this
+    fix that copy is load-bearing, since the hash on the button wins at the next open.
+  - The legacy `controllers/button-settings.js:35` has the same line; it has no template and does not render.
 - `translations` (the list):
   - the rebuild above;
   - CONFIRMED `components/button-settings.hbs:1547,1553`: the label and speech inputs (`set-field locale ...`);
@@ -64,8 +66,8 @@ Known and left:
   behaviour.
 
 Tests: QUnit for the handler (both writes), reopen, a label change after typing, a stand-in following the label, an
-inflection surviving a reopen, a Language-only visit making an undo step, and saved words never being written. Browser
-probes in both views.
+inflection and a replacement surviving a reopen, and saved words never being written. Browser probes in both views, and
+two Playwright tests in `e2e/editor-undo.spec.js` for the template wiring.
 
 ## History: the first try (not on this branch)
 
@@ -109,3 +111,20 @@ Basic tests: the language probes had left Spanish translations on the Basic test
 "Save (en)", and the spec matches `/^\s*Save\s*$/`. With those translations cleared, all 9 passed. #1537 makes the e2e
 seed clear translations. QUnit, filter `/language tab|button translations|button-settings|undo visit|editManager|board-detail/i`:
 523 tests, 522 passed, 1 skipped.
+
+## Adversarial review (1ac4f3bd8)
+
+Verdict "ship with conditions", no Critical or High. Each finding re-checked:
+1. Medium, nothing tested that the template uses the handler: CONFIRMED. Added two Playwright tests (`editor-undo.spec.js`,
+   "a Spanish word typed on the Language tab is kept after a reopen / an English change"), on a third synthetic seed user
+   whose board is translated into Spanish (`e2e/support/users-save-waits.rb`). Both passed on the fix, and failed with
+   `button-settings.hbs:1547,1553` reverted (the field showed "perro"). CI does not run Playwright, so this guards local
+   runs only. A rendering test would need most of the app stubbed, because the dialog's open step calls
+   `currentUser.find_integration` without a guard.
+2. Low, the rules assertion tested nothing: CONFIRMED (`parse_rules` splits on `=`, `utils/edit_manager.js:250`).
+   The test now types "mi=mis" and checks `[["mi", "mis"]]`. A mutant writing `[]` now fails it.
+3. Low, the harness stops before `set_inflection_hashes`, so close-time writes for untouched languages are untested:
+   agreed. The reviewer's replica showed untouched saved inflections and rules survive. Follow-up.
+4. Medium, already on develop: `update_translations` writes list entries by position (`utils/button.js:752-760`), so if
+   the board's languages change order mid-session (a translation reload), words can swap languages. Identical before and
+   after this change; reachability PLAUSIBLE. Follow-up issue draft in the PR.

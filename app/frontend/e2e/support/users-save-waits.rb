@@ -44,3 +44,17 @@ end
   board = save_waits_board(user)
   puts "seeded #{name} (#{style}) with #{board.key}"
 end
+
+# A third user whose board is translated into Spanish, for the Language tab test in e2e/editor-undo.spec.js. The other
+# two boards stay untranslated, so their Save button keeps reading "Save" in Basic.
+language_user = e2e_user('e2e_save_waits_language', 'board_view_style' => 'modern', 'locale' => 'en')
+language_board = save_waits_board(language_user)
+language_board.settings['translations'] = {
+  'default' => 'en', 'current_label' => 'en', 'current_vocalization' => 'en',
+  'board_name' => { 'en' => 'Save Waits', 'es' => 'Prueba' }
+}
+{ '1' => %w[apple manzana], '2' => %w[ball pelota], '3' => %w[cat gato], '4' => %w[dog perro] }.each do |id, (en, es)|
+  language_board.settings['translations'][id] = { 'en' => { 'label' => en }, 'es' => { 'label' => es } }
+end
+language_board.save!
+puts "seeded e2e_save_waits_language (modern) with #{language_board.key}, translated to es"

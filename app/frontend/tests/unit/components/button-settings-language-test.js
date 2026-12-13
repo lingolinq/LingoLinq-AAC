@@ -109,9 +109,10 @@ module('Unit | Component | button-settings Language tab', function(hooks) {
     this.visit();
     // What the inflection boxes and the replacements box do; closing turns them into the entry's own values.
     set(this.entry('es'), 'inflections_hash', { n: 'lobos' });
-    set(this.entry('es'), 'rules_string', 'a:b');
+    set(this.entry('es'), 'rules_string', 'mi=mis'); // the replacements box: "word=replacement" (edit_manager.js parse_rules)
     this.component._runClosing();
     const rules = this.entry('es').rules;
+    assert.deepEqual(rules, [['mi', 'mis']]);
     assert.strictEqual(this.entry('es').inflections[1], 'lobos'); // n is slot 1 (button-settings.js _runClosing loc_hash)
     await this.close();
     this.visit();
