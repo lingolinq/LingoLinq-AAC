@@ -55,4 +55,8 @@ stubbed, and asserts each open carries `scannable: true`. Written red before the
 
 ## Status
 
-See the PR body for commands run and output.
+- Red: 5 of 5 new tests failed before the fix (each "opened once" check passed, each
+  `scannable` check failed). Green: 5 of 5 pass after it.
+- Related filters (gif, big-button, share, speak-menu, scanner, modal) pass with no failures.
+- ESLint todo gate: no new findings.
+- Not done here: a real switch-scanning walkthrough on a device. Asked for in the PR.
