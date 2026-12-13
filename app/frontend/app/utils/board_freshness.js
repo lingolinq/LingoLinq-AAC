@@ -28,6 +28,13 @@ export var QUIET_RETRY_MS = 1000;
 // throttle and push the next check to twice the gap).
 export var TICK_MS = 15 * 1000;
 
+// The timer functions this module uses, so a test can run its clock by hand (tests/unit/utils/board-freshness-test.js)
+// without replacing the browser's timers under Ember.
+export var timers = {
+  set: function(fn, ms) { return setTimeout(fn, ms); },
+  clear: function(handle) { clearTimeout(handle); }
+};
+
 // Resolves (never rejects) once a fresh revisions answer arrived or CHECK_ON_OPEN_MS passed. Only waits when a cached
 // copy would be served and the last answer is older than the gap; otherwise it starts the usual background check.
 export function check_before_serving(cache, user, has_cached_copy) {
@@ -35,8 +42,8 @@ export function check_before_serving(cache, user, has_cached_copy) {
   var check = cache.check_revisions(user);
   if (!has_cached_copy || !stale_answer) { return RSVP.resolve(); }
   return new RSVP.Promise(function(resolve) {
-    var timer = setTimeout(resolve, CHECK_ON_OPEN_MS);
-    var done = function() { clearTimeout(timer); resolve(); };
+    var timer = timers.set(resolve, CHECK_ON_OPEN_MS);
+    var done = function() { timers.clear(timer); resolve(); };
     RSVP.resolve(check).then(done, done);
   });
 }
@@ -53,7 +60,8 @@ export function is_quiet(appState, now) {
 
 var _watchers = [];
 
-// opts: { owner, cache, user: fn -> user, current: fn -> {id, key} of the board on screen, refresh: fn(when_quiet) }.
+// opts: { owner, cache, user: fn -> user, current: fn -> {id, key} of the board on screen, refresh: fn(when_quiet),
+// busy: optional fn -> true while the page itself is not quiet (Modern's editor keeps its own edit_mode) }.
 // refresh fetches the changed board and calls when_quiet(apply) with the step that puts it on screen. Returns stop().
 export function watch(opts) {
   var watcher = { stopped: false, tick: null, retry: null, off: null };
@@ -61,7 +69,7 @@ export function watch(opts) {
   var alive = function() { return !watcher.stopped && !owner_gone(opts.owner); };
   var visible = function() { return typeof document === 'undefined' || document.visibilityState !== 'hidden'; };
   var schedule_tick = function() {
-    watcher.tick = setTimeout(function() {
+    watcher.tick = timers.set(function() {
       watcher.tick = null;
       if (!alive()) { return; }
       if (visible()) { cache.check_revisions(opts.user()); }
@@ -80,10 +88,10 @@ export function watch(opts) {
       if (!alive()) { return; }
       var now_on = opts.current() || {};
       if (now_on.key !== shown_for.key || now_on.id !== shown_for.id) { return; } // the page moved on: nothing to update
-      if (is_quiet(opts.owner)) { apply(); return; }
-      watcher.retry = setTimeout(attempt, QUIET_RETRY_MS);
+      if (is_quiet(opts.owner) && !(opts.busy && opts.busy())) { apply(); return; }
+      watcher.retry = timers.set(attempt, QUIET_RETRY_MS);
     };
-    if (watcher.retry) { clearTimeout(watcher.retry); }
+    if (watcher.retry) { timers.clear(watcher.retry); }
     attempt();
   }; };
   watcher.off = cache.on_changed(function(ids) {
@@ -92,8 +100,8 @@ export function watch(opts) {
   });
   watcher.stop = function() {
     watcher.stopped = true;
-    if (watcher.tick) { clearTimeout(watcher.tick); watcher.tick = null; }
-    if (watcher.retry) { clearTimeout(watcher.retry); watcher.retry = null; }
+    if (watcher.tick) { timers.clear(watcher.tick); watcher.tick = null; }
+    if (watcher.retry) { timers.clear(watcher.retry); watcher.retry = null; }
     if (watcher.off) { watcher.off(); watcher.off = null; }
     _watchers = _watchers.filter(function(w) { return w !== watcher; });
   };

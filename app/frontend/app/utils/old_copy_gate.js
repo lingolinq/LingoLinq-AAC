@@ -47,10 +47,16 @@ export function blocks_basic_edit(appState, mode, opts) {
   if (route !== 'user.board-alt.index') { return false; }
   var stashes = appState.get('stashes') || appState.stashes;
   if (stashes && typeof stashes.get === 'function' && stashes.get('current_mode') === 'edit') { return false; }
-  var controller = appState.get('controller');
+  var shown = basic_board(appState);
+  return blocks_old_copy(shown.record, redraw_board(shown.board, appState));
+}
+
+// The Basic board on screen: its board/index controller (which draws the grid) and the record it shows.
+export function basic_board(appState) {
+  var controller = appState && typeof appState.get === 'function' ? appState.get('controller') : null;
   var board = controller && typeof controller.get === 'function' ? controller.get('board') : null;
   var record = board && typeof board.get === 'function' ? board.get('model') : null;
-  return blocks_old_copy(record, redraw_board(board, appState));
+  return { board: board, record: record };
 }
 
 // The refresh's redraw of the Basic board. Never in edit mode: rebuilding the grid discards edits not yet saved, and a
@@ -80,4 +86,15 @@ export function refresh_copy(record, opts) {
     if (raw && (raw.key || raw.id) && generation === cache_generation()) { boardDetailCache.set(JSON.parse(JSON.stringify(raw)), { force: true, root_only: boardDetailCache.is_root_only(key) }); }
     if (opts && typeof opts.redraw === 'function' && !record.get('served_stale')) { opts.redraw(); } // only what the server answered
   });
+}
+
+/* Stage E (utils/board_freshness.js watch, started by routes/user/board-alt.js): the Basic board on screen changed on the
+   server. The record and the cache are refreshed now; the redraw waits for a quiet moment (when_quiet). Refreshing the
+   record alone moves no button: the grid is drawn from the controller's ordered_buttons, which only processButtons
+   changes (controllers/board/index.js current_grid); a background picture or colour may change first. */
+export function update_on_screen(appState, when_quiet) {
+  var shown = basic_board(appState);
+  if (!shown.record) { return RSVP.resolve(); }
+  var redraw = redraw_board(shown.board, appState).redraw;
+  return refresh_copy(shown.record, { redraw: function() { when_quiet(redraw); } });
 }

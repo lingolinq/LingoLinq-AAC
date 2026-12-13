@@ -678,6 +678,12 @@ function stopAuthSyncPoller() {
   }
 }
 QUnit.hooks.beforeEach(stopAuthSyncPoller);
+
+// A fourth: the board pages' freshness watchers (app/utils/board_freshness.js `watch`) ask the board cache every 15 s of
+// wall-clock time and listen for changed boards. One left from an earlier test would check revisions against, and
+// redraw a board in, a torn-down app. Stopped before every test like the others.
+function stopBoardFreshnessWatchers() { stopAllBoardFreshnessWatchers(); }
+QUnit.hooks.beforeEach(stopBoardFreshnessWatchers);
 // Test-only access, for tests/utils/jasmine_waitsfor-test.js.
 var lateAssertionTesting = {
   pending: function() { return late_assertions.slice(); },
@@ -689,8 +695,9 @@ var lateAssertionTesting = {
 import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
+import { stop_all_watchers as stopAllBoardFreshnessWatchers } from '../../utils/board_freshness';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, stopBoardFreshnessWatchers, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.

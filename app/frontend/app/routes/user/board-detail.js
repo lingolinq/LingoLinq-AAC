@@ -662,8 +662,13 @@ export default Route.extend({
     // Read first: boardDetailCache.get treats an expired entry as gone.
     var nav = { board_key: board_key, memory_raw: boardDetailCache.peek(board_key), failures: [], served: false };
     this._board_nav = nav;
-    boardDetailCache.check_revisions(this.appState.get('currentUser')); // background, at most once per 5 minutes: utils/board_detail_cache.js _check_revisions
-    return this._model_from_cache_or_server(params, nav).then(function(result) {
+    // With a cached copy and an old revisions answer, wait up to 1 s for a new one, so a board changed on another device
+    // is fetched instead of shown old first; otherwise the usual background check (utils/board_freshness.js).
+    var before = check_before_serving(boardDetailCache, this.appState.get('currentUser'), !!nav.memory_raw);
+    return before.then(function() {
+      if(_this._board_nav !== nav) { return null; } // a newer navigation started during the wait: this one changes nothing
+      return _this._model_from_cache_or_server(params, nav);
+    }).then(function(result) {
       if(!result || !result.error) {
         // A memory hit with no connection is a copy too, as far as its pictures go.
         return (nav.answered || persistence.get('online') !== false) ? result : within(load_copy_images(_this.persistence, _this.get('_raw_board_data') || {}), _this.device_read_wait).then(function() { return result; });
@@ -679,6 +684,26 @@ export default Route.extend({
       if(!result || result.error || nav.served || _this._board_nav !== nav || !is_set_entry(transition)) { return result; }
       return wait_for_set(boardDetailCache, board_key).then(function() { return result; });
     });
+  },
+  // While a board is on screen, watch for a newer version of it and put that on screen at a quiet moment (stage E,
+  // utils/board_freshness.js). Started on entering the page and stopped on leaving it, folder hops included in between.
+  activate: function() {
+    this._super(...arguments);
+    var _this = this;
+    if(this._stop_freshness) { this._stop_freshness(); }
+    var controller = function() { return _this.controllerFor('user.board-detail', true); };
+    this._stop_freshness = watch_freshness({
+      owner: this.appState,
+      cache: boardDetailCache,
+      user: function() { return _this.appState.get('currentUser'); },
+      current: function() { var c = controller(); return c ? { id: c.get('model.id'), key: c.get('model.key') } : {}; },
+      busy: function() { var c = controller(); return !c || !!c.get('edit_mode'); },
+      refresh: function(when_quiet) { var c = controller(); if(c) { c._update_on_screen(when_quiet); } }
+    });
+  },
+  deactivate: function() {
+    this._super(...arguments);
+    if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
   },
   // One attempt that ends itself. A new object each time: $.ajax changes the options it is given.
   _one_try: function() {
@@ -841,6 +866,7 @@ export default Route.extend({
   },
   willDestroy: function() {
     if(this._stop_refusals) { this._stop_refusals(); this._stop_refusals = null; }
+    if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
     this._super(...arguments);
   },
   _refused_in_background: function(key, id, err) {
@@ -861,3 +887,4 @@ import { DEFAULT_WAIT_MS, wait_for_session_user } from '../../utils/session_user
 import { no_connection } from '../../utils/board_owner';
 import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, like the imports above, so the lint baseline rows keep their lines
 import { mark_copy } from '../../utils/old_copy_gate'; // last, like the imports above, so the lint baseline rows keep their lines
+import { check_before_serving, watch as watch_freshness } from '../../utils/board_freshness'; // last, like the imports above
