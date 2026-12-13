@@ -63,6 +63,12 @@ export default Component.extend({
                     this.get('model') || {};
     this.set('model', options);
     this.runOpening();
+    // runOpening picks the person while the dialog is being created, and Ember runs no observer for a value set during
+    // init, so user_board never loaded that pick: load it here. Opened without a board, runOpening runs later
+    // (runOpeningWhenBoardReady) and the observer loads it. Preselecting their preferred library stays a pick's job.
+    if (this.get('_copyBoardInitialized') && this.get('currently_selected_id')) {
+      this.load_selected_user(false);
+    }
   },
 
   runOpening() {
@@ -94,6 +100,7 @@ export default Component.extend({
     this.set('model.known_supervisees', supervisees);
     if (this.get('appState').get('sessionUser.supervisees.length')) {
       let selected_user_id = null;
+      let speaking_id = null;
       this.get('appState').get('sessionUser.known_supervisees').forEach(function(supervisee) {
         const res = EmberObject.create(supervisee);
         res.set('currently_speaking', this.get('appState').get('currentUser.id') === supervisee.id);
@@ -101,12 +108,16 @@ export default Component.extend({
         if (user_name && supervisee.user_name === user_name && supervisee.edit_permission) {
           selected_user_id = supervisee.id;
         }
+        if (res.get('currently_speaking') && supervisee.edit_permission) {
+          speaking_id = supervisee.id;
+        }
         supervisees.push(res);
       }.bind(this));
       this.set('model.known_supervisees', supervisees);
-      // Default to "me" (self) when no specific supervisee was pre-selected, so
-      // the modal opens with a valid selection instead of a required-pick prompt.
-      this.set('currently_selected_id', selected_user_id != null ? selected_user_id : 'self');
+      // Default to the supervisee being spoken as, else "me" (self), so the modal opens with a valid selection
+      // instead of a required-pick prompt. A copy made while speaking as a supervisee has always gone to them (the
+      // openers send a copy with no user to appState.currentUser), so the dialog now shows them as its person.
+      this.set('currently_selected_id', selected_user_id != null ? selected_user_id : (speaking_id || 'self'));
     } else {
       this.set('currently_selected_id', 'self');
     }
@@ -207,6 +218,12 @@ export default Component.extend({
   }),
 
   user_board: observer('currently_selected_id', 'model.known_supervisees', function() {
+    this.load_selected_user(true);
+  }),
+
+  // Load the picked person: who the copy is for, the libraries they can use, and where the board sits in their set.
+  // `preselect`: also select their preferred library, as a pick does.
+  load_selected_user(preselect) {
     const for_user_id = this.get('currently_selected_id');
     this.set('self_currently_selected', for_user_id === 'self');
     const known = this.get('model.known_supervisees');
@@ -232,14 +249,18 @@ export default Component.extend({
       find_user.then(function(user) {
         const in_board_set = (user.get('stats.board_set_ids') || []).indexOf(_this.get('model.board.id')) >= 0;
         if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        // Someone else was picked while this lookup ran: that pick's own lookup sets the person.
+        if (_this.get('currently_selected_id') !== for_user_id) { return; }
         _this.set('current_user', user);
-        // Preselect the preference only when the user can use it; a library missing from the list was
-        // submitted anyway and refused by the server without a word.
-        _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
-        setTimeout(function() {
-          if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        if (preselect) {
+          // Preselect the preference only when the user can use it; a library missing from the list was
+          // submitted anyway and refused by the server without a word.
           _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
-        }, 100);
+          setTimeout(function() {
+            if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+            _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
+          }, 100);
+        }
         _this.set('loading', false);
         _this.set('in_board_set', !!in_board_set);
         const sidebar_keys = (user.get('preferences.sidebar_boards') || []).map(function(b) { return b.key; });
@@ -270,6 +291,7 @@ export default Component.extend({
         _this.set('home_board', user.get('preferences.home_board.id') === _this.get('model.board.id'));
       }, function() {
         if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        if (_this.get('currently_selected_id') !== for_user_id) { return; }
         _this.set('loading', false);
         _this.set('error', true);
       });
@@ -280,7 +302,7 @@ export default Component.extend({
       this.set('in_sidebar_set', false);
       this.set('home_board', false);
     }
-  }),
+  },
 
   actions: {
     close() {
@@ -316,6 +338,8 @@ export default Component.extend({
       this.toggleProperty('show_board_picker');
     },
     tweakBoard(decision) {
+      // The person is still loading ("Checking user..."): a copy now would go to appState.currentUser, not them.
+      if (this.get('loading')) { return; }
       if (this.get('model.known_supervisees').length > 0) {
         if (!this.get('currently_selected_id')) {
           return;

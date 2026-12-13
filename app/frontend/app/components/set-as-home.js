@@ -75,8 +75,8 @@ export default Component.extend({
 
   selected_user: computed('has_supervisees', 'currently_selected_id', function() {
     const appState = this.get('appState');
-    const id = this.get('currently_selected_id');
-    if (!id) { return null; }
+    // No pick (board-actions and board-detail open this without a user_id) is yourself, as copy_as_home and set_as_home use.
+    const id = this.get('currently_selected_id') || 'self';
     if (this.get('has_supervisees')) {
       if (id === 'self' || id === appState.get('sessionUser.id')) {
         return appState.get('sessionUser');
