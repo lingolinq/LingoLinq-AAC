@@ -327,7 +327,7 @@ export default Component.extend({
         accentLight: false,
         transition: function() {
           // Modern: board-detail in speak (use) mode; Basic: board-alt, normal mode.
-          return open_picked_board(routerSvc, key, app_state.get('effective_view_user'));
+          return open_picked_board(routerSvc, key, app_state.get('effective_view_user'), app_state);
         }
       });
     },
@@ -398,7 +398,7 @@ export default Component.extend({
         if (userName && routerSvc) {
           // Modern: their boards list; Basic: their new home board on board-alt (Basic has no
           // boards list for another user) -- utils/board_picker_landing.js.
-          after_pick_for_other(routerSvc, key, userName, app_state.get('effective_view_user'));
+          after_pick_for_other(routerSvc, key, userName, app_state.get('effective_view_user'), app_state);
         } else {
           app_state.return_to_index();
         }
@@ -454,7 +454,7 @@ export default Component.extend({
           accentLight: false,
           transition: function() {
             // Modern: board-detail in speak (use) mode; Basic: board-alt, normal mode.
-            return open_picked_board(routerSvc, key, app_state.get('effective_view_user'));
+            return open_picked_board(routerSvc, key, app_state.get('effective_view_user'), app_state);
           }
         });
       } else if (routerSvc) {

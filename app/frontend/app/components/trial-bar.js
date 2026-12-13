@@ -137,7 +137,7 @@ export default Component.extend({
         return _this.copyAsHome(b, target, locale).then(finishPick).then(function(home) {
           _this._endTrial();
           modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
-          after_pick_for_other(_this.get('router'), home.get('key'), target.get('user_name'), appState.get('effective_view_user'));
+          after_pick_for_other(_this.get('router'), home.get('key'), target.get('user_name'), appState.get('effective_view_user'), appState);
         });
       }
       /* For yourself, RIGHT AWAY (requested 2026-10-13), and TRUE when said (final review, 2026-10-13): the tried

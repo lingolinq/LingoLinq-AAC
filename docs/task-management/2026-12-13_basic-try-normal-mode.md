@@ -38,3 +38,13 @@ login resume at `routes/index.js:204`); showing the trial bar in Speak Mode (con
 ## Progress
 
 - Red tests in `app/frontend/tests/unit/utils/board-picker-landing-test.js`.
+- Fix: `basic_normal_mode(appState)` in `utils/board_picker_landing.js` calls the existing `clear_mode()` in the
+  Basic branch of `open_picked_board` and `after_pick_for_other`; both take app state as an optional last argument.
+  Every caller passes it: `components/board-preview-overlay.js` (Try, Pick for self, Pick for a communicator),
+  `components/trial-bar.js` ("Use this board" for a communicator), `controllers/board-picker.js`. The overlay's
+  `app_state` is the `utils/app_state.js` proxy, which binds methods to the service, so `clear_mode` runs on it.
+- Green: one test build; targeted timing-strict run (board_picker_landing, trial-bar, board-preview-overlay,
+  board-picker) 77 of 77 pass, including the two new tests.
+- Falsified: a second build with `basic_normal_mode` emptied (the old behaviour) fails "Basic Try and Pick clear a
+  saved Speak Mode before opening the board" (1 of 11); restored, `cmp` clean.
+- Lint: `npm run -s lint:js:ci` OK, no new findings; `git diff --check` clean.
