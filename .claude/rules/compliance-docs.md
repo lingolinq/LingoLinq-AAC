@@ -12,7 +12,7 @@
   data flow, a retention period, a subprocessor), or that edits a file a register row hashes,
   needs a matching PR in the records repo. Link it in this PR's body, or list the stale record as
   a follow-up. Sweep the records for the claim with
-  `git -C "$LL_RECORDS_DIR" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md`.
+  `git -C "${LL_RECORDS_DIR:?}" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md`.
 - **Governance.** Only Scot closes a finding, downgrades severity, accepts risk, or attests a
   document. `audit-merge.rb` only ever adds findings or marks them open. Restamping
   `meta.auditedSha` is a governance act: only an `/audit-run` passes `--sha` bare; any other

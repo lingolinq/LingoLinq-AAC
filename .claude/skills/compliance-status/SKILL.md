@@ -22,14 +22,14 @@ refuses, stop and show Scot its message.
 ## Run context (dynamic injection)
 - Audited commit: !`git rev-parse HEAD`
 - Audited ref: !`git rev-parse --abbrev-ref HEAD`
-!`R=$(ruby scripts/records_root.rb 2>&1) || { echo "- Records checkout: REFUSED: $R"; exit 0; }; (cd "$R" && ruby scripts/compliance-status-context.rb) | grep -v '^- Audited'`
+!`R=$(ruby scripts/records_root.rb 2>&1) || { echo "- Records checkout: REFUSED: $R"; exit 0; }; (cd "${R:?}" && ruby scripts/compliance-status-context.rb) | grep -v '^- Audited'`
 
 ## Step 1: Preflight
 Confirm the register exists and citations are green, from the records checkout with this checkout as
 the code root (expect exit 0). If red, note it - posture cannot be asserted on a broken register.
 ```
 AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb")" || exit 1
-(cd "$R" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
+(cd "${R:?}" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
 ```
 
 ## Step 2: Dispatch the compliance-officer

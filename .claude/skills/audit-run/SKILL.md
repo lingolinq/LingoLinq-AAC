@@ -129,15 +129,21 @@ The registers, the legal docs, the run log and the private run records live in t
 writes them there and only there. The copies under `audit-reports/`, `docs/legal/` and `COMPLIANCE.md`
 in this repo are frozen until step A6 removes them: never read, write, cite or fall back to them.
 
-`scripts/records_root.rb` checks the value. A run writes records, so it uses `--write`, which also
-needs a clean records checkout on a branch other than `main` (a run never commits to `main`, and the
-shared checkout is not switched). Shell variables do not carry between Bash calls, so start every
-command that touches the records with this line, and run the records repo's own scripts from inside
-it, in a subshell so the working directory stays here:
+`scripts/records_root.rb` checks the value. A run writes records, so its first records command (Step
+1) uses `--write`, which needs a clean records checkout on a branch other than `main` (a run never
+commits to `main`, and the shared checkout is not switched). From then on the run's own work (the
+private run record, the merged register, the logger's lines) is uncommitted there, so every later
+command uses `--branch`, which still refuses `main` and a detached HEAD but accepts that work. Shell
+variables do not carry between Bash calls, so start every command that touches the records with the
+resolver line, and run the records repo's own scripts from inside the checkout, in a subshell so the
+working directory stays here:
 ```
-AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
-(cd "$R" && LL_AAC_DIR="$AAC" ruby scripts/<script>.rb ...)
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1    # first command
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1   # every later one
+(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/<script>.rb ...)
 ```
+`${R:?}` makes a snippet run without the resolver line stop instead of running here: `cd ""` and
+`git -C ""` both stay in this checkout.
 `LL_AAC_DIR` (or `--code-root "$AAC"`) tells those scripts which code checkout the evidence is read from.
 If the resolver refuses, STOP and show Scot its message; it prints the worktree commands. The finders'
 logger hook reads `LL_RECORDS_DIR` from the environment the session started with, so a new value
@@ -149,7 +155,7 @@ reach the hooks, and the gate (Step 2b) would then find no log lines.
    evidence cites first, since some are no longer on a branch:
    ```
    AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
-   (cd "$R" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
+   (cd "${R:?}" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
    ```
    Expect exit 0. If it is already red, STOP and report; do not run an audit on top of a broken register.
 2. Capture the audited SHA (above). If the tree is dirty, ask Scot to commit first (snippets
@@ -359,8 +365,8 @@ bumps `lastSeen` + the register `auditedSha`/`auditedRef`/`auditedDate`, and FLA
 (an id previously `verified-closed`/`accepted-risk`/`superseded` that a finder re-surfaced):
 
 ```
-AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
-(cd "$R" && ruby scripts/audit-merge.rb \
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1
+(cd "${R:?}" && ruby scripts/audit-merge.rb \
   --register audit-reports/FINDINGS.json \
   --sha <auditedSha> --ref "<Step 2c stamp>" --date <YYYY-MM-DD> \
   --in /tmp/finder-privacy.json --in /tmp/finder-infra.json \
@@ -406,7 +412,7 @@ the adversary verifies the fix AND Scot signs (`closureEvidence.attestation`). T
 is not part of this run; this run surfaces and verifies, it does not close.
 
 ## Step 5: Validate + render
-1. `(cd "$R" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/FINDINGS.json)`, with the
+1. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/FINDINGS.json)`, with the
    Step 0 line first (expect exit 0). If any active finding's snippet does not exist at `auditedSha`,
    fix the finding's evidence and re-run.
 2. **Inspect the merge summary for REFUSED findings (do NOT treat a refusal as a benign skip).**
@@ -423,7 +429,7 @@ is not part of this run; this run surfaces and verifies, it does not close.
    text contains a 4-part EN 301 549 clause (`9.1.4.3`) that matches the IP scrubber - the
    accessibility-audit skill already instructs finders to avoid this, so a refusal here means the
    guidance was not followed and the finding must be corrected, not silently lost.
-3. `(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC")` to regenerate `FINDINGS.md` and
+3. `(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` to regenerate `FINDINGS.md` and
    every other file derived from the register, including the Notion page body. It gates on
    citation-check first.
 4. Optionally write a rendered `audit-reports/unified-audit-YYYY-MM-DD.md` in the records checkout for
@@ -476,16 +482,17 @@ CI runs only after the push.
 
 1. **This repo is untouched.** `git status --porcelain` in this worktree must print nothing. If it
    prints anything, stop: something the run wrote landed here.
-2. **Commit only the run's files in the records checkout**, never `git add -A`: the examination log
-   (`examined-*.jsonl`, `logger-errors.jsonl`) and any crawl output stay local. `git status
+2. **Commit only the run's files in the records checkout**, never `git add -A`, in a command that
+   starts with the `--branch` resolver line from Step 0 (so a commit never lands on `main`): the
+   examination log (`examined-*.jsonl`, `logger-errors.jsonl`) and any crawl output stay local. `git status
    --porcelain` there must then print nothing, apart from those local logs.
 3. **Write the outgoing patch to a file and read all of it.** In the records checkout, make the first
    push with `git push -u origin <branch>`. Before the first push, and again before every later one:
 ```
 mktemp
-git -C "$R" rev-list --min-parents=3 HEAD ^origin/main                              # must print nothing
-git -C "$R" log -p --reverse --remerge-diff origin/main..HEAD > <file>             # first push
-git -C "$R" log -p --reverse --remerge-diff @{u}..HEAD ^origin/main > <file>       # later pushes
+git -C "${R:?}" rev-list --min-parents=3 HEAD ^origin/main                              # must print nothing
+git -C "${R:?}" log -p --reverse --remerge-diff origin/main..HEAD > <file>             # first push
+git -C "${R:?}" log -p --reverse --remerge-diff @{u}..HEAD ^origin/main > <file>       # later pushes
 wc -l <file>
 ```
 `--remerge-diff` shows what a merge commit added by hand, such as a resolved register conflict, but
@@ -519,7 +526,7 @@ them. Rule 2 does: no secret value and no person's identifier (give the principa
 customer, student or patient data. They also need a clean secret scan of the outgoing commits; a
 missing `gitleaks` is a stop, not a pass:
 ```
-(cd "$R" && gitleaks git --config .gitleaks.toml --log-opts="origin/main..HEAD" --redact --exit-code 1 .)
+(cd "${R:?}" && gitleaks git --config .gitleaks.toml --log-opts="origin/main..HEAD" --redact --exit-code 1 .)
 ```
 A hit is a stop: tell Scot, and never redact a secret and commit the rest.
 
@@ -527,9 +534,9 @@ As an aid, grep the added lines outside `private-run-records/` for narration suc
 `bypass`, `unauthenticated`, `IDOR`, `token in URL` and `not enforced`. A hit is a line to read again,
 not a pass or a fail. Also run:
 ```
-AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
-(cd "$R" && ruby scripts/minimized-disclosure-guard.rb --check --code-root "$AAC" --base-ref "$(git merge-base HEAD origin/main)")
-(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC" --check)
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1
+(cd "${R:?}" && ruby scripts/minimized-disclosure-guard.rb --check --code-root "$AAC" --base-ref "$(git merge-base HEAD origin/main)")
+(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC" --check)
 ```
 The guard scans this repo's files for withheld detail; it does not read the records diff, so for the
 register this read is the only check.
@@ -537,10 +544,10 @@ register this read is the only check.
 If any line fails, push nothing. Tell Scot in this session, not in any PR text, which line and which
 rule, and wait: he decides whether to minimize the row under the disclosure policy, hold it in the
 private run record, or reword it. Change only what he decides, and rewrite only the unpushed commits
-so that none of them carries the failing line: `git -C "$R" reset --soft @{u}` after a push, or
-`git -C "$R" reset --soft "$(git -C "$R" merge-base HEAD origin/main)"` before the first one, then one
-new commit. Before the first form, run `git -C "$R" fetch` and
-`git -C "$R" merge-base --is-ancestor @{u} HEAD`; if it fails, someone else has pushed to the branch,
+so that none of them carries the failing line: `git -C "${R:?}" reset --soft @{u}` after a push, or
+`git -C "${R:?}" reset --soft "$(git -C "${R:?}" merge-base HEAD origin/main)"` before the first one, then one
+new commit. Before the first form, run `git -C "${R:?}" fetch` and
+`git -C "${R:?}" merge-base --is-ancestor @{u} HEAD`; if it fails, someone else has pushed to the branch,
 so stop and tell Scot. Never force-push. Then repeat Step 5 items 1 and 3 and this read from the start.
 A failing line that is already on the remote is a disclosure, not a hold: tell Scot at once, because
 deleting the branch does not unpublish it from those who already read or synced it. Record in the

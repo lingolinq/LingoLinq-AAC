@@ -56,8 +56,8 @@ record change is a records PR, not an edit here. Two cases still touch this repo
 The register checks for the records repo run there, with this checkout as the code root:
 ```
 AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb")" || exit 1
-(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC" --check)
-(cd "$R" && ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json)
+(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC" --check)
+(cd "${R:?}" && ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json)
 ```
 
 The checks below cover this repo's frozen copies until A6, and most of the CI job
@@ -109,7 +109,7 @@ When a change alters any claim a compliance doc makes, sweep the records checkou
 
 ```
 R="$(ruby scripts/records_root.rb)" || exit 1
-git -C "$R" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md
+git -C "${R:?}" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md
 ```
 
 Reconcile every instance in the paired records PR, or list the known-stale records in this PR's

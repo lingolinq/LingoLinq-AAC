@@ -39,16 +39,19 @@ The register, its run log and any crawl output live in the private `lingolinq/co
 checkout at `LL_RECORDS_DIR`, never in this repo's frozen `audit-reports/` copy (step A6 removes it).
 `/audit-run` Step 0 has the detail: the same resolver line starts every command that touches the
 records, the records repo's own scripts run from inside it in a subshell with `LL_AAC_DIR` set to
-this checkout, a run uses `--write` (a clean records checkout on a branch other than `main`), and a
+this checkout, a run's first records command uses `--write` (a clean records checkout on a branch
+other than `main`) and every later one `--branch` (the same branch rule, with the run's own
+uncommitted work allowed), snippets use `${R:?}` so they never fall back to this checkout, and a
 refusal is a STOP that shows Scot the resolver's message.
 ```
-AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1    # first command (Step 1)
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1   # every later one
 ```
 The run commits only its own files in the records checkout, never `git add -A`, and nothing in this
 repo; `git status --porcelain` here must stay empty.
 
 ## Step 1: Preflight
-1. `(cd "$R" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
+1. `(cd "${R:?}" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
    must exit 0 (an empty register passes). If red, STOP and report.
 2. If the tree is dirty, ask Scot to commit first.
 3. Knowledge-base freshness: if `docs/ember-upgrade/KNOWN-ISSUES.md` header's
@@ -94,7 +97,7 @@ re-run every slice with a new run start and new output files.
 Set `--in` to exactly the list the gate just passed (diff mode may list fewer than the example). A
 restamping merge refuses any file whose `auditedSha` is not `--sha`.
 ```
-(cd "$R" && ruby scripts/audit-merge.rb \
+(cd "${R:?}" && ruby scripts/audit-merge.rb \
   --register audit-reports/ember-upgrade/FINDINGS-EMBER.json \
   --sha <auditedSha> --ref <auditedRef> --date <YYYY-MM-DD> \
   --in /tmp/ember-finder-utils-services.json --in /tmp/ember-finder-components.json \
@@ -158,8 +161,8 @@ Record verdicts in each finding's `notes` (`adversary: confirmed|refuted|uncerta
 Refuted-with-high-confidence ⇒ annotate + recommend Scot drop (never auto-remove).
 
 ## Step 6: Validate + render
-1. `(cd "$R" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`, after the Step 0 line — exit 0.
-2. `(cd "$R" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb --render audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
+1. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`, after the Step 0 line — exit 0.
+2. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb --render audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
    to regenerate `FINDINGS-EMBER.md`.
 
 ## Step 7: Report (headline = open Critical/High count)

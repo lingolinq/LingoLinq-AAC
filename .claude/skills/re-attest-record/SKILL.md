@@ -26,12 +26,14 @@ The document register, the legal docs and the render scripts live in the private
 `docs/legal/...`, `COMPLIANCE.md` and `scripts/...` path below is in that checkout. Rows for files in
 this repo (the agent definitions, for example) are hashed from this checkout through `--code-root`.
 The copies under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them: never
-attest, edit or fall back to them. An attestation writes the register, so start every command with
-the resolver line from `/audit-run` Step 0 (`--write`: a clean records checkout on a branch other than
-`main`), and run the records scripts in a subshell from inside it:
+attest, edit or fall back to them. An attestation writes the register, so start every command with a
+resolver line from `/audit-run` Step 0: `--write` (a clean records checkout on a branch other than
+`main`) for the first, and `--branch` (the same branch, with the attestation's uncommitted work
+allowed) once a file there has changed. Run the records scripts in a subshell from inside it:
 ```
-AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
-(cd "$R" && LL_AAC_DIR="$AAC" <command below>)
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1    # first command
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1   # once a file there has changed
+(cd "${R:?}" && LL_AAC_DIR="$AAC" <command below>)
 ```
 If the resolver refuses, STOP and show Scot its message. The attestation is committed in the records
 checkout, in a records PR; nothing in this repo changes.
@@ -208,9 +210,9 @@ register's link to the previously attested bytes; `priorAttestations` will keep 
 
 4. **Regenerate and verify everything:**
    ```bash
-   (cd "$R" && scripts/regenerate-register.sh --code-root "$AAC")  # render all + run every --check
-   (cd "$R" && LL_AAC_DIR="$AAC" bash scripts/tests/attestation-hash-guard-test.sh)  # guards fire
-   git -C "$R" diff --check                          # no whitespace/conflict markers
+   (cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")  # render all + run every --check
+   (cd "${R:?}" && LL_AAC_DIR="$AAC" bash scripts/tests/attestation-hash-guard-test.sh)  # guards fire
+   git -C "${R:?}" diff --check                          # no whitespace/conflict markers
    ```
    Confirm the row reads `verified` (not `MISMATCH`) and `contentHash == attestedContentHash`.
 
