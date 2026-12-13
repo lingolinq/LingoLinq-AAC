@@ -1659,7 +1659,7 @@ describe Uploadable, :type => :model do
         expect(Typhoeus).not_to receive(:post)
         expect(ImageMagickRunner).not_to receive(:run)
         bi.upload_to_remote('https://pics.example.com/huge.png')
-        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large_no_size') # no size can be promised
         expect(bi.upload_retry_at).to eq(nil)
       end
 
@@ -1697,7 +1697,7 @@ describe Uploadable, :type => :model do
         bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/svg+xml'})
         download('<svg xmlns="http://www.w3.org/2000/svg">' + ('<!-- x -->' * 600_000) + '</svg>', 'image/svg+xml')
         bi.upload_to_remote('https://pics.example.com/huge.svg')
-        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large_no_size') # 5 MB, not 10
       end
 
       # Second adversarial review of F6: the decode guard itself must stay bounded, and only a run that
@@ -1728,7 +1728,7 @@ describe Uploadable, :type => :model do
         bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
         progressive = shrink_file('prog.jpg', '-size', '5000x5000', 'gradient:red-blue', '-interlace', 'JPEG', '-quality', '85')
         expect(ImageMagickRunner).not_to receive(:run)
-        expect(bi.send(:shrink_large_picture!, progressive)).to eq(:too_large)
+        expect(bi.send(:shrink_large_picture!, progressive)).to eq(:too_large_no_size)
         RSpec::Mocks.space.proxy_for(ImageMagickRunner).reset
         baseline = shrink_file('base.jpg', '-size', '5000x5000', 'gradient:red-blue', '-quality', '85')
         expect(bi.send(:shrink_large_picture!, baseline)).to eq(:shrunk)
@@ -1742,8 +1742,42 @@ describe Uploadable, :type => :model do
         expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
         expect(File.binread(file.path)).to eq(original)
         still = shrink_file('photo.png', '-size', '40x40', 'xc:red')
-        expect(bi.send(:shrink_large_picture!, still)).to eq(:too_large)
+        expect(bi.send(:shrink_large_picture!, still)).to eq(:too_large_no_size)
         expect(bi.send(:shrunk_stand_in, still)).to eq(nil)
+      end
+
+      # Third adversarial review: a permanent rejection or keep-outside ends the retries.
+      it "stops retrying an address that turned out too large or a GIF kept outside" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 503, return_code: :ok, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/later-big.jpg')
+        expect(bi.reload.upload_retry_at).to be_present
+        download("\xFF\xD8".b + ('x' * (Uploadable::LARGE_IMAGE_MAX_BYTES + 1)), 'image/jpeg')
+        bi.upload_to_remote('https://pics.example.com/later-big.jpg')
+        bi.reload
+        expect(bi.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.settings['upload_failed_at']).to eq(nil)
+        expect(bi.upload_retry_at).to eq(nil)
+
+        gif = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 503, return_code: :ok, headers: {}, body: ''))
+        gif.upload_to_remote('https://gifs.example.com/later.gif')
+        body = make_picture('later.gif', '-size', '2600x2600', 'plasma:fractal', '-duplicate', '1', '-delay', '5')
+        download(body, 'image/gif')
+        gif.upload_to_remote('https://gifs.example.com/later.gif')
+        gif.reload
+        expect(gif.url).to eq('https://gifs.example.com/later.gif')
+        expect(gif.settings['upload_failed_at']).to eq(nil)
+        expect(gif.upload_retry_at).to eq(nil)
+      end
+
+      it "keeps retrying when the download got no answer again" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 0, return_code: :couldnt_connect, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/flaky.png')
+        bi.upload_to_remote('https://pics.example.com/flaky.png')
+        expect(bi.reload.upload_retry_at).to be_present
+        expect(bi.settings['upload_failed_at']).to be_present
       end
 
       it "starts over when the picture gets a new address" do

@@ -122,6 +122,14 @@ module('Integration | Component | auto-symbol-status', function(hooks) {
     assert.dom('.auto-symbol-status').includesText("Picture not saved");
   });
 
+  test('a picture too large with no size to name says to use a smaller one', async function(assert) {
+    this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: EmberObject.create({ id: '1_9234', upload_error: 'too_large_no_size' }) }));
+    await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);
+    assert.dom('.auto-symbol-status').includesText("Picture too large. Use a smaller one.");
+    assert.dom('.auto-symbol-status').doesNotIncludeText("10 MB");
+    assert.dom('.auto-symbol-status button').doesNotExist();
+  });
+
   test('a picture that is saved shows nothing', async function(assert) {
     this.set('button', EmberObject.create({ id: '1_7', label: "lamp", image: EmberObject.create({ id: '1_9231', picture_not_saved: false }) }));
     await render(hbs`<AutoSymbolStatus @button={{this.button}} />`);

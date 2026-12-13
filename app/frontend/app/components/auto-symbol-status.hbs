@@ -1,6 +1,10 @@
 {{#if this.too_large}}
   <div class="auto-symbol-status auto-symbol-status--failed" role="status">
-    <span class="auto-symbol-status__text">{{t "Picture too large. Use one under 10 MB." key="picture_too_large"}}</span>
+    {{#if this.size_advice}}
+      <span class="auto-symbol-status__text">{{t "Picture too large. Use one under 10 MB." key="picture_too_large"}}</span>
+    {{else}}
+      <span class="auto-symbol-status__text">{{t "Picture too large. Use a smaller one." key="picture_too_large_smaller"}}</span>
+    {{/if}}
   </div>
 {{else if this.not_saved}}
   <div class="auto-symbol-status auto-symbol-status--failed" role="status">

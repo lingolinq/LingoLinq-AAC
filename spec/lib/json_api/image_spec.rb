@@ -28,6 +28,12 @@ describe JsonApi::Image do
       expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq('too_large')
       expect(JsonApi::Image.build_json(i, :permissions => other)['upload_error']).to eq(nil)
       expect(JsonApi::Image.build_json(i)['upload_error']).to eq(nil)
+      i.settings['upload_rejection_reason'] = 'too_large_no_size'
+      i.save
+      expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq('too_large_no_size')
+      i.settings['upload_rejection_reason'] = 'fetch_failed'
+      i.save
+      expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq(nil)
       i.settings.delete('upload_rejection_reason')
       i.save
       expect(JsonApi::Image.build_json(i, :permissions => owner)['upload_error']).to eq(nil)

@@ -17,8 +17,14 @@ export default class AutoSymbolStatusComponent extends Component {
   // The server could not store the picture because it is too large (Uploadable#shrink_large_picture!).
   // Trying again cannot help, so there is no Try again: the person picks a smaller one.
   get too_large() {
-    var button = this.args.button;
-    return !!button && get(button, 'image.upload_error') === 'too_large';
+    var error = this.args.button && get(this.args.button, 'image.upload_error');
+    return error === 'too_large' || error === 'too_large_no_size';
+  }
+
+  // 'too_large' is a file size the person can act on; 'too_large_no_size' (too many pixels, or a format with a
+  // lower limit) cannot be named as a size.
+  get size_advice() {
+    return !!this.args.button && get(this.args.button, 'image.upload_error') === 'too_large';
   }
 
   get not_saved() {

@@ -31,6 +31,7 @@ module Uploadable
   # identify -ping still builds a structure per frame (measured 2026-12-12: 3 GB for a 1.5 MB GIF of 100,000
   # 1x1 frames), so the header read stops after this many; a picture with more is over budget.
   MAX_HEADER_FRAMES = 300
+  TOO_LARGE_REASONS = ['too_large', 'too_large_no_size'].freeze
 
   PROTECTED_IMAGE_URL_MATCHER = /\/api\/v1\/users\/.+\/protected_image/
 
@@ -268,6 +269,7 @@ module Uploadable
     # The saves made during an upload (full_filename's first save, the result) must not schedule
     # another upload of the same record from check_for_pending.
     @uploading_to_remote = true
+    @retriable_failure_noted = false
     self.settings['pending_url'] = nil
     url = resolve_upload_source(source)
     unless url
@@ -284,7 +286,7 @@ module Uploadable
         return
       end
       if payload.bytesize > SvgSanitizer::MAX_BYTES
-        record_upload_rejection(url, 'too_large')
+        record_upload_rejection(url, 'too_large_no_size') # a 5 MB limit: "under 10 MB" would be wrong
         return
       end
       file.write(payload)
@@ -301,8 +303,12 @@ module Uploadable
       if res.success? && acceptable_remote_content_type?(response_content_type, url)
         body = res.body.to_s
         over_store_limit = body.bytesize > SvgSanitizer::MAX_BYTES
-        if body.bytesize > max_download || (over_store_limit && (file_type != 'images' || SvgSanitizer.looks_like_svg?(body)))
+        if body.bytesize > max_download
           record_upload_rejection(url, 'too_large')
+          return
+        elsif over_store_limit && (file_type != 'images' || SvgSanitizer.looks_like_svg?(body))
+          # Only 5 MB is allowed here, so "under 10 MB" would be wrong advice (an SVG; a sound never shows it).
+          record_upload_rejection(url, 'too_large_no_size')
           return
         end
         if file_type == 'images' && SvgSanitizer.looks_like_svg?(body)
@@ -314,8 +320,8 @@ module Uploadable
         if over_store_limit
           file.flush
           case shrink_large_picture!(file)
-          when :too_large
-            record_upload_rejection(url, 'too_large')
+          when :too_large_no_size
+            record_upload_rejection(url, 'too_large_no_size')
             return
           when :keep_outside
             keep_outside_address!(url)
@@ -451,6 +457,7 @@ module Uploadable
   # A failure retry_failed_uploads owns: the marker in settings (encrypted, so not searchable) and the
   # upload_retry_at column the hourly job selects on (button_images and button_sounds only).
   def note_retriable_upload_failure
+    @retriable_failure_noted = true
     self.settings['upload_failed_at'] = Time.now.to_i
     self.upload_retry_at = Time.now if has_attribute?(:upload_retry_at)
   end
@@ -461,15 +468,15 @@ module Uploadable
   # Traci 2026-12-12). The header is read with identify -ping, which decodes nothing.
   def shrink_large_picture!(file)
     header = picture_header(file.path)
-    return :too_large unless header
+    return :too_large_no_size unless header
     gif = header[:format] == 'GIF'
-    return(gif ? :keep_outside : :too_large) unless decode_affordable?(header)
+    return(gif ? :keep_outside : :too_large_no_size) unless decode_affordable?(header)
     out = "#{file.path}-shrunk.#{gif ? 'gif' : header[:format].downcase}"
     # A run that fails can still leave a partial file (a GIF cut short past ImageMagick's limits): only a
     # run that succeeded counts.
     ran = ImageMagickRunner.run(*shrink_args(file.path, header, out, SHRINK_MAX_SIDE))
     unless ran && File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
-      return gif ? :keep_outside : :too_large
+      return gif ? :keep_outside : :too_large_no_size
     end
     replace_file_contents!(file, out)
     :shrunk
@@ -563,6 +570,7 @@ module Uploadable
 
   # A GIF too large to store keeps loading from its address: shown, not pending, never retried.
   def keep_outside_address!(address)
+    clear_upload_failure # final: no retry
     self.url = address
     self.settings['pending'] = false
     self.settings['pending_url'] = nil
@@ -871,8 +879,12 @@ module Uploadable
     safe_reason = reason.to_s.gsub(/[\r\n]/, '')[0, 200]
     self.settings['errored_pending_url'] = safe_source unless safe_source == UPLOAD_FROM_STORED_DATA_URI
     self.settings['errored_pending_url'] ||= self.settings['data_uri']
-    # Sent to editors as upload_error (json_api/image.rb), so the app can say the picture is too large.
-    self.settings['upload_rejection_reason'] = 'too_large' if safe_reason == 'too_large'
+    # A rejection is permanent, unless this upload noted a failure that can pass (note_retriable_upload_failure):
+    # leave the retry index, so the hourly job stops trying it.
+    clear_upload_failure unless @retriable_failure_noted
+    # Sent to editors as upload_error (json_api/image.rb): 'too_large' (a file size the app can name) or
+    # 'too_large_no_size' (too many pixels, or an SVG over 5 MB), so the app says which.
+    self.settings['upload_rejection_reason'] = safe_reason if TOO_LARGE_REASONS.include?(safe_reason)
     Rails.logger.warn("Upload rejected for #{self.class.name} #{self.global_id}: #{safe_reason}")
     save(validate: false)
   rescue StandardError => e

@@ -59,8 +59,8 @@ module JsonApi::Image
     end
     # A picture the server could not store because it is too large (Uploadable#record_upload_rejection),
     # for its editors only, so the app can say so (F6).
-    if (json['permissions'] || {})['edit'] && image.settings && image.settings['upload_rejection_reason'] == 'too_large'
-      json['upload_error'] = 'too_large'
+    if (json['permissions'] || {})['edit'] && image.settings && Uploadable::TOO_LARGE_REASONS.include?(image.settings['upload_rejection_reason'])
+      json['upload_error'] = image.settings['upload_rejection_reason']
     end
     skin_url = image.skin_capable_url
     json['skin_url'] = skin_url if skin_url && skin_url != json['url']

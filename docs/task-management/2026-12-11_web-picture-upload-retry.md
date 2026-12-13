@@ -306,3 +306,16 @@ Also corrected: a second unrelated `db/schema.rb` line (the supervisor index) ha
 - RSpec: related set 416 examples, 0 failures, 4 pending. Falsified one at a time: unbounded header read, no frame
   limit, canvas ignored, progressive not budgeted, failed run accepted, failed stand-in run accepted: each turns
   exactly its new test red.
+
+## Unit (b): two "too large" messages; a permanent rejection ends the retries
+
+- Reasons (Traci 2026-12-12, two messages): `too_large` for the 20 MB picture cap (and curl's stop), shown as "Picture
+  too large. Use one under 10 MB."; `too_large_no_size` for the pixel budgets, a failed or oversize shrink, an SVG over
+  5 MB and a `data:` payload over 5 MB, shown as "Picture too large. Use a smaller one." New key
+  `picture_too_large_smaller` in 13 locales. My own unpushed tests from this session were updated for that decision
+  (the pixel-budget, progressive, SVG and partial-run expectations); no develop test changed.
+- `record_upload_rejection` now clears the failure markers and the retry index, unless this upload noted a failure that
+  can pass (`@retriable_failure_noted`); `keep_outside_address!` clears them too.
+- RSpec: related set 418 examples, 0 failures, 4 pending. Falsified one at a time: rejection keeping the markers (1
+  red), keep-outside keeping them (1), the retriable flag ignored (2), the SVG saying "under 10 MB" (1), the JSON
+  dropping the second reason (1). Frontend: lint clean; checked in the combined build.
