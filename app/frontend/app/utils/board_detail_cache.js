@@ -1226,6 +1226,13 @@ export default {
     return _revisions_gap_ms();
   },
 
+  // How long ago the cached copy of this board was fetched, in ms; Infinity when there is none. A copy fetched after the
+  // last revisions answer is as current as a new answer could show, so the board routes do not wait for one (stage E).
+  copy_age: function(key_or_id) {
+    var entry = _lookup(key_or_id);
+    return entry ? Math.max(0, _now() - entry.fetched_at) : Infinity;
+  },
+
   // Whether every board of the set under this top board is cached and usable; see _load_set.
   set_loaded: function(key) {
     return _set_loaded(key);

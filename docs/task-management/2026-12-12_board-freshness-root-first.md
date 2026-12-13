@@ -141,8 +141,68 @@ Traci's decisions on the review (2026-12-12):
 - F5: the up-to-1 s check waits only when the person arrives at the board pages from elsewhere; folder hops never wait
   (the 2026-11-29 rule holds). Also skip the wait when the cached copy is newer than the last answer.
 
-Remaining, in order: fix F1-F8 with red tests first (F3 and F5 as decided above); one build, targeted runs, mutants,
-lint; a second adversarial round.
+## Session 3 (2026-12-13): F1-F8 fixed, local only
+
+Merged develop first (`49e5d4445`, one conflict in `board_detail_cache.js`: both sides kept, develop's
+`speculative_pictures` import after the stage E block; the "until #1538" comment corrected, since #1538 merged).
+
+Facts, each checked at source before the fix (CONFIRMED unless marked):
+- Where read: the watcher's quiet test is `board_freshness.js` `is_quiet` plus the page's `busy()`; the open-time wait is
+  `check_before_serving`, called from `routes/user/board-detail.js` `model()` and `routes/user/board-alt.js:26`.
+- Shapes: Modern's sentence is `sentence_parts` on `controller:user/board-detail` (`controllers/user/board-detail.js:274`,
+  set by Quick Phrases and the Phrase Builder), not `appState.button_list`; a finger down is `buttonTracker.buttonDown`
+  (`utils/raw_events.js:1053`); dialogs are `modal.is_open()` plus `modal.board_preview_open()` (`utils/modal.js:232`,
+  `:254`); scanning is `scanner.actively_scanning()` (`utils/scanner.js:634`); dwell and switch-scanning users are
+  `currentUser.preferences.device.dwell` / `.scanning` (`services/app-state.js:2094`, `:2043`); an address-loaded record
+  has the address as `id` and the numeric id in `_actual_id`; the change list names `entry.id || entry.key`
+  (`board_detail_cache.js` `_check_revisions`); "arriving from outside the board pages" is `board_set_entry.js`
+  `is_set_entry(transition)` (no `from`, or a `from` that is not a board route).
+- Cross-file claims: the Modern controller's `_update_on_screen` and Basic's `refresh_copy` each run one fetch at a time
+  and then call `when_quiet` once (CONFIRMED in both); the cache entry's `fetched_at` is stamped on every `set`.
+
+Fixes:
+- F1: the watcher now fetches only at a quiet moment (`refresh` is called from the quiet step), and `when_quiet` applies
+  only if the moment is still quiet, the page still shows that board, and no newer change arrived; otherwise the whole
+  step runs again at the next quiet moment with a new fetch. So a drawn copy is never older than a save the person made
+  meanwhile, and edit mode starting during the fetch cancels the apply (`busy`).
+- F2: Modern's `busy()` also reads `sentence_parts`.
+- F3 (Traci's decision): `in_place_allowed` is false for dwell and switch-scanning users, so they get no in-place
+  update; the answer already dropped the old copy, so the next open or hop fetches it. `is_quiet` now also needs no
+  finger down, no dialog and no active scanning, read through a `signals` seam for tests.
+- F4: not changed. It only applies to scanning users, who after F3 never get an in-place update, and an active scanner
+  makes the moment not quiet.
+- F5 (Traci's decision): `check_before_serving(cache, user, has_copy, {key, transition})` waits only when
+  `is_set_entry(transition)` (folder hops never wait), and not when the cached copy is newer than the last answer (new
+  `boardDetailCache.copy_age`). Pages waiting on the same check share one deadline. With no answer yet this session,
+  every cached copy counts as newer (it was fetched this session), so the first open does not wait.
+- F6: both pages report `_actual_id` as `actual_id`, and the watcher matches the change list against id, key and
+  actual_id. The cache's listener payload is unchanged.
+- F7: follows from F1: Basic's record reload (`update_on_screen` -> `refresh_copy`) now runs at the quiet moment.
+- F8: `tests/unit/routes/board-freshness-wiring-test.js`: Modern's watcher starts on `activate`, waits for an empty
+  `sentence_parts` and for the editor, matches by `_actual_id`, stops on `deactivate`; Basic's reloads and redraws at a
+  quiet moment.
+- F9, F10 (Low): not changed. F9's timer only resolves a promise; F10's Data Saver gap now works because #1538 merged.
+
+Tests changed on this branch (branch-only tests, never merged; the specification changed with the review fixes):
+- `board-freshness-test.js` "a change to the board on screen is applied at a quiet moment": the assertion that a
+  change is fetched at once while a sentence is in progress now says it is NOT fetched until the quiet moment (F1 is
+  exactly that change); an assertion that it is fetched once quiet was added. Its beforeEach now sets the three new
+  signals to false so the existing tests do not depend on the harness's modal or pointer state.
+- `board-detail-freshness-test.js` (route): two stubs added to its setup (answer 3 minutes old, copies 5 minutes old)
+  so it still reaches the waiting case under F5's "copy newer than the answer" rule; its assertions are unchanged.
+
+Runs (one build, timing-strict, filter `/board_freshness|board-freshness|board_detail_cache|board-detail-cache|
+old_copy_gate|old-copy-gate|board-alt|board_set_entry|board-detail|harness/i`): 480 tests, 480 pass. The filter matches
+module names, so the new wiring module was run on its own (`/wire the freshness watcher/i`): 3 of 3 pass.
+Red evidence is the mutants (each puts the pre-fix behaviour back): ten mutants in one combined build, 12 of 480 plus 3
+of 3 wiring tests failed, every mutant caught by its own test. The F2 mutant was hidden by the F6 one in the combined
+run, so it was also built alone: its test fails ("not while sentence_parts holds a sentence"). Source restored and
+compared byte for byte after each. One self-inflicted error: a mutant's text did not match after an earlier mutant in
+the same file, so the first mutant build ran unmutated and was discarded.
+ESLint todo gate: no new findings. Template lint: exit 0 (no template changed).
+
+Remaining: the second adversarial round on the session 3 commits (not run here: this pass could not start a review
+subagent), then Traci's OK to push and open the PR.
 
 Old list (steps 1-5, done):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most

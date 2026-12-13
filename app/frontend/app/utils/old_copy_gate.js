@@ -89,9 +89,8 @@ export function refresh_copy(record, opts) {
 }
 
 /* Stage E (utils/board_freshness.js watch, started by routes/user/board-alt.js): the Basic board on screen changed on the
-   server. The record and the cache are refreshed now; the redraw waits for a quiet moment (when_quiet). Refreshing the
-   record alone moves no button: the grid is drawn from the controller's ordered_buttons, which only processButtons
-   changes (controllers/board/index.js current_grid); a background picture or colour may change first. */
+   server. The watcher calls this only at a quiet moment, so the record reload (which can blank the prediction row, review
+   finding F7) happens then too; the redraw waits for the moment to still be quiet when the answer arrives (when_quiet). */
 export function update_on_screen(appState, when_quiet) {
   var shown = basic_board(appState);
   if (!shown.record) { return RSVP.resolve(); }

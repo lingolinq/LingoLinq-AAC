@@ -662,9 +662,10 @@ export default Route.extend({
     // Read first: boardDetailCache.get treats an expired entry as gone.
     var nav = { board_key: board_key, memory_raw: boardDetailCache.peek(board_key), failures: [], served: false };
     this._board_nav = nav;
-    // With a cached copy and an old revisions answer, wait up to 1 s for a new one, so a board changed on another device
-    // is fetched instead of shown old first; otherwise the usual background check (utils/board_freshness.js).
-    var before = check_before_serving(boardDetailCache, this.appState.get('currentUser'), !!nav.memory_raw); // null: no wait
+    // Arriving from outside the board pages with a cached copy and an old revisions answer, wait up to 1 s for a new one,
+    // so a board changed on another device is fetched instead of shown old first; otherwise the usual background check
+    // (utils/board_freshness.js).
+    var before = check_before_serving(boardDetailCache, this.appState.get('currentUser'), !!nav.memory_raw, { key: board_key, transition: transition }); // null: no wait (always on a folder hop)
     var served = !before ? this._model_from_cache_or_server(params, nav) : before.then(function() {
       if(_this._board_nav !== nav) { return null; } // a newer navigation started during the wait: this one changes nothing
       return _this._model_from_cache_or_server(params, nav);
@@ -697,8 +698,9 @@ export default Route.extend({
       owner: this.appState,
       cache: boardDetailCache,
       user: function() { return _this.appState.get('currentUser'); },
-      current: function() { var c = controller(); return c ? { id: c.get('model.id'), key: c.get('model.key') } : {}; },
-      busy: function() { var c = controller(); return !c || !!c.get('edit_mode'); },
+      current: function() { var c = controller(); return c ? { id: c.get('model.id'), key: c.get('model.key'), actual_id: c.get('model._actual_id') } : {}; },
+      // Modern's own editor flag and sentence bar: Quick Phrases and the Phrase Builder fill sentence_parts only (F2).
+      busy: function() { var c = controller(); return !c || !!c.get('edit_mode') || (c.get('sentence_parts') || []).length > 0; },
       refresh: function(when_quiet) { var c = controller(); if(c) { c._update_on_screen(when_quiet); } }
     });
   },

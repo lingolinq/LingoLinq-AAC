@@ -23,7 +23,7 @@ export default Route.extend({
       res.set('error', { never_existed: true });
       return RSVP.resolve(res);
     }
-    var key = user_id + '/' + boardname; var before = check_before_serving(boardDetailCache, _this.appState.get('currentUser'), !!boardDetailCache.peek(key)); // up to 1 s for a new revisions answer with a cached copy, else in the background (utils/board_freshness.js)
+    var key = user_id + '/' + boardname; var before = check_before_serving(boardDetailCache, _this.appState.get('currentUser'), !!boardDetailCache.peek(key), { key: key, transition: transition }); // up to 1 s for a new revisions answer, only on arriving from outside the board pages with an older cached copy; else in the background (utils/board_freshness.js)
     var find_board = function(allow_retry) {
       var params_key = key;
       if (_this.appState.get('referenced_user.preferences.home_board.key') == params_key) {
@@ -139,7 +139,7 @@ export default Route.extend({
       owner: this.appState,
       cache: boardDetailCache,
       user: function() { return _this.appState.get('currentUser'); },
-      current: function() { var record = basic_board(_this.appState).record; return record ? { id: record.get('id'), key: record.get('key') } : {}; },
+      current: function() { var record = basic_board(_this.appState).record; return record ? { id: record.get('id'), key: record.get('key'), actual_id: record.get('_actual_id') } : {}; },
       refresh: function(when_quiet) { update_on_screen(_this.appState, when_quiet); }
     });
   },
