@@ -334,3 +334,15 @@ Also corrected: a second unrelated `db/schema.rb` line (the supervisor index) ha
 - RSpec: related set 418 examples, 0 failures, 4 pending. Falsified one at a time: copy first, no switch when the
   original is gone, flag never set, the original forever: each turns the test red. (A first mutant loop reported
   nothing: its filter looked for "examples," and a single test prints "1 example,"; rerun with a fixed filter.)
+
+## Fourth adversarial review (of units (a)-(c)), verified before deciding
+
+- The third review's two Highs and the Medium are closed for the cases measured above (many-frame GIFs, progressive
+  JPEGs, full GIF canvases, failed runs), not for every crafted file: the review found further hand-built layouts that
+  pass the new budgets, and one older path with the same weakness. I measured each. Every one needs a deliberately
+  crafted file from a signed-in user; none occurs with ordinary pictures. Not fixed, by Traci's rule (fix only what is
+  likely to occur, 2026-12-12); details and a tested layer-wide fix are recorded privately, since the repo is public.
+- Low: in rare cases a permanent rejection during another upload of the same record clears its retry state (needs the
+  address to change within hours of a storage failure). Not fixed: very unlikely.
+- Each new test was traced as failing when its fix is reverted; two reasons (the `data:` URI and unreadable-header
+  cases) are not pinned, which affects only which of the two messages shows.
