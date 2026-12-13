@@ -48,3 +48,39 @@ Keep the 2026-11-29 rule: entering a top board still waits for the whole set's b
 `board_set_entry.js:14`), so no folder tap ever waits. Step 1 is dropped from this PR. The entry wait is shortened by
 compressing API responses instead (proposal fix 1: the set's first page goes from 1,115 KB to about 161 KB), in its
 own PR. This PR is steps 2 to 4: check on open, the 2-minute check, and updating the board on screen at a safe moment.
+
+## Progress (2026-12-12, paused under Rule #0.13)
+
+Written, NOT yet built or tested (no Ember build has run on this branch):
+- Unit 1, `app/frontend/app/utils/board_detail_cache.js`: gap 2 minutes (`REVISIONS_CHECK_GAP_MS`), 4 on Data Saver or
+  2G (`REVISIONS_CHECK_GAP_CONSTRAINED_MS`, `_revisions_gap_ms` reads `capabilities.constrained_connection` from #1538
+  when present; until #1538 merges the gap is 2 minutes everywhere); the clock-moved-back guard compares with the
+  4-minute maximum; `on_changed(fn)` listeners told which boards an answer dropped (`_notify_changed`, generation-guarded
+  inside the answer); `revisions_answer_age()` and `revisions_gap()`.
+- Tests for unit 1: `tests/unit/utils/board-detail-cache-freshness-test.js` (7 tests); the existing 4-minute test in
+  `board-detail-cache-revisions-test.js` now runs with Data Saver on (Traci approved, 2026-12-12: keep its assertions,
+  pin the case where 4 minutes still applies).
+- `app/frontend/app/utils/board_freshness.js`: `check_before_serving` (1 s), `is_quiet` (no edit mode, empty sentence
+  bar, no tap for 1.5 s), `watch` (15 s tick, the cache throttles to the gap; update applied at a quiet moment for the
+  board that was on screen when the change was detected), `stop_all_watchers` for the harness.
+
+Self-review fixes before any build (counted toward the stop): a duplicate `capabilities` import (the file already
+imports it at its end); the watcher tick timed to the gap could fall inside the cache's throttle and double the
+interval (now a 15 s tick); `when_quiet` recorded the board after the fetch, so an update could land on a board opened
+meanwhile (now recorded at detection).
+
+Remaining, in order:
+1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
+   1 s; is_quiet; watch: tick checks while visible, an on-screen change triggers refresh, quiet_step waits for quiet
+   and drops an update once the page moved on, stop clears timers and the listener).
+2. Harness: `stopBoardFreshnessWatchers` in `tests/helpers/jasmine.js` (beforeEach, with a test that it is
+   registered), as the rules require for a new wall-clock poller.
+3. Modern: route `model()` calls `check_before_serving(boardDetailCache, user, !!nav.memory_raw)` before
+   `_model_from_cache_or_server`; route `activate`/`deactivate` start/stop `watch`; controller: extract the common
+   tail of `_refresh_device_copy` into `_show_server_copy(key, merged, root_only)` and add the on-screen update that
+   fetches `latest_board(key)` then `when_quiet(show)`.
+4. Basic: route `board-alt.js` the same check before `serve_cached`; `activate`/`deactivate` watch; refresh with
+   `old_copy_gate.refresh_copy(record, {redraw: () => when_quiet(redraw_board(board, appState).redraw)})`.
+5. One Ember build, targeted `--filter` runs (board_detail_cache, board_freshness, board-set-entry, board-detail,
+   board-alt, old_copy_gate), timing-strict; mutants: gap back to 4 min, no `_notify_changed`, no quiet check, no
+   check before serving; then lint gates; then adversarial review.
