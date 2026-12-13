@@ -434,8 +434,14 @@ and are kept separate, not merged.
 
 0.8 Mbps, 3 runs each: EVERY sync failed on BOTH builds after about 41 s, "Error syncing self: failed to retrieve
 user details", nothing saved. CONFIRMED where: the sync's first step reloads the user with a 20 s limit
-(`services/persistence.js:2108`, `USER_RELOAD_MS` in `utils/sync_board_fallback.js:18`), and on this link the reply
-waited behind the preloads both builds started in the first 10 s. ASSUMED, not checked: that a real network behaves
-the same; the test link is one first-in-first-out queue, where real connections share bandwidth, so this may be an
-artifact of the harness. The whole-session runs did not hit it because their sign-in waits for the network to go quiet.
+(`services/persistence.js:2108`, `USER_RELOAD_MS` in `utils/sync_board_fallback.js:18`). Why the reply took longer:
+NOT confirmed. Correction (same night): I first wrote that the reply waited behind the preloads; the run's own numbers
+contradict it. Each failed run moved 7 MB over the link, of which pictures were about 2.6 MB (158 x 16.5 KB) and
+preloads before the sync only 28 pictures (about 0.5 MB); the rest, about 4.4 MB, was the app's own requests (sign-in,
+home board, button sets, the 15 s folder tap). The link was full with that at the sync's start, the same on both
+builds, which is why both fail; the fix changes only picture preloading. Which request the reload waited behind is
+unmeasured (the test does not log per-request timing). Also unchecked: the test link is one first-in-first-out queue,
+where real connections share bandwidth, so this may be an artifact of the harness. The whole-session runs did not hit
+it because their sign-in waits for the network to go quiet. 12 requests reached the server's picture fallback
+(`/api/v1/search/proxy`) across these runs; which runs and why is unchecked.
 No 0.8 Mbps trade-off row yet; the options are in the chat with Traci.
