@@ -363,3 +363,41 @@ Scripts (throwaway, outside the repo): `~/offline-sync-handoff/batch-measure/1.8
    neither smoke result is attributable. Use a fresh output name per attempt and stop the node test processes too.
 Next: start both servers and a worker, run ONE smoke pair with fresh names, read `error-context.md` if it fails, then
 the full set (4 Mbps and 0.8 Mbps, 3 runs each). Servers and worker are stopped; the baseline worktree is kept for it.
+
+## Trade-off measurement, second attempt (2026-12-12 evening)
+
+Setup as recorded above (branch server 5077, develop build 5078, one worker on both). Two more findings:
+1. **The phone profile shows "Larger screen recommended" over the board** (`portrait_overlay_active`,
+   `controllers/user/board-detail.js:5326`), which caught every tap; clicks have no timeout, so both smoke runs waited
+   20 minutes on the first tap. The throwaway spec now taps "Continue Anyway" once after sign-in (it hides the notice
+   for the session, `:9128-9132`) and gives each tap 30 s.
+2. **The harness cannot measure the trade-off.** Smoke pair 2 (4 Mbps, one run each) completed:
+
+| Build | Sign-in to offline-ready | Link data | Picture requests | Taps during sync: open / last picture |
+|---|---|---|---|---|
+| develop (today) | 248.9 s | 82.3 MB | 4,515 | 0.07-0.08 s / 1.23-1.34 s |
+| branch | 202.2 s | 51.8 MB | 2,658 | 0.08-0.10 s / 1.24-1.35 s |
+
+   Today's taps are as slow as the branch's although today's build had preloaded those folders. The reason is
+   CONFIRMED: the harness answers pictures with `context.route` (`e2e/support/sync.js:90-95`), and any route turns
+   Chrome's HTTP cache off (tested earlier, "Lessons" above), so a preloaded picture is never reused by the grid. The
+   branch column is valid (no preload to reuse); the develop column understates today's folder speed. Measuring
+   today's side needs pictures served WITHOUT routes (for example a local picture server behind the throttled link,
+   reached through `--host-resolver-rules`, sending the CDN's headers: CORS only when asked, no `Cache-Control`).
+   Stopped here to ask Traci whether that harness work is worth it.
+
+Adversarial review of the finished part-2 code (reviewed 20465be25): nothing Critical or High; verified in code:
+- CONFIRMED, Low: a sign-in root skipped while held is not preloaded later in the session (`board_detail_cache.js:380`,
+  phase marked done at `:209-210`, fresh roots skipped at `:356-358`). Already on the disclosure list.
+- CONFIRMED, Low, new: a board whose pictures were already claimed by another preload is marked warmed (`:631`,
+  `:639`); if that other preload then stops on a hold, it un-marks only its own unsent addresses (`:159`), so the
+  first board's skipped pictures are not preloaded later. Speed only; the board on screen loads its own images.
+- CONFIRMED, Low: sign-out keeps `auto_sync` (`utils/persistence.js:1966`) and clears the sync times (`:1980-1982`);
+  after a web sign-in that skips the reload no sync starts (`services/persistence.js:4844`), so on such a device the
+  hold lasts until the app restarts. Speed only.
+- PLAUSIBLE, Low: folder pictures opened offline during a first sync may show placeholders (no preload into the HTTP
+  cache any more). Disclosure.
+- Test notes: the drawer and sign-in-root "between batches" tests stop before the first batch (WARM_BATCH is 20); the
+  folder test covers a real between-batch stop. PLAUSIBLE: `board-detail-cache-constrained-test.js:35` passes
+  `auto_sync` and the sync times through to the real service, so a test that leaves `auto_sync` on could turn the
+  good-connection cases red by order. Not changed: changing a committed test needs Traci's OK.
