@@ -123,6 +123,21 @@ var capabilities;
     }
     return String(host || capabilities.fallback_host).replace(/\/$/, '');
   };
+  /**
+   * True when the browser reports Data Saver or a 2G-like connection (navigator.connection, Chromium only), the
+   * rule GoogleChromeLabs Quicklink uses before prefetching. Unknown (Safari, Firefox, iOS) is false, so speculative
+   * preloads there stay as they were. 3g is not counted: a slow server answer can read as 3g on a fast link.
+   * Read by utils/board_detail_cache.js before preloading pictures nobody is looking at yet (plan item 1.8).
+   */
+  capabilities.constrained_connection = function() {
+    try {
+      var conn = navigator.connection;
+      if(!conn) { return false; }
+      return conn.saveData === true || /2g/.test(conn.effectiveType || '');
+    } catch(e) {
+      return false;
+    }
+  };
   capabilities.queued_db_actions = [];
   // Timers of capabilities.fullscreen's pending 500 ms checks; set here, not in `functions` below, because
   // function_maker treats a non-function entry there as a nested object of functions.
