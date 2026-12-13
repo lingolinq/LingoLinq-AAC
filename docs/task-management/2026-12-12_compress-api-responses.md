@@ -142,3 +142,10 @@ concatenation still reads it. Route sweep: 27 routes excluded, none returns boar
   would stop matching and the excluded paths would be compressed. Nothing sets it today.
 - Runs: the spec 37/37; the wider set (requests, routing, offline shell, session, boards, throttling) 352 examples,
   0 failures, 2 pending.
+
+## Senior-dev review, final head (`/review-pr`, 2026-12-12)
+
+REVIEWED=range origin/develop (1bb9a5edd206d934854c28263bb5d06d3ec210b2) ... HEAD (5ec1e86751278a63cc800d00fe8ad596b812600f) in /home/tracid/LingoLinq-AAC-compress
+
+Verdict: approve. No Critical, High or Medium. Low, not changed: the same ETag with and without gzip is right only
+for a weak validator (Rack::ETag's `W/`); the spec does not pin the prefix.
