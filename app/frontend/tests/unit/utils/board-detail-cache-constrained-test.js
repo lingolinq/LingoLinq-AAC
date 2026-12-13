@@ -32,7 +32,12 @@ module('Unit | Utility | board-detail-cache on a constrained connection', functi
     savedAppState = LingoLinq.appState;
     var target = persistenceTarget();
     var priorGet = (target && typeof target.get === 'function') ? target.get.bind(target) : null;
-    stubOnPersistence('get', function(key) { return key === 'online' ? true : (priorGet ? priorGet(key) : undefined); });
+    // No sync running or due (utils/speculative_pictures.js held()), so only the connection decides, whatever an earlier test left in the service.
+    stubOnPersistence('get', function(key) {
+      if (key === 'online') { return true; }
+      if (key === 'syncing' || key === 'auto_sync') { return false; }
+      return priorGet ? priorGet(key) : undefined;
+    });
     constrained = false;
     savedCheck = Object.getOwnPropertyDescriptor(capabilities, 'constrained_connection');
     capabilities.constrained_connection = function() { return constrained; };
