@@ -103,7 +103,16 @@ Session 2 (2026-12-12, `553b213fa`, still NOT built):
 - Package install in this worktree: `npm ci` fails building `sqlite3`'s native module on Node 22 locally; the main
   checkout's install has no native binding either. Used `npm ci --ignore-scripts` then `npx patch-package` (no patches).
 
-Remaining, in order (steps 1-4 below are written):
+- Second build, targeted timing-strict run (`/board_freshness|board_detail_cache|old_copy_gate|board-alt|board_set_entry|
+  board-detail|harness/i`): 455 tests, 0 failures, 0 skipped. The `[owner-gone]` warnings logged on the device-copy route
+  tests also appear on neighbouring tests this change does not touch; not yet compared with a develop run.
+- Mutants, one combined build (literal replacement, restored and compared byte for byte): gap back to 4 minutes; no
+  `_notify_changed`; no quiet or busy check; no check before serving; no skip of a replaced navigation; controller draws
+  without waiting for quiet; harness hook unregistered. 10 of 49 tests failed, each mutant caught by its own tests (the
+  two route mutants are caught by the same test, which either alone fails).
+- ESLint todo gate: no new findings.
+
+Remaining, in order (steps 1-5 below are done apart from the adversarial review):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
    1 s; is_quiet; watch: tick checks while visible, an on-screen change triggers refresh, quiet_step waits for quiet
    and drops an update once the page moved on, stop clears timers and the listener).
