@@ -227,13 +227,28 @@ rmdir "$RECORDS/audit-reports"
 ln -s "$REPO_ROOT/docs" "$RECORDS/docs-link"
 write_case DENY "$RECORDS/docs-link/legal/2026-09-13_example-record.md"
 
-# write_case_records <LL_RECORDS_DIR value|__UNSET__> <DENY|ALLOW> <path> -- write_case with
+# strict_write_case <DENY|ALLOW> <path> [hook] -- write_case that also tells an allow from a crash:
+# ALLOW means exit 0 with no output, DENY means exit 0 with the deny JSON. A crashed hook (non-zero
+# exit) is a non-blocking error in Claude Code, so the write would go through.
+strict_write_case() {
+  local expect="$1" path="$2" hook="${3:-$CO}" payload out rc verdict
+  total=$((total + 1))
+  payload=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$(json_escape "$path")")
+  out=$(printf '%s' "$payload" | bash "$hook" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then verdict="CRASH(exit $rc)"
+  elif grep -q '"permissionDecision":"deny"' <<<"$out"; then verdict=DENY
+  elif [ -z "$out" ]; then verdict=ALLOW
+  else verdict=OUTPUT; fi
+  if [ "$verdict" = "$expect" ]; then printf '  ok   %-5s Write %s\n' "$verdict" "$path"; else printf '  FAIL %-5s (expected %s) Write %s\n%s\n' "$verdict" "$expect" "$path" "$out"; fails=$((fails + 1)); fi
+}
+
+# write_case_records <LL_RECORDS_DIR value|__UNSET__> <DENY|ALLOW> <path> -- strict_write_case with
 # LL_RECORDS_DIR set to <value> for this one case (not in a subshell, so the counts survive).
 write_case_records() {
   local saved="$LL_RECORDS_DIR" value="$1"
   shift
   if [ "$value" = '__UNSET__' ]; then unset LL_RECORDS_DIR; else export LL_RECORDS_DIR="$value"; fi
-  write_case "$@"
+  strict_write_case "$@"
   export LL_RECORDS_DIR="$saved"
 }
 write_case_records __UNSET__ DENY "$RECORDS/audit-reports/compliance-calendar.json"
@@ -247,6 +262,34 @@ write_case_records "$GUARD_WORK/other" DENY "$GUARD_WORK/other/audit-reports/com
 fake_records "$GUARD_WORK/with space/records"
 write_case_records "$GUARD_WORK/with space/records" ALLOW "$GUARD_WORK/with space/records/audit-reports/compliance-calendar.json"
 write_case_records "$RECORDS/" ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+strict_write_case ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+
+# A symlink that does not resolve yet is not a new file: a write through it lands wherever it
+# points. Denied as the leaf and as a folder on the way.
+mkdir -p "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/audit-reports/regulatory-watch-2099-01-01.md" "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+strict_write_case DENY "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+rm "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+rmdir "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/no-such-folder" "$RECORDS/docs"
+strict_write_case DENY "$RECORDS/docs/legal/2026-09-13_example-record.md"
+rm "$RECORDS/docs"
+
+# A value or a load the hook cannot handle denies; it never crashes (a crash lets the write through).
+fake_records "$GUARD_WORK/café/records"
+saved_lc="${LC_ALL-}"
+export LC_ALL=C
+write_case_records "$GUARD_WORK/café/records" DENY "$GUARD_WORK/café/records/audit-reports/compliance-calendar.json"
+# Hook input is UTF-8 JSON whatever the locale: a non-ASCII path in a C locale must still parse
+# and be judged, not fall through as allowed.
+strict_write_case DENY "$REPO_ROOT/app/models/café.rb"
+if [ -n "$saved_lc" ]; then export LC_ALL="$saved_lc"; else unset LC_ALL; fi
+BAD="$GUARD_WORK/$(printf 'bad\xff')/records"
+fake_records "$BAD"
+write_case_records "$BAD" DENY "$BAD/audit-reports/compliance-calendar.json"
+mkdir -p "$GUARD_WORK/no-resolver/.claude/hooks"
+cp "$CO" "$GUARD_WORK/no-resolver/.claude/hooks/"
+strict_write_case DENY "$RECORDS/audit-reports/compliance-calendar.json" "$GUARD_WORK/no-resolver/.claude/hooks/compliance-officer-write-scope.sh"
 
 # The deny names why, so the officer can tell a missing checkout from a path outside the allowlist.
 total=$((total + 1))

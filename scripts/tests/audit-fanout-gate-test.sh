@@ -374,6 +374,18 @@ cp "$LOGDIR/examined-${SHA:0:8}.jsonl" "$WORK/with space/records/audit-reports/r
 out=$(with_records "$WORK/with space/records/"); rc=$?
 expect 'a records path with spaces and a trailing slash is read' 0 'audit-fanout-gate: PASS (6 finder(s)'
 
+# A symlink inside the records checkout must not lead the gate to a log somewhere else (here the
+# valid copy in --root), as a folder on the way or as the log file itself.
+fake_records "$WORK/records-folder-link"
+ln -s "$ROOT/audit-reports" "$WORK/records-folder-link/audit-reports"
+out=$(with_records "$WORK/records-folder-link"); rc=$?
+expect 'a log folder that is a symlink out of the records checkout is refused' 2 'symlink'
+fake_records "$WORK/records-file-link"
+mkdir -p "$WORK/records-file-link/audit-reports/run-log"
+ln -s "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl" "$WORK/records-file-link/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+out=$(with_records "$WORK/records-file-link"); rc=$?
+expect 'a log file that is a symlink out of the records checkout is refused' 2 'symlink'
+
 echo "== real logger =="
 # A temp git repo, so the logger's own `git rev-parse HEAD` and toplevel apply. Real events in, real
 # log out: this is the contract the gate's fixtures above assume.
@@ -488,6 +500,30 @@ else
   printf '  FAIL the logger wrote into the repo with another origin\n'
   fails=$((fails + 1))
 fi
+
+# A symlink inside the records checkout must not lead the logger out of it (here into the code
+# checkout), as a folder on the way or as the log file itself.
+# logged_not_through <name> <records dir> -- the logger exits 0 and the symlink target gets nothing.
+logged_not_through() {
+  local rc
+  (cd "$LOGROOT" && printf '{"agent_id":"a-5","tool_name":"Read","tool_input":{"file_path":"README.md"}}' | LL_RECORDS_DIR="$2" bash "$LOGGER" api-auditor 2>/dev/null); rc=$?
+  total=$((total + 1))
+  if [ "$rc" -eq 0 ] && [ -z "$(find "$LOGROOT/link-target" -type f)" ]; then
+    printf '  ok   %s\n' "$1"
+  else
+    printf '  FAIL %s (exit %s, or a line was written through the symlink)\n' "$1" "$rc"
+    fails=$((fails + 1))
+  fi
+}
+mkdir -p "$LOGROOT/link-target"
+fake_records "$WORK/logger-folder-link"
+ln -s "$LOGROOT/link-target" "$WORK/logger-folder-link/audit-reports"
+logged_not_through 'a records folder that is a symlink into the code checkout: the logger writes nothing there' "$WORK/logger-folder-link"
+fake_records "$WORK/logger-file-link"
+mkdir -p "$WORK/logger-file-link/audit-reports/run-log"
+ln -s "$LOGROOT/link-target/examined-${LOGSHA:0:8}.jsonl" "$WORK/logger-file-link/audit-reports/run-log/examined-${LOGSHA:0:8}.jsonl"
+logged_not_through 'a log file that is a symlink into the code checkout: the logger writes nothing there' "$WORK/logger-file-link"
+rm -rf "$LOGROOT/link-target"
 
 echo "== audit-merge restamp =="
 printf '{"meta":{"auditedSha":"old"},"findings":[]}\n' > "$WORK/reg.json"

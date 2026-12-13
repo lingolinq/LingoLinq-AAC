@@ -119,7 +119,8 @@ end
 
 # Log lines belonging to this run. A line that does not parse cannot count as evidence.
 def run_log_lines(records, sha, since)
-  file = File.join(records, 'audit-reports', 'run-log', "examined-#{sha[0, 8]}.jsonl")
+  file = RecordsRoot.contained_path(records, 'audit-reports', 'run-log', "examined-#{sha[0, 8]}.jsonl")
+  usage_error("the examination log path in #{records} runs through a symlink") unless file
   return [] unless File.file?(file)
 
   File.readlines(file, **READ_UTF8).filter_map do |line|

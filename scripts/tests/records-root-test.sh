@@ -168,6 +168,40 @@ expect 'reading accepts a checkout on main' 0 "$GOOD_REAL"
 out=$(resolve __UNSET__ --write); rc=$?
 expect '--write still refuses an unset variable' 1 'LL_RECORDS_DIR is not set'
 
+echo "== --branch (a run already under way: its own uncommitted work, never main) =="
+git -C "$WORK/records-wt" checkout -q compliance/test-run
+printf 'x' > "$WORK/records-wt/run-output.md"
+out=$(resolve "$WORK/records-wt" --branch); rc=$?
+expect '--branch accepts a branch with uncommitted work' 0 'records-wt'
+out=$(resolve "$WORK/records-wt" --write); rc=$?
+expect '--write still refuses that uncommitted work' 1 'has uncommitted changes'
+git -C "$WORK/records-wt" checkout -q --detach
+out=$(resolve "$WORK/records-wt" --branch); rc=$?
+expect '--branch refuses a detached HEAD' 1 'is not on a branch'
+rm "$WORK/records-wt/run-output.md"
+out=$(resolve "$GOOD" --branch); rc=$?
+expect '--branch refuses a checkout on main' 1 'is on main'
+out=$(resolve __UNSET__ --branch); rc=$?
+expect '--branch still refuses an unset variable' 1 'LL_RECORDS_DIR is not set'
+
+echo "== values the resolver cannot read =="
+# A value Ruby cannot handle in the current locale must come back as a refusal, never as an
+# exception: the compliance-officer hook treats an exception as a crash, and a crashed hook lets
+# the write through.
+fake_records "$WORK/café/records"
+out=$(LC_ALL=C LANG=C resolve "$WORK/café/records"); rc=$?
+expect 'a non-ASCII path in a C locale is refused, not raised' 1 'records_root: refused: could not check LL_RECORDS_DIR'
+mkdir -p "$WORK/$(printf 'bad\xff')/records"
+fake_records "$WORK/$(printf 'bad\xff')/records"
+out=$(resolve "$WORK/$(printf 'bad\xff')/records"); rc=$?
+expect 'a path that is not valid UTF-8 is refused, not raised' 1 'records_root: refused:'
+total=$((total + 1))
+if grep -q 'records_root\.rb:[0-9]' <<<"$out"; then
+  printf '  FAIL the invalid-UTF-8 refusal printed a stack trace\n%s\n' "$out"; fails=$((fails + 1))
+else
+  printf '  ok   the invalid-UTF-8 refusal prints no stack trace\n'
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then
   echo "records-root-test: OK ($total cases)"

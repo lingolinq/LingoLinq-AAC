@@ -128,9 +128,14 @@ exec ruby -rjson -rtime -rfileutils -r"$RECORDS_ROOT_RB" -e '
       rec["cmd"] = cmd_verb.call(input["command"])
     end
 
-    dir  = File.join(records, "audit-reports", "run-log")
-    FileUtils.mkdir_p(dir)
-    file = File.join(dir, "examined-#{sha[0, 8]}.jsonl")
+    # A symlink anywhere under the records checkout on the way to the log could send the
+    # line somewhere else, including into this repo: log nothing instead.
+    file = RecordsRoot.contained_path(records, "audit-reports", "run-log", "examined-#{sha[0, 8]}.jsonl")
+    unless file
+      warn "audit-run-logger: not logging (the log path in #{records} runs through a symlink)"
+      exit 0
+    end
+    FileUtils.mkdir_p(File.dirname(file))
     File.open(file, "a") { |f| f.puts(JSON.generate(rec)) }
   rescue => e
     # Fail-closed for data: never echo the raw event on error; log only a marker.
@@ -139,9 +144,10 @@ exec ruby -rjson -rtime -rfileutils -r"$RECORDS_ROOT_RB" -e '
       top = (`git rev-parse --show-toplevel 2>/dev/null`.strip rescue "")
       records_dir, = RecordsRoot.resolve(forbid: [top])
       raise "no records checkout" unless records_dir
-      dir = File.join(records_dir, "audit-reports", "run-log")
-      FileUtils.mkdir_p(dir)
-      File.open(File.join(dir, "logger-errors.jsonl"), "a") do |f|
+      file = RecordsRoot.contained_path(records_dir, "audit-reports", "run-log", "logger-errors.jsonl")
+      raise "the log path runs through a symlink" unless file
+      FileUtils.mkdir_p(File.dirname(file))
+      File.open(file, "a") do |f|
         f.puts(JSON.generate({ "ts" => (Time.now.utc.iso8601 rescue ""), "agent" => agent, "error" => e.class.to_s }))
       end
     rescue

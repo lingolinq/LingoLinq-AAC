@@ -29,12 +29,9 @@
 
 RECORDS_ROOT_RB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/records_root.rb"
 
-exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
-  raw = $stdin.read
-  event = (JSON.parse(raw) rescue {})
-  tool = event["tool_name"].to_s
-  input = event["tool_input"] || {}
-
+# Every failure below denies: a hook that exits non-zero is a non-blocking error in Claude Code,
+# so a crash would let the call through.
+exec ruby -rjson -rpathname -e '
   def deny(reason)
     out = {
       "hookSpecificOutput" => {
@@ -47,10 +44,26 @@ exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
     exit 0
   end
 
+  # The resolver loads here, not with -r, so a missing or broken file denies instead of crashing.
+  resolver_error = nil
+  begin
+    require ARGV.fetch(0)
+  rescue ScriptError, StandardError => e
+    resolver_error = e
+  end
+
+  # Hook input is JSON, which is UTF-8 whatever the locale says. Read in a C locale without this,
+  # a non-ASCII path failed to parse, and an unparsed event used to fall through as allowed.
+  raw = $stdin.read.force_encoding(Encoding::UTF_8)
+  event = (JSON.parse(raw) rescue nil)
+  deny("compliance-officer hook could not read the tool call, so it is blocked.") unless event.is_a?(Hash)
+  tool = event["tool_name"].to_s
+  input = event["tool_input"].is_a?(Hash) ? event["tool_input"] : {}
+
   proj = ENV["CLAUDE_PROJECT_DIR"].to_s
   proj = Dir.pwd if proj.empty?
   proj = File.expand_path(proj)
-  proj_real = File.realpath(proj)
+  proj_real = (File.realpath(proj) rescue nil)
 
   # Explicit allowlist, relative to the records checkout. The officer drafts compliance artifacts only;
   # it must never mutate the findings register or other audit-report truth files.
@@ -70,9 +83,10 @@ exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
 
   # The real path a write would land on: symlinks resolved, or for a file not yet
   # created, its nearest existing parent resolved with every missing component after
-  # it kept (so a new file in a new folder is checked at its real place). A relative
-  # path is taken against the project dir, as the tools do. nil when it cannot be
-  # resolved.
+  # it kept (so a new file in a new folder is checked at its real place). A missing
+  # component that is a symlink (one that does not resolve yet) is not new: a write
+  # through it lands wherever it points, so it gives nil. A relative path is taken
+  # against the project dir, as the tools do. nil when it cannot be resolved.
   def resolve_real(raw_path, proj_real)
     return nil if raw_path.nil? || raw_path.strip.empty?
     return nil if raw_path.include?("\0")
@@ -82,11 +96,13 @@ exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
 
     begin
       return File.realpath(abs) if File.exist?(abs)
+      return nil if File.symlink?(abs)
 
       parent = File.dirname(abs)
       missing = [File.basename(abs)]
       while parent != File.dirname(parent)
         return File.join(File.realpath(parent), *missing) if File.exist?(parent)
+        return nil if File.symlink?(parent)
 
         missing.unshift(File.basename(parent))
         parent = File.dirname(parent)
@@ -121,22 +137,31 @@ exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
     if path.empty?
       deny("compliance-officer write blocked: no file_path on #{tool}.")
     end
-
-    records_real, records_problem = RecordsRoot.resolve(forbid: [proj_real])
-    unless records_real
-      deny("compliance-officer write blocked: the compliance records checkout is not " \
-           "available (#{records_problem}) Writes never go to the frozen copies in this repo.")
+    if resolver_error
+      deny("compliance-officer write blocked: the records checker scripts/records_root.rb did not " \
+           "load (#{resolver_error.class}).")
     end
 
-    rel = relative_to_records(resolve_real(path, proj_real), records_real)
-    unless rel && allowed_write_relative?(rel)
-      deny("compliance-officer is read-mostly: writes are allowed only on the " \
-           "compliance artifact allowlist in the compliance records checkout " \
-           "(#{records_real}): audit-reports/ calendar, dated hygiene/regulatory notes, " \
-           "triage docs and the document register, and docs/legal/*.md - not #{path}. " \
-           "The copies under audit-reports/ and docs/legal/ in this repo are frozen. " \
-           "Never edit FINDINGS.json or FINDINGS.md. Record register issues as a dated " \
-           "note or a DRAFT artifact instead.")
+    begin
+      deny("compliance-officer write blocked: the project directory #{proj} could not be resolved.") unless proj_real
+      records_real, records_problem = RecordsRoot.resolve(forbid: [proj_real])
+      unless records_real
+        deny("compliance-officer write blocked: the compliance records checkout is not " \
+             "available (#{records_problem}) Writes never go to the frozen copies in this repo.")
+      end
+
+      rel = relative_to_records(resolve_real(path, proj_real), records_real)
+      unless rel && allowed_write_relative?(rel)
+        deny("compliance-officer is read-mostly: writes are allowed only on the " \
+             "compliance artifact allowlist in the compliance records checkout " \
+             "(#{records_real}): audit-reports/ calendar, dated hygiene/regulatory notes, " \
+             "triage docs and the document register, and docs/legal/*.md - not #{path}. " \
+             "The copies under audit-reports/ and docs/legal/ in this repo are frozen. " \
+             "Never edit FINDINGS.json or FINDINGS.md. Record register issues as a dated " \
+             "note or a DRAFT artifact instead.")
+      end
+    rescue StandardError => e
+      deny("compliance-officer write blocked: the write scope could not be checked (#{e.class}).")
     end
     exit 0
   end
@@ -215,4 +240,4 @@ exec ruby -rjson -rpathname -r"$RECORDS_ROOT_RB" -e '
   end
 
   exit 0
-'
+' "$RECORDS_ROOT_RB"

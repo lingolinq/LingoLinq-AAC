@@ -22,14 +22,18 @@
 #      caller forbids, such as the gate's --root or the hook's CLAUDE_PROJECT_DIR)
 #   6. the top of a git work tree (a linked worktree counts)
 #   7. its `origin` remote is github.com/lingolinq/compliance-records
-# With --write (a run that writes records) also:
+# With --write (the start of a run that writes records) also:
 #   8. no uncommitted changes, and on a branch other than main
+# With --branch (a later command in that run, once its own work is uncommitted there) also:
+#   8. on a branch other than main; uncommitted changes allowed
+# A value it cannot handle (for example a non-ASCII path in a C locale) is a refusal, never an
+# exception.
 #
 # Limit: check 7 reads the configured origin URL. It catches a wrong or stale checkout, not someone
 # who sets a false origin on purpose; the tests rely on that to build offline stand-ins.
 #
 # CLI:
-#   ruby scripts/records_root.rb [--write] [--forbid DIR]...
+#   ruby scripts/records_root.rb [--write | --branch] [--forbid DIR]...
 #   Prints the resolved path and exits 0, or prints the reason on stderr and exits 1.
 
 require 'open3'
@@ -45,8 +49,30 @@ module RecordsRoot
 
   module_function
 
-  # Returns [path, nil] when the value names a records checkout, or [nil, reason].
-  def resolve(value = ENV.fetch(ENV_VAR, nil), forbid: [], write: false)
+  # Returns [path, nil] when the value names a records checkout, or [nil, reason]. Never raises:
+  # a value this process cannot handle (for example a non-ASCII path in a C locale) is a refusal,
+  # because a caller that crashed instead might let a write through.
+  # write: also a clean checkout on a branch other than main (the start of a run).
+  # branch: on a branch other than main, uncommitted work allowed (a run already under way).
+  def resolve(value = ENV.fetch(ENV_VAR, nil), forbid: [], write: false, branch: false)
+    check(value, forbid, write, branch)
+  rescue StandardError => e
+    [nil, "could not check #{ENV_VAR} (#{e.class}). #{hint}"]
+  end
+
+  # <records>/<parts...>, or nil when any part below the records checkout is a symlink (resolving
+  # or not): a symlink there could send a read or a write into another directory. The records
+  # checkout itself is already resolved by resolve.
+  def contained_path(records, *parts)
+    parts.reduce(records) do |cur, part|
+      nxt = File.join(cur, part)
+      return nil if File.symlink?(nxt)
+
+      nxt
+    end
+  end
+
+  def check(value, forbid, write, branch)
     raw = value.to_s
     return [nil, "#{ENV_VAR} is not set. #{hint}"] if raw.strip.empty?
     return [nil, "#{ENV_VAR} must be an absolute path, got #{raw.inspect}. #{hint}"] unless raw.start_with?('/')
@@ -75,14 +101,17 @@ module RecordsRoot
                    "(#{ok ? origin.inspect : 'no origin remote'}). #{hint}"]
     end
 
-    return [real, nil] unless write
+    return [real, nil] unless write || branch
 
-    write_problem(real) ? [nil, write_problem(real)] : [real, nil]
+    problem = write_problem(real, clean: write)
+    problem ? [nil, problem] : [real, nil]
   end
 
-  def write_problem(real)
-    status, ok = git(real, 'status', '--porcelain')
-    return "the records checkout #{real} has uncommitted changes. #{worktree_hint(real)}" unless ok && status.empty?
+  def write_problem(real, clean: true)
+    if clean
+      status, ok = git(real, 'status', '--porcelain')
+      return "the records checkout #{real} has uncommitted changes. #{worktree_hint(real)}" unless ok && status.empty?
+    end
 
     branch, ok = git(real, 'symbolic-ref', '--short', '-q', 'HEAD')
     return "the records checkout #{real} is not on a branch. #{worktree_hint(real)}" unless ok && !branch.empty?
@@ -118,18 +147,20 @@ end
 
 if $PROGRAM_NAME == __FILE__
   write = false
+  branch = false
   forbid = []
   begin
     OptionParser.new do |o|
-      o.banner = 'Usage: ruby scripts/records_root.rb [--write] [--forbid DIR]...'
-      o.on('--write', 'Also require a clean checkout on a branch other than main') { write = true }
+      o.banner = 'Usage: ruby scripts/records_root.rb [--write | --branch] [--forbid DIR]...'
+      o.on('--write', 'Also require a clean checkout on a branch other than main (start of a run)') { write = true }
+      o.on('--branch', 'Also require a branch other than main; uncommitted work allowed (run under way)') { branch = true }
       o.on('--forbid DIR', 'Another LingoLinq-AAC root the records must not overlap; repeatable') { |v| forbid << v }
     end.parse!(ARGV)
   rescue OptionParser::ParseError => e
     warn "records_root: #{e.message}"
     exit 1
   end
-  path, reason = RecordsRoot.resolve(forbid: forbid, write: write)
+  path, reason = RecordsRoot.resolve(forbid: forbid, write: write, branch: branch)
   if path
     puts path
   else
