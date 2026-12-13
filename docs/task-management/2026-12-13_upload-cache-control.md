@@ -40,3 +40,14 @@ Existing objects keep their headers (S3 sets metadata at write time); a backfill
 
 - Red tests first: `spec/lib/uploader_spec.rb` (option on and off, policy condition) and
   `spec/models/concerns/uploadable_spec.rb` (picture form has it, sound and video forms do not).
+- Red: 2 of 3 new examples failed before the fix (the option did not exist); the sound/video example passed, as it
+  should.
+- Fix: `Uploader::IMMUTABLE_CACHE_CONTROL` and an `immutable:` option on `Uploader.remote_upload_params`
+  (`lib/uploader.rb`); `Uploadable#remote_upload_params` passes it only when `file_type == 'images'`, and passes no
+  keyword at all otherwise, so sound and video calls keep their exact shape (a wrapper in
+  `spec/models/user_video_spec.rb:180` takes `*rest`, which cannot forward keywords; the first draft passed
+  `immutable: false` everywhere and failed it: the test was right to catch the call-shape change, and was not edited).
+- Green: 651 examples, 0 failures, 4 pending (uploader, uploadable, button image/sound, user video, JSON API image/sound/
+  video, beta-feedback recording, remote uploader, media object, images/sounds/videos controllers).
+- Mutants, each caught: header always on (2 failures), header on all media (1), header on none (1). Restored, `cmp`
+  clean.

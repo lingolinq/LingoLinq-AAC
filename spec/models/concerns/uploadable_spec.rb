@@ -166,6 +166,31 @@ describe Uploadable, :type => :model do
       expect(res[:upload_params]).not_to eq(nil)
       expect(res[:success_url]).to eq("#{JsonApi::Json.current_host}/api/v1/#{s.file_type}/#{s.global_id}/upload_success?confirmation=#{s.confirmation_key}")
     end
+
+    describe "Cache-Control" do
+      # spec_helper stubs Uploader.remote_upload_params whenever AWS_SECRET is blank (as in CI); these
+      # examples check the real form
+      before(:each) do
+        allow(Uploader).to receive(:remote_upload_config).and_return({upload_url: 'https://test-bucket.s3.amazonaws.com/',
+          access_key: 'test_key', secret: 'test_secret', bucket_name: 'test-bucket'})
+        allow(Uploader).to receive(:remote_upload_params).and_call_original
+      end
+
+      it "asks for a one-year immutable cache on a picture's form and its raster copy" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        expect(bi.remote_upload_params[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
+        expect(bi.remote_upload_params(true)[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
+      end
+
+      # A replaced sound or video is stored again at its old key (MediaObject#release_stored_file), so a
+      # long immutable cache would keep serving the old file
+      it "leaves sounds and videos without it" do
+        s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+        expect(s.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+        v = UserVideo.create(user: u, settings: {'content_type' => 'video/mp4'})
+        expect(v.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+      end
+    end
   end
 
   describe "upload_to_remote" do
