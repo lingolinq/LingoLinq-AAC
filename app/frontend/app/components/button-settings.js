@@ -4,7 +4,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import { later as runLater } from '@ember/runloop';
 import $ from 'jquery';
 import modal from '../utils/modal';
-import editManager from '../utils/edit_manager';
+import editManager from '../utils/edit_manager'; import { language_word_handler, remember_word, translations_at_open } from '../utils/button_translations';
 import contentGrabbers from '../utils/content_grabbers';
 import stashes from '../utils/_stashes';
 import i18n from '../utils/i18n';
@@ -1737,5 +1737,5 @@ export default Component.extend({
 });
 
 import backend_user_id from '../utils/backend_user_id';
-import { person_picture_pending } from '../utils/pending_media'; import { language_word_handler, remember_word, translations_at_open } from '../utils/button_translations';
+import { person_picture_pending } from '../utils/pending_media';
 import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit';
