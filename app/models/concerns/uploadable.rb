@@ -16,7 +16,9 @@ module Uploadable
   # A failed server-side post is retried by retry_failed_uploads (hourly, through
   # scheduler:dispatch), never by check_for_pending, with back-off and a cap (lingolinq_mobile#3).
   UPLOAD_RETRY_LIMIT = 6
-  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at', 'upload_rejection_reason'].freeze
+  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at', 'upload_rejection_reason', 'stand_in'].freeze
+  # A stand-in copy is a shrunk one: the first retries download the original again (F6).
+  STAND_IN_ADDRESS_RETRIES = 2
 
   # F6 large pictures. A raster image may be downloaded up to LARGE_IMAGE_MAX_BYTES; one over
   # SvgSanitizer::MAX_BYTES (5 MB, still the limit for sounds, SVGs and what is stored) is shrunk to fit
@@ -340,7 +342,13 @@ module Uploadable
       else
         # No answer, a 5xx, 408 or 429 can pass: mark it so retry_failed_uploads tries the address again.
         # A wrong content type, another 4xx, or an address SafeHttp refused will not change: a plain rejection.
-        note_retriable_upload_failure if !res.success? && retriable_download_failure?(res)
+        if !res.success? && retriable_download_failure?(res)
+          note_retriable_upload_failure
+        elsif self.settings['stand_in'] && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+          # The original is gone for good: retry from the stand-in instead of giving up.
+          self.settings.delete('stand_in')
+          note_retriable_upload_failure
+        end
         record_upload_rejection(url, 'fetch_failed')
         return
       end
@@ -449,9 +457,12 @@ module Uploadable
   # The stored copy when there is one, else the outside address the failed upload came from (F6: an outside
   # picture over DATA_URI_STORE_MAX_BYTES, an outside sound, or a download that got no answer keep no copy).
   def retry_upload_source
-    return UPLOAD_FROM_STORED_DATA_URI if resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
     address = self.settings['source_url'].to_s
-    address.match?(%r{\Ahttps?://}i) ? address : nil
+    address = nil unless address.match?(%r{\Ahttps?://}i)
+    copy = resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI) ? UPLOAD_FROM_STORED_DATA_URI : nil
+    # A stand-in is shrunk (shrunk_stand_in): the original, while it may still be there, is better.
+    return address if copy && address && self.settings['stand_in'] && self.settings['upload_failures'].to_i < STAND_IN_ADDRESS_RETRIES
+    copy || address
   end
 
   # A failure retry_failed_uploads owns: the marker in settings (encrypted, so not searchable) and the
@@ -676,6 +687,7 @@ module Uploadable
       body, width, height = stand_in
       self.settings['width'] = width if width
       self.settings['height'] = height if height
+      self.settings['stand_in'] = true # retry_upload_source tries the original first
     else
       body = file.read
     end

@@ -266,8 +266,12 @@ the outside address. NOT verified: production's libcurl version (bookworm, belie
 
 - `store_downloaded_file_fallback!` now keeps, for a still picture over 512 KB, a copy shrunk to fit (1024, then 768,
   then 512 px; JPEG/WebP quality 75, other stills a 256-colour palette), within the same decode budgets. A GIF or a
-  picture past the budgets keeps no copy (GIFs keep their outside address and retry from it). The retry then uploads
-  the stand-in, not the original: the same 1024 px size every picture over 5 MB now gets, 3× what device uploads store.
+  picture past the budgets keeps no copy (GIFs keep their outside address and retry from it).
+  CORRECTED (third review, unit (c)): I first wrote that the retry uploads the stand-in, "the same 1024 px size every
+  picture over 5 MB gets"; that was wrong for PNGs (palette) and the 768 and 512 px steps, and the original is better
+  while it exists. I also told Traci the stand-in lets the picture "show from our own copy": wrong, since `url` keeps
+  the outside address (set by `check_for_pending`) and the image JSON shows `data` only when `url` is nil
+  (`json_api/image.rb`), as for today's copies under 512 KB. The stand-in serves the retry only.
 - The header read, budgets and shrink arguments are shared with unit 2 (`picture_header`, `decode_affordable?`,
   `shrink_args`).
 - Test replaced with Traci's approval (2026-12-12, Rule #0.14): "does not read large downloaded images when no CDN
@@ -319,3 +323,14 @@ Also corrected: a second unrelated `db/schema.rb` line (the supervisor index) ha
 - RSpec: related set 418 examples, 0 failures, 4 pending. Falsified one at a time: rejection keeping the markers (1
   red), keep-outside keeping them (1), the retriable flag ignored (2), the SVG saying "under 10 MB" (1), the JSON
   dropping the second reason (1). Frontend: lint clean; checked in the combined build.
+
+## Unit (c): a stand-in retries the original address first
+
+- A stand-in is flagged (`settings['stand_in']`); the first `STAND_IN_ADDRESS_RETRIES` (2) retries download the original
+  address, later ones upload the stand-in. If the original fails for good (a 4xx or wrong type), the flag is dropped
+  and the retries go on from the stand-in. A successful upload or new picture clears the flag (`UPLOAD_FAILURE_KEYS`).
+- My unit 4 end-to-end test (unpushed, this session) expected the first retry to use the copy; updated for the plan
+  Traci approved (original first).
+- RSpec: related set 418 examples, 0 failures, 4 pending. Falsified one at a time: copy first, no switch when the
+  original is gone, flag never set, the original forever: each turns the test red. (A first mutant loop reported
+  nothing: its filter looked for "examples," and a single test prints "1 example,"; rerun with a fixed filter.)

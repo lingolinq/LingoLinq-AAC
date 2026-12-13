@@ -1536,10 +1536,26 @@ describe Uploadable, :type => :model do
         Worker.flush_queues
         bi.reload
         expect(bi.data).to start_with('data:image/jpeg;base64,')
+        expect(bi.settings['stand_in']).to eq(true)
         expect(bi.upload_retry_at).to be_present
+        # the original first (a stand-in is shrunk), then the stand-in
+        expect(bi.retry_upload_source).to eq('https://pics.example.com/photo.jpg')
         bi = age(bi, 2)
         ButtonImage.retry_failed_uploads
-        expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq([Uploadable::UPLOAD_FROM_STORED_DATA_URI])
+        expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq(['https://pics.example.com/photo.jpg'])
+        bi.settings['upload_failures'] = Uploadable::STAND_IN_ADDRESS_RETRIES
+        bi.save
+        expect(bi.retry_upload_source).to eq(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+
+        # the original gone for good: straight to the stand-in, still retrying
+        bi.settings['upload_failures'] = 0
+        bi.save
+        answer_get(OpenStruct.new(success?: false, code: 404, return_code: :ok, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/photo.jpg')
+        bi.reload
+        expect(bi.settings['stand_in']).to eq(nil)
+        expect(bi.upload_retry_at).to be_present
+        expect(bi.retry_upload_source).to eq(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
       ensure
         FileUtils.rm_rf(dir)
       end
