@@ -222,14 +222,14 @@ import app_state from './app_state';
         // One definition, utils/request_identity.js request_token: utils/board_download.js keys and
         // checks a board download by the same token, so a download is never shared across sessions
         // (Codex review of #1322). Same order and same 'none'/'' handling as the code it replaced.
-        var token = request_token(
-          capabilities,
-          LingoLinq.session,
-          extras.get_stashes()
-        );
+        // A caller that must send one particular token that is not the session's names it as options.auth_token
+        // (components/login-form.js confirm_2fa: a sign-in still waiting for its 2FA code, audit LL-fc1fe3578e).
+        // It is sent exactly as given, in place of request_token's answer.
+        var token = options.auth_token || request_token(capabilities, LingoLinq.session, extras.get_stashes());
         // (capabilities is updated below when the token came from the session or the stash.)
         // Keeping capabilities in step keeps later requests, and the board-download key, on this token.
-        if(token && capabilities && capabilities.access_token !== token) {
+        // A named auth_token is never copied there: it is not the session's token.
+        if(token && !options.auth_token && capabilities && capabilities.access_token !== token) {
           capabilities.access_token = token;
         }
         // Add Authorization header with defensive checks for token validity
