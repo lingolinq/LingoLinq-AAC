@@ -64,6 +64,11 @@ Run from this worktree on the final head (output in the PR):
 - A throwaway worktree of the records repo: `fetch-evidence-commits.sh` plus `citation-check.rb` pass,
   and the skill command lines, the logger, the gate and the write scope resolve to it with the
   variable set and refuse with it unset. No real `/audit-run` was run.
+- First CI run on the PR: every RSpec shard failed at the agent-guard step with "records-root-test.sh:
+  Permission denied". This checkout has `core.fileMode=false`, so git recorded the new test as 644
+  while it ran locally as executable, and `agent-hook-guards-test.sh` runs it directly. Reproduced
+  locally with `chmod -x` (1 of 141 fails, same message), then fixed with
+  `git update-index --chmod=+x`; the guard test passes again.
 
 ## Status
 
