@@ -1,4 +1,5 @@
 import { module, test } from 'qunit';
+import { setupTest } from 'frontend/tests/helpers';
 import EmberObject from '@ember/object';
 import { open_picked_board, after_pick_for_other, mark_basic_try, basic_try_for, clear_basic_try } from 'frontend/utils/board_picker_landing';
 
@@ -86,5 +87,25 @@ module('Unit | Utility | board_picker_landing', function() {
     var r = router();
     open_picked_board(r, 'example/core-60', viewer('classic'));
     assert.deepEqual(r.calls, [['board', 'example/core-60']], 'no app state: the same landing as before');
+  });
+});
+
+/* The same P5 landing against the real app-state service, so the clear is the service's own (stashes current_mode). */
+module('Unit | Utility | board_picker_landing | real app state', function(hooks) {
+  setupTest(hooks);
+
+  test('a Basic Try clears a saved Speak Mode on the real service', function(assert) {
+    assert.expect(1);
+    var appState = this.owner.lookup('service:app-state');
+    var stashes = this.owner.lookup('service:stashes');
+    var prior = stashes.get('current_mode');
+    stashes.persist('current_mode', 'speak');
+    try {
+      var r = { transitionTo: function() { return Promise.resolve(); } };
+      open_picked_board(r, 'example/core-60', EmberObject.create({ preferences: { board_view_style: 'classic' } }), appState);
+      assert.strictEqual(stashes.get('current_mode'), 'default', 'normal mode, so the trial bar can show');
+    } finally {
+      stashes.persist('current_mode', prior || 'default');
+    }
   });
 });

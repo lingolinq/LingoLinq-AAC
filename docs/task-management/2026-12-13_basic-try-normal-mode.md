@@ -48,3 +48,19 @@ login resume at `routes/index.js:204`); showing the trial bar in Speak Mode (con
 - Falsified: a second build with `basic_normal_mode` emptied (the old behaviour) fails "Basic Try and Pick clear a
   saved Speak Mode before opening the board" (1 of 11); restored, `cmp` clean.
 - Lint: `npm run -s lint:js:ci` OK, no new findings; `git diff --check` clean.
+
+## Review (adversary, 2026-12-13, reviewed 1f9822638): ship, nothing Critical or High
+
+- F1 Low, fixed: `components/trial-bar.js` no longer passes app state to `after_pick_for_other`. The bar shows only
+  outside Speak and edit mode (`trial-bar.js:57-59`), so the clear did nothing at tap time, and after a slow copy it
+  could clear an edit mode started meanwhile and get past board-alt's leave guard (`routes/user/board-alt/index.js:223`).
+- F2 Low, fixed: a test on the real app-state and stashes services. The fake-state tests did not prove the service's
+  own `clear_mode` is what runs.
+- Also covered: a stale saved 'edit' mode is now cleared on the same landings.
+- F3 Medium, follow-up, pre-existing: `clear_mode` does not reset the "Speak as" identity (`speak_mode_user_id`,
+  `speakModeUser`), which start-up restores after a reload (`app-state.js:564-568`); the next Speak entry then speaks
+  as the communicator. Issue draft for the PR body.
+- F4 Low, follow-up: a stale 'speak' still opens Basic boards in Speak Mode from other entry points (preview visit,
+  classic view, search) that skip the dashboard. Exit is available there and no trial bar hides.
+- Runs: two more builds. Mutant (clear emptied) fails both P5 tests, the fake-state one and the real-service one (2 of
+  12); real build 78 of 78 targeted tests pass; lint no new findings.
