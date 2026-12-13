@@ -150,7 +150,7 @@ export default Component.extend({
     // real target, so treat it as "no target" and land on Quick Actions.
     var state = (button.state && button.state !== 'general') ? button.state : 'help';
     this.set('auto_help', true);
-    if(!button.get('level_style')) {
+    drop_stale_level_form(button); if(!button.get('level_style')) { // utils/level_form.js
       if(!button.get('level_modifications') || Object.keys(button.get('level_modifications')).length == 0) {
         button.set('level_style', 'none');
       } else {
@@ -310,7 +310,7 @@ export default Component.extend({
     this._super(...arguments);
     this.onClose = null;
     this.onOpening = null;
-    this.onClosing = null; var visit = this.get('undo_visit'); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
+    this.onClosing = null; var visit = this.get('undo_visit'); record_level_form_basis(this.get('model')); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
     if (this.get('model') && this.get('model.id')) {
       this._symbol_for_new_label(); this._runClosing();
     }
@@ -1738,4 +1738,4 @@ export default Component.extend({
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit';
+import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis } from '../utils/level_form';
