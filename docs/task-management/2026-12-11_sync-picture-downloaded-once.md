@@ -445,3 +445,18 @@ where real connections share bandwidth, so this may be an artifact of the harnes
 it because their sign-in waits for the network to go quiet. 12 requests reached the server's picture fallback
 (`/api/v1/search/proxy`) across these runs; which runs and why is unchecked.
 No 0.8 Mbps trade-off row yet; the options are in the chat with Traci.
+
+## Why the 0.8 Mbps first syncs fail (logged run, develop build, 2026-12-12 night)
+
+One run with every request's browser timing (Playwright `request.timing()`, no routes; `rl1-develop-requests.json` in
+the throwaway folder). Sync started 32.1 s after the page opened; it failed at about 73.0 s, as before.
+- CONFIRMED: the first attempt of every GET times out after 8 s; only a retry gets 20 s (`utils/extras.js:186-190`,
+  Brian's auto-retry, 95d4cf4cd, 2017). At 0.8 Mbps (about 100 KB/s) the home board's full data (933 KB) and its
+  button set (795 KB) cannot arrive in 8 s: the home tree was cut off at exactly 8.0 s twice (3.74-11.74 s,
+  13.87-21.87 s) and the button set once (21.97-29.97 s), about 2.7 MB sent for nothing before the sync even began.
+- CONFIRMED: the browser's six-connections-per-host limit queues the sync's requests behind those big answers: the
+  user request at 40.63 s waited 10.3 s before it was sent (six board requests held every connection until about 50 s).
+- NOT confirmed: which user reload the sync's 20 s limit (`services/persistence.js:2108`) cut off. The logged user
+  request finished at 52.3 s, 11.6 s after it started; the failure at 73.0 s fits a reload started at about 53 s
+  that the log does not show (requests still open when the page closed are not logged).
+- Both builds: the 8 s limit and the big home-board answer are today's code, untouched by 1.8.
