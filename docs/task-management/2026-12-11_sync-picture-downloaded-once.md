@@ -401,3 +401,41 @@ Adversarial review of the finished part-2 code (reviewed 20465be25): nothing Cri
   folder test covers a real between-batch stop. PLAUSIBLE: `board-detail-cache-constrained-test.js:35` passes
   `auto_sync` and the sync times through to the real service, so a test that leaves `auto_sync` on could turn the
   good-connection cases red by order. Not changed: changing a committed test needs Traci's OK.
+
+## Trade-off measured with the browser cache on (2026-12-12 night)
+
+Harness (throwaway, `~/offline-sync-handoff/batch-measure/1.8-taps/cache/`): no Playwright routes. The picture host
+resolves to a local HTTPS server (`--host-resolver-rules`, certificate pinned with `--ignore-certificate-errors-spki-list`)
+whose answers use the sync link's shared bandwidth and carry the CDN's headers (CORS only when asked, Last-Modified,
+ETag, no Cache-Control). Probe first: one load, a new page, the same load again: 1 server hit without a route, 2 with
+any route registered (the old lesson, reproduced). Run: Pixel 7 profile, core shape, 100 ms each way, link slowed once
+the sign-in page has loaded, sync started by hand 10 s after the home board appears, folders tapped at 15, 45, 90 and
+150 s and once after. One pair at a time (develop build on 5078, branch on 5077, one worker). A browser starts with
+auto-sync off, so BOTH builds preload during those first 10 s (the installed app's held-from-sign-in case is not
+modelled; see below).
+
+4 Mbps, 3 runs each, every sync "Finished ... without errors", 2,104 of 2,104 pictures saved in every run:
+
+| | Today (develop) | Branch |
+|---|---|---|
+| Sign-in to offline-ready | 175, 175, 175 s | 172, 171, 172 s |
+| Data over the link | 73.5-74.2 MB | 43.3-43.9 MB |
+| Plain picture downloads (preloads, grid) | 2,114-2,155 | 280-315 |
+| Folder 3 at 15 s: last picture | 0.08-0.48 s, 0 downloaded | 0.14-0.34 s, 0 downloaded (preloaded in the first 10 s) |
+| Folders 20 and 40 at 45 and 90 s: last picture | 0.08-0.12 s, 0 downloaded | 1.69-1.78 s, 34 downloaded on the tap |
+| Folder 58 at 150 s | 0.12-0.16 s | 0.20-0.79 s (14-34 of 34 already saved by the sync) |
+| Folder 30 after the sync | 0.10-0.14 s, from the device | 0.09-0.10 s, from the device |
+| Opening a folder (any tap) | 0.07-0.41 s | 0.07-0.22 s |
+
+So at 4 Mbps the fix costs about 1.7 s to the last picture in a folder the sync has not reached yet, during the first
+sync only; folders open as fast; the sync takes the same time; 30 MB less data. The earlier whole-session numbers (18%
+faster at 4 Mbps) were measured with the cache off and the sync started on a quiet link, so they are a different case
+and are kept separate, not merged.
+
+0.8 Mbps, 3 runs each: EVERY sync failed on BOTH builds after about 41 s, "Error syncing self: failed to retrieve
+user details", nothing saved. CONFIRMED where: the sync's first step reloads the user with a 20 s limit
+(`services/persistence.js:2108`, `USER_RELOAD_MS` in `utils/sync_board_fallback.js:18`), and on this link the reply
+waited behind the preloads both builds started in the first 10 s. ASSUMED, not checked: that a real network behaves
+the same; the test link is one first-in-first-out queue, where real connections share bandwidth, so this may be an
+artifact of the harness. The whole-session runs did not hit it because their sign-in waits for the network to go quiet.
+No 0.8 Mbps trade-off row yet; the options are in the chat with Traci.
