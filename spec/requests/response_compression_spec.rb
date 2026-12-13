@@ -4,7 +4,7 @@ require 'stringio'
 
 # The app compresses its own text responses (config/initializers/response_compression.rb): a board set's first
 # /tree page is about 1.1 MB of JSON and about 160 KB gzipped. Rack::Deflater sits before Rack::ConditionalGet so the
-# ETag is computed on the uncompressed body (gzip stamps the time into its output) and 304s keep working.
+# ETag is computed on the uncompressed body (Rack::ETag skips a streamed gzip body) and 304s keep working.
 describe "Response compression", type: :request do
   let(:user) { User.create }
   let(:device) { Device.create(user: user, device_key: 'test browser') }

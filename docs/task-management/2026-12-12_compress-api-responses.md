@@ -95,3 +95,12 @@ Verdict: ship, four Low (report `/tmp/claude-1000/s/909682524579/scratchpad/adve
   above Deflater, which only serves precompressed text, JS and SVG, so the locale file still loads uncompressed on a
   first visit. Options: precompress locale files at build and widen Static's types, or move Deflater above Static.
 - Runs: the spec 28/28; mutants as before plus the old pattern.
+
+## Senior-dev review (`/review-pr`, 2026-12-12)
+
+REVIEWED=range origin/develop (1bb9a5edd206d934854c28263bb5d06d3ec210b2) ... HEAD (a3953b9869e428ae9c79786f1021063db1d6c80a) in /home/tracid/LingoLinq-AAC-compress
+
+Verdict: approve with comments. No Critical, High or Medium. Low: the spec's header comment still gave the old
+cause for the middleware placement (fixed after the review). Note: the reviewer reads only the diff, so it cannot
+confirm the credential list is complete; that sweep was the adversarial review's (it found the three added paths).
+Both halves of the dual review are done.
