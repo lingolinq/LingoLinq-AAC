@@ -58,17 +58,34 @@ describe "Response compression", type: :request do
     end
   end
 
-  # Every route that returns a token, password or admin page, and look-alikes that must still be compressed.
+  # The excluded sign-in, valet-credential and admin paths, and look-alikes that must still be compressed (including a
+  # credential word in a later segment of an ordinary path, the board data this change is for).
   { '/token' => false, '/wait/token' => false, '/oauth2/token' => false, '/oauth2/token/login' => false,
     '/auth/google/start' => false, '/auth/lookup' => false, '/saml/consume' => false, '/saml/tmp_token' => false,
     '/api/v1/token/refresh' => false, '/api/v1/token_check' => false, '/api/v1/auth/admin' => false,
     '/api/v1/users/1_2/valet_credentials' => false, '/jobby' => false, '/jobby/overview' => false,
     '/api/v1/users/self' => true, '/api/v1/users/1_2/board_revisions' => true, '/api/v1/boards/a/b/tree' => true,
-    '/tokens' => true, '/authors' => true, '/api/v1/tokenizer' => true, '/jobbyist' => true, '/sms_consent/abc' => true
+    '/tokens' => true, '/authors' => true, '/api/v1/tokenizer' => true, '/jobbyist' => true, '/sms_consent/abc' => true,
+    '/api/v1/boards/example/token/tree' => true, '/api/v1/boards/example/auth/tree' => true, '/wait/tokens' => true,
+    '/oauth2x' => true, '/samlx' => true, '/api/v1/token' => false, '/api/v1/users/1_2/x/valet_credentials' => true
   }.each do |path, compress|
     it "#{compress ? 'compresses' : 'does not compress'} #{path}" do
       expect(ResponseCompression.compress?('PATH_INFO' => path)).to eq(compress)
     end
+  end
+
+  it "reads the mount point too: a mounted app sees /jobby in SCRIPT_NAME, not in PATH_INFO" do
+    expect(ResponseCompression.compress?('SCRIPT_NAME' => '/jobby', 'PATH_INFO' => '/overview')).to eq(false)
+    expect(ResponseCompression.compress?('SCRIPT_NAME' => '', 'PATH_INFO' => '/overview')).to eq(true)
+  end
+
+  it "does not compress the Resque admin pages, served by the mounted app" do
+    allow_any_instance_of(AdminConstraint).to receive(:matches?).and_return(true)
+    host! 'lingolinq.test' # the mounted Sinatra app refuses unknown hosts outside production
+    get '/jobby/overview', headers: { 'Accept-Encoding' => 'gzip' }
+    expect(response.status).to eq(200)
+    expect(response.media_type).to eq('text/html')
+    expect(response.headers['content-encoding']).to eq(nil)
   end
 
   describe "configuration" do

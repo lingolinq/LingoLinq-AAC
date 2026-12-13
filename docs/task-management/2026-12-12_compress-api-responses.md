@@ -30,9 +30,11 @@ Infra/deploy config, so `/fix-proposal` and dual review apply.
   (`beta_feedback_recordings_controller.rb:80`). Already compressed formats: excluded by an `:include` list of text
   types.
 - 304s and empty bodies: Deflater skips them (`deflater.rb:139`).
-- Credential responses (`/token`, `/oauth2/*`, `/auth/*`, `/saml/*`, `/api/v1/token/*`, `/api/v1/auth/*`,
-  `config/routes.rb:72-95`): a compressed response that mixes a secret with attacker-chosen text can leak the secret
-  by its length (BREACH). Excluded by path, as defence in depth; they are small, so nothing is lost.
+- Credential responses: a compressed response that mixes a secret with attacker-chosen text can leak the secret by
+  its length (BREACH), but only with a credential the browser sends on its own (a cookie). The API takes only bearer or
+  parameter tokens, so its responses are compressed even when they carry a token. Excluded as defence in depth: the
+  sign-in endpoints (`config/routes.rb:72-97`), a user's valet_credentials, and the cookie-protected Resque admin pages
+  under `/jobby` (the final list is in the initializer; review rounds 1 and 2 below).
 
 (c) Cross-file claims the fix relies on.
 - CONFIRMED (corrected by the review): `Rack::ETag` only tags a body it can read whole (`rack/etag.rb:31`, `to_ary`),
@@ -74,7 +76,7 @@ Mutants: no middleware; `middleware.use` (below ETag); no `:if`.
   `/authors`, `/api/v1/tokenizer`).
 - Red first: 4 of 6 examples failed on develop (no compression, no middleware); the 304 and credential examples
   passed there, as guards.
-- Mutants: `middleware.use` (below ETag) -> 3 red, including the functional 304 (the ETag really changed); no `:if`
+- Mutants: `middleware.use` (below ETag) -> 3 red, including the functional 304 (no ETag at all, see the fact sheet); no `:if`
   -> the credential example red, also inside a full run. Restored from my copy (`cmp` identical).
 - The credential example first failed only in a wider run: earlier `/token` requests had tripped `Rack::Attack` (a
   text/plain 429). It now uses a fresh in-memory throttle store, as `spec/features/throttling_spec.rb` does.
@@ -104,3 +106,23 @@ Verdict: approve with comments. No Critical, High or Medium. Low: the spec's hea
 cause for the middleware placement (fixed after the review). Note: the reviewer reads only the diff, so it cannot
 confirm the credential list is complete; that sweep was the adversarial review's (it found the three added paths).
 Both halves of the dual review are done.
+
+## Adversarial review round 2 (2026-12-12) and what changed
+
+Verdict: ship with one condition (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-compress-round2.md`, may
+be cleared). Re-checked and applied:
+- **Medium, the `/jobby` exclusion never fired:** Deflater checks `:if` after the app answers, and for the mounted Resque
+  app Rails has moved `/jobby` into `SCRIPT_NAME` (`PATH_INFO` reads `/overview`). `compress?` now matches
+  `SCRIPT_NAME + PATH_INFO`. New: a unit row with a mount point and a request-level `/jobby/overview` example (admin
+  constraint stubbed, `.test` host for Sinatra's host check). With `PATH_INFO` only, 2 examples fail.
+- **Low, "every credential path" was not every path:** `/api/v1/users/self` (a long-lived user token), sign-up,
+  password reset and 2FA setup also return secrets. Not added: the API takes only bearer or parameter tokens, so BREACH
+  does not apply, and excluding `/api/v1/users/self` would stop compressing the main user endpoint for nothing. The
+  initializer, spec and lesson now state the narrower claim (sign-in endpoints and the cookie-protected admin pages).
+- **Low, regex mutants the table missed:** added rows (a credential word in a later segment of an ordinary path,
+  `/oauth2x`, `/samlx`, `/wait/tokens`, `/api/v1/token`, a valet path one segment deeper). Each of six regex mutants
+  (no `\A`, no `\b` after `wait/token`, no `/` after `oauth2` or `saml`, no `\z` in the api group, `.+` for `[^/]+`) now
+  fails at least one example. (My first mutant run garbled four substitutions through shell quoting; rerun with literal
+  replacement. Counted toward the Rule #0.13 stop.)
+- **Low, wording:** the initializer's ETag sentence, this log's mutant note and the fact sheet's credential list fixed.
+- Runs: the spec 37/37.
