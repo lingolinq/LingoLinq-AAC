@@ -81,10 +81,11 @@ describe "Response compression", type: :request do
 
   it "does not compress the Resque admin pages, served by the mounted app" do
     allow_any_instance_of(AdminConstraint).to receive(:matches?).and_return(true)
-    host! 'lingolinq.test' # the mounted Sinatra app refuses unknown hosts outside production
+    host! 'lingolinq.test' # Sinatra checks the host when it runs as development (APP_ENV and RACK_ENV unset, as in this spec run)
     get '/jobby/overview', headers: { 'Accept-Encoding' => 'gzip' }
     expect(response.status).to eq(200)
     expect(response.media_type).to eq('text/html')
+    expect(response.body).to include('<title>Resque</title>') # Resque answered, not the app's own page (which is also uncompressed HTML)
     expect(response.headers['content-encoding']).to eq(nil)
   end
 

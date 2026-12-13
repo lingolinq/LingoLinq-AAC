@@ -126,3 +126,19 @@ be cleared). Re-checked and applied:
   replacement. Counted toward the Rule #0.13 stop.)
 - **Low, wording:** the initializer's ETag sentence, this log's mutant note and the fact sheet's credential list fixed.
 - Runs: the spec 37/37.
+
+## Adversarial review round 3 (2026-12-12, on `12eba9e10`) and what changed
+
+Verdict: ship; no fix-before-merge finding. It traced the env Deflater's `:if` receives through the full stack: every
+Resque page arrives as `SCRIPT_NAME="/jobby"` and is not compressed; normal routes have an empty `SCRIPT_NAME`; when
+Resque passes a request back (`X-Cascade: pass`) or the admin constraint fails, Rails restores the full path, so the
+concatenation still reads it. Route sweep: 27 routes excluded, none returns board data. Two Lows, both applied:
+- **The request-level `/jobby/overview` example could pass without Resque answering:** with the admin constraint
+  unstubbed, the app's own HTML page answers (also 200, HTML, uncompressed). It now also expects Resque's `<title>`.
+  Falsified: without the stub it fails on that line.
+- **Wrong stated mechanism in the spec comment:** Sinatra checks the host when it runs as development (`APP_ENV` and
+  `RACK_ENV` unset, as in the spec run), not "outside production". Comment corrected.
+- Noted, not changed: if the app were ever served under a sub-path (`SCRIPT_NAME` set by the server), the `\A/` anchor
+  would stop matching and the excluded paths would be compressed. Nothing sets it today.
+- Runs: the spec 37/37; the wider set (requests, routing, offline shell, session, boards, throttling) 352 examples,
+  0 failures, 2 pending.
