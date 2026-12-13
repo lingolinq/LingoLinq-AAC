@@ -32,6 +32,40 @@ One shared resolver, `scripts/records_root.rb`, validates `LL_RECORDS_DIR` (abso
 directory, not inside this repo after resolving symlinks, the top of a git work tree whose origin is
 the records repo). The logger, the write-scope hook, the gate and the skills all call it.
 
+- The compliance-officer write scope collapsed a new file in a new folder onto its nearest existing
+  parent (it joined only the file name), so `audit-reports/new-folder/compliance-calendar.json`
+  passed as the calendar. It now keeps every missing component.
+- A fresh-context review of the branch found, and this branch fixed:
+  - The write scope crashed (exit 1) on a value the resolver could not handle, such as a non-ASCII
+    path in a C locale. Claude Code treats a non-zero hook exit as a non-blocking error, so the write
+    went through. The resolver now returns a refusal instead of raising, the hook loads the resolver
+    itself and denies if it does not load, and any other error in the write check denies.
+  - Older than this branch: in a C locale the hook failed to parse an event with a non-ASCII path, and
+    the empty event fell through as allowed. Hook input is now read as UTF-8, and an event that does
+    not parse is denied.
+  - A dangling symlink inside the records checkout was taken for a new file. The write scope now
+    denies it; the logger and the gate refuse a log path that runs through a symlink.
+  - The write-side skills checked `--write` (a clean tree) on every command, but a run dirties its own
+    checkout at its first write. The first records command now uses `--write` and every later one
+    `--branch` (a branch other than `main`, uncommitted work allowed).
+  - `cd ""` and `git -C ""` both stay in the current checkout, so a skill snippet run without the
+    resolver line would have acted on the frozen copies here. Snippets now use `${R:?}`.
+
+## Verification
+
+Run from this worktree on the final head (output in the PR):
+
+- `bash -n .claude/hooks/*.sh`, `scripts/tests/agent-hook-guards-test.sh` (which runs
+  `records-root-test.sh` and `audit-fanout-gate-test.sh`), `register-consumer-smoke-test.sh`,
+  `document-register-render.rb --check`, `attestation-hash-guard-test.sh`,
+  `LANG=C.UTF-8 scripts/regenerate-register.sh --check`: all exit 0.
+- Each new test case was run red first against the previous resolver, hook, logger or gate, and the
+  resolver's checks against one mutant each.
+- A throwaway worktree of the records repo: `fetch-evidence-commits.sh` plus `citation-check.rb` pass,
+  and the skill command lines, the logger, the gate and the write scope resolve to it with the
+  variable set and refuse with it unset. No real `/audit-run` was run.
+
 ## Status
 
-In progress.
+Ready for review. Not covered here: step A6 (deleting the frozen copies and their CI job) and the
+records repo's `.gitignore` for the local run logs (the paired records PR).
