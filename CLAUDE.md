@@ -7,7 +7,7 @@ Everything else loads on demand:
 |---|---|---|
 | `app/frontend/CLAUDE.md` | you read files under `app/frontend/` | Ember commands, test-run discipline, 5.12 gotchas, frontend map |
 | `.claude/rules/testing-frontend.md` | touching frontend tests, e2e, `ci.yml` or `app/frontend/app/**` | the frontend testing standards: which test, isolation, deferred-work guards, running, CI |
-| `.claude/rules/compliance-docs.md` | touching `docs/legal/**` or `audit-reports/**` | register governance, attested-doc rules |
+| `.claude/rules/compliance-docs.md` | every session (no `paths:`) | where the compliance records live (the private records repo at `LL_RECORDS_DIR`), the paired-PR rule, register governance |
 | `.claude/rules/data-bearing-paths.md` | touching fixtures, seeds, cassettes, migrations, `db/language/` | the Tier 1 data boundary |
 | `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `scripts/gcp/` | Cloud Run facts |
 | `.claude/rules/github-pr.md` | every session (no `paths:`) | PR consent and credential rules for any route; the `gh` and fallback API routes |
@@ -311,13 +311,18 @@ since a pushed branch is published whether or not it merges.
 agents in parallel as unnamed subagents (`.claude/agents/*-auditor.md`, each preloading its
 `.claude/skills/<domain>-audit` checklist and guarded by
 `.claude/hooks/audit-readonly-guard.sh`), stops before merging unless
-`scripts/audit-fanout-gate.rb` passes, reconciles into `audit-reports/FINDINGS.json`
-via `scripts/audit-merge.rb`, runs the `adversary` agent as verifier, and validates with
-`scripts/citation-check.rb`. `/ember-audit-run` does the same for upgrade regressions
-into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. Headline is the
-count of open Critical/High findings. Only Scot closes, downgrades, or accepts risk;
-restamping `meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md`
-and `audit-reports/README.md`). Findings never contain student or patient data.
+`scripts/audit-fanout-gate.rb` passes, reconciles into the findings register
+(`audit-reports/FINDINGS.json`) via `scripts/audit-merge.rb`, runs the `adversary` agent as
+verifier, and validates with `scripts/citation-check.rb`. `/ember-audit-run` does the same for
+upgrade regressions into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. The
+registers, the merge and citation scripts, the run log and the private run records live in the private
+`lingolinq/compliance-records` repo, checked out at `LL_RECORDS_DIR` and checked by
+`scripts/records_root.rb`; every tool here refuses when it is missing or wrong, and the copies
+under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them. A change here
+that alters a compliance claim needs a paired records PR. Headline is the count of open
+Critical/High findings. Only Scot closes, downgrades, or accepts risk; restamping
+`meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md` and the records
+repo's `audit-reports/README.md`). Findings never contain student or patient data.
 
 An `/audit-run` may write "full" in `meta.auditedRef` only if, at one commit, every finder examined
 every item in its own checklist and every read on the named live-read list in its skill succeeded.

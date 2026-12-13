@@ -13,16 +13,33 @@ CI `document-register-render.rb --check` can fail two different ways with simila
 
 | FAIL text | Attested? | Your move |
 |---|---|---|
-| `contentHash drift for "…"` … `(run render)` | **No** (`attestation: {}` or empty) | Do **not** use this skill. Run `scripts/regenerate-register.sh` and commit. |
+| `contentHash drift for "…"` … `(run render)` | **No** (`attestation: {}` or empty) | Do **not** use this skill. Run `scripts/regenerate-register.sh` in the records checkout (see below) and commit there. |
 | `contentHash drift on the ATTESTED row` … `/re-attest-record` | **Yes** | This skill (Scot only). **Do not run render** — it bumps `contentHash`, dirties the register, then fails again as "attested revision no longer exists". |
 | `attested revision no longer exists` | **Yes** (already re-rendered or hash already bumped) | This skill. Revert the mistaken register edit if you already rendered; then Path A/B below. |
 
 Rule of thumb: if the message says **ATTESTED**, stop and ping Scot. If it says **run render**, regenerate.
 
+## Where the records live (step A5)
+
+The document register, the legal docs and the render scripts live in the private
+`lingolinq/compliance-records` checkout at `LL_RECORDS_DIR`. Every `audit-reports/...`,
+`docs/legal/...`, `COMPLIANCE.md` and `scripts/...` path below is in that checkout. Rows for files in
+this repo (the agent definitions, for example) are hashed from this checkout through `--code-root`.
+The copies under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them: never
+attest, edit or fall back to them. An attestation writes the register, so start every command with
+the resolver line from `/audit-run` Step 0 (`--write`: a clean records checkout on a branch other than
+`main`), and run the records scripts in a subshell from inside it:
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
+(cd "$R" && LL_AAC_DIR="$AAC" <command below>)
+```
+If the resolver refuses, STOP and show Scot its message. The attestation is committed in the records
+checkout, in a records PR; nothing in this repo changes.
+
 Every git row in `audit-reports/DOCUMENT-REGISTER.json` with an `attestation` block pins
 `attestedContentHash` = the sha256 of the exact bytes Scot attested. `contentHash` tracks the file
-as it is NOW. `scripts/document-register-render.rb --check` (CI job `audit-artifacts-integrity`,
-plus `scripts/tests/attestation-hash-guard-test.sh`) FAILS the moment the two diverge on a git row:
+as it is NOW. `scripts/document-register-render.rb --check` (the records repo's integrity CI, plus
+`scripts/tests/attestation-hash-guard-test.sh`) FAILS the moment the two diverge on a git row:
 the attested revision no longer exists, and re-attestation is owed.
 
 **That failure is not a license to overwrite the pin on an attested legal artifact.** Per
@@ -161,7 +178,7 @@ register's link to the previously attested bytes; `priorAttestations` will keep 
    nothing is false, note that; if something is, fix it and record what changed (doc changelog +
    register `note`).
 
-2. **Recompute the hash.** From the repo/worktree root:
+2. **Recompute the hash.** From inside the records checkout, with `LL_AAC_DIR="$AAC"` set:
    ```bash
    ruby scripts/document-register-render.rb        # write mode: recomputes + writes contentHash
    ```
@@ -191,9 +208,9 @@ register's link to the previously attested bytes; `priorAttestations` will keep 
 
 4. **Regenerate and verify everything:**
    ```bash
-   scripts/regenerate-register.sh                    # render all artifacts + run every --check
-   bash scripts/tests/attestation-hash-guard-test.sh # all guards fire; live register untouched
-   git diff --check                                  # no whitespace/conflict markers
+   (cd "$R" && scripts/regenerate-register.sh --code-root "$AAC")  # render all + run every --check
+   (cd "$R" && LL_AAC_DIR="$AAC" bash scripts/tests/attestation-hash-guard-test.sh)  # guards fire
+   git -C "$R" diff --check                          # no whitespace/conflict markers
    ```
    Confirm the row reads `verified` (not `MISMATCH`) and `contentHash == attestedContentHash`.
 
@@ -203,9 +220,9 @@ register's link to the previously attested bytes; `priorAttestations` will keep 
   `docs/legal/**` legitimizes in-place rewrites and contradicts the folder charter. Path A first.
 - **`DOCUMENT-REGISTER.json` is high-contention.** Many parallel compliance PRs touch it. If you
   hit a merge, the conflict is usually only in the GENERATED `DOCUMENT-REGISTER.md`; resolve it by
-  regenerating from the auto-merged JSON (`scripts/regenerate-register.sh`), NOT by hand-editing the
-  `.md`. Then re-verify your row's `attestedContentHash == contentHash` survived the JSON
-  auto-merge before trusting it. See `docs/task-management/LEARNINGS.md`.
+  regenerating from the auto-merged JSON (`scripts/regenerate-register.sh` in the records checkout),
+  NOT by hand-editing the `.md`. Then re-verify your row's `attestedContentHash == contentHash`
+  survived the JSON auto-merge before trusting it. See `docs/task-management/LEARNINGS.md` in this repo.
 - **The render can fail-and-still-write.** Write mode updates `contentHash` in the JSON even while
   printing the attestation `[FAIL]`. That is why Path B step 2 works: read the freshly-written
   `contentHash`, then pin it in step 3.
@@ -219,10 +236,11 @@ register's link to the previously attested bytes; `priorAttestations` will keep 
 
 ## Related
 
-- `docs/legal/README.md` (attestation freezes the artifact; supersede, do not edit in place).
-- `scripts/document-register-render.rb` (the `attestationHashNote` / `attestationBackfillNote` in
+- `docs/legal/README.md` in the records checkout (attestation freezes the artifact; supersede, do
+  not edit in place).
+- The records repo's `scripts/document-register-render.rb` (the `attestationHashNote` / `attestationBackfillNote` in
   the register `meta` explain the pin contract; supersession reciprocity checks).
-- Working supersession example: `DOC-9f6a2412ad` → `DOC-ae3f9d06ef` in
+- Working supersession example: `DOC-9f6a2412ad` → `DOC-ae3f9d06ef` in the records checkout's
   `audit-reports/DOCUMENT-REGISTER.json`.
 - `.claude/skills/promote-finding/SKILL.md` (sibling governed register skill; adds findings).
-- `.claude/skills/pr-preflight/SKILL.md` P3 (the artifact-integrity `--check` bundle this must pass).
+- `.claude/skills/pr-preflight/SKILL.md` P3 (the register `--check` bundle and the paired records PR).

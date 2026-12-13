@@ -13,17 +13,30 @@ closes a finding, never edits application code, and never sends anything externa
 findings register (`audit-reports/FINDINGS.json`) is the single source of truth for status;
 only Scot moves a finding to `verified-closed`/`accepted-risk`.
 
+The register, the calendar and the drafts live in the private `lingolinq/compliance-records`
+checkout at `LL_RECORDS_DIR` (step A5); every `audit-reports/...` and `docs/legal/...` path below is
+in that checkout. The copies in this repo are frozen until step A6 removes them: never read or report
+from them. This skill only reads, so a records checkout on `main` is fine. If the resolver below
+refuses, stop and show Scot its message.
+
 ## Run context (dynamic injection)
-!`ruby scripts/compliance-status-context.rb`
+- Audited commit: !`git rev-parse HEAD`
+- Audited ref: !`git rev-parse --abbrev-ref HEAD`
+!`R=$(ruby scripts/records_root.rb 2>&1) || { echo "- Records checkout: REFUSED: $R"; exit 0; }; (cd "$R" && ruby scripts/compliance-status-context.rb) | grep -v '^- Audited'`
 
 ## Step 1: Preflight
-Confirm the register exists and citations are green (`ruby scripts/citation-check.rb`, expect
-exit 0). If red, note it - posture cannot be asserted on a broken register.
+Confirm the register exists and citations are green, from the records checkout with this checkout as
+the code root (expect exit 0). If red, note it - posture cannot be asserted on a broken register.
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb")" || exit 1
+(cd "$R" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
+```
 
 ## Step 2: Dispatch the compliance-officer
 Spawn the `compliance-officer` agent with the Agent tool and NO `name` (a named spawn can launch a
-teammate, which does not get the definition's hooks; finding LL-c667ec15e3), passing the audited SHA. Ask it to:
-1. Read `audit-reports/compliance-calendar.json` and surface items due within 90 days or overdue.
+teammate, which does not get the definition's hooks; finding LL-c667ec15e3), passing the audited SHA
+and the resolved records checkout path. Ask it to:
+1. Read the records checkout's `audit-reports/compliance-calendar.json` and surface items due within 90 days or overdue.
    This includes the audit-run cadence (`rev-audit-run-annual-full` = the one formal full run per
    year: full fan-out + adversary verify, then Scot's sign-off stamp PR). Ad hoc runs have no calendar
    row. Cadence dates are advisory, not a claim.
@@ -44,9 +57,10 @@ Present the officer's report to Scot:
   without his sign-off; the Notion publish is a separate human-initiated one-way step.
 
 ## Guardrails (always)
-- Read-mostly: the officer drafts only on the compliance artifact allowlist (`audit-reports/compliance-calendar.*`,
-  dated hygiene/regulatory notes, `docs/legal/*.md`); a PreToolUse hook enforces it. Never
-  `audit-reports/FINDINGS.json`. No application-code edits, no external sends.
+- Read-mostly: the officer drafts only on the compliance artifact allowlist in the records checkout
+  (`audit-reports/compliance-calendar.*`, dated hygiene/regulatory notes, `docs/legal/*.md`); a
+  PreToolUse hook enforces it and denies every write when `LL_RECORDS_DIR` is missing or invalid. Never
+  `FINDINGS.json`. No application-code edits, no external sends.
 - No student/patient data in any output (code-only evidence; public regulation text).
 - Compliance content is Tier 2 (PII-free output): any approved reviewer is permitted; the data-bearing-path guard is the boundary.
 - The register is the only authoritative status; dated reports are point-in-time snapshots.

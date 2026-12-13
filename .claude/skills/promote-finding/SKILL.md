@@ -9,7 +9,7 @@ allowed-tools: Read, Grep, Glob, Bash
 
 The Codex GitHub connector posts its review on the PR, and the `/review-pr` + `/adversary-review`
 CLI passes post findings to a PR comment and a Google Chat thread; then they evaporate. The one store with a lifecycle, the
-findings register `audit-reports/FINDINGS.json`, is fed only by the periodic `/audit-run` and never
+findings register `audit-reports/FINDINGS.json` in the compliance records repo, is fed only by the periodic `/audit-run` and never
 sees PR-time findings. This skill closes that gap: it promotes a **reviewed, real, Critical/High**
 PR finding INTO the register as `status: "open"` so it gets tracked and triaged instead of just
 logged. It is the manual, governed counterpart of `/audit-run`'s automatic fan-out.
@@ -18,6 +18,23 @@ The register is the single source of truth and must never regress. This flow onl
 finding as `open` (disposition `untriaged`); it never closes, downgrades, accepts risk, or sets a
 disposition. **Only Scot** does any of those (plan section 5.6, checkpoint 1). Enforcement is
 mechanical: `scripts/promote-finding.rb` refuses to write any other status or disposition.
+
+## Where the register lives (step A5)
+
+The register and everything derived from it live in the private `lingolinq/compliance-records`
+checkout at `LL_RECORDS_DIR`. Every `audit-reports/...`, `docs/legal/...` and `scripts/...` path
+below is in that checkout, and the scripts are the records repo's own. The copies under
+`audit-reports/` and `docs/legal/` in this repo are frozen until step A6 removes them: never read,
+edit or fall back to them. Promoting writes the register, so start every command that touches it
+with the resolver line from `/audit-run` Step 0 (`--write`: a clean records checkout on a branch other
+than `main`), and run the records scripts in a subshell from inside it with this checkout as the code
+root:
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
+(cd "$R" && LL_AAC_DIR="$AAC" <command below>)
+```
+If the resolver refuses, STOP and show Scot its message. Commit the promotion in the records checkout,
+never `git add -A`, and nothing in this repo.
 
 ## Why this is a manual command (not a hook, not an n8n auto-promote step)
 
@@ -45,9 +62,10 @@ mechanical: `scripts/promote-finding.rb` refuses to write any other status or di
   identifiers ever enter the register. `promote-finding.rb` REFUSES (does not redact) any finding
   whose text matches a PII or secret shape.
 - **Critical/High only.** Medium/low PR findings are not promoted (keeps the register signal-dense).
-- **Read the public text before any push.** This repo is public. Before pushing, apply the read in
-  `/audit-run` Step 7b to every outgoing commit: a promoted finding states an unfixed issue at claim
-  level only.
+- **Read the outgoing text before any push.** The promotion is committed in the records checkout,
+  whose register syncs to Notion and keeps its withheld forms until step R3. Before pushing, apply the
+  read in `/audit-run` Step 7b to every outgoing commit: a promoted finding states an unfixed issue at
+  claim level only.
 - **Only Scot** closes, downgrades, accepts risk, or sets a disposition.
 
 ## Step 1: Gather the reviewed findings
@@ -66,8 +84,8 @@ findings; cross-check the register first (Step 2).
 
 ## Step 2: Cross-check the register first
 
-`ruby scripts/citation-check.rb` must be green before you start (do not promote onto a red
-register). Then check whether each candidate already exists: a finding's id is
+`(cd "$R" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)`
+must be green before you start (do not promote onto a red register). Then check whether each candidate already exists: a finding's id is
 `LL-` + first 10 hex of `sha256(ruleKey + "|" + file)` (for a row whose ruleKey is the
 self-referencing withheld form, `minimized-finding-` + its own id, lowercased, citation-check does not recompute the id).
 If it already exists and is `open`,
@@ -117,12 +135,13 @@ promoting.
 ## Step 4: Promote (deterministic, governed)
 
 ```
-ruby scripts/promote-finding.rb \
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
+(cd "$R" && LL_AAC_DIR="$AAC" ruby scripts/promote-finding.rb \
   --register audit-reports/FINDINGS.json \
   --in /tmp/pr-review-findings.json \
   --out audit-reports/FINDINGS.json \
   --summary /tmp/promote-summary.json \
-  --owner <named-owner>            # who is responsible for triaging this; defaults to "unassigned"
+  --owner <named-owner>)           # who is responsible for triaging this; defaults to "unassigned"
 ```
 
 The script: promotes Critical/High only; refuses any finding carrying PII/secret shapes; refuses
@@ -142,21 +161,21 @@ line; do not fight the gate. Conservative is correct here.
 
 Promoting a finding can change severity counts and bundle membership, so it is not enough to
 rebuild `FINDINGS.md` alone — the Notion mirror, compliance calendar, document register, and
-publication-status report all derive from the register and CI's `audit-artifacts-integrity` job
+publication-status report all derive from the register and the records repo's integrity CI
 fails the merge if any drifts. Regenerate them all in one governed, ordered step:
 
 ```
-scripts/regenerate-register.sh          # gate on citation-check, render all artifacts, re-verify
+(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC")   # gate on citation-check, render all, re-verify
 ```
 
 This gates on `citation-check` first (refuses to render onto a register whose evidence does not
 resolve), renders every derived artifact in dependency order, then re-runs the exact `--check`
-verifications CI uses, so a green run here covers most of `audit-artifacts-integrity`. It does not run
-the minimized-disclosure guard (`ruby scripts/minimized-disclosure-guard.rb --check --base-ref <base>`)
+verifications CI uses, so a green run here covers most of the records repo's integrity checks. It does not run
+the minimized-disclosure guard (`ruby scripts/minimized-disclosure-guard.rb --check --code-root "$AAC" --base-ref <base>`)
 or its test (`scripts/tests/minimized-disclosure-guard-test.sh`), and its legal-naming check uses a
 different base than CI, so a local green can still be a CI red. It writes
 local artifacts only and never pushes to Notion/Drive (those sync in their own CI workflows).
-Run `scripts/regenerate-register.sh --check` to verify without regenerating artifacts; its
+Run `(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC" --check)` to verify without regenerating artifacts; its
 attestation harness edits `docs/legal/AI_GOVERNANCE_MEMO.md` for a moment and restores it.
 
 If citation-check is red, a promoted snippet does not resolve at its sha (usually the sha is not
@@ -169,14 +188,16 @@ Read the FAIL line carefully — it tells you which case you are in:
 
 | Message says | Meaning | What to do |
 |---|---|---|
-| `contentHash drift for "…"` and **`(run render)`** / unattested | File changed; register row hash is stale | `scripts/regenerate-register.sh`, commit JSON + `.md` |
+| `contentHash drift for "…"` and **`(run render)`** / unattested | File changed; register row hash is stale | `(cd "$R" && scripts/regenerate-register.sh --code-root "$AAC")`, commit JSON + `.md` in the records checkout |
 | `contentHash drift on the ATTESTED row` / points at `/re-attest-record` | Scot signed those bytes; fingerprint must not be overwritten | **Stop. Do not run render.** Revert the file edit, or ping Scot / `/re-attest-record` |
 
 Attested = the register row has `attestation.attestedBy` (and a pinned `attestedContentHash`). Empty
 `attestation: {}` means unattested — regenerate is fine. Full triage table:
-`docs/legal/COMPLIANCE_DOCS_GUIDE.md` ("When CI is red").
+`docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records checkout ("When CI is red").
 
 <details><summary>Underlying commands (if you need to run one render in isolation)</summary>
+
+Run each from inside the records checkout with `LL_AAC_DIR="$AAC"` set, as above.
 
 ```
 ruby scripts/citation-check.rb audit-reports/FINDINGS.json          # validate evidence (exit 0)
@@ -207,5 +228,5 @@ ruby scripts/compliance-publication-status.rb                      # publication
   not the last /audit-run tree). If you instead file a finding through `audit-merge.rb` outside a
   full `/audit-run`, pass `--no-restamp` to get the same guarantee; never pass the register's
   existing `auditedSha` to dodge the restamp, which silently anchors the evidence to a commit it
-  was never verified against (see `audit-reports/README.md`, "The audit pointer vs. the evidence
-  anchor").
+  was never verified against (see `audit-reports/README.md` in the records checkout, "The audit
+  pointer vs. the evidence anchor").
