@@ -112,7 +112,33 @@ Session 2 (2026-12-12, `553b213fa`, still NOT built):
   two route mutants are caught by the same test, which either alone fails).
 - ESLint todo gate: no new findings.
 
-Remaining, in order (steps 1-5 below are done apart from the adversarial review):
+- **Adversarial review of `e031798de`: block.** Five Highs, three Mediums, two Lows (report
+  `/tmp/claude-1000/s/598562773366/scratchpad/adversary-freshness.md`, may be cleared). Re-checked at source before
+  recording (CONFIRMED): the cache write on apply stamps `fetched_at` at apply time (`board_detail_cache.js` entry);
+  `select_quick` and the Phrase Builder commit change only `sentence_parts`; `buttonTracker.buttonDown` and
+  `scanner.actively_scanning()` exist and `is_quiet` reads neither; Basic has no loading template; an address-loaded
+  record keeps the address as `id` and the numeric id in `_actual_id` (`serializers/application.js`).
+  - F1 High: a held update is applied with no age limit, marked fresh, and can undo the person's own save (and a later
+    edit then overwrites that save on the server). Fix: fetch at the quiet moment, drop it if the cache changed since
+    detection, cancel it when edit mode starts.
+  - F2 High: Modern sentences from Quick Phrases or the Phrase Builder count as an empty bar. Fix: Modern's `busy()`
+    also reads `sentence_parts`.
+  - F3 High: "quiet" ignores a press in progress, dwell, scanning and open modals; 1.5 s is shorter than a dwell or
+    switch reach. Needs Traci: add those checks, or for dwell and scanning users apply only on the next navigation.
+  - F4 High: after an on-screen update the scanner keeps the old cells and labels. Fix: re-arm scanning after the
+    redraw (Modern `_rearm_scanning_after_build`; Basic likewise).
+  - F5 High: every folder hop can wait up to 1 s (each with its own timer; the full second while the server hangs),
+    and on Basic the old board stays tappable meanwhile. Needs Traci: wait only when arriving from outside the board
+    pages (not on folder hops), skip it when the cached copy is newer than the last answer, one deadline per check.
+  - F6 Medium: an address-loaded board never matches the change list (fix: report id and key, or read `_actual_id`).
+    F7 Medium: Basic's record reload before the quiet moment blanks the prediction row (fix: reload inside the quiet
+    step). F8 Medium: route wiring and the Basic path untested (route tests calling `activate`). F9 Low: the 1 s timer
+    has no owner guard. F10 Low: until #1538, 2 minutes everywhere; no idle stop.
+
+Remaining, in order: Traci's answers on F3 and F5; then fix F1-F8 with red tests first; one build, targeted runs,
+mutants, lint; a second adversarial round.
+
+Old list (steps 1-5, done):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
    1 s; is_quiet; watch: tick checks while visible, an on-screen change triggers refresh, quiet_step waits for quiet
    and drops an update once the page moved on, stop clears timers and the listener).
