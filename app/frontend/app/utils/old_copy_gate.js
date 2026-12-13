@@ -89,11 +89,45 @@ export function refresh_copy(record, opts) {
 }
 
 /* Stage E (utils/board_freshness.js watch, started by routes/user/board-alt.js): the Basic board on screen changed on the
-   server. The watcher calls this only at a quiet moment, so the record reload (which can blank the prediction row, review
-   finding F7) happens then too; the redraw waits for the moment to still be quiet when the answer arrives (when_quiet). */
-export function update_on_screen(appState, when_quiet) {
+   server. The watcher calls this at a quiet moment. It only FETCHES the new version (and writes it to the cache, so the
+   next open is current); the record on screen is left exactly as it is until when_quiet runs the apply step, which
+   writes the copy into that record, clears its old-copy mark and redraws, in one synchronous step (round-2 review N1).
+   Reloading the record when the answer landed changed what the old grid's cells speak (editManager.find_button reads
+   the record's buttons), let an edit through the old-copy gate on a grid that was still old, and blanked the prediction
+   row mid-sentence (F7). One fetch per board at a time; a failed fetch changes nothing (the next open fetches it). */
+var _updating = {};
+export function update_on_screen(appState, when_quiet, store) {
   var shown = basic_board(appState);
-  if (!shown.record) { return RSVP.resolve(); }
-  var redraw = redraw_board(shown.board, appState).redraw;
-  return refresh_copy(shown.record, { redraw: function() { when_quiet(redraw); } });
+  var record = shown.record;
+  var key = record && typeof record.get === 'function' && record.get('key');
+  if (!key || !store || _updating[key]) { return RSVP.resolve(); }
+  _updating[key] = true;
+  var generation = cache_generation(); // a sign-out while this runs: nothing is written, into the cache or the record
+  return RSVP.resolve().then(function() { return boardDetailCache.latest_board(key); }).then(function(data) {
+    delete _updating[key];
+    var raw = boardDetailCache.normalize_board_payload(data);
+    if (!raw || !(raw.key || raw.id) || generation !== cache_generation()) { return; }
+    var arrived = Date.now();
+    boardDetailCache.set(JSON.parse(JSON.stringify(raw)), { force: true, root_only: boardDetailCache.is_root_only(key) });
+    when_quiet(function() {
+      if (generation !== cache_generation() || record.isDestroyed || record.isDestroying || basic_board(appState).record !== record) { return; }
+      write_server_copy(store, record, raw, arrived);
+      mark_copy(record, false); // the server's copy now (utils/old_copy_gate.js mark)
+      redraw_board(shown.board, appState).redraw();
+    });
+  }, function() { delete _updating[key]; });
+}
+
+// Writes a server copy of a board into the record that shows it. A record loaded by its address keeps the address as its
+// id and the numeric id in _actual_id (serializers/application.js); pushed under the numeric id, the copy would land on
+// another record and the one on screen would stay old. So the copy takes the record's own id.
+export function write_server_copy(store, record, raw, retrieved) {
+  var data = JSON.parse(JSON.stringify(raw));
+  var own_id = record.get('id');
+  if (String(data.id) !== String(own_id)) {
+    if (data.id != null) { data._actual_id = String(data.id); }
+    data.id = own_id;
+  }
+  if (retrieved) { data.retrieved = retrieved; }
+  return store.push(store.normalize('board', data));
 }

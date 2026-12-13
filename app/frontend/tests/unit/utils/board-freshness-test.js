@@ -376,4 +376,25 @@ module('Unit | Utility | board_freshness', function(hooks) {
     assert.deepEqual(delays(), [], 'every tick cleared');
     assert.strictEqual(cache.listener_count(), 0, 'every listener removed');
   });
+
+  // Round-2 review N6: a fetch that finds a newer change waiting calls the next attempt itself; a retry already
+  // scheduled for that change must be replaced, not orphaned (its handle lost, so stop could not clear it).
+  test('watch: a newer change during the fetch leaves one retry, and stop clears it', function(assert) {
+    var cache = fakeCache();
+    var owner = quietOwner();
+    var holds = [];
+    var stop_watch = watch({
+      owner: owner, cache: cache, user: function() { return user; },
+      current: function() { return { id: '1_1', key: 'example/home' }; },
+      refresh: function(when_quiet) { holds.push(function() { when_quiet(function() { }); }); }
+    });
+    cache.emit(['1_1']);
+    assert.strictEqual(holds.length, 1, 'fetching');
+    owner.set('button_list', [{ label: 'want' }]);
+    cache.emit(['1_1']); // changed again while a sentence is in progress: waits to retry
+    holds[0](); // the first fetch lands: a newer change is waiting, still not quiet
+    assert.strictEqual(delays().filter(function(ms) { return ms === QUIET_RETRY_MS; }).length, 1, 'one retry waits, not two');
+    stop_watch();
+    assert.deepEqual(delays(), [], 'stop leaves no timer behind');
+  });
 });

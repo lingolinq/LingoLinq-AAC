@@ -124,4 +124,18 @@ module('Unit | Utility | board_detail_cache freshness', function(hooks) {
     boardDetailCache.clear();
     assert.strictEqual(boardDetailCache.revisions_answer_age(), Infinity, 'after sign-out, none again');
   });
+
+  // Round-2 review N2: copy_age decides whether a board route waits for an answer (a copy fetched after the last answer
+  // does not wait, utils/board_freshness.js check_before_serving).
+  test('copy_age: Infinity with no copy, then the time since the copy was fetched, by key or by id', function(assert) {
+    assert.strictEqual(boardDetailCache.copy_age('example/home'), Infinity, 'no copy');
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r1', buttons: [] });
+    later(3);
+    var age = boardDetailCache.copy_age('example/home');
+    assert.true(age >= 179 * 1000, 'about 3 minutes old (at least 179 s): ' + age);
+    assert.true(age <= 181 * 1000, 'about 3 minutes old (at most 181 s): ' + age);
+    assert.true(Math.abs(boardDetailCache.copy_age('1_20') - age) < 1000, 'the same copy by its id');
+    boardDetailCache.set({ id: '1_20', key: 'example/home', current_revision: 'r2', buttons: [] }, { force: true });
+    assert.true(boardDetailCache.copy_age('example/home') < 1000, 'a new copy starts again at 0');
+  });
 });

@@ -1227,7 +1227,7 @@ export default {
   },
 
   // How long ago the cached copy of this board was fetched, in ms; Infinity when there is none. A copy fetched after the
-  // last revisions answer is as current as a new answer could show, so the board routes do not wait for one (stage E).
+  // last revisions answer is at least as current as that answer, so the board routes do not wait for one (stage E).
   copy_age: function(key_or_id) {
     var entry = _lookup(key_or_id);
     return entry ? Math.max(0, _now() - entry.fetched_at) : Infinity;

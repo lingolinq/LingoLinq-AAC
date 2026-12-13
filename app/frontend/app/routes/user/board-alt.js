@@ -140,7 +140,7 @@ export default Route.extend({
       cache: boardDetailCache,
       user: function() { return _this.appState.get('currentUser'); },
       current: function() { var record = basic_board(_this.appState).record; return record ? { id: record.get('id'), key: record.get('key'), actual_id: record.get('_actual_id') } : {}; },
-      refresh: function(when_quiet) { update_on_screen(_this.appState, when_quiet); }
+      refresh: function(when_quiet) { update_on_screen(_this.appState, when_quiet, _this.store); }
     });
   },
   deactivate: function() {

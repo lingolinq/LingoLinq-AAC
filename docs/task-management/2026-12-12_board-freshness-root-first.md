@@ -204,6 +204,94 @@ ESLint todo gate: no new findings. Template lint: exit 0 (no template changed).
 Remaining: the second adversarial round on the session 3 commits (not run here: this pass could not start a review
 subagent), then Traci's OK to push and open the PR.
 
+## Session 4 (2026-12-13): round-2 review fixes, local only
+
+Round-2 adversarial review of `74d34c431`: block (report `~/lingolinq-handoff/2026-12-13-stage-e-round3/ROUND2-REVIEW.md`,
+outside the repo). Each finding was re-checked at its file and line before the fix.
+
+**N1 (High), fixed.** Basic's `update_on_screen` called `refresh_copy`, which reloaded the record on screen and cleared its
+old-copy mark when the answer landed; only the redraw waited for the quiet moment. Facts:
+- Where read (CONFIRMED): the record on screen is `appState.controller.board.model` (`utils/old_copy_gate.js:55`
+  `basic_board`); a tap speaks `editManager.find_button`, which takes the cell from `ordered_buttons` and then its label
+  and vocalization from the RECORD's `contextualized_buttons` (`utils/edit_manager.js:1410-1441`); the edit gate reads the
+  record's `served_stale` (`utils/old_copy_gate.js:35`); the grid changes only through `processButtons`
+  (`controllers/board/index.js:108`).
+- Shapes (CONFIRMED): the record's id is the numeric id, or the address with the numeric id in `_actual_id` when Basic
+  loaded it by address (`serializers/application.js:86-94`); `latest_board` resolves `{ board }`, from the server or from
+  a current copy a running fetch left (`utils/board_detail_cache.js` `_latest_board`); `normalize_board_payload` returns
+  the board with `images`/`sounds` merged.
+- Cross-file claims: the watcher calls the apply step synchronously inside `when_quiet`, after checking again that the
+  moment is quiet and the same board is shown (`utils/board_freshness.js` `attempt`), CONFIRMED; `store.push` under the
+  record's own id updates that record in place, CONFIRMED by the new test (and by mutant M2 below, which pushes under the
+  numeric id and leaves the record old).
+- Fix: `update_on_screen(appState, when_quiet, store)` (`utils/old_copy_gate.js:99`) only fetches (`latest_board`) and
+  writes the cache; at the quiet moment one synchronous step writes the copy into the record on screen with
+  `write_server_copy` (`:124`, the record's own id, the numeric id kept as `_actual_id`, `retrieved` stamped with the
+  answer's arrival), clears `served_stale` and calls `processButtons`. Skipped when a sign-out happened or the page shows
+  another record. One fetch per board at a time (its own lock, so the edit gate's `refresh_copy` cannot block it). The
+  route passes its store (`routes/user/board-alt.js:143`). `refresh_copy` (the edit gate's path) is unchanged.
+- Not carried over from the old path: `reload_from_server` also cleared an offline revocation mark for the board
+  (`utils/board_revocation.js` `clear_mark`). Develop has no in-place update at all, so nothing regresses; the mark is
+  still cleared by the next reload of that board (ASSUMED harmless, not tested).
+- Red test: `tests/unit/utils/old-copy-gate-update-test.js` (new module "old_copy_gate: the Basic board on screen changes
+  only at the quiet moment", 2 tests), on a real store record loaded by its address: when the answer lands the record's
+  revision, `find_button`'s label and `served_stale` are unchanged and nothing is redrawn; at the quiet moment all three
+  change and the grid is redrawn in the same step. The record's `reload` is a stand-in for the server reload the old code
+  made, so the old code fails it. Order this session: the fix and the test were both written before the one build; the
+  red evidence is mutant M1 (the old `refresh_copy` call put back), which fails it on "the record on screen is unchanged
+  when the answer lands".
+- The existing wiring test "Basic: a change to the board on screen is reloaded and redrawn at a quiet moment" is
+  unchanged (title and assertions); it still passes, since it asserts the redraw only.
+
+**N2 (Medium), fixed (tests only).**
+- `tests/unit/routes/board-detail-freshness-test.js`: `revisions_gap` stubbed to 2 minutes in the module's
+  `beforeEach`, so the existing test does not depend on the test browser's connection type. A setup stub only; the
+  existing test and its assertions are unchanged. New: "a folder hop serves at once, without waiting for the answer"
+  (Modern), and a new module "user/board-alt freshness check before serving" with the Basic wait path ("arriving from
+  another page waits for the answer, then serves the copy") and the Basic hop.
+- `tests/unit/utils/board-detail-cache-freshness-test.js`: new "copy_age" test.
+- Not done: the review's remark that the route test's two navigations never share one wait. Sharing is covered by the
+  unit test "pages waiting on the same check share one deadline (F5)"; the route test was not changed (Rule #0.14).
+
+**N6 (Low), fixed.** `attempt()` called from the fetch callback set `watcher.retry = null` without clearing a retry
+scheduled for a newer change, so that handle was lost (CONFIRMED by tracing `board_freshness.js` `attempt` and
+`on_changed`). Now `attempt` clears a scheduled retry before it runs, and the retry timer clears its own handle before
+calling it (`:131`, `:137`). New test "watch: a newer change during the fetch leaves one retry, and stop clears it".
+
+Comment fixed: `board_freshness.js` and `board_detail_cache.js` `copy_age` said a copy fetched after the last answer is
+"as current as a new answer could show"; now "at least as current as that answer" (the review's remark).
+
+**N3, N4, N5 (Low): not changed, follow-ups.** Each needs a design choice and its own tests, not a cheap safe edit:
+- N3: after a Basic arrival wait drops the board from the cache, `find_board` falls back to the old store record
+  (`routes/user/board-alt.js:64-81`) and the old board shows until Basic's own reload. Skipping the store shortcut is not
+  enough on its own: `store.findRecord` can also answer from the loaded record, so the fix needs a forced reload and a test.
+- N4 (PLAUSIBLE timing): Modern can draw a copy whose fetch started before the person's own save. Needs the fetch start
+  recorded and a refetch decision at apply time.
+- N5: a failed fetch (Modern `_update_on_screen`, and now Basic's `update_on_screen`) never calls `when_quiet`, so the
+  watcher's `pending` stays set with no timer and the board stays old until the next open; an answer that arrives before
+  `activate` (during `wait_for_set`) is never seen. Needs one bounded retry and a check on `activate`.
+- Also from the review, not changed: `_open_wait` cleared at the deadline gives a later arrival a fresh 1 s (Low); a
+  revisions drop never arms Modern's controller-level gate (pre-existing).
+
+Runs (one build, timing-strict, filter `/board_freshness|board-freshness|board_detail_cache|board-detail-cache|
+old_copy_gate|old-copy-gate|board-alt|board_set_entry|board set entry|board-detail|harness|wire the freshness watcher/i`,
+which now also names the "board set entry" and wiring modules): 511 tests, 511 pass, 0 skipped. Every new test is in the
+output by name. The `[owner-gone]` lines are on the device-copy and set-entry route tests, as in session 3, none on a new
+test.
+
+Mutants (literal replacements, each asserted to match once; two builds so none hides another; sources restored and
+compared byte for byte after each build):
+- Build A, 6 of 511 failed: M1 the old `refresh_copy` call back in `update_on_screen` (both N1 tests); M4 Modern route
+  without `transition` (Modern hop test); M5 Basic route without `transition` (Basic hop test); M7 `copy_age` always 0
+  (copy_age test); M8 `attempt` back to `watcher.retry = null` (N6 test).
+- Build B, 3 of 511 failed: M2 the copy pushed under its numeric id ("at the quiet moment the record on screen holds the
+  new version"); M3 the route not passing its store (the Basic wiring test); M6 Basic serving without waiting (Basic wait
+  test). M2 and M3 are masked by M1, and M6 masks M5, so they were built apart.
+
+Lint: ESLint todo gate no new findings (findings 1542, baseline 1548); template lint exit 0.
+
+Remaining: round-3 adversarial review (run by the parent session), then Traci's OK to push and open the PR.
+
 Old list (steps 1-5, done):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
    1 s; is_quiet; watch: tick checks while visible, an on-screen change triggers refresh, quiet_step waits for quiet

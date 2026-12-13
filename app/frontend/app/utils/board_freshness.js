@@ -54,7 +54,7 @@ export var signals = {
 // opts (both optional): key, the board about to be served, and transition, the route transition. Only waits when the
 // person arrives at the board pages from elsewhere (a folder hop never waits: board_set_entry is_set_entry), a cached
 // copy would be served, the last answer is older than the gap, and the copy is older than that answer (a copy fetched
-// after it is as current as a new answer could show). Then it returns a promise that resolves (never rejects) once a
+// after it is at least as current as that answer; a change made since is left to the watcher). Then it returns a promise that resolves (never rejects) once a
 // fresh revisions answer arrived or CHECK_ON_OPEN_MS passed; every page waiting on the same check shares one deadline.
 // Otherwise it starts the usual background check and returns null, so the caller serves synchronously, exactly as before
 // stage E (a navigation replaced at once must still start its own request: tests/unit/routes/board-detail-device-copy-test.js).
@@ -128,14 +128,14 @@ export function watch(opts) {
   var quiet_now = function() { return in_place_allowed(opts.owner) && is_quiet(opts.owner) && !(opts.busy && opts.busy()); };
   var retry_later = function() {
     if (watcher.retry) { timers.clear(watcher.retry); }
-    watcher.retry = timers.set(attempt, QUIET_RETRY_MS);
+    watcher.retry = timers.set(function() { watcher.retry = null; attempt(); }, QUIET_RETRY_MS);
   };
   // watcher.pending: the board that was on screen when the change was detected; the update is dropped once the page
   // shows another board. At a quiet moment refresh(when_quiet) fetches the new version; when_quiet(apply) puts it on
   // screen only if the moment is still quiet and the same board is still shown, else the whole step runs again at the
   // next quiet moment (a fresh fetch, so what is drawn is never older than what the person just did).
   function attempt() {
-    watcher.retry = null;
+    if (watcher.retry) { timers.clear(watcher.retry); watcher.retry = null; } // a direct call replaces a scheduled retry, so no handle is lost (review N6)
     var target = watcher.pending;
     if (!alive() || !target) { return; }
     if (!same_board(opts.current() || {}, target) || !in_place_allowed(opts.owner)) { watcher.pending = null; return; }
