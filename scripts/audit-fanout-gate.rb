@@ -28,7 +28,12 @@
 #
 # Modes: full (default) needs exactly the six /audit-run finders, one output each. light may omit only
 # accessibility and code-hygiene. partial is for ember slices and single re-emits: any finders, and the
-# number of outputs must equal --expect. --root defaults to the git toplevel.
+# number of outputs must equal --expect. --root is the LingoLinq-AAC checkout whose agent definitions
+# and skills are checked; it defaults to the git toplevel.
+#
+# The examination log is read from the compliance records checkout named by LL_RECORDS_DIR (step A5,
+# checked by scripts/records_root.rb), where .claude/hooks/audit-run-logger.sh writes it. When that
+# variable is missing or fails a check, the gate refuses (exit 2). It never reads a log in --root.
 #
 # Exit codes: 0 = every finder passed; 1 = refused; 2 = usage error (also a refusal: do not merge).
 
@@ -36,6 +41,7 @@ require 'json'
 require 'optparse'
 require 'time'
 require 'yaml'
+require_relative 'records_root'
 
 FULL_RUN_FINDERS = %w[
   privacy-auditor infra-auditor api-auditor dependency-auditor accessibility-auditor code-hygiene-auditor
@@ -112,8 +118,8 @@ rescue JSON::ParserError
 end
 
 # Log lines belonging to this run. A line that does not parse cannot count as evidence.
-def run_log_lines(root, sha, since)
-  file = File.join(root, 'audit-reports', 'run-log', "examined-#{sha[0, 8]}.jsonl")
+def run_log_lines(records, sha, since)
+  file = File.join(records, 'audit-reports', 'run-log', "examined-#{sha[0, 8]}.jsonl")
   return [] unless File.file?(file)
 
   File.readlines(file, **READ_UTF8).filter_map do |line|
@@ -159,8 +165,10 @@ rescue ArgumentError
 end
 root ||= `git rev-parse --show-toplevel`.strip
 usage_error('could not resolve the repo root; pass --root') if root.empty?
+records, records_problem = RecordsRoot.resolve(forbid: [root])
+usage_error("no examination log to read: #{records_problem}") unless records
 
-lines = run_log_lines(root, sha, since)
+lines = run_log_lines(records, sha, since)
 results = Hash.new { |h, k| h[k] = [] }
 listed = finders.map(&:first)
 

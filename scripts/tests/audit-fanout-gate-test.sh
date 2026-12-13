@@ -28,6 +28,19 @@ FINDERS='privacy-auditor infra-auditor api-auditor dependency-auditor accessibil
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+
+# The examination log lives in the compliance records checkout named by LL_RECORDS_DIR (step A5).
+# A stand-in: a git repo whose origin names the records repo; nothing is fetched.
+RECORDS_ORIGIN='https://github.com/lingolinq/compliance-records.git'
+# fake_records <dir> [origin]
+fake_records() {
+  mkdir -p "$1"
+  git -C "$1" init -q
+  git -C "$1" remote add origin "${2:-$RECORDS_ORIGIN}"
+}
+fake_records "$WORK/records"
+export LL_RECORDS_DIR="$WORK/records"
+LOGDIR="$LL_RECORDS_DIR/audit-reports/run-log"
 fails=0
 total=0
 
@@ -44,7 +57,7 @@ token_of() {
 # log_line <agent> <ts> [cmd] [agent_id]
 log_line() {
   printf '{"ts":"%s","sha":"%s","agent":"%s","agent_id":"%s","tool":"Bash","cmd":"%s"}\n' \
-    "$2" "$SHA" "$1" "${4:-id-$1}" "${3:-git log}" >> "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+    "$2" "$SHA" "$1" "${4:-id-$1}" "${3:-git log}" >> "$LOGDIR/examined-${SHA:0:8}.jsonl"
 }
 
 # write_output <agent> [token] [canary] [sha] [domain]
@@ -56,8 +69,8 @@ write_output() {
 # fresh_run -- a temp tree holding a clean run for all six finders.
 fresh_run() {
   ROOT="$WORK/root"
-  rm -rf "$ROOT" "$WORK/out"
-  mkdir -p "$ROOT/.claude/agents" "$ROOT/.claude/skills" "$ROOT/audit-reports/run-log" "$WORK/out"
+  rm -rf "$ROOT" "$WORK/out" "$LOGDIR"
+  mkdir -p "$ROOT/.claude/agents" "$ROOT/.claude/skills" "$LOGDIR" "$WORK/out"
   cp "$REPO_ROOT"/.claude/agents/*-auditor.md "$ROOT/.claude/agents/"
   cp -r "$REPO_ROOT"/.claude/skills/*-audit "$ROOT/.claude/skills/"
   for f in $FINDERS; do
@@ -69,7 +82,7 @@ fresh_run() {
 # ember_run <id>... -- a run holding one ember slice per id; a/b/c name the output files.
 ember_run() {
   fresh_run
-  rm "$WORK"/out/*.json "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+  rm "$WORK"/out/*.json "$LOGDIR/examined-${SHA:0:8}.jsonl"
   local id n=0
   for id in "$@"; do
     log_line ember-upgrade-auditor "$AFTER" 'git log' "$id"
@@ -112,33 +125,33 @@ expect 'all six wired finders pass the default full mode' 0 'audit-fanout-gate: 
 
 echo "== logger evidence =="
 fresh_run
-sed -i.bak '/"agent":"infra-auditor"/d' "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+sed -i.bak '/"agent":"infra-auditor"/d' "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(gate); rc=$?
 expect 'a finder with no log line is refused' 1 'no examination-log line from this run'
 
 fresh_run
-rm "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+rm "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(gate); rc=$?
 expect 'a missing log file is refused' 1 'no examination-log line from this run'
 
 fresh_run
-sed -i.bak '/"agent":"api-auditor"/d' "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+sed -i.bak '/"agent":"api-auditor"/d' "$LOGDIR/examined-${SHA:0:8}.jsonl"
 log_line api-auditor "$BEFORE"
 out=$(gate); rc=$?
 expect 'a log line from an earlier attempt at the same SHA does not count' 1 'no examination-log line from this run'
 
 fresh_run
-sed -i.bak "s/\"agent\":\"privacy-auditor\"/\"agent\":\"other-agent\"/" "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+sed -i.bak "s/\"agent\":\"privacy-auditor\"/\"agent\":\"other-agent\"/" "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(gate); rc=$?
 expect "another agent's log line does not count" 1 'no examination-log line from this run'
 
 fresh_run
-sed -i.bak "/\"agent\":\"dependency-auditor\"/s/$SHA/ffffffffffffffffffffffffffffffffffffffff/" "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+sed -i.bak "/\"agent\":\"dependency-auditor\"/s/$SHA/ffffffffffffffffffffffffffffffffffffffff/" "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(gate); rc=$?
 expect 'a log line carrying another SHA does not count' 1 'no examination-log line from this run'
 
 fresh_run
-sed -i.bak '/"agent":"api-auditor"/s/"agent_id":"[^"]*",//' "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+sed -i.bak '/"agent":"api-auditor"/s/"agent_id":"[^"]*",//' "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(gate); rc=$?
 expect 'a log line with no agent id does not count as a spawn' 1 'spawn id(s) in the log for 1 output(s)'
 
@@ -257,7 +270,7 @@ expect 'an output file older than the run is refused' 1 'older than --since'
 fresh_run
 printf '{"domain":"api","auditedSha":"%s","checklistToken":"%s","guardCanary":"denied","note":"caf\xc3\xa9","findings":[]}\n' "$SHA" "$(token_of api-auditor)" > "$WORK/out/api-auditor.json"
 printf '{"ts":"%s","sha":"%s","agent":"api-auditor","agent_id":"id-api-auditor","tool":"Read","path":"caf\xc3\xa9.md"}\n' "$AFTER" "$SHA" \
-  >> "$ROOT/audit-reports/run-log/examined-${SHA:0:8}.jsonl"
+  >> "$LOGDIR/examined-${SHA:0:8}.jsonl"
 out=$(LC_ALL=C LANG=C gate); rc=$?
 expect 'non-ASCII output, log and agent files read correctly in a C locale' 0 'audit-fanout-gate: PASS (6 finder(s)'
 
@@ -316,6 +329,51 @@ expect '--expect outside partial is an error' 2 '--expect only applies to --mode
 out=$(gate --expect many); rc=$?
 expect 'a non-numeric --expect is an error' 2 'invalid argument'
 
+echo "== records checkout (LL_RECORDS_DIR) =="
+# The gate reads the log only from a valid records checkout. Each refused shape below also has a
+# complete, valid log sitting in the old place inside --root, which must never be read instead.
+# with_records <value|__UNSET__> -- run gate() in a subshell with LL_RECORDS_DIR set to <value>.
+with_records() {
+  if [ "$1" = '__UNSET__' ]; then (unset LL_RECORDS_DIR; gate); else (export LL_RECORDS_DIR="$1"; gate); fi
+}
+fresh_run
+mkdir -p "$ROOT/audit-reports/run-log"
+cp "$LOGDIR/examined-${SHA:0:8}.jsonl" "$ROOT/audit-reports/run-log/"
+
+out=$(with_records __UNSET__); rc=$?
+expect 'unset LL_RECORDS_DIR is refused, not read from --root' 2 'LL_RECORDS_DIR is not set'
+
+out=$(with_records ''); rc=$?
+expect 'empty LL_RECORDS_DIR is refused' 2 'LL_RECORDS_DIR is not set'
+
+out=$(cd "$WORK" && with_records records); rc=$?
+expect 'a relative LL_RECORDS_DIR is refused' 2 'must be an absolute path'
+
+out=$(with_records "$WORK/out/../records"); rc=$?
+expect "an LL_RECORDS_DIR with a '..' component is refused" 2 "must not contain a '..' component"
+
+out=$(with_records "$WORK/no-such-dir"); rc=$?
+expect 'an LL_RECORDS_DIR that is not a directory is refused' 2 'is not a directory'
+
+fake_records "$ROOT/records-inside"
+mkdir -p "$ROOT/records-inside/audit-reports/run-log"
+cp "$LOGDIR/examined-${SHA:0:8}.jsonl" "$ROOT/records-inside/audit-reports/run-log/"
+ln -s "$ROOT/records-inside" "$WORK/link-into-root"
+out=$(with_records "$WORK/link-into-root"); rc=$?
+expect 'a symlink to a records repo inside --root is refused' 2 'inside the LingoLinq-AAC checkout'
+
+fake_records "$WORK/other-repo" 'https://github.com/lingolinq/LingoLinq-AAC.git'
+mkdir -p "$WORK/other-repo/audit-reports/run-log"
+cp "$LOGDIR/examined-${SHA:0:8}.jsonl" "$WORK/other-repo/audit-reports/run-log/"
+out=$(with_records "$WORK/other-repo"); rc=$?
+expect 'a git repo with another origin is refused' 2 'origin is not lingolinq/compliance-records'
+
+fake_records "$WORK/with space/records"
+mkdir -p "$WORK/with space/records/audit-reports/run-log"
+cp "$LOGDIR/examined-${SHA:0:8}.jsonl" "$WORK/with space/records/audit-reports/run-log/"
+out=$(with_records "$WORK/with space/records/"); rc=$?
+expect 'a records path with spaces and a trailing slash is read' 0 'audit-fanout-gate: PASS (6 finder(s)'
+
 echo "== real logger =="
 # A temp git repo, so the logger's own `git rev-parse HEAD` and toplevel apply. Real events in, real
 # log out: this is the contract the gate's fixtures above assume.
@@ -325,7 +383,7 @@ cp -r "$REPO_ROOT/.claude/agents" "$REPO_ROOT/.claude/skills" "$LOGROOT/.claude/
 git -C "$LOGROOT" init -q
 git -C "$LOGROOT" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m probe
 LOGSHA="$(git -C "$LOGROOT" rev-parse HEAD)"
-LOGFILE="$LOGROOT/audit-reports/run-log/examined-${LOGSHA:0:8}.jsonl"
+LOGFILE="$LOGDIR/examined-${LOGSHA:0:8}.jsonl"
 
 # log_event <agent> <json event>
 log_event() {
@@ -372,6 +430,64 @@ fi
 log_event api-auditor '{"agent_id":"a-1","tool_name":"Bash","tool_input":{"command":"mktemp --dry-run"}}'
 out=$(real_gate); rc=$?
 expect 'a canary the real logger recorded is refused' 1 'read-only guard did not deny it'
+
+# last_logged <field> -- that field of the newest line in the real logger's log.
+last_logged() {
+  ruby -rjson -e 'puts JSON.parse(File.readlines(ARGV[0]).last)[ARGV[1]].to_s' "$LOGFILE" "$1"
+}
+
+log_event api-auditor "{\"agent_id\":\"a-3\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$LL_RECORDS_DIR/audit-reports/FINDINGS.json\"}}"
+total=$((total + 1))
+if [ "$(last_logged path)" = 'records:audit-reports/FINDINGS.json' ]; then
+  printf '  ok   a read in the records checkout is logged as records:<path>\n'
+else
+  printf '  FAIL a read in the records checkout logged as %s\n' "$(last_logged path)"
+  fails=$((fails + 1))
+fi
+
+log_event api-auditor "{\"agent_id\":\"a-3\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$LOGROOT/README.md\"}}"
+total=$((total + 1))
+if [ "$(last_logged path)" = 'README.md' ]; then
+  printf '  ok   a read in the code checkout is still logged repo-relative\n'
+else
+  printf '  FAIL a read in the code checkout logged as %s\n' "$(last_logged path)"
+  fails=$((fails + 1))
+fi
+
+# logged_nowhere <name> <LL_RECORDS_DIR value|__UNSET__> -- the logger exits 0 and writes no line,
+# neither in the records log nor in the code checkout's old run-log folder.
+logged_nowhere() {
+  local before rc
+  before=$(wc -l < "$LOGFILE")
+  if [ "$2" = '__UNSET__' ]; then
+    (cd "$LOGROOT" && printf '{"agent_id":"a-4","tool_name":"Read","tool_input":{"file_path":"README.md"}}' | env -u LL_RECORDS_DIR bash "$LOGGER" api-auditor 2>/dev/null); rc=$?
+  else
+    (cd "$LOGROOT" && printf '{"agent_id":"a-4","tool_name":"Read","tool_input":{"file_path":"README.md"}}' | LL_RECORDS_DIR="$2" bash "$LOGGER" api-auditor 2>/dev/null); rc=$?
+  fi
+  total=$((total + 1))
+  if [ "$rc" -eq 0 ] && [ "$(wc -l < "$LOGFILE")" -eq "$before" ] && [ ! -e "$LOGROOT/audit-reports" ] \
+     && [ -z "$(find "$LOGROOT" -name 'examined-*.jsonl' -o -name 'logger-errors.jsonl')" ]; then
+    printf '  ok   %s\n' "$1"
+  else
+    printf '  FAIL %s (exit %s, or a log line was written)\n' "$1" "$rc"
+    fails=$((fails + 1))
+  fi
+}
+logged_nowhere 'unset LL_RECORDS_DIR: the logger exits 0 and writes nothing anywhere' __UNSET__
+logged_nowhere 'empty LL_RECORDS_DIR: the logger writes nothing' ''
+fake_records "$LOGROOT/records-inside"
+ln -s "$LOGROOT/records-inside" "$WORK/logger-link-into-root"
+logged_nowhere 'LL_RECORDS_DIR through a symlink into the code checkout: the logger writes nothing' "$WORK/logger-link-into-root"
+rm -rf "$LOGROOT/records-inside"
+fake_records "$WORK/logger-other" 'https://github.com/lingolinq/LingoLinq-AAC.git'
+logged_nowhere 'LL_RECORDS_DIR naming another repo: the logger writes nothing' "$WORK/logger-other"
+total=$((total + 1))
+if [ ! -e "$WORK/logger-other/audit-reports" ]; then
+  printf '  ok   the logger wrote nothing into the repo with another origin\n'
+else
+  printf '  FAIL the logger wrote into the repo with another origin\n'
+  fails=$((fails + 1))
+fi
 
 echo "== audit-merge restamp =="
 printf '{"meta":{"auditedSha":"old"},"findings":[]}\n' > "$WORK/reg.json"

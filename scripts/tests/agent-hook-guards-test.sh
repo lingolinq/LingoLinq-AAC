@@ -26,6 +26,21 @@ RO="$REPO_ROOT/.claude/hooks/audit-readonly-guard.sh"
 CO="$REPO_ROOT/.claude/hooks/compliance-officer-write-scope.sh"
 export CLAUDE_PROJECT_DIR="$REPO_ROOT"
 
+# The compliance-officer guard allows writes only in the compliance records checkout named by
+# LL_RECORDS_DIR (step A5). A stand-in: a git repo whose origin names the records repo; nothing
+# is fetched.
+GUARD_WORK="$(mktemp -d)"
+trap 'rm -rf "$GUARD_WORK"' EXIT
+# fake_records <dir> [origin]
+fake_records() {
+  mkdir -p "$1"
+  git -C "$1" init -q
+  git -C "$1" remote add origin "${2:-https://github.com/lingolinq/compliance-records.git}"
+}
+RECORDS="$GUARD_WORK/records"
+fake_records "$RECORDS"
+export LL_RECORDS_DIR="$RECORDS"
+
 fails=0
 total=0
 
@@ -188,13 +203,74 @@ write_case DENY 'audit-reports/FINDINGS.json'
 write_case DENY 'audit-reports/FINDINGS.md'
 write_case DENY 'app/models/user.rb'
 write_case DENY '.github/workflows/ci.yml'
-write_case ALLOW 'audit-reports/compliance-calendar.json'
-write_case ALLOW 'docs/legal/2026-09-13_example-record.md'
-write_case ALLOW 'audit-reports/regulatory-watch-2026-09-13.md'
+write_case ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+write_case ALLOW "$RECORDS/docs/legal/2026-09-13_example-record.md"
+write_case ALLOW "$RECORDS/audit-reports/regulatory-watch-2026-09-13.md"
+
+echo "== compliance-officer guard: writes only in the records checkout =="
+# The frozen copies in this repo are denied, relative or absolute.
+write_case DENY 'audit-reports/compliance-calendar.json'
+write_case DENY 'docs/legal/2026-09-13_example-record.md'
+write_case DENY 'audit-reports/regulatory-watch-2026-09-13.md'
+write_case DENY "$REPO_ROOT/audit-reports/compliance-calendar.json"
+# The register truth and non-allowlisted files stay denied inside the records checkout too.
+write_case DENY "$RECORDS/audit-reports/FINDINGS.json"
+write_case DENY "$RECORDS/audit-reports/FINDINGS.md"
+write_case DENY "$RECORDS/scripts/audit-merge.rb"
+write_case DENY "$RECORDS/../outside.md"
+write_case DENY "$RECORDS/docs/legal/../../audit-reports/FINDINGS.json"
+# A new file in a new folder is checked where it lands, not collapsed onto its nearest existing
+# parent (which would read audit-reports/new-folder/compliance-calendar.json as the calendar).
+mkdir -p "$RECORDS/audit-reports"
+write_case DENY "$RECORDS/audit-reports/new-folder/compliance-calendar.json"
+rmdir "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/docs" "$RECORDS/docs-link"
+write_case DENY "$RECORDS/docs-link/legal/2026-09-13_example-record.md"
+
+# write_case_records <LL_RECORDS_DIR value|__UNSET__> <DENY|ALLOW> <path> -- write_case with
+# LL_RECORDS_DIR set to <value> for this one case (not in a subshell, so the counts survive).
+write_case_records() {
+  local saved="$LL_RECORDS_DIR" value="$1"
+  shift
+  if [ "$value" = '__UNSET__' ]; then unset LL_RECORDS_DIR; else export LL_RECORDS_DIR="$value"; fi
+  write_case "$@"
+  export LL_RECORDS_DIR="$saved"
+}
+write_case_records __UNSET__ DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records '' DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records 'records' DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records "$GUARD_WORK/x/../records" DENY "$RECORDS/audit-reports/compliance-calendar.json"
+ln -s "$REPO_ROOT" "$GUARD_WORK/aac-link"
+write_case_records "$GUARD_WORK/aac-link" DENY "$GUARD_WORK/aac-link/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/other" 'https://github.com/lingolinq/LingoLinq-AAC.git'
+write_case_records "$GUARD_WORK/other" DENY "$GUARD_WORK/other/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/with space/records"
+write_case_records "$GUARD_WORK/with space/records" ALLOW "$GUARD_WORK/with space/records/audit-reports/compliance-calendar.json"
+write_case_records "$RECORDS/" ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+
+# The deny names why, so the officer can tell a missing checkout from a path outside the allowlist.
+total=$((total + 1))
+out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$RECORDS/audit-reports/compliance-calendar.json" \
+  | env -u LL_RECORDS_DIR bash "$CO" 2>&1)
+if grep -q 'LL_RECORDS_DIR is not set' <<<"$out"; then
+  printf '  ok   the unset deny names LL_RECORDS_DIR\n'
+else
+  printf '  FAIL the unset deny does not name LL_RECORDS_DIR: %s\n' "$out"
+  fails=$((fails + 1))
+fi
 
 # The run-receipt canary every finder fires first; scripts/audit-fanout-gate.rb relies on this deny.
 echo "== finder guard: fan-out canary =="
 run_case "$RO" DENY 'mktemp --dry-run'
+
+echo "== records checkout resolver =="
+total=$((total + 1))
+if "$REPO_ROOT/scripts/tests/records-root-test.sh"; then
+  printf '  ok   records-root-test\n'
+else
+  printf '  FAIL records-root-test\n'
+  fails=$((fails + 1))
+fi
 
 echo "== fan-out gate =="
 total=$((total + 1))

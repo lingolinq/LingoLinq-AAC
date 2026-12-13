@@ -10,7 +10,10 @@
 # Why it exists: a recurring audit needs a tamper-evident record of WHAT each
 # finder actually examined, so a run is reconstructable and recurrence is a diff
 # over time. This writes ONE JSONL line per examined path/command to a LOCAL,
-# deny-by-default log: audit-reports/run-log/examined-<runSha8>.jsonl.
+# deny-by-default log: audit-reports/run-log/examined-<runSha8>.jsonl in the compliance
+# records checkout named by LL_RECORDS_DIR (step A5; checked by scripts/records_root.rb).
+# When LL_RECORDS_DIR is missing or fails a check, it logs nothing anywhere: no fallback
+# to this repo. scripts/audit-fanout-gate.rb then finds no log line and refuses the run.
 #
 # Privacy posture (hard rules, mirroring the guard's fail-closed stance):
 #   * CODE / PATH evidence ONLY. It logs the tool name and the path/glob the
@@ -24,13 +27,14 @@
 #
 # Pure stdlib Ruby (the repo requires Ruby 3.4); no gems, no network. The
 # examined-*.jsonl detail files are gitignored (local telemetry); the per-run
-# summary (audit-reports/run-log/runs.jsonl) is written by the /audit-run
-# orchestrator, not here, and is safe to commit.
+# summary (audit-reports/run-log/runs.jsonl in the records checkout) is written by the
+# /audit-run orchestrator, not here.
 
 AGENT="${1:-unknown}"
 export AUDIT_LOG_AGENT="$AGENT"
+RECORDS_ROOT_RB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/records_root.rb"
 
-exec ruby -rjson -rtime -rfileutils -e '
+exec ruby -rjson -rtime -rfileutils -r"$RECORDS_ROOT_RB" -e '
   agent = ENV["AUDIT_LOG_AGENT"].to_s
   agent = "unknown" if agent.empty?
 
@@ -52,6 +56,17 @@ exec ruby -rjson -rtime -rfileutils -e '
     sha  = "unknown" if sha.empty?
     root = (`git rev-parse --show-toplevel 2>/dev/null`.strip rescue "")
 
+    # The log lives in the records checkout. No valid checkout: log nothing (the gate
+    # refuses for the missing line), and never write into this repo instead.
+    records, records_problem = RecordsRoot.resolve(forbid: [root])
+    unless records
+      warn "audit-run-logger: not logging (#{records_problem})"
+      exit 0
+    end
+    # Both spellings a finder may use for the records checkout: the resolved path and
+    # the variable as set (it may run through a symlink).
+    records_prefixes = [records, ENV["LL_RECORDS_DIR"].to_s.sub(%r{/+\z}, "")].reject(&:empty?).uniq
+
     # Strip the repo root prefix so logged paths are repo-relative, never absolute
     # machine paths. Deny-by-default: anything still absolute after the strip, or
     # containing a parent-escape, is out-of-repo; record the FACT, not the name (a
@@ -60,6 +75,15 @@ exec ruby -rjson -rtime -rfileutils -e '
     rel = lambda do |p|
       s = p.to_s
       return nil if s.empty?
+      # A read in the records checkout (a finder cross-checking the register) is logged
+      # as records:<path in that checkout>, still relative, never the machine path.
+      records_prefixes.each do |pre|
+        next unless s == pre || s.start_with?(pre + "/")
+        r = s.delete_prefix(pre).delete_prefix("/")
+        return "<non-repo-path>" if r.include?("..")
+        r = "records:" + r
+        return r.length > 300 ? r[0, 300] : r
+      end
       s = s.sub(/\A#{Regexp.escape(root)}\/?/, "") unless root.empty?
       return "<non-repo-path>" if s.start_with?("/") || s.include?("..")
       s.length > 300 ? s[0, 300] : s
@@ -104,14 +128,18 @@ exec ruby -rjson -rtime -rfileutils -e '
       rec["cmd"] = cmd_verb.call(input["command"])
     end
 
-    dir  = File.join(root.empty? ? "." : root, "audit-reports", "run-log")
+    dir  = File.join(records, "audit-reports", "run-log")
     FileUtils.mkdir_p(dir)
     file = File.join(dir, "examined-#{sha[0, 8]}.jsonl")
     File.open(file, "a") { |f| f.puts(JSON.generate(rec)) }
   rescue => e
     # Fail-closed for data: never echo the raw event on error; log only a marker.
     begin
-      dir = File.join((`git rev-parse --show-toplevel 2>/dev/null`.strip rescue "."), "audit-reports", "run-log")
+      # Only into a valid records checkout; with none, give up silently.
+      top = (`git rev-parse --show-toplevel 2>/dev/null`.strip rescue "")
+      records_dir, = RecordsRoot.resolve(forbid: [top])
+      raise "no records checkout" unless records_dir
+      dir = File.join(records_dir, "audit-reports", "run-log")
       FileUtils.mkdir_p(dir)
       File.open(File.join(dir, "logger-errors.jsonl"), "a") do |f|
         f.puts(JSON.generate({ "ts" => (Time.now.utc.iso8601 rescue ""), "agent" => agent, "error" => e.class.to_s }))
