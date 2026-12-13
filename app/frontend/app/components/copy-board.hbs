@@ -58,12 +58,19 @@
       </div>
     {{/if}}
 
+    {{!-- A live region for the lookup of who the copy is for, so "Checking user..." and a failed lookup are announced.
+         The hints below stay out of it: they would be read again each time "Set as home board" is unticked. --}}
+    <div class="copy-board-user-status" role="status">
+      {{#if this.loading}}
+        <p class="md-modal-status md-modal-status--info">{{t "Checking user..." key="checking_user"}}</p>
+      {{else if this.error}}
+        <p class="md-modal-status md-modal-status--error">{{t "User lookup failed, please try again" key="user_lookup_failed"}}
+          <button type="button" class="btn btn-default btn-sm" {{on "click" this.onRetryLookup}}>{{t "Try Again" key="try_again"}}</button>
+        </p>
+      {{/if}}
+    </div>
     {{#if this.loading}}
-      <p class="md-modal-status md-modal-status--info">{{t "Checking user..." key="checking_user"}}</p>
     {{else if this.error}}
-      <p class="md-modal-status md-modal-status--error">{{t "User lookup failed, please try again" key="user_lookup_failed"}}
-        <button type="button" class="btn btn-default btn-sm" {{on "click" (this.ctrlAction "retry_user_lookup")}}>{{t "Try Again" key="try_again"}}</button>
-      </p>
     {{else if this.set_as_home}}
     {{else if this.home_board}}
       <p class="md-modal-hint">{{t "This board is currently the user's home board. Do you want to use the new copy as the user's new home board?" key="copy_home_board"}}</p>

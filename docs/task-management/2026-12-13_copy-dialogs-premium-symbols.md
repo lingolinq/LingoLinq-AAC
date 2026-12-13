@@ -214,3 +214,38 @@ Results:
 - `lint:js:ci`: no new findings. Template lint and eslint on the new tests: clean.
 - Full Ember suite (CI shards, one test build): include 1842 tests, 0 failures, 7 skipped, 5 todo; exclude 4193
   tests, 0 failures, 30 skipped.
+
+## Round 2 reviews (REVIEWED=PR lingolinq/LingoLinq-AAC#1552 at 688511d9151af598a51cac32ff19103a965356c4)
+
+/review-pr: approve with follow-ups. Adversary: ship with follow-ups. Neither found anything that blocks.
+Each finding checked:
+- Tab escaped the dialog during "Checking user...": CONFIRMED and new. The trap in `modal-dialog.js` keyDown
+  counted disabled buttons as its last stop, so Tab from Cancel left the dialog. Fixed for every dialog:
+  `.not(':disabled')` (one line, so the line-anchored `.eslint-todo` rows below it do not move).
+- Try Again dropped keyboard focus: CONFIRMED and new. The button disappears when the lookup starts. Fixed: Try
+  Again hands focus to the dialog's Cancel button, which is always shown and enabled. "Checking user..." and the
+  error line are now a `role="status"` live region, so the retry and its result are announced.
+- The rendered test reached only the plain branch: CONFIRMED. Added a linked-board case (full-set copy and More
+  Options disabled while loading).
+- A hanging lookup: REFUTED as a stuck state. Requests time out (`extras.js:186-190`) and the dialog shows the error
+  with Try Again.
+- Noted, not changed: an error left over from an overlapping lookup for the same pick (no open path makes overlapping
+  lookups now).
+
+Red team on these fixes (adversary-local), and what changed:
+- The first version wrapped the hints in the live region too and focused that region. CONFIRMED problems:
+  - unticking "Set as home board" read the hint again;
+  - after a successful retry, focus could sit on an empty region with a focus ring.
+  Changed: only the loading and error lines are in the region, the hints are back as their own chain (the same
+  lines as before), and focus goes to Cancel.
+- Noted, not changed:
+  - The shared trap does not wrap when focus is on body, or on a control that disabled itself while focused.
+  - The trap's initial focus pass (`modal-dialog.js:75-77`) does not skip disabled controls.
+  Both were already there before this PR, and both are app-wide.
+
+Results:
+- Each new test fails when its fix is removed: trap filter dropped, Cancel focus dropped, linked bindings dropped.
+- Files restored with cmp after each mutation.
+- Full suite on the trap change: include 1842 tests, 0 failures; exclude 4196, 0 failures.
+- Final full suite on the finished code: include 1842 tests, 0 failures; exclude 4196, 0 failures. The new
+  rendered tests take about 200 ms each under full load.

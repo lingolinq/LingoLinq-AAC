@@ -35,6 +35,15 @@ export default Component.extend({
     this.onClose = function() { self.send('close'); };
     this.onOpening = function() { self.send('opening'); };
     this.onClosing = function() { self.send('closing'); };
+    // Try Again disappears once the lookup starts, which would drop keyboard focus to the page behind the dialog:
+    // hand it to the dialog's Cancel button, which is always there and enabled (copy-board.hbs footer). The live
+    // status region announces "Checking user..." and the result.
+    this.onRetryLookup = function(evt) {
+      const dialog = evt && evt.currentTarget && evt.currentTarget.closest && evt.currentTarget.closest('.modal-content');
+      const cancel = dialog && dialog.querySelector('.md-modal-footer .md-modal-btn--cancel');
+      self.send('retry_user_lookup');
+      if (cancel) { cancel.focus(); }
+    };
     this.ctrlAction = function(actionName) {
       var bound = Array.prototype.slice.call(arguments, 1);
       return function() {
