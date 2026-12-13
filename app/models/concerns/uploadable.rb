@@ -27,7 +27,10 @@ module Uploadable
   SHRINK_MAX_SIDE = 1024
   JPEG_MAX_SIDE = 16_384 # decoded with a jpeg:size hint, so the cost stays small
   STILL_PIXEL_BUDGET = 24_000_000
-  GIF_PIXEL_BUDGET = 12_000_000 # all frames
+  GIF_PIXEL_BUDGET = 12_000_000 # frames x the full canvas, which -coalesce draws every frame at
+  # identify -ping still builds a structure per frame (measured 2026-12-12: 3 GB for a 1.5 MB GIF of 100,000
+  # 1x1 frames), so the header read stops after this many; a picture with more is over budget.
+  MAX_HEADER_FRAMES = 300
 
   PROTECTED_IMAGE_URL_MATCHER = /\/api\/v1\/users\/.+\/protected_image/
 
@@ -462,8 +465,10 @@ module Uploadable
     gif = header[:format] == 'GIF'
     return(gif ? :keep_outside : :too_large) unless decode_affordable?(header)
     out = "#{file.path}-shrunk.#{gif ? 'gif' : header[:format].downcase}"
-    ImageMagickRunner.run(*shrink_args(file.path, header, out, SHRINK_MAX_SIDE))
-    unless File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
+    # A run that fails can still leave a partial file (a GIF cut short past ImageMagick's limits): only a
+    # run that succeeded counts.
+    ran = ImageMagickRunner.run(*shrink_args(file.path, header, out, SHRINK_MAX_SIDE))
+    unless ran && File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
       return gif ? :keep_outside : :too_large
     end
     replace_file_contents!(file, out)
@@ -486,8 +491,8 @@ module Uploadable
     STAND_IN_SIDES.each do |side|
       out = "#{path}-stand-in-#{side}.#{header[:format].downcase}"
       begin
-        ImageMagickRunner.run(*shrink_args(path, header, out, side, stand_in: true))
-        if File.exist?(out) && File.size(out) > 0 && File.size(out) <= DATA_URI_STORE_MAX_BYTES
+        ran = ImageMagickRunner.run(*shrink_args(path, header, out, side, stand_in: true))
+        if ran && File.exist?(out) && File.size(out) > 0 && File.size(out) <= DATA_URI_STORE_MAX_BYTES
           size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{out}[0]").to_s.match(/\A(\d+) (\d+)/)
           return [File.binread(out), size && size[1].to_i, size && size[2].to_i]
         end
@@ -498,21 +503,32 @@ module Uploadable
     nil
   end
 
-  # identify -ping reads the header only and decodes nothing: format, first-frame size and pixels over all
-  # frames, or nil when it is not a picture ImageMagick knows.
+  # identify -ping reads headers and decodes nothing, for at most MAX_HEADER_FRAMES + 1 frames: format,
+  # first-frame size, canvas size, frame count, and whether a JPEG is progressive. nil when it is not a
+  # picture ImageMagick knows.
   def picture_header(path)
-    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h\n", path).to_s.lines.map(&:split).select { |f| f.length == 3 }
+    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h %W %H %[interlace]\n", "#{path}[0-#{MAX_HEADER_FRAMES}]").to_s.lines.map(&:split).select { |f| f.length == 6 }
     return nil if frames.empty?
-    {format: frames[0][0].upcase, width: frames[0][1].to_i, height: frames[0][2].to_i,
-     pixels: frames.sum { |f| f[1].to_i * f[2].to_i }}
+    first = frames[0]
+    {format: first[0].upcase, width: first[1].to_i, height: first[2].to_i,
+     canvas: [first[1].to_i, first[3].to_i].max * [first[2].to_i, first[4].to_i].max,
+     frames: frames.length, progressive: first[0].upcase == 'JPEG' && first[5].to_s.upcase != 'NONE'}
   end
 
-  # Whether decoding it stays within the measured memory budgets above.
+  # Whether decoding it stays within the measured memory budgets above. A progressive JPEG gets the still
+  # budget: libjpeg keeps full-size buffers for it whatever the size hint.
   def decode_affordable?(header)
     case header[:format]
-    when 'GIF' then header[:pixels] <= GIF_PIXEL_BUDGET
-    when 'JPEG' then header[:width] <= JPEG_MAX_SIDE && header[:height] <= JPEG_MAX_SIDE
-    else header[:width] * header[:height] <= STILL_PIXEL_BUDGET
+    when 'GIF'
+      header[:frames] <= MAX_HEADER_FRAMES && header[:frames] * header[:canvas] <= GIF_PIXEL_BUDGET
+    when 'JPEG'
+      if header[:progressive]
+        header[:width] * header[:height] <= STILL_PIXEL_BUDGET
+      else
+        header[:width] <= JPEG_MAX_SIDE && header[:height] <= JPEG_MAX_SIDE
+      end
+    else
+      header[:width] * header[:height] <= STILL_PIXEL_BUDGET
     end
   end
 

@@ -1700,6 +1700,52 @@ describe Uploadable, :type => :model do
         expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
       end
 
+      # Second adversarial review of F6: the decode guard itself must stay bounded, and only a run that
+      # succeeded may replace the picture.
+      def shrink_file(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        File.open(path, 'r+b')
+      end
+
+      it "reads the header of at most a bounded number of frames, and treats more as over budget" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        file = shrink_file('many.gif', '-size', '4x4', 'xc:red', '-duplicate', (Uploadable::MAX_HEADER_FRAMES + 9).to_s, '-delay', '5')
+        expect(ImageMagickRunner).to receive(:capture).with('identify', '-ping', '-format', anything, "#{file.path}[0-#{Uploadable::MAX_HEADER_FRAMES}]").and_call_original
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+      end
+
+      it "budgets a GIF on its full canvas, which every frame is drawn at" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        # two 1x1 frames on a 4000x4000 canvas: 32 MP once coalesced
+        file = shrink_file('canvas.gif', '-page', '4000x4000+0+0', '-size', '1x1', 'xc:red', 'xc:blue')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+      end
+
+      it "holds a progressive JPEG to the still-picture budget, and lets a baseline one through" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        progressive = shrink_file('prog.jpg', '-size', '5000x5000', 'gradient:red-blue', '-interlace', 'JPEG', '-quality', '85')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, progressive)).to eq(:too_large)
+        RSpec::Mocks.space.proxy_for(ImageMagickRunner).reset
+        baseline = shrink_file('base.jpg', '-size', '5000x5000', 'gradient:red-blue', '-quality', '85')
+        expect(bi.send(:shrink_large_picture!, baseline)).to eq(:shrunk)
+      end
+
+      it "does not keep a partial file from a run that failed" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        file = shrink_file('anim.gif', '-size', '40x40', 'xc:red', 'xc:blue', '-delay', '5')
+        original = File.binread(file.path)
+        allow(ImageMagickRunner).to receive(:run) { |*args| File.binwrite(args.last, 'GIF89a-cut'); false }
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+        expect(File.binread(file.path)).to eq(original)
+        still = shrink_file('photo.png', '-size', '40x40', 'xc:red')
+        expect(bi.send(:shrink_large_picture!, still)).to eq(:too_large)
+        expect(bi.send(:shrunk_stand_in, still)).to eq(nil)
+      end
+
       it "starts over when the picture gets a new address" do
         bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg', 'upload_rejection_reason' => 'too_large'})
         bi.process({'url' => 'https://pics.example.com/other.jpg'}, {user: u})

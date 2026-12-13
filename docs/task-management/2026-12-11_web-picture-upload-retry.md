@@ -278,3 +278,31 @@ the outside address. NOT verified: production's libcurl version (bookworm, belie
 - RSpec: related set 406 examples, 0 failures, 4 pending (existing). Falsified one at a time: no stand-in (3 red),
   budget ignored (1), GIF allowed (1), fit unchecked (1), one size only (1). Unit 3's tile message, falsified in its
   own build: with the check off, exactly its new test fails.
+
+## Third adversarial review (units 1-4, at 317724ae4): verified before fixing
+
+Each finding checked myself first (Traci asked, 2026-12-12). Production's ImageMagick limits are lower than the
+investigation measured: `config/initializers/imagemagick_limits.rb` sets memory 64 MiB, map 128 MiB, 1 thread (my
+investigation used 256/512 and missed this file).
+
+| Finding | Verified | Reachable | Done |
+|---|---|---|---|
+| High: `identify -ping` reads every frame | Measured: 2.99 GB for a 1.5 MB GIF of 100,000 frames | Any signed-in user, a GIF over 5 MB | Fixed, unit (a) |
+| High: progressive JPEG with the size hint | Measured (details recorded privately) | Any signed-in user | Closed for progressive files, unit (a) |
+| Medium: GIF budget ignores the canvas; a failed run's partial file kept | By reading my code (run result unused; `-coalesce` draws at canvas size) | Crafted or heavily optimised GIFs | Fixed, unit (a) |
+| Low: the stand-in becomes the permanent picture | By trace (`retry_upload_source` prefers the copy) | After a storage failure | Unit (c) |
+| Low: "Use one under 10 MB" wrong for pixel and SVG cases | By trace | Uncommon | Unit (b); Traci chose two messages |
+| Low: retries continue after too large / keep-outside | By trace (markers not cleared) | After a first retriable failure | Unit (b) |
+| Low: migration lock timeout; invalid index skipped on re-run | Plausible only | Prod has no real users; no repo migration sets one | Not fixed (very unlikely) |
+
+Also corrected: a second unrelated `db/schema.rb` line (the supervisor index) had been re-printed; restored.
+
+## Unit (a): bounded header read, progressive JPEGs, canvas budget, failed runs
+
+- `picture_header` reads `[0-300]` (`MAX_HEADER_FRAMES`); more frames are over budget. Measured: a bounded read of the
+  100,000-frame GIF costs 12.9 MB.
+- A progressive JPEG (`%[interlace]`) gets the 24 MP still budget. A GIF is budgeted on frames × full canvas.
+- A shrink or stand-in counts only when `ImageMagickRunner.run` returned true.
+- RSpec: related set 416 examples, 0 failures, 4 pending. Falsified one at a time: unbounded header read, no frame
+  limit, canvas ignored, progressive not budgeted, failed run accepted, failed stand-in run accepted: each turns
+  exactly its new test red.
