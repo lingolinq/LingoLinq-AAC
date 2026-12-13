@@ -135,8 +135,14 @@ Session 2 (2026-12-12, `553b213fa`, still NOT built):
     step). F8 Medium: route wiring and the Basic path untested (route tests calling `activate`). F9 Low: the 1 s timer
     has no owner guard. F10 Low: until #1538, 2 minutes everywhere; no idle stop.
 
-Remaining, in order: Traci's answers on F3 and F5; then fix F1-F8 with red tests first; one build, targeted runs,
-mutants, lint; a second adversarial round.
+Traci's decisions on the review (2026-12-12):
+- F3: dwell and scanning users never get an in-place update; a changed board shows the next time they open it or hop to
+  it. Touch users keep the between-taps update, which also waits while a finger is down or a modal is open.
+- F5: the up-to-1 s check waits only when the person arrives at the board pages from elsewhere; folder hops never wait
+  (the 2026-11-29 rule holds). Also skip the wait when the cached copy is newer than the last answer.
+
+Remaining, in order: fix F1-F8 with red tests first (F3 and F5 as decided above); one build, targeted runs, mutants,
+lint; a second adversarial round.
 
 Old list (steps 1-5, done):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
