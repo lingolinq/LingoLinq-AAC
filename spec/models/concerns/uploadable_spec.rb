@@ -182,6 +182,20 @@ describe Uploadable, :type => :model do
         expect(bi.remote_upload_params(true)[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
       end
 
+      # A picture picked by web address is posted twice to one key: the browser's copy first, then the server's own
+      # download (upload_success keeps the web address as pending_url, and check_for_pending queues the fetch), which
+      # can be shrunk or newer. Only the server's copy is final, so only it is cached for a year.
+      it "leaves it off the browser's form while a web address is still to be fetched, and puts it on the server's post" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'pending_url' => 'http://www.example.com/pic.png'})
+        expect(bi.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+
+        allow(Uploader).to receive(:client_uploads_configured?).and_return(true)
+        body = nil
+        expect(Typhoeus).to receive(:post) { |url, opts| body = opts[:body]; OpenStruct.new(success?: true) }
+        bi.upload_to_remote("data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACyAgCdASoCAAEALmk0mk0iIiIiIgBoSygABc6zbAAA/v56QAAAAA==")
+        expect(body && body['Cache-Control']).to eq('public, max-age=31536000, immutable')
+      end
+
       # A replaced sound or video is stored again at its old key (MediaObject#release_stored_file), so a
       # long immutable cache would keep serving the old file
       it "leaves sounds and videos without it" do

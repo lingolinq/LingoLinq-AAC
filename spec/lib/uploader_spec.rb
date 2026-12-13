@@ -308,8 +308,8 @@ describe Uploader do
       end
     end
 
-    # Pictures are stored at keys that are never written with different bytes, so their form asks S3 to store a
-    # one-year Cache-Control. The policy must carry the same condition, or S3 refuses the field.
+    # A picture's final copy asks S3 to store a one-year Cache-Control (Uploadable#remote_upload_params decides
+    # which write is final). The policy must carry the same condition, or S3 refuses the field.
     it "adds a one-year immutable Cache-Control only when asked" do
       res = Uploader.remote_upload_params("images/1/2/1_2-abc.png", "image/png", immutable: true)
       expect(res[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')

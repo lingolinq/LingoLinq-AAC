@@ -25,7 +25,14 @@ LEARNINGS consulted: grepped `LEARNINGS.md` and `learnings-archive/` for cache-c
    (`media_object.rb:99-111`); the next `full_filename` call rebuilds the SAME key from the same id and created_at, so
    a replaced video or sound can land at its old address. CONFIRMED. `ButtonImage` includes only `Uploadable`
    (`button_image.rb:4`), and no other code deletes or resets `full_filename` (grep). CONFIRMED.
-   Remaining picture rewrites, all rated unlikely: the sanitized-SVG rewrite at the same key
+   **Correction after the adversarial review (Rule 0.10):** a picture picked by WEB ADDRESS is posted twice to the
+   same key by design. The browser uploads its copy, then `upload_success` keeps the address as `pending_url`
+   (`app/controllers/concerns/remote_uploader.rb:36` clears only `data:video`), and the save's `check_for_pending`
+   (`uploadable.rb:128-133`) queues the server's own download, which posts to the same `full_filename`
+   (`spec/controllers/api/images_controller_spec.rb:93-113` pins this). The server copy can differ: a 5 to 20 MB
+   picture is shrunk to 1024 px, and the address may change before a delayed or retried fetch. CONFIRMED. So "a
+   picture's key is never rewritten" was false for this path; the rule is "only a key's FINAL write gets the header".
+   Other picture rewrites, all rated unlikely: the sanitized-SVG rewrite at the same key
    (`uploadable.rb:869-885`, only for bytes that sniff as SVG under a non-SVG type, and it posts with the same header),
    a second POST inside the form's 1 h life before `upload_success`, and the weekly raster re-run (same source bytes).
 
@@ -35,6 +42,23 @@ Option A from the investigation: the long header on picture keys only (`file_typ
 form, server posts, the raster copy and the sanitized rewrite). Sounds and videos are left out because of fact 3.
 Their converted files (MediaConvert outputs, never reused) could get it later through a copy step: follow-up.
 Existing objects keep their headers (S3 sets metadata at write time); a backfill is a separate decision.
+
+Refined after review: the header goes only on a picture's final write. While a web-address `pending_url` is set,
+the form is the browser's provisional copy and gets none; `upload_to_remote` clears `pending_url` before it posts
+(`uploadable.rb:276-278`), so the server's copy, the raster copy and every device upload carry it.
+
+## Review (adversary, 2026-12-13, reviewed 1f26da73a): ship with changes, nothing Critical or High
+
+- Medium, fixed here: the web-address double write above (red test first, then the `pending_url` condition).
+- Comments that said a picture's key is "never written again" corrected (`lib/uploader.rb`, `uploadable.rb`,
+  `spec/lib/uploader_spec.rb`).
+- Low, documented: S3 keeps the header with the object, so reverting the code does not remove it, and an object
+  written with it must never be rewritten in place (noted at `Uploader::IMMUTABLE_CACHE_CONTROL`).
+- Low, follow-up: a deleted picture can stay on the CDN up to the cache policy's maximum TTL (`invalidate_cdn` has no
+  live callers). The CloudFront TTLs are Scot's to confirm.
+- Medium, follow-up, pre-existing and not caused here: an account deletion's sweep covers sounds and videos by user
+  but not uploaded pictures. Issue draft for the PR body.
+- Low, test gap: closed by the new example, which also asserts the server's `Typhoeus.post` body carries the header.
 
 ## Progress
 
@@ -51,3 +75,6 @@ Existing objects keep their headers (S3 sets metadata at write time); a backfill
   video, beta-feedback recording, remote uploader, media object, images/sounds/videos controllers).
 - Mutants, each caught: header always on (2 failures), header on all media (1), header on none (1). Restored, `cmp`
   clean.
+- Round 2 change: red first (the browser-form example failed: header present), then the condition. 652 examples,
+  0 failures, 4 pending on the same spec set. Mutant: dropping the `pending_url` condition fails the new example
+  (1 of 3); restored, `cmp` clean.
