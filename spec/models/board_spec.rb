@@ -2581,6 +2581,93 @@ describe Board, :type => :model do
         b.reload
         expect(b.board_downstream_button_set).not_to eq(nil)
       end
+
+      context "an existing board whose buttonset is missing" do
+        # As the signup job leaves a fresh set copy: no buttonset yet (its build went to :slow).
+        let(:owner) { User.create }
+        let(:board) do
+          b = Board.create(:user => owner, :settings => {'name' => "liked copy", 'buttons' => [{'id' => 1, 'label' => "hi"}]})
+          Worker.process_queues
+          b.reload
+          BoardDownstreamButtonSet.where(:board_id => b.id).delete_all
+          b.settings.delete('board_downstream_button_set_id')
+          b.save_without_post_processing
+          b.reload
+          expect(b.board_downstream_button_set).to eq(nil)
+          b
+        end
+
+        # Records the transaction depth of every build. Each example already runs inside one transaction, so
+        # the depth outside any save is the example's own; a build inside the save's transaction is one deeper,
+        # and whatever it writes (the owner's row, sharing.rb expire_deep_shared_lists!) stays locked until then.
+        def record_build_depths
+          depths = []
+          allow(BoardDownstreamButtonSet).to receive(:update_for).and_wrap_original do |original, *args|
+            depths << Board.connection.open_transactions
+            original.call(*args)
+          end
+          depths
+        end
+
+        it "builds it after the save's transaction commits, not inside it, when the board is liked" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          board.star!(owner, true)
+          expect(depths).not_to be_empty
+          expect(depths).to all(eq(outside_depth))
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "builds it after the save's transaction commits, not inside it, on an ordinary edit" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          board.settings['name'] = "renamed copy"
+          board.save
+          expect(depths).not_to be_empty
+          expect(depths).to all(eq(outside_depth))
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "still builds it on a save that changes nothing" do
+          board
+          depths = record_build_depths
+          board.save
+          expect(depths.length).to eq(1)
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "builds it once, after an outer transaction commits" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          Board.transaction do
+            board.settings['name'] = "renamed copy"
+            board.save
+            board.settings['name'] = "renamed again"
+            board.save
+            expect(depths).to eq([])
+          end
+          expect(depths).to eq([outside_depth])
+        end
+
+        it "does not build it when the save is rolled back, and builds it on the next save" do
+          board
+          depths = record_build_depths
+          Board.transaction do
+            board.settings['name'] = "renamed copy"
+            board.save
+            raise ActiveRecord::Rollback
+          end
+          expect(depths).to eq([])
+          board.save
+          expect(depths.length).to eq(1)
+        end
+      end
     end
 
     it "should search for a better default icon if the default icon is being used" do
