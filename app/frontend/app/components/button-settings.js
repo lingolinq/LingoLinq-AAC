@@ -96,7 +96,7 @@ export default Component.extend({
         var value = event && event.target ? event.target[targetProp] : undefined;
         self.send(actionName, value);
       };
-    });
+    }); this.set('languageWord', language_word_handler(this)); // the Language tab's inputs (utils/button_translations.js)
   },
 
   didInsertElement() {
@@ -115,7 +115,7 @@ export default Component.extend({
     this.set('last_values', null);
     this.set('safe_search', true);
     this.set('model', button);
-    button.set('translations_hash', this.get('board').translations_for_button(button.id));
+    button.set('translations_hash', translations_at_open(this.get('board').translations_for_button(button.id), button.get('translations_hash'))); // keeps words from earlier visits
     this.set('handle_updates', true); this.set('label_at_open', button.get('label'));
     this.set('fresh_picture_url', null);
     contentGrabbers.setup(button, this);
@@ -278,7 +278,7 @@ export default Component.extend({
       this.set('model.rules', editManager.parse_rules(this.get('rules_string')));
     }
     if(this.get('model.translations')) {
-      this.get('model.translations').forEach(function(trans) {
+      var button = this.get('model'); this.get('model.translations').forEach(function(trans) { // what is built here goes into the hash too (utils/button_translations.js)
         var hash = emberGet(trans, 'inflections_hash');
         if(hash) {
           var any_set = false;
@@ -290,13 +290,13 @@ export default Component.extend({
             }
           }
           if(any_set) {
-            emberSet(trans, 'inflections', list);
+            emberSet(trans, 'inflections', list); remember_word(button, emberGet(trans, 'code'), 'inflections', list);
           } else {
-            emberSet(trans, 'inflections', null);
+            emberSet(trans, 'inflections', null); remember_word(button, emberGet(trans, 'code'), 'inflections', null);
           }
         }
         if(emberGet(trans, 'rules_string')) {
-          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string')));
+          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string'))); remember_word(button, emberGet(trans, 'code'), 'rules', emberGet(trans, 'rules'));
         }
         delete trans['rules_string'];
         delete trans['inflections_hash'];
@@ -1737,5 +1737,5 @@ export default Component.extend({
 });
 
 import backend_user_id from '../utils/backend_user_id';
-import { person_picture_pending } from '../utils/pending_media';
+import { person_picture_pending } from '../utils/pending_media'; import { language_word_handler, remember_word, translations_at_open } from '../utils/button_translations';
 import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit';
