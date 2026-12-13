@@ -756,6 +756,10 @@ export default Component.extend({
   _sentTimer: null,
 
   _confirmSent(onSuccess) {
+    if (this.get('isOpen') === false) { // closed while sending: nobody sees "Sent", and a later close could shut it once reopened
+      onSuccess();
+      return;
+    }
     this.set('sentConfirmation', true);
     const waiting = sentWaiter.beginAsync(); // settled() in tests waits for the close, so it never lands in a later test
     this._sentTimer = { waiting: waiting, handle: setTimeout(() => {
@@ -776,7 +780,7 @@ export default Component.extend({
 
   // The drawer is hidden, not destroyed, and passes whether it is open (@isOpen, templates/application.hbs). However it
   // was closed (Hide, the chevron, the drawer tab), a close still pending would shut it again once it is reopened, so
-  // closing it ends the confirmation. The modal and the page pass no @isOpen: closing them destroys the form.
+  // closing it ends the confirmation (_confirmSent starts none while it is closed). The modal and the page pass no @isOpen: closing them destroys the form.
   didUpdateAttrs() {
     this._super(...arguments);
     if (this.get('isOpen') === false && this._stopSentTimer()) {

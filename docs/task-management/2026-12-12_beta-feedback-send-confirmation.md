@@ -137,3 +137,29 @@ All `beta feedback` tests pass in timing-strict mode: 31 of 31.
   balance in every path, the tests' fidelity, i18n, the `.eslint-todo` rows, and Rule #0 item 7 (new selectors only).
 
 All `beta feedback` tests pass in timing-strict mode: 31 of 31.
+
+## Third adversary review: the fix commit `564bf298c` (2026-12-12)
+
+Run with `/adversary-review-local` on that commit alone, after merging `develop`. A `@codex review` of the whole PR was
+requested at the same time.
+
+- **CONFIRMED, Low. A send that finished after the drawer was closed still started the "Sent" close.** Hide is not
+  disabled while sending (`beta-feedback-form.hbs:172`), and `_confirmSent` started the 1.5 s timer whether the drawer
+  was open or not. Closing the drawer during a slow upload, then reopening it within 1.5 s of the send finishing,
+  showed "Sent" and shut the drawer by itself. The cancel in `didUpdateAttrs` runs only when the drawer goes from open
+  to closed, so it never saw this timer. On develop the close ran at once and did nothing to a closed drawer. **Fixed:**
+  `_confirmSent` calls the close at once when `@isOpen` is false, as develop did. Test "a send that finishes after the
+  drawer was closed does not shut it once reopened": red before the fix (the timer shut the reopened drawer after
+  1.6 s), green after.
+- **CONFIRMED, Low, mostly pre-existing. Going to a board within 1.5 s of Send leaves `betaFeedbackDrawerOpen` true.**
+  The drawer is unmounted on board pages, `willDestroy` cancels the close, and the flag stays set, so the drawer is
+  open on the next page that shows it. Going to a board with the drawer open has always left the flag set on develop;
+  nothing resets it on a route change. Not fixed: no harm beyond an open drawer, and the fix belongs with that older
+  behaviour.
+- **Checked and clean:** the modal (`beta-feedback-modal.hbs`) and signed-out page (`templates/beta-feedback.hbs`)
+  pass no `@isOpen`, so they keep the timer; `didUpdateAttrs` fires on a change to `@isOpen` alone; waiter balance in
+  every path; the toast and the clearing of the form run before `_confirmSent`, so a cancelled close loses neither;
+  the replaced Hide-only test was a real change of specification.
+
+All `beta feedback` tests pass in timing-strict mode: 32 of 32. `lint:js:ci` shows the same 11 local-only findings as
+develop, none in these files.

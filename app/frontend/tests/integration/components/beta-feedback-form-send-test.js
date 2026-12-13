@@ -149,4 +149,26 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
     assert.false(sendButton(element).disabled);
   });
+
+  test('a send that finishes after the drawer was closed does not shut it once reopened', async function(assert) {
+    var context = this;
+    var answer = RSVP.defer();
+    this.owner.lookup('service:persistence').ajax = function() { return answer.promise; };
+    this.set('open', true);
+    this.set('onSubmitSuccess', function() { context.set('open', false); }); // as the drawer's caller does
+    await render(hbs`<BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.open}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
+    var element = this.element;
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
+    context.set('open', false); // closed while it still says Sending (Hide is not disabled then)
+    answer.resolve({});
+    await waitUntil(function() { return sendLabel(element) !== labels.sending(); }, { timeout: 2000 });
+    context.set('open', true); // reopened straight after the send finished
+    await clicking; // settles once no close is pending: at once with the fix, after the 1.5 s timer without it
+
+    assert.true(context.get('open'), 'the reopened drawer stays open');
+    assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
+  });
 });
