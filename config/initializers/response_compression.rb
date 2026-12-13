@@ -3,10 +3,10 @@
 # (app/frontend/app/utils/board_set_entry.js). Precompiled assets are already served gzipped by
 # ActionDispatch::Static, and Rack::Deflater leaves any response that has a content-encoding alone.
 #
-# Placed before Rack::ConditionalGet (so also before Rack::ETag): gzip stamps the current time into its output when
-# there is no Last-Modified header (rack/deflater.rb), so an ETag computed below Deflater would change on every
-# request and clients would never get a 304. Here the ETag is computed on the uncompressed body and a 304 is decided
-# before anything is compressed.
+# Placed before Rack::ConditionalGet (so also before Rack::ETag): Rack::ETag only tags a body it can read whole
+# (rack/etag.rb, `to_ary`), and Deflater's gzip body is a stream, so below Deflater there would be no ETag at all and
+# clients would never get a 304. Here the ETag is computed on the uncompressed body and a 304 is decided before
+# anything is compressed.
 module ResponseCompression
   # Text types only: images, PDFs, OBF zips and recordings are already compressed.
   COMPRESSIBLE_TYPES = %w[
@@ -19,9 +19,11 @@ module ResponseCompression
     image/svg+xml
   ].freeze
 
-  # Responses that carry credentials (config/routes.rb: token, oauth2, auth, saml) are not compressed: a compressed
-  # body that mixes a secret with attacker-chosen text can give the secret away by its length (BREACH). They are small.
-  CREDENTIAL_PATH = %r{\A/(token\b|oauth2/|auth/|saml/|api/v1/(token|auth)(/|\z|_))}
+  # Responses that carry credentials are not compressed: a compressed body that mixes a secret with attacker-chosen
+  # text can give the secret away by its length (BREACH). They are small. config/routes.rb: token, wait/token,
+  # oauth2, auth, saml, api/v1/token*, api/v1/auth, a user's valet_credentials (a password), and the cookie-protected
+  # Resque admin pages under /jobby.
+  CREDENTIAL_PATH = %r{\A/(token\b|wait/token\b|oauth2/|auth/|saml/|jobby(/|\z)|api/v1/(token|auth)(/|\z|_)|api/v1/users/[^/]+/valet_credentials\b)}
 
   def self.compress?(env)
     !CREDENTIAL_PATH.match?(env['PATH_INFO'].to_s)

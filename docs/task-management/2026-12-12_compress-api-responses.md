@@ -35,11 +35,12 @@ Infra/deploy config, so `/fix-proposal` and dual review apply.
   by its length (BREACH). Excluded by path, as defence in depth; they are small, so nothing is lost.
 
 (c) Cross-file claims the fix relies on.
-- CONFIRMED `deflater.rb:68-70, 102`: with no `Last-Modified` header, the gzip header carries the current time, so the
-  compressed bytes differ per request. If Deflater sat below `Rack::ETag` (plain `middleware.use`), the ETag would be
-  computed on those bytes and change every time, breaking the 304s the client relies on (staging: 143 of 249
-  `board_revisions` answers were 304s, 2026-11-01..12-12). So it is inserted BEFORE `Rack::ConditionalGet`: the ETag is
-  computed on the uncompressed body and a 304 is decided before compression.
+- CONFIRMED (corrected by the review): `Rack::ETag` only tags a body it can read whole (`rack/etag.rb:31`, `to_ary`),
+  and Deflater's gzip body is a stream (`deflater.rb:99`). If Deflater sat below `Rack::ETag` (plain `middleware.use`),
+  responses would carry no ETag at all, breaking the 304s the client relies on (staging: 143 of 249 `board_revisions`
+  answers were 304s, 2026-11-01..12-12). So it is inserted BEFORE `Rack::ConditionalGet`: the ETag is computed on the
+  uncompressed body and a 304 is decided before compression. (The first draft said the ETag would change on every
+  request because gzip stamps the time; the effect, no 304s, is the same, the cause was not.)
 - CONFIRMED `deflater.rb:58-61`: it adds `Vary: Accept-Encoding`; caches keep the two forms apart.
 
 ## Proposal
@@ -79,3 +80,18 @@ Mutants: no middleware; `middleware.use` (below ETag); no `:if`.
   text/plain 429). It now uses a fresh in-memory throttle store, as `spec/features/throttling_spec.rb` does.
 - Runs: `spec/requests`, `spec/routing`, `spec/lib/offline_shell_spec.rb`, `spec/controllers/session_controller_spec.rb`,
   `spec/controllers/boards_controller_spec.rb`, `spec/features/throttling_spec.rb`: 321 examples, 0 failures, 2 pending.
+
+## Adversarial review (2026-12-12) and what changed
+
+Verdict: ship, four Low (report `/tmp/claude-1000/s/909682524579/scratchpad/adversary-compress.md`, may be cleared).
+- **F2, credential paths incomplete:** `/wait/token` (an access token, `session_controller.rb` `token_wait`),
+  `/api/v1/users/:id/valet_credentials` (a password, `users_controller.rb:47-51`) and the cookie-protected Resque
+  admin pages under `/jobby` were still compressed. Added to `CREDENTIAL_PATH`, with a table-driven spec over 22
+  paths (14 skipped, 8 look-alikes compressed). Against the old pattern exactly those 4 examples fail.
+- **F3, wrong stated cause:** fixed in the initializer comment, this log and the lesson (see the fact sheet).
+- **F1, accepted:** a client that refuses both gzip and identity (`Accept-Encoding: identity;q=0`) gets Rack's 406
+  after the controller ran (a write still happens). No browser, WebView or native shell sends that; scanners might.
+- **F4, follow-up:** `/locales/*.json` (en.json is about 600 KB) is a static file served by `ActionDispatch::Static`
+  above Deflater, which only serves precompressed text, JS and SVG, so the locale file still loads uncompressed on a
+  first visit. Options: precompress locale files at build and widen Static's types, or move Deflater above Static.
+- Runs: the spec 28/28; mutants as before plus the old pattern.

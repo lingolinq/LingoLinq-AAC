@@ -58,6 +58,19 @@ describe "Response compression", type: :request do
     end
   end
 
+  # Every route that returns a token, password or admin page, and look-alikes that must still be compressed.
+  { '/token' => false, '/wait/token' => false, '/oauth2/token' => false, '/oauth2/token/login' => false,
+    '/auth/google/start' => false, '/auth/lookup' => false, '/saml/consume' => false, '/saml/tmp_token' => false,
+    '/api/v1/token/refresh' => false, '/api/v1/token_check' => false, '/api/v1/auth/admin' => false,
+    '/api/v1/users/1_2/valet_credentials' => false, '/jobby' => false, '/jobby/overview' => false,
+    '/api/v1/users/self' => true, '/api/v1/users/1_2/board_revisions' => true, '/api/v1/boards/a/b/tree' => true,
+    '/tokens' => true, '/authors' => true, '/api/v1/tokenizer' => true, '/jobbyist' => true, '/sms_consent/abc' => true
+  }.each do |path, compress|
+    it "#{compress ? 'compresses' : 'does not compress'} #{path}" do
+      expect(ResponseCompression.compress?('PATH_INFO' => path)).to eq(compress)
+    end
+  end
+
   describe "configuration" do
     let(:entry) { Rails.application.middleware.middlewares.detect { |m| m.klass == Rack::Deflater } }
 
