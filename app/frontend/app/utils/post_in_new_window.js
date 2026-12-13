@@ -6,8 +6,9 @@
 // eval_pdf_export); the server reads params['access_token'] from the body as it did from the query
 // (app/controllers/application_controller.rb:154).
 //
-// Keep `url` relative to the app: a page served from file:// (Cordova) sends Origin: null with a form
-// POST, and Rails refuses that origin before its null_session strategy runs.
+// Rails refuses a form POST whose Origin is "null" (a file:// page, or Referrer-Policy no-referrer) before
+// its null_session strategy runs, so this suits pages served from the app's own origin. It does not make
+// the Cordova apps work: there a relative url resolves to file:// (that was already so with the old GET).
 export default function post_in_new_window(url, fields) {
   var form = document.createElement('form');
   form.method = 'POST';

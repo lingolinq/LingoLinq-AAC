@@ -78,8 +78,8 @@ Scope: those two paths only. Other URL tokens found while searching are listed u
 - **A (chosen).** Keep `GET /api/v1/token_check`, drop the token from the URL, and pass the kept token to
   the ajax wrapper as a per-request option, `auth_token`. The wrapper sends it as the `Authorization`
   header instead of `request_token`, and does not copy it into `capabilities` (it is not the session's).
-  With no kept token, the URL keeps `access_token=none`, exactly as today (fail closed; same idea as
-  `session.js:250`). Server unchanged (`session_controller.rb:602` already handles header-only).
+  With no kept token, nothing is sent and the code screen shows its error (changed after the proposal
+  review, below). Server unchanged (`session_controller.rb:602` already handles header-only).
 - **B.** POST the token and code in a body to a new `post 'api/v1/token_check'` route. Keeps the server's
   "params win" semantics with no wrapper change, and moves the 2FA code out of the URL too. Rejected: a
   new method on an auth endpoint, and the wrapper retries a timed-out GET twice but a POST once
@@ -112,9 +112,76 @@ Scope: those two paths only. Other URL tokens found while searching are listed u
 - 2FA (new, through the real `$.ajax` wrapper with `$.realAjax` stubbed and another token in
   `capabilities`): the request URL has no `access_token`, and `Authorization` is `Bearer <kept token>`.
   Fails if `confirm_2fa` stops passing `auth_token`, or the wrapper ignores it, or the URL token returns.
-- 2FA (new): with no kept token the URL still says `access_token=none`.
+- 2FA (new): with no kept token nothing is sent and the screen shows the error.
 - Wrapper (new): `auth_token` becomes the header and leaves `capabilities.access_token` alone.
 - 2FA (existing, assertion changed with Scot's approval 2026-12-13): the URL no longer carries the token.
 - Eval PDF (new): the action submits a POST form to `/api/v1/logs/:id/eval_pdf` with an `access_token`
   field and no token in the action URL. Fails if the old `window_open` returns.
 - RSpec (new): `POST eval_pdf` with the token in the body is authenticated; the GET route still is.
+
+## Proposal review (red team, 2026-12-13)
+
+No blockers. Applied:
+
+- **No kept token: send nothing.** `access_token=none` does not fail closed here: the server treats
+  `none` as missing (`application_controller.rb:156`) and falls back to the header, which the wrapper
+  fills with the session's token, so the code would be checked (and a failure counted) on that device.
+  Unreachable in practice (`lib/json_api/token.rb:6` always sets `access_token`), but sending nothing is
+  simpler and safe.
+- Lint-baseline placement: every edit to `login-form.js`, `extras.js` and `controllers/user/log.js` is
+  line-neutral; the new import in `log.js` sits at the end of the file.
+- A request spec with forgery protection on and a same-origin `Origin`.
+- Corrected risk note: the wrapper's `stale_token` check now compares the pending token, so a 400 on the
+  code check cannot log out another tab's session (in shape (a) it behaves as before).
+
+Not applied, with reasons:
+
+- Skipping `X-As-User-Id` when `auth_token` is set: same as develop, outside this finding.
+- Adding the PDF path to the `WRITE_FREEZE` allowlist (`config/initializers/write_freeze.rb`): ops config,
+  outside this finding. During a freeze the POST download answers 503; the GET route still works for API
+  callers.
+
+## Falsification (2026-12-13, Node 22.23.5, Chrome 158)
+
+- Red runs before the fix: the 6 new frontend tests that pin the fix failed for the asserted reason (token
+  in URL, header `Bearer session-token`, `window_open` used), and the edited existing assertion failed.
+  RSpec: the three POST examples failed with 404 (no route); the GET example passed.
+- Mutation 1, wrapper ignores `auth_token` (`extras.js`): 2 of 4 fail, including the 2FA check sending
+  `Bearer other-session-token`.
+- Mutation 2, `confirm_2fa` drops `auth_token` (the naive fix): the 2FA header test fails with
+  `Bearer other-session-token`. This is shape (b) above, shown.
+- Forgery example with `Origin: null`: 422, so the stubbed protection really runs.
+
+## Results
+
+- `npx ember test --path <test build> --filter "/extras auth_token|2FA token header|eval PDF download|login-form 2FA code/i"`: 8 of 8 pass.
+- Full Ember suite (`npx ember test --path <test build>`): 6005 tests, 5963 pass, 37 skip, 5 todo, 0 fail.
+- `npm run lint:js:ci`: new=0. `ember-template-lint .`: exit 0.
+- RSpec (local Ruby 3.3.6; the repo pins 3.4.13, which this container could not download):
+  `spec/requests spec/routing spec/controllers/api/logs_controller_spec.rb spec/controllers/session_controller_spec.rb spec/lib/offline_shell_spec.rb`:
+  385 examples, 11 failures on this branch; 381 examples, the same 11 failures on develop 9d4825a (local
+  environment: offline-shell precache needs built assets; one rendered-page example). Delta: +4 new
+  examples, all passing, no new failures. CI runs the full suite on Ruby 3.4.
+
+## Final diff review (red team, 2026-12-13)
+
+No Critical or High. Medium, needing a device check: an iPad Home Screen web app may open a `_blank`
+form POST inside the app rather than in Safari; the Electron shell (not in this repo) may hand new windows
+to the system browser as a GET, which drops the body. Low: the write-freeze 503; a comment in
+`post_in_new_window.js` about Cordova was misleading and is reworded.
+
+## Not checked
+
+- Real devices: iPad Home Screen web app, iPad Safari, Electron, Cordova.
+- The `/review-pr` pass: it needs the PII pre-flight at `~/ai-company-brain/`, which this container does
+  not have.
+
+## Follow-ups (issue drafts in the PR)
+
+- `ApiCall.log` stores the full `request.url` (`app/models/api_call.rb:15`), kept 2 months (`:28`), so old
+  eval PDF URLs with tokens are in the database as well as Cloud Run logs. Redact or purge, and those
+  tokens stay valid until they expire.
+- The 2FA code itself is still in the token_check URL (one-time code, low risk).
+- Eval PDF download in the Cordova apps (relative URL to the system browser); not working before or after.
+- Other URL tokens seen while searching, outside this finding: `utils/redirect_login.js:17`
+  (`access_token` in a jump URL), `login-form.js:195` (`tmp_token`, a 15-minute handoff token).
