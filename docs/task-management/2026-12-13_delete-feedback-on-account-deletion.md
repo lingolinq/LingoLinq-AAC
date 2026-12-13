@@ -61,4 +61,22 @@ Added to `spec/lib/flusher_spec.rb` (`flush_user_completely`), fake data only (`
 
 ## Results
 
-(filled in below as the work lands)
+Local environment: this container could not install Ruby 3.4.13 (the Ruby download host is not on its
+network allowlist), so specs ran on Ruby 3.3.6 with a scratch copy of the Gemfile that drops only the
+`ruby "~> 3.4.3"` line (not committed), Postgres 16, Redis, `RAILS_ENV=test`, throwaway local keys.
+CI runs the real Ruby 3.4.
+
+- Before the fix: `TZ=UTC bundle exec rspec spec/lib/flusher_spec.rb -e "flush_user_completely"` gave
+  `17 examples, 5 failures, 1 pending` (the 5 new examples; each failed because the message was still there).
+- After the fix: the same command gave `17 examples, 0 failures, 1 pending` (the pending one is the
+  existing "should remove any public comments by the user").
+- Falsification, each restored afterwards: removing the call reds all 5; dropping the `supervisor_id`
+  match reds only the supervisor example; matching every row reds only "should keep messages other people
+  sent"; removing the `rescue` reds only the storage-failure example.
+- Related specs (`flusher`, `contact_message`, `beta_feedback_recording` models, `beta_feedback`,
+  `messages`, `beta_feedback_recordings` controllers): `150 examples, 0 failures, 1 pending`.
+- Full suite on the branch: `9722 examples, 54 failures, 52 pending`. The same 54 examples on unchanged
+  develop (`9d4825a`, separate worktree): `54 examples, 54 failures`. They are environmental here: missing
+  built frontend assets (`//= require vendor.js`, offline shell and board pages), ImageMagick drawing
+  checks, and DNS. None are in the files this change touches.
+- `ruby scripts/capability-check.rb --check`: OK (the `flush_user_completely` def stays on line 491).
