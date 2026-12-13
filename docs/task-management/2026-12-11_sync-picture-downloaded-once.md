@@ -460,3 +460,15 @@ the throwaway folder). Sync started 32.1 s after the page opened; it failed at a
   request finished at 52.3 s, 11.6 s after it started; the failure at 73.0 s fits a reload started at about 53 s
   that the log does not show (requests still open when the page closed are not logged).
 - Both builds: the 8 s limit and the big home-board answer are today's code, untouched by 1.8.
+
+## Where this leaves 1.8 (2026-12-12, end)
+
+- Done locally, not pushed: part 2, its tests, the test pin (Traci's OK), the trade-off at 4 Mbps with the browser
+  cache on, the 0.8 Mbps failure diagnosis, part 2's lessons (`learnings-archive/2026-12.md`). The PR body draft is
+  outside the repo (`~/offline-sync-handoff/batch-measure/1.8-taps/pr1538-body-draft.md`) until Traci approves it.
+- Correction: "Proposal 2 built" above says `board-detail-cache-hold-test.js` has 8 tests; it has 7 (24 new tests in
+  all across the four files). The filtered run is now 444 of 444; the earlier 443 is not explained (no test was added
+  since), unchecked.
+- Next: Traci's OK to push and to update #1538; then confirm the Codex review of the new head. The 0.8 Mbps first-sync
+  failure (8 s first-attempt GET limit, `utils/extras.js:186-190`) is a separate fix, drafted as a follow-up issue in
+  the PR body. After merge: remove `~/LingoLinq-AAC-1.8-baseline` and drop `lingolinq-e2e-batches` (with Traci's OK).
