@@ -31,10 +31,11 @@ export CLAUDE_PROJECT_DIR="$REPO_ROOT"
 # is fetched.
 GUARD_WORK="$(mktemp -d)"
 trap 'rm -rf "$GUARD_WORK"' EXIT
-# fake_records <dir> [origin]
+# fake_records <dir> [origin] [branch] -- the branch is named so the result does not depend on the
+# machine's init.defaultBranch: the officer may write only on a records branch other than main.
 fake_records() {
   mkdir -p "$1"
-  git -C "$1" init -q
+  git -C "$1" init -q -b "${3:-compliance/test-run}"
   git -C "$1" remote add origin "${2:-https://github.com/lingolinq/compliance-records.git}"
 }
 RECORDS="$GUARD_WORK/records"
@@ -263,6 +264,28 @@ fake_records "$GUARD_WORK/with space/records"
 write_case_records "$GUARD_WORK/with space/records" ALLOW "$GUARD_WORK/with space/records/audit-reports/compliance-calendar.json"
 write_case_records "$RECORDS/" ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
 strict_write_case ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+
+# The officer writes only on a records branch other than main (the resolver's --branch rule);
+# uncommitted work on that branch is fine, since drafts pile up there before a commit.
+fake_records "$GUARD_WORK/on-main" '' main
+write_case_records "$GUARD_WORK/on-main" DENY "$GUARD_WORK/on-main/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/detached"
+git -C "$GUARD_WORK/detached" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m init
+git -C "$GUARD_WORK/detached" checkout -q --detach
+write_case_records "$GUARD_WORK/detached" DENY "$GUARD_WORK/detached/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/dirty"
+mkdir -p "$GUARD_WORK/dirty/audit-reports"
+printf 'draft\n' > "$GUARD_WORK/dirty/audit-reports/compliance-draft-note.md"
+write_case_records "$GUARD_WORK/dirty" ALLOW "$GUARD_WORK/dirty/audit-reports/compliance-calendar.json"
+total=$((total + 1))
+out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$GUARD_WORK/on-main/audit-reports/compliance-calendar.json" \
+  | LL_RECORDS_DIR="$GUARD_WORK/on-main" bash "$CO" 2>&1)
+if grep -q 'is on main' <<<"$out"; then
+  printf '  ok   the main-branch deny says the checkout is on main\n'
+else
+  printf '  FAIL the main-branch deny does not say the checkout is on main: %s\n' "$out"
+  fails=$((fails + 1))
+fi
 
 # A symlink that does not resolve yet is not a new file: a write through it lands wherever it
 # points. Denied as the leaf and as a folder on the way.

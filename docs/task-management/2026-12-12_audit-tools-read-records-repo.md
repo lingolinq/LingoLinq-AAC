@@ -69,6 +69,13 @@ Run from this worktree on the final head (output in the PR):
   while it ran locally as executable, and `agent-hook-guards-test.sh` runs it directly. Reproduced
   locally with `chmod -x` (1 of 141 fails, same message), then fixed with
   `git update-index --chmod=+x`; the guard test passes again.
+- Review finding 3 (Scot, 2026-12-13: yes): the compliance-officer write scope now also uses the
+  resolver's `--branch` rule, so a records checkout on `main` or on a detached HEAD gets no officer
+  writes; uncommitted drafts on a branch are still allowed. New cases (main, detached, dirty branch,
+  the deny names "on main") failed 3 of 145 against the old hook, then passed. The test's fake records
+  repo now names its branch, so the result no longer depends on the machine's `init.defaultBranch`
+  (checked with it set to `main` and to `master`). The agent edit moved the unattested
+  `DOC-d9f17c6919` hash again; refreshed with the render script.
 
 ## Status
 

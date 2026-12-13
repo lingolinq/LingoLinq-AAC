@@ -16,8 +16,10 @@ only Scot moves a finding to `verified-closed`/`accepted-risk`.
 The register, the calendar and the drafts live in the private `lingolinq/compliance-records`
 checkout at `LL_RECORDS_DIR` (step A5); every `audit-reports/...` and `docs/legal/...` path below is
 in that checkout. The copies in this repo are frozen until step A6 removes them: never read or report
-from them. This skill only reads, so a records checkout on `main` is fine. If the resolver below
-refuses, stop and show Scot its message.
+from them. The status read works on any records branch, `main` included. The officer's drafts do
+not: its write hook allows them only while the records checkout is on its own branch, not `main`, so
+a session pointed at `main` gets the report and no drafts. If the resolver below refuses, stop and
+show Scot its message.
 
 ## Run context (dynamic injection)
 - Audited commit: !`git rev-parse HEAD`
@@ -59,7 +61,8 @@ Present the officer's report to Scot:
 ## Guardrails (always)
 - Read-mostly: the officer drafts only on the compliance artifact allowlist in the records checkout
   (`audit-reports/compliance-calendar.*`, dated hygiene/regulatory notes, `docs/legal/*.md`); a
-  PreToolUse hook enforces it and denies every write when `LL_RECORDS_DIR` is missing or invalid. Never
+  PreToolUse hook enforces it and denies every write when `LL_RECORDS_DIR` is missing or invalid, or
+  the records checkout is on `main` or not on a branch. Never
   `FINDINGS.json`. No application-code edits, no external sends.
 - No student/patient data in any output (code-only evidence; public regulation text).
 - Compliance content is Tier 2 (PII-free output): any approved reviewer is permitted; the data-bearing-path guard is the boundary.

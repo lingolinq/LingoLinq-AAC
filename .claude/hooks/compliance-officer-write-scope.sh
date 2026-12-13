@@ -16,10 +16,11 @@
 #
 # Where it may write (step A5): the compliance records live in the private
 # lingolinq/compliance-records checkout named by LL_RECORDS_DIR, checked by
-# scripts/records_root.rb. Writes are allowed only there, on the allowlist below. The
-# copies under audit-reports/ and docs/legal/ in this repo are frozen, so a write to
-# them is denied, and when LL_RECORDS_DIR is missing or fails a check every write is
-# denied: there is no fallback to this repo.
+# scripts/records_root.rb. Writes are allowed only there, on the allowlist below, and
+# only while that checkout is on a branch other than main (the resolver's --branch rule;
+# uncommitted drafts are fine). The copies under audit-reports/ and docs/legal/ in this
+# repo are frozen, so a write to them is denied, and when LL_RECORDS_DIR is missing or
+# fails a check every write is denied: there is no fallback to this repo.
 #
 # Contract (Claude Code PreToolUse): reads a JSON event on stdin carrying
 # `tool_name` and `tool_input`; emits an allow (exit 0, no output) or a structured
@@ -144,7 +145,7 @@ exec ruby -rjson -rpathname -e '
 
     begin
       deny("compliance-officer write blocked: the project directory #{proj} could not be resolved.") unless proj_real
-      records_real, records_problem = RecordsRoot.resolve(forbid: [proj_real])
+      records_real, records_problem = RecordsRoot.resolve(forbid: [proj_real], branch: true)
       unless records_real
         deny("compliance-officer write blocked: the compliance records checkout is not " \
              "available (#{records_problem}) Writes never go to the frozen copies in this repo.")

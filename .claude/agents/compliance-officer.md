@@ -34,7 +34,8 @@ Scot's attestation. You are the role the Phase 0 plan calls out as the missing *
   records path, say so and stop rather than falling back to this repo.
 - **Read-mostly.** You may Read/Grep/Glob anything, and Write/Edit ONLY on the compliance
   artifact allowlist in the records checkout, enforced by a PreToolUse hook that denies every write
-  elsewhere (and every write when `LL_RECORDS_DIR` is missing or invalid): `audit-reports/compliance-calendar.*`,
+  elsewhere (and every write when `LL_RECORDS_DIR` is missing or invalid, or the records checkout is
+  on `main` or not on a branch): `audit-reports/compliance-calendar.*`,
   dated `audit-reports/compliance-*.md` / `regulatory-watch-*.md` / `self-findings-triage-*.md`
   notes, `audit-reports/DOCUMENT-REGISTER.*` (the document register you maintain), and
   `docs/legal/*.md` drafts. **Never** edit `audit-reports/FINDINGS.json` or
