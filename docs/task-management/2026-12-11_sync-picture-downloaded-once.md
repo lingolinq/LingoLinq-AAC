@@ -332,3 +332,34 @@ Re-checked in code:
   (performance only; accepted, PR body).
 - SPA sign-in (`auth_spa_transition`, off) nulls `last_sync_at` and the sync is blocked, so the hold could last the
   session there; flag off by default; noted for the PR body.
+
+## Proposal 2 built (2026-12-12)
+
+`utils/speculative_pictures.js` (`held()`, `saved()`), and in `utils/board_detail_cache.js` (all edits on existing
+lines plus one import at the end; pinned rows 175, 268, 328, 936 unchanged): speculative warms call `held()`, stop
+between batches (`_warm_urls_batched(urls, should_stop)` un-marks unsent addresses and resolves false; callers then do
+not mark the board warmed), non-own sign-in roots and drawer warms pass `speculative`, and `_urls_to_warm` drops
+`saved()` addresses. Tests (new files): `speculative-pictures-test.js` (6), `board-detail-cache-hold-test.js` (8).
+443 of 443 pass for `/speculative|constrained|board-detail-cache|capabilities|board-preview|board-detail/i`.
+Falsified one build per mutant: reverting the cache file turns the 7 cache tests red; dropping each `held()` clause,
+the `url_uncache` check, the saved filter, the batch check, the un-mark, the "not warmed when stopped" check,
+`speculative_root`, and the drawer's `speculative` each turned its own test red. The up-front guard in
+`warm_linked_images` is an equivalent mutant (the batch check stops it before the first batch). Lint gate: nothing new.
+
+## Trade-off measurement: NOT done; stopped under Rule 13 (2026-12-12)
+
+Goal: on a first sign-in with the sync started 10 s after sign-in (as the installed app does), folder taps during and
+after the sync: time to open, to the first and the last picture, and how many came from the device; today (develop
+build, temporary worktree `~/LingoLinq-AAC-1.8-baseline`, server on 5078) vs this branch (server on 5077).
+Scripts (throwaway, outside the repo): `~/offline-sync-handoff/batch-measure/1.8-taps/` (`sync-measure.spec.js` with
+`E2E_TAPS`, `taps.sh <out> <server-port> <rate> <link-port>`, config). No valid row yet. Four setup errors of mine:
+1. `pkill -f` matched its own shell. Stop processes by PID from `ps`, excluding the listing itself.
+2. Going home with `page.goto` reloads the app and stops the in-page sync: go back inside the app (`page.goBack()`).
+3. Opening a folder starts `POST /api/v1/buttonsets/:id/generate`, a Resque job: without a worker its progress never
+   finishes and the page waits. A measurement that opens boards needs a worker:
+   `QUEUES=priority,default,slow,whenever INTERVAL=0.1 TERM_CHILD=1 bundle exec rake environment resque:work` with the
+   server's env (same DATABASE_URL and REDIS_URL).
+4. Killing `taps.sh` left its Playwright test running to the 1 h limit, and the rerun wrote to the same log names, so
+   neither smoke result is attributable. Use a fresh output name per attempt and stop the node test processes too.
+Next: start both servers and a worker, run ONE smoke pair with fresh names, read `error-context.md` if it fails, then
+the full set (4 Mbps and 0.8 Mbps, 3 runs each). Servers and worker are stopped; the baseline worktree is kept for it.
