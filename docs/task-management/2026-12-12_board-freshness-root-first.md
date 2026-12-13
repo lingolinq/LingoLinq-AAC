@@ -69,7 +69,41 @@ imports it at its end); the watcher tick timed to the gap could fall inside the 
 interval (now a 15 s tick); `when_quiet` recorded the board after the fetch, so an update could land on a board opened
 meanwhile (now recorded at detection).
 
-Remaining, in order:
+Session 2 (2026-12-12, `553b213fa`, still NOT built):
+- Re-review of the session 1 code before continuing: no defect. Checked `appState` `last_activation` (set on every tap,
+  `controllers/application.js`), `button_list`, `edit_mode`; `dropped` holds `entry.id || entry.key`, matched by
+  `on_screen` against both; `_notify_changed` runs only after the owner and generation guard; the harness `stub`
+  creates an absent property and deletes it on restore, so the Data Saver test works before #1538 merges.
+- Steps 1 and 2 written: `tests/unit/utils/board-freshness-test.js` (14 tests) on a hand-driven clock through a new
+  `timers` seam in `board_freshness.js` (the browser's timers stay untouched under Ember); `stopBoardFreshnessWatchers`
+  in `tests/helpers/jasmine.js`, with the registration test.
+- Step 3 (Modern): `model()` waits on `check_before_serving` and then skips a navigation superseded during the wait (the
+  cache-hit branch sets `_raw_board_data` without a nav check; before the wait it ran synchronously). `activate` /
+  `deactivate` / `willDestroy` start and stop the watcher. Controller: `_show_server_copy(merged, root_only)` extracted
+  from `_refresh_device_copy`; `_update_on_screen(when_quiet)` fetches `latest_board` then applies when quiet.
+  Found: Modern editing is the child route `user.board-detail.edit`, which keeps the parent route (and its watcher)
+  active, and the app-wide `edit_mode` also needs `currentBoardState`. So `watch` takes an optional `busy()`; Modern
+  passes the controller's `edit_mode`, and an update waits for it to clear.
+- Step 4 (Basic): `board-alt.js` waits on the same check before `find_board`; watcher hooks as Modern;
+  `old_copy_gate.js` gains `basic_board(appState)` (the lookup `blocks_basic_edit` already did, now shared) and
+  `update_on_screen(appState, when_quiet)` (`refresh_copy` with the redraw deferred to the quiet moment). The record
+  reload itself moves no button: the grid is drawn from `ordered_buttons` (`controllers/board/index.js` `current_grid`),
+  which only `processButtons` changes; a background picture or colour can change before the quiet moment.
+
+- Wiring tests: `tests/unit/controllers/user-board-detail-freshness-test.js` (fetched at once, drawn only when quiet;
+  not drawn after the page left the board; one fetch at a time) and `tests/unit/routes/board-detail-freshness-test.js`
+  (a navigation replaced during the wait does not serve). Basic's route change has no route-level test; its pieces
+  (`check_before_serving`, `refresh_copy`, `redraw_board`) are tested on their own.
+- First targeted run (440 tests): 1 failure, caused by this change: "two overlapping navigations: an abandoned board
+  cannot paint over the next one" (`board-detail-device-copy-test.js`). `model()` now always waited a promise tick for
+  the check, even with nothing to wait for, so a navigation replaced at once never sent its request and the test's
+  pending request was left unconsumed (its rejection became a global failure). The test is unchanged (Rule #0.14):
+  `check_before_serving` now returns null when it does not wait, and both routes then serve synchronously, as before.
+  Also new-test lint findings fixed (a variable named `stop` read as QUnit's `stop()`; a `&&` in an assertion).
+- Package install in this worktree: `npm ci` fails building `sqlite3`'s native module on Node 22 locally; the main
+  checkout's install has no native binding either. Used `npm ci --ignore-scripts` then `npx patch-package` (no patches).
+
+Remaining, in order (steps 1-4 below are written):
 1. Tests for `board_freshness.js` (check_before_serving waits only with a cached copy and a stale answer, and at most
    1 s; is_quiet; watch: tick checks while visible, an on-screen change triggers refresh, quiet_step waits for quiet
    and drops an update once the page moved on, stop clears timers and the listener).

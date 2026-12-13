@@ -52,16 +52,16 @@ module('Unit | Utility | board_freshness', function(hooks) {
   function quietOwner() { return EmberObject.create({ edit_mode: false, button_list: [], last_activation: 0 }); }
   var user = { id: '1_5' };
 
-  test('check_before_serving: without a cached copy it starts the check and does not wait', async function(assert) {
+  test('check_before_serving: without a cached copy it starts the check and does not wait', function(assert) {
     var cache = fakeCache({ answer: new RSVP.Promise(function() {}) });
-    await check_before_serving(cache, user, false);
+    assert.strictEqual(check_before_serving(cache, user, false), null, 'nothing to wait for: the page serves synchronously');
     assert.strictEqual(cache.checks, 1, 'the background check still starts');
     assert.deepEqual(delays(), [], 'no wait was scheduled');
   });
 
-  test('check_before_serving: with a recent answer it does not wait', async function(assert) {
+  test('check_before_serving: with a recent answer it does not wait', function(assert) {
     var cache = fakeCache({ age: 30 * 1000, answer: new RSVP.Promise(function() {}) });
-    await check_before_serving(cache, user, true);
+    assert.strictEqual(check_before_serving(cache, user, true), null, 'nothing to wait for: the page serves synchronously');
     assert.strictEqual(cache.checks, 1, 'the usual background check starts');
     assert.deepEqual(delays(), [], 'no wait was scheduled');
   });
@@ -199,28 +199,31 @@ module('Unit | Utility | board_freshness', function(hooks) {
     var cache = fakeCache();
     var owner = quietOwner();
     owner.set('edit_mode', true);
-    var stop = watch({
+    var stop_watching = watch({
       owner: owner, cache: cache, user: function() { return user; },
       current: function() { return { id: '1_1', key: 'example/home' }; },
       refresh: function(when_quiet) { when_quiet(function() {}); }
     });
     cache.emit(['1_1']);
     assert.deepEqual(delays().sort(), [QUIET_RETRY_MS, TICK_MS].sort(), 'a tick and a retry are pending');
-    stop();
+    stop_watching();
     assert.deepEqual(delays(), [], 'both timers cleared');
     assert.strictEqual(cache.listener_count(), 0, 'the listener is removed');
   });
 
   test('watch: work for a torn-down app stops', function(assert) {
+    assert.expect(4);
     var cache = fakeCache();
     var owner = quietOwner();
-    watch({ owner: owner, cache: cache, user: function() { return user; }, current: function() { return { id: '1_1' }; }, refresh: function() { assert.ok(false, 'no refresh for a torn-down app'); } });
+    var refreshes = 0;
+    watch({ owner: owner, cache: cache, user: function() { return user; }, current: function() { return { id: '1_1' }; }, refresh: function() { refreshes++; } });
     var skips = recordOwnerGoneSkips(owner);
     try {
       owner.destroy();
       fire(TICK_MS);
       cache.emit(['1_1']);
       assert.strictEqual(cache.checks, 0, 'the tick did not ask the cache');
+      assert.strictEqual(refreshes, 0, 'no refresh for a torn-down app');
       assert.deepEqual(delays(), [], 'and did not schedule another');
       assert.true(skips.count >= 1, 'the skip was the guard');
     } finally {

@@ -112,7 +112,7 @@ export default Route.extend({
     };
     // Entering a top board holds the page until its whole set is cached (utils/board_set_entry.js); a board-to-board
     // hop and an error page do not wait.
-    return before.then(function() { return find_board(true); }).then(function(record) {
+    return (before ? before.then(function() { return find_board(true); }) : find_board(true)).then(function(record) { // before is null when there is no wait
       if (!record || !record.get || record.get('id') === 'bad' || !is_set_entry(transition)) { return record; }
       // The server gave no answer (an owner found on the device, as revoked_or reads it below): do not load a set over it.
       if (!(_this.persistence && _this.persistence.get('online')) || getOwner(_this).lookup('route:user').get('owner_stand_in')) { return record; }

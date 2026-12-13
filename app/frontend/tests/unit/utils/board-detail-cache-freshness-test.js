@@ -119,7 +119,8 @@ module('Unit | Utility | board_detail_cache freshness', function(hooks) {
     await boardDetailCache.check_revisions(user, { force: true });
     later(1);
     var age = boardDetailCache.revisions_answer_age();
-    assert.ok(age >= 59 * 1000 && age <= 61 * 1000, 'about a minute old: ' + age);
+    assert.true(age >= 59 * 1000, 'about a minute old (at least 59 s): ' + age);
+    assert.true(age <= 61 * 1000, 'about a minute old (at most 61 s): ' + age);
     boardDetailCache.clear();
     assert.strictEqual(boardDetailCache.revisions_answer_age(), Infinity, 'after sign-out, none again');
   });

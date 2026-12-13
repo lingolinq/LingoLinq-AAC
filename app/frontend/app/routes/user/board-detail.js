@@ -664,11 +664,12 @@ export default Route.extend({
     this._board_nav = nav;
     // With a cached copy and an old revisions answer, wait up to 1 s for a new one, so a board changed on another device
     // is fetched instead of shown old first; otherwise the usual background check (utils/board_freshness.js).
-    var before = check_before_serving(boardDetailCache, this.appState.get('currentUser'), !!nav.memory_raw);
-    return before.then(function() {
+    var before = check_before_serving(boardDetailCache, this.appState.get('currentUser'), !!nav.memory_raw); // null: no wait
+    var served = !before ? this._model_from_cache_or_server(params, nav) : before.then(function() {
       if(_this._board_nav !== nav) { return null; } // a newer navigation started during the wait: this one changes nothing
       return _this._model_from_cache_or_server(params, nav);
-    }).then(function(result) {
+    });
+    return served.then(function(result) {
       if(!result || !result.error) {
         // A memory hit with no connection is a copy too, as far as its pictures go.
         return (nav.answered || persistence.get('online') !== false) ? result : within(load_copy_images(_this.persistence, _this.get('_raw_board_data') || {}), _this.device_read_wait).then(function() { return result; });

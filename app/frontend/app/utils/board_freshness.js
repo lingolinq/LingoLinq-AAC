@@ -35,12 +35,14 @@ export var timers = {
   clear: function(handle) { clearTimeout(handle); }
 };
 
-// Resolves (never rejects) once a fresh revisions answer arrived or CHECK_ON_OPEN_MS passed. Only waits when a cached
-// copy would be served and the last answer is older than the gap; otherwise it starts the usual background check.
+// Only waits when a cached copy would be served and the last answer is older than the gap: then it returns a promise
+// that resolves (never rejects) once a fresh revisions answer arrived or CHECK_ON_OPEN_MS passed. Otherwise it starts
+// the usual background check and returns null, so the caller serves synchronously, exactly as before stage E (a
+// navigation replaced at once must still start its own request: tests/unit/routes/board-detail-device-copy-test.js).
 export function check_before_serving(cache, user, has_cached_copy) {
   var stale_answer = cache.revisions_answer_age() >= cache.revisions_gap();
   var check = cache.check_revisions(user);
-  if (!has_cached_copy || !stale_answer) { return RSVP.resolve(); }
+  if (!has_cached_copy || !stale_answer) { return null; }
   return new RSVP.Promise(function(resolve) {
     var timer = timers.set(resolve, CHECK_ON_OPEN_MS);
     var done = function() { timers.clear(timer); resolve(); };
