@@ -2,7 +2,7 @@ import { module, test } from 'qunit';
 import Service from '@ember/service';
 import RSVP from 'rsvp';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, click, settled, waitUntil } from '@ember/test-helpers';
+import { render, click, fillIn, settled, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import modal from 'frontend/utils/modal';
@@ -127,21 +127,25 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.false(sendButton(this.element).disabled);
   });
 
-  // The drawer is hidden, not destroyed, so a close still pending after Hide shut it again once it was reopened.
-  test('hiding the drawer while it says Sent ends the confirmation', async function(assert) {
-    var closed = 0, hidden = 0;
+  // The drawer is hidden, not destroyed, so a close still pending when it was closed some other way (Hide, the
+  // chevron, the drawer tab: each just clears the open flag) shut it again once it was reopened.
+  test('closing the drawer while it says Sent ends the confirmation', async function(assert) {
+    var closed = 0;
+    this.set('open', true);
     this.set('onSubmitSuccess', function() { closed++; });
-    this.set('onCancel', function() { hidden++; });
-    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} @reaction="great" @general_feedback="This is long enough to send." @sentConfirmationMs={{60000}} @onSubmitSuccess={{this.onSubmitSuccess}} @onCancel={{this.onCancel}} />`);
+    await render(hbs`<BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.open}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
     var element = this.element;
-
+    var context = this;
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
     var clicking = click(sendButton(element));
     await waitUntil(function() { return sendLabel(element) === labels.sent(); }, { timeout: 2000 });
-    await click('[data-test-hide-button]');
-    await clicking; // settles at once: Hide ended the pending close, so nothing waits 60 s
+    context.set('open', false); // what Hide, the chevron and the drawer tab all do (controllers/application.js)
+    await clicking; // settles once no close is pending: at once with the fix, after the 1.5 s timer without it
 
-    assert.strictEqual(hidden, 1, 'Hide closed the drawer');
-    assert.strictEqual(closed, 0, 'and nothing closes it again later');
+    assert.strictEqual(closed, 0, 'nothing closes the drawer again later');
+    context.set('open', true);
+    await settled();
     assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
     assert.false(sendButton(element).disabled);
   });

@@ -774,16 +774,15 @@ export default Component.extend({
     return this.get('disabled') ? 'sending' : 'idle';
   }),
 
-  // Hide closes the drawer, which is hidden rather than destroyed: a close still pending would shut it again
-  // once it is reopened, so Hide ends the confirmation first.
-  onHide: computed('onCancel', function() {
-    const self = this;
-    return function(event) {
-      if (self._stopSentTimer()) { self.set('sentConfirmation', false); }
-      const onCancel = self.get('onCancel');
-      if (onCancel) { onCancel(event); }
-    };
-  }),
+  // The drawer is hidden, not destroyed, and passes whether it is open (@isOpen, templates/application.hbs). However it
+  // was closed (Hide, the chevron, the drawer tab), a close still pending would shut it again once it is reopened, so
+  // closing it ends the confirmation. The modal and the page pass no @isOpen: closing them destroys the form.
+  didUpdateAttrs() {
+    this._super(...arguments);
+    if (this.get('isOpen') === false && this._stopSentTimer()) {
+      this.set('sentConfirmation', false);
+    }
+  },
 
   // Cancels a pending close. Returns whether one was pending.
   _stopSentTimer() {
