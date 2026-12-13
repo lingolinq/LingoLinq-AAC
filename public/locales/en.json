@@ -2137,6 +2137,7 @@
   "beta_feedback_validation_banner": "Please review the highlighted fields below and fix any issues before sending.",
   "beta_feedback_sending": "Sending beta feedback...",
   "beta_feedback_sent": "Thank you! Your beta feedback was sent.",
+  "beta_feedback_sent_button": "Sent. Thank you!",
   "beta_feedback_send_failed_detail": "Beta feedback could not be sent. Please try again.",
   "back_to_speak_mode": "Back to Speak Mode",
   "back_to_edit_mode": "Back to Edit Mode",

@@ -154,9 +154,8 @@
       {{#if this.recordingBrowserSoundHint}}
         <p class="la-contact-form__hint" role="status">{{this.recordingBrowserSoundHint}}</p>
       {{/if}}
-      {{#if this.recordingUploading}}
-        <p class="la-contact-form__hint" aria-live="polite">{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}</p>
-      {{/if}}
+      {{!-- Announced here and shown on the Send button: a visible line here pushed Send down as it was clicked (KAN-258). --}}
+      <p class="sr-only" aria-live="polite">{{#if this.recordingUploading}}{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}{{/if}}</p>
       {{#if this.recordingError}}
         <p class="la-contact-form__field-error" role="alert">{{this.recordingError}}</p>
       {{/if}}
@@ -170,7 +169,7 @@
   <p class="la-contact-form__hint la-beta-feedback__submit-context-note">{{t "When you send your feedback, we'll add a few details about your device and the page you were on (viewport, time zone, app route, path, and online status). This helps us figure out what was happening on your end." key="beta_feedback_device_auto_hint"}}</p>
   <div class="la-contact-form__actions la-support-form__actions md-support-form__actions la-beta-feedback__actions">
     {{#if this.onCancel}}
-      <button type="button" class="la-btn la-btn--ghost" {{on "click" this.onCancel}}>
+      <button type="button" class="la-btn la-btn--ghost" data-test-hide-button {{on "click" this.onCancel}}>
         {{#if this.isDrawer}}
           {{t "Hide" key="hide"}}
         {{else}}
@@ -180,12 +179,15 @@
     {{else}}
       <LinkTo @route="support" class="la-btn la-btn--ghost">{{t "Go to Support" key="faq_cta_support"}}</LinkTo>
     {{/if}}
-    <button disabled={{this.disabled}} type="button" class="la-btn la-btn--primary" {{on "click" this.onSubmitFeedback}}>
-      {{#if this.disabled}}
-        {{t "Sending..." key="sending"}}
-      {{else}}
-        {{t "Send beta feedback" key="beta_feedback_submit"}}
-      {{/if}}
+    <button disabled={{or this.disabled this.sentConfirmation}} type="button" class="la-btn la-btn--primary" data-test-send-button {{on "click" this.onSubmitFeedback}}>
+      {{!-- Every label is in the button, one on top of the other, and only the current one shows, so the button is
+           as wide as its longest label in every state. A label that changed its width moved it, as the row wraps (KAN-258). --}}
+      <span class="la-beta-feedback__send-labels">
+        <span class="la-beta-feedback__send-label {{if (is_equal this.sendState "idle") "la-beta-feedback__send-label--current"}}">{{t "Send beta feedback" key="beta_feedback_submit"}}</span>
+        <span class="la-beta-feedback__send-label {{if (is_equal this.sendState "uploading") "la-beta-feedback__send-label--current"}}">{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}</span>
+        <span class="la-beta-feedback__send-label {{if (is_equal this.sendState "sending") "la-beta-feedback__send-label--current"}}">{{t "Sending..." key="sending"}}</span>
+        <span class="la-beta-feedback__send-label {{if (is_equal this.sendState "sent") "la-beta-feedback__send-label--current"}}">{{t "Sent. Thank you!" key="beta_feedback_sent_button"}}</span>
+      </span>
     </button>
   </div>
 </form>
