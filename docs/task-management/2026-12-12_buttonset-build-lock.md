@@ -129,3 +129,28 @@ Verdict: proceed with A, with changes. Checked myself:
 - Exceptions raised in `after_commit` propagate on Rails 7.1+; the existing rescue covers `update_for`.
 - Not verified: whether production signups hit the timeout (needs a `prod-logs` grant). Production has the same
   code (`main` has `like_library_copy!` and the same `post_process`) and the signup copies on.
+
+## Second review: /adversary-review-local (2026-12-12, local substitute)
+
+Two read-only slices (callback mechanics; callers and reachability) on `bdb4ff388`. Not the canonical
+`/adversary-review`. Nothing Critical, High or Medium. Each finding checked by hand:
+
+- Low, CONFIRMED by reading: in a job, a shape-4 save that also sets `@track_downstream_boards` or
+  `@buttons_affecting_upstream_changed` now schedules one extra delayed downstream track.
+  `schedule_downstream_checks` (`board.rb:1338`, `upstream_downstream.rb:394-402`) reads `last_tracked` before
+  the build refreshes it; the inline build's reload used to run first. The like save (`star!`) sets neither flag.
+  No data effect; adds a queued job.
+- Low, PLAUSIBLE: correction to "no code path does this today" above. `BetaSeed.rebuild_content_boards!`
+  (`lib/beta_seed.rb:364`, rake `lingolinq.rake:89`) creates boards with `Board.process_new` inside an outer
+  transaction, so their builds wait for that commit (intended). If any of those boards is also saved through a
+  second instance in the block, its build is dropped until a later save. Not traced; `ensure_public_board!`
+  (`beta_seed.rb:480`) reuses the same instance. Seed task only (dev, staging).
+- Low, PLAUSIBLE: inside an outer transaction, the after-commit `reload` drops in-memory edits made after `save`
+  and before commit. No caller found that does this.
+- Low, CONFIRMED mechanism: if `update_for` fails and the rescue's `schedule_for` also raises, the save stays
+  committed and later commit callbacks in that transaction are skipped (before: the save rolled back). Needs
+  Redis down, which the later callbacks also need.
+- Checked clean: no recursion (flag cleared first; the build's own saves take the "exists" branch or skip
+  post-processing); callback order holds; `reload` keeps the instance variables later callbacks read; specs
+  run `after_commit` under transactional fixtures (`spec_helper.rb:81`); the new examples fail on base except
+  the no-change guard; duplicate concurrent builds are safe (unique index, `db/schema.rb:191`).
