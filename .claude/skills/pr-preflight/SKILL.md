@@ -53,8 +53,12 @@ record change is a records PR, not an edit here. Two cases still touch this repo
   compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
   one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<base>` the
   PR's merge base, the row may move only when both hold:
-  - the snippet occurs on exactly one line of the BASE file:
-    `git show <base>:<file> | grep -cF -- '<snippet>'` prints `1`;
+  - the snippet occurs on exactly one line of the BASE file (substring match, as the check does).
+    Read it from the ledger by row id rather than pasting it, since a snippet can contain quotes;
+    this prints `1`:
+    ```
+    ruby -rjson -ropen3 -e 'e = JSON.parse(File.read("audit-reports/CAPABILITY-LEDGER.json"))["capabilities"].find { |c| c["id"] == ARGV[0] }["currentEvidence"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <base>
+    ```
   - the cited line survives unchanged: in `git diff <base> -- <file>` it is never a `-` line.
 
   Then take its new number from the diff's offset, move only that row's `line` in
