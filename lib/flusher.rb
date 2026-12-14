@@ -499,6 +499,10 @@ module Flusher
     LogSession.where(:author_id => user.id).each do |note|
       note.update_columns(author_id: nil)
     end
+    # Beta feedback and Contact Us messages carry the sender's name and email and are not
+    # removed by anything above (LL-23cb5d8e11). Here, not in flush_user_content, because
+    # eval-account reset calls that and keeps the account.
+    flush_user_contact_messages(user)
     gid = user.global_id
     flush_record(user, user.id, 'User')
     # #384: remove the HubSpot contact, only for addresses this app actually sent, and
@@ -517,5 +521,33 @@ module Flusher
       'type' => 'user_permanently_destroyed',
       'user_id' => gid
     })
+  end
+
+  # A message names its sender only inside its encrypted settings: 'user_id' for the signed-in
+  # sender, 'supervisor_id' (whose name and email replace the user's) when a supervisor wrote it
+  # for them (ContactMessage#process_params). Neither can be queried in SQL, so every row is read.
+  def self.flush_user_contact_messages(user)
+    gid = user.global_id
+    ContactMessage.find_each do |message|
+      settings = message.settings || {}
+      next unless settings['user_id'] == gid || settings['supervisor_id'] == gid
+      flush_beta_feedback_recording(message.beta_feedback_recording)
+      flush_record(message)
+    end
+  end
+
+  # Detach the screen recording and mark it expired, then try to remove its file now. If that
+  # fails, the daily flush_expired_beta_feedback_recordings task retries it (expired, not
+  # deleted), so a storage outage cannot stop or loop the account deletion.
+  def self.flush_beta_feedback_recording(recording)
+    return unless recording
+    expires_at = [recording.expires_at, Time.now].compact.min
+    recording.update_columns(contact_message_id: nil, expires_at: expires_at, updated_at: Time.now)
+    return if recording.deleted?
+    begin
+      recording.delete_remote!
+    rescue => e
+      Rails.logger.error("Flusher: beta feedback recording #{recording.global_id} left for the expiry sweep: #{e.class}")
+    end
   end
 end
