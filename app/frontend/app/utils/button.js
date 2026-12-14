@@ -2110,14 +2110,14 @@ Button.load_actions = function() {
       action: ':gif-search',
       description: i18n.t('gif_search_description', "Search online GIFs that match the current contents of the sentence"),
       trigger: function() {
-        modal.open('modals/gif');
+        modal.open('modals/gif', {scannable: true});
       }
     },
     {
       action: ':gif-lucky',
       description: i18n.t('gif_lucky_description', "Show the first online GIF that matches the current contents of the sentence"),
       trigger: function() {
-        modal.open('modals/gif', {lucky: true});
+        modal.open('modals/gif', {lucky: true, scannable: true});
       }
     },
     {
