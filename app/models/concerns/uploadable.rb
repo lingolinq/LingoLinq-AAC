@@ -260,8 +260,9 @@ module Uploadable
   
   def remote_upload_params(rasterize=false)
     fn = rasterize ? "#{self.full_filename}.raster.png" : self.full_filename
-    # Cached for a year only when this write is the key's final copy. A replaced sound or video is stored
-    # at its old key again (MediaObject#release_stored_file), so never them. A picture picked by web
+    # Cached for a year only when this write is the key's final copy, so pictures only: a replaced video
+    # with the same extension is stored at its old key again (MediaObject#release_stored_file), and
+    # sounds and videos are played from their converted files, not this upload. A picture picked by web
     # address is posted twice: the browser's copy, then the server's own download of the address
     # (upload_success keeps it as pending_url, check_for_pending queues the fetch), which may be shrunk
     # or newer; upload_to_remote clears pending_url before it posts, so its copy is the one cached.

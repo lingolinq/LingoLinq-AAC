@@ -21,9 +21,12 @@ LEARNINGS consulted: grepped `LEARNINGS.md` and `learnings-archive/` for cache-c
    send the whole hash. CONFIRMED. No frontend change.
 3. **Which keys can be written again with different bytes.** A picture's key is
    `images/<id digits>/<global_id>-<sha512(global_id, created_at)>.<ext>` (`uploadable.rb:75-98`), stored once.
-   Sounds and videos include `MediaObject`, whose `release_stored_file` deletes `full_filename` on replacement
-   (`media_object.rb:99-111`); the next `full_filename` call rebuilds the SAME key from the same id and created_at, so
-   a replaced video or sound can land at its old address. CONFIRMED. `ButtonImage` includes only `Uploadable`
+   Videos include `MediaObject`, whose `release_stored_file` deletes `full_filename` on replacement
+   (`media_object.rb:99-111`); the next `full_filename` call rebuilds the SAME key from the same id, created_at and
+   extension, so a replaced video with the same extension lands at its old address. CONFIRMED. (Corrected after the
+   session's claim check: sounds do NOT reuse a key. `ButtonSound` calls `process_url` only while `url` is nil,
+   `media_object.rb:97-98`, `button_sound.rb:315-318`. Sounds stay without the header anyway: they are played from
+   their converted files, which are a follow-up.) `ButtonImage` includes only `Uploadable`
    (`button_image.rb:4`), and no other code deletes or resets `full_filename` (grep). CONFIRMED.
    **Correction after the adversarial review (Rule 0.10):** a picture picked by WEB ADDRESS is posted twice to the
    same key by design. The browser uploads its copy, then `upload_success` keeps the address as `pending_url`
@@ -45,7 +48,12 @@ Existing objects keep their headers (S3 sets metadata at write time); a backfill
 
 Refined after review: the header goes only on a picture's final write. While a web-address `pending_url` is set,
 the form is the browser's provisional copy and gets none; `upload_to_remote` clears `pending_url` before it posts
-(`uploadable.rb:276-278`), so the server's copy, the raster copy and every device upload carry it.
+(`uploadable.rb:282` on the branch, `:275` on develop), so the server's copy, the raster copy and every device upload carry it.
+
+Third writer to the same key, checked after the claim check: `replace_stored_upload_body!` (called from
+`verify_stored_s3_upload!` inside `upload_success`) rewrites the browser's copy in place when the bytes sniff as SVG,
+and now also gets the header. That rewrite is the key's final copy for a device upload and happens before the address
+is published; for a web-address pick `pending_url` is still set, so it gets none. No change.
 
 ## Review (adversary, 2026-12-13, reviewed 1f26da73a): ship with changes, nothing Critical or High
 

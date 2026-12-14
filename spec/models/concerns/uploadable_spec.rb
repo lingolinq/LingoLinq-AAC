@@ -196,8 +196,8 @@ describe Uploadable, :type => :model do
         expect(body && body['Cache-Control']).to eq('public, max-age=31536000, immutable')
       end
 
-      # A replaced sound or video is stored again at its old key (MediaObject#release_stored_file), so a
-      # long immutable cache would keep serving the old file
+      # Pictures only: a replaced video with the same extension is stored again at its old key
+      # (MediaObject#release_stored_file), and sounds are played from their converted files
       it "leaves sounds and videos without it" do
         s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
         expect(s.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
