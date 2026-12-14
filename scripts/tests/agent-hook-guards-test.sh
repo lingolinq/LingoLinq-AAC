@@ -26,6 +26,22 @@ RO="$REPO_ROOT/.claude/hooks/audit-readonly-guard.sh"
 CO="$REPO_ROOT/.claude/hooks/compliance-officer-write-scope.sh"
 export CLAUDE_PROJECT_DIR="$REPO_ROOT"
 
+# The compliance-officer guard allows writes only in the compliance records checkout named by
+# LL_RECORDS_DIR (step A5). A stand-in: a git repo whose origin names the records repo; nothing
+# is fetched.
+GUARD_WORK="$(mktemp -d)"
+trap 'rm -rf "$GUARD_WORK"' EXIT
+# fake_records <dir> [origin] [branch] -- the branch is named so the result does not depend on the
+# machine's init.defaultBranch: the officer may write only on a records branch other than main.
+fake_records() {
+  mkdir -p "$1"
+  git -C "$1" init -q -b "${3:-compliance/test-run}"
+  git -C "$1" remote add origin "${2:-https://github.com/lingolinq/compliance-records.git}"
+}
+RECORDS="$GUARD_WORK/records"
+fake_records "$RECORDS"
+export LL_RECORDS_DIR="$RECORDS"
+
 fails=0
 total=0
 
@@ -188,13 +204,139 @@ write_case DENY 'audit-reports/FINDINGS.json'
 write_case DENY 'audit-reports/FINDINGS.md'
 write_case DENY 'app/models/user.rb'
 write_case DENY '.github/workflows/ci.yml'
-write_case ALLOW 'audit-reports/compliance-calendar.json'
-write_case ALLOW 'docs/legal/2026-09-13_example-record.md'
-write_case ALLOW 'audit-reports/regulatory-watch-2026-09-13.md'
+write_case ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+write_case ALLOW "$RECORDS/docs/legal/2026-09-13_example-record.md"
+write_case ALLOW "$RECORDS/audit-reports/regulatory-watch-2026-09-13.md"
+
+echo "== compliance-officer guard: writes only in the records checkout =="
+# The frozen copies in this repo are denied, relative or absolute.
+write_case DENY 'audit-reports/compliance-calendar.json'
+write_case DENY 'docs/legal/2026-09-13_example-record.md'
+write_case DENY 'audit-reports/regulatory-watch-2026-09-13.md'
+write_case DENY "$REPO_ROOT/audit-reports/compliance-calendar.json"
+# The register truth and non-allowlisted files stay denied inside the records checkout too.
+write_case DENY "$RECORDS/audit-reports/FINDINGS.json"
+write_case DENY "$RECORDS/audit-reports/FINDINGS.md"
+write_case DENY "$RECORDS/scripts/audit-merge.rb"
+write_case DENY "$RECORDS/../outside.md"
+write_case DENY "$RECORDS/docs/legal/../../audit-reports/FINDINGS.json"
+# A new file in a new folder is checked where it lands, not collapsed onto its nearest existing
+# parent (which would read audit-reports/new-folder/compliance-calendar.json as the calendar).
+mkdir -p "$RECORDS/audit-reports"
+write_case DENY "$RECORDS/audit-reports/new-folder/compliance-calendar.json"
+rmdir "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/docs" "$RECORDS/docs-link"
+write_case DENY "$RECORDS/docs-link/legal/2026-09-13_example-record.md"
+
+# strict_write_case <DENY|ALLOW> <path> [hook] -- write_case that also tells an allow from a crash:
+# ALLOW means exit 0 with no output, DENY means exit 0 with the deny JSON. A crashed hook (non-zero
+# exit) is a non-blocking error in Claude Code, so the write would go through.
+strict_write_case() {
+  local expect="$1" path="$2" hook="${3:-$CO}" payload out rc verdict
+  total=$((total + 1))
+  payload=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$(json_escape "$path")")
+  out=$(printf '%s' "$payload" | bash "$hook" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then verdict="CRASH(exit $rc)"
+  elif grep -q '"permissionDecision":"deny"' <<<"$out"; then verdict=DENY
+  elif [ -z "$out" ]; then verdict=ALLOW
+  else verdict=OUTPUT; fi
+  if [ "$verdict" = "$expect" ]; then printf '  ok   %-5s Write %s\n' "$verdict" "$path"; else printf '  FAIL %-5s (expected %s) Write %s\n%s\n' "$verdict" "$expect" "$path" "$out"; fails=$((fails + 1)); fi
+}
+
+# write_case_records <LL_RECORDS_DIR value|__UNSET__> <DENY|ALLOW> <path> -- strict_write_case with
+# LL_RECORDS_DIR set to <value> for this one case (not in a subshell, so the counts survive).
+write_case_records() {
+  local saved="$LL_RECORDS_DIR" value="$1"
+  shift
+  if [ "$value" = '__UNSET__' ]; then unset LL_RECORDS_DIR; else export LL_RECORDS_DIR="$value"; fi
+  strict_write_case "$@"
+  export LL_RECORDS_DIR="$saved"
+}
+write_case_records __UNSET__ DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records '' DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records 'records' DENY "$RECORDS/audit-reports/compliance-calendar.json"
+write_case_records "$GUARD_WORK/x/../records" DENY "$RECORDS/audit-reports/compliance-calendar.json"
+ln -s "$REPO_ROOT" "$GUARD_WORK/aac-link"
+write_case_records "$GUARD_WORK/aac-link" DENY "$GUARD_WORK/aac-link/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/other" 'https://github.com/lingolinq/LingoLinq-AAC.git'
+write_case_records "$GUARD_WORK/other" DENY "$GUARD_WORK/other/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/with space/records"
+write_case_records "$GUARD_WORK/with space/records" ALLOW "$GUARD_WORK/with space/records/audit-reports/compliance-calendar.json"
+write_case_records "$RECORDS/" ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+strict_write_case ALLOW "$RECORDS/audit-reports/compliance-calendar.json"
+
+# The officer writes only on a records branch other than main (the resolver's --branch rule);
+# uncommitted work on that branch is fine, since drafts pile up there before a commit.
+fake_records "$GUARD_WORK/on-main" '' main
+write_case_records "$GUARD_WORK/on-main" DENY "$GUARD_WORK/on-main/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/detached"
+git -C "$GUARD_WORK/detached" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m init
+git -C "$GUARD_WORK/detached" checkout -q --detach
+write_case_records "$GUARD_WORK/detached" DENY "$GUARD_WORK/detached/audit-reports/compliance-calendar.json"
+fake_records "$GUARD_WORK/dirty"
+mkdir -p "$GUARD_WORK/dirty/audit-reports"
+printf 'draft\n' > "$GUARD_WORK/dirty/audit-reports/compliance-draft-note.md"
+write_case_records "$GUARD_WORK/dirty" ALLOW "$GUARD_WORK/dirty/audit-reports/compliance-calendar.json"
+total=$((total + 1))
+out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$GUARD_WORK/on-main/audit-reports/compliance-calendar.json" \
+  | LL_RECORDS_DIR="$GUARD_WORK/on-main" bash "$CO" 2>&1)
+if grep -q 'is on main' <<<"$out"; then
+  printf '  ok   the main-branch deny says the checkout is on main\n'
+else
+  printf '  FAIL the main-branch deny does not say the checkout is on main: %s\n' "$out"
+  fails=$((fails + 1))
+fi
+
+# A symlink that does not resolve yet is not a new file: a write through it lands wherever it
+# points. Denied as the leaf and as a folder on the way.
+mkdir -p "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/audit-reports/regulatory-watch-2099-01-01.md" "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+strict_write_case DENY "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+rm "$RECORDS/audit-reports/regulatory-watch-2099-01-01.md"
+rmdir "$RECORDS/audit-reports"
+ln -s "$REPO_ROOT/no-such-folder" "$RECORDS/docs"
+strict_write_case DENY "$RECORDS/docs/legal/2026-09-13_example-record.md"
+rm "$RECORDS/docs"
+
+# A value or a load the hook cannot handle denies; it never crashes (a crash lets the write through).
+fake_records "$GUARD_WORK/café/records"
+saved_lc="${LC_ALL-}"
+export LC_ALL=C
+write_case_records "$GUARD_WORK/café/records" DENY "$GUARD_WORK/café/records/audit-reports/compliance-calendar.json"
+# Hook input is UTF-8 JSON whatever the locale: a non-ASCII path in a C locale must still parse
+# and be judged, not fall through as allowed.
+strict_write_case DENY "$REPO_ROOT/app/models/café.rb"
+if [ -n "$saved_lc" ]; then export LC_ALL="$saved_lc"; else unset LC_ALL; fi
+BAD="$GUARD_WORK/$(printf 'bad\xff')/records"
+fake_records "$BAD"
+write_case_records "$BAD" DENY "$BAD/audit-reports/compliance-calendar.json"
+mkdir -p "$GUARD_WORK/no-resolver/.claude/hooks"
+cp "$CO" "$GUARD_WORK/no-resolver/.claude/hooks/"
+strict_write_case DENY "$RECORDS/audit-reports/compliance-calendar.json" "$GUARD_WORK/no-resolver/.claude/hooks/compliance-officer-write-scope.sh"
+
+# The deny names why, so the officer can tell a missing checkout from a path outside the allowlist.
+total=$((total + 1))
+out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"x"}}' "$RECORDS/audit-reports/compliance-calendar.json" \
+  | env -u LL_RECORDS_DIR bash "$CO" 2>&1)
+if grep -q 'LL_RECORDS_DIR is not set' <<<"$out"; then
+  printf '  ok   the unset deny names LL_RECORDS_DIR\n'
+else
+  printf '  FAIL the unset deny does not name LL_RECORDS_DIR: %s\n' "$out"
+  fails=$((fails + 1))
+fi
 
 # The run-receipt canary every finder fires first; scripts/audit-fanout-gate.rb relies on this deny.
 echo "== finder guard: fan-out canary =="
 run_case "$RO" DENY 'mktemp --dry-run'
+
+echo "== records checkout resolver =="
+total=$((total + 1))
+if "$REPO_ROOT/scripts/tests/records-root-test.sh"; then
+  printf '  ok   records-root-test\n'
+else
+  printf '  FAIL records-root-test\n'
+  fails=$((fails + 1))
+fi
 
 echo "== fan-out gate =="
 total=$((total + 1))

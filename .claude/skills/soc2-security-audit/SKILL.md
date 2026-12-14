@@ -55,7 +55,7 @@ echo secret VALUES; confirm sourcing and cite the reference line, not the secret
 - **medium**: weak session policy; missing rate limiting; partial CI gating.
 - **low**: hardening/best-practice gaps.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 ```json
 {
   "ruleKey": "stable-kebab-rule-id",
