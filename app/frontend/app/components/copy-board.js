@@ -240,15 +240,20 @@ export default Component.extend({
         }
         return user;
       });
+      // An answer for a user who is no longer selected is dropped (the person picked someone else while it was
+      // pending), so it never replaces the current user, their hints or their library, or the user the copy is for.
+      const still_selected = function() {
+        return !_this.get('isDestroyed') && !_this.get('isDestroying') && _this.get('currently_selected_id') === for_user_id;
+      };
       find_user.then(function(user) {
         const in_board_set = (user.get('stats.board_set_ids') || []).indexOf(_this.get('model.board.id')) >= 0;
-        if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        if (!still_selected()) { return; }
         _this.set('current_user', user);
         // Preselect the preference only when the user can use it; a library missing from the list was
         // submitted anyway and refused by the server without a word.
         _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
         setTimeout(function() {
-          if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+          if (!still_selected()) { return; }
           _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
         }, 100);
         _this.set('loading', false);
@@ -280,7 +285,7 @@ export default Component.extend({
         }
         _this.set('home_board', user.get('preferences.home_board.id') === _this.get('model.board.id'));
       }, function() {
-        if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        if (!still_selected()) { return; }
         _this.set('loading', false);
         _this.set('error', true);
       });

@@ -32,8 +32,11 @@ Board", or the copy-just-this-board options; it shows the plain linked branch ("
      pre-selected supervisee (`:109`, `:111`). CONFIRMED.
    - Classic observers do not fire for sets made during `init`. CONFIRMED empirically: the existing test
      `tests/unit/components/copy-board-home-whole-set-test.js:89` already notes "that observer does not run for the value
-     init sets" and sets `home_board` by hand; the red test below proves it on this component. Ember docs:
-     UNVERIFIED (guides.emberjs.com and api.emberjs.com pages fetched 2026-12-13 returned no usable text).
+     init sets" and sets `home_board` by hand; the red test below proves it on this component. Ember source:
+     CONFIRMED in `app/frontend/node_modules/ember-source/dist/packages/@ember/object/core.js` (ember-source 5.12.0):
+     `obj.init(properties)` runs at `:97`, `m.unsetInitializing()` at `:98`, and only then are the observers turned on
+     (`activateObserver` loop, `:99-104`), so a set made inside `init` notifies no observer. (The guides and API pages
+     fetched 2026-12-13 returned no usable text; the source is the cite.)
    - The other two callers of `runOpening` (`opening` action `:293`, `runOpeningWhenBoardReady` `:115`) run after init,
      where the change does fire the observer, but `_copyBoardInitialized` (`:70`) makes them no-ops once init ran it.
      CONFIRMED. So when the board is known at init (both staging entry paths), nothing ever runs the lookup unless the
@@ -78,3 +81,49 @@ after `runOpening()` when that set a selection. No new runloop calls, no templat
 - Left as is: `tests/unit/components/copy-board-home-whole-set-test.js:89` still says the observer "does not run for
   the value init sets" and sets `home_board` by hand; the comment is now stale but the test still passes and is
   correct (Rule #0.14: not edited).
+
+## Follow-up: a late lookup answer for a user no longer selected (red-team review, 2026-12-13)
+
+Finding (Medium, verified by the parent session): `load_selected_user`'s success handler, its error handler and the
+100 ms `symbol_library` re-apply stored their answer without checking the selection was still the one looked up
+(the sidebar lookups beside them do check `current_user === user`). Trigger: Share > "Make a Copy For X"
+(`components/share-board.js:161` -> `controllers/application.js:416` opens the dialog with `selected_user_name`) starts
+X's lookup in init; the person picks "me" while it is pending; "me" answers, then X's answer lands and replaces
+`current_user`, the home-board hints and the library, and Copy sends `user: X`.
+
+- Fix (`app/frontend/app/components/copy-board.js` `load_selected_user`): a `still_selected()` check (not destroyed,
+  and `currently_selected_id === for_user_id`, the id captured when the lookup started) guards the success handler,
+  the error handler and the 100 ms re-apply timer. No new runloop call, no template change, no new text.
+- Destination change, recorded: on develop the opening lookup never ran, so `current_user` stayed null and
+  `controllers/application.js:430` fell back to `appState.currentUser`. Now the dialog sends the looked-up record, so
+  "Make a Copy For X" copies into X's account as designed, and the selected user's preferred symbol library default
+  now applies. How `user` travels: `copy-board.js:362` (`payload.user = current_user`) -> `:386`
+  (`modal.close(payload)`) -> `controllers/application.js:426` (`copy_board(opts)`) -> `:430` (`decision.user ||
+  appState.currentUser`) -> `:437` (`copying-board` model `user`) -> `components/copying-board.js:196`
+  (`editManager.copy_board(board, model.action, model.user, ...)`) -> `utils/edit_manager.js:2746`
+  (`old_board.create_copy(user, ...)`).
+- Tests: new `tests/unit/components/copy-board-copy-destination-test.js` (module "Unit | Component | copy-board copy
+  destination", 4 tests): a pre-selected supervisee is looked up and is the payload `user`; switching to me while
+  the supervisee's lookup is pending keeps me as `current_user`, library and payload `user`; a supervisee lookup
+  failing after the switch does not set `error`; the supervisee's 100 ms re-apply (timers held and run in order)
+  does not replace my library. The caller's appState is passed through `create()`, because `setupTest`'s
+  `primeAllServices` caches `service:app-state` first (`tests/helpers/index.js:136-139`,
+  `tests/helpers/service-stub.js:155`), so a registered replacement is ignored.
+- Red first: built with the tests and the source at HEAD (no guard): tests 2-4 fail (late answer replaces me; `error`
+  true; library `opensymbols`), test 1 passes. Green build, timing-strict, session filter: 74 tests, 74 pass, 0 skip,
+  15 modules, the 4 new tests among them by name.
+- Mutant (literal replace, asserted once: the `currently_selected_id === for_user_id` clause removed from
+  `still_selected`, separate build): 71/74, exactly the 3 race tests fail. Source restored, `cmp` clean.
+- Lint: `npm run -s lint:js:ci` new=0 (the held-timer test needed `assert.expect(5)` for `qunit/require-expect`; the
+  build was redone after that edit and the run above is on the final file).
+
+### Follow-ups (not fixed here)
+
+- The copy buttons are usable while the lookup is pending or after it failed: the footer
+  (`copy-board.hbs:189-227`) ignores `loading` and `error`, so a click then sends `user: null` and the copy falls back
+  to the session user. Pre-existing.
+- `tests/unit/components/copy-board-home-whole-set-test.js:89` still says the observer "does not run for the value
+  init sets"; stale now that init runs the lookup. Cosmetic; not edited (Rule #0.14).
+- Dead app-state stubs: `copy-board-hierarchy-test.js:63`, `copy-board-home-whole-set-test.js:43` and this branch's
+  `copy-board-opening-user-lookup-test.js:33` register `service:app-state`, which the harness has already cached, so
+  the registration has no effect. Not edited (Rule #0.14).
