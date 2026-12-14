@@ -1,0 +1,52 @@
+# The sidebar's Alert picture is saved for offline use
+
+Date: 2026-12-13. Branch `traci/fix/sync-sidebar-alert-picture`.
+Source: the #1328 session's dev check (2026-12-07, `sarah_chen_slp`, Android emulator): on a Shared Device sign-in,
+offline, Crisis Vocabulary open, the sidebar's "Alert" button showed a broken-picture icon.
+
+## Fact sheet
+
+Where the value is read
+- CONFIRMED `app/frontend/app/models/user.js:682-701` `sidebar_boards_with_fallbacks`: every shown sidebar entry
+  (hidden ones skipped) swaps its `image` for `persistence.find_url(image)`, the device's saved copy, when there is one.
+- CONFIRMED `app/frontend/app/templates/user/board-detail.hbs:2220-2232`: the sidebar `<img>` has
+  `onerror="button_broken_image(this)"`.
+- CONFIRMED `app/frontend/app/utils/button.js:1130-1200` `broken_image`: swaps in `templateHelpers.path('images/square.svg')`
+  (`/images/square.svg` on the web); once that fails too, `find_fallback` looks up a saved copy of it
+  (`persistence.find_url(fallback)`).
+
+Every shape it can hold
+- CONFIRMED `app/models/user.rb:4889-4897` `default_sidebar_boards`: five entries with a `key` (a board) and
+  `{'name' => "Alert", 'special' => true, 'alert' => true, 'image' => '.../to%20sound.png'}` with NO key. Live account on
+  dev (2026-12-13 read): Yes/No, Inflections, Keyboard, Crisis Vocabulary with keys; Alert without.
+- Entries may be `hidden` (sidebar editor), and an image may be a `data:` URI or empty.
+
+Where the sync saves sidebar pictures
+- CONFIRMED `app/frontend/app/utils/offline_sync_seeds.js:46-50`: only entries with a `key` become seeds; the picture is
+  saved while visiting that board (`services/persistence.js:3160-3168`, `next.image`). A keyless entry's picture is
+  never saved. Nothing else saves it (grep of `store_url(` in `services/persistence.js`).
+- CONFIRMED `app/frontend/app/utils/offline_shell.js:9-13`: a shared device keeps no offline app copy, so
+  `/images/square.svg` is not on the device; a trusted one has it from the service worker. The 12-07 screenshots
+  match: trusted offline = placeholder, shared offline = broken icon.
+
+## Fix
+
+`utils/sidebar_pictures.js` (new): the sync's "sync user data" step (`sync_user`) also saves the pictures of the shown
+sidebar entries that open no board (kept, as board pictures are) and the placeholder, each optional
+(`utils/optional_picture.js`: never fails the sync; a full device still does). `services/persistence.js` edits are
+line-neutral (`.eslint-todo` pins).
+
+Candidates weighed: (a) make keyless entries seeds: the board walk expects a board and would report a failed board;
+(b) save in `sync_contacts`: that step is about people; (c, chosen) `sync_user`, where the person's own picture is saved.
+The placeholder is not marked to keep: it is the app's own file, and marking only stops a week-old copy being treated
+as out of date.
+
+## Tests
+
+`tests/unit/services/persistence-sync-sidebar-pictures-test.js` (new, 7). Red before the fix: 4 fail (saved and
+kept; placeholder saved; on-device still kept; full device fails), 3 pass (guards). Green after: 105/105 with
+`/persistence sync|offline.?sync.?seeds|Unit \| Utils? \| button|sidebar/i`. ESLint gate: no new findings in these
+files (the `device-settings.js:54` row is the known main-checkout report).
+
+## Not done yet
+- Browser check offline (shared device) after merge on dev.
