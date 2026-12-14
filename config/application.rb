@@ -80,7 +80,19 @@ module LingoLinq
     # config.i18n.load_path += Dir[Rails.root.join('my', 'locales', '*.{rb,yml}').to_s]
     # config.i18n.default_locale = :de
     config.api_only = false
-    
+
+    # Every request reaches the app from Cloud Run's link-local address, and the client is in X-Forwarded-For:
+    # Cloud Run appends the address it saw after any value the client sent (measured on staging 2026-12-13,
+    # docs/task-management/2026-12-13_web-memory-and-overload.md). In production the load balancer
+    # (lingolinq-lb-ip, docs/INFRASTRUCTURE.md) adds its own address last, so it is trusted here and remote_ip
+    # is the client the balancer saw. Rails' defaults are kept: setting trusted_proxies replaces them.
+    config.action_dispatch.trusted_proxies = ActionDispatch::RemoteIp::TRUSTED_PROXIES + [IPAddr.new('136.68.41.122')]
+
+    # No proxy in front of the app sets Client-IP, so drop a client-supplied one before remote_ip reads it
+    # (lib/client_ip_header_filter.rb).
+    require_relative '../lib/client_ip_header_filter'
+    config.middleware.insert_before 0, ClientIpHeaderFilter
+
     # Zeitwerk is the default autoloader in Rails 7.0
     # config.autoloader = :zeitwerk  # This is the default, no need to set explicitly
     

@@ -59,7 +59,7 @@ Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 | `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below |
 | `lingolinq-prod-pg` | Cloud SQL PostgreSQL | private-IP only |
 | `lingolinq-prod-redis` | Memorystore Redis | TLS; app connects with `rediss://` |
-| `lingolinq-lb-ip` | global address | `136.68.41.122` |
+| `lingolinq-lb-ip` | global address | `136.68.41.122`; trusted as a proxy in `config/application.rb` (`trusted_proxies`). If it changes, change it there too, or every client shares one rate-limit bucket. Never release it while that line names it. |
 | Google-managed certificate | SSL | `app.lingolinq.com`; recreate a cert stuck in `FAILED_NOT_VISIBLE` before touching DNS |
 
 ### Scheduler liveness (missed-run detection)

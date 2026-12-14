@@ -162,4 +162,82 @@ describe "throttling URLs" do
       })
     end
   end
+
+  # On Cloud Run every request reaches the app from the same link-local REMOTE_ADDR, and the real client is in
+  # X-Forwarded-For (measured on staging 2026-12-13, docs/task-management/2026-12-13_web-memory-and-overload.md).
+  describe "behind Cloud Run's front end" do
+    def start_code_from(forwarded_for, extra_env = {})
+      get "/api/v1/start_code", {:code => 'nope'}, {'REMOTE_ADDR' => '169.254.8.1', 'HTTP_X_FORWARDED_FOR' => forwarded_for}.merge(extra_env)
+    end
+
+    before(:each) do
+      allow(Time).to receive(:now).and_return(Time.at(1455925189)) # one throttle window for the whole example
+    end
+
+    it "gives each client its own bucket" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10') }
+      expect(response.status).to eq(429)
+      start_code_from('203.0.113.20')
+      expect(response.status).not_to eq(429)
+    end
+
+    it "keeps a throttled client throttled when it adds an address of its choosing" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10') }
+      start_code_from('198.51.100.7, 203.0.113.10')
+      expect(response.status).to eq(429)
+    end
+
+    it "does not fail a request whose Client-IP header disagrees with X-Forwarded-For" do
+      start_code_from('203.0.113.10', 'HTTP_CLIENT_IP' => '198.51.100.9')
+      expect(response.status).not_to eq(500)
+    end
+
+    it "keeps a throttled client throttled when it sends a Client-IP header" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10') }
+      start_code_from('203.0.113.10', 'HTTP_CLIENT_IP' => '198.51.100.9')
+      expect(response.status).to eq(429)
+    end
+
+    # Production adds the load balancer (lingolinq-lb-ip, docs/INFRASTRUCTURE.md) as the last forwarded address.
+    it "gives each client behind the production load balancer its own bucket" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10, 136.68.41.122') }
+      expect(response.status).to eq(429)
+      start_code_from('203.0.113.20, 136.68.41.122')
+      expect(response.status).not_to eq(429)
+    end
+
+    it "keeps a throttled client behind the load balancer throttled when it adds an address of its choosing" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10, 136.68.41.122') }
+      start_code_from('198.51.100.7, 203.0.113.10, 136.68.41.122')
+      expect(response.status).to eq(429)
+    end
+
+    # A request straight to the *.run.app URL that names the load balancer still ends with the address Cloud Run saw.
+    it "keeps a throttled client throttled when it reaches Cloud Run directly and names the load balancer" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10') }
+      start_code_from('198.51.100.7, 136.68.41.122, 203.0.113.10')
+      expect(response.status).to eq(429)
+    end
+
+    it "keeps a throttled client throttled when it adds a private address" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('203.0.113.10') }
+      start_code_from('198.51.100.7, 10.0.0.1, 203.0.113.10')
+      expect(response.status).to eq(429)
+    end
+
+    it "puts IPv6 addresses in one /64 in one bucket" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('2001:db8:1:1::10') }
+      start_code_from('2001:db8:1:1::20')
+      expect(response.status).to eq(429)
+      start_code_from('2001:db8:1:2::10')
+      expect(response.status).not_to eq(429)
+    end
+
+    it "keeps IPv4 clients written as IPv6 in separate buckets" do
+      (Throttling::PROTECTED_CUTOFF + 2).times { start_code_from('::ffff:203.0.113.10') }
+      expect(response.status).to eq(429)
+      start_code_from('::ffff:203.0.113.20')
+      expect(response.status).not_to eq(429)
+    end
+  end
 end

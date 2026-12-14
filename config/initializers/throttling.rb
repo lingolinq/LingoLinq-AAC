@@ -49,6 +49,17 @@ module Throttling
   ].freeze
   PROTECTED_RE = /#{PROTECTED_PATHS.join('|')}/
 
+  # The client a request is counted against. req.ip is Cloud Run's link-local address for every request, so
+  # it is remote_ip (config/application.rb sets the trusted proxies). An IPv6 client is counted by its /64,
+  # which one subscriber holds, so rotating addresses inside it gives no new bucket; an IPv4 address written
+  # as IPv6 is turned back into IPv4 first, or every such client would share one /64.
+  def self.client_key(req)
+    ip = ActionDispatch::Request.new(req.env).remote_ip
+    addr = IPAddr.new(ip).native rescue nil
+    return ip unless addr
+    addr.ipv6? ? addr.mask(64).to_s : addr.to_s
+  end
+
   class LingoLinq::Application < Rails::Application
     uri = RedisInit.redis_uri
     unless ENV['SKIP_VALIDATIONS']
@@ -72,7 +83,7 @@ module Throttling
     }
     period_proc = proc {|req| req.path.match(re) ? 3.seconds : 3.seconds}
     Rack::Attack.throttle('general', :limit => limit_proc, :period => period_proc) do |req|
-      req.ip
+      Throttling.client_key(req)
     end
 
     config.middleware.use Rack::Attack
