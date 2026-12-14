@@ -21,7 +21,8 @@ describe 'Spanish locale clear errors' do
   end
 
   def placeholder_set(value)
-    value.to_s.scan(/%\{[^}]+\}/).sort
+    text = value.to_s
+    text.scan(/%\{[^}]+\}/).sort + text.scan(/%app_name(?:_upper)?%/).sort
   end
 
   def english_source(key, spanish_value)
@@ -87,7 +88,7 @@ describe 'Spanish locale clear errors' do
     expect(missing_marker).to be_empty, missing_marker.join("\n")
   end
 
-  it 'keeps the same %{...} placeholder set as the English source for each corrected key' do
+  it 'keeps the same %{...} and %app_name% placeholders as the English source for each corrected key' do
     mismatches = EXPECTED_DISPLAY.keys.filter_map do |key|
       spanish_value = spanish_locale[key]
       source = english_source(key, spanish_value)
