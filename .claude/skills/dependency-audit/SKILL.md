@@ -39,7 +39,7 @@ or any mutating command; the PreToolUse guard blocks them.
 - **medium**: outdated major with no current CVE; lockfile drift.
 - **low**: minor staleness; dev-only dependency issues.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 ```json
 {
   "ruleKey": "cve-<pkg>-<id> or outdated-<pkg>",

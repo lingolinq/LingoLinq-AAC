@@ -23,7 +23,8 @@ merge into LingoLinq-AAC.
 
 Resolves Fork 2 of the codex-review gate plan (ai-company-brain
 `outputs/plans/2026-07-28-codex-review-gate-plan.md`).
-Audit log: `audit-reports/deep-pass-admin-overrides.md`.
+Audit log: `audit-reports/deep-pass-admin-overrides.md` in the private `lingolinq/compliance-records`
+repo (moved there with the other compliance records; this repo's copy is frozen until step A6).
 
 ---
 
@@ -157,8 +158,8 @@ prevent.
 
 ## Audit location
 
-**`audit-reports/deep-pass-admin-overrides.md`**, one entry per override, in the
-repo so it versions alongside the code it governs.
+**`audit-reports/deep-pass-admin-overrides.md` in the `lingolinq/compliance-records` repo**, one
+entry per override, versioned with the other compliance records.
 
 Single location. Do not also mirror into `FINDINGS.json`; two sources of truth for
 the same exception is worse than one.

@@ -24,7 +24,8 @@ yourself. Two things sit outside this finder:
   template with no page text: the orchestrator holds it in the private run record, and Scot decides
   whether to file it. Say in `note` whether results reached you.
 - **Assistive-technology testing (the team).** The team owns screen reader, switch and eye-gaze testing,
-  and `docs/legal/ACCESSIBILITY_CONFORMANCE_REPORT.md` tracks it as an open gap. It does not count toward
+  and the conformance report in the compliance records (`docs/legal/ACCESSIBILITY_CONFORMANCE_REPORT.md`
+  there) tracks it as an open gap. It does not count toward
   full audit coverage, and neither this finder nor the live scan stands in for it.
 
 ## Scan scope
@@ -71,7 +72,7 @@ fixed list (`header`, `#speak`, `#identity`, `#word_suggestions`, the board grid
 reachability separately.
 
 ### Stale register paths after the Ember 5 co-location move
-Older WCAG rows in `audit-reports/FINDINGS.json` cite component templates under
+Older WCAG rows in the findings register cite component templates under
 `app/frontend/app/templates/...`; the 5.12 upgrade co-located those into
 `app/frontend/app/components/...`. **A missing file is not evidence the defect was fixed.**
 Locate the moved template (`find app/frontend/app -name '<same>.hbs'`) and re-check there.
@@ -183,7 +184,7 @@ Notes:
 - **low**: hard-coded (non-i18n) accessible name where one exists; descriptive-label polish;
   documentation gaps. Prefer `confidence:"low"` or no finding over a heuristic guess.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 Emit each finding as:
 ```json
 {
@@ -216,8 +217,8 @@ Rules:
 - **No four-part dotted EN 301 549 clause numbers in any field** (see the gotcha above the
   checklist): `9.1.4.3` reads as an IP to the merge PII scrubber and the whole finding is refused.
   Cite the WCAG SC number (`1.4.3`) and the 3-part EN 301 549 parent (`9.1.4`) at most.
-- Cross-check `audit-reports/FINDINGS.json` first; if a `(ruleKey, file)` already exists, reference
-  its `id` rather than duplicating. The `audit-reports/wcag-modernized-2026-04-11*.md` working notes
+- Cross-check the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) first; if a `(ruleKey, file)` already exists, reference
+  its `id` rather than duplicating. The records checkout's `audit-reports/wcag-modernized-2026-04-11*.md` working notes
   are NOT register entries; surface those defects only if they still exist at the audited SHA and
   are not already registered.
 
