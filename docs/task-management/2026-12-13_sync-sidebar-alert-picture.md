@@ -55,9 +55,16 @@ files (the `device-settings.js:54` row is the known main-checkout report).
   `broken_image` and shared devices are out of scope until about 2027-01-01 (AGENTS.md stage line). Follow-up only.
 - Low, CONFIRMED: a non-text sidebar `image` (only from a crafted request) made `LingoLinq.remote_url` throw and fail
   the sync. Done: `typeof` check, with a test row.
-- Low: the existing storage-full test no longer pinned the profile-picture path alone. Done: a new test where only
-  the profile picture fills the device (existing test unchanged).
 After: 105/105 on the same filter; ESLint clean on both new files.
+
+## Adversarial review of 4363d47ca (2026-12-14)
+
+- Low, CONFIRMED (`services/persistence.js:2269`: a timed step must call `store_url_now`, not the queued
+  `store_url`): the sidebar pictures used `store_url`, so on a first sync (Android app: 1 download slot) the Alert
+  picture could wait behind board pictures past its 15 s and log a timeout. Done: `store_url_now`, as the profile
+  picture; the tests now fail if the queued `store_url` is used.
+- Low, CONFIRMED: the added "profile picture alone fills the device" test duplicated the existing
+  `persistence-sync-pictures-test.js:49` (a reviewer's mutant failed both). Removed; that path was already covered.
 
 ## Not done yet
 - Browser check offline (shared device) after merge on dev.

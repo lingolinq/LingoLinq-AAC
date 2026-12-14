@@ -16,8 +16,8 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
     var p = owner.lookup('service:persistence');
     p.set('optional_picture_ms', 50);
     p.store_url_quick_check = function() { return false; };
-    p.store_url_now = function() { return RSVP.resolve({}); }; // the profile picture (none here)
-    p.store_url = download;
+    p.store_url_now = download; // a timed step's direct download (the sidebar pictures; no profile picture here)
+    p.store_url = function() { throw new Error('the queued store_url is not used inside "sync user data"'); };
     return p;
   }
   function user(sidebar) {
@@ -72,23 +72,13 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
   test('a sidebar picture that fails or never answers does not fail "sync user data"', async function(assert) {
     var p = service(this.owner, function() { return RSVP.reject({ error: 'URL lookup failed during proxy' }); });
     assert.strictEqual(await rejects(p.sync_user(user(default_sidebar), [])), null, 'failed picture');
-    p.store_url = function() { return new RSVP.Promise(function() { }); };
+    p.store_url_now = function() { return new RSVP.Promise(function() { }); };
     assert.strictEqual(await rejects(p.sync_user(user(default_sidebar), [])), null, 'no answer');
   });
 
   test('a full device still fails it', async function(assert) {
     var p = service(this.owner, function() { return RSVP.reject({ quota_maxed: true }); });
     var err = await rejects(p.sync_user(user(default_sidebar), []));
-    assert.ok(err, 'it failed');
-    assert.strictEqual(err.error, 'failed to save user avatar, storage is full');
-  });
-
-  test('the profile picture alone filling the device still fails it', async function(assert) {
-    var p = service(this.owner, function(url) { return RSVP.resolve({ url: url }); });
-    p.store_url_now = function() { return RSVP.reject({ quota_maxed: true }); };
-    var u = user(default_sidebar);
-    u.set('avatar_url', 'https://example.com/avatar.png');
-    var err = await rejects(p.sync_user(u, []));
     assert.ok(err, 'it failed');
     assert.strictEqual(err.error, 'failed to save user avatar, storage is full');
   });

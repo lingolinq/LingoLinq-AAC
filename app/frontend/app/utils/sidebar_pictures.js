@@ -30,7 +30,7 @@ export function save_sidebar_pictures(sync, user, importantIds) {
   return RSVP.all(sidebar_pictures_without_boards(user).map(function(url) {
     importantIds.push('dataCache_' + url);
     if(sync.store_url_quick_check(url, 'image')) { return RSVP.resolve({}); }
-    return optional_picture(sync.store_url(url, 'image', false, false, sync.get('sync_progress.sync_id')), sync.time_promise, sync.get('optional_picture_ms'));
+    return optional_picture(sync.store_url_now(url, 'image'), sync.time_promise, sync.get('optional_picture_ms')); // not the queued store_url: this runs inside a timed step (services/persistence.js "sync user data"), as the profile picture does
   }));
 }
 
