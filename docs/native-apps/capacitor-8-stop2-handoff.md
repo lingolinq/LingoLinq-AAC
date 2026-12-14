@@ -7,7 +7,7 @@ full working record, with command output, is
 
 ## Summary
 
-Shell PR #2 (open as of 2026-10-26) moves the shell to Capacitor 8.5.3 with Android target API 36.
+Shell PR #2 (merged 2026-10-29) moved the shell to Capacitor 8.5.3 with Android target API 36.
 On that branch the shell builds for Android and iOS, passes `cap doctor` for both, and passes
 the 16 KB page-size checks. The offline smoke test ran on 2026-10-25 and 2026-10-26 on the iPad
 simulator (Xcode 27.1) and an API 36 Android tablet emulator, with the app packaged from
@@ -27,7 +27,7 @@ those issues are fixed.
 
 | Goal | State |
 |---|---|
-| Shell on Capacitor 8, Android target SDK 36 | Done (shell PR #2, open as of 2026-10-26) |
+| Shell on Capacitor 8, Android target SDK 36 | Done (shell PR #2, merged 2026-10-29) |
 | `cap sync` and `cap doctor` pass | Done, Android and iOS |
 | Android debug and release builds | Done (release is unsigned) |
 | 16 KB page size | Done (all native libraries aligned) |
@@ -136,7 +136,8 @@ the canonical reviews ran, item 2 is tracked in #1202, and item 3 is optional.
      ([#1206](https://github.com/lingolinq/LingoLinq-AAC/issues/1206) covers the `ios_columns`
      part; the short `executeSql` form and the abort method should be added to it). The shell's
      bridge loads first, so the Ember copy is unused in the app today.
-   - Confirmed, pre-existing, launch blocker: item 27 (device database in cloud backups).
+   - Confirmed, pre-existing, resolved: item 27 (device database in cloud backups), fixed by shell
+     PR #8 (merged 2026-11-20) and checked on an iPhone; see item 27.
    - Low follow-ups for the bridge: no watchdog on a native call that never returns (every later
      read and write would wait); `transaction()` drops statements queued from a statement
      callback and `tx.executeSql` lacks the short form (no current caller); the shell repo has
@@ -206,8 +207,8 @@ in the task log.
 
 **Found by the canonical review of PR #2 (2026-10-26):**
 
-27. **Device database in cloud backups (Medium, CONFIRMED, pre-existing; blocks the first
-    store release).** The shell opens SQLite unencrypted (`www/sqlite_bridge.js`,
+27. **Device database in cloud backups (Medium, CONFIRMED, pre-existing; RESOLVED by shell
+    PR #8, merged 2026-11-20; no longer blocks the first store release).** As found, the shell opens SQLite unencrypted (`www/sqlite_bridge.js`,
     `mode: 'no-encryption'`), on iOS in `Documents` (no `iosDatabaseLocation` is set, and the
     plugin excludes only a custom location from backup), and Android has
     `allowBackup="true"` with no `dataExtractionRules`. With iCloud Backup or Android Auto Backup
@@ -215,6 +216,15 @@ in the task log.
     LingoLinq's retention and deletion controls. Options: set `CapacitorSQLite.iosDatabaseLocation`
     to `Library/CapacitorDatabase`, add Android backup rules that exclude `databases/` (or turn
     backup off), and decide encryption with item 15. Found by the adversary review of PR #2.
+
+    **Resolution.** Shell PR #8 sets `CapacitorSQLite.iosDatabaseLocation` to
+    `Library/CapacitorDatabase` (`capacitor.config.js`) and adds Android `dataExtractionRules`
+    and `fullBackupContent` that exclude `database`, `file`, `sharedpref` and `app_webview/`
+    from cloud backup and device transfer. An encrypted iPhone backup read through
+    `Manifest.db` had no `Library/CapacitorDatabase` or `Library/NoCloud`
+    ([2026-12-03_mobile-backup-exclusions.md](../task-management/2026-12-03_mobile-backup-exclusions.md)).
+    Still open: Android is not checked on a device; media saved before #8 stays in
+    `Documents` (testers reinstall); SQLite stays unencrypted until item 15 is decided.
 
 **Found during a manual iOS sign-in check (2026-10-25, app packaged against staging):** Continue with Google (sign-up and log-in) does
 nothing in the native app, because the frontend opens relative `/auth/google/start` URLs that
@@ -300,6 +310,15 @@ can lose their boards offline.
     Android 6 and iOS 14 devices will not receive further updates. Older dedicated AAC
     tablets are the likely affected devices.
 
+    Store release note (ready to paste; minimums checked in lingolinq_mobile master:
+    `minSdkVersion = 24` in `android/variables.gradle`, `IPHONEOS_DEPLOYMENT_TARGET = 15.0`):
+
+    > LingoLinq now needs Android 7.0 or newer, or iOS 15 or newer. If your phone or tablet
+    > runs an older version, you will not be able to install or update the app from the store.
+
+    Whether the web app still runs in those devices' browsers is not checked, so the note does
+    not offer it as an alternative.
+
 ### Pre-existing or minor; not blocking
 
 17. **`npm audit`** reports 3 moderate advisories, all in the build-time CLI's `uuid`
@@ -351,7 +370,7 @@ can lose their boards offline.
 
 ## Suggested order
 
-1. Merge shell PR #2 and #1185 (in either order).
+1. Done: shell PR #2 merged 2026-10-29 and #1185 merged 2026-10-28.
 2. Fix the shared-app offline and sync issues
    ([#1208](https://github.com/lingolinq/LingoLinq-AAC/issues/1208),
    [#1213](https://github.com/lingolinq/LingoLinq-AAC/issues/1213),
@@ -362,5 +381,5 @@ can lose their boards offline.
    ([#1204](https://github.com/lingolinq/LingoLinq-AAC/issues/1204)) and the top inset
    ([#1202](https://github.com/lingolinq/LingoLinq-AAC/issues/1202)) before the first store build.
 4. Store preparation: release signing and versioning, Play Console, the App Store export
-   compliance answer, the TTS silent-switch check (item 8), the device database backup and
-   encryption settings (items 15 and 27), and the release notes (items 10 to 16).
+   compliance answer, the TTS silent-switch check (item 8), the device database encryption
+   setting (item 15; the backup half, item 27, is resolved), and the release notes (items 10 to 16).

@@ -2212,7 +2212,7 @@
   "logs_to_be_deleted": "Your logs will be deleted within approximately the next 24 hours.",
   "delete_failed": "Log delete failed unexpectedly",
   "user_delete_failed": "User account delete failed unexpectedly",
-  "user_to_be_deleted": "Your user account will be deleted within approximately the next 24 hours.",
+  "user_deletion_scheduled": "Your user account will be permanently deleted no sooner than 36 hours from now.",
   "set_home_copy_progress": "Copying the board and setting the home board...",
   "set_home_copy_progress_30": "Still copying. Boards with many linked pages take a little longer...",
   "set_home_copy_progress_60": "Still working on it, copying the linked pages...",

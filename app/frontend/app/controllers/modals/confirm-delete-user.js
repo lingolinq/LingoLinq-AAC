@@ -48,7 +48,7 @@ export default class ConfirmDeleteUserController extends modal.ModalController {
         }
       }).then((res) => {
         modal.close();
-        modal.success(i18n.t('user_to_be_deleted', "Your user account will be deleted within approximately the next 24 hours."), false, true);
+        modal.success(i18n.t('user_deletion_scheduled', "Your user account will be permanently deleted no sooner than 36 hours from now."), false, true);
         runLater(function() {
           session.invalidate();
         }, 10000);

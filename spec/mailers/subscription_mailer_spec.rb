@@ -504,6 +504,16 @@ describe SubscriptionMailer, :type => :mailer do
       expect(text).to match(/has been deleted/)
       expect(text).to match(/"#{u.user_name}"/)
     end
+
+    # Api::UsersController#flush_user schedules the deletion 36 hours out, and a password
+    # login before then cancels it, so the email must promise that window and no shorter one.
+    it "promises the 36-hour recovery window the server schedules" do
+      u = User.create(:settings => {'name' => 'fred', 'email' => 'fred@example.com'})
+      m = SubscriptionMailer.account_deleted(u.global_id)
+      expect(message_body(m, :html)).to match(/within\s+the next 36 hours to recover/)
+      expect(message_body(m, :text)).to match(/within the next 36 hours to recover/)
+      expect(message_body(m, :text)).not_to match(/24 hours/)
+    end
   end
 
   describe "unsubscribe_reason" do
