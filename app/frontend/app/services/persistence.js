@@ -3480,7 +3480,7 @@ var persistence = Service.extend({
             user.save();
           }
         }
-        var url = user.get('avatar_url'); var sidebar = save_sidebar_pictures(_this, user, importantIds); // the Alert button's picture and the placeholder (utils/sidebar_pictures.js)
+        var url = user.get('avatar_url'); var sidebar = save_sidebar_pictures(_this, user, importantIds); // the Alert button's picture (utils/sidebar_pictures.js)
         if(url && !_this.store_url_quick_check(url, 'image')) {
           return RSVP.all([optional_picture(_this.store_url_now(url, 'image'), _this.time_promise, _this.get('optional_picture_ms')), sidebar]).then(function(saved) { return saved[0]; }); // never fails the sync, unless storage is full
         } else {

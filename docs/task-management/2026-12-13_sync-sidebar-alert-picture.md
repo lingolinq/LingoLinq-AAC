@@ -32,21 +32,32 @@ Where the sync saves sidebar pictures
 ## Fix
 
 `utils/sidebar_pictures.js` (new): the sync's "sync user data" step (`sync_user`) also saves the pictures of the shown
-sidebar entries that open no board (kept, as board pictures are) and the placeholder, each optional
+sidebar entries that open no board (kept, as board pictures are), each optional
 (`utils/optional_picture.js`: never fails the sync; a full device still does). `services/persistence.js` edits are
 line-neutral (`.eslint-todo` pins).
 
 Candidates weighed: (a) make keyless entries seeds: the board walk expects a board and would report a failed board;
 (b) save in `sync_contacts`: that step is about people; (c, chosen) `sync_user`, where the person's own picture is saved.
-The placeholder is not marked to keep: it is the app's own file, and marking only stops a week-old copy being treated
-as out of date.
 
 ## Tests
 
 `tests/unit/services/persistence-sync-sidebar-pictures-test.js` (new, 7). Red before the fix: 4 fail (saved and
-kept; placeholder saved; on-device still kept; full device fails), 3 pass (guards). Green after: 105/105 with
+kept; placeholder saved, since dropped; on-device still kept; full device fails), 3 pass (guards). Green after: 105/105 with
 `/persistence sync|offline.?sync.?seeds|Unit \| Utils? \| button|sidebar/i`. ESLint gate: no new findings in these
 files (the `device-settings.js:54` row is the known main-checkout report).
+
+## Adversarial review of 6fe2950f6 (2026-12-14), each finding checked in the code
+
+- Medium, CONFIRMED (`utils/button.js:1218` compares `image.src`, an absolute address, with the relative fallback):
+  a saved placeholder would never be swapped in. Also Low, CONFIRMED: in the installed app the relative placeholder
+  path goes to the image proxy and gets a 400 each sync. Done: the placeholder half is dropped. The Alert picture
+  itself is the reported bug and is fixed; the shared-device placeholder (any failed picture) needs a change to
+  `broken_image` and shared devices are out of scope until about 2027-01-01 (AGENTS.md stage line). Follow-up only.
+- Low, CONFIRMED: a non-text sidebar `image` (only from a crafted request) made `LingoLinq.remote_url` throw and fail
+  the sync. Done: `typeof` check, with a test row.
+- Low: the existing storage-full test no longer pinned the profile-picture path alone. Done: a new test where only
+  the profile picture fills the device (existing test unchanged).
+After: 105/105 on the same filter; ESLint clean on both new files.
 
 ## Not done yet
 - Browser check offline (shared device) after merge on dev.

@@ -2,12 +2,11 @@ import { module, test } from 'qunit';
 import { setupTest } from 'frontend/tests/helpers';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
-import Button from 'frontend/utils/button';
-import { placeholder_picture, sidebar_pictures_without_boards } from 'frontend/utils/sidebar_pictures';
+import { sidebar_pictures_without_boards } from 'frontend/utils/sidebar_pictures';
 
 /* The sidebar's "Alert" button opens no board, so the sync, which saves a sidebar picture only when it visits that
  * entry's board, never saved its picture: offline it showed a placeholder, and on a shared device (no offline app
- * copy) a broken-picture icon, because the placeholder itself was not on the device either. Seen on dev 2026-12-07
+ * copy) a broken-picture icon. Seen on dev 2026-12-07
  * (sarah_chen_slp, Android emulator, Crisis Vocabulary open offline). */
 module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
   setupTest(hooks);
@@ -52,22 +51,12 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
     var u = user([
       { name: 'Alert', alert: true, special: true, hidden: true, image: ALERT },
       { name: 'Local', special: true, image: 'data:image/png;base64,AAAA' },
+      { name: 'Not text', special: true, image: { url: 'https://example.com/c.png' } },
       { name: 'Twice', special: true, image: 'https://example.com/b.png' },
       { name: 'Twice again', special: true, image: 'https://example.com/b.png' }
     ]);
     assert.deepEqual(sidebar_pictures_without_boards(u), ['https://example.com/b.png']);
     assert.deepEqual(sidebar_pictures_without_boards(user(undefined)), [], 'no sidebar');
-  });
-
-  test('the placeholder is saved, under the address a broken picture is swapped for', async function(assert) {
-    var asked = [];
-    var p = service(this.owner, function(url) { asked.push(url); return RSVP.resolve({ url: url }); });
-    await p.sync_user(user([]), []);
-    assert.true(asked.includes(placeholder_picture()), 'saved');
-    var img = document.createElement('img');
-    img.src = 'https://example.com/missing.png';
-    Button.broken_image(img);
-    assert.strictEqual(img.getAttribute('src'), placeholder_picture(), 'the same address broken_image uses');
   });
 
   test('a picture already on the device is not asked for again, and is still kept', async function(assert) {
@@ -90,6 +79,16 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
   test('a full device still fails it', async function(assert) {
     var p = service(this.owner, function() { return RSVP.reject({ quota_maxed: true }); });
     var err = await rejects(p.sync_user(user(default_sidebar), []));
+    assert.ok(err, 'it failed');
+    assert.strictEqual(err.error, 'failed to save user avatar, storage is full');
+  });
+
+  test('the profile picture alone filling the device still fails it', async function(assert) {
+    var p = service(this.owner, function(url) { return RSVP.resolve({ url: url }); });
+    p.store_url_now = function() { return RSVP.reject({ quota_maxed: true }); };
+    var u = user(default_sidebar);
+    u.set('avatar_url', 'https://example.com/avatar.png');
+    var err = await rejects(p.sync_user(u, []));
     assert.ok(err, 'it failed');
     assert.strictEqual(err.error, 'failed to save user avatar, storage is full');
   });
