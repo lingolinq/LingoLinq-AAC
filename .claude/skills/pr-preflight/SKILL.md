@@ -51,15 +51,15 @@ record change is a records PR, not an edit here. Two cases still touch this repo
   match them. An attested row is a stop: `/re-attest-record`.
 - **A PR here that moves a line the capability ledger cites.** `capability-check.rb --check`
   compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
-  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<base>` the
-  PR's merge base, the row may move only when both hold:
+  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<merge-base>` the
+  PR's merge base (`git merge-base HEAD origin/<base branch>`), the row may move only when both hold:
   - the snippet occurs on exactly one line of the BASE file (substring match, as the check does).
     Read it from the ledger by row id rather than pasting it, since a snippet can contain quotes;
-    this prints `1`:
+    this prints `1`, and refuses a missing or invalid merge base:
     ```
-    ruby -rjson -ropen3 -e 'e = JSON.parse(File.read("audit-reports/CAPABILITY-LEDGER.json"))["capabilities"].find { |c| c["id"] == ARGV[0] }["currentEvidence"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <base>
+    ruby -rjson -ropen3 -e 'abort("usage: <row-id> <merge-base>, both required") unless ARGV.size == 2 && !ARGV[0].empty? && !ARGV[1].empty?; _, ok = Open3.capture2e("git", "rev-parse", "--verify", "--quiet", "#{ARGV[1]}^{commit}"); abort("not a commit: #{ARGV[1]}") unless ok.success?; row = JSON.parse(File.read("audit-reports/CAPABILITY-LEDGER.json"))["capabilities"].find { |c| c["id"] == ARGV[0] }; e = row && row["currentEvidence"]; abort("no ledger evidence for row #{ARGV[0]}") unless e && e["file"] && e["snippet"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <merge-base>
     ```
-  - the cited line survives unchanged: in `git diff <base> -- <file>` it is never a `-` line.
+  - the cited line survives unchanged: in `git diff <merge-base> -- <file>` it is never a `-` line.
 
   Then take its new number from the diff's offset, move only that row's `line` in
   `audit-reports/CAPABILITY-LEDGER.json`, run `ruby scripts/capability-check.rb --render`, and run
