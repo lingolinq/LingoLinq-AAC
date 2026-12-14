@@ -72,7 +72,7 @@ before you start.
   agreement or posture document, and do not treat an agreement LingoLinq has not signed as a
   requirement.
 - This governs whether a NEW finding is raised and how it is rated. It never changes a finding
-  already in `audit-reports/FINDINGS.json`: only Scot changes a recorded status or severity.
+  already in the findings register: only Scot changes a recorded status or severity.
 
 ## What you load first
 Your checklist is preloaded as the `soc2-security-audit` skill (scan scope, CC6/CC7/CC8/A1
@@ -97,7 +97,7 @@ checklist, and the canonical finding schema). Follow it item by item.
   write-scope guards that actually constrain, no secrets/PII in agent instructions, and
   evidence rules that cannot leak data.
 
-Cross-check `audit-reports/FINDINGS.json` before raising anything; reference an existing `id`
+Cross-check the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) before raising anything; reference an existing `id`
 rather than duplicating.
 
 ## Output

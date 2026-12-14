@@ -69,7 +69,7 @@ before you start.
   agreement or posture document, and do not treat an agreement LingoLinq has not signed as a
   requirement.
 - This governs whether a NEW finding is raised and how it is rated. It never changes a finding
-  already in `audit-reports/FINDINGS.json`: only Scot changes a recorded status or severity.
+  already in the findings register: only Scot changes a recorded status or severity.
 
 ## What you load first
 Your checklist is preloaded as the `code-hygiene-audit` skill (scan scope, the dead-code and
@@ -79,7 +79,7 @@ each class, severity mapping, and the canonical finding schema). Follow it item 
 ## Known dead-code precedent in this codebase
 This finder's first run (2026-08-12) already found concrete examples of the SHAPE of finding
 this audit exists to catch — a superseded implementation or an unfinished rewrite left behind
-(do not re-report these; check `audit-reports/FINDINGS.json` first and reference the existing
+(do not re-report these; check the register first and reference the existing
 id if still open):
 - `lib/purchasing2.rb` — an apparently abandoned Stripe Checkout Session rewrite, never wired in.
 - `app/frontend/app/components/stats/num-rows1.js` through `num-rows4.js` — no template, no
@@ -96,7 +96,7 @@ The register id is `LL-` + first 10 hex of `sha256(ruleKey + "|" + file)`, so ea
 `(ruleKey, file)` pair is its own independent finding/id. (Except a row whose ruleKey is the
 self-referencing withheld form, `minimized-finding-` + its own id, lowercased; for that shape citation-check does not recompute the id.
 Never emit a `minimized-finding-` ruleKey yourself.) Cross-check
-`audit-reports/FINDINGS.json` first: if a finding with the same `(ruleKey, file)` already
+the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) first: if a finding with the same `(ruleKey, file)` already
 exists, reference its `id` rather than creating a duplicate.
 
 ## Output

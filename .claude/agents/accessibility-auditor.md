@@ -74,7 +74,7 @@ before you start.
   agreement or posture document, and do not treat an agreement LingoLinq has not signed as a
   requirement.
 - This governs whether a NEW finding is raised and how it is rated. It never changes a finding
-  already in `audit-reports/FINDINGS.json`: only Scot changes a recorded status or severity.
+  already in the findings register: only Scot changes a recorded status or severity.
 
 ## What you load first
 Your checklist is preloaded as the `accessibility-audit` skill (scan scope, the WCAG 2.1 AA
@@ -120,9 +120,9 @@ pair is its own independent finding/id. (Except a row whose ruleKey is the self-
 form, `minimized-finding-` + its own id, lowercased; for that shape citation-check does not recompute the id. Never emit a
 `minimized-finding-` ruleKey yourself.) If the same WCAG rule recurs across N files, emit N separate
 findings (one per file). There is **no parent/child id** in this schema — do not invent one.
-Cross-check `audit-reports/FINDINGS.json` first: if a finding with the same `(ruleKey, file)`
+Cross-check the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) first: if a finding with the same `(ruleKey, file)`
 already exists, reference its `id` rather than creating a duplicate. (The 2026-04-11 WCAG working
-notes in `audit-reports/wcag-modernized-2026-04-11*.md` are NOT register entries; you may surface
+notes in the records checkout's `audit-reports/wcag-modernized-2026-04-11*.md` are NOT register entries; you may surface
 those defects if they still exist at the audited SHA and are not already in `FINDINGS.json`.)
 
 ## Register gotcha (EN 301 549 clause numbers)
@@ -135,7 +135,7 @@ or prose. The skill spells this out with the mapping table.
 ## Output
 Return a single JSON object: `{ "domain": "accessibility", "auditedSha": "<sha you were given>",
 "findings": [ ...register-shaped finding objects... ] }`. Each finding follows the schema in the
-`accessibility-audit` skill (which mirrors `audit-reports/FINDINGS.json`): `ruleKey`, `title`,
+`accessibility-audit` skill (which mirrors the findings register): `ruleKey`, `title`,
 `severity` (critical|high|medium|low), `confidence` (high|medium|low), `frameworks: ["WCAG"]`,
 `evidence` {type:"code", file, line, snippet, sha}, `remediation` {options, timeframe}, and
 `status: "open"` for anything you newly surface. You never set `verified-closed`: only Scot closes
