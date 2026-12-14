@@ -12,7 +12,7 @@ import {
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit } from '../../utils/dialog_edit';
 import { record_level_form_basis } from '../../utils/level_form';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
@@ -1874,6 +1874,43 @@ describe('editManager', function() {
         var visit = open({label: 'dog'});
         end_dialog_edit(editManager, visit);
         expect(editManager.get('history').length).toEqual(0);
+      });
+
+      // Fields Save reads that are not Button.attributes (docs/task-management/2026-12-13_button-settings-undo-visit.md).
+      it("is undoable when only the Language tab's words changed", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'lobo'}});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("is undoable when only the level chosen in its form changed", function() {
+        var visit = open({label: 'dog'});
+        cell().set('level_style', 'basic');
+        cell().set('hidden_level', 2);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("makes no step for the words and level form that opening itself wrote", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'perro'}, fr: {label: 'chien'}});
+        cell().set('level_style', 'none');
+        cell().set('level_json', '{}');
+        settle_dialog_edit(editManager, visit);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      ['pending_image', 'pending_sound'].forEach(function(field) {
+        it("is undoable while a " + field + " the person chose is still saving", function() {
+          var visit = open({label: 'dog'});
+          var token = begin_pending_media(cell(), field, 'user');
+          end_dialog_edit(editManager, visit);
+          expect(editManager.get('history').length).toEqual(1);
+          finish_pending_media(token, 'landed');
+          reset_pending_media();
+        });
       });
 
       it("keeps the edits before and after it as their own steps", function() {
