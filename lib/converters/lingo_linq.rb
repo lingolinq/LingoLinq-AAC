@@ -372,7 +372,10 @@ module Converters::LingoLinq
           hashes[item_id] = record.global_id
           # Round-trip .obz reuses ButtonImage via data_url. Still mark it so
           # background enrichment cannot swap the imported art by label search.
-          if klass == ButtonImage && !record.preserve_source_image?
+          # Only a picture the importer may edit: a shared library picture or another user's is
+          # linked unchanged, since the mark would change how it shows for everyone
+          # (ButtonImage#settings_for, preserve_source_image).
+          if klass == ButtonImage && !record.preserve_source_image? && record.allows?(opts['user'], 'edit')
             record.settings['preserve_source_image'] = true
             record.settings.delete('library_url_for_skin')
             record.save
