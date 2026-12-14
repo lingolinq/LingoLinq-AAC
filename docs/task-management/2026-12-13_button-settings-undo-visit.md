@@ -1,0 +1,89 @@
+# Button Settings: a visit with no change makes an undo step; folder moves drop dialog-only fields
+
+Branch `traci/fix/button-settings-undo-visit` from develop `3e23d44a8`. Follow-up drafts 3, 4 and 5 from #1537 and
+#1546 (handoff `~/lingolinq-handoff/2026-12-13-board-editor/HANDOFF.md` section 3). Draft 1 dropped as very unlikely;
+draft 2 waits on a product question (does "[ ]" in the Basic level form mean "remove the rule").
+
+Learnings read first: 2026-12-06 "Undo must put back every copy an edit writes" (`learnings-archive/2026-12.md:249`),
+"Speak must sync vocalization via change_button" (`LEARNINGS-2026-01_to_2026-09.md:11525`), save_pending resolving
+before the upload (`learnings-archive/2026-11.md:807`).
+
+## Unit 1: drafts 3 and 4
+
+### Symptom
+
+Opening Button Settings and closing it with no change leaves one undo step (seen in every probe for #1537 and #1546),
+so leaving edit mode asks about unsaved changes when there are none, and Redo is emptied.
+
+### Diagnosis
+
+A first reading blamed late (async) observers firing after `handle_updates` is set. An adversarial review refuted it,
+and I checked the refutation:
+
+- Observers are sync here. ember-source 5.12.0 defaults `_DEFAULT_ASYNC_OBSERVERS: false`
+  (`node_modules/ember-source/dist/packages/shared-chunks/env-*.js:140`) and `observer()` takes
+  `sync = !ENV._DEFAULT_ASYNC_OBSERVERS` (`@ember/object/index.js:195`); `config/optional-features.json` and
+  `config/environment.js` do not change it. CONFIRMED. So `this.set('model', button)` fires the sync observers at once,
+  before `handle_updates` is set (`components/button-settings.js:119`), and they return.
+- The cause: the `close` action always calls `editManager.change_button(id, {vocalization, sound_id, background_color,
+  border_color})` (`components/button-settings.js:1614-1620`), changed or not. `change_button` calls `save_state`
+  (`utils/edit_manager.js:1482-1485`), which empties `future` and lets `covers_dialog_edit` push the visit's step
+  (`utils/dialog_edit.js:60-65`). CONFIRMED in code; the red test below proves it.
+
+### Fact sheet
+
+(a) Where is it read?
+- The history length is read by `noUndo` (`utils/edit_manager.js:1252-1256`), which decides whether leaving edit mode
+  asks (`controllers/user/board-detail.js` `edit_session_has_changes`, `cancel_edit`). CONFIRMED.
+- The flush exists so `board.buttons` carries the dialog's values: Save serializes `board.buttons`, and `set-field`
+  edits only reach the button on screen (learning at `LEARNINGS-2026-01_to_2026-09.md:11525`). `change_button` writes
+  both the button `find_button` returns and the `board.buttons` entry (`utils/edit_manager.js:1511-1534`). CONFIRMED.
+- The dialog's `model` is the button on screen itself: it is opened with `editManager.find_button(id)`
+  (`controllers/user/board-detail.js:6490-6493`, `controllers/board/index.js:1693-1695`), and `find_button` returns
+  the `ordered_buttons` entry (`utils/edit_manager.js:1410-1437`). So the only copy the flush can change is the
+  `board.buttons` entry. CONFIRMED.
+
+(b) Shapes at close:
+- Nothing changed: the four values equal the `board.buttons` entry (empty values all alike).
+- Speak text or colour set on the model without its observer reaching `change_button` (the minicolors DOM read in
+  `close`, `components/button-settings.js:1603-1610`): the entry differs; the flush must still send it.
+- A sound cleared at close because there is speak text (`:1597-1601`): `sound_id` differs from the entry if one was
+  stored.
+- No `board.buttons` entry for the id: keep today's behaviour (send everything).
+- Changes the attributes cannot show: Language-tab words (`translations_hash`, written by `language_word_handler`,
+  `utils/button_translations.js`), the level form (`level_style`, `hidden_level`, `link_disabled_level`, `level_json`,
+  not in `Button.attributes`, `utils/button.js:900-904`), a picture or sound still uploading (its `change_button` runs
+  only when the upload lands, `services/content-grabbers.js:1691` then `:1722`; sound at `:2766`).
+
+(c) Cross-file claims:
+- Opening writes `translations_hash` (`components/button-settings.js:118`) and the level form (`:153-201`, plus the
+  sync `update_level_json` observer, `:521-532`) after the visit began (`:110`), all synchronously in
+  `didInsertElement`. So the form and words must be recorded after that, not at begin. CONFIRMED.
+- `person_picture_pending` (`utils/pending_media.js:185`) sees only `pending_image`; sound tokens use field
+  `pending_sound` (`services/content-grabbers.js:2766`). CONFIRMED.
+
+### Proposal
+
+- **Chosen.** (1) The close flush sends only the keys whose value differs from the `board.buttons` entry, and skips
+  `change_button` when none differ (a helper in `utils/dialog_edit.js`). (2) The check at the end of a visit that adds
+  a step when nothing was pushed also compares `translations_hash` and the level form, recorded once opening has
+  written them, and counts a picture or sound the person chose that is still uploading as a change.
+  A false "changed" only adds a harmless step; a missed change would lose the prompt, so every doubt goes to "changed".
+- **Rejected: take the step back out at close when the button looks unchanged.** It would delete another button's only
+  step (a picture landing on tile A while B's dialog is open: `save_state` does not look at `button_id`,
+  `utils/edit_manager.js:1272`) and the step for a picture still uploading, so leaving would not ask and the picture
+  would be lost. It also cannot bring Redo back.
+- **Rejected: make `change_button` skip values equal to the current ones.** The dialog writes the live button before
+  every `change_button`, and video popup/start/end are mutated in place, so every dialog edit would look unchanged.
+
+Risks: a stored value in another form than the dialog's (a colour as `#fff` against `rgb(...)`) still flushes and keeps
+the step, as today. Open question: whether `_runClosing`'s rebuild of `inflections` and `rules`
+(`components/button-settings.js:262-275`) changes stored values on some boards; if so the step stays there (safe).
+
+Tests: a component test that sends `close` with nothing changed (no step, Redo kept) and one where a colour reached only
+the model (flushed, one step); unit tests on the visit for Language-only words, the level form, and a pending picture
+and sound. Mutations that must fail them: always flush; drop each new comparison term.
+
+## Unit 2: draft 5
+
+To be written after unit 1 is verified.
