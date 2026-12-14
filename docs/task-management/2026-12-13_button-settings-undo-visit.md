@@ -84,6 +84,28 @@ Tests: a component test that sends `close` with nothing changed (no step, Redo k
 the model (flushed, one step); unit tests on the visit for Language-only words, the level form, and a pending picture
 and sound. Mutations that must fail them: always flush; drop each new comparison term.
 
+### As built (`d3cfb27c7`)
+
+- `utils/dialog_edit.js`: `unsaved_values` (the close flush keeps only keys that differ from the `board.buttons`
+  entry), `settle_dialog_edit` (records the words and level form once opening wrote them), and the end-of-visit check
+  `changed` (attributes, then `translations_hash` and the level form, then a pending picture or sound).
+- `utils/pending_media.js`: `person_media_pending` (pictures and sounds); `person_picture_pending` now shares its loop.
+- `components/button-settings.js`: the close flush goes through `unsaved_values`; `settle_dialog_edit` runs right
+  after the level form is filled in (`didInsertElement`, the `this.set('state', state)` line).
+- Not changed: `controllers/button-settings.js` has its own copy of the flush (`:1070`) but never opens a visit, so it
+  makes ordinary per-change steps.
+
+### Results (one test build, Node 22, filtered runs; names checked, not only counts)
+
+| Build | `button-settings undo visit` (5) | `visit to Button Settings` (12) |
+|---|---|---|
+| Fix | 5 pass | 12 pass |
+| Develop's code, new tests | fail: no-change close (sent `[4, {...}]`), colour (sent all four keys) | fail: words, level form, opening-writes (no `settle_dialog_edit`), pending picture, pending sound |
+| Fix with `settle_dialog_edit` a no-op and `unsaved_values` always `{}` | fail: colour only | fail: opening-writes only (1 step, expected 0) |
+
+A first run with one alternation filter (`/a|b|c/`) silently ran only two of the three groups: check the list of test
+names that ran, not the pass count.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
