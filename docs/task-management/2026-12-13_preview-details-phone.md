@@ -58,3 +58,18 @@ to break at arbitrary characters).
 - Existing tests: `--filter "/board-preview/i"` 5/5 pass (unit tests of the component's logic).
 - Lint: `npm run -s lint:js:ci` OK (new=0). No .hbs or .js changed; the repo's stylelint covers `*.css`
   only and CI does not run it on SCSS.
+
+## Review (adversary, 2026-12-13, reviewed d3702a481): ship, nothing Critical, High or Medium
+
+- A true A/B with the built CSS (one declaration removed), a real `<canvas width="800">`, 7 content cases, Chromium and
+  WebKit at 390, 320, 195, 768, 1024, 1280: normal boards unchanged at every width; with the long URL the modal no longer
+  scrolls sideways and the description box (`max-height: 190px; overflow: auto`) takes it; tablet and desktop identical.
+- The class is used only in `components/board-preview.hbs:2`, always inside the flex row; no other rule on the element.
+- REFUTED: the note above that the canvas column is content-sized on phones. That came from a placeholder div in the
+  scripted page; with the real canvas the column is the full row width before and after.
+- Follow-ups (Low): a long unbroken board name or owner (no break points, e.g. underscores) still makes the modal
+  scroll sideways, now only the title (`.md-board-preview__title`, `__byline` have no `overflow-wrap`); the long URL is
+  readable only by swiping inside the description box with no scroll cue (a phone-only `overflow-wrap: anywhere` on the
+  description text is a design call); no test pins the rule (a one-assert `getComputedStyle` test would). The lesson's
+  "QUnit cannot see this" was narrowed to the overflow itself.
+
