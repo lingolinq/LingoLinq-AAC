@@ -201,7 +201,7 @@ export default Component.extend({
       }
     }
 
-    this.set('state', state);
+    this.set('state', state); settle_dialog_edit(editManager, this.get('undo_visit')); // the words and level form as opening left them
     this.set('original_image_license', $.extend({}, button.get('image.license')));
     this.set('original_sound_license', $.extend({}, button.get('sound.license')));
 
@@ -1612,12 +1612,13 @@ export default Component.extend({
       // vocalizationChanged covers live edits; this covers close-time sound_id clears and
       // any path that mutated model.vocalization without firing the observer yet.
       if(this.get('model.id')) {
-        editManager.change_button(this.get('model.id'), {
+        var flush = unsaved_values(editManager, this.get('model.id'), { // only what differs (utils/dialog_edit.js)
           vocalization: this.get('model.vocalization'),
           sound_id: this.get('model.sound_id'),
           background_color: this.get('model.background_color'),
           border_color: this.get('model.border_color')
         });
+        if(Object.keys(flush).length) { editManager.change_button(this.get('model.id'), flush); }
       }
       this.get('contentGrabbers').save_pending().then(function() {
         if(_this && !_this.isDestroyed && !_this.isDestroying) { _this.get('modal').close(); }
@@ -1738,4 +1739,4 @@ export default Component.extend({
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis } from '../utils/level_form';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit, unsaved_values } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis } from '../utils/level_form';

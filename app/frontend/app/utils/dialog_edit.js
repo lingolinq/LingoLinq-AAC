@@ -1,4 +1,5 @@
 import { get as emberGet, set as emberSet } from '@ember/object';
+import { person_media_pending } from './pending_media';
 
 // One undo step for a whole visit to Button Settings. The dialog writes to the button on the board
 // itself and calls change_button afterwards, so an undo copy taken then already holds the change
@@ -26,6 +27,25 @@ function saved_values(manager, id) {
   }
 }
 
+// Fields Save reads that are not Button.attributes: the Language tab's words (utils/button_translations.js) and the
+// level form (utils/level_form.js; process_for_saving builds level_modifications from it).
+var DIALOG_FIELDS = ['translations_hash', 'level_style', 'hidden_level', 'link_disabled_level', 'level_json'];
+function dialog_values(manager, id) {
+  var place = place_of(emberGet(manager.controller, 'ordered_buttons'), id);
+  if(!place) { return null; }
+  try {
+    return JSON.stringify(DIALOG_FIELDS.map(function(key) { return emberGet(place.button, key) || null; }));
+  } catch(e) {
+    return Math.random(); // cannot tell: treat as changed
+  }
+}
+
+function changed(manager, visit) {
+  var board = emberGet(manager.controller, 'model');
+  return saved_values(manager, visit.id) !== visit.values || dialog_values(manager, visit.id) !== visit.fields ||
+    person_media_pending(visit.id, board); // its change_button comes only when it lands (services/content-grabbers.js)
+}
+
 function add_step(manager, visit) {
   visit.pushed = true;
   emberSet(manager, 'history', (emberGet(manager, 'history') || []).concat([visit.state]));
@@ -51,8 +71,29 @@ function state_before(manager, visit) {
 
 export function begin_dialog_edit(manager, id) {
   if(!manager.controller || !emberGet(manager.controller, 'ordered_buttons')) { return null; }
-  manager.dialog_edit = { id: id, controller: manager.controller, state: manager.clone_state(), values: saved_values(manager, id), pushed: false };
+  manager.dialog_edit = { id: id, controller: manager.controller, state: manager.clone_state(), values: saved_values(manager, id),
+    fields: dialog_values(manager, id), pushed: false };
   return manager.dialog_edit;
+}
+
+// Once opening has filled in the words and the level form (components/button-settings.js didInsertElement), so those
+// writes are not taken for the person's changes.
+export function settle_dialog_edit(manager, visit) {
+  if(!visit || manager.dialog_edit !== visit) { return; }
+  visit.fields = dialog_values(manager, visit.id);
+}
+
+// For the dialog's close action, which copies these values to board.buttons (what Save reads): only those that differ
+// from it, so a visit with nothing new makes no undo step and keeps Redo. With no entry to compare, all of them.
+export function unsaved_values(manager, id, values) {
+  var board = manager.controller && emberGet(manager.controller, 'model');
+  var entry = ((board && emberGet(board, 'buttons')) || []).find(function(button) { return button && String(button.id) === String(id); });
+  if(!entry) { return values; }
+  var result = {};
+  Object.keys(values).forEach(function(key) {
+    if((emberGet(entry, key) || null) !== (values[key] || null)) { result[key] = values[key]; }
+  });
+  return result;
 }
 
 // For save_state: true when a visit is open, so it adds no copy of its own. The visit's copy goes in at
@@ -68,7 +109,7 @@ export function end_dialog_edit(manager, visit) {
   if(!visit || manager.dialog_edit !== visit) { return; } // cleared with the history, or a newer visit
   manager.dialog_edit = null;
   if(visit.controller !== manager.controller || visit.controller.isDestroyed || visit.controller.isDestroying) { return; }
-  if(!visit.pushed && saved_values(manager, visit.id) !== visit.values) {
+  if(!visit.pushed && changed(manager, visit)) {
     emberSet(manager, 'future', []);
     add_step(manager, visit);
   }
