@@ -106,6 +106,21 @@ and sound. Mutations that must fail them: always flush; drop each new comparison
 A first run with one alternation filter (`/a|b|c/`) silently ran only two of the three groups: check the list of test
 names that ran, not the pass count.
 
+### Stopped here (Rule 0.13), 2026-12-13
+
+Three self-inflicted harness errors close together while setting up the browser check: a wait loop that never
+accepted `/api/v1/status`'s reply, so the seed never ran; then twice a `pgrep`/`pkill` pattern that matched the shell
+running it. The code and the QUnit results above are verified; the browser check is not.
+
+Remaining for unit 1:
+- Browser check, local stack (Rails :5000, Ember :8184 from this worktree; link the main checkout's `.env`):
+  seed `e2e/support/users-save-waits.rb` directly (no wait loop), then
+  `npx playwright test --project=editor-undo e2e/button-settings-visit-editor-undo.spec.js`. The spec is written but
+  uncommitted, because it has not run yet. It covers both views (no-change visit: no step, `noUndo` true; Redo kept) and
+  a Spanish-only visit on the translated board (one step). Run it with the fix reverted too: the no-change cases must fail.
+- Watch for the open question: whether `_runClosing`'s rebuild of inflections or rules leaves a step on some boards.
+- To stop servers, match by `/proc/<pid>/cwd` AND exclude `$$`, or use the port's pid from `ss -ltnp`.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
