@@ -423,4 +423,130 @@ describe UpstreamDownstream, :type => :model do
       expect(b.instance_variable_get('@skip_post_process')).to eq(false)
     end
   end
+
+  # The users row moved by expire_deep_shared_lists! (an UPDATE, so a Postgres row lock) must not be
+  # written inside the transaction that saves the board. A star save of a new user's starter copy
+  # builds the button set inline (board.rb post_process) and tracks every downstream board in that one
+  # transaction, so the author's row stayed locked for minutes and every write to it timed out.
+  # These run inside the spec's fixture transaction: it is opened non-joinable, so a nested
+  # Board.transaction(requires_new: true) is the outermost joinable one and runs its after-commit
+  # work when it is released.
+  describe "save_tracked_downstream and the users row" do
+    def tracked_board_with_new_downstream
+      author = User.create
+      b = Board.create(:user => author)
+      b2 = Board.create(:user => author)
+      Worker.flush_queues
+      User.where(id: author.id).update_all(boards_updated_at: 1.hour.ago)
+      b.reload
+      b.settings['downstream_board_ids'] = [b2.global_id]
+      [author, b]
+    end
+
+    # Statements that write or lock a users row.
+    def users_lock_sql(log)
+      log.select{|sql| sql =~ /\A\s*(UPDATE|DELETE FROM|INSERT INTO)\s+"users"/i || (sql =~ /FROM "users"/i && sql =~ /FOR (UPDATE|SHARE|NO KEY UPDATE|KEY SHARE)/i) }
+    end
+
+    def sql_during
+      log = []
+      sub = ActiveSupport::Notifications.subscribe('sql.active_record') {|*, payload| log << payload[:sql] }
+      yield log
+    ensure
+      ActiveSupport::Notifications.unsubscribe(sub)
+    end
+
+    it "moves the author's boards_updated_at only after the board save commits" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      inside = nil
+      sql_during do |log|
+        Board.transaction(requires_new: true) do
+          expect(b.save_tracked_downstream).to eq(true)
+          inside = users_lock_sql(log)
+        end
+      end
+      expect(inside).to eq([])
+      expect(User.find(author.id).boards_updated_at).to be > before_stamp
+    end
+
+    it "does not move it when the board save rolls back" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      Board.transaction(requires_new: true) do
+        b.save_tracked_downstream
+        raise ActiveRecord::Rollback
+      end
+      expect(User.find(author.id).boards_updated_at).to eq(before_stamp)
+    end
+
+    it "still moves it at once outside a transaction" do
+      author, b = tracked_board_with_new_downstream
+      before_stamp = User.find(author.id).boards_updated_at
+      expect(b.save_tracked_downstream).to eq(true)
+      expect(User.find(author.id).boards_updated_at).to be > before_stamp
+    end
+
+    it "retries the expiry in a job when it fails after the commit" do
+      author, b = tracked_board_with_new_downstream
+      allow_any_instance_of(Board).to receive(:expire_deep_shared_lists!).and_raise(ActiveRecord::StatementInvalid)
+      expect {
+        Board.transaction(requires_new: true) { b.save_tracked_downstream }
+      }.not_to raise_error
+      expect(Worker.scheduled?(Board, 'perform_action', {'id' => b.id, 'method' => 'expire_deep_shared_lists!', 'arguments' => []})).to eq(true)
+    end
+
+    it "does not fail the committed save when the retry cannot be scheduled either" do
+      author, b = tracked_board_with_new_downstream
+      allow_any_instance_of(Board).to receive(:expire_deep_shared_lists!).and_raise(Redis::CannotConnectError)
+      allow_any_instance_of(Board).to receive(:schedule).with(:expire_deep_shared_lists!).and_raise(Redis::CannotConnectError)
+      expect {
+        Board.transaction(requires_new: true) { b.save_tracked_downstream }
+      }.not_to raise_error
+      expect(Board.find(b.id).settings['downstream_board_ids']).to eq(b.settings['downstream_board_ids'])
+    end
+
+    # The real path: a star save of a copy whose button set was deferred (a starter copy) builds it
+    # inline and tracks the set inside the star save's transaction.
+    it "takes no users-row lock inside a star save that builds the button set inline" do
+      u = User.create
+      root = Board.create(:user => u)
+      b2 = Board.create(:user => u)
+      b3 = Board.create(:user => u)
+      b2.settings['buttons'] = [{'id' => 1, 'load_board' => {'id' => b3.global_id}}]
+      b2.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [['1']]}
+      b2.save
+      root.settings['buttons'] = [{'id' => 1, 'load_board' => {'id' => b2.global_id}}]
+      root.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [['1']]}
+      root.save
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      # the starter situation: no button sets yet, tracking not run
+      BoardDownstreamButtonSet.where(board_id: [root.id, b2.id, b3.id]).delete_all
+      [root, b2, b3].each do |b|
+        b.reload
+        b.settings.delete('full_set_revision')
+        b.settings['downstream_board_ids'] = []
+        b.settings.delete('board_downstream_button_set_id')
+        b.save_subtly
+      end
+      Worker.flush_queues
+      RemoteAction.delete_all
+      root.reload
+
+      inside = nil
+      after = nil
+      sql_during do |log|
+        Board.transaction(requires_new: true) do
+          root.star!(u, true)
+          inside = users_lock_sql(log)
+        end
+        after = users_lock_sql(log)
+      end
+      expect(root.reload.settings['downstream_board_ids'].sort).to eq([b2.global_id, b3.global_id].sort)
+      expect(inside).to eq([])
+      expect(after.length).to be > 0
+    end
+  end
 end

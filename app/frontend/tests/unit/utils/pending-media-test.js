@@ -9,6 +9,7 @@ import {
   is_cancelled,
   has_live_media,
   when_media_settled,
+  land_media_in_snapshots,
   reset_pending_media
 } from 'frontend/utils/pending_media';
 import { begin_pending_image, finish_pending_image } from 'frontend/utils/pending_image';
@@ -75,6 +76,23 @@ module('Unit | Utility | pending media', function(hooks) {
     finish_pending_media(lookup, 'failed');
     await settled();
     assert.deepEqual(result, NONE, 'a silent lookup error must not block the save');
+  });
+
+  // F3. A picture by web address that landed on the button but is still not stored
+  // (services/content-grabbers.js ask_server_to_fetch) did not upload, so Save must not save
+  // the board as if it had.
+  test('a landing whose picture is not saved counts as a failure', async function(assert) {
+    var manager = EmberObject.create({future: []});
+    var lost = begin_pending_media(EmberObject.create({id: 'test-lost'}), 'pending_image', 'user');
+    var kept = begin_pending_media(EmberObject.create({id: 'test-kept'}), 'pending_image', 'user');
+    land_media_in_snapshots(manager, 'test-lost', {_media_landing: lost, image: EmberObject.create({id: '1_1', picture_not_saved: true})});
+    land_media_in_snapshots(manager, 'test-kept', {_media_landing: kept, image: EmberObject.create({id: '1_2', picture_not_saved: false})});
+    var result = null;
+    when_media_settled().then(function(res) { result = res; });
+    finish_pending_media(lost, 'landed');
+    finish_pending_media(kept, 'landed');
+    await settled();
+    assert.deepEqual(result, counts({landed: 1, failed: 1}));
   });
 
   test('the waiter resolves at once when nothing is live', async function(assert) {

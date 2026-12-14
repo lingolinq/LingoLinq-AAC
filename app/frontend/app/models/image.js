@@ -52,6 +52,7 @@ LingoLinq.Image = BaseModel.extend({
   button_label: attr('string'),
   preserve_source_image: attr('boolean'),
   source_url: attr('string'),
+  upload_error: attr('string'), // 'too_large': the server could not store it (lib/json_api/image.rb)
   license: attr('raw'),
   alternates: attr('raw'),
   permissions: attr('raw'),

@@ -61,8 +61,10 @@ module Sharing
   # When tracking changes downstream_board_ids, move that column for every user whose list reads
   # them: the author (the sharer_id branch) and each include_downstream sharee, pending ones too,
   # as the viewing list includes them (downstream_share_ids leaves pending shares out). Only the
-  # column moves (update_all), not settings, so no settings version or sync. The UPDATE still locks
-  # each row until the surrounding transaction commits, so do not run this inside a long one
+  # column moves (update_all), not settings, so no settings version or sync. It is still an UPDATE,
+  # which locks each user row until the transaction ends, so never run it inside a long one:
+  # save_tracked_downstream (the one caller, upstream_downstream.rb) runs it only after its
+  # transaction commits, and a board save builds a missing button set after commit too
   # (board.rb build_missing_buttonset).
   def expire_deep_shared_lists!
     links = UserLink.links_for(self).select{|l| l['type'] == 'board_share' && l['state'] && l['state']['include_downstream'] }

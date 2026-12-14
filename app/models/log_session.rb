@@ -1282,6 +1282,16 @@ class LogSession < ApplicationRecord
     if prior_note.is_a?(LogSession)
       prior_note.readable_by?(reader, true_reader: true_reader, owner_sees_at_zero: true)
     else
+      # A shared sentence (Utterance) follows sharing and supervision, NOT the communicator's logging
+      # cutoff: logs_readable_by? checks supervision and private logging only, while a quoted note
+      # (readable_by? above) also applies the cutoff. So a supervisor the cutoff hides logs from can
+      # still see a quote of a sentence the communicator shared with someone else. This covers a
+      # supervisor or org manager left out of the share list (share_user_ids accumulates, utterance.rb:91),
+      # a reply from any recipient, including an SMS contact (remote_target.rb process_inbound), and both
+      # the communicator's own cutoff and an organization's max_logging_cutoff_hours
+      # (effective_logging_cutoff_for). Accepted on purpose (Traci, 2026-12-12): the reader already
+      # supervises the communicator, private logging still hides it, and shared sentences are viewable
+      # by link (utterance.rb:16). Revisit if organizations rely on the cutoff to limit supervisors.
       shared_with = (prior_note.data['share_user_ids'] || []).any? { |id| id == reader.global_id || id.to_s.start_with?("#{reader.global_id}x") }
       return true if true_reader == reader && shared_with
       !!(prior_note.user && prior_note.user.logs_readable_by?(reader, true_reader: true_reader))
