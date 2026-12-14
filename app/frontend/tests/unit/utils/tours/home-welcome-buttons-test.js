@@ -203,4 +203,107 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     await start_talking_now(other.opts);
     assert.deepEqual(other.calls.syncs, [], "someone else's home board");
   });
+
+  /* P11 (docs/task-management/2026-12-13_start-talking-at-once.md): WHILE THE SIGN-UP COPY IS STILL BEING MADE, Start
+     talking now opens Speak Mode at once on the library starter board itself (saved as the home board, as the trial
+     bar's "Use this board" does), starts no second copy (the sign-up job is followed instead), and shows a quiet
+     status with no percentage. A copy that is ready at tap time, or being offline, keeps the path above. */
+  function pendingCopy(d, online) {
+    d.user.set('pending_signup_copies', { 'lingolinq/vocal-flair-60': '/api/v1/progress/1_9' });
+    d.calls.saved = []; d.calls.follows = []; d.calls.status = []; d.calls.notes = []; d.calls.syncs = [];
+    var get = d.opts.appState.get;
+    d.opts.appState.get = function(k) { return k === 'sessionUser' ? d.user : (k === 'speak_mode' ? !!d.calls.speak.length : (k === 'home_copy_pending' ? d.calls.set.home_copy_pending : get(k))); };
+    d.opts.persistence = EmberObject.create({ online: online !== false, auto_sync: true,
+      local_db_is_current_user: function() { return true; },
+      sync: function() { d.calls.syncs.push(Array.prototype.slice.call(arguments)); return Promise.resolve(); } });
+    d.opts.findBoard = function(key) { d.calls.found = key; return Promise.resolve(EmberObject.create({ id: '1_100', key: key, name: 'Vocal Flair 60' })); };
+    d.opts.saveHome = function(u, b, l) { d.calls.saved.push([u.get('user_name'), b.get('key'), l]); return Promise.resolve(u); };
+    d.opts.followCopy = function(o) { d.calls.follows.push(o); return { promise: Promise.resolve('landed'), stop: function() {} }; };
+    d.opts.copyProgress = EmberObject.create({ status: null,
+      minimize: function(o) { d.calls.status.push(['minimize', o]); this.set('status', 'copying'); return 7; },
+      dismiss: function(t) { d.calls.status.push(['dismiss', t]); this.set('status', null); } });
+    d.opts.notify = function(m) { d.calls.notes.push(m); };
+    return d;
+  }
+
+  test('copy still being made: Speak Mode opens at once on the library starter board, saved as the home board', async function(assert) {
+    var d = pendingCopy(deps(false));
+    var home = await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.saved, [['aiden', 'lingolinq/vocal-flair-60', 'en']], 'the library board is their home board now');
+    assert.deepEqual(d.calls.speak[0].force_board_state, { id: '1_100', key: 'lingolinq/vocal-flair-60' }, 'Speak Mode on it, without waiting');
+    assert.deepEqual(d.calls.set.home_copy_pending, { id: '1_100', key: 'lingolinq/vocal-flair-60' }, "the trial bar's marker: Home goes to it until the copy lands");
+    assert.deepEqual(d.calls.syncs, [['self', null, null, 'home_board_changed']], 'saved on the device for offline use');
+    assert.strictEqual(home.key, 'lingolinq/vocal-flair-60');
+  });
+
+  test('copy still being made: no second copy; the sign-up job is followed instead', async function(assert) {
+    var d = pendingCopy(deps(false));
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.copied, [], 'copy_or_reuse_as_home is not called at the tap');
+    assert.strictEqual(d.calls.follows.length, 1, 'one follow');
+    var f = d.calls.follows[0];
+    assert.strictEqual(f.status_url, '/api/v1/progress/1_9', 'of the sign-up job');
+    assert.deepEqual(f.spot, { id: '1_100', key: 'lingolinq/vocal-flair-60' });
+    assert.strictEqual(f.board.get('key'), 'lingolinq/vocal-flair-60', 'its copy is looked for from the library board');
+    assert.strictEqual(f.user, d.user);
+    assert.strictEqual(typeof f.busy, 'function', "the page's own sentence is checked before switching");
+  });
+
+  test('copy still being made: a quiet status, never a percentage, cleared when the copy lands', async function(assert) {
+    var d = pendingCopy(deps(false));
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.status, [['minimize', { board_key: 'Vocal Flair 60', quiet: true }]], 'the copy drawer, quiet, with no percent');
+    d.calls.follows[0].onLanded(EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' }));
+    assert.deepEqual(d.calls.status[1], ['dismiss', 7], 'cleared');
+    assert.deepEqual(d.calls.notes, [], 'in Speak Mode the note waits for the switch');
+    assert.strictEqual(d.calls.syncs.length, 2, 'their copy is saved on the device too');
+    d.calls.follows[0].onSwapped(EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' }));
+    assert.deepEqual(d.calls.notes, ['Your own copy of this board is ready.'], 'the short note at the switch');
+  });
+
+  test('copy still being made: the drawer is left alone when it already shows another copy', async function(assert) {
+    var d = pendingCopy(deps(false));
+    d.opts.copyProgress.set('status', 'copying');
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.status, [], 'not taken over');
+    d.calls.follows[0].onEnded('landed');
+    assert.deepEqual(d.calls.status, [], 'and not dismissed');
+  });
+
+  test('a copy ready at tap time is used directly (no library board, no follow)', async function(assert) {
+    var d = pendingCopy(deps(false));
+    d.user.set('pending_signup_copies', {});
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.copied, [['lingolinq/vocal-flair-60', 'aiden']], 'the usual reuse');
+    assert.deepEqual(d.calls.speak[0].force_board_state, { id: '1_60', key: 'aiden/vocal-flair-60' }, 'Speak Mode on their copy');
+    assert.deepEqual(d.calls.saved, [], 'the library board is not saved as home');
+    assert.deepEqual(d.calls.follows, []);
+    assert.deepEqual(d.calls.status, []);
+  });
+
+  test('offline: as before (the usual path), even with the copy listed as running', async function(assert) {
+    var d = pendingCopy(deps(false), false);
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.copied, [['lingolinq/vocal-flair-60', 'aiden']], 'the usual path');
+    assert.deepEqual(d.calls.saved, [], 'the library board is not saved as home');
+    assert.deepEqual(d.calls.follows, []);
+  });
+
+  test('copy still being made but the home save fails: it says so and opens the board picker, as before', async function(assert) {
+    var d = pendingCopy(deps(false));
+    d.opts.saveHome = function() { return Promise.reject({ error: 'home_board_not_saved' }); };
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.errors, ["We couldn't set up your board. Please choose one."]);
+    assert.deepEqual(d.calls.transitions, ['board-picker']);
+    assert.strictEqual(d.calls.speak.length, 0);
+    assert.deepEqual(d.calls.follows, [], 'nothing followed');
+  });
+
+  test('copy still being made, with a home board already set: opens it, as before', async function(assert) {
+    var d = pendingCopy(withHome(deps(false)));
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.saved, []);
+    assert.deepEqual(d.calls.follows, []);
+    assert.deepEqual(d.calls.speak[0].force_board_state, { id: '1_5', key: 'aiden/my-board' });
+  });
 });
