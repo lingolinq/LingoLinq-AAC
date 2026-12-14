@@ -384,3 +384,24 @@ No per-username sign-in limit. Traci's reasoning: LingoLinq is a low-value targe
 unlikely. The remaining gap is narrow: an IPv6 range plus the direct `run.app` route can collect many
 per-address buckets, and only while prod web is `--ingress=all`. It is accepted, not fixed. The ingress
 lockdown in `scripts/gcp/PHASE5-CUTOVER-RUNBOOK.md` would close it; it is already on that runbook's list.
+
+### Dual review (2026-12-13)
+
+Both passes reviewed the same preflighted diff:
+`REVIEWED=range origin/develop (3e23d44a87c1ebf140a3164f66121befdf74b675) ... HEAD (6813f4801f8fa8bd01a89ac7b83fe7148ea5eef3) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-web-overload`
+
+- **`/review-pr` (senior-dev, followed from `~/ai-company-brain/commands/review-pr.md`): approve with
+  follow-ups, no blockers.**
+  - New point: production's real client IPs now also reach the iplocate lookups (`lib/external_tracker.rb`,
+    consent-gated; `app/mailers/subscription_mailer.rb` and `user_mailer.rb`, ungated). Checked: the ungated
+    path is already the register's LL-07f1869d92. Settle it before the first real tenant, together with the
+    `versions.whodunnit` retention check.
+  - DNS shows `app.lingolinq.com` resolves only to the balancer, with no AAAA record and no proxy in front.
+- **`/adversary-review` (canonical, followed from `commands/adversary-review.md` and `agents/adversary.md`):
+  ship, 0 new findings.**
+  - It falsified the tests at runtime with no repo edits: filter off gives 3 red; `req.ip` gives 4;
+    leftmost forwarded address gives 5; a random key gives 9.
+  - Log-session IP clusters become real per-user clusters in production. That is a correction, not a
+    regression.
+  - Worker-mode boot (`RESQUE_WORKER=true rails runner`) fails at `config/environment.rb:33` (AppSearcher).
+    Checked: identical on develop's `config/application.rb`, so it is pre-existing.
