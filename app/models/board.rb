@@ -3315,7 +3315,12 @@ class Board < ApplicationRecord
     changed = false
     known_button_images.each do |bi|
       next unless force || bi.needs_library_url_enrichment?
-      if bi.ensure_library_url_for_skin!(label: labels[bi.global_id], force: force)
+      # This board's label may choose the stored result only for a picture its owner can edit;
+      # a picture this board cannot search is left alone (ButtonImage#skin_lookup_source_for).
+      source = bi.skin_lookup_source_for(self.user)
+      next unless source
+      label = source == :board_label ? labels[bi.global_id] : nil
+      if bi.ensure_library_url_for_skin!(label: label, force: force)
         changed = true
       end
     end

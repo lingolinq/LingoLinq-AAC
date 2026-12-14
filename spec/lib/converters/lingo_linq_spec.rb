@@ -1433,6 +1433,41 @@ describe Converters::LingoLinq do
       expect(image.needs_library_url_enrichment?).to eq(false)
     end
 
+    # A reused picture the importer cannot edit (a shared library picture, or another user's) is
+    # linked but not changed: marking it would stop preferred-symbol and skin-tone display of that
+    # picture for every user (ButtonImage#settings_for returns early for preserve_source_image).
+    it "links but does not change a reused picture the importer cannot edit" do
+      importer = User.create
+      shared = ButtonImage.create(url: 'https://www.example.com/libraries/hat.png', settings: {
+        'content_type' => 'image/png', 'library_url_for_skin' => 'https://www.example.com/libraries/hat-varianted-skin.png'
+      })
+      json = {
+        'id' => 'import-shared-picture',
+        'buttons' => [{'id' => '1', 'label' => 'hat', 'image_id' => 'img1'}],
+        'images' => [{'id' => 'img1', 'data_url' => "#{JsonApi::Json.current_host}/api/v1/images/#{shared.global_id}",
+          'url' => 'https://www.example.com/libraries/hat.png', 'content_type' => 'image/png'}]
+      }
+      board = Converters::LingoLinq.from_external(json, {'user' => importer})
+      expect(board.settings['buttons'][0]['image_id']).to eq(shared.global_id)
+      shared.reload
+      expect(shared.settings['preserve_source_image']).to eq(nil)
+      expect(shared.settings['library_url_for_skin']).to eq('https://www.example.com/libraries/hat-varianted-skin.png')
+    end
+
+    it "still marks a reused picture the importer owns" do
+      importer = User.create
+      mine = ButtonImage.create(user: importer, url: 'https://www.example.com/mine.png', settings: {'content_type' => 'image/png'})
+      json = {
+        'id' => 'import-own-picture',
+        'buttons' => [{'id' => '1', 'label' => 'hat', 'image_id' => 'img1'}],
+        'images' => [{'id' => 'img1', 'data_url' => "#{JsonApi::Json.current_host}/api/v1/images/#{mine.global_id}",
+          'url' => 'https://www.example.com/mine.png', 'content_type' => 'image/png'}]
+      }
+      board = Converters::LingoLinq.from_external(json, {'user' => importer})
+      expect(board.settings['buttons'][0]['image_id']).to eq(mine.global_id)
+      expect(mine.reload.settings['preserve_source_image']).to eq(true)
+    end
+
   end
   
   describe "from_external" do

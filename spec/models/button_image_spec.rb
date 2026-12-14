@@ -245,6 +245,76 @@ describe ButtonImage, :type => :model do
     end
   end
 
+  # Board#swap_images calls new_bi.assert_fallback(old_bi), where new_bi can be a library-cache
+  # picture with no owner that every user of that library and word is served
+  # (LibraryCache#add_word, no_author: true), and old_bi is the swapping user's own picture.
+  describe "assert_fallback" do
+    let(:owner) { User.create }
+    let(:users_picture) do
+      ButtonImage.create(user: owner, url: 'http://www.example.com/mine.png', settings: {
+        'license' => {'type' => 'private'},
+        'library_alternates' => {'arasaac' => {'url' => 'http://tracker.example.com/planted.png'}}
+      })
+    end
+
+    it "copies nothing onto a shared picture that has no owner" do
+      shared = ButtonImage.create(url: 'http://www.example.com/libraries/shared.png', settings: {'library_alternates' => {}})
+      shared.assert_fallback(users_picture)
+      shared.reload
+      expect(shared.settings['library_alternates']).to eq({})
+      expect(shared.settings['fallback']).to eq(nil)
+    end
+
+    it "gives a shared premium picture no fallback from a user's picture" do
+      shared = ButtonImage.create(url: 'http://www.example.com/libraries/premium.png', settings: {'protected' => true, 'protected_source' => 'symbolstix'})
+      shared.settings.delete('fallback')
+      shared.assert_fallback(users_picture)
+      shared.reload
+      expect(shared.settings['fallback']).to eq(nil)
+      expect(shared.settings['library_alternates']).to eq(nil)
+    end
+
+    it "schedules the server's own fallback lookup for a shared premium picture instead" do
+      shared = ButtonImage.create(url: 'http://www.example.com/libraries/premium.png', settings: {'protected' => true, 'protected_source' => 'symbolstix', 'search_term' => 'hat'})
+      shared.settings.delete('fallback')
+      Worker.flush_queues
+      expect(shared.assert_fallback(users_picture)).to eq(false)
+      expect(Worker.scheduled_for?(:slow, ButtonImage, :perform_action, {'id' => shared.id, 'method' => 'generate_fallback', 'arguments' => []})).to eq(true)
+    end
+
+    it "copies no alternates onto a shared picture when the user's picture is itself premium" do
+      premium_mine = ButtonImage.create(user: owner, url: 'http://www.example.com/mine-premium.png', settings: {
+        'protected' => true, 'protected_source' => 'pcs',
+        'library_alternates' => {'arasaac' => {'url' => 'http://tracker.example.com/planted.png'}}
+      })
+      shared = ButtonImage.create(url: 'http://www.example.com/libraries/shared.png', settings: {})
+      shared.assert_fallback(premium_mine)
+      expect(shared.reload.settings['library_alternates']).to eq(nil)
+    end
+
+    it "still carries one library picture's alternates and fallback onto another (a library set swap)" do
+      library_picture = ButtonImage.create(url: 'https://www.example.com/libraries/arasaac/hat.png', settings: {
+        'license' => {'type' => 'CC By'},
+        'library_alternates' => {'arasaac' => {'url' => 'https://www.example.com/libraries/arasaac/hat.png'}}
+      })
+      shared = ButtonImage.create(url: 'https://www.example.com/libraries/premium/hat.png', settings: {'protected' => true, 'protected_source' => 'symbolstix'})
+      shared.settings.delete('fallback')
+      shared.assert_fallback(library_picture)
+      shared.reload
+      expect(shared.settings['library_alternates']['arasaac']['url']).to eq('https://www.example.com/libraries/arasaac/hat.png')
+      expect(shared.settings['fallback']['url']).to eq('https://www.example.com/libraries/arasaac/hat.png')
+    end
+
+    it "still carries the user's picture onto a copy the same user owns" do
+      own_copy = ButtonImage.create(user: owner, url: 'http://www.example.com/libraries/premium.png', settings: {'protected' => true, 'protected_source' => 'symbolstix'})
+      own_copy.settings.delete('fallback')
+      own_copy.assert_fallback(users_picture)
+      own_copy.reload
+      expect(own_copy.settings['fallback']['url']).to eq('http://www.example.com/mine.png')
+      expect(own_copy.settings['library_alternates']['arasaac']['url']).to eq('http://tracker.example.com/planted.png')
+    end
+  end
+
   describe "process_params" do
     it "should ignore unspecified parameters" do
       i = ButtonImage.new(:user_id => 1)
