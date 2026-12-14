@@ -295,6 +295,34 @@ describe JsonApi::Board do
       expect(image_row['skin_url']).to eq(nil)
     end
 
+    describe "scheduling the skin lookup" do
+      def board_with(user, pic)
+        b = Board.create(:user => user)
+        b.settings['buttons'] = [{'id' => 1, 'label' => 'dice', 'image_id' => pic.global_id}]
+        b.instance_variable_set('@buttons_changed', true)
+        b.save
+        b.instance_variable_set('@button_images', nil)
+        b.reload
+      end
+
+      it "does not schedule it from a board whose owner cannot edit a picture with no word of its own" do
+        owner = User.create
+        pic = ButtonImage.create(user: owner, url: 'https://lingolinq-test-uploads.s3.amazonaws.com/images/theirs.png', settings: {})
+        expect(pic.needs_library_url_enrichment?).to eq(true)
+        b = board_with(User.create, pic)
+        expect(b).to_not receive(:schedule_skin_enrichment!)
+        JsonApi::Board.as_json(b, :wrapper => true, :permissions => b.user)
+      end
+
+      it "still schedules it from the owner's own board" do
+        owner = User.create
+        pic = ButtonImage.create(user: owner, url: 'https://lingolinq-test-uploads.s3.amazonaws.com/images/mine.png', settings: {})
+        b = board_with(owner, pic)
+        expect(b).to receive(:schedule_skin_enrichment!)
+        JsonApi::Board.as_json(b, :wrapper => true, :permissions => owner)
+      end
+    end
+
     it "keeps preserve_source_image urls even when preferred_symbols asks for a library" do
       u = User.create
       u.settings['preferences'] ||= {}
