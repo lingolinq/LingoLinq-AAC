@@ -173,3 +173,101 @@ person waited 25+ minutes with no board, and a duplicate copy is likely.
 - Unify `utils/quiet_moment.js` with stage E's `board_freshness.js` `is_quiet` / `in_place_allowed` after #1558.
 - When the sign-up job already finished before the tap but the user record still lists it, the person briefly gets
   the library board and then the switch (first poll); harmless, could be avoided by one poll before deciding.
+
+## Round 2 (2026-12-13): fixes for the adversarial review of 3d67b320d
+
+Each finding was re-checked at source before any change.
+
+- **M1, a job that never finishes.** CONFIRMED: the follow ended only on `finished_at` (`home_copy_follow.js` 119-140
+  at 3d67b320d), progress_tracker polls every 2.5 s (`progress_tracker.js` `success_wait`), and a dead worker's
+  Progress row keeps `finished_at` nil (`progress.rb` sets it only in `finished!`/`error!`, 64/81). Also CONFIRMED:
+  the server itself reports a started job with no update for 2 hours as `status: 'errored'` WITHOUT `finished_at`
+  (`lib/json_api/progress.rb` 13-15), which the follow treated as a client give-up and re-tracked for ever; and a job
+  that never STARTED has no timestamp at all. The quiet status holds `copy_progress.status`, which hides every sync
+  card (`sync-progress-drawer.js` 60). Fix: after `FAST_POLL_FOR_MS` (2 min) of a running job the follow stops the
+  2.5 s poll and asks once every `SLOW_POLL_MS` (20 s); at `FOLLOW_CAP_MS` (60 min, client clock from the follow's
+  start) it calls `onCapped` (start_talking releases the drawer) and falls back once to `copy_or_reuse_as_home`.
+  Why 60 min: the sign-up jobs took 534-635 s each on staging under the P8 backlog, and the person waited 25+ minutes;
+  60 is over twice the longest wait seen, well under the server's own 2-hour dead-job flag and the 6-hour
+  `SignupCopies` TTL. Known consequence: at the cap, `copy_or_reuse_as_home` reuses whatever root the job saved (as the
+  welcome card did after its 60 s wait before this branch), so a merely slow job can still have its root adopted
+  before its relink (Q1); a dead job's root is all there will be. The server's dead-job answer (it carries the
+  progress `id`, which progress_tracker's own give-ups never do) is treated as an errored end (L2).
+- **M2, closing the app before the copy lands.** CONFIRMED: the only caller of the follow was
+  `start_talking.js:97` (spot.start_follow). Load hook: the existing pattern for per-user startup work is an
+  observer on `sessionUser` in `services/app-state.js` (`set_auto_synced`, `sync_fitzgerald_scope`,
+  `sync_layout_scope`), which fires when `find_user` sets the session user. Added `resume_home_copy_on_load` there
+  (once per user id, placed after the last baselined lint row), which calls `start_talking.js#resume_home_copy`:
+  no-op unless the signed-in person's own home board is exactly `STARTER_BOARD_KEY`, online, not acting as another
+  user, and nothing in this session already follows it. Pending sign-up copy -> follow it; none pending -> strict
+  `findExistingUserCopy`; found -> the follow with no status_url (adopt at once: same marker, quiet status, switch,
+  note); not found or lookup failed -> nothing (no copy is ever made at load). ASSUMED (not verified on a device):
+  the first `sessionUser` can be the locally stored record, and the resume reads `pending_signup_copies` from it; a
+  stored record made while the job ran still lists it, so the stale case is a follow whose first poll ends it.
+- **M3, Preferences puts the library board back.** CONFIRMED: `controllers/user/preferences.js` `setup` snapshots
+  the preferences (189-191) and `savePreferences` writes every object-valued key from the snapshot (the final
+  `else`, 1252-1253 at 3d67b320d); the route autosaves on leave when pending differs from original
+  (`routes/user/preferences.js` 29-33). Fix: that `else` skips `home_board` when pending and original name the same
+  board (`same_board_ref`: id and key, not object identity). Clear Home Board (`{id: 'none'}`) and any other change
+  are still written; every other key unchanged. Written on one line, helper at the file end, so no baselined lint row
+  moves.
+- **L1, one failed lookup makes a second copy.** CONFIRMED: `findExistingUserCopy` resolves null on any error
+  (`board-copy.js` 78-81) and null copies (183). Fix: `findExistingUserCopy(board, user, {strict})` rejects on any
+  failure that is not "not found" (`utils/not_found.js#is_not_found`, moved unchanged from
+  `assign-vocal-flair-home.js` so both share it); `copy_or_reuse_as_home(..., {strict_lookup})` then rejects with
+  `{lookup_failed}` instead of copying. Only the follow passes these; every other caller is unchanged. The follow asks
+  again up to `LOOKUP_RETRIES` (5) times, `LOOKUP_RETRY_MS` (15 s) apart; after that it ends `failed`, and
+  start_talking shows no "couldn't be made" for a `lookup_failed` end or when offline at that moment (the next app
+  load resumes, M2).
+- **L2, an errored job's half copy adopted as ready.** CONFIRMED: `Progress#error!` sets `finished_at` and
+  `state: 'errored'` (`progress.rb` 81-82); the job's first step saves the root (Q1). Fix: an errored end (or the
+  server's dead-job answer) calls `copy_or_reuse_as_home` with `fresh: true`, which copies without reusing (the path
+  it takes when there is no copy), so the person gets a complete copy and the "ready" note is true. Chosen over "keep
+  the library board and report" because the M2 resume would otherwise adopt the half copy on the next load.
+  **Test expectation changed (Rule #0.14):** `tests/unit/utils/home-copy-follow-test.js` "a give-up by the progress
+  poll is not the job ending" pinned an errored end -> reuse-or-copy -> 'swapped'. That test was written on THIS
+  branch (66cfc972a), not on origin/develop, and its specification changed here: the outcome is still 'swapped', the
+  message now says a fresh copy is made, and a new assertion requires `fresh: true`. Approved by the round-2 brief.
+  Residual: errored, then the app closed before the fresh copy -> the next load's resume adopts the half copy.
+- **L3, one look at the job first.** `peek_signup_job` (one progress answer, or null after `PEEK_MS` 3 s, every
+  timer and poll stopped, stopped by the harness hook too): a job that already ended well -> today's
+  `copy_or_reuse_as_home` path directly (no library save, so no extra inflection jobs); running, errored, or no answer
+  -> the library board as before.
+- Shared-device marker race: done (trivial). The follow records `signed_in_user_id()` at its start and counts as
+  cancelled once someone else (or nobody) is signed in, as `copy_or_reuse_as_home` already did for its copy.
+
+Left as follow-ups (not fixed, per the brief): the automatic switch logs action 'home' and ignores a home lock, and
+the inflections overlay does not count as busy; per-sign-up inflection job load beyond L3; test gaps: `page_busy`, a
+drawer render test of the released slot, the real `copy_or_reuse_as_home` inside the follow tests, and a test of the
+app-state hook itself (resume_home_copy is tested directly; the one-per-user observer is not).
+
+### Round 2 results
+
+- Order: the fix code and the tests were written in the same session (tests not committed first this round); "red"
+  is shown by the mutants below on the one built asset (feedback_ember_build_once_at_end), not by a pre-fix build.
+- Lint: `npm run -s lint:js:ci` new=0 (two `qunit/require-expect` and one `no-assert-logical-expression` finding in
+  the new tests were fixed by restructuring the tests before the final gate; the built tests match the committed
+  files). No `.hbs` changed this round, so no template lint run.
+- One test build, targeted timing-strict runs (`[timing-strict] on`):
+  - `/home_copy_follow|communicator welcome|copy-progress|copy progress|sync-progress-drawer|sync progress|trial-bar|
+    trial bar|trial drawer|trial return|trial through|preferences|board-copy|signup copy|home-board copy|home copy|
+    guided-tour|guided tour|poller/i`: 232/232 pass. By name: home_copy_follow 20 (11 + 9 new), communicator welcome 29
+    (22 + 7 new), board-copy strict 5 (new file), preferences home board 2 (new file), preferences modules 28,
+    copy-progress-drawer quiet 2, sync-progress-drawer 14, trial-bar 25, guided-tour 38, pollers 4, signup copy 6.
+  - Callers of the shared code touched (board-copy, the moved `is_not_found`, the app-state service):
+    `/starter|assign|home-board|home board|copy cancel|cancel|symbol.library|set-home|set-as-home|org home|app-state|
+    app_state|recommended|vocal flair/i`: 613 tests, 612 pass, 1 skip, 0 fail.
+- Mutants on the built asset (literal replace, exactly one match each, restored and `cmp`-checked), filter
+  `/home_copy_follow|communicator welcome|board-copy strict|preferences home board/i` (56 tests):
+  - Set A (5 mutants, distinct tests): cap check on a poll answer off (M1) -> "never finishes" fails; resume's
+    library-key check off (M2) -> the M2 "nothing" test fails; home_board compare off (M3) -> "not changed ... not
+    written back" fails; lookup retry off (L1) -> both lookup-retry tests fail; `fresh` always false (L2) -> the errored
+    end and the server-dead tests fail. 7 fail, all attributed.
+  - Set B (6 mutants): onCapped not releasing the drawer (M1) -> the M1 welcome test fails; slow-poll back-off off (M1)
+    -> "never finishes" fails; resume follows a pending job off (M2) -> the M2 "still running" test fails; strict
+    lookup off in findExistingUserCopy (L1) -> 2 board-copy strict tests fail; failure silence off (L1) -> the L1
+    welcome test fails; the peek's done check off (L3) -> the L3 "already finished" test fails. 7 fail, all
+    attributed.
+- Self-inflicted error (Rule #0.13 count: 1): the build was started before the third lint pass had finished; the
+  finding was in a new test's assertion form, fixed during the build, and the built `tests.js` was checked to contain
+  the fixed form.

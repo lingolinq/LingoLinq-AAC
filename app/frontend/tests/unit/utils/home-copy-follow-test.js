@@ -1,7 +1,9 @@
 import * as QUnit from 'qunit';
 import { module, test } from 'qunit';
 import EmberObject from '@ember/object';
-import { follow_signup_copy, stop_all_follows, timers, RETRACK_MS, SWAP_RETRY_MS } from 'frontend/utils/home_copy_follow';
+import { follow_signup_copy, peek_signup_job, job_done_ok, stop_all_follows, timers, RETRACK_MS, SWAP_RETRY_MS,
+  FAST_POLL_FOR_MS, SLOW_POLL_MS, FOLLOW_CAP_MS, LOOKUP_RETRIES, LOOKUP_RETRY_MS, PEEK_MS } from 'frontend/utils/home_copy_follow';
+import LingoLinq from 'frontend/app';
 import { signals, quiet_now, can_switch_in_place, QUIET_MS } from 'frontend/utils/quiet_moment';
 import { stopHomeCopyFollows } from 'frontend/tests/helpers/jasmine';
 
@@ -14,9 +16,10 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
   var saved = {};
   var clock;
   hooks.beforeEach(function() {
-    saved.set = timers.set; saved.clear = timers.clear;
+    saved.set = timers.set; saved.clear = timers.clear; saved.now = timers.now; saved.session = LingoLinq.session;
     saved.signals = Object.assign({}, signals);
-    clock = { next: 1, pending: {} };
+    clock = { next: 1, pending: {}, now: 1000000 };
+    timers.now = function() { return clock.now; };
     timers.set = function(fn, ms) { var id = clock.next++; clock.pending[id] = { fn: fn, ms: ms }; return id; };
     timers.clear = function(id) { delete clock.pending[id]; };
     signals.pressing = function() { return false; };
@@ -26,7 +29,7 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
   });
   hooks.afterEach(function() {
     stop_all_follows();
-    timers.set = saved.set; timers.clear = saved.clear;
+    timers.set = saved.set; timers.clear = saved.clear; timers.now = saved.now; LingoLinq.session = saved.session;
     Object.assign(signals, saved.signals);
   });
   var fire = function(ms) {
@@ -39,7 +42,7 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
   var SPOT = { id: '1_100', key: 'lingolinq/vocal-flair-60' };
   function setup(over) {
     over = over || {};
-    var calls = { tracked: [], untracked: [], copies: [], jumps: 0, landed: [], swapped: [], failed: [], ended: [], persisted: [] };
+    var calls = { tracked: [], untracked: [], copies: [], copy_opts: [], jumps: 0, landed: [], swapped: [], failed: [], ended: [], persisted: [], capped: 0 };
     var state = Object.assign({
       home_copy_pending: { id: SPOT.id, key: SPOT.key }, speak_mode: true, 'currentBoardState.key': SPOT.key,
       edit_mode: false, button_list: [], last_activation: Date.now() - (QUIET_MS + 500),
@@ -59,11 +62,12 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
       appState: appState, user: user, board: EmberObject.create(SPOT), spot: SPOT, locale: 'en', status_url: '/api/v1/progress/1_9',
       track: function(url, cb) { calls.tracked.push(url); callbacks.progress = cb; return 'track' + calls.tracked.length; },
       untrack: function(id) { calls.untracked.push(id); },
-      copyAsHome: over.copyAsHome || function(b, u, l, o) { calls.copies.push([b.get('key'), o && typeof o.isCancelled]); return Promise.resolve(copy); },
+      copyAsHome: over.copyAsHome || function(b, u, l, o) { calls.copies.push([b.get('key'), o && typeof o.isCancelled]); calls.copy_opts.push(o); return Promise.resolve(copy); },
       onLanded: function(h) { calls.landed.push(h.get('key')); },
       onSwapped: function(h) { calls.swapped.push(h.get('key')); },
       onFailed: function(e) { calls.failed.push(e); },
       onEnded: function(o) { calls.ended.push(o); },
+      onCapped: function() { calls.capped++; },
       busy: over.busy
     };
     return { calls: calls, state: state, opts: opts, callbacks: callbacks, user: user };
@@ -94,8 +98,9 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
     assert.strictEqual(fire(RETRACK_MS), 1, 'tracks again after RETRACK_MS');
     assert.strictEqual(d.calls.tracked.length, 2);
     d.callbacks.progress({ status: 'errored', finished_at: '2026-12-13T10:00:00Z' });
-    assert.strictEqual(await f.promise, 'swapped', 'an errored job that ended: the reuse (or copy) runs');
+    assert.strictEqual(await f.promise, 'swapped', 'an errored job that ended: a fresh copy is made and switched to');
     assert.strictEqual(d.calls.copies.length, 1);
+    assert.true(d.calls.copy_opts[0].fresh, 'not the half-made copy the errored job left (round 2, L2)');
   });
 
   test('at a quiet moment with the library board on screen in Speak Mode: switches once, with the note', async function(assert) {
@@ -239,5 +244,131 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
     prefs['currentUser.preferences.device.dwell'] = false;
     prefs['currentUser.preferences.device.scanning'] = true;
     assert.false(can_switch_in_place(who), 'scanning');
+  });
+  /* ROUND 2 (docs/task-management/2026-12-13_start-talking-at-once.md, "Round 2"). */
+  test('a job that finished well: its copy is reused (not fresh), with a strict lookup', async function(assert) {
+    var d = setup();
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ status: 'finished', finished_at: 'x' });
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.false(d.calls.copy_opts[0].fresh, 'reuse the finished copy');
+    assert.true(d.calls.copy_opts[0].strict_lookup, 'a failed lookup never copies');
+  });
+
+  test('a job that never finishes: polls fast, then slowly, then stops at the cap and falls back once', async function(assert) {
+    var d = setup();
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ status: 'started' });
+    assert.deepEqual(Object.keys(clock.pending), [], 'the first minutes: progress_tracker keeps polling, nothing else');
+    assert.deepEqual(d.calls.untracked, []);
+    clock.now += FAST_POLL_FOR_MS;
+    d.callbacks.progress({ status: 'started' });
+    assert.deepEqual(d.calls.untracked, ['track1'], 'after the first minutes the fast poll stops');
+    assert.strictEqual(fire(SLOW_POLL_MS), 1, 'and it asks again SLOW_POLL_MS later');
+    assert.strictEqual(d.calls.tracked.length, 2);
+    d.callbacks.progress({ status: 'started' });
+    assert.deepEqual(d.calls.untracked, ['track1', 'track2'], 'one answer per slow ask');
+    assert.strictEqual(fire(SLOW_POLL_MS), 1);
+    await flush();
+    assert.deepEqual(d.calls.copies, [], 'no copy while under the cap');
+    clock.now += FOLLOW_CAP_MS;
+    d.callbacks.progress({ status: 'started' });
+    assert.strictEqual(d.calls.capped, 1, 'the status is released (onCapped)');
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.strictEqual(d.calls.copies.length, 1, 'falls back to copy_or_reuse_as_home once');
+    assert.false(d.calls.copy_opts[0].fresh, 'the usual reuse-or-copy');
+    assert.deepEqual(d.calls.untracked, ['track1', 'track2', 'track3'], 'polling stopped');
+    assert.deepEqual(Object.keys(clock.pending), [], 'no timer left');
+    assert.deepEqual(d.calls.ended, ['swapped'], 'and the status is told it ended');
+  });
+
+  test('the cap also ends a follow waiting to re-track after give-ups', async function(assert) {
+    var d = setup();
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ status: 'errored', sub_status: 'server_unresponsive' });
+    clock.now += FOLLOW_CAP_MS;
+    assert.strictEqual(fire(RETRACK_MS), 1);
+    assert.strictEqual(d.calls.tracked.length, 1, 'no new poll past the cap');
+    assert.strictEqual(d.calls.capped, 1);
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.strictEqual(d.calls.copies.length, 1);
+  });
+
+  test('the server reports the job dead (errored, no finished_at): a fresh copy, not the half-made one', async function(assert) {
+    var d = setup();
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ id: '1_9', status: 'errored', result: { error: 'progress job is taking too long, possibly crashed' } });
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.strictEqual(d.calls.copies.length, 1);
+    assert.true(d.calls.copy_opts[0].fresh);
+    assert.strictEqual(d.calls.tracked.length, 1, 'not tracked again');
+  });
+
+  test('a failed lookup at adopt time is asked again (bounded), never copied', async function(assert) {
+    var tries = 0;
+    var copy = EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' });
+    var d = setup({ copyAsHome: function() { tries++; return tries < 3 ? Promise.reject({ lookup_failed: true }) : Promise.resolve(copy); } });
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ finished_at: 'x' });
+    await flush();
+    assert.strictEqual(tries, 1);
+    assert.deepEqual(d.calls.failed, [], 'not reported as failed');
+    assert.strictEqual(fire(LOOKUP_RETRY_MS), 1, 'asked again later');
+    await flush();
+    assert.strictEqual(fire(LOOKUP_RETRY_MS), 1);
+    assert.strictEqual(await f.promise, 'swapped', 'the copy is found on a later try');
+    assert.strictEqual(tries, 3);
+  });
+
+  test('a lookup that keeps failing ends after LOOKUP_RETRIES, reported with lookup_failed', async function(assert) {
+    var tries = 0;
+    var d = setup({ copyAsHome: function() { tries++; return Promise.reject({ lookup_failed: true }); } });
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ finished_at: 'x' });
+    for (var i = 0; i < LOOKUP_RETRIES; i++) { await flush(); fire(LOOKUP_RETRY_MS); }
+    assert.strictEqual(await f.promise, 'failed');
+    assert.strictEqual(tries, LOOKUP_RETRIES + 1);
+    assert.true(d.calls.failed[0].lookup_failed, 'the caller can tell it was the lookup');
+    assert.deepEqual(Object.keys(clock.pending), []);
+  });
+
+  test('no status_url (the job already ended): adopts at once, no poll', async function(assert) {
+    var d = setup();
+    d.opts.status_url = null;
+    var f = follow_signup_copy(d.opts);
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.deepEqual(d.calls.tracked, []);
+    assert.strictEqual(d.calls.copies.length, 1);
+  });
+
+  test('someone else signs in meanwhile: cancelled, nothing saved', async function(assert) {
+    LingoLinq.session = { user_id: '1_7' }; // restored in afterEach
+    var d = setup();
+    var f = follow_signup_copy(d.opts);
+    LingoLinq.session = { user_id: '1_8' };
+    d.callbacks.progress({ finished_at: 'x' });
+    assert.strictEqual(await f.promise, 'cancelled');
+    assert.deepEqual(d.calls.copies, []);
+  });
+
+  test('peek_signup_job: the first answer, null after PEEK_MS, and stopped by the harness', async function(assert) {
+    var cb = null; var untracked = [];
+    var track = function(url, c) { cb = c; return 'p1'; };
+    var untrack = function(id) { untracked.push(id); };
+    var p = peek_signup_job('/api/v1/progress/1_9', { track: track, untrack: untrack });
+    cb({ status: 'finished', finished_at: 'x' });
+    assert.deepEqual(await p, { status: 'finished', finished_at: 'x' });
+    assert.deepEqual(untracked, ['p1'], 'one answer, then the poll stops');
+    assert.deepEqual(Object.keys(clock.pending), [], 'its timer is cleared');
+    var q = peek_signup_job('/api/v1/progress/1_9', { track: track, untrack: untrack });
+    assert.strictEqual(fire(PEEK_MS), 1);
+    assert.strictEqual(await q, null, 'no answer in time');
+    var r = peek_signup_job('/api/v1/progress/1_9', { track: track, untrack: untrack });
+    stopHomeCopyFollows();
+    assert.deepEqual(await r, { stopped: true });
+    assert.deepEqual(Object.keys(clock.pending), []);
+    assert.true(job_done_ok({ status: 'finished', finished_at: 'x' }));
+    assert.false(job_done_ok({ status: 'errored', finished_at: 'x' }), 'an errored end is not a finished copy');
+    assert.false(job_done_ok({ status: 'started' }));
   });
 });

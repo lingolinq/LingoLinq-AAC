@@ -5516,7 +5516,18 @@ export default Service.extend({
     if(this.get('sync_utterance.json') == str) {
       this.set('sync_utterance.encoding', false);
     }
-  }
+  },
+  /* "Start talking now" left the library starter as the home board when the app closed before the sign-up copy landed
+     (P11): once per signed-in person, when their user record loads, resume that follow (utils/tours/start_talking.js
+     resume_home_copy, a no-op unless the home board is the library starter). Placed last for the ESLint baseline. */
+  resume_home_copy_on_load: observer('sessionUser', function() {
+    var user = this.get('sessionUser');
+    var id = user && user.get && user.get('id');
+    if(!id || this._home_copy_resumed_for === id) { return; }
+    this._home_copy_resumed_for = id;
+    var owner = getOwner(this);
+    resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
+  })
 });
 
 // ScrollTopRoute exported separately for backward compatibility
@@ -5567,3 +5578,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
 }
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
 import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
+import { resume_home_copy } from '../utils/tours/start_talking'; // last, so the line-anchored lint baseline holds

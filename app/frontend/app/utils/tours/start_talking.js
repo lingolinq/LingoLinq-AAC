@@ -17,12 +17,12 @@
 import RSVP from 'rsvp';
 import i18n from '../i18n';
 import modal from '../modal';
-import { copy_or_reuse_as_home } from '../board-copy';
+import { copy_or_reuse_as_home, findExistingUserCopy } from '../board-copy';
 import { sync_after_home_change } from '../home_board';
 import { same_person } from '../backend_user_id';
 import { arm_board_tour, mark_tour_offered } from './tour_offer';
 import { saveHomeBoard } from '../home_board';
-import { follow_signup_copy } from '../home_copy_follow';
+import { follow_signup_copy, peek_signup_job, job_done_ok } from '../home_copy_follow';
 import { page_busy } from '../quiet_moment';
 import { getOwner } from '@ember/application';
 
@@ -42,9 +42,8 @@ export function start_talking_now(opts) {
   // the same welcome card, and copying here replaced the home board an SLP had set up.
   var current = user.get && user.get('preferences.home_board');
   var status_url = signup_copy_url(user, opts.persistence);
-  var ready = (current && current.key) ? RSVP.resolve({ id: current.id, key: current.key }) :
-    status_url ? speak_on_library_board(opts, user, findBoard, status_url) :
-    RSVP.resolve(findBoard(STARTER_BOARD_KEY)).then(function(board) {
+  var copy_path = function() {
+    return RSVP.resolve(findBoard(STARTER_BOARD_KEY)).then(function(board) {
       return copyAsHome(board, user, appState.get('label_locale'));
     }).then(function(home) {
       // Their first home board is on the device only after a sync saves it (utils/home_board.js#sync_after_home_change,
@@ -53,6 +52,15 @@ export function start_talking_now(opts) {
       if (same_person(user, me, me)) { sync_after_home_change(opts.persistence); }
       return home;
     });
+  };
+  // One look at the sign-up job first: one that already ended well is reused directly, with no library-board detour.
+  var peekJob = opts.peekJob || peek_signup_job;
+  var ready = (current && current.key) ? RSVP.resolve({ id: current.id, key: current.key }) :
+    status_url ? RSVP.resolve(peekJob(status_url)).then(function(event) {
+      if (event && event.stopped) { return RSVP.reject({ stopped: true }); }
+      return job_done_ok(event) ? copy_path() : speak_on_library_board(opts, user, findBoard, status_url);
+    }) :
+    copy_path();
   return ready.then(function(home) {
     var key = home.get ? home.get('key') : home.key;
     var id = home.get ? home.get('id') : home.id;
@@ -67,6 +75,7 @@ export function start_talking_now(opts) {
     return home;
   }, function(err) {
     hide();
+    if (err && err.stopped) { return null; } // the test harness stopped the look at the job
     showError((typeof err === 'string' && err) ? err : i18n.t('start_talking_failed', "We couldn't set up your board. Please choose one."));
     if (opts.router) { opts.router.transitionTo('board-picker'); }
     return null;
@@ -108,29 +117,82 @@ function speak_on_library_board(opts, user, findBoard, status_url) {
     if (mine) { sync_after_home_change(opts.persistence); }
     spot.start_follow = function() {
       delete spot.start_follow;
-      var status = copy_status(opts, board);
-      var notify = opts.notify || function(msg) { modal.notice(msg); };
-      var ready_note = function() { notify(i18n.t('own_board_copy_ready', "Your own copy of this board is ready.")); };
-      return followCopy({
-        appState: appState, user: user, board: board, spot: { id: spot.id, key: spot.key }, locale: locale,
-        status_url: status_url, busy: page_busy(appState, opts.router),
-        onLanded: function() {
-          status.clear();
-          if (mine) { sync_after_home_change(opts.persistence); }
-          // Outside Speak Mode the drawer said so; in Speak Mode the note waits for the switch (onSwapped).
-          if (!appState.get('speak_mode')) { ready_note(); }
-        },
-        onSwapped: ready_note,
-        onFailed: function() {
-          status.clear();
-          var name = board.get('name') || board.get('key');
-          (opts.showError || function(msg) { modal.error(msg); })(i18n.t('trial_bar_copy_failed', "%{board} is your home board, but your own copy of it couldn't be made. You can copy it later from Boards.", { board: name }));
-        },
-        onEnded: function() { status.clear(); }
-      });
+      return start_follow(opts, { user: user, board: board, spot: spot, locale: locale, status_url: status_url, mine: mine, followCopy: followCopy });
     };
     return spot;
   });
+}
+
+/* The follow of the sign-up copy, with its quiet status and notes; shared by "Start talking now" and the resume on app
+   load (resume_home_copy, below). `f`: { user, board, spot, locale, status_url (none: the job already ended), mine,
+   followCopy }. */
+function start_follow(opts, f) {
+  var appState = opts.appState;
+  var board = f.board;
+  var status = copy_status(opts, board);
+  var notify = opts.notify || function(msg) { modal.notice(msg); };
+  var ready_note = function() { notify(i18n.t('own_board_copy_ready', "Your own copy of this board is ready.")); };
+  var offline = function() { return !!(opts.persistence && opts.persistence.get && opts.persistence.get('online') === false); };
+  return f.followCopy({
+    appState: appState, user: f.user, board: board, spot: { id: f.spot.id, key: f.spot.key }, locale: f.locale,
+    status_url: f.status_url, busy: page_busy(appState, opts.router),
+    onLanded: function() {
+      status.clear();
+      if (f.mine) { sync_after_home_change(opts.persistence); }
+      // Outside Speak Mode the drawer said so; in Speak Mode the note waits for the switch (onSwapped).
+      if (!appState.get('speak_mode')) { ready_note(); }
+    },
+    onSwapped: ready_note,
+    onCapped: function() { status.clear(); }, // the follow gave up waiting: the drawer is free for sync cards again
+    onFailed: function(err) {
+      status.clear();
+      // Offline, or a lookup that kept failing, says nothing about the copy: no message; the next app load resumes.
+      if (offline() || (err && err.lookup_failed)) { return; }
+      var name = board.get('name') || board.get('key');
+      (opts.showError || function(msg) { modal.error(msg); })(i18n.t('trial_bar_copy_failed', "%{board} is your home board, but your own copy of it couldn't be made. You can copy it later from Boards.", { board: name }));
+    },
+    onEnded: function() { status.clear(); }
+  });
+}
+
+/* RESUME ON APP LOAD (P11 round 2). Closing or reloading the app before the sign-up copy landed left the library
+   starter board as the home board for good. Called once per signed-in person when the session user loads
+   (services/app-state.js resume_home_copy_on_load). Only when, for the signed-in person's own account (not while
+   acting as another user), online, the home board is the library starter itself (STARTER_BOARD_KEY) and nothing in
+   this session is already following it (`home_copy_pending`):
+   - the sign-up copy is still listed as running: follow it, as "Start talking now" does;
+   - otherwise, an owned copy of it is found (findExistingUserCopy, strict): adopt it (same follow, step 2 at once);
+   - otherwise (or the lookup fails): nothing; no copy is ever made here.
+   Same marker, quiet status, quiet-moment switch and note as "Start talking now". Resolves with what it did:
+   'none', 'follow' or 'adopt'. */
+export function resume_home_copy(opts) {
+  var appState = opts.appState;
+  var user = opts.user || appState.get('sessionUser');
+  var persistence = opts.persistence;
+  var session = opts.session;
+  var home = user && user.get && user.get('preferences.home_board');
+  if (!home || home.key !== STARTER_BOARD_KEY) { return RSVP.resolve('none'); }
+  if (persistence && persistence.get && persistence.get('online') === false) { return RSVP.resolve('none'); }
+  if (session && session.get && session.get('as_user_id')) { return RSVP.resolve('none'); }
+  if (appState.get('home_copy_pending')) { return RSVP.resolve('none'); }
+  var findBoard = opts.findBoard || function(key) { return window.LingoLinq.store.findRecord('board', key); };
+  var findCopy = opts.findCopy || function(b, u) { return findExistingUserCopy(b, u, { strict: true }); };
+  var followCopy = opts.followCopy || follow_signup_copy;
+  var pending = user.get('pending_signup_copies') || {};
+  var status_url = pending[STARTER_BOARD_KEY] || null;
+  var board = null;
+  return RSVP.resolve(findBoard(STARTER_BOARD_KEY)).then(function(found) {
+    board = found;
+    if (status_url) { return 'follow'; }
+    return RSVP.resolve(findCopy(board, user)).then(function(copy) { return copy ? 'adopt' : 'none'; });
+  }).then(function(what) {
+    if (what === 'none' || appState.get('home_copy_pending')) { return 'none'; }
+    var spot = { id: board.get('id'), key: board.get('key') };
+    if (spot.key !== STARTER_BOARD_KEY) { return 'none'; }
+    appState.set('home_copy_pending', spot);
+    start_follow(opts, { user: user, board: board, spot: spot, locale: appState.get('label_locale'), status_url: status_url, mine: true, followCopy: followCopy });
+    return what;
+  }).then(null, function() { return 'none'; });
 }
 
 // The quiet status: the copy drawer, unless it already shows another copy. `quiet` keeps it out of Speak Mode

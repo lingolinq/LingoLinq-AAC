@@ -4,7 +4,7 @@ import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
 import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
-import { start_talking_now, STARTER_BOARD_KEY } from 'frontend/utils/tours/start_talking';
+import { start_talking_now, resume_home_copy, STARTER_BOARD_KEY } from 'frontend/utils/tours/start_talking';
 
 /* THE COMMUNICATOR WELCOME (tour redesign, 2026-10-12: docs/task-management/2026-10-12_tour-redesign.md).
    "One clear welcome: a primary Start talking now button with the board picture and 'We'll set up Vocal
@@ -223,6 +223,8 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
       minimize: function(o) { d.calls.status.push(['minimize', o]); this.set('status', 'copying'); return 7; },
       dismiss: function(t) { d.calls.status.push(['dismiss', t]); this.set('status', null); } });
     d.opts.notify = function(m) { d.calls.notes.push(m); };
+    d.calls.peeks = [];
+    d.opts.peekJob = function(url) { d.calls.peeks.push(url); return Promise.resolve({ id: '1_9', status: 'started' }); };
     return d;
   }
 
@@ -305,5 +307,110 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     assert.deepEqual(d.calls.saved, []);
     assert.deepEqual(d.calls.follows, []);
     assert.deepEqual(d.calls.speak[0].force_board_state, { id: '1_5', key: 'aiden/my-board' });
+  });
+  /* ROUND 2 (docs/task-management/2026-12-13_start-talking-at-once.md, "Round 2"). */
+  test('L3: the sign-up job is looked at once first; one already finished is reused directly', async function(assert) {
+    var d = pendingCopy(deps(false));
+    d.opts.peekJob = function(url) { d.calls.peeks.push(url); return Promise.resolve({ status: 'finished', finished_at: 'x' }); };
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.calls.peeks, ['/api/v1/progress/1_9'], 'one look at the job');
+    assert.deepEqual(d.calls.copied, [['lingolinq/vocal-flair-60', 'aiden']], 'the usual reuse');
+    assert.deepEqual(d.calls.saved, [], 'no library-board detour');
+    assert.deepEqual(d.calls.follows, []);
+    assert.deepEqual(d.calls.speak[0].force_board_state, { id: '1_60', key: 'aiden/vocal-flair-60' });
+  });
+
+  test('L3: a job still running, ended in an error, or not answering: the library board, as before', async function(assert) {
+    var tap = async function(answer) {
+      var d = pendingCopy(deps(false));
+      d.opts.peekJob = function() { return Promise.resolve(answer); };
+      await start_talking_now(d.opts);
+      return [d.calls.copied.length, d.calls.follows.length];
+    };
+    assert.deepEqual(await tap({ id: '1_9', status: 'started' }), [0, 1], 'running: no copy at the tap, followed');
+    assert.deepEqual(await tap({ status: 'errored', finished_at: 'x' }), [0, 1], 'ended in an error: followed (it makes a fresh copy)');
+    assert.deepEqual(await tap(null), [0, 1], 'no answer in time: followed');
+  });
+
+  test('M1: the follow giving up releases the copy drawer for sync cards', async function(assert) {
+    var d = pendingCopy(deps(false));
+    await start_talking_now(d.opts);
+    assert.strictEqual(d.opts.copyProgress.get('status'), 'copying', 'the quiet status holds the drawer');
+    d.calls.follows[0].onCapped();
+    assert.deepEqual(d.calls.status[1], ['dismiss', 7], 'released');
+    assert.strictEqual(d.opts.copyProgress.get('status'), null);
+  });
+
+  test('L1: no "couldn\'t be made" when offline or when the lookup kept failing; said otherwise', async function(assert) {
+    var d = pendingCopy(deps(false));
+    await start_talking_now(d.opts);
+    d.calls.follows[0].onFailed({ lookup_failed: true });
+    assert.deepEqual(d.calls.errors, [], 'a lookup that kept failing says nothing about the copy');
+    var e = pendingCopy(deps(false));
+    await start_talking_now(e.opts);
+    e.opts.persistence.set('online', false);
+    e.calls.follows[0].onFailed('Copy failed');
+    assert.deepEqual(e.calls.errors, [], 'offline at that moment');
+    var g = pendingCopy(deps(false));
+    await start_talking_now(g.opts);
+    g.calls.follows[0].onFailed('Copy failed');
+    assert.deepEqual(g.calls.errors, ["Vocal Flair 60 is your home board, but your own copy of it couldn't be made. You can copy it later from Boards."], 'online: reported');
+  });
+
+  function resumeDeps(over) {
+    over = over || {};
+    var d = pendingCopy(deps(false));
+    d.user.set('preferences', { home_board: over.home || { id: '1_100', key: STARTER_BOARD_KEY } });
+    if (!over.pending) { d.user.set('pending_signup_copies', {}); }
+    d.calls.lookups = [];
+    d.opts.user = d.user;
+    d.opts.findCopy = function(b, u) { d.calls.lookups.push([b.get('key'), u.get('user_name')]); return Promise.resolve(over.copy === false ? null : EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' })); };
+    return d;
+  }
+
+  test('M2 resume: the copy job is still running: followed, with the marker and the quiet status', async function(assert) {
+    var d = resumeDeps({ pending: true });
+    assert.strictEqual(await resume_home_copy(d.opts), 'follow');
+    assert.strictEqual(d.calls.follows.length, 1);
+    assert.strictEqual(d.calls.follows[0].status_url, '/api/v1/progress/1_9', 'the sign-up job');
+    assert.deepEqual(d.calls.set.home_copy_pending, { id: '1_100', key: STARTER_BOARD_KEY });
+    assert.deepEqual(d.calls.lookups, [], 'no lookup while it runs');
+    assert.deepEqual(d.calls.status, [['minimize', { board_key: 'Vocal Flair 60', quiet: true }]]);
+    assert.deepEqual(d.calls.saved, [], 'nothing saved at load');
+    assert.deepEqual(d.calls.copied, []);
+  });
+
+  test('M2 resume: the job is done and they own its copy: adopted (the follow, with no job to watch)', async function(assert) {
+    var d = resumeDeps({});
+    assert.strictEqual(await resume_home_copy(d.opts), 'adopt');
+    assert.deepEqual(d.calls.lookups, [[STARTER_BOARD_KEY, 'aiden']]);
+    assert.strictEqual(d.calls.follows.length, 1);
+    assert.strictEqual(d.calls.follows[0].status_url, null, 'adopts at once');
+    d.calls.follows[0].onSwapped(EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' }));
+    assert.deepEqual(d.calls.notes, ['Your own copy of this board is ready.'], 'the same note at the switch');
+  });
+
+  test('M2 resume: no copy of it, or the home board is not the library board, or offline: nothing', async function(assert) {
+    var none = resumeDeps({ copy: false });
+    assert.strictEqual(await resume_home_copy(none.opts), 'none', 'no owned copy: none is made here');
+    assert.deepEqual(none.calls.follows, []);
+    assert.notOk(none.calls.set.home_copy_pending);
+    var own = resumeDeps({ home: { id: '1_60', key: 'aiden/vocal-flair-60' }, pending: true });
+    assert.strictEqual(await resume_home_copy(own.opts), 'none', 'home is not the library board');
+    assert.notOk(own.calls.found, 'not even looked up');
+    assert.deepEqual(own.calls.follows, []);
+    var off = resumeDeps({ pending: true });
+    off.opts.persistence.set('online', false);
+    assert.strictEqual(await resume_home_copy(off.opts), 'none', 'offline');
+    var as = resumeDeps({ pending: true });
+    as.opts.session = EmberObject.create({ as_user_id: 'aiden' });
+    assert.strictEqual(await resume_home_copy(as.opts), 'none', 'acting as another user');
+    var already = resumeDeps({ pending: true });
+    already.calls.set.home_copy_pending = { id: '1_100', key: STARTER_BOARD_KEY };
+    assert.strictEqual(await resume_home_copy(already.opts), 'none', 'already followed in this session');
+    var failing = resumeDeps({});
+    failing.opts.findCopy = function() { return Promise.reject({ offline: true }); };
+    assert.strictEqual(await resume_home_copy(failing.opts), 'none', 'a failed lookup: nothing this time');
+    assert.deepEqual(off.calls.follows.concat(as.calls.follows, already.calls.follows, failing.calls.follows), []);
   });
 });
