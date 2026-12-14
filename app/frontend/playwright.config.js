@@ -159,6 +159,13 @@ module.exports = defineConfig({
       testMatch: /save-waits\.spec\.js/,
       use: { ...devices['Desktop Chrome'] },
     },
+    // A picture by web address whose upload fails is fetched by the server (mobile #3 F3). Same
+    // synthetic users as save-waits (e2e/support/users-save-waits.rb), so it needs no setup project.
+    {
+      name: 'web-picture-fetch',
+      testMatch: /web-picture-fetch\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Board editor Undo changes what Save stores. Same synthetic users as save-waits
     // (e2e/support/users-save-waits.rb), so it needs no setup project.
     {
