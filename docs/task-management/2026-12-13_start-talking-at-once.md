@@ -109,7 +109,8 @@ person waited 25+ minutes with no board, and a duplicate copy is likely.
 
 ## Design as built
 
-- `utils/quiet_moment.js`: `can_switch_in_place(appState)` (no dwell, no scanning) and `quiet_now(appState, opts)`.
+- `utils/quiet_moment.js`: `can_switch_in_place(appState)` (no dwell, no scanning), `quiet_now(appState, busy)`, and
+  `page_busy(appState, router)` (Modern's own sentence / edit mode). A guided-tour step on screen also counts as busy.
 - `utils/home_copy_follow.js`: `follow_signup_copy` (track until `finished_at`, track again after a give-up, stoppable,
   every timer handle kept), `home_copy_superseded` / `adopt_landed_copy` (the trial bar's marker logic, now shared:
   `components/trial-bar.js` calls them), and `stop_all_follows` for the test harness.
@@ -119,10 +120,56 @@ person waited 25+ minutes with no board, and a duplicate copy is likely.
   of this board is ready." Every other case: today's path unchanged.
 - No feature flag: Traci treats this as a fix restoring intended behaviour (the welcome promises "Start talking now").
 
-## Progress
+## Progress and results
 
 - [x] Q1-Q3 answered (above).
-- [ ] Red tests
-- [ ] Code
-- [ ] Build + targeted runs + mutants + lint
-- [ ] Learning added
+- [x] Tests (commit 66cfc972a), then the fix (cabbcfc0b). Honest order: the tests were written in the same session
+  after the code was drafted, and committed first; "red" is shown by mutant m1 below (the old path restored in the
+  built asset), not by a separate pre-fix build (one Ember build per task: feedback_ember_build_once_at_end).
+- [x] One test build (`ember build --environment test`), targeted timing-strict runs:
+  - `/home_copy_follow|communicator welcome|copy-progress-drawer quiet|trial-bar|trial bar|copy-progress/i`:
+    71/71 pass. New modules ran by name: home_copy_follow 11, communicator welcome 22 (14 existing + 8 new),
+    copy-progress-drawer quiet 2; trial-bar modules 25 (the shared-helper refactor), copy-progress 7+2.
+  - `/guided.?tour|poller|board-copy|board_copy|signup copy|start talking/i`: 63/63 pass (incl. the poller hook
+    tests and "a home-board copy waits for the signup copy").
+- [x] Mutants on the built asset (literal replace, exactly one match each, restored and `cmp`-checked), filter
+  `/home_copy_follow|communicator welcome|copy-progress-drawer quiet/i` (35 tests):
+  - m1 `status_url ? speak_on_library_board(` -> `false ? ...` (the old path, i.e. RED): 5 fail (speaks at once, no
+    second copy, quiet status, drawer left alone, home save fails). The 3 others guard unchanged paths and pass.
+  - m2 adopt on any progress event, not only `finished_at`: 3 fail.
+  - m3 adopt on a progress_tracker give-up instead of re-tracking: 2 fail.
+  - m4 sentence bar ignored by `quiet_now`: 1 fail. m5 dwell allowed in place: 2 fail.
+  - m6 quiet copy shown in Speak Mode: 1 fail. m7 offline check disabled: 1 fail.
+- [x] Lint: `npm run -s lint:js:ci` new=0; `ember-template-lint` on `copy-progress-drawer.hbs` clean.
+- [x] Learning added: learnings-archive/2026-12.md "2026-12-13: A background job's first saved record is not its
+  result".
+- i18n: one new key `own_board_copy_ready` added to `public/locales/en.json` only (as recent PRs do, e.g. #1541);
+  the other locales get it from `ruby i18n_generator.rb --generate` then `--merge` (memory note
+  project_home_tour_i18n_pending; docs/TRANSLATIONS.md does not describe the developer steps). Not run here: it
+  rewrites all 13 locale files.
+
+## Decisions to confirm with Traci
+
+- The quiet status is the copy drawer marked `quiet`, which the drawer does NOT show in Speak Mode (her 2026-11-16
+  rule: nothing interrupts Speak Mode, and the drawer is fixed over the bottom-right board buttons). It shows when the
+  person leaves Speak Mode (home page, boards). If she wants a status inside Speak Mode, it needs a new spot that
+  covers no button.
+- The note "Your own copy of this board is ready." shows at the in-place switch, or at landing when not in Speak
+  Mode. Dwell/scanning users, and anyone on a folder when it lands, get no note (Home and their home board simply
+  open the copy, which looks the same).
+
+## Left / follow-ups (not in this change)
+
+- If the app is closed before the copy lands, the library board stays the home board (as the trial bar's "Use this
+  board" documents); nothing resumes the follow on the next sign-in. Candidate: on load, a home board that is the
+  library starter while the account owns a confirmed copy of it.
+- The trial bar's own background copy and the board picker still use the 60 s wait and can start a second copy
+  under a backlog (same root cause, different flows; the picker blocks while it waits). Not changed (Rule 16 scope:
+  the task was Start talking now); the shared helpers make the trial bar change small.
+- Editing the library home board before the switch goes through the existing make-a-copy prompt, which makes a
+  user-initiated second copy.
+- Setting the library board as home queues `update_home_board_inflections` for it and its downstream boards (Q2):
+  extra queue entries under P8. ASSUMED cheap; measure on staging.
+- Unify `utils/quiet_moment.js` with stage E's `board_freshness.js` `is_quiet` / `in_place_allowed` after #1558.
+- When the sign-up job already finished before the tap but the user record still lists it, the person briefly gets
+  the library board and then the switch (first poll); harmless, could be avoided by one poll before deciding.
