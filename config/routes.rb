@@ -396,6 +396,8 @@ LingoLinq::Application.routes.draw do
     resources :logs do
       get 'lam'
       get 'eval_pdf'
+      # The app posts the token in the body so it never sits in a request URL (audit LL-fc1fe3578e).
+      post 'eval_pdf'
       get 'obl', on: :collection
       post 'import' => 'logs#import', on: :collection
       post 'code_check' => 'logs#code_check', on: :collection

@@ -38,7 +38,30 @@ and lists any uncovered path under "Not covered", never omits it.
 
 ## P3. Generated artifacts and git metadata (compliance or register PRs)
 
-These cover most of the CI job `audit-artifacts-integrity`. The wrapper does not run the
+**Where the records live (step A5).** The registers and legal docs are kept in the private
+`lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. The copies under
+`audit-reports/`, `docs/legal/` and `COMPLIANCE.md` here are frozen until step A6 removes them, so a
+record change is a records PR, not an edit here. Two cases still touch this repo:
+
+- **A PR here that edits a file a register row hashes** (the agent definitions under
+  `.claude/agents/`, for example). Until A6, this repo's CI still checks its own frozen register,
+  so refresh only the unattested `contentHash` values here with the checks below. The records
+  register hashes the same files and goes red when this PR merges, so it needs a **paired records PR**
+  that refreshes the same rows. List the refreshed rows in this PR's body so the records PR can
+  match them. An attested row is a stop: `/re-attest-record`.
+- **A PR here that changes something a compliance record claims** (a control, a data flow, a
+  retention period, a subprocessor). It needs a paired records PR that updates the claim; link it in
+  this PR's body, or list the record as a known-stale follow-up.
+
+The register checks for the records repo run there, with this checkout as the code root:
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb")" || exit 1
+(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC" --check)
+(cd "${R:?}" && ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json)
+```
+
+The checks below cover this repo's frozen copies until A6, and most of the CI job
+`audit-artifacts-integrity`. The wrapper does not run the
 minimized-disclosure guard or its test, and its legal-naming check compares against
 `origin/staging` while CI compares against the PR's base, so run the wrapper and then the
 base-pinned checks, with `<base>` the PR's base branch (`gh pr view <n> --json baseRefName`):
@@ -77,19 +100,20 @@ check fails, fix it in THIS PR before pushing.
 
 **contentHash drift triage:** read whether the FAIL names an ATTESTED row. Unattested:
 run `scripts/regenerate-register.sh` and commit. Attested: stop, do not run render;
-revert the file or use `/re-attest-record`. See `docs/legal/COMPLIANCE_DOCS_GUIDE.md`
-("When CI is red").
+revert the file or use `/re-attest-record`. See `docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records
+checkout ("When CI is red").
 
-## P4. Cross-doc consistency (touching `docs/legal/**` or `audit-reports/**`)
+## P4. Cross-doc consistency (a change to a compliance claim)
 
-When changing any claim in one compliance doc:
+When a change alters any claim a compliance doc makes, sweep the records checkout:
 
 ```
-git grep -n -i "<subject>" -- docs/legal/ audit-reports/
+R="$(ruby scripts/records_root.rb)" || exit 1
+git -C "${R:?}" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md
 ```
 
-Reconcile every instance in the same PR, or list the known-stale files in the PR body as
-explicit follow-ups. A register or ledger row marked "built" needs its evidence
+Reconcile every instance in the paired records PR, or list the known-stale records in this PR's
+body as explicit follow-ups. A register or ledger row marked "built" needs its evidence
 resolvable at HEAD, never only at a historical SHA.
 
 ## P5. Honest status block (every PR body)

@@ -1,34 +1,25 @@
----
-paths:
-  - "docs/legal/**"
-  - "audit-reports/**"
----
+# Compliance records live in the private records repo
 
-# Compliance documents and registers
-
-- `audit-reports/FINDINGS.json` and `audit-reports/DOCUMENT-REGISTER.json` are the
-  single source of truth. Rendered `.md` files and Notion pages are generated from them;
-  never hand-edit a rendered artifact.
-- Before every push that touches these paths run `scripts/regenerate-register.sh --check`.
-  It covers most of the `audit-artifacts-integrity` CI job, not all of it: also run the
-  disclosure guard and the base-pinned naming check listed in `/pr-preflight` P3. If a FAIL names an **attested**
-  row, stop: attested bytes are frozen. Supersede with a new dated file through
-  `/re-attest-record`; never edit the attested file in place.
-- Only Scot closes a finding, downgrades severity, accepts risk, or attests a document.
-  `audit-merge.rb` only ever adds findings or marks them open.
-- Restamping `meta.auditedSha` is a governance act. Only an `/audit-run` (the annual formal run
-  or an ad hoc run) passes `--sha` bare; any other addition uses
-  `audit-merge.rb --sha <trueCommit> --no-restamp`.
-- Audit cadence: one formal full `/audit-run` per year (calendar row `rev-audit-run-annual-full`).
-  There is no quarterly or monthly requirement. `/audit-run` stays available for ad hoc runs, and
-  an ad hoc run needs no sign-off stamp PR (`.claude/skills/audit-run/SKILL.md`, "Cadence").
+- **Where they are.** The findings and document registers, the legal and policy docs,
+  `COMPLIANCE.md`, the audit run log and the private run records are kept in the private
+  `lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`
+  (`scripts/records_root.rb` checks the value). Its own `AGENTS.md`, `docs/legal/README.md` and
+  `docs/legal/COMPLIANCE_DOCS_GUIDE.md` govern them. The copies under `audit-reports/`,
+  `docs/legal/` and `COMPLIANCE.md` in this repo are frozen until step A6 removes them: never
+  read, cite, edit or fall back to them. The one exception is refreshing an unattested
+  `contentHash` here when a file the frozen register hashes changes (`/pr-preflight` P3).
+- **Paired PRs.** A change here that alters something a compliance record claims (a control, a
+  data flow, a retention period, a subprocessor), or that edits a file a register row hashes,
+  needs a matching PR in the records repo. Link it in this PR's body, or list the stale record as
+  a follow-up. Sweep the records for the claim with
+  `git -C "${LL_RECORDS_DIR:?}" grep -n -i "<subject>" -- docs/legal/ audit-reports/ COMPLIANCE.md`.
+- **Governance.** Only Scot closes a finding, downgrades severity, accepts risk, or attests a
+  document. `audit-merge.rb` only ever adds findings or marks them open. Restamping
+  `meta.auditedSha` is a governance act: only an `/audit-run` passes `--sha` bare; any other
+  addition uses `--sha <trueCommit> --no-restamp`. One formal full `/audit-run` per year
+  (calendar row `rev-audit-run-annual-full`); ad hoc runs any time, with no sign-off stamp PR.
+- **No user data.** No student or patient data ever appears in a finding, a snippet, a record or
+  a legal doc. Evidence is code and config only. This repo is public: no register row text, finding
+  detail or private run record content goes in any file, commit or PR here.
 - Add a gate, review round, attestation or consent step only when a law, a signed contract or a
   real incident calls for it, and name which.
-- No student or patient data ever appears in a finding, a snippet, or a legal doc.
-  Evidence is code and config only.
-- When you change a claim in one compliance doc, sweep the others:
-  `git grep -n -i "<subject>" -- docs/legal/ audit-reports/` and reconcile every hit in the
-  same PR or list them as explicit follow-ups in the PR body.
-- Filenames under `docs/legal/` follow `YYYY-MM-DD_<kebab-slug>.md` and are checked by
-  `scripts/legal-naming-check.rb` in CI. Operating guide:
-  `docs/legal/COMPLIANCE_DOCS_GUIDE.md`.
