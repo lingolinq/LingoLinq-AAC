@@ -63,7 +63,8 @@ a `# fail` line, which looks exactly like a red suite.
   `docs/ember-5.12-migration-findings.md`). Do not revive one without reconciling it
   against its component twin.
 - Breakage classes from the 3.28 to 5.12 upgrade: `docs/ember-upgrade/KNOWN-ISSUES.md`;
-  open upgrade-regression findings: `audit-reports/ember-upgrade/FINDINGS-EMBER.json`.
+  open upgrade-regression findings: `audit-reports/ember-upgrade/FINDINGS-EMBER.json` in the
+  private compliance records checkout (`LL_RECORDS_DIR`), not this repo's frozen copy.
 
 ## Code style
 

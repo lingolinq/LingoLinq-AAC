@@ -9,14 +9,14 @@ allowed-tools: Read, Grep, Glob, Bash, Agent
 
 It runs in the trusted main
 session (NOT a read-only finder), so it may use full tools and MCP. The finders it spawns are
-read-only by construction. The register `audit-reports/FINDINGS.json` is the single source of
-truth and must never regress: this runbook only ever ADDS findings or marks them `open`. Only
+read-only by construction. The register `audit-reports/FINDINGS.json` in the compliance records
+checkout (Step 0) is the single source of truth and must never regress: this runbook only ever ADDS findings or marks them `open`. Only
 Scot closes a finding, downgrades severity, or accepts risk (plan section 5.6, checkpoint 1).
 
 ## Cadence (one formal full run per year; ad hoc runs any time)
 Recorded decision (Scot, 2026-11-07, replacing the plan section 9.1 quarterly full plus monthly
 light cadence): **one formal full run per year**. It is tracked in
-`audit-reports/compliance-calendar.json` (`rev-audit-run-annual-full`) and surfaced by
+the records checkout's `audit-reports/compliance-calendar.json` (`rev-audit-run-annual-full`) and surfaced by
 `/compliance-status`. Cadence dates are advisory scheduling, NOT a compliance claim. There is no
 quarterly or monthly requirement.
 
@@ -42,7 +42,8 @@ Two run modes, either of which an ad hoc run may use:
   run** as the finder scope. "Last run" is the register's own `meta.auditedSha`, NOT a base branch: an audit is run
   ON the base (`develop`), so `origin/develop...HEAD` resolves to ZERO files and would silently
   hand every finder an empty scope. Use a two-dot tree comparison against the recorded SHA:
-  `git diff --stat $(jq -r '.meta.auditedSha' audit-reports/FINDINGS.json) HEAD`. Two dots, not
+  `git diff --stat "$(jq -r '.meta.auditedSha' "$R/audit-reports/FINDINGS.json")" HEAD`, with `R` from
+  Step 0. Two dots, not
   three -- three uses the merge-base, which is wrong whenever the audited SHA is not an ancestor
   of HEAD. No unified
   report render unless something material surfaces. This catches regressions between heavy runs
@@ -88,7 +89,8 @@ evidence is a document outside this repo counts as not reached until that docume
 (Scot, 2026-11-01).
 
 **Assistive-technology testing does not count toward full.** The team owns screen reader, switch and
-eye-gaze testing, and `docs/legal/ACCESSIBILITY_CONFORMANCE_REPORT.md` tracks it as an open gap. It
+eye-gaze testing, and the conformance report in the records checkout
+(`docs/legal/ACCESSIBILITY_CONFORMANCE_REPORT.md` there) tracks it as an open gap. It
 is an exclusion, not a checklist item or a standing limit. Every full stamp carries this exact line,
 so the stamp never reads as though that testing was done:
 
@@ -115,15 +117,47 @@ in the receiving finder's skill that each read is evidence for, by the item's op
 - Audited commit:  !`git rev-parse HEAD`
 - Audited ref:     !`git rev-parse --abbrev-ref HEAD`
 - Working tree clean?  !`git status --porcelain | head -1 | grep -q . && echo "DIRTY (commit or note before auditing)" || echo "clean"`
-- Diff since last audited SHA:  !`SHA=$(jq -r '.meta.auditedSha' audit-reports/FINDINGS.json 2>/dev/null); git diff --stat "$SHA" HEAD 2>/dev/null | tail -20`
+- Records checkout (Step 0):  !`ruby scripts/records_root.rb --write 2>&1`
+- Diff since last audited SHA:  !`R=$(ruby scripts/records_root.rb 2>&1) || { echo "unavailable: $R"; exit 0; }; SHA=$(jq -r '.meta.auditedSha' "$R/audit-reports/FINDINGS.json" 2>/dev/null); git diff --stat "$SHA" HEAD 2>/dev/null | tail -20`
 
 Record this SHA as `auditedSha` for the whole run. Every finding's `evidence.sha` must be this
-SHA so `scripts/citation-check.rb` can validate snippets against the exact tree audited.
+SHA so the records repo's `scripts/citation-check.rb` can validate snippets against the exact tree audited.
+
+## Step 0: The records checkout (every mode, before anything else)
+The registers, the legal docs, the run log and the private run records live in the private
+`lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. This runbook reads and
+writes them there and only there. The copies under `audit-reports/`, `docs/legal/` and `COMPLIANCE.md`
+in this repo are frozen until step A6 removes them: never read, write, cite or fall back to them.
+
+`scripts/records_root.rb` checks the value. A run writes records, so its first records command (Step
+1) uses `--write`, which needs a clean records checkout on a branch other than `main` (a run never
+commits to `main`, and the shared checkout is not switched). From then on the run's own work (the
+private run record, the merged register, the logger's lines) is uncommitted there, so every later
+command uses `--branch`, which still refuses `main` and a detached HEAD but accepts that work. Shell
+variables do not carry between Bash calls, so start every command that touches the records with the
+resolver line, and run the records repo's own scripts from inside the checkout, in a subshell so the
+working directory stays here:
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1    # first command
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1   # every later one
+(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/<script>.rb ...)
+```
+`${R:?}` makes a snippet run without the resolver line stop instead of running here: `cd ""` and
+`git -C ""` both stay in this checkout.
+`LL_AAC_DIR` (or `--code-root "$AAC"`) tells those scripts which code checkout the evidence is read from.
+If the resolver refuses, STOP and show Scot its message; it prints the worktree commands. The finders'
+logger hook reads `LL_RECORDS_DIR` from the environment the session started with, so a new value
+means a new session started from a shell where it is exported; setting it inside a Bash call does not
+reach the hooks, and the gate (Step 2b) would then find no log lines.
 
 ## Step 1: Preflight
-1. Confirm `audit-reports/FINDINGS.json` exists and is currently green:
-   `ruby scripts/citation-check.rb` (expect exit 0). If it is already red, STOP and report;
-   do not run an audit on top of a broken register.
+1. Confirm the register exists in the records checkout and is currently green. Fetch the commits its
+   evidence cites first, since some are no longer on a branch:
+   ```
+   AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1
+   (cd "${R:?}" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb)
+   ```
+   Expect exit 0. If it is already red, STOP and report; do not run an audit on top of a broken register.
 2. Capture the audited SHA (above). If the tree is dirty, ask Scot to commit first (snippets
    must anchor to a committed SHA).
 
@@ -168,16 +202,17 @@ table names. A light run skips this step.
   because the private run record can be committed to the private repo and read by a reviewer with no
   BAA.
 - **A document outside this repo goes through you too.** When a checklist item's evidence is a named
-  document (`audit-reports/DOCUMENT-REGISTER.json` gives its location), read it, note that in the private
+  document (the records checkout's `audit-reports/DOCUMENT-REGISTER.json` gives its location), read it, note that in the private
   run record, and hand it to the finder with any person's identifier removed. A document you cannot reach leaves that item not reached.
-- **Results stay out of this repo.** Keep them, with one row per read (scope, caller, target, UTC time,
+- **Results stay out of this repo (LingoLinq-AAC).** Keep them, with one row per read (scope, caller, target, UTC time,
   taken, succeeded), in the private run record, along with every finder output file, including each
   `note`. No account IDs, resource
   names, config values or secret values in any committed file, commit message or PR text.
-- **The private run record** is a dated folder under `~/ai-company-brain/outputs/docs/`, outside this
-  repo. The orchestrator writes it and Scot owns it. Keep it for as long as its stamp is in the
-  register's history. Live-read detail, documents, notes and receipts from it never go in a task log,
-  a `unified-audit` report or any other committed file in this repo, beyond the verdict and counts.
+- **The private run record** is `$R/private-run-records/YYYY-MM-DD-<slug>/` in the records checkout
+  (that folder's `README.md` says what may go in it), committed in this run's records PR. The
+  orchestrator writes it and Scot owns it. Keep it for as long as its stamp is in the register's
+  history. Live-read detail, documents, notes and receipts from it never go in a task log, a
+  `unified-audit` report, the register or any file in this repo, beyond the verdict and counts.
   Findings still reach the register through Step 3.
 
 ## Step 2: Fan out the read-only finders (parallel)
@@ -223,7 +258,8 @@ register-shaped findings with `status: "open"`.
 Prompt each with: the `auditedSha`, the whole scan scope from its skill (the diff in a light
 run), its Step 1b results and documents if any are named for it, each with the item the live-read
 table says it answers, and
-"cross-check `audit-reports/FINDINGS.json` first; reference an existing `id` rather than
+"cross-check the register at `<R>/audit-reports/FINDINGS.json` first (write the absolute path from
+Step 0 into the prompt; never the copy in this repo); reference an existing `id` rather than
 duplicating. Return the run receipt your checklist requires and the coverage block your agent
 definition requires." Collect each finder's JSON `{domain, auditedSha, checklistToken, guardCanary, note,
 coverage, findings:[...]}` (`note` is required from a finder handed a read or a document, otherwise
@@ -247,7 +283,9 @@ ruby scripts/audit-fanout-gate.rb --sha <auditedSha> --since <run start> \
   --finder accessibility-auditor=/tmp/finder-accessibility.json \
   --finder code-hygiene-auditor=/tmp/finder-code-hygiene.json
 ```
-It needs, per output: one more distinct spawn id in this run's log, a file written after the run
+The gate reads the examination log from the records checkout (Step 0), where the finders' logger
+wrote it, and refuses with exit 2 when `LL_RECORDS_DIR` is missing or fails a check. It needs, per
+output: one more distinct spawn id in this run's log, a file written after the run
 start with a `findings` array and the finder's domain, the `checklistToken` from its own skill, a
 denied guard canary, and an agent definition that wires the guard and logger. Keep the printed
 table: the summary line in Step 7 records it as `finderGate` in every mode.
@@ -327,19 +365,20 @@ bumps `lastSeen` + the register `auditedSha`/`auditedRef`/`auditedDate`, and FLA
 (an id previously `verified-closed`/`accepted-risk`/`superseded` that a finder re-surfaced):
 
 ```
-ruby scripts/audit-merge.rb \
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1
+(cd "${R:?}" && ruby scripts/audit-merge.rb \
   --register audit-reports/FINDINGS.json \
   --sha <auditedSha> --ref "<Step 2c stamp>" --date <YYYY-MM-DD> \
   --in /tmp/finder-privacy.json --in /tmp/finder-infra.json \
   --in /tmp/finder-api.json --in /tmp/finder-dependency.json \
   --in /tmp/finder-accessibility.json --in /tmp/finder-code-hygiene.json \
-  --out audit-reports/FINDINGS.json --summary /tmp/audit-summary.json
+  --out audit-reports/FINDINGS.json --summary /tmp/audit-summary.json)
 ```
 
 The merge NEVER sets `verified-closed` and NEVER downgrades an existing finding. New findings
 land as `open`. A regression (an id Scot closed, accepted, superseded or dispositioned that a finder
 re-surfaced) KEEPS its Scot-owned status and disposition: the merge only sets `regression: true` and
-appends a loud note (`scripts/audit-merge.rb`). So a regression still renders as closed in
+appends a loud note (`scripts/audit-merge.rb` in the records repo). So a regression still renders as closed in
 `FINDINGS.md`, the Notion page and every headline until Scot reopens it or records accepted risk.
 Surface every regression to Scot explicitly in Step 5, in every mode, and get that decision before the
 register PR merges.
@@ -373,8 +412,9 @@ the adversary verifies the fix AND Scot signs (`closureEvidence.attestation`). T
 is not part of this run; this run surfaces and verifies, it does not close.
 
 ## Step 5: Validate + render
-1. `ruby scripts/citation-check.rb audit-reports/FINDINGS.json` (expect exit 0). If any active
-   finding's snippet does not exist at `auditedSha`, fix the finding's evidence and re-run.
+1. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/FINDINGS.json)`, with the
+   Step 0 line first (expect exit 0). If any active finding's snippet does not exist at `auditedSha`,
+   fix the finding's evidence and re-run.
 2. **Inspect the merge summary for REFUSED findings (do NOT treat a refusal as a benign skip).**
    `audit-merge.rb` buckets PII/secret refusals into the same `skipped` array as benign skips
    (snippet-not-found, missing-ruleKey). A refusal is a data-quality DEFECT, not a routine skip: a
@@ -389,10 +429,11 @@ is not part of this run; this run surfaces and verifies, it does not close.
    text contains a 4-part EN 301 549 clause (`9.1.4.3`) that matches the IP scrubber - the
    accessibility-audit skill already instructs finders to avoid this, so a refusal here means the
    guidance was not followed and the finding must be corrected, not silently lost.
-3. `scripts/regenerate-register.sh` to regenerate `audit-reports/FINDINGS.md` and every other file
-   derived from the register, including the Notion page body. It gates on citation-check first.
-4. Optionally write a rendered `audit-reports/unified-audit-YYYY-MM-DD.md` for a full run. It is
-   public, so its coverage section carries the verdict and counts only.
+3. `(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` to regenerate `FINDINGS.md` and
+   every other file derived from the register, including the Notion page body. It gates on
+   citation-check first.
+4. Optionally write a rendered `audit-reports/unified-audit-YYYY-MM-DD.md` in the records checkout for
+   a full run. Its coverage section carries the verdict and counts only (Step 7b).
 5. In every mode, surface each regression to Scot for the decision in Step 3, and print each finder's
    `note` as returned; it holds the reads the finder used and what it could not verify from this repo.
 
@@ -418,97 +459,114 @@ Two layers, both code/path evidence only - no student/patient data, no finding b
 no secrets:
 1. **Per-tool examination log (automatic).** Each finder has a PostToolUse hook
    (`.claude/hooks/audit-run-logger.sh <agent>`) that appends one line per examined path/command
-   to `audit-reports/run-log/examined-<sha8>.jsonl` (LOCAL/gitignored). Nothing to do here; it
-   captures "what each agent examined" as the finders run, and Step 2b reads it. Bash commands are
+   to `audit-reports/run-log/examined-<sha8>.jsonl` in the records checkout (local; never commit it).
+   Reads in the records checkout are logged as `records:<path>`. Nothing to do here; it captures
+   "what each agent examined" as the finders run, and Step 2b reads it. Bash commands are
    redacted for secret/PII shapes; Grep patterns and all tool RESULTS are never logged.
-2. **Per-run summary (you append).** Add one JSONL line to `audit-reports/run-log/runs.jsonl`
-   (committed, safe) recording: `ts`, `auditedSha`, `auditedRef`, `type` (full|light, the run mode,
+2. **Per-run summary (you append).** Add one JSONL line to the records checkout's
+   `audit-reports/run-log/runs.jsonl` (committed in the records PR) recording: `ts`, `auditedSha`, `auditedRef`, `type` (full|light, the run mode,
    not the coverage verdict, which is in `meta.auditedRef`), `finders`,
    `finderGate` (the Step 2b result and mode),
    `new`/`reseen`/`regressions`/`skipped` counts, `newIds`, the adversary verdict tally,
    `citationCheck` status, and the open Critical/High headline. Recurrence is then a diff over
-   `runs.jsonl`. See `audit-reports/run-log/README.md`. `.jsonl` is a data-bearing extension
-   (`scripts/codex-review-path-classifier.sh`), so `data-bearing-paths` scans the line this
-   PR adds. It passes unless the scan flags a value (an email on a non-example domain, a
-   phone number outside 555-0100 to 555-0199, an SSN-shaped number, a base64 image, audio
-   or video `data:` URI); then it fails until a
-   reviewer confirms the rows are synthetic and adds the `synthetic-data` label. Never add
-   that label yourself (root `CLAUDE.md` rule 15).
+   `runs.jsonl`. See `audit-reports/run-log/README.md` in the records checkout. The line holds ids,
+   counts and the stamp only: no email, phone number, person's name or other personal data.
 
-## Step 7b: Read the public text before any push (every mode)
-This repo is public. A pushed branch is published whether or not it merges, a push publishes every
-commit rather than only the final tree, and CI runs only after the push. So commit the run's files
-and never use `git add -A`. `git status --porcelain` must then print nothing; if a tracked file outside
-the run is changed, stop and start the run again in a fresh worktree. Make the first push with
-`git push -u origin <branch>`, so later pushes have an upstream. Before the run's first push, and again
-before every later one, write every outgoing commit, its patch on any path and its message, to a new
-file. `mktemp` prints its path; use that path as `<file>` and delete it after the read:
+## Step 7b: Read the outgoing text before any push (every mode)
+The run's commits go to a branch of the records repo, through the records checkout from Step 0, and
+reach `main` only by a records PR. Nothing from the run is committed to this repo (LingoLinq-AAC,
+which is public). The records repo is private, but the register and its rendered files sync to Notion
+and keep their withheld forms until step R3, and the Codex connector reads the PR, so the lines below
+are still read before every push. A push publishes every commit rather than only the final tree, and
+CI runs only after the push.
+
+1. **This repo is untouched.** `git status --porcelain` in this worktree must print nothing. If it
+   prints anything, stop: something the run wrote landed here.
+2. **Commit only the run's files in the records checkout**, never `git add -A`, in a command that
+   starts with the `--branch` resolver line from Step 0 (so a commit never lands on `main`): the
+   examination log (`examined-*.jsonl`, `logger-errors.jsonl`) and any crawl output stay local. `git status
+   --porcelain` there must then print nothing, apart from those local logs.
+3. **Write the outgoing patch to a file and read all of it.** In the records checkout, make the first
+   push with `git push -u origin <branch>`. Before the first push, and again before every later one:
 ```
 mktemp
-git rev-list --min-parents=3 HEAD ^origin/develop                           # must print nothing
-git log -p --reverse --remerge-diff origin/develop..HEAD > <file>           # first push
-git log -p --reverse --remerge-diff @{u}..HEAD ^origin/develop > <file>     # later pushes
+git -C "${R:?}" rev-list --min-parents=3 HEAD ^origin/main                              # must print nothing
+git -C "${R:?}" log -p --reverse --remerge-diff origin/main..HEAD > <file>             # first push
+git -C "${R:?}" log -p --reverse --remerge-diff @{u}..HEAD ^origin/main > <file>       # later pushes
 wc -l <file>
 ```
 `--remerge-diff` shows what a merge commit added by hand, such as a resolved register conflict, but
 not for a merge of three or more parents, so a commit the `rev-list` line prints stops the push. Stop
 too if any command exits non-zero or `wc -l` prints 0: nothing was read. Read the whole file, in pieces
 if needed, until the lines read match `wc -l`. A `Binary files ... differ` line hides its content, so
-it fails unless Scot opens that file and passes it. Read the PR title and body you will
-post, and any PR comment or body edit you post later, the same way. Read the lines themselves, not a
-summary. A line passes only if all of these hold:
+it fails unless Scot opens that file and passes it. Read the PR title and body you will post, and any
+PR comment or body edit you post later, the same way. Read the lines themselves, not a summary.
+
+**Every line outside `private-run-records/`** (the register, its rendered files and Notion page body,
+the run log line, commit messages, the PR title and body) passes only if all of these hold:
 1. It carries no value from a live read or a handed-over document: no account ID, resource name,
    principal, region, policy text or config value. The only coverage text is the fixed stamp text from
    Step 2c and a light run's `skipped` list.
 2. It carries no secret, no person's identifier, and no customer, student or patient data.
-3. It does not name or describe an area this run did not reach, beyond those two. A register PR's "Not
+3. It does not name or describe an area this run did not reach, beyond those two. A records PR's "Not
    covered" section says only that coverage detail is in the private run record.
 4. An unfixed issue is stated at claim level: its claim, `file:line` and severity, with remediation and
    closure criteria that add nothing on how to exploit it. No work factor, exploit chain, request
    sequence or live config value, and no detail of a row the register already withholds. Compare every
    new or re-anchored unfixed row with each withheld row (its title contains "details withheld") in the
-   private evidence store, whatever file either cites. If you cannot rule out that it is the same issue,
-   the row fails. An organization-authorization issue carries nothing beyond the register's withheld
-   form. The security disclosure policy keeps that detail in the private evidence store until the fix
-   is deployed and verified and disclosure is approved
-   (`docs/legal/2026-09-17_compliance-status-snapshot.md`, "Security disclosure policy applied to the
-   register").
+   private evidence store (`private-run-records/`), whatever file either cites. If you cannot rule out
+   that it is the same issue, the row fails. An organization-authorization issue carries nothing beyond
+   the register's withheld form. The security disclosure policy keeps that detail in the private
+   evidence store until the fix is deployed and verified and disclosure is approved (the compliance
+   status snapshot in the records checkout, `docs/legal/2026-09-17_compliance-status-snapshot.md`,
+   "Security disclosure policy applied to the register").
 
-As an aid, grep the added lines for narration such as `escalat`, `bypass`, `unauthenticated`, `IDOR`,
-`token in URL` and `not enforced`. A hit is a line to read again, not a pass or a fail. Also run:
+**Lines in `private-run-records/`** are where the detail belongs, so rules 1, 3 and 4 do not apply to
+them. Rule 2 does: no secret value and no person's identifier (give the principal type), and no
+customer, student or patient data. They also need a clean secret scan of the outgoing commits; a
+missing `gitleaks` is a stop, not a pass:
 ```
-ruby scripts/minimized-disclosure-guard.rb --check --base-ref "$(git merge-base HEAD origin/develop)"
-scripts/regenerate-register.sh --check
+(cd "${R:?}" && gitleaks git --config .gitleaks.toml --log-opts="origin/main..HEAD" --redact --exit-code 1 .)
 ```
-The guard does not scan `audit-reports/`, so for the register this read is the only check.
+A hit is a stop: tell Scot, and never redact a secret and commit the rest.
 
-If any line fails, push nothing. Tell Scot in this session, not in any public text, which line and which
+As an aid, grep the added lines outside `private-run-records/` for narration such as `escalat`,
+`bypass`, `unauthenticated`, `IDOR`, `token in URL` and `not enforced`. A hit is a line to read again,
+not a pass or a fail. Also run:
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1
+(cd "${R:?}" && ruby scripts/minimized-disclosure-guard.rb --check --code-root "$AAC" --base-ref "$(git merge-base HEAD origin/main)")
+(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC" --check)
+```
+The guard scans this repo's files for withheld detail; it does not read the records diff, so for the
+register this read is the only check.
+
+If any line fails, push nothing. Tell Scot in this session, not in any PR text, which line and which
 rule, and wait: he decides whether to minimize the row under the disclosure policy, hold it in the
 private run record, or reword it. Change only what he decides, and rewrite only the unpushed commits
-so that none of them carries the failing line: `git reset --soft @{u}` after a push, or
-`git reset --soft "$(git merge-base HEAD origin/develop)"` before the first one, then one new commit.
-Before the first form, run `git fetch` and `git merge-base --is-ancestor @{u} HEAD`; if it fails,
-someone else has pushed to the branch, so stop and tell Scot. Never force-push. Then repeat Step 5
-items 1 and 3 and this read from the start. A failing line that is already on the remote is a
-disclosure, not a hold: tell Scot at once, because
-deleting the branch does not unpublish it. Record in the private run record that the read passed, and
-at which commit.
+so that none of them carries the failing line: `git -C "${R:?}" reset --soft @{u}` after a push, or
+`git -C "${R:?}" reset --soft "$(git -C "${R:?}" merge-base HEAD origin/main)"` before the first one, then one
+new commit. Before the first form, run `git -C "${R:?}" fetch` and
+`git -C "${R:?}" merge-base --is-ancestor @{u} HEAD`; if it fails, someone else has pushed to the branch,
+so stop and tell Scot. Never force-push. Then repeat Step 5 items 1 and 3 and this read from the start.
+A failing line that is already on the remote is a disclosure, not a hold: tell Scot at once, because
+deleting the branch does not unpublish it from those who already read or synced it. Record in the
+private run record that the read passed, and at which commit.
 
 Text others post after the push, such as the Codex GitHub connector's automatic PR review, is outside
-this read. Read it when it lands. If it describes an unfixed issue beyond claim level, treat it as a
-disclosure: tell Scot, who decides whether to hide or delete it. Neither unpublishes it, since
-notifications and copies already went out.
+this read. Read it when it lands. If it describes an unfixed issue beyond claim level, tell Scot, who
+decides whether to hide or delete it.
 `/promote-finding` writes this same register, so it applies this read before its push too.
 
 ## Step 8 (optional, human-initiated): Publish summary to Notion
 Step 5 item 3 renders the one-way Notion page body from the register
-(`ruby scripts/compliance-notion-publish.rb`, then `--check`), and Step 7b reads it. It renders a PII-free summary
+(the records repo's `scripts/compliance-notion-publish.rb`, then `--check`), and Step 7b reads it. It renders a PII-free summary
 (headline + open-findings table, file:line anchors only) to
-`audit-reports/notion/compliance-audit-page.md`, stamped with the audited SHA + run date and
+`audit-reports/notion/compliance-audit-page.md` in the records checkout, stamped with the audited SHA + run date and
 marked "generated, do not edit". The actual push to the single Notion "Compliance & Audit Posture"
 page under Compliance Home is a **human-initiated one-way step** (no audit/compliance surface
-auto-sends externally): a person runs `ruby scripts/compliance-notion-page-publish.rb` with
-`NOTION_TOKEN` set (`--dry-run` first) - see `audit-reports/notion/README.md`. The unattested Compliance Posture Report is
+auto-sends externally): a person runs the records repo's `scripts/compliance-notion-page-publish.rb`
+with `NOTION_TOKEN` set (`--dry-run` first) - see `audit-reports/notion/README.md` there. The unattested Compliance Posture Report is
 never published here; it stays DRAFT until Scot signs.
 
 ## Related: promoting PR-time findings
@@ -516,10 +574,10 @@ never published here; it stays DRAFT until Scot signs.
 **Critical/High** finding from a `/review-pr` / `/adversary-review` pass or the Codex GitHub connector's
 PR review into this same register, use the **`/promote-finding`** skill (`.claude/skills/promote-finding/`). It is the
 manual, Claude-operated counterpart to this orchestrator (same deterministic-merge + only-Scot
-governance via `scripts/promote-finding.rb`), kept manual on purpose: a human is the
+governance via the records repo's `scripts/promote-finding.rb`), kept manual on purpose: a human is the
 false-positive triage gate and no automated reviewer is given write access to the register (which is
-PII-free, Tier 2 content -- a reviewer *seeing* it is fine; the concern is automated *writes*). See `audit-reports/README.md` ("Bridging PR-time
-review findings").
+PII-free, Tier 2 content -- a reviewer *seeing* it is fine; the concern is automated *writes*). See `audit-reports/README.md` in the records checkout
+("Bridging PR-time review findings").
 
 ## Guardrails (always)
 - Read-only auditors; the register is the single source of truth; no student/patient data in
