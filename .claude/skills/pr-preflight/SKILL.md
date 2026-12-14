@@ -49,6 +49,19 @@ record change is a records PR, not an edit here. Two cases still touch this repo
   register hashes the same files and goes red when this PR merges, so it needs a **paired records PR**
   that refreshes the same rows. List the refreshed rows in this PR's body so the records PR can
   match them. An attested row is a stop: `/re-attest-record`.
+- **A PR here that moves a line the capability ledger cites.** `capability-check.rb --check`
+  compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
+  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. Find the new
+  number of that same source line from the diff's offset, and confirm with `git blame` that the line
+  itself is unchanged. Move only that row's `line` in `audit-reports/CAPABILITY-LEDGER.json`, run
+  `ruby scripts/capability-check.rb --render`, then refresh the unattested `contentHash` of the
+  render's register row with `scripts/regenerate-register.sh`. Never change a `snippet` or a
+  `status` here. Stop and ask Scot instead of moving the row when the snippet occurs on more than
+  one line of the file (pointing at another copy would turn the check green after the cited code
+  was removed), or when the cited line was edited, removed or moved to another file: the capability
+  claim changed, the frozen ledger here still fails, and only he can approve that edit along with
+  the records PR. The records ledger cites the same lines, so list the moved rows in this PR's body
+  for the paired records PR.
 - **A PR here that changes something a compliance record claims** (a control, a data flow, a
   retention period, a subprocessor). It needs a paired records PR that updates the claim; link it in
   this PR's body, or list the record as a known-stale follow-up.

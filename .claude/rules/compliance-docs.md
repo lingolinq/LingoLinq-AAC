@@ -6,8 +6,13 @@
   (`scripts/records_root.rb` checks the value). Its own `AGENTS.md`, `docs/legal/README.md` and
   `docs/legal/COMPLIANCE_DOCS_GUIDE.md` govern them. The copies under `audit-reports/`,
   `docs/legal/` and `COMPLIANCE.md` in this repo are frozen until step A6 removes them: never
-  read, cite, edit or fall back to them. The one exception is refreshing an unattested
-  `contentHash` here when a file the frozen register hashes changes (`/pr-preflight` P3).
+  read, cite, edit or fall back to them. There are two exceptions, both because this repo's
+  required `audit-artifacts-integrity` check still reads the frozen copies (`/pr-preflight` P3):
+  refreshing an unattested `contentHash` here when a file the frozen register hashes changes, and
+  moving a `CAPABILITY-LEDGER.json` evidence `line` to the new number of the same, unchanged source
+  line when a change here shifts it, then re-rendering `docs/legal/CAPABILITY_LEDGER.md` and
+  refreshing the unattested `contentHash` of that render's register row. A snippet that occurs on
+  more than one line of its file, or a cited line that was edited or removed, is a stop: ask Scot.
 - **Paired PRs.** A change here that alters something a compliance record claims (a control, a
   data flow, a retention period, a subprocessor), or that edits a file a register row hashes,
   needs a matching PR in the records repo. Link it in this PR's body, or list the stale record as

@@ -238,7 +238,9 @@ only when the untested path could break the app or lose data.
 Path-scoped rules that Claude loads by file path and Codex does not. Compliance records
 (`.claude/rules/compliance-docs.md`, which Claude loads in every session): the registers and
 legal docs live in the private `lingolinq/compliance-records` repo at `LL_RECORDS_DIR`; the
-copies under `docs/legal/` and `audit-reports/` here are frozen until step A6 removes them; a
+copies under `docs/legal/` and `audit-reports/` here are frozen until step A6 removes them, except
+refreshing an unattested `contentHash` and moving a capability-ledger evidence `line` when a change
+shifts the cited source line (`/pr-preflight` P3); a
 change here that alters a compliance claim, or edits a file a register row hashes, needs a
 paired records PR. Before touching
 fixtures, factories, cassettes, seeds, migrations, `db/language/` or `lib/tasks/` read
