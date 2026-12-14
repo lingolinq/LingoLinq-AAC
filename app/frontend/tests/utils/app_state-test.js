@@ -3202,6 +3202,58 @@ describe('app_state', function() {
     });
   });
 
+  // A first board visit by a link straight to the editor passes through speak mode, because
+  // routes/user/board-detail.js turns it on for every entry and the edit child turns on edit
+  // only after its purchase check. The Speak Mode tip must wait for real speak mode, or it
+  // opens over the editor and marks itself seen (reproduced on dev 2026-12-14).
+  describe('speak_mode_handlers: the Speak Mode tip', function() {
+    beforeEach(function() {
+      app_state.set('last_speak_mode', null);
+      stashesForTests().persist('current_mode', 'default');
+      stubSpeakModeEntry({ skipModalSafe: true });
+    });
+    afterEach(function() {
+      app_state.set('last_speak_mode', null);
+      app_state.set('currentBoardState', null);
+      stashesForTests().persist('current_mode', 'default');
+      if (LingoLinq.persistenceService && typeof LingoLinq.persistenceService.set === 'function') {
+        LingoLinq.persistenceService.set('online', true);
+      }
+    });
+
+    function speakTipOpensOn(route) {
+      var opened = [];
+      primeSpeakModeUser({ joined: new Date(), preferences: { progress: { modeling_intro_done: true } } });
+      stub(app_state, 'current_route', route);
+      app_state.set('speak-mode-intro', false);
+      app_state.set('board_detail_tour_pending_speak', false);
+      app_state.set('board_alt_tour_pending', false);
+      stub(modal, 'route', {});
+      stub(modal, 'is_open', function() { return false; });
+      stub(modal, 'open', function(template) { opened.push(template); });
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
+      app_state.speak_mode_handlers();
+      return opened;
+    }
+
+    it('should not open the Speak Mode tip while the route being entered is the editor', function() {
+      var opened = speakTipOpensOn('user.board-detail.edit');
+      var done = false;
+      setTimeout(function() { done = true; }, 100);
+      waitsFor(function() { return done; });
+      runs(function() {
+        expect(opened.indexOf('speak-mode-intro')).toEqual(-1);
+        expect(app_state.get('currentUser.preferences.progress.speak_mode_intro_done')).toBeFalsy();
+      });
+    });
+
+    it('should open the Speak Mode tip on the board page itself', function() {
+      var opened = speakTipOpensOn('user.board-detail.index');
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+  });
+
   describe("teardown", function() {
     // jump_to_board polls for the new board (runLater, every 200 ms) and holds the module-level
     // buttonTracker.transitioning flag; neither may outlive the app-state that started them.
