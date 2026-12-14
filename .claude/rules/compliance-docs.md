@@ -11,8 +11,9 @@
   refreshing an unattested `contentHash` here when a file the frozen register hashes changes, and
   moving a `CAPABILITY-LEDGER.json` evidence `line` to the new number of the same, unchanged source
   line when a change here shifts it, then re-rendering `docs/legal/CAPABILITY_LEDGER.md` and
-  refreshing the unattested `contentHash` of that render's register row. A snippet that occurs on
-  more than one line of its file, or a cited line that was edited or removed, is a stop: ask Scot.
+  refreshing the unattested `contentHash` of that render's register row (the register's `.json` and
+  `.md`). A snippet that occurs on more than one line of the BASE file, or a cited line the diff edits
+  or removes, is a stop: ask Scot. P3 has the two checks.
 - **Paired PRs.** A change here that alters something a compliance record claims (a control, a
   data flow, a retention period, a subprocessor), or that edits a file a register row hashes,
   needs a matching PR in the records repo. Link it in this PR's body, or list the stale record as

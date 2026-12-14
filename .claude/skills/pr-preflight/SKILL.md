@@ -51,17 +51,22 @@ record change is a records PR, not an edit here. Two cases still touch this repo
   match them. An attested row is a stop: `/re-attest-record`.
 - **A PR here that moves a line the capability ledger cites.** `capability-check.rb --check`
   compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
-  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. Find the new
-  number of that same source line from the diff's offset, and confirm with `git blame` that the line
-  itself is unchanged. Move only that row's `line` in `audit-reports/CAPABILITY-LEDGER.json`, run
-  `ruby scripts/capability-check.rb --render`, then refresh the unattested `contentHash` of the
-  render's register row with `scripts/regenerate-register.sh`. Never change a `snippet` or a
-  `status` here. Stop and ask Scot instead of moving the row when the snippet occurs on more than
-  one line of the file (pointing at another copy would turn the check green after the cited code
-  was removed), or when the cited line was edited, removed or moved to another file: the capability
-  claim changed, the frozen ledger here still fails, and only he can approve that edit along with
-  the records PR. The records ledger cites the same lines, so list the moved rows in this PR's body
-  for the paired records PR.
+  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<base>` the
+  PR's merge base, the row may move only when both hold:
+  - the snippet occurs on exactly one line of the BASE file:
+    `git show <base>:<file> | grep -cF -- '<snippet>'` prints `1`;
+  - the cited line survives unchanged: in `git diff <base> -- <file>` it is never a `-` line.
+
+  Then take its new number from the diff's offset, move only that row's `line` in
+  `audit-reports/CAPABILITY-LEDGER.json`, run `ruby scripts/capability-check.rb --render`, and run
+  `scripts/regenerate-register.sh` to refresh the unattested `contentHash` of the render's register
+  row. That rewrites four frozen files: the ledger JSON, `docs/legal/CAPABILITY_LEDGER.md`,
+  `audit-reports/DOCUMENT-REGISTER.json` and `audit-reports/DOCUMENT-REGISTER.md`. Never change a
+  `snippet` or a `status` here. If either condition fails, stop and ask Scot instead: a snippet with
+  a second copy would turn the check green on the copy after the cited code was removed, and an
+  edited or removed line means the capability claim changed, which the frozen ledger here still
+  fails and only he can approve along with the records PR. The records ledger cites the same lines,
+  so list the moved rows in this PR's body for the paired records PR.
 - **A PR here that changes something a compliance record claims** (a control, a data flow, a
   retention period, a subprocessor). It needs a paired records PR that updates the claim; link it in
   this PR's body, or list the record as a known-stale follow-up.
