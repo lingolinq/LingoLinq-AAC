@@ -6,31 +6,11 @@ require 'json'
 # Pins the small set of clearly wrong Spanish UI strings corrected in
 # public/locales/es.json. Displayed text is the part before " [[ "
 # (app/frontend/app/utils/i18n.js:449). A Spanish speaker has not reviewed
-# these replacements; strings that already carried the unreviewed marker keep it.
-describe 'Spanish locale clear errors' do
-  def spanish_locale
-    @spanish_locale ||= JSON.parse(File.read(File.expand_path('../../public/locales/es.json', __dir__)))
-  end
-
-  def english_locale
-    @english_locale ||= JSON.parse(File.read(File.expand_path('../../public/locales/en.json', __dir__)))
-  end
-
-  def displayed(value)
-    value.to_s.split(/\s\[\[\s/, 2)[0]
-  end
-
-  def placeholder_set(value)
-    text = value.to_s
-    text.scan(/%\{[^}]+\}/).sort + text.scan(/%app_name(?:_upper)?%/).sort
-  end
-
-  def english_source(key, spanish_value)
-    return english_locale[key] if english_locale.key?(key)
-
-    spanish_value.to_s.split(' [[ ', 2)[1]
-  end
-
+# these replacements; strings that already recorded the English source keep that suffix.
+#
+# Constants live in this module, not in the `describe` block: a constant assigned inside a
+# block is defined at the TOP LEVEL, shared by every spec in the run.
+module SpanishLocaleClearErrorsSpec
   EXPECTED_DISPLAY = {
     'back' => 'Atrás',
     'home' => 'Inicio',
@@ -67,9 +47,34 @@ describe 'Spanish locale clear errors' do
   }.freeze
 
   UNMARKED_KEYS = %w[back home].freeze
+end
+
+describe 'Spanish locale clear errors' do
+  def spanish_locale
+    @spanish_locale ||= JSON.parse(File.read(File.expand_path('../../public/locales/es.json', __dir__)))
+  end
+
+  def english_locale
+    @english_locale ||= JSON.parse(File.read(File.expand_path('../../public/locales/en.json', __dir__)))
+  end
+
+  def displayed(value)
+    value.to_s.split(/\s\[\[\s/, 2)[0]
+  end
+
+  def placeholder_set(value)
+    text = value.to_s
+    text.scan(/%\{[^}]+\}/).sort + text.scan(/%app_name(?:_upper)?%/).sort
+  end
+
+  def english_source(key, spanish_value)
+    return english_locale[key] if english_locale.key?(key)
+
+    spanish_value.to_s.split(' [[ ', 2)[1]
+  end
 
   it 'has the expected displayed Spanish for each corrected key' do
-    mismatches = EXPECTED_DISPLAY.filter_map do |key, expected|
+    mismatches = SpanishLocaleClearErrorsSpec::EXPECTED_DISPLAY.filter_map do |key, expected|
       actual = displayed(spanish_locale[key])
       next if actual == expected
 
@@ -78,8 +83,8 @@ describe 'Spanish locale clear errors' do
     expect(mismatches).to be_empty, mismatches.join("\n")
   end
 
-  it 'keeps the unreviewed marker on corrected strings that already had one' do
-    missing_marker = EXPECTED_DISPLAY.keys.reject { |key| UNMARKED_KEYS.include?(key) }.filter_map do |key|
+  it 'keeps the recorded English source on corrected strings that already had one' do
+    missing_marker = SpanishLocaleClearErrorsSpec::EXPECTED_DISPLAY.keys.reject { |key| SpanishLocaleClearErrorsSpec::UNMARKED_KEYS.include?(key) }.filter_map do |key|
       value = spanish_locale[key].to_s
       next if value.include?(' [[ ')
 
@@ -89,7 +94,7 @@ describe 'Spanish locale clear errors' do
   end
 
   it 'keeps the same %{...} and %app_name% placeholders as the English source for each corrected key' do
-    mismatches = EXPECTED_DISPLAY.keys.filter_map do |key|
+    mismatches = SpanishLocaleClearErrorsSpec::EXPECTED_DISPLAY.keys.filter_map do |key|
       spanish_value = spanish_locale[key]
       source = english_source(key, spanish_value)
       spanish_set = placeholder_set(displayed(spanish_value))
