@@ -60,4 +60,21 @@ after `runOpening()` when that set a selection. No new runloop calls, no templat
 
 ## Results
 
-(filled in below as the work lands)
+- Fix (`app/frontend/app/components/copy-board.js`): the `user_board` observer body is now `load_selected_user()`;
+  the observer calls it, and `init()` calls it once after `runOpening()` when a user is selected. No template change,
+  no runloop call, no new user-facing text.
+- New test: `tests/unit/components/copy-board-opening-user-lookup-test.js` (module "Unit | Component | copy-board
+  opening looks up the selected user", 3 tests): own home board gives one `user:self` lookup, `self_currently_selected`,
+  `current_user` and `home_board` true; a board in the set gives `in_board_set` true; created without a board, no lookup
+  until the board arrives, then exactly one.
+- One test build. Targeted run, timing-strict, filter
+  `/copy-board|copyboardcontroller|symbol libraries for a lessonpix|save after media|set-as-home|confirm-home-board-copy/i`:
+  70 tests, 70 pass, 0 skip, 14 modules, the new 3 among them.
+- Mutant 1 (built asset, init call removed): tests 1 and 2 fail (lookups `[]`, expected `['user:self']`), test 3
+  passes (post-init path, as expected); 32/34 on the copy-board filter. This is also the red run: without the fix no
+  lookup happens at all, which confirms the observer never fires for the init-time set.
+- Mutant 2 (built asset, call also put in `runOpening`): all 3 fail with two lookups. Asset restored, `cmp` clean.
+- Lint: `npm run -s lint:js:ci` new=0. No `.hbs` changed.
+- Left as is: `tests/unit/components/copy-board-home-whole-set-test.js:89` still says the observer "does not run for
+  the value init sets" and sets `home_board` by hand; the comment is now stale but the test still passes and is
+  correct (Rule #0.14: not edited).

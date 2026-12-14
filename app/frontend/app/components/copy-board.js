@@ -63,6 +63,12 @@ export default Component.extend({
                     this.get('model') || {};
     this.set('model', options);
     this.runOpening();
+    // Observers do not fire for sets made during init, so the `user_board` observer misses the selection runOpening
+    // just made, and the dialog never learned the board is that user's home board, in its set or on its sidebar
+    // (staging P15). Run that lookup once here; after init the observer handles every later selection.
+    if (this.get('currently_selected_id')) {
+      this.load_selected_user();
+    }
   },
 
   runOpening() {
@@ -207,6 +213,11 @@ export default Component.extend({
   }),
 
   user_board: observer('currently_selected_id', 'model.known_supervisees', function() {
+    this.load_selected_user();
+  }),
+
+  // Looks up the selected user and works out how the board relates to them (home board, board set, sidebar).
+  load_selected_user() {
     const for_user_id = this.get('currently_selected_id');
     this.set('self_currently_selected', for_user_id === 'self');
     const known = this.get('model.known_supervisees');
@@ -280,7 +291,7 @@ export default Component.extend({
       this.set('in_sidebar_set', false);
       this.set('home_board', false);
     }
-  }),
+  },
 
   actions: {
     close() {
