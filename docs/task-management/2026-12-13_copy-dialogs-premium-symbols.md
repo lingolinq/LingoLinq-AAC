@@ -249,3 +249,12 @@ Results:
 - Full suite on the trap change: include 1842 tests, 0 failures; exclude 4196, 0 failures.
 - Final full suite on the finished code: include 1842 tests, 0 failures; exclude 4196, 0 failures. The new
   rendered tests take about 200 ms each under full load.
+
+## Review round 3: /review-pr on 846cd83c1 (2026-12-13)
+
+- PII preflight: `review-preflight.sh range 688511d91 846cd83c1`, exit 0.
+- `REVIEWED=range 688511d91 (688511d9151af598a51cac32ff19103a965356c4) ... 846cd83c1 (846cd83c1f95aedac0b4a1963002e06094a2f523) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-premium-symbols`
+- Verdict: Approve with follow-ups. Nothing blocks.
+- Checked and found sound: the Tab order between controls is unchanged, each state shows the same hint as before, a missing Cancel button is guarded, and the tests are isolated and fail for the right reason.
+- Follow-up (Low), checked against `modal-dialog.js:115-133`: if the last button disables itself while it has focus (a saving state) and the browser keeps focus on it, it is no longer `last`, so Tab can leave the dialog. Before 846cd83c1 that case wrapped. Browsers that move focus to the page body behave the same either way.
+- Suggested fix, not applied: when `activeElement` is not in `tabbable`, focus `first` (or `last` for Shift+Tab). That would also cover the body case recorded earlier. Left for its own change because it touches every dialog.
