@@ -10,6 +10,7 @@ import { basic_try_for, clear_basic_try, after_pick_for_other } from '../utils/b
 import { preload_board_images } from '../utils/board_preview_warmer';
 import { same_person } from '../utils/backend_user_id';
 import { picker_return_args, return_to_picker } from '../utils/board_picker_trials';
+import { home_copy_superseded, adopt_landed_copy } from '../utils/home_copy_follow';
 
 /**
  * THE TRIAL BAR (2026-10-12). Requested: "Trying a board shows a trial bar, and 'Use this board' opens
@@ -159,12 +160,9 @@ export default Component.extend({
         modal.success(i18n.t('trial_bar_now_home', "%{board} is now your home board.", { board: name }));
         appState.home_in_speak_mode({ user: me, force_board_state: spot });
         var startedAt = new Date();
-        var superseded = function() { var p = appState.get('home_copy_pending'); return !p || p.key !== spot.key; };
+        var superseded = function() { return home_copy_superseded(appState, spot); };
         return _this.copyAsHome(b, me, locale, { isCancelled: superseded }).then(finishPick).then(function(home) {
-          if(!superseded()) { appState.set('home_copy_pending', null); }
-          var stashes = _this.get('stashes');
-          var root = stashes && stashes.get('root_board_state');
-          if(home && root && root.key === spot.key) { stashes.persist('root_board_state', { id: home.get('id'), key: home.get('key') }); }
+          adopt_landed_copy(appState, _this.get('stashes'), spot, home);
         }, function(err) {
           if(err && err.cancelled) {
             var ids = err.new_board_ids || [];

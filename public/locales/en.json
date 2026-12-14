@@ -3039,6 +3039,7 @@
   "translations_applied": "Translations applied.",
   "trial_bar_now_home": "%{board} is now your home board.",
   "trial_bar_copy_failed": "%{board} is your home board, but your own copy of it couldn't be made. You can copy it later from Boards.",
+  "own_board_copy_ready": "Your own copy of this board is ready.",
   "caseload_pill": "Caseload",
   "organizations": "Organizations",
   "menu": "Menu",
