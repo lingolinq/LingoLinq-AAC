@@ -44,4 +44,17 @@ to break at arbitrary characters).
 
 ## Verification
 
-See the results section below, filled in after the build.
+- CONFIRMED: one test build (`ember build --environment test`); the compiled `.md-board-preview__info`
+  rule carries `min-width: 0`.
+- CONFIRMED (scripted Playwright page: compiled CSS from the build, the component's markup and the staging
+  description with the long URL; Chromium and WebKit). Before (CSS from a develop build): info 1054 px at
+  390 and 320, body scrollWidth 1067/1068. After: info 364 px at 390 and 294 at 320, body scrollWidth equals
+  the viewport, `dd` values inside the screen; the description box scrolls the URL inside itself
+  (scrollWidth 1022, clientWidth 332). At 768, 1024 and 1280 every measured box (info, canvas column,
+  first `dd`, row) has the same left and width before and after.
+- Not run: the real app at a phone width (needs a local Rails backend with this board). No QUnit rendering
+  test added: the test browser is 1440 px wide, so `col-sm-4` has its 33.33% width there and the overflow
+  cannot happen; a test would pass before the fix.
+- Existing tests: `--filter "/board-preview/i"` 5/5 pass (unit tests of the component's logic).
+- Lint: `npm run -s lint:js:ci` OK (new=0). No .hbs or .js changed; the repo's stylelint covers `*.css`
+  only and CI does not run it on SCSS.
