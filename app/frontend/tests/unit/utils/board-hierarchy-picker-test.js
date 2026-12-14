@@ -167,4 +167,36 @@ module('Unit | Utility | board hierarchy picker', function(hooks) {
     await reload.promise;
     assert.deepEqual(hierarchy.selected_board_ids(), ['1_1', '1_2']);
   });
+
+  test('a live links walk told to stop starts no more requests', async function(assert) {
+    let stop = false;
+    const pending = RSVP.defer();
+    const finds = [];
+    const reloads = [];
+    const listed = board('1_2', [link('1_4')], {
+      buttons: undefined,
+      reload: function() { reloads.push('1_2'); return RSVP.resolve(this); }
+    });
+    LingoLinq.store = {
+      findRecord: function(type, id) {
+        finds.push(id);
+        return id === '1_2' ? pending.promise : RSVP.resolve(board(id, [link('1_5')]));
+      }
+    };
+    const walk = BoardHierarchy.load_from_live_links(board('1_1', [link('1_2'), link('1_3')]), {
+      should_stop: function() { return stop; }
+    });
+    stop = true;
+    pending.resolve(listed);
+    const result = await walk;
+    assert.strictEqual(result, null, 'a stopped walk gives no tree');
+    assert.deepEqual(reloads, [], 'a listed board is not reloaded once the walk should stop');
+    assert.deepEqual(finds, ['1_2', '1_3'], 'the next level is not fetched');
+  });
+
+  test('a live links walk with no stop check is unchanged', async function(assert) {
+    this.useBoards({ '1_2': board('1_2', []) });
+    const hierarchy = await BoardHierarchy.load_from_live_links(board('1_1', [link('1_2')]), {});
+    assert.deepEqual(hierarchy.selected_board_ids(), ['1_1', '1_2']);
+  });
 });

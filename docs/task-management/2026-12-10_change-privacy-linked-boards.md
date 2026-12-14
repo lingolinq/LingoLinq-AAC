@@ -28,3 +28,30 @@
 ## Tests
 
 `tests/unit/utils/board-hierarchy-picker-test.js`, `tests/unit/components/board-privacy-hierarchy-test.js`.
+
+## Second review (2026-12-13)
+
+A local adversarial review of 8e8dd5e84 (`/adversary-review-local`, two slices; not the canonical `/adversary-review`)
+found no Critical or High issues and confirmed the three earlier fixes hold. Fixed here:
+
+- Medium: Try Again removed the focused button, so keyboard and switch focus fell to the page, and nothing announced
+  the result. The boards area is now a named group (`tabindex="-1"`) that Try Again focuses; a persistent
+  `role="status"` holds the loading, error, loaded and none messages. The dialog starts in the loading state, so the
+  status never says "No linked boards" before the first load. Retry reuses `try_again` ("Try Again").
+- Low: a closed dialog or a newer load could still start the live-links walk, and a timed-out walk kept fetching.
+  `loadHierarchy` passes `should_stop` (destroyed, or no longer the current load); `load_from_live_links` checks it
+  before each `findRecord`, before a reload and between boards, and then gives no tree. Callers that pass nothing
+  (the copy dialogs) are unchanged. The button-set generation still cannot be cancelled (pre-existing).
+- Low: `update_this_board_only` and the new `linked_boards_loaded` added to en.json.
+
+The fix proposal had its own adversarial review before editing, which added the per-request stop checks, the
+starting loading state and `role="group"`.
+
+Recorded, not fixed (low likelihood): a tick can be lost when the rebuild moves a board under an unticked parent
+(`restore_choices` keys by id); the new reload also reaches the copy flows, whose live-links walk has no time limit;
+duplicate fetches on very large sets; the Update label after a failed root-only update; Try Again has no styling
+of its own.
+
+Tests: `tests/integration/components/board-privacy-test.js` (new), four new unit tests; all five failed on cf8a50dc4.
+Removing the focus move, the starting loading state, the stale check before the live links, or the stop check before
+a reload makes its test fail again. The full Ember suite was left to CI.

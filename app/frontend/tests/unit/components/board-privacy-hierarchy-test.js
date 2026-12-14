@@ -156,4 +156,44 @@ module('Unit | Component | board-privacy linked boards', function(hooks) {
     await settled();
     assert.strictEqual(component.get('hierarchy'), newer);
   });
+
+  test('the dialog says it is loading before the first load starts', function(assert) {
+    this.component = this.owner.factoryFor('component:board-privacy').create({
+      model: { board: EmberObject.create({ id: 'root', public: false }) }
+    });
+    assert.true(this.component.get('hierarchy.loading'), 'not "No linked boards"');
+  });
+
+  test('a dialog closed while loading does not start the live links', async function(assert) {
+    const failing = RSVP.defer();
+    this.loads(function() { return failing.promise; }, never);
+    const component = this.open();
+    component.destroy();
+    await settled();
+    failing.reject({});
+    await settled();
+    assert.deepEqual(this.live_calls, [], 'nothing is fetched for a closed dialog');
+  });
+
+  test('the live links walk is told to stop by a newer load or a closed dialog', async function(assert) {
+    assert.expect(7);
+    const walks = [RSVP.defer(), RSVP.defer()];
+    let walk = 0;
+    this.loads(function() { return RSVP.reject({}); }, function() { return walks[walk++].promise; });
+    const component = this.open();
+    await until(assert, () => this.live_calls.length === 1, 'the live links walk started');
+    const should_stop = this.live_calls[0].should_stop;
+    assert.strictEqual(typeof should_stop, 'function');
+    assert.false(should_stop(), 'the current walk goes on');
+    component.send('loadHierarchy');
+    assert.true(should_stop(), 'a newer load stops the older walk');
+    await until(assert, () => this.live_calls.length === 2, 'the newer walk started');
+    const newer_stop = this.live_calls[1].should_stop;
+    assert.false(newer_stop());
+    component.destroy();
+    await settled();
+    assert.true(newer_stop(), 'closing the dialog stops the walk');
+    walks.forEach(function(w) { w.resolve(null); });
+    await settled();
+  });
 });

@@ -53,6 +53,13 @@ export default Component.extend({
         self.send.apply(self, [actionName].concat(bound));
       };
     };
+    // Try Again is removed while the boards reload, so focus moves to the boards area first and
+    // keyboard and switch users keep their place.
+    this.retryHierarchy = function(event) {
+      var region = event && event.currentTarget && event.currentTarget.closest('.la-board-privacy-boards');
+      if (region) { region.focus(); }
+      self.send('loadHierarchy');
+    };
 
     const modalService = this.get('modal');
     const template = 'modals/board-privacy';
@@ -60,7 +67,8 @@ export default Component.extend({
                     (modalService && modalService.settingsFor && modalService.settingsFor[template]) ||
                     this.get('model') || {};
     this.set('model', options);
-    this.set('hierarchy', null);
+    // Loading until the first load answers, so the status never says "No linked boards" too early.
+    this.set('hierarchy', { loading: true });
     this.set('status', null);
     this.set('privacy', (options.board && options.board.get && options.board.get('public')) ? 'public' : 'private');
   },
@@ -86,6 +94,8 @@ export default Component.extend({
       }
       this.send('loadHierarchy');
     },
+    // Reached by this.send('loadHierarchy') from opening() and from retryHierarchy (Try Again).
+    // eslint-disable-next-line lingolinq/no-orphaned-action
     loadHierarchy() {
       const board = this.get('model.board');
       const loading = { loading: true };
@@ -99,15 +109,20 @@ export default Component.extend({
         this.set('hierarchy', { error: true });
         return;
       }
-      const loadLiveLinks = () => within(this.get('live_links_wait'),
-        BoardHierarchy.load_from_live_links(board, Object.assign({ include_disabled_links: true }, options)));
+      // A closed dialog or a newer load makes this one stale: it starts no more requests and sets nothing.
+      const stale = () => this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading;
+      const loadLiveLinks = () => {
+        if (stale()) { return RSVP.reject({ error: 'stale' }); }
+        return within(this.get('live_links_wait'), BoardHierarchy.load_from_live_links(board,
+          Object.assign({ include_disabled_links: true, should_stop: stale }, options)));
+      };
       return within(this.get('button_set_wait'), BoardHierarchy.load_with_button_set(board, options)).then(function(hierarchy) {
         return hierarchy || loadLiveLinks();
       }, loadLiveLinks).then((hierarchy) => {
-        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        if (stale()) { return; }
         this.set('hierarchy', hierarchy && hierarchy.get('live_links_incomplete') ? { error: true } : hierarchy);
       }, () => {
-        if (this.isDestroying || this.isDestroyed || this.get('hierarchy') !== loading) { return; }
+        if (stale()) { return; }
         this.set('hierarchy', { error: true });
       });
     },

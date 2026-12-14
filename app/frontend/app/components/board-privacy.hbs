@@ -14,18 +14,27 @@
     {{/if}}
 
     <div class="la-board-privacy-section">
-      <label class="la-board-privacy-label">{{t "Boards" key="boards"}}</label>
-      <div class="la-board-privacy-boards">
-        {{#if this.hierarchy.loading}}
-          <span class="la-board-privacy-loading">{{t "Loading linked boards..." key="loading_linked_boards"}}</span>
-        {{else if this.hierarchy.error}}
-          <span class="la-board-privacy-error">{{t "There was an error trying to retrieve linked boards" key="error_getting_linked_boards"}}</span>
-          <button type="button" disabled={{this.status.loading}} {{on "click" (this.ctrlAction "loadHierarchy")}}>{{t "Retry" key="retry"}}</button>
-        {{else if this.hierarchy}}
-          <BoardHierarchy @hierarchy={{this.hierarchy}} @selectable={{true}} />
-        {{else}}
-          <span class="la-board-privacy-loading">{{t "No linked boards" key="no_linked_boards"}}</span>
-        {{/if}}
+      <label class="la-board-privacy-label" id="board_privacy_boards_label">{{t "Boards" key="boards"}}</label>
+      {{! Stays rendered through loading, error and success: Try Again moves focus here, and the status announces the outcome. }}
+      <div class="la-board-privacy-boards" role="group" tabindex="-1" aria-labelledby="board_privacy_boards_label">
+        <span role="status">
+          {{#if this.hierarchy.loading}}
+            <span class="la-board-privacy-loading">{{t "Loading linked boards..." key="loading_linked_boards"}}</span>
+          {{else if this.hierarchy.error}}
+            <span class="la-board-privacy-error">{{t "There was an error trying to retrieve linked boards" key="error_getting_linked_boards"}}</span>
+          {{else if this.hierarchy}}
+            <span class="sr-only">{{t "Linked boards loaded" key="linked_boards_loaded"}}</span>
+          {{else}}
+            <span class="la-board-privacy-loading">{{t "No linked boards" key="no_linked_boards"}}</span>
+          {{/if}}
+        </span>
+        {{#unless this.hierarchy.loading}}
+          {{#if this.hierarchy.error}}
+            <button type="button" class="la-board-privacy-retry" disabled={{this.status.loading}} {{on "click" this.retryHierarchy}}>{{t "Try Again" key="try_again"}}</button>
+          {{else if this.hierarchy}}
+            <BoardHierarchy @hierarchy={{this.hierarchy}} @selectable={{true}} />
+          {{/if}}
+        {{/unless}}
       </div>
     </div>
 

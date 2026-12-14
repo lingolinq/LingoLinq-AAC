@@ -241,8 +241,13 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
   };
   // Board lists leave `buttons` out (lib/json_api/board.rb, list_summary), and findRecord
   // returns such a record from the store as it is. It would look like it links to nothing.
+  // A caller whose result is no longer wanted (a closed dialog) passes should_stop, so the walk
+  // starts no more requests once it returns true. The walk then gives no tree.
+  var stopped = function() {
+    return !!(opts.should_stop && opts.should_stop());
+  };
   var load_full = function(record) {
-    if(record.get('buttons')) { return record; }
+    if(record.get('buttons') || stopped()) { return record; }
     return record.reload().then(function() {
       if(!record.get('buttons')) { missing_links = true; }
       return record;
@@ -270,6 +275,7 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
   };
 
   var load_next = function() {
+    if(stopped()) { return RSVP.resolve(null); }
     var record = queue.shift();
     if(!record) {
       return RSVP.resolve(BoardHierarchy.create({
@@ -287,7 +293,7 @@ BoardHierarchy.load_from_live_links = function(board, opts) {
     collect_links(record);
 
     var loads = (record.get('linked_boards') || []).map(function(linked) {
-      if(skip_link(linked)) { return RSVP.resolve(null); }
+      if(skip_link(linked) || stopped()) { return RSVP.resolve(null); }
       var ref = linked_ref_for(linked);
       if(!ref || seen[ref]) { return RSVP.resolve(null); }
       if(!LingoLinq.store || typeof LingoLinq.store.findRecord !== 'function') {
