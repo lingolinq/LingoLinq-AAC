@@ -231,8 +231,11 @@ old-copy mark when the answer landed; only the redraw waited for the quiet momen
   another record. One fetch per board at a time (its own lock, so the edit gate's `refresh_copy` cannot block it). The
   route passes its store (`routes/user/board-alt.js:143`). `refresh_copy` (the edit gate's path) is unchanged.
 - Not carried over from the old path: `reload_from_server` also cleared an offline revocation mark for the board
-  (`utils/board_revocation.js` `clear_mark`). Develop has no in-place update at all, so nothing regresses; the mark is
-  still cleared by the next reload of that board (ASSUMED harmless, not tested).
+  (`utils/board_revocation.js` `clear_mark`). Develop has no in-place update at all, so nothing regresses. Corrected in
+  session 5 (round-3 review): it is NOT cleared by the next reload. The update leaves a current copy in the cache, so
+  Basic's next Speak Mode open skips the server reload (`utils/board_set_entry.js:47-52` `cached_and_current`) and the
+  mark stays. The sync's `clear_viewable` (`utils/board_revocation.js:317-341`) clears it. The mark matters offline only,
+  and the outcome is no worse than develop.
 - Red test: `tests/unit/utils/old-copy-gate-update-test.js` (new module "old_copy_gate: the Basic board on screen changes
   only at the quiet moment", 2 tests), on a real store record loaded by its address: when the answer lands the record's
   revision, `find_button`'s label and `served_stale` are unchanged and nothing is redrawn; at the quiet moment all three
@@ -307,3 +310,64 @@ Old list (steps 1-5, done):
 5. One Ember build, targeted `--filter` runs (board_detail_cache, board_freshness, board-set-entry, board-detail,
    board-alt, old_copy_gate), timing-strict; mutants: gap back to 4 min, no `_notify_changed`, no quiet check, no
    check before serving; then lint gates; then adversarial review.
+
+## Session 5 (2026-12-13): round-3 review fix F-A, local only
+
+Round-3 review of `55d894235` found F-A (Medium), re-checked at each file and line before the fix.
+
+**F-A (Medium), fixed.** In Speak Mode the in-place update wrote the new copy into the record and redrew, but a tap
+still played the old sound, used the old picture or opened the old folder. Facts:
+- Where read (CONFIRMED): `editManager.find_button` (`utils/edit_manager.js:1410-1465`) takes the cell from the
+  controller's `ordered_buttons` when it has one and overrides only label, vocalization and condensed items from the
+  record; `_activateButtonWithOptions` (`controllers/application.js:1953-1980`) reads image and sound from that cell.
+  With no cell in `ordered_buttons` and the record's `fast_html` set, `find_button` builds the cell from the record's
+  `contextualized_buttons` (`:1459-1465`).
+- Shapes (CONFIRMED): in Speak Mode `process_for_displaying` renders `fast_html` and returns (`:2079-2127`) without
+  touching `ordered_buttons`; when the fast render has nothing to show it falls through to the grid build, which sets
+  `ordered_buttons` from the record (`:2147-2217`). `ordered_buttons` is non-null in Speak Mode only when the grid was
+  built earlier (for example, the board opened in default mode and Speak Mode was entered after).
+- Cross-file claim (CONFIRMED): a Speak Mode open already runs with `ordered_buttons` null, since the Basic route's
+  `setupController` clears it (`routes/user/board-alt/index.js:46`) and the fast render never sets it, so null is the
+  normal Speak Mode state and every reader there already handles it.
+- Fix: `redraw_board` (`utils/old_copy_gate.js`) clears `ordered_buttons` before `processButtons(true)` in Speak Mode.
+  Placed in the shared redraw, not only the stage E apply step, because the edit gate's `refresh_copy` (used by
+  `blocks_basic_edit`, `clear_overrides`, `shareBoard`) redraws after a reload the same way, the same root cause. Not in
+  default mode: there the grid build replaces `ordered_buttons` itself, and clearing it would blank the grid until the
+  build's prefetch settles. Edit mode is already refused by `redraw_board`.
+- Readers of `ordered_buttons` checked: templates `user/board-alt/index.hbs` and `board/index.hbs` (render
+  `fast_html.html` first, `ordered_buttons` only without it); `controllers/board/index.js` `has_rendered_material`
+  (`ordered_buttons || valid_fast_html`), `check_for_updated_board` (returns on null), `current_grid`, `button_levels`,
+  save (`|| []`); `board_virtual_dom.ordered_buttons` is a separate copy on appState and is not touched; `models/board.js`
+  `clear_fast_html` (re-processes when null, as after a Speak Mode open), the suggestion sync (board-detail only, `|| []`);
+  `services/app-state.js` extra colors (guarded on truthy); `edit_manager.js` edit paths (undo/redo, modify_size,
+  stash, dialog_edit, preview levels, `clear_history`; edit mode only or `|| []`); `button-settings` (`|| grid.order`).
+  `components/button-suggestions.js` `check_availability` reads it without a null guard, but it is an edit-menu modal
+  and, as above, the same null already holds after any Speak Mode open, so this change adds no new state for it.
+- Red test: `tests/unit/utils/old-copy-gate-update-test.js` new "Speak Mode: after the quiet moment a tap uses the new
+  sound and folder, not the old grid cell": the old grid cell carries sound `s_old` and folder `me/old`, the new copy
+  `s_new` and `me/new`; before the apply `find_button` returns the old ones, after it the new ones. Red evidence is the
+  mutant below (the fix and test were written before the build).
+- Guard tests asked for by the review, same file: "a sign-out between the answer and the quiet moment leaves the cache
+  and the record unchanged" and "two updates in a row make one fetch" (the `_updating` lock).
+
+Runs: timing-strict, the session 4 filter. 514 tests, 514 pass, 0 skipped (511 + the 3 new, each in the output by
+name). One rebuild after the first run: lint flagged `&&` in the new assertions, so they were rewritten and the bundle
+built and run again on the committed content. `[owner-gone]` lines only on the device-copy and set-entry route tests,
+as in sessions 3 and 4.
+
+Mutants (one build, literal replacements each asserted to match once, each aimed at a different test so none masks
+another; source restored and compared byte for byte): no `ordered_buttons` clear; no generation check in the apply
+step; no `_updating` lock. 3 of 514 failed, exactly the 3 new tests ("the new sound", "the record on screen is
+unchanged", "one fetch").
+
+Lint: ESLint todo gate new=0 (findings 1542, baseline 1548); template lint exit 0.
+
+Round-3 Lows, follow-ups (not changed):
+- A thrown-away answer (sign-out, or the page moved on) refetches the full board on the next change; on slow links that
+  is a full board payload each time.
+- `write_server_copy` grafts the record's own id onto any copy, so a copy with a mismatched numeric id would still be
+  written into the record on screen (and its id moved to `_actual_id`); no check that the numeric ids agree.
+- The default-mode IndexedDB window named by the review: in default mode the grid build's IndexedDB prefetch
+  (`find_content_locally`) runs after the record is written, and until it settles `ordered_buttons` holds the old cells.
+
+Remaining: adversarial review of this fix (run by the parent session), then Traci's OK to push and open the PR.

@@ -1,6 +1,6 @@
 import { module, test } from 'qunit';
 import RSVP from 'rsvp';
-import EmberObject from '@ember/object';
+import EmberObject, { get as emberGet } from '@ember/object';
 import { settled } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
 import boardDetailCache from 'frontend/utils/board_detail_cache';
@@ -74,5 +74,56 @@ module('Unit | Utility | old_copy_gate: the Basic board on screen changes only a
     assert.strictEqual(record.get('current_revision'), 'r1', 'the record is left alone');
     assert.true(record.get('served_stale'), 'still marked');
     assert.strictEqual(page.redraws, 0, 'not redrawn');
+  });
+
+  /* Round-3 review F-A: in Speak Mode the redraw renders fast_html only and leaves ordered_buttons as it was, and
+   * find_button takes the cell from ordered_buttons (only the label, vocalization and condensed items come from the
+   * record), so a tap after the update played the old sound and opened the old folder. */
+  test('Speak Mode: after the quiet moment a tap uses the new sound and folder, not the old grid cell', async function(assert) {
+    appState.set('speak_mode', true);
+    page.set('ordered_buttons', [[{ id: 1, label: 'want', sound_id: 's_old', load_board: { key: 'me/old' }, load_image: function() { } }]]);
+    page.processButtons = function() { this.redraws += 1; this.get('model').set('fast_html', { html: 'grid' }); }; // the Speak Mode render
+    stub(boardDetailCache, 'latest_board', function() {
+      return RSVP.resolve({ board: Object.assign(JSON.parse(JSON.stringify(NEW)), { buttons: [{ id: 1, label: 'need', sound_id: 's_new', load_board: { key: 'me/new' } }] }) });
+    });
+    var held = [];
+    await update_on_screen(appState, function(apply) { held.push(apply); }, store);
+    await settled();
+    var before = editManager.find_button(1) || {};
+    assert.strictEqual(emberGet(before, 'sound_id'), 's_old', 'before the quiet moment a tap plays the old sound');
+    assert.strictEqual(emberGet(before, 'load_board.key'), 'me/old', 'and opens the old folder');
+    held[0]();
+    var after = editManager.find_button(1) || {};
+    assert.strictEqual(page.redraws, 1, 'redrawn at the quiet moment');
+    assert.strictEqual(emberGet(after, 'label'), 'need', 'the new word');
+    assert.strictEqual(emberGet(after, 'sound_id'), 's_new', 'the new sound');
+    assert.strictEqual(emberGet(after, 'load_board.key'), 'me/new', 'the new folder');
+  });
+
+  test('a sign-out between the answer and the quiet moment leaves the cache and the record unchanged', async function(assert) {
+    var held = [];
+    await update_on_screen(appState, function(apply) { held.push(apply); }, store);
+    await settled();
+    assert.strictEqual(held.length, 1, 'the apply step was handed to the quiet moment');
+    boardDetailCache.clear(); // sign-out: a new cache generation
+    held[0]();
+    assert.notOk(boardDetailCache.peek('me/board'), 'nothing is written back into the cache');
+    assert.strictEqual(record.get('current_revision'), 'r1', 'the record on screen is unchanged');
+    assert.true(record.get('served_stale'), 'still marked');
+    assert.strictEqual(page.redraws, 0, 'not redrawn');
+  });
+
+  test('two updates in a row make one fetch', async function(assert) {
+    var fetches = 0;
+    var answer = RSVP.defer();
+    stub(boardDetailCache, 'latest_board', function() { fetches += 1; return answer.promise; });
+    var held = [];
+    var first = update_on_screen(appState, function(apply) { held.push(apply); }, store);
+    var second = update_on_screen(appState, function(apply) { held.push(apply); }, store);
+    answer.resolve({ board: JSON.parse(JSON.stringify(NEW)) });
+    await RSVP.all([first, second]);
+    await settled();
+    assert.strictEqual(fetches, 1, 'one fetch');
+    assert.strictEqual(held.length, 1, 'one apply step');
   });
 });

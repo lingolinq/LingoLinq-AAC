@@ -61,10 +61,15 @@ export function basic_board(appState) {
 
 // The refresh's redraw of the Basic board. Never in edit mode: rebuilding the grid discards edits not yet saved, and a
 // refused Edit can be followed by edit mode before its refresh settles (offline is not gated).
+// In Speak Mode the redraw only renders fast_html and never rebuilds ordered_buttons (utils/edit_manager.js
+// process_for_displaying), yet a tap takes the cell from ordered_buttons when it has one (find_button), so an old grid
+// would play the old sound and open the old folder. Cleared, find_button builds the cell from the record, as after a
+// Speak Mode open (routes/user/board-alt/index.js setupController clears it the same way). Round-3 review F-A.
 export function redraw_board(board, appState) {
   return { redraw: function() {
     if (!board || board.isDestroyed || board.isDestroying || typeof board.processButtons !== 'function') { return; }
     if (appState && appState.get('edit_mode')) { return; }
+    if (appState && appState.get('speak_mode') && typeof board.set === 'function') { board.set('ordered_buttons', null); }
     board.processButtons(true);
   } };
 }
