@@ -112,7 +112,7 @@ export default Component.extend({
 
     // Tab key trapping
     if (event.keyCode === 9) {
-      const tabbable = $(this.element).find('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])').filter(':visible');
+      const tabbable = $(this.element).find('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])').filter(':visible').not(':disabled'); // a disabled control takes no focus, so it is never first or last
       if (tabbable.length === 0) {
         event.preventDefault();
         return;
