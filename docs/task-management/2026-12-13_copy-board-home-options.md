@@ -121,9 +121,23 @@ X's lookup in init; the person picks "me" while it is pending; "me" answers, the
 
 - The copy buttons are usable while the lookup is pending or after it failed: the footer
   (`copy-board.hbs:189-227`) ignores `loading` and `error`, so a click then sends `user: null` and the copy falls back
-  to the session user. Pre-existing.
+  to `appState.currentUser` (`controllers/application.js:430`), which is the session user, or the communicator when
+  speaking as one. Pre-existing; this branch narrows it (a late answer for another user can no longer set
+  `current_user`).
+- The lookup's success handler never clears `error`, so A -> B -> A with A's first lookup failing and its second
+  succeeding shows "User lookup failed" over a correct selection. Message only; very unlikely.
 - `tests/unit/components/copy-board-home-whole-set-test.js:89` still says the observer "does not run for the value
   init sets"; stale now that init runs the lookup. Cosmetic; not edited (Rule #0.14).
 - Dead app-state stubs: `copy-board-hierarchy-test.js:63`, `copy-board-home-whole-set-test.js:43` and this branch's
   `copy-board-opening-user-lookup-test.js:33` register `service:app-state`, which the harness has already cached, so
   the registration has no effect. Not edited (Rule #0.14).
+
+## Reviews of the follow-up (2026-12-13)
+
+- `/review-pr` (REVIEWED=range origin/develop (36a8c240d) ... HEAD (3c4ec3d6a)): approve with comments. Its two
+  PLAUSIBLE Mediums checked at source and refuted: a new lookup resets `current_user` to null at once
+  (`copy-board.js:233`), and the server checks permission on `for_user_id` before copying for another user
+  (`app/controllers/api/boards_controller.rb:725` onward).
+- Adversarial review of 3c4ec3d6a: ship. The guard compares like with like for every way the selection changes,
+  cannot leave the dialog stuck (A -> B -> A included), and each of its three sites has its own failing-without test.
+
