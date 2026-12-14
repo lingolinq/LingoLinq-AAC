@@ -434,7 +434,7 @@ var i18n = EmberObject.extend({
     }
   },
   t: function(key, str, options) {
-    var terms = str.match(/%{(\w+)}/g);
+    var terms = str.match(/%{(\w+)}/g), count_in_sentence = /%\{count\}/.test(str); // a sentence that says the count itself is not counted again below
     var value;
     var localized = false;
     if(i18n.langs && i18n.langs.preferred) {
@@ -485,23 +485,12 @@ var i18n = EmberObject.extend({
       str = str.replace(/%company_name%/g, LingoLinq.company_name);
     }
 
-    if(options && options.hash && options.hash.count !== undefined) {
+    if(options && options.hash && options.hash.count !== undefined && !count_in_sentence) {
       var count = options.hash.count;
       if(count && count.length && !options.hash.number) { count = count.length; }
-      if(localized || str.match(/\|/)) {
-        if(str.match(/\|/)) {
-          var parts = str.split(/\|/);
-          if(count == 0) {
-            str = parts[0];
-          } else if(count == 1) {
-            str = parts[1];
-          } else {
-            str = parts[2];
-          }
-          str = str || parts[0];
-          str = str.sub(/%\{n\}/, count);
-        } else if(str.match(/%\{n\}/)) {
-          str = str.sub(/%\{n\}/, count.toString());
+      if(localized || str.match(/\|\|/)) {
+        if(str.match(/\|\|/) || str.match(/%\{n\}/)) {
+          str = i18n.count_form(str, count);
         } else {
           str = count + " " + str;
         }
@@ -516,6 +505,17 @@ var i18n = EmberObject.extend({
       }
     }
     return str;
+  },
+  // Locale count strings hold "zero || one || many" forms, e.g. "0 boards || 1 board || %{n} boards".
+  // Machine translation can lose a separator: a string with fewer forms uses its
+  // last one, which is the one holding %{n}.
+  count_form: function(str, count) {
+    var forms = str.split(/\s*\|\|\s*/);
+    var idx = 2;
+    if(forms.length < 3) {
+      idx = forms.length - 1;
+    } else if(count == 0 || count == 1) { idx = Number(count); }
+    return forms[idx].replace(/%\{n\}/g, escapeHtmlForInterpolation(count));
   },
   pluralize: function(str) {
     // http://www.oxforddictionaries.com/words/plurals-of-nouns

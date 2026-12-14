@@ -1964,6 +1964,42 @@ describe Api::UsersController, :type => :controller do
       expect(response.successful?).to eq(true)
       expect(JSON.parse(response.body)['hidden']).to eq(true)
     end
+
+    it "should sign out the removed device and no other" do
+      token_user
+      d = Device.create(:user => @user, :developer_key_id => 0, :device_key => 'tablet')
+      d.generate_token!(true)
+      d.generate_token!(true)
+      tokens = d.settings['keys'].map{|k| k['value'] }
+      expect(tokens.length).to eq(2)
+      # Checked first, so the answer is in the token cache
+      tokens.each{|t| expect(Device.check_token(t, nil)[:user]).to eq(@user) }
+
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(response.successful?).to eq(true)
+
+      tokens.each do |t|
+        expect(Device.check_token(t, nil)[:user]).to eq(nil)
+        expect(RedisInit.permissions.get("revoked_token/#{t}")).to eq('true')
+      end
+      expect(Device.find(d.id).settings['keys']).to eq([])
+      expect(Device.check_token(@device.tokens[0], nil)[:user]).to eq(@user)
+    end
+
+    it "should list a removed device again once someone signs in on it" do
+      token_user
+      listed = -> { JsonApi::User.build_json(@user.reload, permissions: @user)['devices'].map{|h| h['id'] } }
+      d = Device.create(:user => @user, :developer_key_id => 0, :device_key => 'tablet')
+      d.generate_token!(true)
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(listed.call).to eq([@device.global_id])
+
+      Device.find(d.id).generate_token!(true)
+      expect(listed.call.sort).to eq([@device.global_id, d.global_id].sort)
+
+      delete :hide_device, params: {:user_id => @user.user_name, :device_id => d.global_id}
+      expect(listed.call).to eq([@device.global_id])
+    end
   end
   
   describe "rename_device" do

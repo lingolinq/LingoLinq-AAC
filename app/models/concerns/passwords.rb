@@ -335,4 +335,31 @@ module Passwords
     self.settings['password'] = GoSecure.generate_password(password)
     self.settings['password']['pre_hash_algorithm'] = 'sha512'
   end
+
+  # Ends every sign-in on this account except `token` on `device`. A device row can hold several
+  # sign-ins (SSO logins share one), so the others on `device` end too. Integrations are left alone;
+  # they are removed where they are managed. One failure does not stop the rest.
+  def sign_out_other_devices!(device, token)
+    res = {signed_out: 0, failed: 0}
+    Device.where(user_id: self.id, user_integration_id: nil).where.not(id: device.id).find_each do |other|
+      next if (other.settings['keys'] || []).empty?
+      begin
+        other.revoke_all_tokens!
+        res[:signed_out] += 1
+      rescue => e
+        res[:failed] += 1
+        Rails.logger.error("sign_out_other_devices!: device #{other.global_id} failed: #{e.class}")
+      end
+    end
+    tokens = (device.settings['keys'] || []).map{|key| key['value'] }.compact
+    begin
+      (tokens - [token]).each{|other| device.revoke_token!(other) } if tokens.include?(token)
+    rescue => e
+      res[:failed] += 1
+      Rails.logger.error("sign_out_other_devices!: device #{device.global_id} failed: #{e.class}")
+    end
+    # Signing out a device saves its row; this keeps the one in use the most recent
+    device.touch
+    res
+  end
 end

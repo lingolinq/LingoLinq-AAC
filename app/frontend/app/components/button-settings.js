@@ -4,7 +4,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import { later as runLater } from '@ember/runloop';
 import $ from 'jquery';
 import modal from '../utils/modal';
-import editManager from '../utils/edit_manager';
+import editManager from '../utils/edit_manager'; import { language_word_handler, remember_word, translations_at_open } from '../utils/button_translations';
 import contentGrabbers from '../utils/content_grabbers';
 import stashes from '../utils/_stashes';
 import i18n from '../utils/i18n';
@@ -96,7 +96,7 @@ export default Component.extend({
         var value = event && event.target ? event.target[targetProp] : undefined;
         self.send(actionName, value);
       };
-    });
+    }); this.set('languageWord', language_word_handler(this)); // the Language tab's inputs (utils/button_translations.js)
   },
 
   didInsertElement() {
@@ -107,7 +107,7 @@ export default Component.extend({
     this.onClosing = function() { self.send('closing'); };
     var opts = this.get('model');
     var button = opts && opts.button;
-    if (!button) { return; }
+    if (!button) { return; } this.set('undo_visit', begin_dialog_edit(editManager, button.id)); // before anything here changes the button
     button.load_image('remote');
     button.load_sound('remote');
     this.set('board', opts.board);
@@ -115,7 +115,7 @@ export default Component.extend({
     this.set('last_values', null);
     this.set('safe_search', true);
     this.set('model', button);
-    button.set('translations_hash', this.get('board').translations_for_button(button.id));
+    button.set('translations_hash', translations_at_open(this.get('board').translations_for_button(button.id), button.get('translations_hash'))); // keeps words from earlier visits
     this.set('handle_updates', true); this.set('label_at_open', button.get('label'));
     this.set('fresh_picture_url', null);
     contentGrabbers.setup(button, this);
@@ -150,7 +150,7 @@ export default Component.extend({
     // real target, so treat it as "no target" and land on Quick Actions.
     var state = (button.state && button.state !== 'general') ? button.state : 'help';
     this.set('auto_help', true);
-    if(!button.get('level_style')) {
+    drop_stale_level_form(button); if(!button.get('level_style')) { // utils/level_form.js
       if(!button.get('level_modifications') || Object.keys(button.get('level_modifications')).length == 0) {
         button.set('level_style', 'none');
       } else {
@@ -278,7 +278,7 @@ export default Component.extend({
       this.set('model.rules', editManager.parse_rules(this.get('rules_string')));
     }
     if(this.get('model.translations')) {
-      this.get('model.translations').forEach(function(trans) {
+      var button = this.get('model'); this.get('model.translations').forEach(function(trans) { // what is built here goes into the hash too (utils/button_translations.js)
         var hash = emberGet(trans, 'inflections_hash');
         if(hash) {
           var any_set = false;
@@ -290,13 +290,13 @@ export default Component.extend({
             }
           }
           if(any_set) {
-            emberSet(trans, 'inflections', list);
+            emberSet(trans, 'inflections', list); remember_word(button, emberGet(trans, 'code'), 'inflections', list);
           } else {
-            emberSet(trans, 'inflections', null);
+            emberSet(trans, 'inflections', null); remember_word(button, emberGet(trans, 'code'), 'inflections', null);
           }
         }
         if(emberGet(trans, 'rules_string')) {
-          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string')));
+          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string'))); remember_word(button, emberGet(trans, 'code'), 'rules', emberGet(trans, 'rules'));
         }
         delete trans['rules_string'];
         delete trans['inflections_hash'];
@@ -310,7 +310,7 @@ export default Component.extend({
     this._super(...arguments);
     this.onClose = null;
     this.onOpening = null;
-    this.onClosing = null;
+    this.onClosing = null; var visit = this.get('undo_visit'); record_level_form_basis(this.get('model')); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
     if (this.get('model') && this.get('model.id')) {
       this._symbol_for_new_label(); this._runClosing();
     }
@@ -1738,3 +1738,4 @@ export default Component.extend({
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
+import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis } from '../utils/level_form';

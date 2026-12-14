@@ -7,7 +7,7 @@ Everything else loads on demand:
 |---|---|---|
 | `app/frontend/CLAUDE.md` | you read files under `app/frontend/` | Ember commands, test-run discipline, 5.12 gotchas, frontend map |
 | `.claude/rules/testing-frontend.md` | touching frontend tests, e2e, `ci.yml` or `app/frontend/app/**` | the frontend testing standards: which test, isolation, deferred-work guards, running, CI |
-| `.claude/rules/compliance-docs.md` | touching `docs/legal/**` or `audit-reports/**` | register governance, attested-doc rules |
+| `.claude/rules/compliance-docs.md` | every session (no `paths:`) | where the compliance records live (the private records repo at `LL_RECORDS_DIR`), the paired-PR rule, register governance |
 | `.claude/rules/data-bearing-paths.md` | touching fixtures, seeds, cassettes, migrations, `db/language/` | the Tier 1 data boundary |
 | `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `scripts/gcp/` | Cloud Run facts |
 | `.claude/rules/github-pr.md` | every session (no `paths:`) | PR consent and credential rules for any route; the `gh` and fallback API routes |
@@ -27,7 +27,7 @@ everything else in this file.
 1. **Diagnose before fixing; never guess.** Identify the root cause and verify it with
    evidence (read the real code paths end to end, inspect the real data, reproduce the
    behaviour). If you cannot verify the cause, say so and keep investigating.
-2. **Be thorough.** Trace the full path the bug travels, including shared code, the
+2. **Trace the whole path.** Follow the bug through shared code, the
    working and broken variants, and the data. A fix that addresses a symptom without
    explaining the verified cause is not acceptable.
 3. **Never break working functionality.** If a fix risks regressing anything, stop and
@@ -52,10 +52,12 @@ everything else in this file.
    is updated with each push, and the durable lessons are appended to
    `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
    file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
-9. **Spawn subagents when it makes the task more efficient; do not ask first.** Fan out
-   independent slices in one message with explicit file lists and the CONFIRMED versus
-   PLAUSIBLE labelling rule. A subagent's report is evidence to verify, not a verified
-   finding.
+9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
+   independent slices (a wide multi-file investigation, unrelated modules); do work you
+   can finish in a handful of tool calls yourself, and do not use a subagent to re-check
+   your own work, unless a review is required or the user asks for one. Brief each one
+   once, in one message, with explicit file lists and the CONFIRMED versus PLAUSIBLE
+   labelling rule. A subagent's report is evidence to verify, not a verified finding.
 10. **Do not assert anything about a system you have not just checked.** "CI hits this
     too", "this is covered by specs", "that path is unused" are each cheap to verify;
     verify or say the claim is unverified. When a claim you made turns out wrong,
@@ -187,9 +189,9 @@ data isolation between district accounts is mandatory.
   a local database). Test data is generated or obviously fake: `example.com` addresses,
   phone numbers from 555-0100 to 555-0199, names like "Test Student". The content scan in
   the `data-bearing-paths` check is the automated check; it sees shapes (emails, phone
-  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. This
-  rule is about what goes in, not a statement about what is there: Tier 1 handling of dev
-  and staging is unchanged.
+  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
+  and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
+  was copied into them from prod. If you find real user data there, stop and tell Scot.
 - No em dashes in user-facing prose.
 
 ## Backend architecture
@@ -309,13 +311,18 @@ since a pushed branch is published whether or not it merges.
 agents in parallel as unnamed subagents (`.claude/agents/*-auditor.md`, each preloading its
 `.claude/skills/<domain>-audit` checklist and guarded by
 `.claude/hooks/audit-readonly-guard.sh`), stops before merging unless
-`scripts/audit-fanout-gate.rb` passes, reconciles into `audit-reports/FINDINGS.json`
-via `scripts/audit-merge.rb`, runs the `adversary` agent as verifier, and validates with
-`scripts/citation-check.rb`. `/ember-audit-run` does the same for upgrade regressions
-into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. Headline is the
-count of open Critical/High findings. Only Scot closes, downgrades, or accepts risk;
-restamping `meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md`
-and `audit-reports/README.md`). Findings never contain student or patient data.
+`scripts/audit-fanout-gate.rb` passes, reconciles into the findings register
+(`audit-reports/FINDINGS.json`) via `scripts/audit-merge.rb`, runs the `adversary` agent as
+verifier, and validates with `scripts/citation-check.rb`. `/ember-audit-run` does the same for
+upgrade regressions into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. The
+registers, the merge and citation scripts, the run log and the private run records live in the private
+`lingolinq/compliance-records` repo, checked out at `LL_RECORDS_DIR` and checked by
+`scripts/records_root.rb`; every tool here refuses when it is missing or wrong, and the copies
+under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them. A change here
+that alters a compliance claim needs a paired records PR. Headline is the count of open
+Critical/High findings. Only Scot closes, downgrades, or accepts risk; restamping
+`meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md` and the records
+repo's `audit-reports/README.md`). Findings never contain student or patient data.
 
 An `/audit-run` may write "full" in `meta.auditedRef` only if, at one commit, every finder examined
 every item in its own checklist and every read on the named live-read list in its skill succeeded.

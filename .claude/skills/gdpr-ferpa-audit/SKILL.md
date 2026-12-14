@@ -70,7 +70,7 @@ belongs to minors. This is a read-only finder: produce findings, never fix.
 - The current stage caps all of these: see "What counts as a finding" in the privacy-auditor agent.
 - **low**: documentation gaps; minor scope issues.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 Emit each finding as:
 ```json
 {

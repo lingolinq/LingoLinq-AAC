@@ -51,7 +51,7 @@ export default Component.extend({
     const options = (modalService && modalService.getSettingsFor && modalService.getSettingsFor(template)) ||
                     (modalService && modalService.settingsFor && modalService.settingsFor[template]) ||
                     this.get('model') || {};
-    this.set('model', options);
+    this.set('model', options); this.set('for_user_id', this.starting_person()); // before the dropdown renders
   },
 
   didInsertElement() {
@@ -65,7 +65,7 @@ export default Component.extend({
     this.set('category', null);
     this.set('supervisees', supervisees);
     this.set('custom_phrase', null);
-    this.set('for_user_id', this.get('model.user.id'));
+    this.set('for_user_id', this.starting_person());
     if (supervisees.length === 0 && !this.get('model.user')) {
       this.set('model.user', app_state.get('currentUser'));
       this.set('for_user_id', 'self');
@@ -129,9 +129,9 @@ export default Component.extend({
 
   load_recordings(force) {
     if (this.get('model.user.id') && (!this.get('model.recordings') || force)) {
-      const _this = this;
-      Utils.all_pages('sound', { user_id: this.get('model.user.id') }, function() {}).then(function(res) {
-        _this.set('model.recordings', res);
+      const _this = this, user_id = this.get('model.user.id');
+      Utils.all_pages('sound', { user_id: user_id }, function() {}).then(function(res) {
+        if (_this.get('model.user.id') !== user_id) { return; } _this.set('model.recordings', res);
         _this.set('recordings', res);
       }, function() {
         modal.error(i18n.t('error_loading_user_recordings', "There was an unexpected error loading user recordings"));
@@ -147,7 +147,7 @@ export default Component.extend({
     'repository.categories.length',
     function() {
       if (this.get('repository.id') && this.get('recordings')) {
-        const sounds = this.get('recordings') || [];
+        const recordings = this.get('recordings') || [], sounds = recordings.filter(has_file);
         const sounds_hash = {};
         sounds.forEach(function(s) {
           (s.get('tags') || []).forEach(function(tag) {
@@ -160,7 +160,7 @@ export default Component.extend({
           (cat.phrases || []).forEach(function(phrase) {
             if (emberGet(phrase, 'pending_sound')) {
               emberSet(phrase, 'sound', false);
-              emberSet(phrase, 'pending_sound', false);
+              emberSet(phrase, 'pending_sound', !!phrase.typed); // keeps an added phrase's row (count_totals)
             }
             const tag = rep.id + ':' + cat.id + ':' + phrase.id;
             if (sounds_hash[tag]) {
@@ -189,13 +189,13 @@ export default Component.extend({
               });
             }
           });
-          sounds.forEach(function(s) {
-            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1) {
+          recordings.forEach(function(s) {
+            if (s.get('transcription') && (s.get('tags') || []).indexOf(rep.id + ':' + cat.id) !== -1 && !lists_recording(cat, s)) {
               cat.phrases.push({
                 id: s.get('id'),
                 text: s.get('transcription'),
-                custom: true,
-                sound: s
+                custom: true, pending_sound: !has_file(s), // keeps the row (count_totals)
+                sound: has_file(s) ? s : null
               });
             }
           });
@@ -250,7 +250,7 @@ export default Component.extend({
         u = u || (app_state.get('quick_users') || {})[for_user_id];
         this.set('model.user', u);
       }
-      this.load_recordings(true);
+      this.switch_recordings();
     }
   }),
 
@@ -293,7 +293,7 @@ export default Component.extend({
     },
     decide_on_recording(decision) {
       const sound = this.get('phrase.sound');
-      const _this = this, phrase = this.get('phrase'), clearing = this.is_clear_sound(decision, phrase);
+      const _this = this, phrase = this.get('phrase'), category = this.get('category'), clearing = this.is_clear_sound(decision, phrase);
       if (sound && phrase) {
         let tag = this.get('repository.id') + ':' + this.get('category.id') + ':' + emberGet(phrase, 'id');
         if (emberGet(phrase, 'custom')) {
@@ -308,7 +308,7 @@ export default Component.extend({
           if (decision === 'reject') {
             _this.reject_recording(phrase, sound, clearing);
           } else {
-            _this.attach_sound(sound, phrase);
+            _this.attach_sound(sound, phrase); relist(category, phrase);
           }
           _this.count_totals();
         }, function() {
@@ -347,11 +347,11 @@ export default Component.extend({
       this.set('phrase', phrase);
       this.set('next_phrase', next_phrase);
       if (this.get('phrase.sound.unloaded')) {
-        const _this = this;
-        LingoLinq.store.findRecord('sound', this.get('phrase.sound.id')).then(function(sound) {
-          _this.set('phrase.sound', sound);
+        // The person may have moved on by the time it loads, so these write to the phrase it was loaded for.
+        LingoLinq.store.findRecord('sound', emberGet(phrase, 'sound.id')).then(function(sound) {
+          emberSet(phrase, 'sound', has_file(sound) ? sound : null);
         }, function() {
-          _this.set('phrase.sound.errored', true);
+          emberSet(phrase, 'sound.errored', true);
         });
       }
       runLater(function() {
@@ -376,12 +376,12 @@ export default Component.extend({
     add_phrase(confirm) {
       if (confirm) {
         if (this.get('custom_phrase.text')) {
-          this.get('category.phrases').push({
+          this.set('category.phrases', A(this.get('category.phrases').concat({ // a new list, so the template sees it
             id: (new Date()).getTime() + ':' + Math.random(),
             text: this.get('custom_phrase.text'),
-            custom: true,
+            custom: true, typed: true, // added by the person, not made from a saved recording
             pending_sound: true
-          });
+          })));
           this.set('category.pending_sound', true);
         }
         this.set('custom_phrase', null);
@@ -463,6 +463,48 @@ export default Component.extend({
     this._upload_token = null;
   },
 
+  // Who the dialog is for, as the dropdown names them (user-select.js): 'self' for the signed-in person. With nothing
+  // selected when it renders, the dropdown picks "me" itself, whoever the dialog was opened for.
+  // Someone the signed-in person may only view (permissions loaded, edit off) cannot have recordings tagged in their account
+  // (sounds_controller.rb update), so the dialog is then the signed-in person's own, as it always was for them.
+  starting_person() {
+    // Compared by global_id: the signed-in user's record can have the id 'self' (models/user.js).
+    const user = this.get('model.user'), id = user && emberGet(user, 'id');
+    const me = app_state.get('currentUser'), backend_id = function(u) { return u && (emberGet(u, 'global_id') || emberGet(u, 'id')); };
+    if (!id || backend_id(user) === backend_id(me)) { return id ? 'self' : id; }
+    if (emberGet(user, 'permissions') && !emberGet(user, 'permissions.edit')) {
+      this.set('model.user', app_state.get('currentUser'));
+      this.set('model.recordings', null); // the page's list is the other person's
+      return 'self';
+    }
+    return id;
+  },
+
+  // The person in "Recording For" changed: what shows as recorded is theirs, so the last person's recordings come
+  // off every phrase before the new ones load (align_repository only adds). A sound on a button stays: it is the
+  // board's, whoever it is for. So does a phrase that was added and not yet recorded.
+  switch_recordings() {
+    this.set('recordings', null);
+    (this.get('repository.categories') || []).forEach(function(cat) {
+      const kept = (cat.phrases || []).filter(function(p) {
+        return !emberGet(p, 'custom') || (p.typed && (emberGet(p, 'pending_sound') || !emberGet(p, 'sound')));
+      });
+      kept.forEach(function(p) {
+        const on_button = emberGet(p, 'button_sound_id');
+        if (!on_button || emberGet(p, 'sound.id') !== on_button) {
+          emberSet(p, 'sound', on_button ? { id: on_button, unloaded: true } : null);
+        }
+        emberSet(p, 'pending_sound', !!p.typed);
+      });
+      emberSet(cat, 'phrases', A(kept));
+    });
+    this.count_totals();
+    // Back to the list: a recorder left up here would cover this person's own recording (audio-recorder.hbs). Not
+    // during an upload, which closing the phrase would drop.
+    if (!this.get('uploading')) { this.set('phrase', null); }
+    this.load_recordings(true);
+  },
+
   // Keeps each direct button save on the options the modal was opened with, so the opener
   // (components/board-actions.js batch_recording) can wait for them before it reloads the board.
   track_button_save(promise) {
@@ -505,8 +547,9 @@ export default Component.extend({
 
   // Names the phrase the recording was made for: the person can move to another phrase before the save
   // returns, and the recording must not follow them. A caller with no phrase means the current one.
+  // A typed phrase or a Message Bank one has no button: its recording is already saved, so there is nothing to do.
   save_to_button(sound, phrase = this.get('phrase')) {
-    if (!phrase) { return; }
+    if (!phrase || !emberGet(phrase, 'button_id') || !emberGet(phrase, 'board_id')) { return; }
     const sound_id = sound.get('id');
     // The recorder can report the same recording twice; one save is in flight or done per recording.
     if (sound_id && (emberGet(phrase, 'saved_sound_id') === sound_id || emberGet(phrase, 'saving_sound_id') === sound_id)) { return; }
@@ -524,3 +567,25 @@ export default Component.extend({
     });
   }
 });
+
+// Whether a saved recording has anything to play. One whose upload never finished has no url; offered to the
+// recorder it can be neither played nor recorded over (audio-recorder.hbs), so here it counts as no recording.
+// Until the page reloads, one that failed this session keeps a local data: url while the server has it pending.
+function has_file(sound) {
+  const url = sound.get('url');
+  return !!url && !(sound.get('pending') && url.match(/^data:/));
+}
+
+// Whether a custom row already shows this recording: align_repository runs more than once, and a phrase the person
+// added shows its recording before the saved ones load. A suggestion (pending_sound) can still change, so not that.
+function lists_recording(category, sound) {
+  return category.phrases.some(function(p) {
+    return emberGet(p, 'custom') && !emberGet(p, 'pending_sound') && emberGet(p, 'sound.id') === sound.get('id');
+  });
+}
+
+// Puts a phrase the person added back in its list once it is recorded again: Clear Sound took it out (count_totals).
+function relist(category, phrase) {
+  if (!category || !emberGet(phrase, 'custom') || category.phrases.includes(phrase)) { return; }
+  emberSet(category, 'phrases', A(category.phrases.concat([phrase])));
+}

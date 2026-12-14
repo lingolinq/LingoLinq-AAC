@@ -241,6 +241,13 @@ task "scheduler:dispatch" => :environment do
       end
     end
 
+    # Removes IP addresses and coordinates from weekly summaries saved before they were left
+    # out. Does nothing once every row has been handled. See WeeklyStatsSummary.scrub_location_details!.
+    run_task.call("scrub_weekly_summary_locations") do
+      res = WeeklyStatsSummary.scrub_location_details!
+      "#{res[:scrubbed]} summaries cleaned, #{res[:failed]} unreadable#{', finished' if res[:done]}"
+    end
+
     run_task.call("expire_stale_supervisor_consent_requests") do
       count = SupervisorConsentExpirationWorker.perform
       "#{count} expired"

@@ -61,7 +61,9 @@ outside the slice is allowed and required (Classes 1–4 can't be verified other
 Findings must anchor `file:line` to where the DEFECT is, not where you noticed it.
 
 ## Dedup (check all three, in order)
-1. `audit-reports/ember-upgrade/FINDINGS-EMBER.json` — if a finding with the same
+1. The Ember register at the absolute path your brief gives (the compliance records checkout's
+   `audit-reports/ember-upgrade/FINDINGS-EMBER.json`; never this repo's frozen copy, and if your
+   brief gives no path, say so in `note` instead of guessing) — if a finding with the same
    `(ruleKey, file)` exists, reference its `id`; do not duplicate.
 2. `docs/ember-5.12-migration-findings.md` — the "✅ Fix Status", "Already fixed",
    "Deliberate skips", and "Verified-safe" lists. A hit on a verified-safe entry is a

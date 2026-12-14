@@ -2847,7 +2847,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
     var appState = this.get('app_state');
     var board = this.get('model');
     var ob = this.get('ordered_buttons');
-    if(!appState || !board || !ob || !ob.length) { return; }
+    if(!appState || !board || !ob || !ob.length || this.get('edit_mode')) { return; } // the editor's own labels are the ones being edited
     var cap = !!(appState.get('capitalizing') || appState.get('shift') || appState.get('caps_lock'));
     var history = this.get('stashes.working_vocalization') || [];
     var contextualized = board.contextualized_buttons(
@@ -10298,7 +10298,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
         var any_cleared = false;
         rows.forEach(function(row) {
           (row || []).forEach(function(btn) {
-            if(!btn) { return; }
+            if(!btn) { return; } drop_level_form(btn); // a level chosen in Button Settings goes too (utils/level_form.js)
             var mods = btn.get && btn.get('level_modifications');
             if(mods && Object.keys(mods).length > 0) {
               // Reset hidden=false for any button that had a level
@@ -10580,4 +10580,4 @@ import { set_word_prediction } from '../../utils/word_prediction_pref';
 import { save_listed_preferences } from '../../utils/preference_save';
 
 import { reload_live_user_if_other_record } from '../../utils/backend_user_id';
-import { mark_copy } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines
+import { mark_copy } from '../../utils/old_copy_gate'; import { drop_level_form } from '../../utils/level_form'; // last, so the lint baseline rows above keep their lines

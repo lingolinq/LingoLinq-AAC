@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level } from './level_form'; import { stash_options } from './stash_apply';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -1230,7 +1230,7 @@ var editManager = EmberObject.extend({
       'history': [],
       'future': []
     });
-    this.lastChange = {};
+    this.lastChange = {}; this.dialog_edit = null; // utils/dialog_edit.js
     this.bogus_id_counter = 0;
     if(this.controller && this.controller.get('ordered_buttons')) {
       var neg_ids = [0];
@@ -1269,7 +1269,7 @@ var editManager = EmberObject.extend({
     // currently if you reset state to exactly what it was before it'll still add to undo history. this is dumb.
     // also if I change the label, then change the color on the same button, only counts as one undo event. is that dumb? unsure.
     if(!keep_future) { this.set('future', []); } // a landing upload keeps redo (pending_media land_media_in_snapshots)
-    if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
+    if(covers_dialog_edit(this)) { /* one step for the whole visit to Button Settings */ } else if(details && this.lastChange && details.button_id == this.lastChange.button_id && details.changes && JSON.stringify(details.changes) == JSON.stringify(this.lastChange.changes)) {
       // don't add to state if it's the same as the previous edit (i.e. add'l change to label)
     } else if(details && this.lastChange && details.mode == 'paint' && details.paint_id == this.lastChange.paint_id) {
       // don't add to state if it's the same paint as the previous edit.
@@ -1308,7 +1308,7 @@ var editManager = EmberObject.extend({
         raw.pending_sound = false;
         // board-detail speak grid adds this plain bool; Button defines it as a
         // computed — passing it into create clobbers the computed (Ember 3.28+).
-        delete raw.display_as_hidden;
+        delete raw.display_as_hidden; complete_copy(btn, raw);
         var b = editManager.Button.create(raw, {board: board});
         if(b.get('board') != board || (b.get('pending_image') || b.get('pending_sound'))) { alert('blech!'); }
         b.set('id', (btn.get && typeof btn.get === 'function') ? btn.get('id') : btn.id);
@@ -1319,7 +1319,7 @@ var editManager = EmberObject.extend({
       }
       clone_state.push(arr);
     }
-    return clone_state;
+    clone_state.board_buttons = snapshot_board_buttons(board); return clone_state; // undo/redo put board.buttons back (utils/edit_snapshots.js)
   },
   undo: function() {
     if(!this.controller) { return; }
@@ -1329,7 +1329,7 @@ var editManager = EmberObject.extend({
       this.set('history', history);
       var currentState = this.clone_state();
       this.set('future', (this.get('future') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', lastState); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), lastState); this.controller.set('ordered_buttons', lastState); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1341,7 +1341,7 @@ var editManager = EmberObject.extend({
       this.set('future', future);
       var currentState = this.clone_state();
       this.set('history', (this.get('history') || []).concat([currentState]));
-      this.controller.set('ordered_buttons', state); rebind_pending_media(this.find_button.bind(this));
+      restore_board_buttons(this.controller.get('model'), state); this.controller.set('ordered_buttons', state); redraw_level_preview(this); rebind_pending_media(this.find_button.bind(this));
       this.update_color_key_id();
     }
   },
@@ -1477,7 +1477,7 @@ var editManager = EmberObject.extend({
     opts.image_url = null;
     opts.local_image_url = null;
     opts.local_sound_url = null;
-    this.change_button(id, opts);
+    this.change_button(id, opts); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // a level chosen in Button Settings is cleared too
   },
   change_button: function(id, options) {
     try {
@@ -1528,7 +1528,7 @@ var editManager = EmberObject.extend({
             for(var key in options) {
               if(key === '_picked_display_url' || key === '_media_landing') { continue; }
               if(rawAttrs.indexOf(key) >= 0 && isSerializable(options[key])) {
-                boardButtons[bi][key] = options[key];
+                emberSet(boardButtons[bi], key, options[key]); // tracked by models/board.js levels: a bare assignment fails Ember's assertion
               }
             }
             break;
@@ -1608,7 +1608,7 @@ var editManager = EmberObject.extend({
   },
   apply_stashed_button: function(id) {
     if(this.stashedButtonToApply) {
-      this.change_button(id, this.stashedButtonToApply);
+      this.clear_text_edit(); this.change_button(id, stash_options(this.Button.attributes, this.stashedButtonToApply)); drop_level_form_by_id(this.controller && this.controller.get('ordered_buttons'), id); // the stash replaces the cell (utils/stash_apply.js)
       this.stashedButtonToApply = null;
     }
   },
@@ -1672,7 +1672,7 @@ var editManager = EmberObject.extend({
     }
     if(!button || !folder) { return RSVP.reject({error: "couldn't find a button"}); }
     if(!folder.load_board || !folder.load_board.key) { return RSVP.reject({error: "not a folder!"}); }
-    this.clear_button(a);
+    // The dropped button is cleared once the folder's board has it (below): a failed or cancelled move keeps it.
 
     var find = LingoLinq.store.findRecord('board', folder.load_board.key).then(function(ref) {
       return ref;
@@ -1707,7 +1707,7 @@ var editManager = EmberObject.extend({
     });
 
     return update_buttons.then(function(board) {
-      _this.update_color_key_id();
+      _this.clear_button(a); _this.update_color_key_id();
       return RSVP.resolve({visible: board.button_visible(new_id), button: button});
     });
   },
@@ -1805,7 +1805,7 @@ var editManager = EmberObject.extend({
             // Stash original hidden once so clear_preview_levels can
             // restore untagged buttons we're about to gray out.
             if(button._preview_original_hidden === undefined) {
-              button._preview_original_hidden = button.get('hidden');
+              button._preview_original_hidden = !!button.get('hidden'); // a stored undefined would read as not kept yet, and the button would stay hidden
             }
             button.apply_level(level);
             var mods = button.get('level_modifications');
@@ -1925,7 +1925,7 @@ var editManager = EmberObject.extend({
         mods[level].link_disabled = false;
         emberSet(button, 'level_modifications', mods);
       } else if(this.paint_mode.level == 'clear') {
-        emberSet(button, 'level_modifications', null);
+        emberSet(button, 'level_modifications', null); drop_level_form(button);
       }
     }
     if(this.paint_mode.part_of_speech) {
@@ -2322,7 +2322,7 @@ var editManager = EmberObject.extend({
               newButton.add_vocalization = !!emberGet(currentButton, 'force_add_to_vocalization');
             }
           }
-          if(emberGet(currentButton, 'level_style')) {
+          if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
             if(emberGet(currentButton, 'level_style') == 'none') {
               emberSet(currentButton, 'level_modifications', null);
             } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level'))) {
@@ -2330,11 +2330,11 @@ var editManager = EmberObject.extend({
               mods.pre = mods.pre || {};
               if(emberGet(currentButton, 'hidden_level')) {
                 mods.pre['hidden'] = true;
-                mods[emberGet(currentButton, 'hidden_level').toString()] = {hidden: false};
+                set_basic_level(mods, 'hidden', emberGet(currentButton, 'hidden_level')); // utils/level_form.js
               }
               if(emberGet(currentButton, 'link_disabled_level')) {
                 mods.pre['link_disabled'] = true;
-                mods[emberGet(currentButton, 'link_disabled_level').toString()] = {link_disabled: false};
+                set_basic_level(mods, 'link_disabled', emberGet(currentButton, 'link_disabled_level'));
               }
               for(var ref_key in mods.pre) {
                 var found_change = false;
@@ -2729,7 +2729,7 @@ var editManager = EmberObject.extend({
                  "nothing was stored". A full copy's job writes the home board
                  itself, so this PUT's own answer still carries the old one (or
                  none) until utils/org_home_copy.js reloads the user. */
-              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state() }).then(function(stored_id) {
+              finish_org_home_copy(user, before_home_id, report_progress, { home_copy_timeout: opts.home_copy_timeout, owner: editManager.get_app_state(), library: swap_library, board_id: old_board.get('id') }).then(function(stored_id) {
                 LingoLinq.store.findRecord('board', stored_id).then(function(board) {
                   resolve(board);
                 }, function(err) {

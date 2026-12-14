@@ -857,6 +857,15 @@
                             <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--symbol">
                               <img class="symbol" src={{cell.image_url}} alt="" draggable="false" style="max-width: 70%; max-height: 70%; object-fit: contain;">
                             </div>
+                          {{else if cell.finding}}
+                            {{!-- The symbol search for this label is still running (create-board-new.js
+                                 preview_grid `finding`), so say so rather than show an empty square. Plain text,
+                                 not role="status": every tile is rebuilt on each preview_grid recompute, and a
+                                 live region per tile would repeat the line for each word. --}}
+                            <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--placeholder md-board-detail-symbol-card__image--finding">
+                              <span class="md-board-detail-symbol-card__finding-spinner" aria-hidden="true"></span>
+                              <span class="md-board-detail-symbol-card__finding-text">{{t "Finding image..." key="finding_image"}}</span>
+                            </div>
                           {{else}}
                             <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--placeholder">
                               <img class="symbol" src="/images/square.svg" alt="" draggable="false" style="max-width: 70%; max-height: 70%;">

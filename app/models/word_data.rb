@@ -742,7 +742,7 @@ class WordData < ApplicationRecord
     temps = {}
     json.each do |key, str|
       if str.match(/^\*\*\*\s/) && subs.keys.length < 100 && !nopes.include?(key)
-        temp_str = str.sub(/^\*\*\*\s/, '').sub(/\%app_name\%/, '_TR1A_').sub(/\%app_name_upper\%/, '_TR2A_')
+        temp_str = str.sub(/^\*\*\*\s/, '').gsub(/\%app_name\%/, '_TR1A_').gsub(/\%app_name_upper\%/, '_TR2A_')
         temp_str = temp_str.sub(/\s\|\|\s/, ' _._ ')
         while temp_str.match(/\%\{\w+\}/)
           match = temp_str.match(/\%\{\w+\}/)[0]
@@ -759,19 +759,19 @@ class WordData < ApplicationRecord
     found = {}
     res.each do |trans|
       if trans[:key] && json[trans[:key]]
+        # Translators alter the markers (dropped underscores, "8 billion" for _TR8B_), so swap them back loosely and
+        # save the result only when it has exactly the placeholders the English has (#1316).
+        text = restore_placeholder_markers(trans[:text], temps)
+        str = restore_placeholder_markers(trans[:translation], temps)
+        unless same_placeholders?(text, str)
+          # Not found, so it joins nopes below: the string stays *** (English shows) and
+          # the rake task's loop does not send it again.
+          puts "kept in English, placeholders do not match: #{trans[:key]}: #{str}"
+          next
+        end
+
         found[trans[:key]] = true
-        str = trans[:translation]
-        text = trans[:text]
-        str = str.sub(/_TR1A_/, '%app_name%').sub(/_TR2A_/, '%app_name_upper%').sub(/\s+_\._\s+/, ' || ')
-        text = text.sub(/_TR1A_/, '%app_name%').sub(/_TR2A_/, '%app_name_upper%').sub(/\s+_\._\s+/, ' || ')
-        while str.match(/_TR\d+B_/)
-          match = str.match(/_TR\d+B_/)[0]
-          str = str.sub(match, temps[match])
-        end
-        while text.match(/_TR\d+B_/)
-          match = text.match(/_TR\d+B_/)[0]
-          text = text.sub(match, temps[match])
-        end
+
         json[trans[:key]] = "#{str} [[ #{text}"
         puts json[trans[:key]]
       end
@@ -1380,5 +1380,26 @@ class WordData < ApplicationRecord
     end
     board.settings['buttons'] = buttons 
     board.check_for_parts_of_speech_and_inflections(true)
+  end
+
+  # translate_locale_batch's markers: %app_name% is _TR1A_, %app_name_upper% is _TR2A_, and each %{name} is a numbered
+  # _TR<n>B_. A translator may drop the underscores, add a space beside one, or change the case.
+  LOCALE_MARKER = /(?<![A-Za-z])(?:_\s*)?TR(\d+)([AB])(?![A-Za-z])(?:_|\s+_(?!\s*TR))?/i
+  LOCALE_PLACEHOLDER = /%\{\w+\}|\|\|/ # || separates the forms of a string that counts something
+  APP_NAME_MARKERS = {'_TR1A_' => '%app_name%', '_TR2A_' => '%app_name_upper%'}.freeze
+
+  # An unknown marker is left as it is, for same_placeholders? to reject.
+  def self.restore_placeholder_markers(str, temps)
+    str.gsub(LOCALE_MARKER) do |marker|
+      name = "_TR#{$1}#{$2.upcase}_"
+      APP_NAME_MARKERS[name] || temps[name] || marker
+    end.sub(/\s*_+\s*\.\s*_+\s*/, ' || ')
+  end
+
+  def self.same_placeholders?(english, translated)
+    return false if translated.scan(LOCALE_MARKER).length != english.scan(LOCALE_MARKER).length
+    return false if translated.scan(LOCALE_PLACEHOLDER).sort != english.scan(LOCALE_PLACEHOLDER).sort
+    # A translation may say the app's name more or fewer times than the English does
+    APP_NAME_MARKERS.values.all? { |name| translated.include?(name) == english.include?(name) }
   end
 end

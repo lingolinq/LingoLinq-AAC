@@ -1,6 +1,6 @@
 ---
 name: ember-audit-run
-description: Orchestrate an Ember 3.28->5.12 upgrade-regression audit of LingoLinq-AAC. Stamps the audited SHA, fans out the read-only ember-upgrade-auditor finder across codebase slices in parallel, optionally ingests a Playwright runtime crawl, reconciles into audit-reports/ember-upgrade/FINDINGS-EMBER.json, adversary-verifies new findings, and validates citations. User-invoked only (/ember-audit-run).
+description: Orchestrate an Ember 3.28->5.12 upgrade-regression audit of LingoLinq-AAC. Stamps the audited SHA, fans out the read-only ember-upgrade-auditor finder across codebase slices in parallel, optionally ingests a Playwright runtime crawl, reconciles into audit-reports/ember-upgrade/FINDINGS-EMBER.json in the compliance records checkout (LL_RECORDS_DIR), adversary-verifies new findings, and validates citations. User-invoked only (/ember-audit-run).
 disable-model-invocation: true
 allowed-tools: Read, Grep, Glob, Bash, Agent
 ---
@@ -8,16 +8,17 @@ allowed-tools: Read, Grep, Glob, Bash, Agent
 # /ember-audit-run: Ember upgrade-regression audit orchestrator
 
 Runs in the trusted main session. Finders it spawns are read-only by construction.
-The register `audit-reports/ember-upgrade/FINDINGS-EMBER.json` is the single source of
-truth for Ember-upgrade findings and never regresses: this runbook only ADDS findings
+The register `audit-reports/ember-upgrade/FINDINGS-EMBER.json` in the compliance records checkout
+(Step 0) is the single source of truth for Ember-upgrade findings and never regresses: this runbook only ADDS findings
 or marks them `open`. **Only Scot closes a finding, downgrades severity, or accepts
 risk** — identical governance to `/audit-run`, separate register (engineering findings,
-not compliance; see `audit-reports/ember-upgrade/README.md`).
+not compliance; see `audit-reports/ember-upgrade/README.md` in the records checkout).
 
 ## Run context (dynamic injection)
 - Audited commit:  !`git rev-parse HEAD`
 - Audited ref:     !`git rev-parse --abbrev-ref HEAD`
 - Working tree clean?  !`git status --porcelain | head -1 | grep -q . && echo "DIRTY (commit first; snippets must anchor to a committed SHA)" || echo "clean"`
+- Records checkout (Step 0):  !`ruby scripts/records_root.rb --write 2>&1`
 
 Record this SHA as `auditedSha` for the whole run; every code finding's `evidence.sha`
 must be it.
@@ -25,7 +26,7 @@ must be it.
 ## Modes
 - **full** (default): all seven slices.
 - **diff** (`/ember-audit-run diff`): slices restricted to files in
-  `git diff --name-only $(jq -r '.meta.auditedSha' audit-reports/ember-upgrade/FINDINGS-EMBER.json) HEAD -- app/frontend/`
+  `git diff --name-only "$(jq -r '.meta.auditedSha' "$R/audit-reports/ember-upgrade/FINDINGS-EMBER.json")" HEAD -- app/frontend/`
   (plus their twin files — the twin rule in the finder skill still applies). Cheap post-merge
   regression check. Scope from this register's own `meta.auditedSha`, NOT from a base branch:
   this mode runs POST-MERGE on `develop`, so `origin/develop...HEAD` is empty and would restrict
@@ -33,8 +34,24 @@ must be it.
 - **runtime** (`/ember-audit-run runtime`): static slices PLUS Step 4's crawl ingest
   (requires the app running; usually a local run, not remote).
 
+## Step 0: The records checkout
+The register, its run log and any crawl output live in the private `lingolinq/compliance-records`
+checkout at `LL_RECORDS_DIR`, never in this repo's frozen `audit-reports/` copy (step A6 removes it).
+`/audit-run` Step 0 has the detail: the same resolver line starts every command that touches the
+records, the records repo's own scripts run from inside it in a subshell with `LL_AAC_DIR` set to
+this checkout, a run's first records command uses `--write` (a clean records checkout on a branch
+other than `main`) and every later one `--branch` (the same branch rule, with the run's own
+uncommitted work allowed), snippets use `${R:?}` so they never fall back to this checkout, and a
+refusal is a STOP that shows Scot the resolver's message.
+```
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --write)" || exit 1    # first command (Step 1)
+AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1   # every later one
+```
+The run commits only its own files in the records checkout, never `git add -A`, and nothing in this
+repo; `git status --porcelain` here must stay empty.
+
 ## Step 1: Preflight
-1. `ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json`
+1. `(cd "${R:?}" && scripts/fetch-evidence-commits.sh "$AAC" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
    must exit 0 (an empty register passes). If red, STOP and report.
 2. If the tree is dirty, ask Scot to commit first.
 3. Knowledge-base freshness: if `docs/ember-upgrade/KNOWN-ISSUES.md` header's
@@ -54,7 +71,8 @@ run concurrently. Slices (defined in the `ember-upgrade-audit` skill):
 Prompt each with:
 - the `auditedSha` (and the instruction to cite snippets via `git show <sha>:<file>`),
 - its slice name + scope line from the skill,
-- "cross-check `audit-reports/ember-upgrade/FINDINGS-EMBER.json` and
+- "cross-check the register at `<R>/audit-reports/ember-upgrade/FINDINGS-EMBER.json` (the absolute
+  path from Step 0, never the copy in this repo) and
   `docs/ember-5.12-migration-findings.md` first; reference an existing `id` rather than
   duplicating; verified-safe entries are non-findings unless the file changed after
   2026-07-09. Return the run receipt your checklist requires."
@@ -79,7 +97,7 @@ re-run every slice with a new run start and new output files.
 Set `--in` to exactly the list the gate just passed (diff mode may list fewer than the example). A
 restamping merge refuses any file whose `auditedSha` is not `--sha`.
 ```
-ruby scripts/audit-merge.rb \
+(cd "${R:?}" && ruby scripts/audit-merge.rb \
   --register audit-reports/ember-upgrade/FINDINGS-EMBER.json \
   --sha <auditedSha> --ref <auditedRef> --date <YYYY-MM-DD> \
   --in /tmp/ember-finder-utils-services.json --in /tmp/ember-finder-components.json \
@@ -87,12 +105,13 @@ ruby scripts/audit-merge.rb \
   --in /tmp/ember-finder-data-layer.json --in /tmp/ember-finder-boot-routing.json \
   --in /tmp/ember-finder-build-tests.json \
   --out audit-reports/ember-upgrade/FINDINGS-EMBER.json \
-  --summary /tmp/ember-audit-summary.json
+  --summary /tmp/ember-audit-summary.json)
 ```
 `--sha` restamps this register's `meta.auditedSha`, which is correct for a whole-tree slice
 fan-out like this one. Adding a single finding outside a full run instead takes
 `--sha <trueCommit> --no-restamp`, which anchors `evidence.sha` at the real commit and leaves
-`meta` untouched (see `audit-reports/README.md`, "The audit pointer vs. the evidence anchor").
+`meta` untouched (see `audit-reports/README.md` in the records checkout, "The audit pointer vs. the
+evidence anchor").
 
 Then inspect the summary's `skipped` array for `refused:` entries (PII/secret scrubber)
 — a refusal is a DROPPED finding, not a benign skip; have the finder re-emit with a
@@ -127,7 +146,8 @@ this same check on the new summary, put any new id through Step 5, and add its c
    findings via another `--in /tmp/ember-crawl.json` merge pass, which is not gated because a
    script wrote it, not a finder. Give each of these merges its own `--summary` path: Steps 5,
    7 and 8 read all of them.
-3. Raw crawl artifacts go under `audit-reports/ember-upgrade/crawl/` (gitignored).
+3. Raw crawl artifacts go under `audit-reports/ember-upgrade/crawl/` in the records checkout (local;
+   never commit them).
 
 ## Step 5: Adversary verification (fresh context per batch)
 For each NEW or REGRESSED finding in the merge summaries, spawn a fresh `general-purpose`
@@ -141,8 +161,8 @@ Record verdicts in each finding's `notes` (`adversary: confirmed|refuted|uncerta
 Refuted-with-high-confidence ⇒ annotate + recommend Scot drop (never auto-remove).
 
 ## Step 6: Validate + render
-1. `ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json` — exit 0.
-2. `ruby scripts/citation-check.rb --render audit-reports/ember-upgrade/FINDINGS-EMBER.json`
+1. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb audit-reports/ember-upgrade/FINDINGS-EMBER.json)`, after the Step 0 line — exit 0.
+2. `(cd "${R:?}" && LL_AAC_DIR="$AAC" ruby scripts/citation-check.rb --render audit-reports/ember-upgrade/FINDINGS-EMBER.json)`
    to regenerate `FINDINGS-EMBER.md`.
 
 ## Step 7: Report (headline = open Critical/High count)
@@ -157,19 +177,15 @@ Present to Scot:
   never in this run.
 
 ## Step 8: Run log
-Append one JSONL line to `audit-reports/ember-upgrade/run-log/runs.jsonl` (committed):
+Append one JSONL line to the records checkout's `audit-reports/ember-upgrade/run-log/runs.jsonl`
+(committed in the records PR):
 `ts`, `auditedSha`, `auditedRef`, `mode` (full|diff|runtime), `slices`, `finderGate` (the Step 2b
 result), `new`/`reseen`/
 `regressions`/`skipped` counts, `newIds`, adversary tally, `citationCheck`, open
-Critical/High headline. `.jsonl` is a data-bearing extension
-(`scripts/codex-review-path-classifier.sh`), so `data-bearing-paths` scans the line this
-PR adds; it fails only if the scan flags a value (an email on a non-example domain, a
-phone number outside 555-0100 to 555-0199, an SSN-shaped number, a base64 image, audio or
-video `data:` URI), until a reviewer confirms the rows are
-synthetic and adds the `synthetic-data` label; never add that label yourself (root
-`CLAUDE.md` rule 15).
+Critical/High headline. The line holds ids, counts and the ref only: no personal data.
 The per-tool examined log is automatic
-(`audit-run-logger.sh ember-upgrade-auditor` → `audit-reports/run-log/examined-<sha8>.jsonl`).
+(`audit-run-logger.sh ember-upgrade-auditor` → `audit-reports/run-log/examined-<sha8>.jsonl` in the
+records checkout, local only); the gate in Step 2b reads it there.
 
 ## Guardrails (always)
 - Finders are read-only; this runbook never edits application code and never closes a

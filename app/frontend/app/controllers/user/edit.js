@@ -229,13 +229,22 @@ export default Controller.extend({
       } else {
         user.set('external_device', false);
       }
+      var password_changed = !!user.get('password');
       user.save().then(function(user) {
         user.set('password', null);
         user.set('valet_password', null);
-        if(action == 'qr') {
-          modal.open('modals/valet-mode', {user: user});
+        var done = function() {
+          if(action == 'qr') {
+            modal.open('modals/valet-mode', {user: user});
+          } else {
+            _this.get('router').transitionTo('user', user.get('user_name'));
+          }
+        };
+        // Offered, never required. Offline the new password has not reached the server yet.
+        if(password_changed && _this.get('own_account_2fa') && persistence.get('online')) {
+          modal.open('sign-out-devices', {user: user}).then(done, done);
         } else {
-          _this.get('router').transitionTo('user', user.get('user_name'));
+          done();
         }
       }, function(err) {
         if(err.responseJSON && err.responseJSON.errors && err.responseJSON.errors[0] == "incorrect current password") {

@@ -57,6 +57,90 @@ describe WeeklyStatsSummary, :type => :model do
     expect(data['modeled_button_counts']).to eq({'1::1_1' => {'button_id' => 1, 'board_id' => '1_1', 'text' => 'ok go ok', 'count' => 2}})
   end
 
+  describe "location details" do
+    def location_lists(data)
+      stats = data['stats']
+      days = stats['days'].values
+      [stats['locations']] + days.map{|d| d['total']['locations'] } + days.map{|d| d['group_counts'].map{|g| g['locations'] } }.flatten(1)
+    end
+
+    let(:user) { User.create }
+
+    let(:summary) do
+      device = Device.create(:user => user)
+      allow(ClusterLocation).to receive(:clusterize_cutoff).and_return(Date.parse('2015-01-01'))
+      sessions = [1431029747, 1430856977].map do |ts|
+        LogSession.process_new({'events' => [
+          {'type' => 'utterance', 'utterance' => {'text' => 'ok go', 'buttons' => []}, 'geo' => ['13', '12'], 'timestamp' => ts}
+        ]}, {:user => user, :author => user, :device => device, :ip_address => '1.2.3.4'})
+      end
+      ClusterLocation.clusterize_ips(user.global_id)
+      geo = ClusterLocation.create!(:user => user, :cluster_type => 'geo', :data => {'geo' => [13.0, 12.0, 0]})
+      sessions.each{|s| LogSession.where(:id => s.id).update_all(:geo_cluster_id => geo.id) }
+      WeeklyStatsSummary.update_for(sessions[0].global_id)
+      WeeklyStatsSummary.where(:user_id => user.id).last
+    end
+
+    # The shape rows had before the details were dropped
+    def add_location_details!(row)
+      data = row.data
+      location_lists(data).flatten.each do |loc|
+        loc.merge!('ip_address' => '0000:ffff', 'readable_ip_address' => '1.2.3.4', 'geo' => {'latitude' => 13.0, 'longitude' => 12.0, 'altitude' => 0})
+      end
+      row.update_column(:data, GoSecure::SecureJson.dump(data))
+    end
+
+    it "should keep which locations were used but not IP addresses or coordinates" do
+      lists = location_lists(summary.data)
+      expect(lists.length).to eq(1 + 7 + 2)
+      expect(lists.flatten.map{|l| l['type'] }.uniq.sort).to eq(['geo', 'ip_address'])
+      expect(lists.flatten.map(&:keys).flatten.uniq.sort).to eq(['ended_at', 'id', 'started_at', 'total_sessions', 'type'])
+    end
+
+    it "should leave live location results unchanged" do
+      summary
+      res = Stats.cached_daily_use(user.global_id, {:start_at => Time.at(1430856977) - 1.day, :end_at => Time.at(1431029747) + 1.day})
+      expect(res[:locations].detect{|l| l[:type] == 'ip_address' }[:readable_ip_address]).to eq('1.2.3.4')
+      expect(res[:locations].detect{|l| l[:type] == 'geo' }[:geo][:latitude]).to eq(13.0)
+    end
+
+    it "should remove the details from existing rows and change nothing else" do
+      expected = WeeklyStatsSummary.find(summary.id).data
+      add_location_details!(summary)
+      before = WeeklyStatsSummary.find(summary.id)
+      expect(before.data).not_to eq(expected)
+      RemoteAction.delete_all
+      expect_any_instance_of(WeeklyStatsSummary).not_to receive(:track_for_trends)
+      expect(WeeklyStatsSummary.scrub_location_details!).to eq({:scrubbed => 1, :failed => 0, :done => true})
+      after = WeeklyStatsSummary.find(summary.id)
+      expect(after.data).to eq(expected)
+      expect(after.updated_at).to eq(before.updated_at)
+      expect(RemoteAction.count).to eq(0)
+    end
+
+    it "should resume where it left off, then stop for good" do
+      a = WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201501, :data => {'stats' => {'locations' => [{'id' => '1_1', 'geo' => {}}]}})
+      b = WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201502, :data => {'stats' => {'locations' => [{'id' => '1_1', 'geo' => {}}]}})
+      expect(WeeklyStatsSummary.scrub_location_details!(limit: 1)).to eq({:scrubbed => 1, :failed => 0, :done => false})
+      expect(WeeklyStatsSummary.find(a.id).data['stats']['locations']).to eq([{'id' => '1_1'}])
+      expect(WeeklyStatsSummary.find(b.id).data['stats']['locations'][0].keys).to include('geo')
+      expect(WeeklyStatsSummary.scrub_location_details!(limit: 1)).to eq({:scrubbed => 1, :failed => 0, :done => true})
+      expect(WeeklyStatsSummary.find(b.id).data['stats']['locations']).to eq([{'id' => '1_1'}])
+      expect(WeeklyStatsSummary).not_to receive(:where)
+      expect(WeeklyStatsSummary.scrub_location_details!).to eq({:scrubbed => 0, :failed => 0, :done => true})
+    end
+
+    it "should keep going past a row it cannot read, and cope with odd shapes" do
+      bad = WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201501, :data => {})
+      bad.update_column(:data, 'garbage--garbage')
+      WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201502, :data => {})
+      WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201503, :data => {'stats' => {'locations' => nil, 'days' => {'2015-01-01' => nil, '2015-01-02' => {'total' => {}, 'group_counts' => nil}}}})
+      good = WeeklyStatsSummary.create(:user_id => 0, :weekyear => 201504, :data => {'stats' => {'locations' => [{'id' => '1_1', 'geo' => {}}]}})
+      expect(WeeklyStatsSummary.scrub_location_details!).to eq({:scrubbed => 1, :failed => 1, :done => true})
+      expect(WeeklyStatsSummary.find(good.id).data['stats']['locations']).to eq([{'id' => '1_1'}])
+    end
+  end
+
   it "should schedule board stats generation (only for popular boards?)" do
     u = User.create(:settings => {'preferences' => {'allow_log_reports' => true}})
     d = Device.create(:user => u)

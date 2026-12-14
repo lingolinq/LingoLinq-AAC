@@ -41,12 +41,22 @@
                 <div class="la-devices-item__meta">
                   {{device.ip_address}}
                 </div>
+                {{#if device.confirming_remove}}
+                  <div class="la-devices-item__confirm">
+                    <p role="alert">{{t "Remove this device? It will be signed out the next time it goes online, and someone will need to sign in on it again." key="confirm_remove_device"}}</p>
+                    {{#if device.remove_failed}}
+                      <p class="md-modal-status md-modal-status--error" role="alert">{{t "The device could not be removed. Please try again." key="remove_device_failed"}}</p>
+                    {{/if}}
+                    <button type="button" class="md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "confirm_remove_device" null)}}>{{t "Cancel" key="cancel"}}</button>
+                    <button type="button" class="md-modal-btn md-modal-btn--primary" disabled={{device.removing}} {{on "click" (this.ctrlAction "remove_device" device.id)}}>{{t "Remove" key="remove"}}</button>
+                  </div>
+                {{/if}}
               </div>
               <div class="la-devices-item__actions">
-                {{#if this.model.permissions.edit}}
+                {{#if this.model.permissions.delete}}
                   {{#unless device.current_device}}
                     {{#if (persistence-online)}}
-                      <button type="button" class="la-devices-remove-btn" {{on "click" (this.ctrlAction "remove_device" device.id)}} aria-label={{t "Remove device" key="remove_device"}}>
+                      <button type="button" class="la-devices-remove-btn" {{on "click" (this.ctrlAction "confirm_remove_device" device.id)}} aria-expanded={{if device.confirming_remove "true" "false"}} aria-label={{t "Remove device" key="remove_device"}}>
                         <svg class="md-extras-card__svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                       </button>
                     {{/if}}

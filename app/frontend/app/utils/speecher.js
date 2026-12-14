@@ -456,12 +456,12 @@ var speecher = EmberObject.extend({
     var lastTime = this.last_spoken_text_time || 0;
     var pendingNorm = (this.speak_pending_text || '').replace(/\s+/g, ' ').trim().toLowerCase();
     var pendingTime = this.speak_pending_time || 0;
-    // Same text recently (1s): skip duplicate from second path (e.g. scanner) or slow repeat
-    if(lastNorm && norm === lastNorm && (now - lastTime) < 1000) {
+    // Same text recently (1s): skip duplicate from second path (e.g. scanner) or slow repeat. Never the queue's own text (opts.from_queue, next_speak): dropping that stalls the queue and silences every button
+    if(!opts.from_queue && lastNorm && norm === lastNorm && (now - lastTime) < 1000) {
       return;
     }
     // Same text in pending (150ms): concurrent call for this text (e.g. touch + mouse on quick second tap) - skip
-    if(pendingNorm && norm === pendingNorm && (now - pendingTime) < 150) {
+    if(!opts.from_queue && pendingNorm && norm === pendingNorm && (now - pendingTime) < 150) {
       return;
     }
     this.speak_pending_text = text;
@@ -941,7 +941,7 @@ var speecher = EmberObject.extend({
       } else if(speak.text) {
         var stashVolume = speecher.volume;
         if(speak.volume) { speecher.volume = speak.volume; }
-        speecher.speak_text(speak.text, speecher.speaking_from_collection, speak);
+        speecher.speak_text(speak.text, speecher.speaking_from_collection, Object.assign({}, speak, {from_queue: true}));
         speecher.volume = stashVolume;
       } else if(speak.wait) {
         runLater(function() {
@@ -954,7 +954,7 @@ var speecher = EmberObject.extend({
       if(speecher.speaking_from_collection) {
         var defer = (speecher.speak_defers || {})[speecher.speaking_from_collection];
         if(defer) { defer.resolve(); }
-      }
+      } if(!speecher.speaking) { speecher.speaking_from_collection = false; } // a queue that ended on an entry with nothing to say (a blank label) must not leave every button silent
       // console.log("no speaks left");
     }
   },

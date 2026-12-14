@@ -51,6 +51,11 @@ describe 'scheduler:dispatch rake task' do
       Rake::Task['scheduler:dispatch'].invoke
     end
 
+    it 'invokes the cleanup of location details in weekly summaries' do
+      expect(WeeklyStatsSummary).to receive(:scrub_location_details!).and_return({ scrubbed: 0, failed: 0, done: true })
+      Rake::Task['scheduler:dispatch'].invoke
+    end
+
     it 'invokes AiApiLog.redact_old_ip_addresses! to scrub IPs older than 90 days' do
       expect(AiApiLog).to receive(:redact_old_ip_addresses!).and_return(0)
       Rake::Task['scheduler:dispatch'].invoke

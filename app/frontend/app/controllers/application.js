@@ -55,7 +55,7 @@ import { inject as service } from '@ember/service';
 import { getOwner } from '@ember/application';
 import { alias } from '@ember/object/computed';
 import { board_edit_route } from '../utils/board_view';
-import { set_view_style, is_classic } from '../utils/view_style';
+import { set_view_style, is_classic, has_basic_rail, basic_rail_label } from '../utils/view_style';
 import { pillForRoute } from '../utils/primary_nav';
 import { showsRoomsPill } from '../utils/rooms_nav';
 import { isSiteAdmin } from '../utils/admin_nav';
@@ -2349,6 +2349,22 @@ export default Controller.extend({
        separate entry in CHROME_ROUTES. */
     if(route.indexOf('organization.') === 0) { return true; }
     return CHROME_ROUTES.indexOf(route) !== -1;
+  }),
+
+  /* Basic's left panel on pages that mount none themselves (utils/basic_rail_pages.js). Never true
+     with `showGlobalChrome`, which is Modern only. */
+  showBasicRail: computed(
+    'appState.current_route',
+    'appState.currentUser',
+    'appState.speak_mode',
+    'appState.effective_view_user.preferences.board_view_style',
+    function() {
+    if(!this.appState.get('currentUser') || this.appState.get('speak_mode')) { return false; }
+    if(!is_classic(this.appState.get('effective_view_user'))) { return false; }
+    return has_basic_rail(this.appState.get('current_route'));
+  }),
+  basicRailLabel: computed('appState.current_route', function() {
+    return basic_rail_label(this.appState.get('current_route'));
   }),
 
   /* Which pill is current. Derived from the ROUTE rather than passed in per template,

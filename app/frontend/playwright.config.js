@@ -145,11 +145,33 @@ module.exports = defineConfig({
       testMatch: /basic-speak-home\.spec\.js/,
       use: { ...devices['Desktop Chrome'] },
     },
+    // The Basic view as a whole: its left panel, redirects and view switch (KAN-53). Signs in as its
+    // own synthetic user (e2e/support/users-basic-view.rb), so it needs no setup project.
+    {
+      name: 'basic-view',
+      testMatch: /basic-view\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Board Save waits for uploads (PR #1354). Signs in as its own synthetic users
     // (e2e/support/users-save-waits.rb), so it needs no setup project.
     {
       name: 'save-waits',
       testMatch: /save-waits\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // A picture by web address whose upload fails is fetched by the server (mobile #3 F3). Same
+    // synthetic users as save-waits (e2e/support/users-save-waits.rb), so it needs no setup project.
+    {
+      name: 'web-picture-fetch',
+      testMatch: /web-picture-fetch\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // Board editor Undo changes what Save stores. Same synthetic users as save-waits
+    // (e2e/support/users-save-waits.rb), so it needs no setup project.
+    {
+      name: 'editor-undo',
+      testMatch: /editor-undo\.spec\.js/,
+      timeout: 180_000,
       use: { ...devices['Desktop Chrome'] },
     },
     // The offline board sync (#1322 and the sync proposal) on every platform: e2e/sync.spec.js has the setup.

@@ -1484,7 +1484,7 @@ var persistence = Service.extend({
           var opts = persistence.urls_to_store.shift();
           var part_of_canceled = is_stale_item(opts, serviceInstance.get('sync_progress'));
           if(!part_of_canceled) {
-            serviceInstance.store_url_now(opts.url, opts.type, opts.keep_big, opts.force_reload).then(function(res) {
+            save_or_join(serviceInstance, opts).then(function(res) { // the same picture is never saved twice at once (utils/picture_downloads.js)
               opts.defer.resolve(res);
               if(persistence.storing_urls) { persistence.storing_urls(); }
             }, function(err) {
@@ -1499,13 +1499,13 @@ var persistence = Service.extend({
         }
       };
     }
-    var max_watchers = 3;
-    if(capabilities.mobile) {
-      max_watchers = 2;
-      if(capabilities.system == 'Android') {
-        max_watchers = 1;
-      }
-    }
+    // How many at once depends on the device (utils/picture_downloads.js picture_slots):
+    //   desktop browser 6, desktop app 3;
+    //   Android browser 3, Android app 1;
+    //   iPhone and iPad 2.
+    // Of those, the ones our own server answers stay at 3, 2 or 1 (through_server, in
+    // store_url_now below).
+    var max_watchers = picture_slots(capabilities);
     if(persistence.storing_url_watchers < max_watchers) {
       persistence.storing_url_watchers++;
       persistence.storing_urls();
@@ -1578,7 +1578,7 @@ var persistence = Service.extend({
         // try avoiding the proxy if we know the resource is CORS-enabled. Have to fall
         // back to plain xhr in order to get blob response
         lookup = lookup.then(null, function() {
-          return new RSVP.Promise(function(xhr_resolve, xhr_reject) {
+          var ask = function() { return new RSVP.Promise(function(xhr_resolve, xhr_reject) {
             var xhr = new XMLHttpRequest(); var ticket = null;
             xhr.addEventListener('load', function(r) { counters_request_ended(ticket, { status: xhr.status });
               if(xhr.status == 200 && !is_web_page(xhr.getResponseHeader('Content-Type'))) { fetched_bytes = (xhr.response && typeof xhr.response.size === 'number') ? xhr.response.size : null;
@@ -1610,7 +1610,7 @@ var persistence = Service.extend({
             xhr.open('GET', url + (url.match(/\?/) ? '&' : '?') + "cr=1");
             xhr.responseType = 'blob'; xhr.timeout = 45000; // the limit the second copy has (utils/persistence.js)
             ticket = counters_request_started(count_token); xhr.send(null);
-          });
+          }); }; return is_server_picture(url) ? through_server(_this, server_slots(capabilities), ask) : ask();
         });
       }
 
@@ -1631,7 +1631,7 @@ var persistence = Service.extend({
           });
         }
         return external_proxy.then(null, function() {
-          return _this.ajax('/api/v1/search/proxy?url=' + encodeURIComponent(url), {type: 'GET'}).then(function(data) { fetched_bytes = (data && typeof data.data === 'string') ? base64_bytes(data.data) : null; // item 0.1: the decoded size of the proxy's base64 answer
+          return through_server(_this, server_slots(capabilities), function() { return _this.ajax('/api/v1/search/proxy?url=' + encodeURIComponent(url), {type: 'GET'}); }).then(function(data) { fetched_bytes = (data && typeof data.data === 'string') ? base64_bytes(data.data) : null; // item 0.1: the decoded size of the proxy's base64 answer
             var object = {
               url: url,
               type: type,
@@ -1729,7 +1729,7 @@ var persistence = Service.extend({
                 url_piece = url_piece.substring(0, 20);
               }
               extension = extension || ".png";
-              local_system_filename = (file_code % 10000).toString() + "0000." + url_piece + "." + file_code.toString() + extension;
+              local_system_filename = (file_code % 10000).toString() + "0000." + url_piece + "." + file_code.toString() + "-" + url_fingerprint(url) + extension; // the fingerprint tells apart two addresses the rest cannot (utils/picture_downloads.js)
             }
             var svg = null;
             if(object.data_uri.match(/svg/)) {
@@ -4981,7 +4981,7 @@ import { keep_queued_keys, replay_save_options } from '../utils/preference_save'
 import { note_failed_write, failed_write_count, end_sync_if_storage_failed, writes_failed_since } from '../utils/storage_failures';
 import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';
-import { is_permanent_upload_url } from '../utils/permanent_upload';
+import { is_permanent_upload_url } from '../utils/permanent_upload'; import { picture_slots, server_slots, save_or_join, is_server_picture, through_server, url_fingerprint } from '../utils/picture_downloads';
 import { on_uploads_cdn, is_web_page } from '../utils/direct_fetch';
 import { picture_kept_in_database, usable_database_copy } from '../utils/database_picture';
 import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';

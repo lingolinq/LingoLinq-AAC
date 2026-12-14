@@ -39,9 +39,16 @@ export function usable_symbol_library(user, library) {
   return can_use_symbol_library(user, library) ? library : 'original';
 }
 
-/* The symbol-library choices of the set-as-home, copy-board and eval-status dialogs, in their order. */
-export function symbol_library_options(user) {
-  var list = [
+/* Whether `library` is one of the protected libraries, by its exact name. A home-board copy keeps these only with
+ * purchased premium symbols (LessonPix also with the person's own LessonPix account): User#home_copy_library,
+ * app/models/user.rb. */
+export function is_protected_library(library) {
+  return PROTECTED.indexOf(library) !== -1;
+}
+
+/* Every symbol library with its display name, in the dialogs' order. */
+function all_symbol_library_options() {
+  return [
     { name: i18n.t('original_symbols', "Default symbols"), id: 'original' },
     { name: i18n.t('use_opensymbols', "Opensymbols.org"), id: 'opensymbols' },
     { name: i18n.t('use_lessonpix', "LessonPix symbol library"), id: 'lessonpix' },
@@ -52,7 +59,17 @@ export function symbol_library_options(user) {
     { name: i18n.t('use_arasaac', "ARASAAC free symbols"), id: 'arasaac' },
     { name: i18n.t('use_tawasol', "Tawasol"), id: 'tawasol' }
   ];
-  return list.filter(function(entry) { return can_use_symbol_library(user, entry.id); });
+}
+
+/* The symbol-library choices of the set-as-home, copy-board and eval-status dialogs, in their order. */
+export function symbol_library_options(user) {
+  return all_symbol_library_options().filter(function(entry) { return can_use_symbol_library(user, entry.id); });
+}
+
+/* A library's display name, as those dialogs show it; the id itself when it has none. */
+export function symbol_library_label(library) {
+  var entry = all_symbol_library_options().find(function(option) { return option.id === library; });
+  return entry ? entry.name : library;
 }
 
 /* The library a copy can really be made with. The server swaps a single-board copy (keep_links, remove_links:

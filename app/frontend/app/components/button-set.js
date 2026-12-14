@@ -545,13 +545,17 @@ export default Component.extend({
         app_state.set('board_translate_in_progress', true);
         modal.flash(i18n.t('applying_translations', "Applying Translations..."), 'notice', false, true);
         var track_id = null;
+        // Closing this dialog does not stop the job, so its end clears the in-progress flag and the banner even
+        // when the dialog is gone. The service closes the banner: utils/modal.close() closes the open dialog
+        // whatever outlet it is given.
+        var modalService = _this.get('modal');
         track_id = progress_tracker.track(res.progress, function(event) {
-          if (_this.isDestroyed || _this.isDestroying) { return; }
           if (progress_tracker.is_terminal(event)) {
             app_state.set('board_translate_in_progress', false);
-            modal.close('flash');
+            modalService.close(null, 'flash-message');
             progress_tracker.untrack(track_id);
           }
+          if (_this.isDestroyed || _this.isDestroying) { return; }
           if (progress_tracker.is_errored(event) || (progress_tracker.is_finished(event) && event.result && event.result.translated === false)) {
             _this.set('saving_translations', null);
             LingoLinq.track_error('translation save fail - ' + JSON.stringify(event), event);
@@ -559,7 +563,7 @@ export default Component.extend({
           } else if (progress_tracker.is_finished(event)) {
             _this.set('saving_translations', null);
             _this.set('error_saving_translations', null);
-            _this.get('modal').close({ translated: true });
+            modal.close({ translated: true });
           }
         });
       }, function(res) {
