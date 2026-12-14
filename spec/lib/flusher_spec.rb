@@ -605,6 +605,88 @@ describe Flusher do
       expect(ev.user_key).to eq('system')
       expect(ev.data['user_id']).to eq(gid)
     end
+
+    def beta_feedback_from(user, extra={})
+      ContactMessage.process_new({
+        'recipient' => 'beta_feedback',
+        'subject' => 'Test feedback summary',
+        'feedback_type' => 'boards',
+        'severity' => 'minor',
+        'general_feedback' => 'Test feedback body'
+      }.merge(extra), {'api_user' => user})
+    end
+
+    it "should remove beta feedback and contact messages the user sent" do
+      u = User.create(settings: {'name' => 'Test Student', 'email' => 'test-student@example.com'})
+      feedback = beta_feedback_from(u)
+      contact = ContactMessage.process_new({'recipient' => 'support', 'subject' => 'Test', 'message' => 'Test message'}, {'api_user' => u})
+      expect(feedback.errored?).to eq(false)
+      expect(contact.errored?).to eq(false)
+      Flusher.flush_user_completely(u.global_id, u.user_name)
+      expect(ContactMessage.find_by(id: feedback.id)).to eq(nil)
+      expect(ContactMessage.find_by(id: contact.id)).to eq(nil)
+    end
+
+    it "should remove a message a supervisor wrote for a user when the supervisor's account is deleted" do
+      communicator = User.create(settings: {'name' => 'Test Student', 'email' => 'test-student@example.com'})
+      sup = User.create(settings: {'name' => 'Test Supervisor', 'email' => 'test-supervisor@example.com'})
+      User.link_supervisor_to_user(sup, communicator)
+      communicator.reload
+      m = beta_feedback_from(communicator, 'author_id' => sup.global_id)
+      expect(m.settings['supervisor_id']).to eq(sup.global_id)
+      Flusher.flush_user_completely(sup.global_id, sup.user_name)
+      expect(ContactMessage.find_by(id: m.id)).to eq(nil)
+    end
+
+    it "should keep messages other people sent" do
+      u = User.create
+      other = User.create(settings: {'name' => 'Other Tester', 'email' => 'other-tester@example.com'})
+      mine = beta_feedback_from(u)
+      theirs = beta_feedback_from(other)
+      anonymous = ContactMessage.process_new({'recipient' => 'support', 'subject' => 'Test', 'message' => 'Test message', 'email' => 'nobody@example.com'}, {})
+      Flusher.flush_user_completely(u.global_id, u.user_name)
+      expect(ContactMessage.find_by(id: mine.id)).to eq(nil)
+      expect(ContactMessage.find_by(id: theirs.id)).to_not eq(nil)
+      expect(ContactMessage.find_by(id: anonymous.id)).to_not eq(nil)
+    end
+
+    it "should remove the screen recording attached to the user's feedback" do
+      u = User.create
+      rec = BetaFeedbackRecording.create!(content_type: 'video/webm', byte_size: 1000, status: 'confirmed', confirmed_at: Time.now)
+      m = beta_feedback_from(u, 'recording_id' => rec.global_id, 'recording_token' => rec.token, 'recording_consent' => true)
+      expect(rec.reload.contact_message_id).to eq(m.id)
+      expect(Uploader).to receive(:remote_remove_upload_path).with(rec.upload_key).and_return(true)
+      Flusher.flush_user_completely(u.global_id, u.user_name)
+      rec.reload
+      expect(rec.contact_message_id).to eq(nil)
+      expect(rec.status).to eq('deleted')
+      expect(rec.deleted_at).to be_present
+      expect(ContactMessage.find_by(id: m.id)).to eq(nil)
+    end
+
+    it "should leave a recording whose file could not be removed for the daily expiry sweep, and still delete the account" do
+      u = User.create
+      rec = BetaFeedbackRecording.create!(content_type: 'video/webm', byte_size: 1000, status: 'confirmed', confirmed_at: Time.now)
+      m = beta_feedback_from(u, 'recording_id' => rec.global_id, 'recording_token' => rec.token, 'recording_consent' => true)
+      attempts = 0
+      expect(Uploader).to receive(:remote_remove_upload_path).with(rec.upload_key).twice do
+        attempts += 1
+        raise StandardError.new('test S3 outage') if attempts == 1
+        true
+      end
+      Flusher.flush_user_completely(u.global_id, u.user_name)
+      expect(User.find_by(id: u.id)).to eq(nil)
+      expect(ContactMessage.find_by(id: m.id)).to eq(nil)
+      rec.reload
+      expect(rec.contact_message_id).to eq(nil)
+      expect(rec.deleted_at).to eq(nil)
+
+      # the existing daily sweep picks it up and removes the file
+      expect(BetaFeedbackRecording.flush_expired).to eq(1)
+      rec.reload
+      expect(rec.status).to eq('deleted')
+      expect(rec.deleted_at).to be_present
+    end
   end
 
   describe "flush_deleted_users" do

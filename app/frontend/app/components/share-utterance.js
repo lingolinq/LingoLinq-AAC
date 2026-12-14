@@ -342,7 +342,7 @@ export default Component.extend({
         // mis-targeting in a modal, start here.
         modal.open('modals/big-button', {
           text: this.get('sentence'),
-          text_only: app_state.get('referenced_user.preferences.device.button_text_position') === 'text_only'
+          text_only: app_state.get('referenced_user.preferences.device.button_text_position') === 'text_only', scannable: true
         });
       } else if (medium === 'clipboard' && this.get('shares.clipboard')) {
         const $elem = $('#utterance_sentence');
