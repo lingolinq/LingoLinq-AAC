@@ -3620,6 +3620,21 @@ describe User, :type => :model do
       expect(u.settings['preferences']['sidebar_boards'][1]['times']).to eq([["10:00", "11:00"], ["07:00", "08:00"]])
     end
 
+    it "should keep a time block whose am/pm an older app wrote in another language" do
+      u = User.create
+      b1 = Board.create(:user => u)
+      # Older apps add the locale's translated am/pm: es "soy", de "Bin", and others that are not a/p forms.
+      u.process_sidebar_boards([
+        {
+          'key' => b1.key,
+          'highlight_type' => 'times',
+          'times' => "08:30soy-11:00soy;08:00Bin-03:00p.m"
+        }
+      ], {})
+      expect(u.settings['preferences']['sidebar_boards'][0]['highlight_type']).to eq('times')
+      expect(u.settings['preferences']['sidebar_boards'][0]['times']).to eq([["08:30", "11:00"], ["08:00", "15:00"]])
+    end
+
     it "should allow place-based filtered boards" do
       u = User.create
       b1 = Board.create(:user => u)

@@ -3,8 +3,9 @@
 // User.sidebar_time) and the sidebar compares them with the clock (app/services/app-state.js).
 // This reads the same forms the server reads: 24-hour time, or 1-12 with am/pm written as
 // "pm", "PM", "p.m", "p. m." and the like. A translated am/pm (es "p.m", fr "PM") used to be
-// stored 12 hours early, so the dialog now shows and keeps 24-hour time only.
-const TIME = /^(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?)?$/i;
+// stored 12 hours early, so the dialog now shows and keeps 24-hour time only. Any other trailing
+// word (older versions added the locale's am/pm, e.g. es "soy") is ignored, as the server does.
+const TIME = /^(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?|[^\d\s:.].*)?$/i;
 
 // "15:00", "3pm", "3:00 p. m." -> "15:00"; anything else -> null.
 export function parse_time(text) {

@@ -4537,8 +4537,10 @@ class User < ApplicationRecord
   # A sidebar "highlight at certain times" time -> 24-hour "HH:MM", or nil when it cannot be read.
   # Accepts 24-hour time (seconds ignored) and 1-12 with am/pm written as "pm", "PM", "p.m", "p. m."
   # and the like, so a translated am/pm from an older app still stores the hour that was meant.
-  # The Ember dialog reads the same forms (app/frontend/app/utils/sidebar_times.js).
-  SIDEBAR_TIME = /\A(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?)?\z/i
+  # Any other trailing word (older apps added the locale's am/pm, e.g. es "soy", de "Bin") is ignored,
+  # as before, rather than dropping the block. The Ember dialog reads the same forms
+  # (app/frontend/app/utils/sidebar_times.js).
+  SIDEBAR_TIME = /\A(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?|[^\d\s:.].*)?\z/i
   def self.sidebar_time(text)
     match = text.to_s.strip.match(SIDEBAR_TIME)
     return nil unless match
