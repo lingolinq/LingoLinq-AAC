@@ -1,4 +1,4 @@
-# Beta feedback: the text boxes keep the sent text after a send (2026-12-14)
+# Beta feedback (and two forms with the same cause): text boxes keep text the form cleared (2026-12-14)
 
 ## Ask
 
@@ -22,12 +22,35 @@ its own PR.
 
 Bind the box's value instead of its content (`value={{this.general_feedback}}`,
 `value={{this.workflow_context}}`), as the form's `<input>`s already do. Typing still goes through the
-existing `set-field` input handlers, so the value written back is the value already in the box.
+existing `set-field` input handlers, and Glimmer writes the box only when the value differs from what it holds, so
+typing does not move the caret.
+
+Found by the adversarial review and folded in (Rule 16, same root cause):
+
+- **Typing during a send would now be erased unsent.** The message is copied when Send is clicked
+  (`beta-feedback-form.js:662,673-674`) and the boxes are cleared on success (`:703-704`); with the value bound the
+  clear reaches the screen. Both boxes are `readonly={{this.disabled}}` while the send runs (`disabled` is the sending
+  flag, `:684`, `:699`, `:731`).
+- **Contact page** (`templates/contact.hbs`): Clear and a successful send set `message` to `''`
+  (`controllers/contact.js` `reset`) but the box kept the text, so a second Send posted an empty message. Same fix.
+  Its `reset_on_load` observer resets only when name and email are both empty, so binding cannot wipe a draft of a
+  signed-in person.
+- **Record Note** (`components/record-note.hbs`): picking a template set `note` (what Save stores) but the box kept
+  the typed text. Same fix. Reachable only for organizations with note templates.
+- About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`); only these three
+  have code that changes the value while the box is on screen, per the review's sweep. Not changed.
 
 ## Tests
 
-- Red first: `tests/integration/components/beta-feedback-form-send-test.js`, "the text boxes are empty when
-  the drawer is opened after a send".
+All red before the fix (checked by building with develop's three templates: these 4 fail, 34 pass) and green after
+(38 of 38 in the filter `/beta.feedback|record note templates|Contact page Clear/i`):
+
+- `tests/integration/components/beta-feedback-form-send-test.js`: "the text boxes are empty when the drawer is
+  opened after a send" (also checks the sent message carried both boxes' text, so a box bound to the wrong field
+  fails); "the text boxes cannot be typed in while the feedback is sending".
+- `tests/integration/components/record-note-template-test.js` (new): picking a template after typing shows it.
+- `tests/acceptance/contact-clear-test.js` (new, imported in `tests/test-helper.js` per the acceptance README):
+  Clear empties the message box.
 
 ## Learnings consulted
 
