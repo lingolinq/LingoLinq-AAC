@@ -48,6 +48,16 @@ shorter than that.
 
 - `tests/utils/app_state-test.js`, in `speak_mode_handlers`: the tip does not open while the route being entered is
   `user.board-detail.edit`, and the account is not marked; the control test opens it on `user.board-detail.index`.
+  With the check removed, the editor test fails and the control passes. The related filter
+  (`app_state|speak-mode-intro|speak mode intro|modal opening|modal close button`): 194 tests, 193 pass, 1 skip, 0 fail.
+- Browser, local stack (Playwright probe, not committed; synthetic users with the tip unseen and no home board):
+  1. Modern, link straight to `/<user>/board-detail/<board>/edit`: no tip for 10 s, not marked seen. Cancel: the tip
+     shows on the board page; Got It marks it seen.
+  2. Modern, a return visit to the board: no tip.
+  3. Basic: no tip in browse view; the Speak Mode link shows it; Got It marks it seen; a second entry after a reload
+     shows nothing.
+  4. Modern, a normal board entry: the tip shows.
+  With the check removed in the running build, case 1 fails ("no tip over the editor"); restored, it passes.
 
 ## Follow-ups (not in this PR)
 
