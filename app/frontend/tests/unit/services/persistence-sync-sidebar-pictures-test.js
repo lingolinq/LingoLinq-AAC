@@ -16,7 +16,7 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
     var p = owner.lookup('service:persistence');
     p.set('optional_picture_ms', 50);
     p.store_url_quick_check = function() { return false; };
-    p.store_url_now = download; // a timed step's direct download (the sidebar pictures; no profile picture here)
+    p.store_url_now = download; // a timed step's direct download (the profile picture, and the sidebar pictures through save_or_join)
     p.store_url = function() { throw new Error('the queued store_url is not used inside "sync user data"'); };
     return p;
   }
@@ -74,6 +74,25 @@ module('Unit | Service | persistence sync sidebar pictures', function(hooks) {
     assert.strictEqual(await rejects(p.sync_user(user(default_sidebar), [])), null, 'failed picture');
     p.store_url_now = function() { return new RSVP.Promise(function() { }); };
     assert.strictEqual(await rejects(p.sync_user(user(default_sidebar), [])), null, 'no answer');
+  });
+
+  test('two accounts syncing at once download the same Alert picture once', async function(assert) {
+    var asked = [];
+    var p = service(this.owner, function(url) {
+      asked.push(url);
+      return new RSVP.Promise(function(resolve) { setTimeout(function() { resolve({ url: url }); }, 20); });
+    });
+    await RSVP.all([p.sync_user(user(default_sidebar), []), p.sync_user(user(default_sidebar), [])]);
+    assert.deepEqual(asked, [ALERT]);
+  });
+
+  test('on a first sync, with the profile picture to save too, a full device still fails it', async function(assert) {
+    var p = service(this.owner, function(url) { return url === ALERT ? RSVP.reject({ quota_maxed: true }) : RSVP.resolve({ url: url }); });
+    var u = user(default_sidebar);
+    u.set('avatar_url', 'https://example.com/me.png');
+    var err = await rejects(p.sync_user(u, []));
+    assert.ok(err, 'it failed');
+    assert.strictEqual(err.error, 'failed to save user avatar, storage is full');
   });
 
   test('a full device still fails it', async function(assert) {

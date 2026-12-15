@@ -1,6 +1,7 @@
 import RSVP from 'rsvp';
 import LingoLinq from '../app';
 import { optional_picture } from './optional_picture';
+import { save_or_join } from './picture_downloads';
 
 // The pictures of the sidebar entries that open no board, such as the "Alert" button every account's default sidebar
 // has (app/models/user.rb default_sidebar_boards), kept for offline use by the sync's "sync user data" step
@@ -30,7 +31,9 @@ export function save_sidebar_pictures(sync, user, importantIds) {
   return RSVP.all(sidebar_pictures_without_boards(user).map(function(url) {
     importantIds.push('dataCache_' + url);
     if(sync.store_url_quick_check(url, 'image')) { return RSVP.resolve({}); }
-    return optional_picture(sync.store_url_now(url, 'image'), sync.time_promise, sync.get('optional_picture_ms')); // not the queued store_url: this runs inside a timed step (services/persistence.js "sync user data"), as the profile picture does
+    // Not the queued store_url: this runs inside a timed step (services/persistence.js "sync user data"). Joined, as
+    // the queue's downloads are: every account's Alert has the same address, and a supervisor's supervisees sync at once.
+    return optional_picture(save_or_join(sync, { url: url, type: 'image' }), sync.time_promise, sync.get('optional_picture_ms'));
   }));
 }
 

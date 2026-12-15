@@ -41,7 +41,7 @@ Candidates weighed: (a) make keyless entries seeds: the board walk expects a boa
 
 ## Tests
 
-`tests/unit/services/persistence-sync-sidebar-pictures-test.js` (new, 7). Red before the fix: 4 fail (saved and
+`tests/unit/services/persistence-sync-sidebar-pictures-test.js` (new; 7 at first, 8 now, see the reviews below). Red before the fix: 4 fail (saved and
 kept; placeholder saved, since dropped; on-device still kept; full device fails), 3 pass (guards). Green after: 105/105 with
 `/persistence sync|offline.?sync.?seeds|Unit \| Utils? \| button|sidebar/i`. ESLint gate: no new findings in these
 files (the `device-settings.js:54` row is the known main-checkout report).
@@ -65,6 +65,17 @@ After: 105/105 on the same filter; ESLint clean on both new files.
   picture; the tests now fail if the queued `store_url` is used.
 - Low, CONFIRMED: the added "profile picture alone fills the device" test duplicated the existing
   `persistence-sync-pictures-test.js:49` (a reviewer's mutant failed both). Removed; that path was already covered.
+
+## Adversarial review of ffc5c904e (2026-12-14)
+
+- Low, CONFIRMED (`utils/picture_downloads.js:39` `save_or_join`; `app/models/user.rb:4895`; `services/persistence.js`
+  `sync_supervisees` syncs supervisees at once): calling `store_url_now` directly skipped the queue's join, and every
+  account's Alert has the same address, so a supervisor's device could save one file several times at once and one
+  write could fail. Done: `save_or_join` (direct, joined). Test: two `sync_user` at once download it once.
+- Low, CONFIRMED: no test set `avatar_url`, so the first-sync branch (profile picture and sidebar together) was
+  untested; dropping `sidebar` from that `RSVP.all` passed every test. Done: a test for a full device on that branch.
+Mutants: plain `store_url_now` fails only the join test; dropping `sidebar` fails only the first-sync test.
+After: 106/106 on the same filter; ESLint clean.
 
 ## Not done yet
 - Browser check offline (shared device) after merge on dev.
