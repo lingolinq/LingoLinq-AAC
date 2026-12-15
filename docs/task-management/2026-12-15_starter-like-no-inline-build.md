@@ -46,5 +46,11 @@ unchanged: they specify that a plain like builds a missing set, which stays true
 ## Progress
 
 - [x] Worktree, red tests (2 of 8 red for the stated reason).
-- [ ] Fix in `like_library_copy!`, green, falsify (put `star!` back).
-- [ ] Wider specs, preflight, review.
+- [x] Fix in `like_library_copy!` (`user.rb`): an already-liked copy returns at once; otherwise
+  `copy.star(self, true).save_without_post_processing` under the same `job:star_user` whodunnit as `star!`.
+  Starter spec 8/8.
+- [x] Falsify: the red run above IS the `star!` version (base code). Mutant "like set but not saved" (drop
+  `.save_without_post_processing`): 5 of 8 red.
+- [x] Wider run: `user_starter_board_spec user_board_provisioner_spec signup_copies_spec progress_spec board_spec
+  upstream_downstream_spec user_spec board_downstream_button_set_spec`: 998 examples, 0 failures, 12 pending.
+- [ ] Adversarial review, preflight, PR.

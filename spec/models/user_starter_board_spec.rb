@@ -74,6 +74,62 @@ describe User, "#copy_board_to_library with like_copy" do
     expect(user.settings['starred_board_ids']).to eq([copy.global_id])
   end
 
+  # P8 (2026-12-13 staging check): the like's save built the copy's button set inline, and that build walked
+  # the whole copied set once per board (a 9-minute job on staging). The like now saves without that build;
+  # the copy's set comes from the :slow job the copy already queued, as for every other library copy.
+  describe "with a starter that links to other boards" do
+    def linked_starter
+      source = User.create(user_name: 'lingolinq')
+      leaf = Board.create(user: source, public: true)
+      middle = Board.create(user: source, public: true)
+      middle.settings['buttons'] = [{'id' => 1, 'label' => 'more', 'load_board' => {'id' => leaf.global_id, 'key' => leaf.key}}]
+      middle.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      middle.save
+      starter = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+      starter.settings['buttons'] = [{'id' => 1, 'label' => 'go', 'load_board' => {'id' => middle.global_id, 'key' => middle.key}}]
+      starter.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      starter.save
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      Worker.flush_queues
+      RemoteAction.delete_all
+      [source, starter]
+    end
+
+    it "builds no button set inside the copy job" do
+      source, starter = linked_starter
+      user = User.create
+      expect(BoardDownstreamButtonSet).to_not receive(:update_for)
+      Board.transaction(requires_new: true) do
+        expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      end
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(Worker.scheduled?(User, :perform_action, {'id' => user.id, 'method' => 'remember_starred_board!', 'arguments' => [copy.global_id]})).to eq(true)
+    end
+
+    it "leaves the copy's button set to the queued job, which builds it for the person's own copies" do
+      source, starter = linked_starter
+      user = User.create
+      Board.transaction(requires_new: true) do
+        user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+      end
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.board_downstream_button_set).to eq(nil)
+      expect(Worker.scheduled_for?(:slow, BoardDownstreamButtonSet, :perform_action, {'method' => 'update_for', 'arguments' => [copy.global_id, true]})).to eq(true)
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      copy.reload
+      expect(copy.board_downstream_button_set).to_not eq(nil)
+      own_ids = user.boards.where.not(id: copy.id).map(&:global_id)
+      expect(own_ids.length).to eq(2)
+      expect(copy.settings['downstream_board_ids'].sort).to eq(own_ids.sort)
+      expect(user.reload.settings['starred_board_ids']).to eq([copy.global_id])
+    end
+  end
+
   it "does nothing when the starter board is missing" do
     source = User.create(user_name: 'lingolinq')
     user = User.create

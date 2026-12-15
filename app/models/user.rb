@@ -4238,7 +4238,18 @@ class User < ApplicationRecord
     home = prefs['home_board'] && prefs['home_board']['id'] && Board.find_by_global_id(prefs['home_board']['id'])
     copy = (home && home.user_id == self.id && home.parent_board_id == original.id) ? home : self.boards.where(parent_board: original).order('id DESC').first
     return false unless copy
-    copy.star!(self, true) unless copy.starred_by?(self)
+    return true if copy.starred_by?(self)
+    # The like saves without post-processing (P8, 2026-12-13): a plain star! save of a copy whose button set
+    # is still queued builds that set inline, and that build walks the copied set once per board (a 9-minute
+    # sign-up job on staging). The set comes from the :slow job copy_for already queued, as for every other
+    # library copy; Board#star still schedules the liked-list update. Same whodunnit as Board#star!.
+    pre_whodunnit = PaperTrail.request.whodunnit
+    begin
+      PaperTrail.request.whodunnit = 'job:star_user'
+      copy.star(self, true).save_without_post_processing
+    ensure
+      PaperTrail.request.whodunnit = pre_whodunnit
+    end
     true
   end
 
