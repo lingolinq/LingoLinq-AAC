@@ -10,9 +10,8 @@ import buttonTracker from './raw_events';
    "between taps": for them nothing is replaced in place (can_switch_in_place), and the new board shows the next time
    they open it.
 
-   The same rule as stage E's utils/board_freshness.js is_quiet / in_place_allowed (PR #1558, not on develop when this
-   was written, 2026-12-13): it reads the same signals. Merge the two into one helper once #1558 lands
-   (docs/task-management/2026-12-13_start-talking-at-once.md). */
+   Stage E's utils/board_freshness.js is_quiet / in_place_allowed (PR #1558) are this rule under their own names, so
+   the whole app has one quiet-moment rule. */
 export var QUIET_MS = 1500;
 
 // The things outside the app state that make a moment not quiet, read through one object so a test can set them.

@@ -32,4 +32,8 @@ passing the page's own `busy` separately, as before.
 ## Progress
 
 - [x] Change and test written.
-- [ ] One Ember build, targeted runs, mutant (old is_quiet without the tour check), lint gate.
+- [x] One Ember build. Filter `/board_freshness|board freshness|home.copy.follow|quiet|start.talking|board-alt|board-detail/i`:
+  424/424, the new test among them.
+- [x] Mutant: `is_quiet` with the old #1558 body (no tour check) in the built bundle: `/board_freshness/i` 25/26, the
+  one failure is the new test. Bundle restored (cmp).
+- [x] `npm run -s lint:js:ci`: new=0.

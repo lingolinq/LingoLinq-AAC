@@ -27,6 +27,7 @@ module('Unit | Route | board pages wire the freshness watcher', function(hooks) 
     stub(signals, 'pressing', function() { return false; });
     stub(signals, 'dialog_open', function() { return false; });
     stub(signals, 'scanning', function() { return false; });
+    stub(signals, 'tour_open', function() { return false; });
     appState = this.owner.lookup('service:app-state');
     stub(appState, 'edit_mode', false);
     stub(appState, 'button_list', []);

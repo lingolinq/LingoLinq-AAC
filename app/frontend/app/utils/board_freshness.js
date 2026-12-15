@@ -1,9 +1,7 @@
 import RSVP from 'rsvp';
 import { owner_gone } from './live_service';
 import { is_set_entry } from './board_set_entry';
-import modal from './modal';
-import scanner from './scanner';
-import buttonTracker from './raw_events';
+import { can_switch_in_place, quiet_now, signals, QUIET_MS } from './quiet_moment';
 
 /* STAGE E: BOARDS STAY CURRENT ACROSS DEVICES (docs/task-management/2026-12-12_board-freshness-root-first.md).
    The board cache (utils/board_detail_cache.js) opens a cached board at once and asks the server in the background which
@@ -19,8 +17,9 @@ import buttonTracker from './raw_events';
       (2 minutes, 4 on Data Saver or 2G), so the board is checked about every gap.
    3. When an answer says the board on screen changed, the page fetches it at the next quiet moment (is_quiet) and puts
       it on screen if the moment is still quiet when the answer arrives: not in edit mode, nothing in the sentence bar,
-      no finger down, no dialog open, no scanning, and no button tapped for QUIET_MS (Traci, 2026-12-12: "only between
-      taps, never while someone is building a sentence"). Fetching at the quiet moment, not at detection, means a
+      no finger down, no dialog open, no guided-tour step showing, no scanning, and no button tapped for QUIET_MS (Traci,
+      2026-12-12: "only between taps, never while someone is building a sentence"). The rule is utils/quiet_moment.js,
+      the one the "Start talking now" follow also uses (PR #1563). Fetching at the quiet moment, not at detection, means a
       held copy can never be older than a save the person made meanwhile (review finding F1). Dwell and switch-scanning
       users get no in-place update at all (Traci, 2026-12-12, F3): a changed board shows the next time they open it or
       hop to it, since the answer already dropped the old copy.
@@ -30,7 +29,8 @@ import buttonTracker from './raw_events';
    every watcher before each test (stopBoardFreshnessWatchers in tests/helpers/jasmine.js). */
 
 export var CHECK_ON_OPEN_MS = 1000;
-export var QUIET_MS = 1500;
+// The one quiet-moment rule and its signals, re-exported under this module's names (tests set `signals` here).
+export { signals, QUIET_MS };
 export var QUIET_RETRY_MS = 1000;
 // The watcher asks this often; the cache throttles real requests to one per gap, so a check lands within gap + TICK_MS
 // of the last answer even when a board open asked in between (a tick timed to the gap could fall just inside the
@@ -42,13 +42,6 @@ export var TICK_MS = 15 * 1000;
 export var timers = {
   set: function(fn, ms) { return setTimeout(fn, ms); },
   clear: function(handle) { clearTimeout(handle); }
-};
-
-// The things outside the app state that make a moment not quiet, read through one object so a test can set them.
-export var signals = {
-  pressing: function() { return !!buttonTracker.buttonDown; }, // a finger or pointer is down on a button
-  dialog_open: function() { return !!(modal.is_open() || modal.board_preview_open()); },
-  scanning: function() { return !!scanner.actively_scanning(); }
 };
 
 // opts (both optional): key, the board about to be served, and transition, the route transition. Only waits when the
@@ -84,19 +77,12 @@ export function check_before_serving(cache, user, has_cached_copy, opts) {
 // Whether this person may have the board on screen replaced at all. Dwell and switch scanning select by holding still or
 // by a timed sweep, so no moment is safely "between taps"; they get the new version on the next open or hop (F3).
 export function in_place_allowed(appState) {
-  if (!appState || typeof appState.get !== 'function') { return false; }
-  return !appState.get('currentUser.preferences.device.dwell') && !appState.get('currentUser.preferences.device.scanning');
+  return can_switch_in_place(appState);
 }
 
 // Whether now is a moment the board on screen may be replaced without disturbing the person using it.
 export function is_quiet(appState, now) {
-  if (!appState || typeof appState.get !== 'function') { return false; }
-  if (appState.get('edit_mode')) { return false; }
-  var list = appState.get('button_list');
-  if (list && list.length > 0) { return false; }
-  if (signals.pressing() || signals.dialog_open() || signals.scanning()) { return false; }
-  var last = appState.get('last_activation') || 0;
-  return (now || Date.now()) - last >= QUIET_MS;
+  return quiet_now(appState, null, now);
 }
 
 var _watchers = [];
