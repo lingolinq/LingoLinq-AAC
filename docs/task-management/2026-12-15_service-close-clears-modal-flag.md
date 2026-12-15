@@ -49,4 +49,10 @@ close; a highlight close keeps the dialog flag.
 
 - [x] Facts, candidates, red test written, fix written (`services/modal.js`: one call on an existing line, the method
   and import at the end, so `.eslint-todo` rows keep their lines).
-- [ ] One build, targeted runs, mutant, lint gate, adversarial review, dev re-run.
+- [x] One Ember build. Filter `/modal|escape|quiet|home.copy|freshness|start.talking|scan|raw.events|copy.board|
+  copying.board|big.button|batch.recording|sign.out.devices|save.waiting|device.settings|translate.dialog|speak.mode.intro/i`:
+  470 tests, 464 pass, 5 skip, 1 todo, 0 fail; the 3 new tests among them.
+- [x] Mutant: the `_clearOpenedThroughUtils()` call removed from the built bundle: `/modal|escape/i` 140/143, the 2
+  failures are the new "Got It" and outlet tests. Bundle restored (cmp).
+- [x] `npm run -s lint:js:ci`: new=0.
+- [ ] Adversarial review; dev re-run after deploy (needs the PR merged to develop).
