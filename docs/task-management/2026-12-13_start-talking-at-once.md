@@ -162,8 +162,9 @@ person waited 25+ minutes with no board, and a duplicate copy is likely.
 
 - If the app is closed before the copy lands, the library board stays the home board (as the trial bar's "Use this
   board" documents); nothing resumes the follow on the next sign-in. Candidate: on load, a home board that is the
-  library starter while the account owns a confirmed copy of it. (Superseded: round 2 M2 added the resume on app load; round 3 limits it to a
-  home board this device marked temporary.)
+  library starter while the account owns a confirmed copy of it. (Partly superseded: round 2 M2 added the resume on app load and round 3 limits
+  it to a home board this device marked temporary. Still open: after a sign-out before the copy lands (sign-out
+  flushes the stash, mark included) or on another device, nothing resumes and the library board stays the home board.)
 - The trial bar's own background copy and the board picker still use the 60 s wait and can start a second copy
   under a backlog (same root cause, different flows; the picker blocks while it waits). Not changed (Rule 16 scope:
   the task was Start talking now); the shared helpers make the trial bar change small.
@@ -425,8 +426,10 @@ Left as follow-ups (reviewer's wording where given):
   control that edits `home_board.level` or `.locale` (`templates/user/preferences.hbs` 99-119), and Clear sets
   `{id: 'none'}`. No change.
 - Low, fixed: the app-state resume test now restores its `findRecord` stub after each test (plain QUnit modules only
-  restore in the shared `beforeEach`, `tests/helpers/ember_helper.js` 596-599, and the leak check does not watch
-  `LingoLinq.store`).
+  restore in jasmine's root `beforeEach`, `tests/helpers/ember_helper.js` 596-599, which runs only for describe/it tests;
+  the leak check watches the `LingoLinq.store` reference but not functions on it).
 - Low, fixed: the two out-of-date passages above are marked superseded.
 - Low, not a defect: `copy-progress` `dismiss(token)` ignores a token it does not own (131-132).
 - Low, accepted follow-up: sync cards stay hidden while the follow holds the quiet copy status.
+- Adversarial check of these verdicts (2026-12-14): none refuted; ship. One Low: the first "superseded" note above
+  overstated (a sign-out flushes the mark); reworded to keep the residual. Also listed in the PR's "Not covered".
