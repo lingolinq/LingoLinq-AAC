@@ -385,3 +385,20 @@ Left as follow-ups (reviewer's wording where given):
      `forget_temporary_home` off, F2 follow `person()` always `opts.user`, F7 `swap` speak-as guard off, F1 Start
      talking now's `mark_temporary_home` off. The tests aimed at each pass on the built asset (run 1 and run 2 above),
      but none of them is shown to fail without its fix.
+
+### Round 3 follow-up: the two items left open
+
+- Cause of the F2 mutant surviving, now verified: record ids are only `'self'` or the real id, and the observer's
+  `person === 'self'` skip drops the `'self'` records under the mutant too, so a self / real-id / self sequence gives one
+  resume either way (not the async-observer guess above; waiting after each set alone did not change the result).
+  The observable difference is a session user held only by the `'self'` record: keyed by the person it resumes, keyed
+  by record id it never does. New test "only the 'self' record loaded: it still resumes, by the person's real id";
+  the first test now also waits (`settled()`) after each set.
+- One more test build (Node 22):
+  - set 1 filter 241/241 pass; callers filter 618 tests, 617 pass, 1 skip, 0 fail (first build of this follow-up);
+  - mutant filter 62/62 pass on the final build.
+- Mutants, built asset, literal replace, restored and `cmp`-checked:
+  - F2 observer keyed on record id: the new test fails (1 of 62).
+  - Set B, 4 failures, one per target: set-as-home `forget_temporary_home` off; follow `person()` always `opts.user`;
+    `swap` speak-as guard off; Start talking now's `mark_temporary_home` off.
+- Lint: eslint on the changed test file clean.

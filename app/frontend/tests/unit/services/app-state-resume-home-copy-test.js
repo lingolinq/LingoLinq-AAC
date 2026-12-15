@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { settled } from '@ember/test-helpers';
 import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
@@ -35,11 +36,36 @@ module('Unit | Service | app-state | resume_home_copy_on_load', function(hooks) 
     try {
       persistence.set('online', true);
       appState.stashes.persist(TEMPORARY_HOME_STASH, { user_id: '1_7', id: '1_100', key: STARTER_BOARD_KEY });
+      // Observers run after the run loop, so wait after each set: three sets in a row would fire the observer once.
       appState.set('sessionUser', record('self'));
+      await settled();
       appState.set('sessionUser', record('1_7'));
+      await settled();
       appState.set('sessionUser', record('self'));
-      await new RSVP.Promise(function(r) { setTimeout(r, 0); });
+      await settled();
       assert.deepEqual(lookups, [STARTER_BOARD_KEY], 'one resume for the person');
+    } finally {
+      appState.stashes.persist(TEMPORARY_HOME_STASH, null);
+      persistence.set('online', was_online);
+    }
+  });
+
+  test("only the 'self' record loaded: it still resumes, by the person's real id", async function(assert) {
+    assert.expect(1);
+    var appState = this.owner.lookup('service:app-state');
+    var persistence = appState.persistence;
+    var was_online = persistence.get('online');
+    var lookups = [];
+    stub(window.LingoLinq.store, 'findRecord', function(type, id) {
+      if (type === 'board') { lookups.push(id); }
+      return RSVP.reject({ error: 'not here' });
+    });
+    try {
+      persistence.set('online', true);
+      appState.stashes.persist(TEMPORARY_HOME_STASH, { user_id: '1_7', id: '1_100', key: STARTER_BOARD_KEY });
+      appState.set('sessionUser', record('self'));
+      await settled();
+      assert.deepEqual(lookups, [STARTER_BOARD_KEY], 'the record keyed self is the same person; keyed by record id it never resumed');
     } finally {
       appState.stashes.persist(TEMPORARY_HOME_STASH, null);
       persistence.set('online', was_online);
