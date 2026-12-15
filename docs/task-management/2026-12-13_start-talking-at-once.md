@@ -402,3 +402,17 @@ Left as follow-ups (reviewer's wording where given):
   - Set B, 4 failures, one per target: set-as-home `forget_temporary_home` off; follow `person()` always `opts.user`;
     `swap` speak-as guard off; Start talking now's `mark_temporary_home` off.
 - Lint: eslint on the changed test file clean.
+
+### Round 3 adversarial review
+
+- Verdict: ship (no Critical or High). The reviewer reran the mutants on the final build and confirmed each claimed one.
+- Low 1, fixed: neither trial-bar change had a test. Added "the tried board is marked as a temporary home until the
+  copy lands" and "speaking as someone else, the landed copy leaves the Speak Mode home alone"
+  (`tests/unit/components/trial-bar-test.js`). Build, `/trial/i` filter: 63 tests, 61 pass, 2 skip (both skips
+  existed before), 0 fail. Mutants: trial bar's `mark_temporary_home` call off fails the first; `adopt_landed_copy`
+  without `me` fails the second.
+- Low 2, follow-up: another device, most likely a supervisor's, picks "Use the Existing Board" on the library starter
+  itself (for example a different level) after this device marked it temporary and before this device reopens; the
+  next load adopts the sign-up copy and the chosen level is lost. Same person's own board, no account mixing.
+  Possible fix: keep `level` and `locale` in the mark and treat a differing home board as deliberate, or reload the
+  user just before the adopt save.
