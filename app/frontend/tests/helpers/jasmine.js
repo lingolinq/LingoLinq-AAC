@@ -678,6 +678,10 @@ function stopAuthSyncPoller() {
   }
 }
 QUnit.hooks.beforeEach(stopAuthSyncPoller);
+// "Start talking now"'s follow of the sign-up copy (app/utils/home_copy_follow.js) polls the copy job and retries the
+// on-screen switch on wall-clock timers; every follow is stopped before each test.
+function stopHomeCopyFollows() { stop_all_follows(); }
+QUnit.hooks.beforeEach(stopHomeCopyFollows);
 // Test-only access, for tests/utils/jasmine_waitsfor-test.js.
 var lateAssertionTesting = {
   pending: function() { return late_assertions.slice(); },
@@ -689,8 +693,9 @@ var lateAssertionTesting = {
 import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
+import { stop_all_follows } from '../../utils/home_copy_follow';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, stopHomeCopyFollows, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.

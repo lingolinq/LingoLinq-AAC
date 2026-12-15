@@ -42,6 +42,10 @@ export default Service.extend({
   // it into words). Null when nothing has been reported. Kept for the drawer's details window (KAN-31).
   detail: null,
 
+  // True for a copy the person did not start from a copy window: "Start talking now"'s own copy of the starter board
+  // (utils/tours/start_talking.js). The drawer keeps it out of Speak Mode, where nothing may cover the board.
+  quiet: false,
+
   // Identifies the current copy job. A job only gets to write its result if it
   // still owns the drawer, so a second copy started while the first one is
   // minimized can't be reported under the wrong board.
@@ -58,7 +62,7 @@ export default Service.extend({
 
   /**
    * Send a running copy to the background drawer.
-   * @param {object} opts - {board_key}
+   * @param {object} opts - {board_key, percent, detail, quiet}
    * @returns {number} token to pass back to complete()/fail()
    */
   minimize(opts) {
@@ -71,6 +75,7 @@ export default Service.extend({
     this.set('board_key', opts.board_key || null);
     this.set('percent', opts.percent == null ? null : opts.percent);
     this.set('detail', opts.detail || null);
+    this.set('quiet', !!opts.quiet);
     this.set('status', 'copying');
     return token;
   },
@@ -102,6 +107,7 @@ export default Service.extend({
     this.set('percent', null);
     this.set('detail', null);
     this.set('copy', copy || null);
+    this.set('quiet', false);
     this.set('status', 'done');
   },
 
@@ -114,6 +120,7 @@ export default Service.extend({
     this.set('percent', null);
     this.set('detail', null);
     this.set('copy', null);
+    this.set('quiet', false);
     this.set('status', 'error');
   },
 
@@ -129,6 +136,7 @@ export default Service.extend({
     this.set('percent', null);
     this.set('detail', null);
     this.set('copy', null);
+    this.set('quiet', false);
     this.set('token', null);
   },
 

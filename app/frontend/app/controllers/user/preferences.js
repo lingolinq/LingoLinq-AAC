@@ -1249,7 +1249,7 @@ export default Controller.extend({
           if(val != origVal) {
             user.set('preferences.' + key, val);
           }
-        } else {
+        } else if(!(key === 'home_board' && same_board_ref(pending[key], orig[key]))) {
           user.set('preferences.' + key, pending[key]);
         }
       }
@@ -1540,3 +1540,11 @@ export default Controller.extend({
 import { record_trust_choice } from '../../utils/trust_choice'; // at the end so the lint baseline rows keep their lines
 
 import { reload_live_user_if_other_record, same_person } from '../../utils/backend_user_id';
+
+/* The home board is written only when it was changed on this page (by id and key, not object identity): the page holds
+   a snapshot of the preferences from when it opened, and the home board can change meanwhile (the sign-up copy
+   replacing the library starter, utils/home_copy_follow.js). Placed last so the ESLint baseline rows keep their lines. */
+function same_board_ref(a, b) {
+  if(!a || !b) { return false; }
+  return (a.id || null) === (b.id || null) && (a.key || null) === (b.key || null);
+}
