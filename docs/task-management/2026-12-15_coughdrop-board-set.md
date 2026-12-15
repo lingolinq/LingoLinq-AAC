@@ -35,3 +35,16 @@ bundle exec rspec spec/lib/converters/coughdrop_set_spec.rb spec/controllers/api
 cd app/frontend
 ./node_modules/.bin/ember test --filter="CoughDrop set"
 ```
+
+## Open Board Format expansion
+
+* CONFIRMED on 751f367be. The board creation templates present a file picker and a separate platform import. The file_selected handler (app/frontend/app/services/content-grabbers.js:486,513,3156-3169) uses lowercase suffixes to select OBF or OBZ, opens the recipient flow, and sends a file to /api/v1/boards/imports. Reuse that path for both files and browser-readable direct file links. Keep the original native picker when the feature is off.
+* CONFIRMED in lib/converters/utils.rb:111-131, lib/converters/lingo_linq.rb:530,644 and app/models/board.rb:705-709. User OBF/OBZ uploads omit the private-copy option. Missing or public settings can publish the import. Use an explicit private import option for these uploads and JSON bundles. A blanket converter change would also affect internal imports. Two tests will exercise a vendor-neutral OBF and a linked OBZ, including a public source and public account default. Removing the option should expose the failure.
+* Direct file links require a browser-readable HTTPS response. Reject redirects and unsupported content and keep the URL out of the server upload. No third-party login is assumed. Users can choose their file locally when the other site restricts downloads. See https://www.openboardformat.org/ (checked 2026-12-15).
+
+## Open Board Format implementation
+
+* The Import boards dialog offers local OBF and OBZ files first. Direct HTTPS file links use a browser request without credentials or redirects and have a 50 MiB limit. The existing upload gets a file, with the same recipient and progress flow. An optional help section explains public home board links. Signed-in CoughDrop users can still export a JSON bundle using the bookmark. No private page URL or third-party OAuth is required for a local file.
+* User-initiated OBF, OBZ and JSON conversions now use private_import at creation and content population, including when the source settings request public visibility. Internal converter callers retain their defaults. This privacy correction also covers the original file chooser while the new dialog flag is off.
+* Before implementation the synthetic standard-file specs reported "2 examples, 2 failures" and the new browser cases reported "tests 4", "fail 4". With the implementation the expanded Rails selection reported "186 examples, 0 failures, 3 pending". The two browser modules reported "tests 13", "pass 13", "fail 0". Tests use synthetic boards and stubbed downloads. Cross-origin availability varies by host. No private account was used.
+

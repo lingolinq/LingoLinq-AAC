@@ -1,6 +1,6 @@
-// Match the JSON bundle importer. Limit bytes while reading, before parsing or uploading.
+import { MAX_BYTES, readBoardData } from './open_board_file';
+
 const MAX_BOARDS = 500;
-const MAX_BYTES = 50 * 1024 * 1024;
 const API = 'https://app.mycoughdrop.com/api/v1/boards/';
 const KEY = /^[a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*$/i;
 const ID = /^\d+_\d+(?:_[a-z0-9]+)?$/i;
@@ -9,38 +9,6 @@ function rootKey(input) {
   const match = String(input).trim().match(/^https:\/\/(?:(?:app|www)\.)?mycoughdrop\.com\/(?:boards?\/)?([^/?#]+\/[^/?#]+)\/?(?:[?#].*)?$/i);
   if (!match || !KEY.test(match[1])) { throw new Error('invalid'); }
   return match[1];
-}
-
-async function readPage(path, request, signal, budget) {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  if (signal?.aborted) { throw new Error('cancelled'); }
-  signal?.addEventListener('abort', cancel);
-  const timer = setTimeout(cancel, 30000);
-  try {
-    const response = await request(API + path, {
-      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      cache: 'no-store', signal: controller.signal
-    });
-    if (response.status === 429) { throw new Error('busy'); }
-    if (!response.ok || !response.body) { throw new Error('unavailable'); }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let json = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (controller.signal.aborted) { throw new Error('cancelled'); }
-      if (done) { break; }
-      budget.remaining -= value.byteLength;
-      if (budget.remaining < 0) { throw new Error('limit'); }
-      json += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(json + decoder.decode());
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', cancel);
-    controller.abort();
-  }
 }
 
 function validate(board) {
@@ -65,7 +33,9 @@ export async function collectSet(input, { signal, progress, request = (...args) 
   for (const path of pending) {
     pending.delete(path);
     if (byKey.has(path) || byId.has(path)) { continue; }
-    const data = await readPage(path, request, signal, budget);
+    const chunks = await readBoardData(API + path, request, signal, budget);
+    const data = JSON.parse(await new Blob(chunks).text());
+    if (signal?.aborted) { throw new Error('cancelled'); }
     const board = data.board;
     validate(board);
     if ((path !== board.key && path !== board.id) || byKey.has(board.key) || byId.has(board.id)) {

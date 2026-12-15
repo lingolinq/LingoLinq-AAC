@@ -1,4 +1,5 @@
 import { collectSet } from '../utils/coughdrop_set';
+import { directBoardUrl, downloadBoard } from '../utils/open_board_file';
 import Component from '@ember/component';
 import EmberObject from '@ember/object';
 import { computed } from '@ember/object';
@@ -119,6 +120,22 @@ export default Component.extend({
     this._super(...arguments);
   },
 
+  importOpenBoard(file) {
+    if (!file || !/\.(obf|obz)$/i.test(file.name)) {
+      this.set('status', { error: i18n.t('open_board_invalid_file', "Choose a board (.obf) or a board set (.obz).") });
+      return;
+    }
+    if (!window.cg?.file_selected) {
+      this.set('status', { error: i18n.t('app_not_ready', "App is not ready. Please try again.") });
+      return;
+    }
+    // Use the standard recipient picker, upload and background progress handling.
+    const name = file.name.replace(/\.(obf|obz)$/i, extension => extension.toLowerCase());
+    const board = name === file.name ? file : new File([file], name, { type: file.type });
+    modalUtil.close(true);
+    window.cg.file_selected('board', [board]);
+  },
+
   uploadBundle(file) {
     var _this = this;
     var cg = window.cg;
@@ -166,16 +183,23 @@ export default Component.extend({
       this.toggleProperty('useFile');
       this.set('status', null);
     },
-    async importCoughdrop(event) {
+    openBoardSelected(event) {
+      const file = event.target.files?.[0];
+      if (file && this.get('urlMode') && !this.get('status.saving')) {
+        this.importOpenBoard(file);
+      }
+    },
+    async importBoardLink(event) {
       event.preventDefault();
       if (!this.get('urlMode') || this.get('status.saving')) { return; }
       const url = event.currentTarget.elements.boardUrl.value;
       const controller = new AbortController();
       this.collection = controller;
       this.set('status', { saving: true, count: 0 });
-      let file;
+      let file, direct;
       try {
-        file = await collectSet(url, {
+        direct = directBoardUrl(url);
+        file = direct ? await downloadBoard(direct, controller.signal) : await collectSet(url, {
           signal: controller.signal,
           progress: count => {
             if (!controller.signal.aborted) { this.set('status.count', count); }
@@ -184,8 +208,12 @@ export default Component.extend({
       } catch (error) {
         if (controller.signal.aborted) { return; }
         let message = i18n.t('coughdrop_set_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, choose the bookmark option below the form. Nothing was uploaded.");
-        if (error.message === 'invalid') {
-          message = i18n.t('coughdrop_set_invalid', "Paste the full CoughDrop link to a board, including https:// and the board name.");
+        if (direct) {
+          message = error.message === 'limit' ?
+            i18n.t('open_board_link_limit', "This file is over 50 MB. Save it to your device and choose the file above.") :
+            i18n.t('open_board_link_failed', "We couldn't open that file. Save the .obf or .obz file to your device and choose it above.");
+        } else if (error.message === 'invalid') {
+          message = i18n.t('open_board_link_invalid', "Paste a direct HTTPS link to an .obf or .obz file, or a public CoughDrop board link.");
         } else if (error.message === 'limit') {
           message = i18n.t('coughdrop_set_limit', "This set exceeds 500 boards or 50 MB. Try a smaller section.");
         } else if (error.message === 'protected') {
@@ -198,7 +226,12 @@ export default Component.extend({
       } finally {
         this.collection = null;
       }
-      if (!controller.signal.aborted && this.get('urlMode')) { this.uploadBundle(file); }
+      if (controller.signal.aborted || !this.get('urlMode')) { return; }
+      if (direct) {
+        this.importOpenBoard(file);
+      } else {
+        this.uploadBundle(file);
+      }
     },
     close() {
       this.collection?.abort();

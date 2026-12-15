@@ -132,7 +132,7 @@ module Converters::ApiJsonBundle
     boards = Converters::LingoLinq.from_external_nested(content, {
       'user' => user,
       'boards' => {},
-      'json_bundle_import' => true
+      'private_import' => true
     }.merge(opts.stringify_keys))
     finalize_imported_boards(boards, bundle[:root])
     boards

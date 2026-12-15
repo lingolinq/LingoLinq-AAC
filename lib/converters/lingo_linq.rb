@@ -526,8 +526,8 @@ module Converters::LingoLinq
     end
     params['grid'] = obj['grid']
     ext_settings = Converters::LingoLinq.ext_attr(obj, 'settings') || {}
-    # JSON migration copies stay private regardless of the source's visibility.
-    params['public'] = !(opts['json_bundle_import'] || ext_settings['private'])
+    # User imports stay private regardless of the source's visibility.
+    params['public'] = !(opts['private_import'] || ext_settings['private'])
     params['home_board'] = ext_settings['home_board'] || false
     params['categories'] = ext_settings['categories'] || []
     params['word_suggestions'] = ext_settings['word_suggestions']
@@ -641,7 +641,7 @@ module Converters::LingoLinq
         params = {}
         params['name'] = obj['name']
         # The placeholder is saved before the content pass, even if that pass fails.
-        params['public'] = false if opts['json_bundle_import']
+        params['public'] = false if opts['private_import']
         board = Board.process_new(params, non_user_params)
       end
       if board
