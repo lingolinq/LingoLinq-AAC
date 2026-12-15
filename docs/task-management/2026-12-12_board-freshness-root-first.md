@@ -383,3 +383,10 @@ Remaining: adversarial review of this fix (run by the parent session), then Trac
   build with that filter). Not caused by the merge (`edit_manager.js` unchanged by it). Fix: the module's `beforeEach`
   stubs `editManager.Button` with `utils/button` (restored by `restoreStubs`). After: `old_copy_gate` alone 17/17; the
   session 4 filter plus `home_copy_follow|communicator welcome` 572/572.
+- Adversarial check of the merge and the test fix: ship. The merge keeps every line of both sides; home-copy (#1563)
+  and stage E write different state and each re-checks the board on screen before acting. The fix sets the same class
+  the app sets (`routes/application.js` -> `appState.setup_controller` -> `editManager.setup`), and the test still
+  fails without the round-3 F-A fix.
+- Follow-up (Low): `utils/quiet_moment.js` (#1563) counts an open guided-tour step as not quiet; `board_freshness.js`
+  `is_quiet` does not, so a freshness redraw can happen under a Speak Mode board-tour step (a tour glitch, no data
+  effect). Merge the two helpers into one, as `quiet_moment.js` 13-15 plans, after this PR lands.
