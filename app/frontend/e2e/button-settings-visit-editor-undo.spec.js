@@ -36,7 +36,9 @@ const test = base.test.extend({
     const onDevice = tabs.pages().find((tab) => tab.url().includes(stamp));
     await Promise.all(tabs.pages().filter((tab) => tab !== onDevice).map((tab) => tab.close()));
     await onDevice.bringToFront();
-    await onDevice.goto('about:blank');
+    // Android Chrome fires no load for about:blank, and once in a run a goto to it never committed; the tab leaves itself.
+    await onDevice.evaluate(() => location.replace('about:blank')).catch(() => {}); // the navigation can cut the call off
+    await expect.poll(() => onDevice.url(), { timeout: 30_000 }).toBe('about:blank');
     const devtools = await tabs.newCDPSession(onDevice);
     await devtools.send('Storage.clearDataForOrigin', { origin: new URL(baseURL).origin, storageTypes: 'all' });
     await devtools.detach();
@@ -60,7 +62,14 @@ test.beforeAll(assertLocalStack);
 
 const modernEdit = (user) => async (page) => {
   await page.goto(`/${user}/board-detail/save-waits/edit`);
-  await expect(page.locator('.md-board-edit-session')).toBeVisible({ timeout: 60_000 });
+  // On a slow device (the Android emulator) the edit route's purchase check runs before the signed-in user has loaded
+  // and shows "Premium Membership Required" (services/app-state.js check_for_needing_purchase, the no-user branch);
+  // the editor opens once it is closed. A person taps Okay.
+  const editor = page.locator('.md-board-edit-session');
+  const okay = page.locator('.modal.in button:visible', { hasText: /^\s*Okay\s*$/ });
+  await expect.poll(async () => (await editor.count()) + (await okay.count()), { timeout: 60_000 }).toBeGreaterThan(0);
+  if (!(await editor.count()) && (await okay.count())) { await okay.first().click(); }
+  await expect(editor).toBeVisible({ timeout: 60_000 });
   // On a phone held upright, a "Larger screen recommended" overlay covers the board until it is dismissed.
   const continueAnyway = page.locator('.md-board-detail-portrait-overlay button:visible', { hasText: 'Continue Anyway' });
   if (await continueAnyway.count()) { await continueAnyway.click(); }
@@ -82,14 +91,25 @@ const VIEWS = [
     async openEdit(page) {
       await page.goto(`/${this.user}/board/save-waits`);
       const editBoard = page.locator('a:visible', { hasText: 'Edit Board' });
-      await expect.poll(async () => (await editBoard.count()) || (await page.evaluate(() => !!window.LingoLinq.appState.get('speak_mode'))),
+      // A phone hides the bar's Edit Board; its board menu (the hamburger, templates/application.hbs) has one.
+      const hamburger = page.locator('.la-board-hamburger:visible');
+      const speaking = () => page.evaluate(() => !!window.LingoLinq.appState.get('speak_mode'));
+      await expect.poll(async () => (await editBoard.count()) || (await hamburger.count() && !(await speaking())) || (await speaking()),
         { timeout: 60_000 }).toBeTruthy();
-      if (!(await editBoard.count())) {
+      if (await speaking()) {
         await page.locator('#identity_button').click();
         await page.locator('.dropdown-menu a', { hasText: 'Exit Speak Mode' }).click();
       }
-      await editBoard.first().click();
-      await expect(page.locator('button.btn-primary', { hasText: /^\s*Save\s*$/ })).toBeVisible({ timeout: 60_000 });
+      await expect.poll(async () => (await editBoard.count()) + (await hamburger.count()), { timeout: 30_000 }).toBeGreaterThan(0);
+      if (await editBoard.count()) {
+        await editBoard.first().click();
+      } else {
+        await hamburger.click();
+        await page.locator('.la-board-mobile-menu button:visible', { hasText: 'Edit Board' }).click();
+      }
+      // In edit mode with its editor (a phone keeps Save behind the toolbar's wrench, so it is not the sign).
+      await page.waitForFunction(() => !!(window.LingoLinq.appState.get('edit_mode') && window.editManager && window.editManager.controller),
+        null, { timeout: 60_000 });
       await expect(page.locator(this.button(4))).toBeVisible({ timeout: 90_000 });
     },
     button: (id) => `.button[data-id="${id}"]`,
