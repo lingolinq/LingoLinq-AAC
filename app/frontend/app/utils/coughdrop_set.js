@@ -11,8 +11,8 @@ function rootKey(input) {
   return match[1];
 }
 
-function validate(board) {
-  if (!board || board.public !== true || board.visibility === 'private' ||
+function validate(board, publicOnly) {
+  if (!board || (publicOnly && (board.public !== true || board.visibility === 'private')) ||
       typeof board.key !== 'string' || typeof board.id !== 'string' ||
       !KEY.test(board.key) || !ID.test(board.id) || !Array.isArray(board.buttons) ||
       !Array.isArray(board.grid?.order)) {
@@ -24,20 +24,37 @@ function validate(board) {
 // Resolve every edge to a member of the bundle. A stale id must never fall back
 // to a similarly named local board in the importer.
 export async function collectSet(input, { signal, progress, request = (...args) => fetch(...args) } = {}) {
-  const root = rootKey(input);
+  const budget = { remaining: MAX_BYTES };
+  return buildSet(rootKey(input), async path => {
+    const chunks = await readBoardData(API + path, request, signal, budget);
+    return JSON.parse(await new Blob(chunks).text());
+  }, { signal, progress, publicOnly: true });
+}
+
+// Only the paired tab can supply private pages. Never send these paths to the public fetcher.
+export async function collectPrivateSet(root, read, { signal, progress }) {
+  if (typeof root !== 'string' || !KEY.test(root)) { throw new Error('invalid'); }
+  let remaining = MAX_BYTES;
+  return buildSet(root, async path => {
+    const data = await read(path);
+    remaining -= new Blob([JSON.stringify(data)]).size;
+    if (remaining < 0) { throw new Error('limit'); }
+    return data;
+  }, { signal, progress, publicOnly: false });
+}
+
+async function buildSet(root, read, { signal, progress, publicOnly }) {
   const pending = new Set([root]);
   const byKey = new Map();
   const byId = new Map();
   const boards = [];
-  const budget = { remaining: MAX_BYTES };
   for (const path of pending) {
     pending.delete(path);
     if (byKey.has(path) || byId.has(path)) { continue; }
-    const chunks = await readBoardData(API + path, request, signal, budget);
-    const data = JSON.parse(await new Blob(chunks).text());
+    const data = await read(path);
     if (signal?.aborted) { throw new Error('cancelled'); }
     const board = data.board;
-    validate(board);
+    validate(board, publicOnly);
     if ((path !== board.key && path !== board.id) || byKey.has(board.key) || byId.has(board.id)) {
       throw new Error('unavailable');
     }

@@ -1,0 +1,190 @@
+import { collectPrivateSet } from './coughdrop_set';
+import i18n from './i18n';
+
+const SOURCE = 'https://app.mycoughdrop.com';
+
+// This function is the bookmark. Keep it independent of Ember, imports and build helpers.
+// No external script is loaded into the signed-in tab. Never read or copy login state.
+export function sendFromBoard(win, destination, labels) {
+  if (win.location.origin !== 'https://app.mycoughdrop.com' || win !== win.top ||
+      win.document.getElementById('ll-transfer')) { return; }
+  const panel = win.document.createElement('div');
+  panel.id = 'll-transfer';
+  panel.setAttribute('role', 'status');
+  panel.style.cssText = 'position:fixed;bottom:1rem;right:1rem;max-width:24rem;padding:1rem;z-index:2147483647;background:Canvas;color:CanvasText;border:2px solid;border-radius:8px;font:16px/1.5 system-ui';
+  win.document.body.appendChild(panel);
+  const match = win.location.pathname.match(/^\/(?:boards?\/)?([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)\/?$/i);
+  let port, timer, finished = false, busy = false, count = 0;
+  const allowed = new Set();
+
+  function stop(message) {
+    if (finished) { return; }
+    finished = true;
+    clearTimeout(timer);
+    win.removeEventListener('message', connect);
+    if (port) { port.close(); }
+    panel.textContent = message;
+    setTimeout(() => panel.remove(), 12000);
+  }
+
+  function fail() {
+    if (finished) { return; }
+    if (port) { port.postMessage({ error: true }); }
+    stop(labels.failed);
+  }
+
+  function read(event) {
+    if (finished) { return; }
+    const request = event.data || {};
+    if (request.done) { stop(labels.done); return; }
+    if (request.cancel) { stop(labels.cancelled); return; }
+    const path = request.path;
+    if (busy || !allowed.delete(path) || count >= 500 || typeof path !== 'string' ||
+        !/^(?:[a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*|\d+_\d+(?:_[a-z0-9]+)?)$/i.test(path)) {
+      fail();
+      return;
+    }
+    busy = true;
+    clearTimeout(timer);
+    timer = setTimeout(fail, 75000);
+    panel.textContent = labels.reading + ' ' + (++count);
+    const api = '/api/v1/boards/' + path;
+    const client = win.persistence || (win.CoughDrop && win.CoughDrop.persistence);
+    Promise.resolve().then(() => {
+      if (client && typeof client.ajax === 'function') { return client.ajax(api, { type: 'GET' }); }
+      return win.fetch(api, { credentials: 'same-origin', redirect: 'error' }).then(response => {
+        if (!response.ok) { throw new Error('unavailable'); }
+        return response.json();
+      });
+    }).then(data => {
+      if (finished) { return; }
+      const board = data.board || data;
+      if (!board || board.protected || (path !== board.key && path !== board.id) || !Array.isArray(board.buttons)) {
+        fail();
+        return;
+      }
+      // Only links found on this user's board can extend the traversal.
+      board.buttons.forEach(button => {
+        const link = button && button.load_board;
+        if (link) { allowed.add(link.key || link.id); }
+      });
+      const copy = {};
+      'id key name locale description grid buttons image_url image_urls sound_urls license home_board categories word_suggestions text_only hide_empty background'.split(' ').forEach(key => {
+        if (board[key] !== undefined) { copy[key] = board[key]; }
+      });
+      busy = false;
+      port.postMessage({ boardData: { board: copy, images: data.images, sounds: data.sounds } });
+    }).catch(fail);
+  }
+
+  function connect(event) {
+    if (finished || event.origin !== destination || event.data !== 'lingolinq:board-import' ||
+        !event.ports || event.ports.length !== 1) { return; }
+    win.removeEventListener('message', connect);
+    port = event.ports[0];
+    port.onmessage = read;
+    port.postMessage({ root: match[1] });
+  }
+  if (!match) { stop(labels.openBoard); return; }
+  allowed.add(match[1]);
+  panel.textContent = labels.connecting;
+  win.addEventListener('message', connect);
+  timer = setTimeout(fail, 75000);
+}
+
+export function transferHref() {
+  const labels = {
+    openBoard: i18n.t('transfer_open_home', "Open your home board, then click Send to LingoLinq again."),
+    connecting: i18n.t('transfer_connecting', "Connecting to LingoLinq. Keep both tabs open."),
+    reading: i18n.t('transfer_reading', "Reading board"),
+    done: i18n.t('transfer_sent', "Boards sent. Return to LingoLinq to see import progress."),
+    cancelled: i18n.t('transfer_cancelled', "Transfer stopped. Return to LingoLinq to try again."),
+    failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
+  };
+  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ')';
+  return 'javascript:' + encodeURIComponent(source);
+}
+
+// Offer a fresh port only to the exact source origin in the tab we opened.
+// A tab opened independently, even at that same origin, never receives an offer.
+export function receiveTransfer({ signal, current, progress }) {
+  const tab = window.open('about:blank', '_blank');
+  if (!tab) { return Promise.reject(new Error('blocked')); }
+  tab.opener = null;
+  tab.location.replace(SOURCE + '/');
+  return new Promise((resolve, reject) => {
+    const offers = new Set();
+    let active, waiting, closed = false, timeout;
+    const valid = () => !closed && !signal.aborted && !tab.closed && current();
+
+    function finish(file) {
+      if (closed) { return; }
+      closed = true;
+      clearInterval(poll);
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', cancel);
+      for (const port of offers) { port.close(); }
+      if (active) {
+        active.postMessage(file ? { done: true } : { cancel: true });
+        active.close();
+      }
+      if (waiting) { waiting.reject(new Error('cancelled')); }
+      if (file) { resolve(file); } else { reject(new Error('unavailable')); }
+    }
+    function cancel() { finish(null); }
+
+    function read(path) {
+      if (!valid()) { throw new Error('cancelled'); }
+      clearTimeout(timeout);
+      timeout = setTimeout(cancel, 60000);
+      return new Promise((resolve, reject) => {
+        waiting = { resolve, reject };
+        active.postMessage({ path });
+      });
+    }
+
+    function offer() {
+      if (!valid()) { cancel(); return; }
+      if (active) { return; }
+      // Keep a few offers alive for messages already in flight.
+      if (offers.size >= 5) {
+        const oldest = offers.values().next().value;
+        oldest.close();
+        offers.delete(oldest);
+      }
+      const { port1, port2 } = new MessageChannel();
+      offers.add(port1);
+      port1.onmessage = event => {
+        if (!valid()) { cancel(); return; }
+        if (active && active !== port1) { return; }
+        const data = event.data || {};
+        if (data.error) { cancel(); return; }
+        if (!active) {
+          active = port1;
+          offers.delete(active);
+          for (const port of offers) { port.close(); }
+          offers.clear();
+          collectPrivateSet(data.root, read, { signal, progress }).then(file => {
+            finish(valid() ? file : null);
+          }, cancel);
+        } else if (waiting && data.boardData) {
+          const pending = waiting;
+          waiting = null;
+          pending.resolve(data.boardData);
+        } else {
+          cancel();
+        }
+      };
+      try {
+        tab.postMessage('lingolinq:board-import', SOURCE, [port2]);
+      } catch {
+        cancel();
+      }
+    }
+
+    const poll = setInterval(offer, 1000);
+    timeout = setTimeout(cancel, 10 * 60 * 1000);
+    signal.addEventListener('abort', cancel);
+    offer();
+  });
+}

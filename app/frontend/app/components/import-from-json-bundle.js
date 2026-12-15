@@ -1,3 +1,5 @@
+import { transferHref, receiveTransfer } from '../utils/private_board_transfer';
+import backend_user_id from '../utils/backend_user_id';
 import { collectSet } from '../utils/coughdrop_set';
 import { directBoardUrl, downloadBoard } from '../utils/open_board_file';
 import Component from '@ember/component';
@@ -15,6 +17,7 @@ import { board_view_route } from '../utils/board_view';
  * Uploads the file to remote storage, then POST /api/v1/boards/from_json_bundle?url=...
  */
 export default Component.extend({
+  session: service('session'),
   persistence: service('persistence'),
   router: service('router'),
   appState: service('app-state'),
@@ -51,6 +54,17 @@ export default Component.extend({
 
     this.set('status', null);
     this.set('fileName', null);
+  },
+
+  transferBookmark: computed(function() {
+    return transferHref();
+  }),
+
+  transferAccount() {
+    const id = backend_user_id(this.get('appState.sessionUser'));
+    return this.get('appState.feature_flags.coughdrop_url_import') &&
+      this.get('session.isAuthenticated') && !this.get('session.as_user_id') &&
+      id && id === this.get('session.user_id') && id === backend_user_id(this.get('appState.currentUser')) ? id : null;
   },
 
   coughdropExportScriptUrl: computed(function() {
@@ -178,6 +192,55 @@ export default Component.extend({
   },
 
   actions: {
+    toggleDownload() {
+      this.toggleProperty('showDownload');
+    },
+    dragTransfer(event) {
+      const href = this.get('transferBookmark');
+      event.dataTransfer.setData('text/uri-list', href);
+      event.dataTransfer.setData('text/plain', href);
+    },
+    explainTransfer(event) {
+      event.preventDefault();
+      modalUtil.notice(i18n.t('transfer_drag_hint', "Drag Send to LingoLinq to your bookmarks bar. Use the bookmark on your CoughDrop home board."));
+    },
+    stopTransfer() {
+      this.collection?.abort();
+      this.set('status', null);
+    },
+    async startTransfer() {
+      if (this.get('status.saving') || !this.get('useFile')) { return; }
+      const owner = this.transferAccount();
+      if (!owner) {
+        this.set('status', { error: i18n.t('transfer_check_account', "Sign in to your own LingoLinq account to transfer boards.") });
+        return;
+      }
+      const controller = new AbortController();
+      this.collection = controller;
+      this.set('status', { saving: true, transfer: true, count: 0 });
+      const current = () => owner === this.transferAccount();
+      let file;
+      try {
+        file = await receiveTransfer({
+          signal: controller.signal, current,
+          progress: count => {
+            if (!controller.signal.aborted) { this.set('status.count', count); }
+          }
+        });
+        if (controller.signal.aborted) { return; }
+        if (!current()) { throw new Error('unavailable'); }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          this.set('status', { error: error.message === 'blocked' ?
+            i18n.t('transfer_popup_blocked', "Your browser blocked the new tab. Allow pop-ups for LingoLinq or use the file option below.") :
+            i18n.t('transfer_incomplete', "The transfer stopped before upload. Check both accounts and try again, or use the file option below.") });
+        }
+        return;
+      } finally {
+        if (this.collection === controller) { this.collection = null; }
+      }
+      this.uploadBundle(file);
+    },
     toggleImportMode() {
       if (this.get('status.saving')) { return; }
       this.toggleProperty('useFile');
@@ -249,7 +312,7 @@ export default Component.extend({
       this.set('selectedFile', file);
     },
     preventBookmarkletClick(event) {
-      event.preventDefault();
+      event?.preventDefault();
       modalUtil.notice(i18n.t('coughdrop_export_drag_help', "Drag this button to your bookmarks bar. Do not click it here — use it on CoughDrop while viewing your home board."));
     },
     dragBookmarklet(event) {
@@ -282,6 +345,7 @@ export default Component.extend({
       }
     },
     importFromJsonBundle() {
+      if (this.get('status.saving')) { return; }
       var _this = this;
       var file = this.get('selectedFile');
       if(!file) {

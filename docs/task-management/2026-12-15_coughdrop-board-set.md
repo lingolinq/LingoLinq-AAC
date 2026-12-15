@@ -48,3 +48,22 @@ cd app/frontend
 * User-initiated OBF, OBZ and JSON conversions now use private_import at creation and content population, including when the source settings request public visibility. Internal converter callers retain their defaults. This privacy correction also covers the original file chooser while the new dialog flag is off.
 * Before implementation the synthetic standard-file specs reported "2 examples, 2 failures" and the new browser cases reported "tests 4", "fail 4". With the implementation the expanded Rails selection reported "186 examples, 0 failures, 3 pending". The two browser modules reported "tests 13", "pass 13", "fail 0". Tests use synthetic boards and stubbed downloads. Cross-origin availability varies by host. No private account was used.
 
+
+## Direct private transfer
+
+* CONFIRMED at bd9f4927c. public/migration/coughdrop-export.js builds a download link with "link.download". The existing import-from-json-bundle.js uploadBundle sends an in-memory file via "blob: file". The /from_json_bundle action ties the upload to @api_user.global_id. A connection between these two browser tabs removes the manual steps without new server credentials or a public board.
+* Use a separate Send to LingoLinq bookmark so older download bookmarks keep their previous behavior. LingoLinq opens a tab, clears its opener and offers a short-lived MessageChannel only to the exact CoughDrop origin. The user activates the bookmark on the desired home board. The bookmark accepts only the installing app's exact origin. Both ends limit reads to reachable boards. Abort before upload if a child is missing, the connection ends or the signed-in account changes. Never transmit either session's credentials.
+* ASSUMED the source browser allows bookmarks and cross-window messaging, and the source app permits the signed-in user to read each linked board. Keep file import available if those conditions fail. Browser API references checked 2026-12-15 at https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage and https://developer.mozilla.org/en-US/docs/Web/API/MessageChannel.
+
+### Implementation and checks
+
+* The Import private boards screen offers a one-time Send to LingoLinq bookmark and an Open CoughDrop button. The latter starts a ten-minute wait and targets the exact new tab. The transfer requires the same signed-in LingoLinq user throughout collection. Use the original file export if a browser blocks the transfer. Older bookmarks still download a file.
+* The bookmark runs locally on the source tab. It sends only board fields and media data over the port. Reads are limited to the selected board and its links. The shared collector checks each page and resolves all links, including cycles, before using the existing private JSON upload. The same 500-board and 50 MiB limits apply. Private pages never use the public URL fetcher. The upload is asynchronous, so the sender directs the user back to LingoLinq to see completion.
+* The initial Chrome run reported "tests 5", "fail 5" with the new controls missing. After implementation, the command below reported "tests 20", "pass 20", "fail 0". The tests include blocked pop-ups, wrong origins, changes of account, unrelated links, missing pages and cancellation. ESLint and ember-template-lint passed. Template lint initially rejected buttons inside details, so the fallback uses a disclosure button.
+* A production-mode build reported "Built project successfully". In a separate two-tab Chrome check, the packaged sender and receiver modules ran with intercepted requests, stubbed translations and synthetic board data. Result was "PASS two isolated tabs, opener null, compiled bookmark, 2 private cyclic boards". The test exercised the bookmark URL, not a manual drag into a bookmark bar or an actual signed-in account. The existing upload was stubbed in integration tests. Compatibility with live private board reads, media and browser restrictions is unverified.
+
+```sh
+cd app/frontend
+./node_modules/.bin/ember test --filter="/CoughDrop set|Open Board import|Private transfer/i"
+./node_modules/.bin/ember build --environment=production
+```
