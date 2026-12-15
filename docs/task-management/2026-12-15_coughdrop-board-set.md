@@ -27,3 +27,11 @@
 * The lookup correction and the initial privacy checks above are resolved. Both the link collector and signed-in file option go through the same authenticated JSON upload. The server passes public=false on creation and ignores public source visibility when populating content.
 * The new controller and converter specs reported "5 examples, 0 failures" with a disposable PostgreSQL cluster and no external upload settings. The browser run reported "tests 9", "pass 9", "skip 0", "fail 0". Targeted lint passed. An isolated simulation of the bookmark returned two private, cyclically linked boards. No live private account, production upload or deployment was used.
 * The wider Rails run first failed to launch node in the OBF color converter. After adding the pinned Node 22 to the runner PATH, the same selection reported "165 examples, 0 failures, 3 pending" before adding the both-flags-off case. The three pending examples were already marked not implemented.
+
+* Final verification on 8e7d09bfd used the same disposable database runner. Removing just the initial flag in the snapshot gave first_saves [true, true, true]. Restoring it and removing just the content override failed board.reload.public. After restoring both, the run below reported "166 examples, 0 failures, 3 pending". Tested files matched the worktree byte for byte.
+
+```sh
+bundle exec rspec spec/lib/converters/coughdrop_set_spec.rb spec/controllers/api/coughdrop_import_spec.rb spec/lib/converters/api_json_bundle_spec.rb spec/lib/converters/lingo_linq_spec.rb spec/lib/feature_flags_spec.rb spec/controllers/api/boards_controller_spec.rb:2786 spec/models/board_spec.rb:3432
+cd app/frontend
+./node_modules/.bin/ember test --filter="CoughDrop set"
+```
