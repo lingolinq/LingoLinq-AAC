@@ -19,8 +19,10 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     this.owner.register('service:persistence', Service.extend({}));
     var context = this;
     context.sent = [];
-    this.owner.lookup('service:persistence').ajax = function(url) {
+    context.messages = [];
+    this.owner.lookup('service:persistence').ajax = function(url, opts) {
       context.sent.push(url);
+      if (opts && typeof opts.data === 'string') { context.messages.push(JSON.parse(opts.data).message); }
       return RSVP.resolve({});
     };
     stub(modal, 'success', function() { });
@@ -185,11 +187,32 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
     await click(sendButton(this.element));
     assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.strictEqual(this.messages[0].general_feedback, 'This is long enough to send.', 'with the main box text');
+    assert.strictEqual(this.messages[0].workflow_context, 'Trying Speak Mode.', 'and the "What were you trying to do?" text');
     assert.false(context.get('open'), 'the drawer closed');
 
     context.set('open', true);
     await settled();
     assert.strictEqual(this.element.querySelector('#beta_general').value, '', 'the main box is empty');
     assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, '', 'the "What were you trying to do?" box is empty');
+  });
+
+  // Clearing the boxes after a send now reaches the screen, so text typed while the send was running would be erased
+  // without being sent. The boxes are read-only while it runs.
+  test('the text boxes cannot be typed in while the feedback is sending', async function(assert) {
+    var answer = RSVP.defer();
+    this.owner.lookup('service:persistence').ajax = function() { return answer.promise; };
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    var element = this.element;
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
+    assert.true(element.querySelector('#beta_general').readOnly, 'the main box is read-only');
+    assert.true(element.querySelector('#beta_workflow_context').readOnly, 'so is the "What were you trying to do?" box');
+    answer.resolve({});
+    await clicking;
+    assert.false(element.querySelector('#beta_general').readOnly, 'they can be typed in again after the send');
+    assert.false(element.querySelector('#beta_workflow_context').readOnly);
   });
 });

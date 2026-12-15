@@ -63,7 +63,7 @@
       {{#if this.text_note}}
         <div class="md-modal-field">
           <label for="note" class="md-modal-label">{{t "Note" key="note"}}</label>
-          <textarea class="form-control md-record-note-textarea" id="note" rows={{this.note_rows}} {{on "input" (set-field this "note")}}>{{this.note}}</textarea>
+          <textarea class="form-control md-record-note-textarea" id="note" rows={{this.note_rows}} value={{this.note}} {{on "input" (set-field this "note")}}></textarea>
         </div>
         {{#if this.model.external_device}}
           <div class="md-modal-field">
