@@ -5519,12 +5519,14 @@ export default Service.extend({
   },
   /* "Start talking now" left the library starter as the home board when the app closed before the sign-up copy landed
      (P11): once per signed-in person, when their user record loads, resume that follow (utils/tours/start_talking.js
-     resume_home_copy, a no-op unless the home board is the library starter). Placed last for the ESLint baseline. */
+     resume_home_copy, a no-op unless the home board is the library starter). Placed last for the ESLint baseline.
+     Once per PERSON, not per record (round 3, F2): the session user is set to the record keyed 'self' and to the one
+     keyed by the real id (utils/backend_user_id.js), and refresh_session_user sets it again. */
   resume_home_copy_on_load: observer('sessionUser', function() {
     var user = this.get('sessionUser');
-    var id = user && user.get && user.get('id');
-    if(!id || this._home_copy_resumed_for === id) { return; }
-    this._home_copy_resumed_for = id;
+    var person = user && backend_user_id(user);
+    if(!person || person === 'self' || this._home_copy_resumed_for === person) { return; }
+    this._home_copy_resumed_for = person;
     var owner = getOwner(this);
     resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
   })

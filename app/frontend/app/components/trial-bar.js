@@ -10,7 +10,7 @@ import { basic_try_for, clear_basic_try, after_pick_for_other } from '../utils/b
 import { preload_board_images } from '../utils/board_preview_warmer';
 import { same_person } from '../utils/backend_user_id';
 import { picker_return_args, return_to_picker } from '../utils/board_picker_trials';
-import { home_copy_superseded, adopt_landed_copy } from '../utils/home_copy_follow';
+import { home_copy_superseded, adopt_landed_copy, mark_temporary_home } from '../utils/home_copy_follow';
 
 /**
  * THE TRIAL BAR (2026-10-12). Requested: "Trying a board shows a trial bar, and 'Use this board' opens
@@ -157,12 +157,13 @@ export default Component.extend({
       return RSVP.resolve(_this.saveHome(me, b, locale)).then(function() {
         _this._endTrial();
         appState.set('home_copy_pending', spot);
+        mark_temporary_home(_this.get('stashes'), me, spot); // temporary until the copy lands (utils/home_copy_follow.js)
         modal.success(i18n.t('trial_bar_now_home', "%{board} is now your home board.", { board: name }));
         appState.home_in_speak_mode({ user: me, force_board_state: spot });
         var startedAt = new Date();
         var superseded = function() { return home_copy_superseded(appState, spot); };
         return _this.copyAsHome(b, me, locale, { isCancelled: superseded }).then(finishPick).then(function(home) {
-          adopt_landed_copy(appState, _this.get('stashes'), spot, home);
+          adopt_landed_copy(appState, _this.get('stashes'), spot, home, me);
         }, function(err) {
           if(err && err.cancelled) {
             var ids = err.new_board_ids || [];

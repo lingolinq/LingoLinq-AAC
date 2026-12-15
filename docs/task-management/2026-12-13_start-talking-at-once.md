@@ -271,3 +271,117 @@ app-state hook itself (resume_home_copy is tested directly; the one-per-user obs
 - Self-inflicted error (Rule #0.13 count: 1): the build was started before the third lint pass had finished; the
   finding was in a new test's assertion form, fixed during the build, and the built `tests.js` was checked to contain
   the fixed form.
+
+## Round 3 (2026-12-13): fixes for the adversarial review of e04f31433
+
+Each finding was re-checked at source before any change.
+
+- **F1 [High], a deliberate library-starter home was swapped to the copy on the next load.** CONFIRMED:
+  `resume_home_copy` (`start_talking.js` 173-195 at e04f31433) acted on any home board whose key is
+  `STARTER_BOARD_KEY`; Set Home Board's "Use the Existing Board" (`components/set-as-home.hbs:59` ->
+  `set-as-home.js` `set_as_home`, 192-216) stores the same `{id, key}` plus `level` and `locale` on purpose; every
+  account owns a sign-up copy, so the adopt branch found it and saved the copy as home (level lost).
+  Fix: a durable mark that a home board is temporary, `utils/home_copy_follow.js` `mark_temporary_home` /
+  `is_temporary_home` / `clear_temporary_home` / `forget_temporary_home`. Written by the two temporary saves: "Start
+  talking now" on the library board (`speak_on_library_board`) and the trial bar's "Use this board" for yourself
+  (`components/trial-bar.js`, which shares `adopt_landed_copy`). The resume requires it (before both the follow and the
+  adopt branches). Cleared: on adopt (`adopt_landed_copy`, only a mark for that board, so a newer temporary choice keeps
+  its own); on a deliberate own home choice in Set Home Board (`_home_saved` for `target.own`, both "Use the Existing
+  Board" and the copy button), which also clears `home_copy_pending` so a running follow is superseded; when the
+  resume finds this person's home board is another board (lazy clear; a mark naming someone else is left); and at
+  sign-out, where `services/session.js` 872 (`invalidate`) runs `stashes.flush()` (or `flush(null, 'auth_')`), which
+  removes every stash key except `usage_log` and `auth_*` (`utils/_stashes.js` 179-205). Sign-out has no new code and
+  no new test: it is the existing flush, CONFIRMED by reading.
+  **Where the mark lives, and why:** the device stash (`stashes.persist('temporary_home', {user_id, id, key})`),
+  keyed by the backend user id (`backend_user_id`, so the 'self' record and the real-id record match). It survives a
+  reload: `stashes.setup` reads every `lingolinqStash-` key back from localStorage (`_stashes.js` 90-99). A server
+  field was not used: it needs a backend change (a user setting, its serializer, the preferences whitelist) for a
+  marker that only this device's follow ever acts on. Consequence (device-local, accepted): another device does not
+  resume. Its home board stays the library board until the first device adopts the copy and saves it; after that the
+  server home is the copy everywhere.
+  Not covered (residual, listed below): "Use the Existing Board" for the library starter made on ANOTHER device while
+  this device still holds its mark (the server home looks the same, so this device's next load still adopts); and
+  `controllers/set-as-home.js` (the pre-conversion controller of the converted `set-as-home` modal,
+  `components/modal-container.js` convertedModals) does not clear the mark. `controllers/application.js` `setAsHome`
+  saves directly only when the board's owner is the user (`needs_confirmation`, 1012, and 1033), so it never writes the
+  library starter for a normal account; it opens the same `set-as-home` dialog otherwise.
+- **F2 [Medium], once per record, not per person.** CONFIRMED: the guard keyed on `user.get('id')` (`app-state.js`
+  5523-5530 at e04f31433); `find_user` sets `sessionUser` to the 'self' record (`findRecord('user', 'self')`, 466-477)
+  and on a session id mismatch to the real-id record (500-542); `refresh_session_user` (2288-2305) sets the 'self'
+  record again. The serializer gives the 'self' record `_actual_id` (`serializers/application.js` 52-56), so
+  `backend_user_id` names the person on both. Fix: the guard keys on `backend_user_id(user)` (skips an unknown or
+  'self'-only id), and the follow reads and saves `person()`: `appState.currentUser` when it is a different record of
+  the same person (`same_person`), else `opts.user` (`home_moved`, the `copyAsHome` save, `discardCopy`,
+  `adopt_landed_copy`). `set_current_user` (2737-2770) re-points currentUser at each new sessionUser outside a
+  speak-as session, so currentUser is the newest record. Claim limited to what is tested: the observer fires one resume
+  for 'self', real id, 'self'; the follow saves on, and reads the moved home from, the live record.
+- **F6 [Low], valet sessions.** CONFIRMED: `app/models/user.rb` 56-57 gives a valet session on its own user
+  `view_existence, view_detailed, view_word_map, model` and no `edit`; `users#show` sends `permissions` for the API user
+  (`users_controller.rb` 25). Fix: the resume returns 'none' when the record carries `permissions` without `edit`. A
+  record with no `permissions` at all is not skipped (every server answer carries them; an unknown is not treated as a
+  valet).
+- **F7 [Low], speak-as.** CONFIRMED: `adopt_landed_copy` persisted `root_board_state` and `swap` jumped with no check of
+  who Speak Mode speaks as (`home_copy_follow.js` 74-78, 125-128 at e04f31433). Fix: `speaking_as_other(appState,
+  user)` (Speak Mode on with a `speakModeUser` whose backend id differs; unknown ids never count as other): then
+  `adopt_landed_copy` leaves `root_board_state` alone (the marker and the mark are still cleared: the copy IS this
+  person's home board) and `swap` ends 'landed' without a jump. The trial bar passes its `me`.
+- **F3, F4, F5: not fixed (follow-ups).** F3 (the resume adopting an errored job's half copy when the fresh copy does not
+  land) could ride on the mark (record 'errored'), but a fresh copy at load after a session that already started one
+  can make a second copy, so it is not small: left. F4 (the cap fallback reusing a pre-relink root; jobs that never
+  start; the cap clock restarting per load) and F5 (L2 duplicating a complete tree after a late errored end): left,
+  in the reviewer's wording, below.
+
+**Test specification changes (Rule #0.14), all in tests this branch created (not on origin/develop):**
+`tests/unit/utils/tours/home-welcome-buttons-test.js` `resumeDeps` now gives the resume a device stash holding the
+temporary mark for the person (`mark: false` leaves it out). So "M2 resume: the copy job is still running: followed"
+and "M2 resume: the job is done and they own its copy: adopted" now pass only WITH the mark: their old form (resume on
+any library-starter home) encoded F1's bug. Their assertions are unchanged. No other existing test changed.
+
+New tests: home_copy_follow 4 (F1 adopt clears / keeps a newer mark; the mark's person and board rules and
+`forget_temporary_home`; F2 live record saved and read; F7 speak-as and its control), communicator welcome 5 (F1 no
+mark -> nothing in both branches, another person's mark; with the mark both branches resume; lazy clear, and a foreign
+mark kept; Start talking now writes the mark, a ready copy writes none; F6 valet skipped, edit resumes), set-as-home
+forgets a temporary home board 2 (new file: own choice clears mark and session marker; a supervisee's keeps them),
+app-state resume_home_copy_on_load 1 (new file: 'self', real id, 'self' -> one resume).
+
+Left as follow-ups (reviewer's wording where given):
+- F3: "resume adopting an errored job's half copy when the fresh copy does not land".
+- F4: "cap fallback reusing a pre-relink root; jobs that never start; cap clock restarts per load".
+- F5: "L2 duplicating a complete tree after a late errored end".
+- The mark is device-local: a deliberate "Use the Existing Board" for the library starter on another device is not
+  seen by this device's mark; `controllers/set-as-home.js` (superseded by the component) does not clear it.
+- The F2 guard runs once per person on the FIRST record seen; if that is a stale stored record, its home and
+  `pending_signup_copies` decide (ASSUMED rare; not verified on a device), and a stale "home is another board" clears
+  the mark (the home board then simply stays the library board, as before round 2).
+
+### Round 3 results
+
+- Order: the fix code and the tests were written in the same session; "red" is shown by the mutants on the one built
+  asset (feedback_ember_build_once_at_end), not by a pre-fix build.
+- Lint: `npm run -s lint:js:ci` new=0 under Node 22 (one `qunit/require-expect` and one
+  `no-assert-logical-expression` in the new tests were fixed before the build). No `.hbs` changed.
+- One test build (Node 22), targeted timing-strict runs (`[timing-strict] on`):
+  - the round-2 set 1 filter (`/home_copy_follow|communicator welcome|copy-progress|...|poller/i`): 241/241 pass
+    (round 2: 232; +9 new). By name: home_copy_follow 24 (20 + 4 new), communicator welcome 34 (29 + 5 new),
+    board-copy strict 5, preferences home board 2, copy-progress-drawer quiet 2, trial-bar 25.
+  - the round-2 callers filter (`/starter|assign|home-board|...|vocal flair/i`): 618 tests, 617 pass, 1 skip, 0 fail
+    (round 2: 613; +3 new). New by name: set-as-home forgets a temporary home board 2, app-state
+    resume_home_copy_on_load 1.
+- Mutant set A on the built asset (literal replace, exactly one match each, restored and `cmp`-checked), filter
+  `/home_copy_follow|communicator welcome|set-as-home forgets|resume_home_copy_on_load/i` (61 tests): 4 fail.
+  - F1 resume mark gate off -> "F1 resume: ... left alone, in both branches" fails.
+  - F1 adopt's `clear_temporary_home` off -> "F1: adopting the copy clears the temporary mark" fails.
+  - F6 valet skip off -> "F6 resume: ... (a valet login) is skipped" fails.
+  - F7 `adopt_landed_copy` speak-as guard off -> "F7: in a speak-as session ..." fails.
+  - **F2 observer keyed on `user.get('id')` again -> NO test failed.** The app-state test sets `sessionUser` three
+    times in a row with no wait between them; the observer most likely runs once for the last record (async
+    observers), so the test passes either way. ASSUMED cause, not verified. The F2 guard change itself is in the code,
+    but this test does not prove it.
+- **Stopped here under Rule #0.13** (self-inflicted errors: round 2's build-before-lint, and this non-discriminating
+  test). Not done:
+  1. Fix `tests/unit/services/app-state-resume-home-copy-test.js`: wait (a `setTimeout(0)` / `settled()`) after EACH
+     `appState.set('sessionUser', ...)`, then rebuild once and re-run the F2 observer mutant.
+  2. Mutant set B was never run (script `mutate3.py` set B in the session scratchpad, not in the repo): F1 set-as-home
+     `forget_temporary_home` off, F2 follow `person()` always `opts.user`, F7 `swap` speak-as guard off, F1 Start
+     talking now's `mark_temporary_home` off. The tests aimed at each pass on the built asset (run 1 and run 2 above),
+     but none of them is shown to fail without its fix.

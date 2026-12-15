@@ -357,6 +357,12 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     assert.deepEqual(g.calls.errors, ["Vocal Flair 60 is your home board, but your own copy of it couldn't be made. You can copy it later from Boards."], 'online: reported');
   });
 
+  // A device stash, as utils/_stashes.js keeps it (get / persist).
+  function fakeStashes(mark) {
+    return { data: { temporary_home: mark }, get: function(k) { return this.data[k]; }, persist: function(k, v) { this.data[k] = v; } };
+  }
+  /* ROUND 3 (F1): the resume needs this device's mark that the home board is temporary, so by default the fixture
+     carries the mark that "Start talking now" writes; `mark: false` leaves it out, as after a deliberate choice. */
   function resumeDeps(over) {
     over = over || {};
     var d = pendingCopy(deps(false));
@@ -364,6 +370,7 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     if (!over.pending) { d.user.set('pending_signup_copies', {}); }
     d.calls.lookups = [];
     d.opts.user = d.user;
+    d.opts.stashes = fakeStashes(over.mark === false ? null : (over.mark || { user_id: '1_7', id: '1_100', key: STARTER_BOARD_KEY }));
     d.opts.findCopy = function(b, u) { d.calls.lookups.push([b.get('key'), u.get('user_name')]); return Promise.resolve(over.copy === false ? null : EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' })); };
     return d;
   }
@@ -412,5 +419,57 @@ module('Unit | Utility | tours | communicator welcome', function(hooks) {
     failing.opts.findCopy = function() { return Promise.reject({ offline: true }); };
     assert.strictEqual(await resume_home_copy(failing.opts), 'none', 'a failed lookup: nothing this time');
     assert.deepEqual(off.calls.follows.concat(as.calls.follows, already.calls.follows, failing.calls.follows), []);
+  });
+  /* ROUND 3 (docs/task-management/2026-12-13_start-talking-at-once.md, "Round 3"). */
+  test('F1 resume: a library starter home chosen on purpose (no temporary mark) is left alone, in both branches', async function(assert) {
+    var running = resumeDeps({ pending: true, mark: false });
+    assert.strictEqual(await resume_home_copy(running.opts), 'none', 'copy job running: not followed');
+    var done = resumeDeps({ mark: false });
+    assert.strictEqual(await resume_home_copy(done.opts), 'none', 'copy owned: not adopted');
+    assert.deepEqual(done.calls.lookups, [], 'not even looked for');
+    var other = resumeDeps({ pending: true, mark: { user_id: '1_8', id: '1_100', key: STARTER_BOARD_KEY } });
+    assert.strictEqual(await resume_home_copy(other.opts), 'none', "another person's mark on this device");
+    assert.deepEqual(running.calls.follows.concat(done.calls.follows, other.calls.follows), [], 'nothing followed');
+    assert.deepEqual([running, done, other].map(function(x) { return x.calls.set.home_copy_pending || null; }), [null, null, null], 'no session marker');
+  });
+
+  test('F1 resume: with the temporary mark for this person it resumes, in both branches', async function(assert) {
+    var running = resumeDeps({ pending: true });
+    assert.strictEqual(await resume_home_copy(running.opts), 'follow');
+    var done = resumeDeps({});
+    assert.strictEqual(await resume_home_copy(done.opts), 'adopt');
+    assert.strictEqual(running.calls.follows.length + done.calls.follows.length, 2);
+  });
+
+  test('F1: the mark is cleared once the home board is another board', async function(assert) {
+    var d = resumeDeps({ home: { id: '1_5', key: 'aiden/my-board' } });
+    assert.strictEqual(await resume_home_copy(d.opts), 'none');
+    assert.strictEqual(d.opts.stashes.data.temporary_home, null, 'a later deliberate library-starter choice is not read as temporary');
+    var theirs = { user_id: '1_8', id: '1_100', key: STARTER_BOARD_KEY };
+    var e = resumeDeps({ home: { id: '1_5', key: 'aiden/my-board' }, mark: theirs });
+    await resume_home_copy(e.opts);
+    assert.deepEqual(e.opts.stashes.data.temporary_home, theirs, "another person's mark is theirs to keep");
+  });
+
+  test('F1: Start talking now on the library board writes the mark for this person; a ready copy writes none', async function(assert) {
+    var d = pendingCopy(deps(false));
+    d.opts.stashes = fakeStashes(null);
+    await start_talking_now(d.opts);
+    assert.deepEqual(d.opts.stashes.data.temporary_home, { user_id: '1_7', id: '1_100', key: STARTER_BOARD_KEY });
+    var r = pendingCopy(deps(false));
+    r.user.set('pending_signup_copies', {});
+    r.opts.stashes = fakeStashes(null);
+    await start_talking_now(r.opts);
+    assert.strictEqual(r.opts.stashes.data.temporary_home, null, 'their own copy is the home board: nothing temporary');
+  });
+
+  test('F6 resume: a session that cannot edit the user (a valet login) is skipped', async function(assert) {
+    var valet = resumeDeps({ pending: true });
+    valet.user.set('permissions', { view_existence: true, view_detailed: true, model: true });
+    assert.strictEqual(await resume_home_copy(valet.opts), 'none', 'no edit permission');
+    assert.deepEqual(valet.calls.follows, [], 'no follow, so no "couldn\'t be made" error');
+    var own = resumeDeps({ pending: true });
+    own.user.set('permissions', { view_detailed: true, edit: true });
+    assert.strictEqual(await resume_home_copy(own.opts), 'follow', 'with edit permission it resumes');
   });
 });

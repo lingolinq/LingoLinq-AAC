@@ -3,6 +3,7 @@ import progress_tracker from './progress_tracker';
 import { owner_gone } from './live_service';
 import { copy_or_reuse_as_home, discard_cancelled_copy, signed_in_user_id } from './board-copy';
 import { can_switch_in_place, quiet_now } from './quiet_moment';
+import backend_user_id, { same_person } from './backend_user_id';
 
 /* A HOME BOARD THAT IS THE LIBRARY BOARD UNTIL THE PERSON'S OWN COPY LANDS.
 
@@ -71,10 +72,65 @@ export function home_copy_superseded(appState, spot) {
   return !pending || pending.key !== spot.key;
 }
 
-export function adopt_landed_copy(appState, stashes, spot, home) {
+/* `user` (optional): whose copy landed. In a speak-as session (a supervisor speaking as a communicator,
+   `speakModeUser`) the Speak Mode home belongs to that other person, so it is left alone (P11 round 3, F7). */
+export function adopt_landed_copy(appState, stashes, spot, home, user) {
   if (!home_copy_superseded(appState, spot)) { appState.set('home_copy_pending', null); }
+  clear_temporary_home(stashes, spot);
+  if (user && speaking_as_other(appState, user)) { return; }
   var root = stashes && stashes.get('root_board_state');
   if (home && root && root.key === spot.key) { stashes.persist('root_board_state', { id: home.get('id'), key: home.get('key') }); }
+}
+
+// Speak Mode is speaking as someone other than `user` (a speak-as session). Unknown ids never count as "other".
+export function speaking_as_other(appState, user) {
+  var speaker = appState.get('speak_mode') && appState.get('speakModeUser');
+  if (!speaker) { return false; }
+  var me = appState.get('sessionUser');
+  return !!(backend_user_id(speaker) && backend_user_id(user)) && !same_person(speaker, user, me);
+}
+
+/* THE DURABLE MARK THAT A HOME BOARD IS TEMPORARY (P11 round 3, F1). A home board equal to the library starter is
+   not, by itself, a temporary one: Set Home Board's "Use the Existing Board" (components/set-as-home.js) stores the
+   same {id, key} on purpose. So the two temporary saves ("Start talking now" on the library board, and the trial
+   bar's "Use this board" for yourself) write this mark, and the resume on app load (utils/tours/start_talking.js
+   resume_home_copy) acts only when it is there. It lives in the device stash (`stashes.persist`, which survives a
+   reload; utils/_stashes.js setup reads every stored key back), keyed by the person's backend id:
+   { user_id, id, key }. Cleared when the copy is adopted (adopt_landed_copy), when the person deliberately chooses a
+   home board (forget_temporary_home, components/set-as-home.js), when the resume finds the home board is another
+   board, and at sign-out (services/session.js invalidate flushes the whole stash). Device-local: another device
+   does not resume; its home board stays the library board until this device adopts the copy and saves it. */
+export var TEMPORARY_HOME_STASH = 'temporary_home';
+
+export function mark_temporary_home(stashes, user, spot) {
+  var person = backend_user_id(user);
+  if (!stashes || typeof stashes.persist !== 'function' || !spot || !person || person === 'self') { return; }
+  stashes.persist(TEMPORARY_HOME_STASH, { user_id: person, id: spot.id, key: spot.key });
+}
+
+function temporary_mark(stashes) {
+  return (stashes && typeof stashes.get === 'function' && stashes.get(TEMPORARY_HOME_STASH)) || null;
+}
+
+// The mark names this person and this home board (by key).
+export function is_temporary_home(stashes, user, home) {
+  var mark = temporary_mark(stashes);
+  var person = backend_user_id(user);
+  return !!(mark && home && person && mark.user_id === person && mark.key === home.key);
+}
+
+// Clears the mark; with `spot`, only a mark for that board (a newer temporary choice keeps its own).
+export function clear_temporary_home(stashes, spot) {
+  var mark = temporary_mark(stashes);
+  if (!mark || (spot && mark.key !== spot.key)) { return; }
+  stashes.persist(TEMPORARY_HOME_STASH, null);
+}
+
+/* The person chose a home board themself: no temporary home is pending any more, on this device (the mark) or in
+   this session (`home_copy_pending`, so a running follow is superseded and saves nothing). */
+export function forget_temporary_home(appState, stashes) {
+  if (appState && appState.get && appState.get('home_copy_pending')) { appState.set('home_copy_pending', null); }
+  clear_temporary_home(stashes);
 }
 
 var _follows = [];
@@ -107,8 +163,16 @@ export function follow_signup_copy(opts) {
     settle(outcome);
   };
   follow.stop = function() { end('stopped'); };
+  /* The live record of the person (P11 round 3, F2): the session user can be held by a record keyed 'self' and by one
+     keyed by the real id (utils/backend_user_id.js), and app state's currentUser is the one the app reads and saves
+     (Preferences included). So the follow reads and saves currentUser when it is the same person, else opts.user. */
+  var person = function() {
+    var live = appState.get('currentUser');
+    return (live && live !== opts.user && same_person(live, opts.user, appState.get('sessionUser'))) ? live : opts.user;
+  };
   var home_moved = function() {
-    var home = opts.user && opts.user.get && opts.user.get('preferences.home_board');
+    var who = person();
+    var home = who && who.get && who.get('preferences.home_board');
     return !home || home.key !== spot.key;
   };
   var started_for = signed_in_user_id();
@@ -122,7 +186,7 @@ export function follow_signup_copy(opts) {
     follow.timer = null;
     if (follow.stopped) { return; }
     if (owner_gone(appState)) { return end('stopped'); }
-    var on_screen = appState.get('speak_mode') && appState.get('currentBoardState.key') === spot.key;
+    var on_screen = appState.get('speak_mode') && appState.get('currentBoardState.key') === spot.key && !speaking_as_other(appState, person());
     if (!on_screen || !can_switch_in_place(appState)) { return end('landed'); }
     if (!quiet_now(appState, opts.busy)) { follow.timer = timers.set(function() { swap(home); }, SWAP_RETRY_MS); return; }
     appState.jump_to_root_board();
@@ -136,16 +200,17 @@ export function follow_signup_copy(opts) {
     if (cancelled()) { return end('cancelled'); }
     var started_at = new Date();
     var copy_opts = { isCancelled: cancelled, strict_lookup: true, fresh: how === 'errored' };
-    RSVP.resolve(copyAsHome(opts.board, opts.user, opts.locale, copy_opts)).then(function(home) {
+    var who = person();
+    RSVP.resolve(copyAsHome(opts.board, who, opts.locale, copy_opts)).then(function(home) {
       if (follow.stopped) { return; }
-      adopt_landed_copy(appState, stashes, spot, home);
+      adopt_landed_copy(appState, stashes, spot, home, who);
       call('onLanded', home);
       swap(home);
     }, function(err) {
       if (follow.stopped) { return; }
       if (err && err.cancelled) {
         var ids = err.new_board_ids || [];
-        if (ids.length) { RSVP.resolve(discardCopy(ids, opts.user, started_at, err.board, err.session_user_id)).then(null, function() {}); }
+        if (ids.length) { RSVP.resolve(discardCopy(ids, who, started_at, err.board, err.session_user_id)).then(null, function() {}); }
         return end('cancelled');
       }
       // The lookup failed (offline, a server error): ask again rather than copy (copy_or_reuse_as_home strict_lookup).

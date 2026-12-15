@@ -2,7 +2,8 @@ import * as QUnit from 'qunit';
 import { module, test } from 'qunit';
 import EmberObject from '@ember/object';
 import { follow_signup_copy, peek_signup_job, job_done_ok, stop_all_follows, timers, RETRACK_MS, SWAP_RETRY_MS,
-  FAST_POLL_FOR_MS, SLOW_POLL_MS, FOLLOW_CAP_MS, LOOKUP_RETRIES, LOOKUP_RETRY_MS, PEEK_MS } from 'frontend/utils/home_copy_follow';
+  FAST_POLL_FOR_MS, SLOW_POLL_MS, FOLLOW_CAP_MS, LOOKUP_RETRIES, LOOKUP_RETRY_MS, PEEK_MS,
+  mark_temporary_home, is_temporary_home, forget_temporary_home } from 'frontend/utils/home_copy_follow';
 import LingoLinq from 'frontend/app';
 import { signals, quiet_now, can_switch_in_place, QUIET_MS } from 'frontend/utils/quiet_moment';
 import { stopHomeCopyFollows } from 'frontend/tests/helpers/jasmine';
@@ -370,5 +371,91 @@ module('Unit | Utility | home_copy_follow', function(hooks) {
     assert.true(job_done_ok({ status: 'finished', finished_at: 'x' }));
     assert.false(job_done_ok({ status: 'errored', finished_at: 'x' }), 'an errored end is not a finished copy');
     assert.false(job_done_ok({ status: 'started' }));
+  });
+  /* ROUND 3 (docs/task-management/2026-12-13_start-talking-at-once.md, "Round 3"). */
+  function stash(data) {
+    return { data: data, get: function(k) { return this.data[k]; }, persist: function(k, v) { this.data[k] = v; } };
+  }
+  function person(id, home) {
+    return EmberObject.create({ id: id, _actual_id: '1_7', global_id: id === 'self' ? '1_7' : id, user_name: 'aiden', preferences: { home_board: home || { id: SPOT.id, key: SPOT.key } } });
+  }
+
+  test('F1: adopting the copy clears the temporary mark; a mark for another board is kept', async function(assert) {
+    var d = setup();
+    d.opts.stashes = stash({ temporary_home: { user_id: '1_7', id: SPOT.id, key: SPOT.key }, root_board_state: { id: SPOT.id, key: SPOT.key } });
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ finished_at: 'x' });
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.strictEqual(d.opts.stashes.data.temporary_home, null, 'the home board is their copy now: nothing temporary');
+    assert.deepEqual(d.opts.stashes.data.root_board_state, { id: '1_60', key: 'aiden/vocal-flair-60' });
+    var e = setup();
+    var newer = { user_id: '1_7', id: '1_5', key: 'example/other' };
+    e.opts.stashes = stash({ temporary_home: newer, root_board_state: null });
+    var g = follow_signup_copy(e.opts);
+    e.callbacks.progress({ finished_at: 'x' });
+    await g.promise;
+    assert.deepEqual(e.opts.stashes.data.temporary_home, newer, "a newer temporary choice keeps its own mark");
+  });
+
+  test('F1: the mark names the person and the board; a deliberate choice forgets it and the session marker', function(assert) {
+    var s = stash({});
+    var me = person('1_7');
+    mark_temporary_home(s, me, SPOT);
+    assert.deepEqual(s.data.temporary_home, { user_id: '1_7', id: SPOT.id, key: SPOT.key }, 'by backend id');
+    assert.true(is_temporary_home(s, me, { id: SPOT.id, key: SPOT.key }));
+    assert.true(is_temporary_home(s, person('self'), { id: SPOT.id, key: SPOT.key }), "the 'self' record is the same person");
+    assert.false(is_temporary_home(s, person('1_8'), { id: SPOT.id, key: SPOT.key }), 'someone else');
+    assert.false(is_temporary_home(s, me, { id: '1_5', key: 'aiden/my-board' }), 'another board');
+    var state = { home_copy_pending: { id: SPOT.id, key: SPOT.key } };
+    forget_temporary_home({ get: function(k) { return state[k]; }, set: function(k, v) { state[k] = v; } }, s);
+    assert.strictEqual(s.data.temporary_home, null, 'the mark is gone');
+    assert.strictEqual(state.home_copy_pending, null, 'and a running follow is superseded');
+    var none = stash({});
+    mark_temporary_home(none, EmberObject.create({ id: 'self' }), SPOT);
+    assert.strictEqual(none.data.temporary_home, undefined, 'no backend id: no mark');
+  });
+
+  test("F2: the follow reads and saves the live record of the same person, not the 'self' record it started with", async function(assert) {
+    var users = [];
+    var copy = EmberObject.create({ id: '1_60', key: 'aiden/vocal-flair-60' });
+    var d = setup({ copyAsHome: function(b, u) { users.push(u); return Promise.resolve(copy); } });
+    var self_record = person('self');
+    var live = person('1_7');
+    d.opts.user = self_record;
+    d.state.sessionUser = self_record;
+    d.state.currentUser = live;
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ finished_at: 'x' });
+    assert.strictEqual(await f.promise, 'swapped');
+    assert.strictEqual(users[0], live, 'the copy is saved as home on the live record');
+    var e = setup();
+    e.opts.user = person('self');
+    e.state.sessionUser = e.opts.user;
+    e.state.currentUser = person('1_7');
+    var g = follow_signup_copy(e.opts);
+    var outcome = null;
+    g.promise.then(function(o) { outcome = o; });
+    e.state.currentUser.set('preferences', { home_board: { id: '1_5', key: 'aiden/my-board', level: 3 } }); // saved from Preferences
+    e.callbacks.progress({ status: 'started' });
+    await flush();
+    assert.strictEqual(outcome, 'cancelled', 'the live record says the home board moved, though the self record does not');
+    assert.deepEqual(e.calls.copies, []);
+  });
+
+  test('F7: in a speak-as session the Speak Mode home is not changed and nothing switches; as themself it does', async function(assert) {
+    var d = setup({ state: { speakModeUser: person('1_8') } });
+    d.opts.user = person('1_7');
+    var f = follow_signup_copy(d.opts);
+    d.callbacks.progress({ finished_at: 'x' });
+    assert.strictEqual(await f.promise, 'landed', 'the copy is their home board, but not switched on screen');
+    assert.strictEqual(d.calls.jumps, 0, 'no jump');
+    assert.deepEqual(d.calls.persisted, [], "the other person's Speak Mode home is untouched");
+    assert.strictEqual(d.state.home_copy_pending, null, 'the marker is still cleared');
+    var e = setup({ state: { speakModeUser: person('1_7') } });
+    e.opts.user = person('self');
+    var g = follow_signup_copy(e.opts);
+    e.callbacks.progress({ finished_at: 'x' });
+    assert.strictEqual(await g.promise, 'swapped', 'speaking as themself');
+    assert.strictEqual(e.calls.jumps, 1);
   });
 });

@@ -22,7 +22,7 @@ import { sync_after_home_change } from '../home_board';
 import { same_person } from '../backend_user_id';
 import { arm_board_tour, mark_tour_offered } from './tour_offer';
 import { saveHomeBoard } from '../home_board';
-import { follow_signup_copy, peek_signup_job, job_done_ok } from '../home_copy_follow';
+import { follow_signup_copy, peek_signup_job, job_done_ok, mark_temporary_home, is_temporary_home, clear_temporary_home } from '../home_copy_follow';
 import { page_busy } from '../quiet_moment';
 import { getOwner } from '@ember/application';
 
@@ -112,6 +112,7 @@ function speak_on_library_board(opts, user, findBoard, status_url) {
   }).then(function() {
     var spot = { id: board.get('id'), key: board.get('key') };
     appState.set('home_copy_pending', spot);
+    mark_temporary_home(opts.stashes || appState.stashes, user, spot); // so a later app load knows it is temporary (F1)
     var me = appState.get('sessionUser');
     var mine = same_person(user, me, me);
     if (mine) { sync_after_home_change(opts.persistence); }
@@ -158,8 +159,10 @@ function start_follow(opts, f) {
 /* RESUME ON APP LOAD (P11 round 2). Closing or reloading the app before the sign-up copy landed left the library
    starter board as the home board for good. Called once per signed-in person when the session user loads
    (services/app-state.js resume_home_copy_on_load). Only when, for the signed-in person's own account (not while
-   acting as another user), online, the home board is the library starter itself (STARTER_BOARD_KEY) and nothing in
-   this session is already following it (`home_copy_pending`):
+   acting as another user, and not a session that cannot edit it, such as a valet login), online, the home board is
+   the library starter itself (STARTER_BOARD_KEY), this device marked that home board as temporary
+   (home_copy_follow.js mark_temporary_home: a library starter chosen on purpose in Set Home Board is left alone,
+   round 3 F1), and nothing in this session is already following it (`home_copy_pending`):
    - the sign-up copy is still listed as running: follow it, as "Start talking now" does;
    - otherwise, an owned copy of it is found (findExistingUserCopy, strict): adopt it (same follow, step 2 at once);
    - otherwise (or the lookup fails): nothing; no copy is ever made here.
@@ -170,10 +173,19 @@ export function resume_home_copy(opts) {
   var user = opts.user || appState.get('sessionUser');
   var persistence = opts.persistence;
   var session = opts.session;
+  var stashes = opts.stashes || appState.stashes;
   var home = user && user.get && user.get('preferences.home_board');
-  if (!home || home.key !== STARTER_BOARD_KEY) { return RSVP.resolve('none'); }
+  if (!home || home.key !== STARTER_BOARD_KEY) {
+    // The home board changed since this person's mark: drop it (a mark naming someone else is theirs to keep).
+    if (home && is_temporary_home(stashes, user, { key: STARTER_BOARD_KEY })) { clear_temporary_home(stashes, { key: STARTER_BOARD_KEY }); }
+    return RSVP.resolve('none');
+  }
+  if (!is_temporary_home(stashes, user, home)) { return RSVP.resolve('none'); }
   if (persistence && persistence.get && persistence.get('online') === false) { return RSVP.resolve('none'); }
   if (session && session.get && session.get('as_user_id')) { return RSVP.resolve('none'); }
+  // A session that cannot edit the user (a valet login: app/models/user.rb gives it no 'edit') could not save the copy.
+  var perms = user.get('permissions');
+  if (perms && !perms.edit) { return RSVP.resolve('none'); }
   if (appState.get('home_copy_pending')) { return RSVP.resolve('none'); }
   var findBoard = opts.findBoard || function(key) { return window.LingoLinq.store.findRecord('board', key); };
   var findCopy = opts.findCopy || function(b, u) { return findExistingUserCopy(b, u, { strict: true }); };
