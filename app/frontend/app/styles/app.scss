@@ -80619,6 +80619,13 @@ span.md-board-detail-modeling-btn--badge {
 .md-board-preview__info {
   font-size: 15px;
   color: $brand-charcoal-blue;
+  /* A flex item of .md-board-preview. Below 768px bootstrap's col-sm-4 has no
+     width, so the default `min-width: auto` held the column at its min-content
+     width: one long unbreakable word in the description (a URL) made it ~1054px
+     on a 390px phone (staging P16). `0` lets it shrink to the row; the
+     description box's own `overflow: auto` takes the long word, as it already
+     does at 768px and up, where the 33.33% width caps the minimum. */
+  min-width: 0;
 }
 /* Fill the modal body's full height so the preview canvas can use all the
    available vertical space (the canvas grows to fill, see below) instead of
