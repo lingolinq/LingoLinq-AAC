@@ -5,6 +5,7 @@ import { settled } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
 import boardDetailCache from 'frontend/utils/board_detail_cache';
 import editManager from 'frontend/utils/edit_manager';
+import Button from 'frontend/utils/button';
 import { restoreStubs, stub } from '../../helpers/jasmine';
 import { update_on_screen } from 'frontend/utils/old_copy_gate';
 
@@ -38,6 +39,9 @@ module('Unit | Utility | old_copy_gate: the Basic board on screen changes only a
       processButtons: function() { this.redraws += 1; } });
     appState = EmberObject.create({ edit_mode: false, controller: EmberObject.create({ board: page }) });
     stub(editManager, '_controller', page); // the backing slot of editManager.controller (an accessor)
+    // find_button builds the Speak Mode record's buttons with editManager.Button, which only editManager.setup assigns;
+    // set it here so this module does not depend on an earlier test having run setup.
+    stub(editManager, 'Button', Button);
     stub(boardDetailCache, 'latest_board', function() { return RSVP.resolve({ board: JSON.parse(JSON.stringify(NEW)) }); });
   });
   hooks.afterEach(function() {

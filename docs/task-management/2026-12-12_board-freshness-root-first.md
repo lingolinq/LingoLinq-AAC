@@ -371,3 +371,15 @@ Round-3 Lows, follow-ups (not changed):
   (`find_content_locally`) runs after the record is written, and until it settles `ordered_buttons` holds the old cells.
 
 Remaining: adversarial review of this fix (run by the parent session), then Traci's OK to push and open the PR.
+
+## 2026-12-15: merge of develop after #1563, and a test that leaned on order
+
+- Merge conflict in `tests/helpers/jasmine.js`: develop (#1563) added `stopHomeCopyFollows` where this branch added
+  `stopBoardFreshnessWatchers`. Kept both hooks and both exports. `npm run -s lint:js:ci` new=0.
+- A check run with a different filter found "Speak Mode: after the quiet moment a tap uses the new sound and folder"
+  (`tests/unit/utils/old-copy-gate-update-test.js`) failing alone: `editManager.find_button` builds buttons with
+  `editManager.Button`, which only `editManager.setup` assigns (`utils/edit_manager.js` 74-75), and nothing in the
+  module calls it. It passed in the session 4 filter only because an earlier test had run setup (516/516 on the merged
+  build with that filter). Not caused by the merge (`edit_manager.js` unchanged by it). Fix: the module's `beforeEach`
+  stubs `editManager.Button` with `utils/button` (restored by `restoreStubs`). After: `old_copy_gate` alone 17/17; the
+  session 4 filter plus `home_copy_follow|communicator welcome` 572/572.
