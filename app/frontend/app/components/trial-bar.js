@@ -138,6 +138,8 @@ export default Component.extend({
         return _this.copyAsHome(b, target, locale).then(finishPick).then(function(home) {
           _this._endTrial();
           modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
+          // No app state: the bar shows only outside Speak and edit mode, so there is no stale mode to clear,
+          // and clearing after the copy could drop edits made while it ran (board-alt's leave guard reads edit_mode).
           after_pick_for_other(_this.get('router'), home.get('key'), target.get('user_name'), appState.get('effective_view_user'));
         });
       }
