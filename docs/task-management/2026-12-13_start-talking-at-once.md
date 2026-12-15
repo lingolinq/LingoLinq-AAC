@@ -162,7 +162,8 @@ person waited 25+ minutes with no board, and a duplicate copy is likely.
 
 - If the app is closed before the copy lands, the library board stays the home board (as the trial bar's "Use this
   board" documents); nothing resumes the follow on the next sign-in. Candidate: on load, a home board that is the
-  library starter while the account owns a confirmed copy of it.
+  library starter while the account owns a confirmed copy of it. (Superseded: round 2 M2 added the resume on app load; round 3 limits it to a
+  home board this device marked temporary.)
 - The trial bar's own background copy and the board picker still use the 60 s wait and can start a second copy
   under a backlog (same root cause, different flows; the picker blocks while it waits). Not changed (Rule 16 scope:
   the task was Start talking now); the shared helpers make the trial bar change small.
@@ -239,7 +240,8 @@ Each finding was re-checked at source before any change.
 Left as follow-ups (not fixed, per the brief): the automatic switch logs action 'home' and ignores a home lock, and
 the inflections overlay does not count as busy; per-sign-up inflection job load beyond L3; test gaps: `page_busy`, a
 drawer render test of the released slot, the real `copy_or_reuse_as_home` inside the follow tests, and a test of the
-app-state hook itself (resume_home_copy is tested directly; the one-per-user observer is not).
+app-state hook itself (resume_home_copy is tested directly; the one-per-user observer is not). (Superseded: round 3 added
+`tests/unit/services/app-state-resume-home-copy-test.js`, which tests the observer per person.)
 
 ### Round 2 results
 
@@ -416,3 +418,15 @@ Left as follow-ups (reviewer's wording where given):
   next load adopts the sign-up copy and the chosen level is lost. Same person's own board, no account mixing.
   Possible fix: keep `level` and `locale` in the mark and treat a differing home board as deliberate, or reload the
   user just before the adopt save.
+
+### PR #1563 senior-dev review (`/review-pr`, a6ff4ac88): approve with comments
+
+- Medium (Preferences drops a level/locale change to an unchanged home board): not reproducible; the page has no
+  control that edits `home_board.level` or `.locale` (`templates/user/preferences.hbs` 99-119), and Clear sets
+  `{id: 'none'}`. No change.
+- Low, fixed: the app-state resume test now restores its `findRecord` stub after each test (plain QUnit modules only
+  restore in the shared `beforeEach`, `tests/helpers/ember_helper.js` 596-599, and the leak check does not watch
+  `LingoLinq.store`).
+- Low, fixed: the two out-of-date passages above are marked superseded.
+- Low, not a defect: `copy-progress` `dismiss(token)` ignores a token it does not own (131-132).
+- Low, accepted follow-up: sync cards stay hidden while the follow holds the quiet copy status.

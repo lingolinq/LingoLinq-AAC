@@ -4,7 +4,7 @@ import { settled } from '@ember/test-helpers';
 import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
-import { stub } from 'frontend/tests/helpers/jasmine';
+import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import { TEMPORARY_HOME_STASH } from 'frontend/utils/home_copy_follow';
 import { STARTER_BOARD_KEY } from 'frontend/utils/starter_board';
 
@@ -17,6 +17,7 @@ import { STARTER_BOARD_KEY } from 'frontend/utils/starter_board';
 module('Unit | Service | app-state | resume_home_copy_on_load', function(hooks) {
   setupTest(hooks);
   setupBootTimersEarly(hooks);
+  hooks.afterEach(function() { restoreStubs(); });
 
   function record(id) {
     return EmberObject.create({ id: id, _actual_id: '1_7', global_id: '1_7', user_name: 'aiden',
