@@ -14,14 +14,16 @@ const { assertLocalStack, signIn } = require('./support/local-session');
 
 // On the button-settings-visit-android-emulator project the page is Chrome on the Android emulator, driven over its
 // DevTools socket: Playwright's Android launchBrowser stalls on the ll_trace AVD (as the 2026-11-21 emulator runs
-// found). E2E_ADB is the path to adb; the emulator and its Chrome must be running. That page has no baseURL, so a path
-// is given the server's address. Its browser keeps data between tests, so each test starts from a cleared site.
+// found). E2E_ADB is the path to adb, E2E_ANDROID_SERIAL the emulator (default: the first adb lists); it must be
+// running. That page has no baseURL, so a path is given the server's address. Its browser keeps data between tests,
+// so each test starts from a cleared site.
 const EMULATOR_PROJECT = 'button-settings-visit-android-emulator';
 const test = base.test.extend({
   page: async ({ page, baseURL }, use, testInfo) => {
     if (testInfo.project.name !== EMULATOR_PROJECT) { await use(page); return; }
     const adb = (...args) => execFileSync(process.env.E2E_ADB || 'adb', args).toString();
-    const serial = (adb('devices').match(/^(\S+)\s+device$/m) || [])[1];
+    // E2E_ANDROID_SERIAL picks the emulator when more than one runs; otherwise the first one adb lists.
+    const serial = process.env.E2E_ANDROID_SERIAL || (adb('devices').match(/^(\S+)\s+device$/m) || [])[1];
     if (!serial) { throw new Error('no Android device: start the emulator first (adb devices lists none)'); }
     const port = new URL(baseURL).port;
     adb('-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`);

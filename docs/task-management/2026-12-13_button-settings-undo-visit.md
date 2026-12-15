@@ -177,6 +177,40 @@ Several misses close together on the emulator. Next: find what puts the emulator
 (trace from routes/index.js:204 and services/app-state.js toggle_mode with a probe, before changing the spec); rerun
 all seven projects; then the falsification runs listed above.
 
+### Unit 1 verified, 2026-12-15
+
+Harness, each step checked against a probe, snapshot or trace before the spec changed:
+- **Emulator, Modern:** sign-in enters Speak Mode on purpose (routes/index.js:204, premium plus
+  `auto_open_speak_mode`), on desktop too. The difference is the editor URL's own load: the edit route's
+  `check_for_needing_purchase` (services/app-state.js:3073) runs before the signed-in user has loaded on the slower
+  emulator, takes the no-user branch and shows "Premium Membership Required"; edit mode starts only once it is
+  closed. The spec taps Okay, as a person would. The earlier `current_mode` theory was wrong.
+- **Emulator setup:** `goto('about:blank')` never fires load on Android Chrome over DevTools (the hang in page setup);
+  the tab now leaves the app with `location.replace` and the spec waits for the URL. `E2E_ANDROID_SERIAL` pins the
+  emulator when another one runs (the Sync session booted a second AVD on 5556).
+- **Phones, Basic:** the bar's Edit Board is hidden; the board menu (hamburger) has it, and Save sits behind the
+  toolbar's wrench, so the spec waits for edit mode instead of a visible Save.
+
+Results, all against a served bundle checked for the code under test (`curl` of `/assets/frontend.js`):
+
+| Run | Chrome | Firefox | Safari | Pixel 7 | iPhone 15 | iPad | Android emulator |
+|---|---|---|---|---|---|---|---|
+| With the fix (5 tests) | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 |
+| Mutant A: develop's app code (4 no-change tests) | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail |
+| Mutant B: no empty-value comparison (4 no-change tests) | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail | 4 fail |
+
+Every mutant failure is the undo assertion (`history: 1`; in the Redo tests also `future: 0`), none a timeout or setup
+error. Unit mutant B (filter "visit to Button Settings"): 13 pass, only "makes no step for the empty inflections closing
+writes" fails. The first browser mutant B batch was discarded: `git checkout` deletes and recreates a file, Ember
+rebuilt on the delete only, so that batch may have been served mutant A's bundle. Lesson: change files in place during
+a mutant run, and check the served bundle before trusting a result.
+
+Follow-up (not in this PR, pre-existing): on a slow device, opening the board editor's URL directly shows a premium
+user "Premium Membership Required" before their account has loaded (check_for_needing_purchase's no-user branch).
+Draft issue for the PR description.
+
+Remaining before the PR: adversary review of the fix code, learnings entry, /pr-preflight.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
