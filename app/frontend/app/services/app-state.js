@@ -3266,12 +3266,12 @@ export default Service.extend({
             // picker, board-preview overlay): the guided tour IS the speak-mode intro, so the legacy modal would otherwise race
             // it and render dimmed behind the tour card; the tour clears the flag once it opens. Also stand down while the route
             // being entered is the editor: a link straight to /board-detail/<board>/edit passes through speak mode before edit
-            // (routes/user/board-detail.js), and the tip would open over the editor and mark itself seen (2026-12-14).
+            // (routes/user/board-detail.js); this tip and the modeling intro below would open over it, marked seen (2026-12-14).
             if(!intro && this.get('current_route') !== 'user.board-detail.edit' && !this.get('speak-mode-intro') && !this.get('board_detail_tour_pending_speak') && !this.get('board_alt_tour_pending')) {
               if(modal.route && !modal.is_open('speak-mode-intro')) {
                 modal.open('speak-mode-intro');
               }
-            } else if(intro && !this.get('currentUser.preferences.progress.modeling_intro_done') && this.get('currentUser.preferences.logging') && !this.get('modeling-intro')) {
+            } else if(intro && this.get('current_route') !== 'user.board-detail.edit' && !this.get('currentUser.preferences.progress.modeling_intro_done') && this.get('currentUser.preferences.logging') && !this.get('modeling-intro')) {
               var now = (new Date()).getTime();
               if(intro === true && this.get('currentUser.joined')) { intro = this.get('currentUser.joined').getTime(); }
               if(now - intro > (4 * 24 * 60 * 60 * 1000)) {

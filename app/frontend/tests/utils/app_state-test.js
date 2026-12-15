@@ -3221,11 +3221,14 @@ describe('app_state', function() {
       }
     });
 
-    function speakTipOpensOn(route) {
+    // What speak_mode_handlers opens when Speak Mode turns on while `route` is being entered. The modal is stubbed,
+    // so these check whether an intro is OPENED; it marks itself seen only once mounted (components/*-intro.js).
+    function introsOpenedOn(route, progress, logging) {
       var opened = [];
-      primeSpeakModeUser({ joined: new Date(), preferences: { progress: { modeling_intro_done: true } } });
+      primeSpeakModeUser({ joined: new Date(), preferences: { progress: progress, logging: !!logging } });
       stub(app_state, 'current_route', route);
       app_state.set('speak-mode-intro', false);
+      app_state.set('modeling-intro', false);
       app_state.set('board_detail_tour_pending_speak', false);
       app_state.set('board_alt_tour_pending', false);
       stub(modal, 'route', {});
@@ -3236,20 +3239,44 @@ describe('app_state', function() {
       app_state.speak_mode_handlers();
       return opened;
     }
+    var tipNotSeen = { modeling_intro_done: true };
+    // Tip seen five days ago, logging on, modeling intro not seen: the modeling intro is due (more than 4 days).
+    var modelingDue = function() { return { speak_mode_intro_done: (new Date()).getTime() - (5 * 24 * 60 * 60 * 1000), modeling_intro_done: false }; };
 
     it('should not open the Speak Mode tip while the route being entered is the editor', function() {
-      var opened = speakTipOpensOn('user.board-detail.edit');
-      var done = false;
-      setTimeout(function() { done = true; }, 100);
-      waitsFor(function() { return done; });
-      runs(function() {
-        expect(opened.indexOf('speak-mode-intro')).toEqual(-1);
-        expect(app_state.get('currentUser.preferences.progress.speak_mode_intro_done')).toBeFalsy();
-      });
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
     });
 
     it('should open the Speak Mode tip on the board page itself', function() {
-      var opened = speakTipOpensOn('user.board-detail.index');
+      var opened = introsOpenedOn('user.board-detail.index', tipNotSeen);
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+
+    it('should not open the modeling intro while the route being entered is the editor', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', modelingDue(), true);
+      expect(opened).toEqual([]);
+    });
+
+    it('should open the modeling intro on the board page itself', function() {
+      var opened = introsOpenedOn('user.board-detail.index', modelingDue(), true);
+      expect(opened.indexOf('modeling-intro')).not.toEqual(-1);
+    });
+
+    // A link straight to the editor: Speak Mode briefly on (tip held back), then edit. Leaving the editor goes through
+    // toggle_mode('edit'), which saves 'default' (app-state.js toggle_mode), and then the edit route's resetController
+    // saves 'speak' again. The 'default' step resets last_speak_mode, so the return to Speak Mode counts as an entry
+    // and the tip shows then; without it the edit round-trip is transparent and the tip waits for the next entry.
+    it('should open the Speak Mode tip when the person leaves an editor they reached by a direct link', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
+      stashesForTests().persist('current_mode', 'edit');
+      app_state.speak_mode_handlers();
+      stashesForTests().persist('current_mode', 'default');
+      app_state.speak_mode_handlers();
+      stub(app_state, 'current_route', 'user.board-detail.index');
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.speak_mode_handlers();
       expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
     });
   });

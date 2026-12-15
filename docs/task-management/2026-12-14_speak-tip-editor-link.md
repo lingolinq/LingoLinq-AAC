@@ -30,15 +30,24 @@ shorter than that.
 - `routes/user/board-detail.js:570-574` turns speak mode on (`current_mode = 'speak'`) on every entry to the board
   page, including when the destination is its `edit` child.
 - `routes/user/board-detail/edit.js:52-53` turns edit mode on only after `check_for_needing_purchase()` resolves.
-- In between, `speak_mode_handlers` runs and opens the tip, and the tip marks itself seen.
+- In between, `speak_mode_handlers` runs and opens the tip, and the tip marks itself seen. The modeling intro in the
+  same handler (`else if`, shown 4 days after the tip to users with logging on) has the same cause and also marks
+  itself seen on mount (`components/modeling-intro.js:33-41`), so it gets the same check (found by the adversarial
+  review).
 
 ## Options
 
 1. **Guard the tip (chosen).** The handler skips the tip while the route being entered is the editor.
    `global_transition` records the destination (`current_route`, `services/app-state.js:783`) from `routeWillChange`
-   (`routes/application.js:110-139`), which runs before any route hook. Leaving the editor turns speak mode on again
-   (`edit.js` `resetController`) with the board page as the route, so the tip shows at the real first entry.
-   Touches only the tip.
+   (`routes/application.js:110-139`), which runs before any route hook. Touches only the two intros.
+   Why the tip then shows on leaving the editor (corrected after the adversarial review): the held-back run still
+   records `last_speak_mode = true`, and an edit round-trip keeps it (`app-state.js` "Preserve last_speak_mode"), so
+   `resetController` putting 'speak' back would NOT count as a new entry by itself. What makes it one is the step
+   before: leaving edit runs `global_transition` -> `toggle_edit_mode` -> `toggle_mode('edit')`, which saves 'default'
+   (or a saved `last_mode`); that ends the speak session and resets `last_speak_mode`, and the 'speak' that follows is
+   a fresh entry with the board page as the route. Pinned by the round-trip unit test. An exit that skips the
+   'default' step (for example a saved `last_mode` of 'speak') shows the tip at the next Speak Mode entry instead:
+   late, never lost, because a held-back tip is never marked seen.
 2. **Do not turn speak mode on when the destination is the editor.** Fixes every first-entry effect at once, but it
    changes the board page's mode lifecycle: the page would sit in default mode until the purchase check resolves, and
    a refused purchase would strand the person on the board page with speak mode off (the trap in the archived lesson
@@ -47,9 +56,13 @@ shorter than that.
 ## Tests
 
 - `tests/utils/app_state-test.js`, in `speak_mode_handlers`: the tip does not open while the route being entered is
-  `user.board-detail.edit`, and the account is not marked; the control test opens it on `user.board-detail.index`.
-  With the check removed, the editor test fails and the control passes. The related filter
-  (`app_state|speak-mode-intro|speak mode intro|modal opening|modal close button`): 194 tests, 193 pass, 1 skip, 0 fail.
+  `user.board-detail.edit`; the control test opens it on `user.board-detail.index`; the same pair for the modeling
+  intro; and the round trip (speak on the editor route, edit, 'default', speak on the board page) opens the tip.
+  With the tip check removed, the editor test fails and the control passes; with the modeling check removed, only the
+  modeling editor test fails. (An earlier assertion that the account was not marked could not fail with the modal
+  stubbed; removed after the review.) The related filter
+  (`app_state|speak-mode-intro|speak mode intro|modal opening|modal close button|modeling.intro`): 198 tests, 197 pass,
+  1 skip, 0 fail.
 - Browser, local stack (Playwright probe, not committed; synthetic users with the tip unseen and no home board):
   1. Modern, link straight to `/<user>/board-detail/<board>/edit`: no tip for 10 s, not marked seen. Cancel: the tip
      shows on the board page; Got It marks it seen.
