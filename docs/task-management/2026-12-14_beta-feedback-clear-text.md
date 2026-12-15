@@ -37,8 +37,8 @@ Found by the adversarial review and folded in (Rule 16, same root cause):
   signed-in person.
 - **Record Note** (`components/record-note.hbs`): picking a template set `note` (what Save stores) but the box kept
   the typed text. Same fix. Reachable only for organizations with note templates.
-- About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`); only these three
-  have code that changes the value while the box is on screen, per the review's sweep. Not changed.
+- About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`). The review found
+  on-screen value changes in these two; the others were NOT checked one by one. Listed as a follow-up, not changed.
 
 ## Tests
 
