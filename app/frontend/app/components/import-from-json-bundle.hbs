@@ -10,7 +10,7 @@
       <form {{on "submit" (this.eventAction "importCoughdrop")}}>
         <div class="form-group">
           <label for="coughdrop-board-url">{{t "CoughDrop home board link" key="coughdrop_set_url"}}</label>
-          <p id="coughdrop-link-help">{{t "Paste the link to a public board you have permission to copy. LingoLinq will make a private copy of it and every board its buttons lead to." key="coughdrop_set_help"}}</p>
+          <p id="coughdrop-link-help">{{t "Use a link only if the home board and every linked board are already public and you have permission to copy them. LingoLinq makes private copies." key="coughdrop_set_help"}}</p>
           <input type="url" id="coughdrop-board-url" name="boardUrl" class="form-control" required
                  aria-describedby="coughdrop-link-help" autocomplete="off" disabled={{this.status.saving}}>
         </div>
@@ -23,12 +23,12 @@
           {{/if}}
         </p>
       </form>
-      <p>{{t "Keep personal vocabulary private. Use the signed-in export for private boards." key="coughdrop_set_privacy"}}</p>
+      <p>{{t "If any board is private, keep it private. Use the bookmark while signed in to CoughDrop." key="coughdrop_set_privacy"}}</p>
     {{/if}}
     {{#if this.appState.feature_flags.coughdrop_url_import}}
-      <button type="button" class="btn btn-link" disabled={{this.status.saving}} {{on "click" (this.ctrlAction "toggleImportMode")}}>
+      <button type="button" id="coughdrop-import-method" class="btn btn-link" disabled={{this.status.saving}} {{on "click" (this.ctrlAction "toggleImportMode")}}>
         {{#if this.urlMode}}
-          {{t "Use signed-in export or upload a file" key="coughdrop_set_file_mode"}}
+          {{t "Import private boards or upload a file" key="coughdrop_set_file_mode"}}
         {{else}}
           {{t "Import from a public CoughDrop link" key="coughdrop_set_link_mode"}}
         {{/if}}
@@ -37,7 +37,7 @@
     <div hidden={{this.urlMode}}>
     <section class="md-json-bundle-export" aria-labelledby="coughdrop-export-heading">
       <h4 id="coughdrop-export-heading" class="md-json-bundle-export__title">{{t "Moving from CoughDrop?" key="coughdrop_export_heading"}}</h4>
-      <p class="md-json-bundle-export__lead">{{t "Use this one-time bookmark to export your boards from CoughDrop." key="coughdrop_export_intro"}}</p>
+      <p class="md-json-bundle-export__lead">{{t "Use this bookmark while signed in to CoughDrop. Your private boards stay private. Keep the downloaded file on a trusted device." key="coughdrop_export_private_intro"}}</p>
 
       <div class="md-json-bundle-export__drag">
         <p class="md-json-bundle-export__drag-label">{{t "Step 1: Drag this button to your bookmarks bar" key="coughdrop_export_step_drag"}}</p>

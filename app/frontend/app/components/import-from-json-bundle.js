@@ -183,7 +183,7 @@ export default Component.extend({
         });
       } catch (error) {
         if (controller.signal.aborted) { return; }
-        let message = i18n.t('coughdrop_set_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, use the signed-in export. Nothing was uploaded.");
+        let message = i18n.t('coughdrop_set_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, choose the bookmark option below the form. Nothing was uploaded.");
         if (error.message === 'invalid') {
           message = i18n.t('coughdrop_set_invalid', "Paste the full CoughDrop link to a board, including https:// and the board name.");
         } else if (error.message === 'limit') {

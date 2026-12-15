@@ -7,6 +7,21 @@ import { hbs } from 'ember-cli-htmlbars';
 module('Integration | Component | CoughDrop set', function(hooks) {
   setupRenderingTest(hooks);
 
+  test('private sets can use the signed-in export without changing visibility or requesting a board', async function(assert) {
+    this.owner.lookup('service:app-state').set('currentUser', { feature_flags: { coughdrop_url_import: true } });
+    await render(hbs`<ImportFromJsonBundle />`);
+    assert.dom('#coughdrop-link-help').includesText('every linked board');
+    assert.dom('#coughdrop-import-method').includesText('Import private boards');
+    await click('#coughdrop-import-method');
+    assert.dom('#coughdrop-board-url').doesNotExist();
+    assert.dom('.md-json-bundle-export__bookmarklet').isVisible();
+    assert.dom('#import_json_bundle_file').isVisible();
+    assert.dom('.md-json-bundle-export__lead').includesText('stay private');
+    await click('#coughdrop-import-method');
+    assert.dom('#coughdrop-board-url').isVisible();
+    assert.dom('#import_json_bundle_file').isNotVisible();
+  });
+
   test('keeps the file path and hides the URL option without the flag', async function(assert) {
     this.owner.lookup('service:app-state').set('currentUser', { feature_flags: {} });
     await render(hbs`<ImportFromJsonBundle />`);
