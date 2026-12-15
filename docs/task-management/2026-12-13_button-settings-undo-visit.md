@@ -121,6 +121,37 @@ Remaining for unit 1:
 - Watch for the open question: whether `_runClosing`'s rebuild of inflections or rules leaves a step on some boards.
 - To stop servers, match by `/proc/<pid>/cwd` AND exclude `$$`, or use the port's pid from `ss -ltnp`.
 
+### Browser check, 2026-12-14
+
+- **Why the last setup failed:** the local dev database was one migration behind develop
+  (`20261212120000_add_upload_retry_at_to_button_media`, #1539), so every API call answered 500 "Migrations are pending"
+  and the sign-in button stayed disabled. Traci approved `bin/rails db:migrate` on the local dev database; it ran.
+- **The open question was real.** First Chrome run with the fix: all no-change cases still made one step. A probe
+  (scratchpad, not committed) showed no `save_state` and no `change_button` call; the step came from `end_dialog_edit`'s
+  own comparison. `translations_hash` went from `{"en":{}}` to `{"en":{"inflections":null}}`: `_runClosing`
+  (components/button-settings.js:281-296) writes `inflections: null` into every language it built an inflections form
+  for, changed or not, through `remember_word`. That null must stay (it is how clearing inflections is recorded), so
+  the fix is in the comparison: `dialog_values` now drops empty values and the language objects they leave empty
+  (`without_empty`, the rule `saved_values` already had). The unit tests had not run `_runClosing`.
+- **New unit tests:** "makes no step for the empty inflections closing writes" and "is undoable when the inflections a
+  language had were cleared". Filter "visit to Button Settings": 14/14 pass (names checked). Not yet run red.
+- **Playwright with the fix:** desktop Chrome (editor-undo) 5/5, desktop Firefox 5/5, desktop Safari (WebKit) 5/5.
+- **Device projects (uncommitted in playwright.config.js):** none reached an undo assertion except iPad Basic (2/2
+  pass). Pixel 7 and iPhone 15: the Modern symbol card never became stable for the click (narrow layout). iPad Modern:
+  the tap did not open the dialog. Android emulator (AVD `ll_trace`; needed `sudo chmod 666 /dev/kvm` after the WSL
+  restart, done by Traci): the spec's `page` fixture timed out in `launchBrowser`. All harness, not results.
+
+### Stopped here (Rule 0.13), 2026-12-14
+
+Two self-inflicted errors close together (a `pgrep -f` wait loop matching its own shell again; the probe's sign-in
+wait rejecting `/login/device`). Remaining for unit 1:
+- Falsify: revert `without_empty` (keep `|| null`) and confirm the new unit test and the desktop Chrome no-change cases
+  fail; revert the whole fix to develop and confirm the no-change cases fail in the browser.
+- Devices: how a phone and an iPad open Button Settings in Modern edit (the spec clicks the card's corner); why
+  `launchBrowser` hangs on the emulator (support/sync.js does the same and worked on 2026-11-21). Then rerun the six
+  device projects, and decide whether those projects stay in the config.
+- Adversary review of the fix code, the learnings entry, /pr-preflight.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.

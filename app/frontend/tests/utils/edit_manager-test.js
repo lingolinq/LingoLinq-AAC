@@ -1902,6 +1902,25 @@ describe('editManager', function() {
         expect(editManager.get('history').length).toEqual(0);
       });
 
+      // Closing writes an empty inflections list into the words of every language it built a form for
+      // (components/button-settings.js _runClosing), changed or not. Empty is the same as never set.
+      it("makes no step for the empty inflections closing writes", function() {
+        var visit = open({label: 'dog', translations_hash: {en: {}, es: {label: 'perro'}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').en.inflections = null;
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      it("is undoable when the inflections a language had were cleared", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro', inflections: ['perros']}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
       ['pending_image', 'pending_sound'].forEach(function(field) {
         it("is undoable while a " + field + " the person chose is still saving", function() {
           var visit = open({label: 'dog'});

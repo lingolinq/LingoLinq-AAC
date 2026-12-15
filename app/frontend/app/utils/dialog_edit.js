@@ -30,11 +30,22 @@ function saved_values(manager, id) {
 // Fields Save reads that are not Button.attributes: the Language tab's words (utils/button_translations.js) and the
 // level form (utils/level_form.js; process_for_saving builds level_modifications from it).
 var DIALOG_FIELDS = ['translations_hash', 'level_style', 'hidden_level', 'link_disabled_level', 'level_json'];
+// Empty values are all alike inside the words too: closing writes `inflections: null` into every language it built an
+// inflections form for, changed or not (components/button-settings.js _runClosing).
+function without_empty(value) {
+  if(!value || typeof value !== 'object' || Array.isArray(value)) { return value || null; }
+  var kept = {};
+  Object.keys(value).sort().forEach(function(key) {
+    var inner = without_empty(value[key]);
+    if(inner !== null && !(typeof inner === 'object' && !Array.isArray(inner) && Object.keys(inner).length === 0)) { kept[key] = inner; }
+  });
+  return kept;
+}
 function dialog_values(manager, id) {
   var place = place_of(emberGet(manager.controller, 'ordered_buttons'), id);
   if(!place) { return null; }
   try {
-    return JSON.stringify(DIALOG_FIELDS.map(function(key) { return emberGet(place.button, key) || null; }));
+    return JSON.stringify(DIALOG_FIELDS.map(function(key) { return without_empty(emberGet(place.button, key)); }));
   } catch(e) {
     return Math.random(); // cannot tell: treat as changed
   }
