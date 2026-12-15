@@ -37,3 +37,11 @@ passing the page's own `busy` separately, as before.
 - [x] Mutant: `is_quiet` with the old #1558 body (no tour check) in the built bundle: `/board_freshness/i` 25/26, the
   one failure is the new test. Bundle restored (cmp).
 - [x] `npm run -s lint:js:ci`: new=0.
+
+## Adversarial review of 36b6e8e77 (2026-12-15): ship
+
+No fix-before-merge findings. Confirmed: identical behaviour apart from the tour check; the re-export compiles to live
+getters; every test module that stubs `signals` restores it; no import cycle; a tour cannot hold an update forever
+(Shepherd destroys steps on done; tours cancel on teardown; tour overlays block taps on the board anyway).
+Low, follow-up: Modern's route passes its own `busy` (`routes/user/board-detail.js:704`) that duplicates
+`quiet_moment.page_busy`; same behaviour today, left as a follow-up (swapping it changes how the controller is found).
