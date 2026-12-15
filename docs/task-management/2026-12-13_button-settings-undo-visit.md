@@ -152,6 +152,31 @@ wait rejecting `/login/device`). Remaining for unit 1:
   device projects, and decide whether those projects stay in the config.
 - Adversary review of the fix code, the learnings entry, /pr-preflight.
 
+### Devices, 2026-12-14 (later)
+
+Harness findings, each checked against a page snapshot or screenshot:
+- **Phones (iPhone 15, Pixel 7), Modern:** a "Larger screen recommended" overlay (create-board-new.hbs:10) covers the
+  board when held upright; a person taps "Continue Anyway". The spec now does too.
+- **iPad, Modern:** a tap at the card's top-left corner lands on the label, an inline field (board-detail-grid.hbs:228),
+  and starts editing it. The picture takes no taps; the card does. The spec now taps the card's centre.
+- **Emulator:** Playwright's Android `launchBrowser` stalls on `ll_trace` (as the 2026-11-21 runs found); the spec
+  connects over Chrome's DevTools socket instead, clicks through the DOM there (pointer clicks land off target), and
+  clears the site's data through DevTools with the app's tab blanked and other tabs closed. With that, **Basic passes
+  2/2 on the emulator**. An `about:blank` intent opens no tab (my error, reverted).
+- **Emulator, Modern: still open.** After sign-in the board opens in Speak Mode with "Premium Membership Required"
+  (the synthetic users are not premium) and the editor never shows. A leftover `current_mode: "speak"` stash was
+  found on the device, but clearing it did not change this, so that diagnosis is incomplete. A guess that dismissed
+  the notice and called `toggle_mode('speak')` did not help either and was removed. One emulator run also hung in the
+  page setup once (not yet explained).
+- Not yet rerun after the overlay and centre-tap changes: iPhone, Pixel 7, iPad, and the desktop projects (the Modern
+  tap moved from the corner to the centre there too).
+
+### Stopped here (Rule 0.13), 2026-12-14 (later)
+
+Several misses close together on the emulator. Next: find what puts the emulator's Modern route into Speak Mode
+(trace from routes/index.js:204 and services/app-state.js toggle_mode with a probe, before changing the spec); rerun
+all seven projects; then the falsification runs listed above.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.

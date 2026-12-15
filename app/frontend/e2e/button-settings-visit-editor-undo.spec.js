@@ -12,28 +12,47 @@ const base = require('@playwright/test');
 const { expect } = base;
 const { assertLocalStack, signIn } = require('./support/local-session');
 
-// On the button-settings-visit-android-emulator project the page is Chrome on the Android emulator (the first one
-// `adb devices` lists; E2E_ADB is the path to adb), reached through `adb reverse` as in support/sync.js. Its browser
-// keeps data between tests, so each test starts signed out.
+// On the button-settings-visit-android-emulator project the page is Chrome on the Android emulator, driven over its
+// DevTools socket: Playwright's Android launchBrowser stalls on the ll_trace AVD (as the 2026-11-21 emulator runs
+// found). E2E_ADB is the path to adb; the emulator and its Chrome must be running. That page has no baseURL, so a path
+// is given the server's address. Its browser keeps data between tests, so each test starts from a cleared site.
 const EMULATOR_PROJECT = 'button-settings-visit-android-emulator';
 const test = base.test.extend({
   page: async ({ page, baseURL }, use, testInfo) => {
     if (testInfo.project.name !== EMULATOR_PROJECT) { await use(page); return; }
-    const devices = await base._android.devices();
-    if (!devices.length) { throw new Error('no Android device: start the emulator first (adb devices lists none)'); }
-    const device = devices[0];
+    const adb = (...args) => execFileSync(process.env.E2E_ADB || 'adb', args).toString();
+    const serial = (adb('devices').match(/^(\S+)\s+device$/m) || [])[1];
+    if (!serial) { throw new Error('no Android device: start the emulator first (adb devices lists none)'); }
     const port = new URL(baseURL).port;
-    execFileSync(process.env.E2E_ADB || 'adb', ['-s', device.serial(), 'reverse', `tcp:${port}`, `tcp:${port}`]);
-    const emulated = await device.launchBrowser({ baseURL });
-    const onDevice = emulated.pages()[0] || await emulated.newPage();
-    await onDevice.goto('/login');
-    await onDevice.evaluate(async () => {
-      localStorage.clear(); sessionStorage.clear();
-      if (indexedDB.databases) { await Promise.all((await indexedDB.databases()).map((db) => new Promise((done) => { const r = indexedDB.deleteDatabase(db.name); r.onsuccess = r.onerror = r.onblocked = done; }))); }
-    });
-    await use(onDevice);
-    await emulated.close();
-    await device.close();
+    adb('-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`);
+    adb('-s', serial, 'forward', 'tcp:9333', 'localabstract:chrome_devtools_remote');
+    // No copy of the app is open while the site's data is cleared (its tab is blanked, the rest closed): an open app writes its saved state
+    // back (a leftover sign-in and current_mode 'speak', which routes/index.js:204 jumps to Speak Mode on).
+    const stamp = `bsv${Date.now()}`;
+    adb('-s', serial, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${baseURL}/login?${stamp}`, 'com.android.chrome');
+    const browser = await base.chromium.connectOverCDP('http://localhost:9333');
+    const tabs = browser.contexts()[0];
+    await expect.poll(() => tabs.pages().some((tab) => tab.url().includes(stamp)), { timeout: 60_000 }).toBe(true);
+    const onDevice = tabs.pages().find((tab) => tab.url().includes(stamp));
+    await Promise.all(tabs.pages().filter((tab) => tab !== onDevice).map((tab) => tab.close()));
+    await onDevice.bringToFront();
+    await onDevice.goto('about:blank');
+    const devtools = await tabs.newCDPSession(onDevice);
+    await devtools.send('Storage.clearDataForOrigin', { origin: new URL(baseURL).origin, storageTypes: 'all' });
+    await devtools.detach();
+    const goto = onDevice.goto.bind(onDevice);
+    onDevice.goto = (url, options) => goto(url.startsWith('/') ? baseURL + url : url, options);
+    // Pointer input over the DevTools socket lands off target on this Chrome (the 2026-11-21 runs clicked through the
+    // DOM for the same reason), so a click here focuses the element and clicks it in the page, once it is enabled.
+    const Locator = Object.getPrototypeOf(onDevice.locator('body'));
+    const pointerClick = Locator.click;
+    Locator.click = async function() {
+      await expect(this).toBeEnabled({ timeout: 60_000 });
+      await this.evaluate((el) => { el.scrollIntoView({ block: 'center' }); if (el.focus) { el.focus(); } el.click(); });
+    };
+    try { await use(onDevice); } finally { Locator.click = pointerClick; }
+    await onDevice.close();
+    await browser.close();
   },
 });
 
@@ -42,6 +61,9 @@ test.beforeAll(assertLocalStack);
 const modernEdit = (user) => async (page) => {
   await page.goto(`/${user}/board-detail/save-waits/edit`);
   await expect(page.locator('.md-board-edit-session')).toBeVisible({ timeout: 60_000 });
+  // On a phone held upright, a "Larger screen recommended" overlay covers the board until it is dismissed.
+  const continueAnyway = page.locator('.md-board-detail-portrait-overlay button:visible', { hasText: 'Continue Anyway' });
+  if (await continueAnyway.count()) { await continueAnyway.click(); }
   await expect(page.locator('.md-board-detail-symbol-card[data-id="4"]')).toBeVisible({ timeout: 90_000 });
 };
 const VIEWS = [
@@ -50,7 +72,9 @@ const VIEWS = [
     user: 'e2e_save_waits_modern',
     openEdit: modernEdit('e2e_save_waits_modern'),
     button: (id) => `.md-board-detail-symbol-card[data-id="${id}"]`,
-    at: { x: 12, y: 12 },
+    // The middle of the card, where its picture is: the label is an inline field (board-detail-grid.hbs), and on a tall
+    // card a corner tap lands on it. The picture itself takes no taps; the card does.
+    tap: (page, id) => page.locator(`.md-board-detail-symbol-card[data-id="${id}"]`).click(),
   },
   {
     name: 'Basic',
@@ -69,12 +93,12 @@ const VIEWS = [
       await expect(page.locator(this.button(4))).toBeVisible({ timeout: 90_000 });
     },
     button: (id) => `.button[data-id="${id}"]`,
-    at: { x: 40, y: 200 },
+    tap: (page, id) => page.locator(`.button[data-id="${id}"]`).click({ position: { x: 40, y: 200 } }),
   },
 ];
 // The board of e2e_save_waits_language is translated into Spanish by the seed.
 const LANGUAGE = { name: 'Modern, translated board', user: 'e2e_save_waits_language', openEdit: modernEdit('e2e_save_waits_language'),
-  button: VIEWS[0].button, at: VIEWS[0].at };
+  button: VIEWS[0].button, tap: VIEWS[0].tap };
 
 const steps = (page) => page.evaluate(() => ({ history: window.editManager.get('history').length,
   future: window.editManager.get('future').length, noUndo: !!window.editManager.controller.get('noUndo') })); // what leaving edit mode reads
@@ -83,7 +107,7 @@ async function settingsTab(page, name) {
   await page.locator('[role="dialog"] a:visible', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
 }
 async function visit(page, view, id, change) {
-  await page.locator(view.button(id)).click({ position: view.at });
+  await view.tap(page, id);
   await expect(page.locator('#image_upload')).toBeAttached({ timeout: 20_000 });
   await page.waitForTimeout(800);
   if (change) { await change(page); await page.waitForTimeout(500); }
