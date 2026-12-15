@@ -678,6 +678,12 @@ function stopAuthSyncPoller() {
   }
 }
 QUnit.hooks.beforeEach(stopAuthSyncPoller);
+
+// A fourth: the board pages' freshness watchers (app/utils/board_freshness.js `watch`) ask the board cache every 15 s of
+// wall-clock time and listen for changed boards. One left from an earlier test would check revisions against, and
+// redraw a board in, a torn-down app. Stopped before every test like the others.
+function stopBoardFreshnessWatchers() { stopAllBoardFreshnessWatchers(); }
+QUnit.hooks.beforeEach(stopBoardFreshnessWatchers);
 // "Start talking now"'s follow of the sign-up copy (app/utils/home_copy_follow.js) polls the copy job and retries the
 // on-screen switch on wall-clock timers; every follow is stopped before each test.
 function stopHomeCopyFollows() { stop_all_follows(); }
@@ -693,9 +699,10 @@ var lateAssertionTesting = {
 import { stopUtilOnlineCheck } from '../../utils/persistence';
 import { unwrapLeakProxy } from './leak-check';
 import capabilities from '../../utils/capabilities';
+import { stop_all_watchers as stopAllBoardFreshnessWatchers } from '../../utils/board_freshness';
 import { stop_all_follows } from '../../utils/home_copy_follow';
 
-export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, stopHomeCopyFollows, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
+export {context, describe, xdescribe, it, itAsync, xit, expect, beforeEach, afterEach, waitsFor, runs, stub, restoreStubs, currentAssert, lateAssertionTesting, stopOnlinePollers, stopAuthSyncPoller, stopBoardFreshnessWatchers, stopHomeCopyFollows, postTestSettleMs, applyPostTestSettle, postTestSettleTesting, isRetryPath, retryMessage, runWithRetries, retryLoopTesting};
 
 // The pause after every sync-mode test (in test_wrap) holds cleanup back so async work a test
 // scheduled runs inside it instead of inside the next test. itAsync tests take no pause on either path.
