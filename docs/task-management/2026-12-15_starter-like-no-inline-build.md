@@ -54,3 +54,23 @@ unchanged: they specify that a plain like builds a missing set, which stays true
 - [x] Wider run: `user_starter_board_spec user_board_provisioner_spec signup_copies_spec progress_spec board_spec
   upstream_downstream_spec user_spec board_downstream_button_set_spec`: 998 examples, 0 failures, 12 pending.
 - [ ] Adversarial review, preflight, PR.
+
+## Adversarial review of f6d5e1930 (2026-12-15): ship with changes; work paused
+
+- CONFIRMED (re-run by me, `/tmp/claude-1000/s/598562773366/scratchpad/p8/probe_travel_spec.rb`): the `:slow`
+  `update_for` this fix relies on returns early at `board_downstream_button_set.rb:455` when it runs more than 5 s after
+  it was queued. `find_or_create_by` (`:450-451`) has just created the set, so `set.updated_at` is newer than the job's
+  `last_scheduled_stamp`. Result at a 60 s delay: set exists, `full_set_revision` nil, 0 buttons. At 0 s delay (what
+  `Worker.process_queues` does in specs) it builds normally, which is why the new spec passes.
+- So on a busy single worker the starter's set stays empty, and the first `/buttonsets/:id/generate` (opening the board,
+  Find a Button, sync) runs `generate_for` -> `update_for(root, true)` with the guard off: the same N-squared cascade
+  (reviewer's probe: 13 `update_for` calls for a 6-board starter, identical to the old like). Fix B MOVES the cascade from
+  sign-up to first use; it does not remove it. Not worse than base, but not a P8 fix.
+- This also applies today to every copy whose set is deferred to `:slow` (the other six library copies, API copies), and
+  it contradicts PROPOSAL.md's ASSUMED "574 deferred builds were cheap": most were likely these early exits.
+- Lows: whodunnit and the early return are not pinned by a test.
+
+Next step (needs a decision, see the end-of-turn report): fix the guard so a set created in this call (or one never
+built, no `full_set_revision`) is built, AND candidate C (no repeated root rebuilds within one job), with red tests:
+the delayed-run variant (`travel(60.seconds)` before the queue run) and C's rebuild count. Then measure on staging.
+Not pushed.
