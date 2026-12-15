@@ -307,6 +307,22 @@ describe Uploader do
         prior.nil? ? ENV.delete('UPLOADS_S3_NO_ACL') : ENV['UPLOADS_S3_NO_ACL'] = prior
       end
     end
+
+    # A picture's final copy asks S3 to store a one-year Cache-Control (Uploadable#remote_upload_params decides
+    # which write is final). The policy must carry the same condition, or S3 refuses the field.
+    it "adds a one-year immutable Cache-Control only when asked" do
+      res = Uploader.remote_upload_params("images/1/2/1_2-abc.png", "image/png", immutable: true)
+      expect(res[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
+      policy = JSON.parse(Base64.decode64(res[:upload_params]['policy']))
+      expect(policy['conditions']).to include({'Cache-Control' => 'public, max-age=31536000, immutable'})
+
+      res = Uploader.remote_upload_params("downloads/file.zip", "application/zip")
+      expect(res[:upload_params]['Cache-Control']).to eq(nil)
+      expect(Base64.decode64(res[:upload_params]['policy'])).not_to include('Cache-Control')
+
+      res = Uploader.remote_upload_params("beta_feedback_recordings/a.webm", "audio/webm", private_upload: true)
+      expect(res[:upload_params]['Cache-Control']).to eq(nil)
+    end
   end
 
   describe "remote_upload_config" do

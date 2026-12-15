@@ -3202,6 +3202,85 @@ describe('app_state', function() {
     });
   });
 
+  // A first board visit by a link straight to the editor passes through speak mode, because
+  // routes/user/board-detail.js turns it on for every entry and the edit child turns on edit
+  // only after its purchase check. The Speak Mode tip must wait for real speak mode, or it
+  // opens over the editor and marks itself seen (reproduced on dev 2026-12-14).
+  describe('speak_mode_handlers: the Speak Mode tip', function() {
+    beforeEach(function() {
+      app_state.set('last_speak_mode', null);
+      stashesForTests().persist('current_mode', 'default');
+      stubSpeakModeEntry({ skipModalSafe: true });
+    });
+    afterEach(function() {
+      app_state.set('last_speak_mode', null);
+      app_state.set('currentBoardState', null);
+      stashesForTests().persist('current_mode', 'default');
+      if (LingoLinq.persistenceService && typeof LingoLinq.persistenceService.set === 'function') {
+        LingoLinq.persistenceService.set('online', true);
+      }
+    });
+
+    // What speak_mode_handlers opens when Speak Mode turns on while `route` is being entered. The modal is stubbed,
+    // so these check whether an intro is OPENED; it marks itself seen only once mounted (components/*-intro.js).
+    function introsOpenedOn(route, progress, logging) {
+      var opened = [];
+      primeSpeakModeUser({ joined: new Date(), preferences: { progress: progress, logging: !!logging } });
+      stub(app_state, 'current_route', route);
+      app_state.set('speak-mode-intro', false);
+      app_state.set('modeling-intro', false);
+      app_state.set('board_detail_tour_pending_speak', false);
+      app_state.set('board_alt_tour_pending', false);
+      stub(modal, 'route', {});
+      stub(modal, 'is_open', function() { return false; });
+      stub(modal, 'open', function(template) { opened.push(template); });
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
+      app_state.speak_mode_handlers();
+      return opened;
+    }
+    var tipNotSeen = { modeling_intro_done: true };
+    // Tip seen five days ago, logging on, modeling intro not seen: the modeling intro is due (more than 4 days).
+    var modelingDue = function() { return { speak_mode_intro_done: (new Date()).getTime() - (5 * 24 * 60 * 60 * 1000), modeling_intro_done: false }; };
+
+    it('should not open the Speak Mode tip while the route being entered is the editor', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
+    });
+
+    it('should open the Speak Mode tip on the board page itself', function() {
+      var opened = introsOpenedOn('user.board-detail.index', tipNotSeen);
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+
+    it('should not open the modeling intro while the route being entered is the editor', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', modelingDue(), true);
+      expect(opened).toEqual([]);
+    });
+
+    it('should open the modeling intro on the board page itself', function() {
+      var opened = introsOpenedOn('user.board-detail.index', modelingDue(), true);
+      expect(opened.indexOf('modeling-intro')).not.toEqual(-1);
+    });
+
+    // A link straight to the editor: Speak Mode briefly on (tip held back), then edit. Leaving the editor goes through
+    // toggle_mode('edit'), which saves 'default' (app-state.js toggle_mode), and then the edit route's resetController
+    // saves 'speak' again. The 'default' step resets last_speak_mode, so the return to Speak Mode counts as an entry
+    // and the tip shows then; without it the edit round-trip is transparent and the tip waits for the next entry.
+    it('should open the Speak Mode tip when the person leaves an editor they reached by a direct link', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
+      stashesForTests().persist('current_mode', 'edit');
+      app_state.speak_mode_handlers();
+      stashesForTests().persist('current_mode', 'default');
+      app_state.speak_mode_handlers();
+      stub(app_state, 'current_route', 'user.board-detail.index');
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.speak_mode_handlers();
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+  });
+
   describe("teardown", function() {
     // jump_to_board polls for the new board (runLater, every 200 ms) and holds the module-level
     // buttonTracker.transitioning flag; neither may outlive the app-state that started them.

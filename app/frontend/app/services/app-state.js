@@ -3262,16 +3262,16 @@ export default Service.extend({
           // below, where the guided tour IS the intro.)
           if(this.get('currentBoardState') && this.get('currentUser.needs_speak_mode_intro') && !this.get('eval_mode')) {
             var intro = this.get('currentUser.preferences.progress.speak_mode_intro_done');
-            // Stand down when a board-detail SPEAK tour is pending/handing off (home
-            // tour "start speaking" button, board picker, board-preview overlay): the
-            // guided tour IS the speak-mode intro, so the legacy modal would otherwise
-            // race it and render dimmed behind the tour card. The tour clears the flag
-            // once it opens, after which normal (no-tour) entry shows the modal again.
-            if(!intro && !this.get('speak-mode-intro') && !this.get('board_detail_tour_pending_speak') && !this.get('board_alt_tour_pending')) {
+            // Stand down when a board-detail SPEAK tour is pending/handing off (home tour "start speaking" button, board
+            // picker, board-preview overlay): the guided tour IS the speak-mode intro, so the legacy modal would otherwise race
+            // it and render dimmed behind the tour card; the tour clears the flag once it opens. Also stand down while the route
+            // being entered is the editor: a link straight to /board-detail/<board>/edit passes through speak mode before edit
+            // (routes/user/board-detail.js); this tip and the modeling intro below would open over it, marked seen (2026-12-14).
+            if(!intro && this.get('current_route') !== 'user.board-detail.edit' && !this.get('speak-mode-intro') && !this.get('board_detail_tour_pending_speak') && !this.get('board_alt_tour_pending')) {
               if(modal.route && !modal.is_open('speak-mode-intro')) {
                 modal.open('speak-mode-intro');
               }
-            } else if(intro && !this.get('currentUser.preferences.progress.modeling_intro_done') && this.get('currentUser.preferences.logging') && !this.get('modeling-intro')) {
+            } else if(intro && this.get('current_route') !== 'user.board-detail.edit' && !this.get('currentUser.preferences.progress.modeling_intro_done') && this.get('currentUser.preferences.logging') && !this.get('modeling-intro')) {
               var now = (new Date()).getTime();
               if(intro === true && this.get('currentUser.joined')) { intro = this.get('currentUser.joined').getTime(); }
               if(now - intro > (4 * 24 * 60 * 60 * 1000)) {
@@ -5516,7 +5516,20 @@ export default Service.extend({
     if(this.get('sync_utterance.json') == str) {
       this.set('sync_utterance.encoding', false);
     }
-  }
+  },
+  /* "Start talking now" left the library starter as the home board when the app closed before the sign-up copy landed
+     (P11): once per signed-in person, when their user record loads, resume that follow (utils/tours/start_talking.js
+     resume_home_copy, a no-op unless the home board is the library starter). Placed last for the ESLint baseline.
+     Once per PERSON, not per record (round 3, F2): the session user is set to the record keyed 'self' and to the one
+     keyed by the real id (utils/backend_user_id.js), and refresh_session_user sets it again. */
+  resume_home_copy_on_load: observer('sessionUser', function() {
+    var user = this.get('sessionUser');
+    var person = user && backend_user_id(user);
+    if(!person || person === 'self' || this._home_copy_resumed_for === person) { return; }
+    this._home_copy_resumed_for = person;
+    var owner = getOwner(this);
+    resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
+  })
 });
 
 // ScrollTopRoute exported separately for backward compatibility
@@ -5567,3 +5580,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
 }
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
 import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
+import { resume_home_copy } from '../utils/tours/start_talking'; // last, so the line-anchored lint baseline holds
