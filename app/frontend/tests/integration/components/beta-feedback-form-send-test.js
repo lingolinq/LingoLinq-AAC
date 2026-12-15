@@ -171,4 +171,25 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.true(context.get('open'), 'the reopened drawer stays open');
     assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
   });
+
+  // Dev check of #1541 (2026-12-13): after a send the form cleared general_feedback and workflow_context, but
+  // the boxes were filled by their text content, which sets only the starting value, so the reopened drawer
+  // still showed what had been sent.
+  test('the text boxes are empty when the drawer is opened after a send', async function(assert) {
+    var context = this;
+    this.set('open', true);
+    this.set('onSubmitSuccess', function() { context.set('open', false); }); // as the drawer's caller does
+    await render(hbs`<BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.open}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
+    await click(sendButton(this.element));
+    assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.false(context.get('open'), 'the drawer closed');
+
+    context.set('open', true);
+    await settled();
+    assert.strictEqual(this.element.querySelector('#beta_general').value, '', 'the main box is empty');
+    assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, '', 'the "What were you trying to do?" box is empty');
+  });
 });
