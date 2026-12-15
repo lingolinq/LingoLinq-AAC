@@ -6,6 +6,35 @@
     <h3>{{t "Import Board from Another Platform" key="import_board_from_json_bundle"}}</h3>
   </div>
   <div class="modal-body md-modal-body">
+    {{#if this.urlMode}}
+      <form {{on "submit" (this.eventAction "importCoughdrop")}}>
+        <div class="form-group">
+          <label for="coughdrop-board-url">{{t "CoughDrop home board link" key="coughdrop_set_url"}}</label>
+          <p id="coughdrop-link-help">{{t "Paste the link to a public board you have permission to copy. LingoLinq will make a private copy of it and every board its buttons lead to." key="coughdrop_set_help"}}</p>
+          <input type="url" id="coughdrop-board-url" name="boardUrl" class="form-control" required
+                 aria-describedby="coughdrop-link-help" autocomplete="off" disabled={{this.status.saving}}>
+        </div>
+        <button type="submit" id="import-coughdrop-set" class="btn btn-primary" disabled={{this.status.saving}}>
+          {{t "Import board set" key="coughdrop_set_import"}}
+        </button>
+        <p role="status">
+          {{#if this.status.saving}}
+            {{t "Reading linked boards. Boards found so far" key="coughdrop_set_reading"}} {{this.status.count}}
+          {{/if}}
+        </p>
+      </form>
+      <p>{{t "Keep personal vocabulary private. Use the signed-in export for private boards." key="coughdrop_set_privacy"}}</p>
+    {{/if}}
+    {{#if this.appState.feature_flags.coughdrop_url_import}}
+      <button type="button" class="btn btn-link" disabled={{this.status.saving}} {{on "click" (this.ctrlAction "toggleImportMode")}}>
+        {{#if this.urlMode}}
+          {{t "Use signed-in export or upload a file" key="coughdrop_set_file_mode"}}
+        {{else}}
+          {{t "Import from a public CoughDrop link" key="coughdrop_set_link_mode"}}
+        {{/if}}
+      </button>
+    {{/if}}
+    <div hidden={{this.urlMode}}>
     <section class="md-json-bundle-export" aria-labelledby="coughdrop-export-heading">
       <h4 id="coughdrop-export-heading" class="md-json-bundle-export__title">{{t "Moving from CoughDrop?" key="coughdrop_export_heading"}}</h4>
       <p class="md-json-bundle-export__lead">{{t "Use this one-time bookmark to export your boards from CoughDrop." key="coughdrop_export_intro"}}</p>
@@ -54,12 +83,14 @@
         {{/if}}
       </div>
     </section>
+    </div>
     {{#if this.status.error}}
-      <div class="alert alert-danger">{{this.status.error}}</div>
+      <div class="alert alert-danger" role="alert">{{this.status.error}}</div>
     {{/if}}
   </div>
   <div class="modal-footer md-modal-footer">
     <button {{on "click" (this.ctrlAction "close")}} class="btn btn-default">{{t "Cancel" key="cancel"}}</button>
+    {{#unless this.urlMode}}
     <button {{on "click" (this.ctrlAction "importFromJsonBundle")}} class="btn btn-primary" disabled={{this.status.saving}}>
       {{#if this.status.saving}}
         {{t "Importing..." key="importing"}}
@@ -67,5 +98,6 @@
         {{t "Import" key="import"}}
       {{/if}}
     </button>
+    {{/unless}}
   </div>
 </ModalDialog>

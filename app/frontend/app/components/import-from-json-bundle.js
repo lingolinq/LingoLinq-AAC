@@ -1,3 +1,4 @@
+import { collectSet } from '../utils/coughdrop_set';
 import Component from '@ember/component';
 import EmberObject from '@ember/object';
 import { computed } from '@ember/object';
@@ -109,8 +110,98 @@ export default Component.extend({
     }
   },
 
+  urlMode: computed('appState.feature_flags.coughdrop_url_import', 'useFile', function() {
+    return this.get('appState.feature_flags.coughdrop_url_import') && !this.get('useFile');
+  }),
+
+  willDestroyElement() {
+    this.collection?.abort();
+    this._super(...arguments);
+  },
+
+  uploadBundle(file) {
+    var _this = this;
+    var cg = window.cg;
+    if (!cg || !cg.upload_for_processing) {
+      this.set('status', { error: i18n.t('app_not_ready', "App is not ready. Please try again.") });
+      return;
+    }
+    _this.set('status', { saving: true });
+    var progressor = EmberObject.create();
+    modalUtil.close(true);
+    modalUtil.open('importing-boards', progressor);
+
+    cg.upload_for_processing(file, '/api/v1/boards/from_json_bundle', {}, progressor, {
+      blob: file
+    }).then(function(boards) {
+      if(boards && boards.error) {
+        modalUtil.close();
+        if(boards.error.protected) {
+          modalUtil.error(i18n.t('protected_import_failed', "Board Import Failed: Protected Materials cannot be imported"));
+        } else {
+          modalUtil.error(boards.error.message || i18n.t('import_failed', "Import failed"));
+        }
+        return;
+      }
+
+      var first = boards && boards[0];
+      var board = first && (first.board || first);
+      if(board && board.key) {
+        _this.navigateToImportedBoard(board);
+      } else if(modalUtil.is_open('importing-boards')) {
+        modalUtil.close();
+        modalUtil.notice(i18n.t('boards_imported', "Board(s) successfully imported!"));
+      }
+    }, function() {
+      if(modalUtil.is_open('importing-boards')) {
+        modalUtil.close();
+      }
+      modalUtil.error(i18n.t('upload_failed', "Upload failed"));
+    });
+  },
+
   actions: {
+    toggleImportMode() {
+      if (this.get('status.saving')) { return; }
+      this.toggleProperty('useFile');
+      this.set('status', null);
+    },
+    async importCoughdrop(event) {
+      event.preventDefault();
+      if (!this.get('urlMode') || this.get('status.saving')) { return; }
+      const url = event.currentTarget.elements.boardUrl.value;
+      const controller = new AbortController();
+      this.collection = controller;
+      this.set('status', { saving: true, count: 0 });
+      let file;
+      try {
+        file = await collectSet(url, {
+          signal: controller.signal,
+          progress: count => {
+            if (!controller.signal.aborted) { this.set('status.count', count); }
+          }
+        });
+      } catch (error) {
+        if (controller.signal.aborted) { return; }
+        let message = i18n.t('coughdrop_set_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, use the signed-in export. Nothing was uploaded.");
+        if (error.message === 'invalid') {
+          message = i18n.t('coughdrop_set_invalid', "Paste the full CoughDrop link to a board, including https:// and the board name.");
+        } else if (error.message === 'limit') {
+          message = i18n.t('coughdrop_set_limit', "This set exceeds 500 boards or 50 MB. Try a smaller section.");
+        } else if (error.message === 'protected') {
+          message = i18n.t('coughdrop_set_protected', "This set includes protected material that cannot be imported by link.");
+        } else if (error.message === 'busy') {
+          message = i18n.t('coughdrop_set_busy', "CoughDrop is limiting requests. Try again later.");
+        }
+        this.set('status', { error: message });
+        return;
+      } finally {
+        this.collection = null;
+      }
+      if (!controller.signal.aborted && this.get('urlMode')) { this.uploadBundle(file); }
+    },
     close() {
+      this.collection?.abort();
       this.get('modal').close();
     },
     opening() {
@@ -169,12 +260,6 @@ export default Component.extend({
         return;
       }
 
-      var cg = window.cg;
-      if(!cg || !cg.upload_for_processing) {
-        this.set('status', { error: i18n.t('app_not_ready', "App is not ready. Please try again.") });
-        return;
-      }
-
       var reader = new FileReader();
       reader.onload = function(loadEvent) {
         try {
@@ -188,38 +273,7 @@ export default Component.extend({
           return;
         }
 
-        _this.set('status', { saving: true });
-        var progressor = EmberObject.create();
-        modalUtil.close(true);
-        modalUtil.open('importing-boards', progressor);
-
-        cg.upload_for_processing(file, '/api/v1/boards/from_json_bundle', {}, progressor, {
-          blob: file
-        }).then(function(boards) {
-          if(boards && boards.error) {
-            modalUtil.close();
-            if(boards.error.protected) {
-              modalUtil.error(i18n.t('protected_import_failed', "Board Import Failed: Protected Materials cannot be imported"));
-            } else {
-              modalUtil.error(boards.error.message || i18n.t('import_failed', "Import failed"));
-            }
-            return;
-          }
-
-          var first = boards && boards[0];
-          var board = first && (first.board || first);
-          if(board && board.key) {
-            _this.navigateToImportedBoard(board);
-          } else if(modalUtil.is_open('importing-boards')) {
-            modalUtil.close();
-            modalUtil.notice(i18n.t('boards_imported', "Board(s) successfully imported!"));
-          }
-        }, function() {
-          if(modalUtil.is_open('importing-boards')) {
-            modalUtil.close();
-          }
-          modalUtil.error(i18n.t('upload_failed', "Upload failed"));
-        });
+        _this.uploadBundle(file);
       };
       reader.onerror = function() {
         _this.set('status', { error: i18n.t('invalid_json_bundle', "The selected file is not a valid board export.") });

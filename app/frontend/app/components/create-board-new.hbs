@@ -83,6 +83,8 @@
                 <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_import")}}>{{t "Import Board(s)" key="import_boards"}}</button>
                 {{#if this.paste_html_import_enabled}}
                   <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_paste_html")}}>{{t "Paste HTML" key="paste_html"}}</button>
+                {{/if}}
+                {{#if (or this.paste_html_import_enabled this.appState.feature_flags.coughdrop_url_import)}}
                   <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_json_bundle")}}>{{t "Import Board from Another Platform" key="import_json_bundle"}}</button>
                 {{/if}}
               </div>
@@ -216,6 +218,8 @@
             <button type="button" class="la-btn la-btn--ghost" {{on "click" (this.ctrlAction "importFromHtml")}}>
               {{t "Paste HTML" key="paste_html"}}
             </button>
+          {{/if}}
+          {{#if (or this.paste_html_import_enabled this.appState.feature_flags.coughdrop_url_import)}}
             <button type="button" class="la-btn la-btn--ghost" {{on "click" (this.ctrlAction "importFromJsonBundle")}}>
               {{t "Import Board from Another Platform" key="import_json_bundle"}}
             </button>
