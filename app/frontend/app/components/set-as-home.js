@@ -75,8 +75,8 @@ export default Component.extend({
 
   selected_user: computed('has_supervisees', 'currently_selected_id', function() {
     const appState = this.get('appState');
-    const id = this.get('currently_selected_id');
-    if (!id) { return null; }
+    // No pick (board-actions and board-detail open this without a user_id) is yourself, as copy_as_home and set_as_home use.
+    const id = this.get('currently_selected_id') || 'self';
     if (this.get('has_supervisees')) {
       if (id === 'self' || id === appState.get('sessionUser.id')) {
         return appState.get('sessionUser');
@@ -225,12 +225,13 @@ export default Component.extend({
   persistence: service('persistence'),
   _sync_target(for_user_id) {
     const me = this.get('appState.sessionUser');
-    return { own: same_person(for_user_id, me, me), persistence: this.get('persistence') };
+    return { own: same_person(for_user_id, me, me), persistence: this.get('persistence'), appState: this.get('appState'), stashes: this.get('stashes') };
   },
   // Closed while it worked (Cancel stays enabled): nobody is left to hear `done` or see the error line, so the outcome
   // is said here, with the messages the openers use (#1102 unit B).
   _home_saved(target) {
-    if (target.own) { sync_after_home_change(target.persistence); }
+    // Chosen on purpose, so not a temporary home board any more: the resume on app load leaves it alone (P11 round 3, F1).
+    if (target.own) { forget_temporary_home(target.appState, target.stashes); sync_after_home_change(target.persistence); }
     if (this.isDestroyed || this.isDestroying) {
       modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
       return;
@@ -256,4 +257,5 @@ export default Component.extend({
 });
 import { sync_after_home_change } from '../utils/home_board';
 import { same_person } from '../utils/backend_user_id';
+import { forget_temporary_home } from '../utils/home_copy_follow';
 import { usable_symbol_library, symbol_library_options } from '../utils/symbol-access';
