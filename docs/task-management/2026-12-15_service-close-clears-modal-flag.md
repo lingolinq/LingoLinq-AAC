@@ -1,0 +1,52 @@
+# A dialog closed through the modal service no longer leaves `modal.is_open()` true
+
+Date: 2026-12-15. Branch `traci/fix/service-close-clears-modal-flag`, from `origin/develop` at `5a3108a04`.
+Found by the dev check before the freeze (`~/lingolinq-handoff/2026-12-15-dev-check/RESULTS.md`, local).
+Learnings consulted: `learnings-archive/2026-12.md` "2026-12-10: modal.close('flash')..." ("Close a utils-opened dialog
+with utils/modal.close: the service's close leaves `_component_based_template` set"). That lesson fixed callers one
+by one (copy-board, copying-board); this fixes the source.
+
+## Symptom (dev, develop 5a3108a04)
+
+A new communicator taps "Start talking now" at once. The library starter opens; the sign-up copy lands ~10 min later
+and is adopted (home and Speak Mode root become the person's copy), but the board on screen never switches and "Your
+own copy of this board is ready." never shows. Logged every 3 s for 20 min: every quiet-moment input was quiet except
+`dialog_open` (`modal.is_open()` true) with no dialog on the page.
+
+## Facts
+
+- CONFIRMED live (probe on dev, account devcheck076310): the Speak Mode tip (opened by `services/app-state.js:3271`
+  through `utils/modal.open`) sets `utils/modal._component_based_template` and the service's `currentTemplate`;
+  "Got It" (`components/speak-mode-intro.js:73`, `this.get('modal').close()`) clears only the service's. After it:
+  flag "speak-mode-intro", service null, no dialog in the page, `is_open()` true, `quiet_moment.quiet_now` false and
+  `board_freshness.is_quiet` false. Clearing only the flag by hand made both true.
+- CONFIRMED in the run: the tip was shown then (`progress.speak_mode_intro_done` = 21:58:53Z, the second the board
+  opened).
+- CONFIRMED (code): every dialog `utils/modal.open` opens takes its component branch (`utils/modal.js:110-156`), which
+  sets the flag; `services/modal.js _closeModal` never cleared it; `utils/modal.close` does (`:451`), and so does the
+  Escape path (`claim_document_escape`, `:740-748`). 132 component files call the service's close().
+- Readers of the flag: `is_open()` / `is_open(name)` (`utils/modal.js:241,245`); the open paths (`:136`, `:198`) clear
+  a stale one before opening. 15 no-argument `is_open()` call sites outside utils/modal.js (raw_events 6, scanner 3,
+  app-state 2, board_freshness, quiet_moment, edit_manager, sync): each means "a dialog is on screen, hold off", so
+  "not open" is right once nothing is shown.
+
+## Candidates
+
+- A (chosen): the service's `_closeModal` clears the flag. One place, the source. The service shows one dialog at a
+  time and the flag only names one it shows, so after its close the flag is stale. `last_template` (outlet-rendered,
+  not the service's) is untouched; highlight / flash / board-preview closes do not reach `_closeModal`.
+- B: `is_open()` counts the flag only while the service shows that dialog. Rejected: `tests/unit/utils/modal-escape-test.js`
+  models an open dialog with the flag alone (service empty); B changes what those tests specify (Rule #0.14).
+- C: only the quiet rule ignores the flag. Rejected: leaves scanning, typing and Speak Mode keys on the stale flag.
+
+## Red test first
+
+`tests/unit/services/modal-close-flag-test.js`: the state `utils/modal.open` leaves, closed by the real
+`speak-mode-intro` close action -> `is_open()` false (red before the fix); an outlet `last_template` survives a service
+close; a highlight close keeps the dialog flag.
+
+## Progress
+
+- [x] Facts, candidates, red test written, fix written (`services/modal.js`: one call on an existing line, the method
+  and import at the end, so `.eslint-todo` rows keep their lines).
+- [ ] One build, targeted runs, mutant, lint gate, adversarial review, dev re-run.
