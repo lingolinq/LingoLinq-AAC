@@ -260,7 +260,15 @@ module Uploadable
   
   def remote_upload_params(rasterize=false)
     fn = rasterize ? "#{self.full_filename}.raster.png" : self.full_filename
-    res = Uploader.remote_upload_params(fn, rasterize ? 'image/png' : self.content_type)
+    # Cached for a year only when this write is the key's final copy, so pictures only: a replaced video
+    # with the same extension is stored at its old key again (MediaObject#release_stored_file), and
+    # sounds and videos are played from their converted files, not this upload. A picture picked by web
+    # address is posted twice: the browser's copy, then the server's own download of the address
+    # (upload_success keeps it as pending_url, check_for_pending queues the fetch), which may be shrunk
+    # or newer; upload_to_remote clears pending_url before it posts, so its copy is the one cached.
+    final = self.file_type == 'images' && !(self.settings || {})['pending_url'].to_s.match?(/\Ahttps?:/i)
+    cache = final ? {immutable: true} : {}
+    res = Uploader.remote_upload_params(fn, rasterize ? 'image/png' : self.content_type, **cache)
     res[:success_url] = "#{JsonApi::Json.current_host}/api/v1/#{self.file_type}/#{self.global_id}/upload_success?confirmation=#{self.confirmation_key}"
     res
   end
