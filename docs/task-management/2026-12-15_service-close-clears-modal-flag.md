@@ -54,5 +54,6 @@ close; a highlight close keeps the dialog flag.
   470 tests, 464 pass, 5 skip, 1 todo, 0 fail; the 3 new tests among them.
 - [x] Mutant: the `_clearOpenedThroughUtils()` call removed from the built bundle: `/modal|escape/i` 140/143, the 2
   failures are the new "Got It" and outlet tests. Bundle restored (cmp).
-- [x] `npm run -s lint:js:ci`: new=0.
+- [x] `npm run -s lint:js:ci`: first run found 1 new finding in the new test (qunit/require-expect, assertions in a
+  `.then`), committed by mistake in 268897ebb; fixed with `assert.expect(5)` in the next commit, then new=0.
 - [ ] Adversarial review; dev re-run after deploy (needs the PR merged to develop).

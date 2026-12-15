@@ -50,6 +50,7 @@ module('Unit | Service | modal | a service close clears the utils/modal flag', f
   }
 
   test('"Got It" on the Speak Mode tip (a service close) leaves no dialog reported open', function(assert) {
+    assert.expect(5);
     var opened = openedThroughUtils(this.service, 'speak-mode-intro');
     assert.true(modal.is_open(), 'open while the tip is up');
     var tip = this.owner.factoryFor('component:speak-mode-intro').create();
