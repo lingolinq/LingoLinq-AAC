@@ -258,3 +258,21 @@ Results:
 - Checked and found sound: the Tab order between controls is unchanged, each state shows the same hint as before, a missing Cancel button is guarded, and the tests are isolated and fail for the right reason.
 - Follow-up (Low), checked against `modal-dialog.js:115-133`: if the last button disables itself while it has focus (a saving state) and the browser keeps focus on it, it is no longer `last`, so Tab can leave the dialog. Before 846cd83c1 that case wrapped. Browsers that move focus to the page body behave the same either way.
 - Suggested fix, not applied: when `activeElement` is not in `tabbable`, focus `first` (or `last` for Shift+Tab). That would also cover the body case recorded earlier. Left for its own change because it touches every dialog.
+
+## Playwright click-tests (2026-12-14)
+
+The click-test steps from #1552 as an e2e spec, `app/frontend/e2e/copy-dialog-premium.spec.js` (project
+`copy-dialog-premium`), with made-up users from `e2e/support/users-copy-premium.rb`. Branch
+`traci/test/copy-dialog-premium-e2e`, after #1552 merged.
+
+- Five tests: Make a Copy lists the premium libraries on open (and leaves them out for a user without them), Set
+  Home Board lists them on open, the waiting state (copy buttons disabled, Cancel enabled, 25 Tabs stay in the
+  dialog), and Try Again (Enter moves focus to Cancel and the check runs again).
+- Each fix was removed in turn on a running local stack and its test failed for the right reason: the load on open,
+  Set Home Board's pre-fix early return, the loading `disabled` bindings, the Tab trap's `.not(':disabled')`, and
+  the Cancel focus. Files were restored and checked with cmp.
+- Run twice in a row: 10 of 10 passed.
+- The waiting and failed states are made by holding `store.findRecord` for the communicator in the page: the
+  lookup never reached the network, even after `unloadRecord()`. That stands in for a slow device or server.
+- Two hangs, neither from the code: `waitForLoadState('networkidle')` after opening a board never settled for the
+  supervisor (now waits for the board's More button), and the Mac's sleep paused the runs (`caffeinate -dis`).

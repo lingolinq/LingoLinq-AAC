@@ -96,6 +96,13 @@ module.exports = defineConfig({
       timeout: 180_000,
       use: { ...devices['Desktop Chrome'] },
     },
+    // Make a Copy and Set Home Board with premium symbols (#1552). Signs in as its own synthetic users
+    // (e2e/support/users-copy-premium.rb), so it needs no setup project.
+    {
+      name: 'copy-dialog-premium',
+      testMatch: /copy-dialog-premium\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Goal-chart date labels outside UTC (#1172). Signs in as its own synthetic user
     // (e2e/support/goals-1172.rb), so it needs no setup project.
     {
