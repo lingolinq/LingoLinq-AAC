@@ -4534,6 +4534,28 @@ class User < ApplicationRecord
     true
   end
 
+  # A sidebar "highlight at certain times" time -> 24-hour "HH:MM", or nil when it cannot be read.
+  # Accepts 24-hour time (seconds ignored) and 1-12 with am/pm written as "pm", "PM", "p.m", "p. m."
+  # and the like, so a translated am/pm from an older app still stores the hour that was meant.
+  # The Ember dialog reads the same forms (app/frontend/app/utils/sidebar_times.js).
+  SIDEBAR_TIME = /\A(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?)?\z/i
+  def self.sidebar_time(text)
+    match = text.to_s.strip.match(SIDEBAR_TIME)
+    return nil unless match
+    hour = match[1].to_i
+    minute = (match[2] || 0).to_i
+    half = match[3] && match[3].downcase
+    return nil if minute > 59
+    if half
+      return nil if hour < 1 || hour > 12
+      hour = 0 if half == 'a' && hour == 12
+      hour += 12 if half == 'p' && hour < 12
+    elsif hour > 23
+      return nil
+    end
+    format('%02d:%02d', hour, minute)
+  end
+
   def process_sidebar_boards(sidebar, non_user_params)
     self.settings['preferences'] ||= {}
     result = []
@@ -4612,24 +4634,14 @@ class User < ApplicationRecord
             brd['geos'] = geos if geos.length > 0
           end
           if board['times'] && valid_types.include?('times')
-            board['times'] = board['times'].split(/;/).map{|t| t.split(/-/) } if board['times'].is_a?(String)
+            blocks = board['times']
+            blocks = blocks.split(/;/).map{|t| t.split(/-/) } if blocks.is_a?(String)
             times = []
-            board['times'].each do |start_time, end_time|
-              parts = [start_time, end_time].map do |time|
-                time_pieces = time.sub(/[ap]m$/, '').split(/:/).map{|p| p.to_i }
-                if time.match(/[ap]m$/)
-                  if time_pieces[0] == 12 && time.match(/am$/)
-                    time_pieces[0] = 0
-                  elsif time_pieces[0] < 12 && time.match(/pm$/)
-                    time_pieces[0] += 12
-                  end
-                end
-                res = time_pieces[0] < 10 ? "0" : ""
-                res += time_pieces[0].to_s
-                res += time_pieces[1] < 10 ? ":0" : ":"
-                res += time_pieces[1].to_s
-              end              
-              times.push([parts[0], parts[1]]) if parts[0] && parts[1]
+            # A block that cannot be read is left out rather than failing the whole save.
+            (blocks.is_a?(Array) ? blocks : []).each do |block|
+              next unless block.is_a?(Array) && block.length == 2
+              parts = block.map{|time| User.sidebar_time(time) }
+              times.push(parts) if parts[0] && parts[1]
             end
             brd['times'] = times if times.length > 0
           end

@@ -3,6 +3,7 @@ import { inject as service } from '@ember/service';
 import speecher from '../utils/speecher';
 import i18n from '../utils/i18n';
 import { computed } from '@ember/object';
+import { parse_time, parse_times, display_times } from '../utils/sidebar_times';
 
 export default Component.extend({
   modal: service('modal'),
@@ -47,7 +48,6 @@ export default Component.extend({
     this.onClose = function() { self.send('close'); };
     this.onOpening = function() { self.send('opening'); };
     this.onClosing = function() { self.send('closing'); };
-    var _this = this;
     if (this.get('model.button')) {
       var locations = this.get('model.button.geos') || this.get('model.button.ssids');
       var times = this.get('model.button.times');
@@ -68,17 +68,8 @@ export default Component.extend({
         this.set('model.button.ssids', this.get('model.button.ssids').join(','));
       }
       if (times) {
-        if (times.split) {
-          times = times.split(/;/).map(function(t) { return t.split(/-/); });
-        }
-        var readable_times = [];
-        times.forEach(function(parts) {
-          var part_strings = parts.map(function(part) {
-            return _this.format_time(part);
-          });
-          readable_times.push(part_strings.join('-'));
-        });
-        this.set('model.button.times', readable_times.join(';'));
+        // Stored pairs, or this box's own text when the dialog is reopened before saving.
+        this.set('model.button.times', display_times(parse_times(times)));
       }
       if (places) {
         this.set('model.button.places', this.get('model.button.places').join(','));
@@ -94,29 +85,11 @@ export default Component.extend({
       this.set('model.button.geos', null);
       this.set('model.button.places', null);
       this.set('model.button.ssids', null);
+    } else if (typeof this.get('model.button.times') === 'string') {
+      // Store the box as the pairs the server keeps, so the sidebar can read them even before
+      // (or without) a successful save (app/services/app-state.js reads brd.times as pairs).
+      this.set('model.button.times', parse_times(this.get('model.button.times')));
     }
-  },
-
-  format_time(str) {
-    var blocks = str.split(/:/).map(function(p) { return parseInt(p, 10); });
-    var am = true;
-    if (blocks[0] === 0) {
-      blocks[0] = 12;
-    }
-    if (blocks[0] > 11) {
-      if (blocks[0] !== 12) {
-        blocks[0] = blocks[0] - 12;
-      }
-      am = false;
-    }
-    var res = '';
-    if (blocks[0] < 10) { res = res + '0'; }
-    res = res + blocks[0];
-    res = res + ':';
-    if (blocks[1] < 10) { res = res + '0'; }
-    res = res + blocks[1];
-    res = res + (am ? i18n.t('am', "am") : i18n.t('pm', "pm"));
-    return res;
   },
 
   highlight_types: [
@@ -268,12 +241,12 @@ export default Component.extend({
       }
     },
     add_time() {
-      var start = this.get('start');
-      var end = this.get('end');
+      var start = parse_time(this.get('start'));
+      var end = parse_time(this.get('end'));
       if (start && end) {
         var times = (this.get('model.button.times') || '').split(/;/);
         if (times.length === 1 && times[0] === '') { times = []; }
-        times.push(this.format_time(start) + '-' + this.format_time(end));
+        times.push(start + '-' + end);
         this.set('model.button.times', [...new Set(times)].join(';'));
       }
     }

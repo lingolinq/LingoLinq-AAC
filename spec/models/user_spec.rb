@@ -3570,6 +3570,56 @@ describe User, :type => :model do
       expect(u.settings['preferences']['sidebar_boards'][1]['times']).to eq([["21:00","22:00"],["16:45","19:00"]])
     end
     
+    it "should read translated and differently written am/pm on time-based boards" do
+      u = User.create
+      b1 = Board.create(:user => u)
+      u.process_sidebar_boards([
+        {
+          'key' => b1.key,
+          'highlight_type' => 'times',
+          'times' => "08:30a. m.-03:00p.m;12:30 a. m.-04:15 PM;09:00-17:00"
+        }
+      ], {})
+      expect(u.settings['preferences']['sidebar_boards'][0]['times']).to eq([["08:30", "15:00"], ["00:30", "16:15"], ["09:00", "17:00"]])
+    end
+
+    it "should read a time typed without minutes" do
+      u = User.create
+      b1 = Board.create(:user => u)
+      expect {
+        u.process_sidebar_boards([
+          {
+            'key' => b1.key,
+            'highlight_type' => 'times',
+            'times' => "3pm-5pm"
+          }
+        ], {})
+      }.to_not raise_error
+      expect(u.settings['preferences']['sidebar_boards'][0]['times']).to eq([["15:00", "17:00"]])
+    end
+
+    it "should skip time blocks it cannot read instead of failing the save" do
+      u = User.create
+      b1 = Board.create(:user => u)
+      b2 = Board.create(:user => u)
+      expect {
+        u.process_sidebar_boards([
+          {
+            'key' => b1.key,
+            'highlight_type' => 'times',
+            'times' => "08:00;3pm-;;09:00-10:00;8.30pm-9pm;25:00-26:00;13pm-2pm;later-soon"
+          },
+          {
+            'key' => b2.key,
+            'highlight_type' => 'times',
+            'times' => [["9:00", nil], [nil], ["10:00", "11:00"], [7, "8:00"]]
+          }
+        ], {})
+      }.to_not raise_error
+      expect(u.settings['preferences']['sidebar_boards'][0]['times']).to eq([["09:00", "10:00"], ["20:30", "21:00"]])
+      expect(u.settings['preferences']['sidebar_boards'][1]['times']).to eq([["10:00", "11:00"], ["07:00", "08:00"]])
+    end
+
     it "should allow place-based filtered boards" do
       u = User.create
       b1 = Board.create(:user => u)
