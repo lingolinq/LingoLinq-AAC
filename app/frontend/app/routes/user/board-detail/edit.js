@@ -30,8 +30,10 @@ export default Route.extend({
 
   // On a load, `sessionUser` is still arriving when this route is set up, and the premium check
   // (services/app-state.js check_for_needing_purchase) shows "Premium Membership Required" when there
-  // is no user. Wait here, before anything is set up: Ember keeps the loading page up meanwhile and
-  // drops this transition if the person goes elsewhere. The check itself is unchanged, so an expired
+  // is no user. Wait here, before this route is set up: on a load Ember shows the board loading page
+  // (templates/user/board-detail-loading.hbs), and entering it sets up the application route, whose
+  // find_user usually supplies the user and ends the wait early. Ember drops this transition if the
+  // person goes elsewhere. The check itself is unchanged, so an expired
   // or modeling-only user, or no user by the limit, gets the same outcome as before.
   afterModel: function() {
     this._stop_session_user_wait();

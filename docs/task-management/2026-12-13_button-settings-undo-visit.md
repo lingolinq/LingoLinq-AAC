@@ -381,6 +381,20 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
 - Left: device-settings warning check on the main checkout, emulator run asserting the notice never opens (F2),
   device reruns, adversary review of the code. Paused to save Traci's usage.
 
+### Devices and code review, 2026-12-16
+- Lint warning device-settings.js:54: worktree artifact (the main checkout's template lacks the action; develop and
+  this worktree have it). CI is unaffected.
+- e2e now fails if the premium notice opens on a direct load (56e0e33ca). With the fix: 35/35 on seven projects.
+  With the wait switched off (in-place edit, served bundle checked): the 3 direct-load Modern tests fail on the
+  emulator with "Received: notice"; the other 2 open the editor another way. This confirms fact (c) directly.
+- Adversary review of the code (at 56e0e33ca): no Critical/High. Medium "not shown end to end": answered by the run
+  above. Low, accepted: the claim above that find_user "cannot run during the wait" is WRONG; entering the
+  board-detail loading substate sets up the application route, so find_user runs and usually ends the wait early.
+  The edit.js comment is corrected. Follow-ups for the PR: the wait can end on find_user's provisional local record
+  (a just-upgraded modeling-only user could be blocked where develop let everyone in; suggest also requiring
+  user.id == session.user_id); Speak to Edit with sessionUser still null waits up to 10 s with no loading page
+  (needs both find_user tries to fail; very rare, leave).
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
