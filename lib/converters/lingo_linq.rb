@@ -1,4 +1,5 @@
 require 'obf'
+require_relative 'import_protection'
 
 module Converters::LingoLinq
   EXT_PARAMS = ['link_disabled', 'add_to_vocalization', 'add_vocalization', 'hide_label', 'home_lock', 'blocking_speech', 'part_of_speech', 'external_id', 'video', 'book']
@@ -328,6 +329,9 @@ module Converters::LingoLinq
     raise "user required" unless opts['user']
     raise "missing id" unless obj['id']
     protected_sources = opts['user'] ? opts['user'].enabled_protected_sources(true) : []
+    if opts['private_import'] && Converters::ImportProtection.restricted?(obj)
+      raise Progress::ProgressError, "cannot import protected boards as the home board"
+    end
     guard_settings = Converters::LingoLinq.ext_attr(obj, 'settings') || {}
     if guard_settings['protected'] && guard_settings['key']
       importer = opts['user']
@@ -621,7 +625,7 @@ module Converters::LingoLinq
   
   def self.from_obz(obz_path, opts)
     content = OBF::External.from_obz(obz_path, opts)
-    from_external_nested(content, opts)
+    from_external_nested(content, opts) { |count| yield count if block_given? }
   end
   
   def self.from_external_nested(content, opts)
@@ -629,8 +633,13 @@ module Converters::LingoLinq
     Uploader.ensure_deployed_uploads_configured!
     result = []
     
+    pages = content['boards']
+    if opts['private_import']
+      pages = Converters::ImportProtection.permitted(pages) { |count| yield count if block_given? }
+    end
+
     # pre-load all the boards so they already exist when we go to look for them as links
-    content['boards'].each do |obj|
+    pages.each do |obj|
       board_id = obj['id'].to_s
       if opts['boards'] && opts['boards'][board_id]
         board = Board.find_by_path(opts['boards'][board_id]['id']) || Board.find_by_path(opts['boards'][board_id]['key'])
@@ -659,7 +668,7 @@ module Converters::LingoLinq
       end
     end
     
-    content['boards'].each do |board|
+    pages.each do |board|
       board['images'] = content['images'] || []
       board['sounds'] = content['sounds'] || []
       result << from_obf(board, opts)

@@ -1,11 +1,11 @@
-import { collectPrivateSet } from './coughdrop_set';
+import { collectPrivateSet, protectedBoard } from './coughdrop_set';
 import i18n from './i18n';
 
 const SOURCE = 'https://app.mycoughdrop.com';
 
 // This function is the bookmark. Keep it independent of Ember, imports and build helpers.
 // No external script is loaded into the signed-in tab. Never read or copy login state.
-export function sendFromBoard(win, destination, labels) {
+export function sendFromBoard(win, destination, labels, restricted = protectedBoard) {
   if (win.location.origin !== 'https://app.mycoughdrop.com' || win !== win.top ||
       win.document.getElementById('ll-transfer')) { return; }
   const panel = win.document.createElement('div');
@@ -59,10 +59,16 @@ export function sendFromBoard(win, destination, labels) {
     }).then(data => {
       if (finished) { return; }
       const board = data.board || data;
-      if (!board || board.protected || (path !== board.key && path !== board.id) || !Array.isArray(board.buttons)) {
+      if (!board || (path !== board.key && path !== board.id)) {
         fail();
         return;
       }
+      if (restricted(board)) {
+        busy = false;
+        port.postMessage({ boardData: { board: { id: board.id, key: board.key, protected: true } } });
+        return;
+      }
+      if (!Array.isArray(board.buttons)) { fail(); return; }
       // Only links found on this user's board can extend the traversal.
       board.buttons.forEach(button => {
         const link = button && button.load_board;
@@ -101,13 +107,13 @@ export function transferHref() {
     cancelled: i18n.t('transfer_cancelled', "Transfer stopped. Return to LingoLinq to try again."),
     failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
   };
-  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ')';
+  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '))';
   return 'javascript:' + encodeURIComponent(source);
 }
 
 // Offer a fresh port only to the exact source origin in the tab we opened.
 // A tab opened independently, even at that same origin, never receives an offer.
-export function receiveTransfer({ signal, current, progress }) {
+export function receiveTransfer({ signal, current, progress, onSkip }) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) { return Promise.reject(new Error('blocked')); }
   tab.opener = null;
@@ -117,7 +123,7 @@ export function receiveTransfer({ signal, current, progress }) {
     let active, waiting, closed = false, timeout;
     const valid = () => !closed && !signal.aborted && !tab.closed && current();
 
-    function finish(file) {
+    function finish(file, error) {
       if (closed) { return; }
       closed = true;
       clearInterval(poll);
@@ -129,7 +135,7 @@ export function receiveTransfer({ signal, current, progress }) {
         active.close();
       }
       if (waiting) { waiting.reject(new Error('cancelled')); }
-      if (file) { resolve(file); } else { reject(new Error('unavailable')); }
+      if (file) { resolve(file); } else { reject(error || new Error('unavailable')); }
     }
     function cancel() { finish(null); }
 
@@ -164,9 +170,9 @@ export function receiveTransfer({ signal, current, progress }) {
           offers.delete(active);
           for (const port of offers) { port.close(); }
           offers.clear();
-          collectPrivateSet(data.root, read, { signal, progress }).then(file => {
+          collectPrivateSet(data.root, read, { signal, progress, onSkip }).then(file => {
             finish(valid() ? file : null);
-          }, cancel);
+          }, error => finish(null, error));
         } else if (waiting && data.boardData) {
           const pending = waiting;
           waiting = null;

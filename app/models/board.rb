@@ -698,15 +698,16 @@ class Board < ApplicationRecord
     dup_targets = recipient_users[1..] || []
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       if dup_targets.any?
         Progress.as_percent(0.05, 0.45) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       else
         Progress.as_percent(0.05, 0.9) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       end
     rescue => e
@@ -739,7 +740,9 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    result.first['skipped_protected'] = skipped_protected if skipped_protected.positive? && result.first
+    result
   end
 
   # Imports a JSON bundle ({ root, boards: [{ key, data }] }) exported from
@@ -773,11 +776,12 @@ class Board < ApplicationRecord
     root_key = bundle['root']
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       end_percent = dup_targets.any? ? 0.45 : 0.9
       Progress.as_percent(0.05, end_percent) do
-        boards = Converters::ApiJsonBundle.import(bundle, primary)
+        boards = Converters::ApiJsonBundle.import(bundle, primary) { |count| skipped_protected = count }
       end
     rescue => e
       if e.message.match(/protected boards/)
@@ -806,7 +810,9 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    result.first['skipped_protected'] = skipped_protected if skipped_protected.positive? && result.first
+    result
   end
   
   def generate_download(user_id, type, opts)

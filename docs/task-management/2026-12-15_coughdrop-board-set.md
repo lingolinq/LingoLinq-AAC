@@ -67,3 +67,23 @@ cd app/frontend
 ./node_modules/.bin/ember test --filter="/CoughDrop set|Open Board import|Private transfer/i"
 ./node_modules/.bin/ember build --environment=production
 ```
+
+## Protected board handling
+
+* CONFIRMED 2026-12-15 in lingolinq/sweet-suite-aac-original-template master and LingoLinq-AAC 9f760fc92. In app/models/board.rb, protected_material? tests media OR vocabulary. unshareable? tests vocabulary. In lib/json_api/board.rb the protected flag is derived from protected_material?. The original labels and today’s live third-party licensing rules are not equivalent evidence. The user’s diagnostic stopped on a protected flag after three boards. Its subtype is unknown.
+* CONFIRMED in app/frontend/app/utils/coughdrop_set.js and private_board_transfer.js. A flagged child aborts the entire transfer. The legacy lib/converters/api_json_bundle.rb deliberately omits the board protection field, leaving only per-item checks. lib/converters/lingo_linq.rb creates placeholders before resolving links and falls back to local board lookup. Exclude restricted branches before preload, remove skipped links and never replace a protected home board with a child. Keep existing all-or-nothing behavior for readers that cannot report omissions and for malformed or unavailable pages. Do not infer permission from a name, visibility or copyable flag.
+* Test mixed cyclic sets, protected home boards, absent controls, partial notices and CoughDrop extensions. Removing filtering should fail the count and first-save checks. Do not read private accounts or copy user data.
+
+### Protected import implementation and checks
+
+* Reviewed the preserved source in [the original board model](https://github.com/lingolinq/sweet-suite-aac-original-template/blob/master/app/models/board.rb), [JSON serializer](https://github.com/lingolinq/sweet-suite-aac-original-template/blob/master/lib/json_api/board.rb) and [export converter](https://github.com/lingolinq/sweet-suite-aac-original-template/blob/master/lib/converters/cough_drop.rb) on 2026-12-15. The converter sets ext_sweetsuite_settings.protected from board.protected_material?. The current [edit dialog](https://github.com/lingolinq/LingoLinq-AAC/blob/develop/app/frontend/app/components/edit-board-details.hbs) still states “Only the author can make copies of this board”. This is not proof of the reason for an individual live board's flag.
+* The updated link and bookmark flows opt into partial import with a skipped count. The sender returns only an ID, key and marker for a blocked page. It grants no access to its children. Protected roots stop. Linked protected boards lose their navigation references, leaving button positions and speech on permitted boards intact. Pages reachable only through an excluded page are not imported. Kept copies remain private. Unreadable links still fail the collection.
+* The backend filters marked source pages in legacy JSON, OBF and OBZ before creating placeholders. This includes SweetSuite and CoughDrop extensions. The import response reports excluded protected pages. Native LingoLinq owner checks remain in place. There is no reliable way to recognize unmarked proprietary vocabulary from its title. No live private account was inspected.
+* First runs reported 5 failing Rails cases and 4 failing Chrome cases. Adding a real synthetic archive using the older SweetSuite marker showed three creations instead of two before extending the filter. After the change, the targeted Rails run reported “193 examples, 0 failures, 3 pending” and focused Chrome reported “tests 24”, “pass 24”, “fail 0”. The pending examples are the three previously unimplemented converter cases. Template lint passed. Raw ESLint reported existing no-runloop findings in content-grabbers.js and a conditional assertion in the new test. The new test now always checks refusal. The unmodified CI gate reported “new=0”. All changed source and test files matched the isolated test copies.
+
+```sh
+bundle exec rspec spec/lib/converters/coughdrop_set_spec.rb spec/controllers/api/coughdrop_import_spec.rb spec/lib/converters/api_json_bundle_spec.rb spec/lib/converters/lingo_linq_spec.rb spec/lib/feature_flags_spec.rb spec/controllers/api/boards_controller_spec.rb:2786 spec/models/board_spec.rb:3432 spec/lib/converters/open_board_import_spec.rb spec/lib/converters/utils_spec.rb spec/lib/converters/protected_board_import_spec.rb spec/models/board_spec.rb:3420
+cd app/frontend
+./node_modules/.bin/ember test --filter="/CoughDrop set|Open Board import|Private transfer|Protected board import/i"
+npm run lint:js:ci
+```

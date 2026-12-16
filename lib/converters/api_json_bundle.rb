@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'import_protection'
+
 # Import a JSON bundle exported from CoughDrop/LingoLinq API responses
 # ({ root, boards: [{ key, data: { board, images, sounds } }] }).
 module Converters::ApiJsonBundle
@@ -128,7 +130,7 @@ module Converters::ApiJsonBundle
     if missing.any?
       Rails.logger.warn("[ApiJsonBundle] bundle missing #{missing.length} linked board(s): #{missing.first(10).join(', ')}")
     end
-    content = build_nested_content(bundle)
+    content = build_nested_content(bundle) { |count| yield count if block_given? }
     boards = Converters::LingoLinq.from_external_nested(content, {
       'user' => user,
       'boards' => {},
@@ -146,10 +148,23 @@ module Converters::ApiJsonBundle
     seen_images = {}
     seen_sounds = {}
 
-    entries.each do |entry|
+    payloads = entries.map do |entry|
       payload = entry_payload(entry)
-      source_key = entry[:key].presence || payload[:board][:key]
-      obf = api_to_obf(payload, source_key: source_key)
+      board = payload[:board]
+      board[:key] = entry[:key] if entry[:key].present?
+      raw = entry[:data] || entry
+      if [entry, raw, raw[:board], board[:ext_lingolinq_settings]].any? { |value| Converters::ImportProtection.restricted?(value) }
+        board[:protected] = true
+      end
+      payload
+    end
+    pages = payloads.map { |payload| payload[:board] }
+    allowed = Converters::ImportProtection.permitted(pages) { |count| yield count if block_given? }
+    allowed_ids = allowed.map { |board| board[:id].to_s }.to_set
+    payloads.each do |payload|
+      next unless allowed_ids.include?(payload[:board][:id].to_s)
+
+      obf = api_to_obf(payload, source_key: payload[:board][:key])
       boards << obf
 
       (payload[:images] || []).each do |img|
@@ -351,9 +366,7 @@ module Converters::ApiJsonBundle
         'word_suggestions' => board[:word_suggestions],
         'text_only' => board[:text_only],
         'hide_empty' => board[:hide_empty]
-        # Omit board[:protected] — CoughDrop marks boards that use premium symbols,
-        # but that flag blocks cross-user import. JSON bundle migration creates new
-        # boards for the importer; protected images are handled per-image instead.
+        # Restricted source pages are excluded before any media is merged.
       }.compact
     }
 

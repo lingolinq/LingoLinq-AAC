@@ -11,28 +11,36 @@ function rootKey(input) {
   return match[1];
 }
 
+// Also embedded in the bookmark, so this predicate must be self-contained.
+export function protectedBoard(board) {
+  const flags = board.protected_settings || {};
+  return !!(board.protected || flags.media || flags.vocabulary ||
+    (Array.isArray(board.categories) && board.categories.includes('protected_vocabulary')));
+}
+
 function validate(board, publicOnly) {
   if (!board || (publicOnly && (board.public !== true || board.visibility === 'private')) ||
       typeof board.key !== 'string' || typeof board.id !== 'string' ||
-      !KEY.test(board.key) || !ID.test(board.id) || !Array.isArray(board.buttons) ||
-      !Array.isArray(board.grid?.order)) {
+      !KEY.test(board.key) || !ID.test(board.id)) {
     throw new Error('unavailable');
   }
-  if (board.protected) { throw new Error('protected'); }
+  if (!protectedBoard(board) && (!Array.isArray(board.buttons) || !Array.isArray(board.grid?.order))) {
+    throw new Error('unavailable');
+  }
 }
 
 // Resolve every edge to a member of the bundle. A stale id must never fall back
 // to a similarly named local board in the importer.
-export async function collectSet(input, { signal, progress, request = (...args) => fetch(...args) } = {}) {
+export async function collectSet(input, { signal, progress, onSkip, request = (...args) => fetch(...args) } = {}) {
   const budget = { remaining: MAX_BYTES };
   return buildSet(rootKey(input), async path => {
     const chunks = await readBoardData(API + path, request, signal, budget);
     return JSON.parse(await new Blob(chunks).text());
-  }, { signal, progress, publicOnly: true });
+  }, { signal, progress, onSkip, publicOnly: true });
 }
 
 // Only the paired tab can supply private pages. Never send these paths to the public fetcher.
-export async function collectPrivateSet(root, read, { signal, progress }) {
+export async function collectPrivateSet(root, read, { signal, progress, onSkip }) {
   if (typeof root !== 'string' || !KEY.test(root)) { throw new Error('invalid'); }
   let remaining = MAX_BYTES;
   return buildSet(root, async path => {
@@ -40,10 +48,11 @@ export async function collectPrivateSet(root, read, { signal, progress }) {
     remaining -= new Blob([JSON.stringify(data)]).size;
     if (remaining < 0) { throw new Error('limit'); }
     return data;
-  }, { signal, progress, publicOnly: false });
+  }, { signal, progress, onSkip, publicOnly: false });
 }
 
-async function buildSet(root, read, { signal, progress, publicOnly }) {
+async function buildSet(root, read, { signal, progress, onSkip, publicOnly }) {
+  let skipped = 0;
   const pending = new Set([root]);
   const byKey = new Map();
   const byId = new Map();
@@ -58,8 +67,16 @@ async function buildSet(root, read, { signal, progress, publicOnly }) {
     if ((path !== board.key && path !== board.id) || byKey.has(board.key) || byId.has(board.id)) {
       throw new Error('unavailable');
     }
-    byKey.set(board.key, board);
-    byId.set(board.id, board);
+    // Index only the identity of skipped pages. Never follow their buttons.
+    const target = { id: board.id, key: board.key, skipped: protectedBoard(board) };
+    byKey.set(board.key, target);
+    byId.set(board.id, target);
+    if (target.skipped) {
+      // A caller that cannot report partial results must still fail closed.
+      if (path === root || !onSkip) { throw new Error('protected'); }
+      skipped++;
+      continue;
+    }
     board.public = false;
     board.visibility = 'private';
     boards.push({ key: board.key, data });
@@ -69,7 +86,7 @@ async function buildSet(root, read, { signal, progress, publicOnly }) {
       if (link.key ? typeof link.key !== 'string' || !KEY.test(link.key) : typeof link.id !== 'string' || !ID.test(link.id)) { throw new Error('unavailable'); }
       if (!byKey.has(link.key) && !byId.has(link.id)) {
         pending.add(link.key || link.id);
-        if (boards.length + pending.size > MAX_BOARDS) { throw new Error('limit'); }
+        if (byId.size + pending.size > MAX_BOARDS) { throw new Error('limit'); }
       }
     }
     progress?.(boards.length);
@@ -80,10 +97,15 @@ async function buildSet(root, read, { signal, progress, publicOnly }) {
       if (!link) { continue; }
       const target = link.key ? byKey.get(link.key) : byId.get(link.id);
       if (!target || (link.id && target.id !== link.id)) { throw new Error('unavailable'); }
-      button.load_board = { id: target.id, key: target.key };
+      if (target.skipped) {
+        delete button.load_board;
+      } else {
+        button.load_board = { id: target.id, key: target.key };
+      }
     }
   }
   const file = new File([JSON.stringify({ root, boards })], 'board-set.json', { type: 'application/json' });
   if (file.size > MAX_BYTES) { throw new Error('limit'); }
+  if (skipped) { onSkip(skipped); }
   return file;
 }

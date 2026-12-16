@@ -150,7 +150,7 @@ export default Component.extend({
     window.cg.file_selected('board', [board]);
   },
 
-  uploadBundle(file) {
+  uploadBundle(file, skipped = 0) {
     var _this = this;
     var cg = window.cg;
     if (!cg || !cg.upload_for_processing) {
@@ -177,8 +177,12 @@ export default Component.extend({
 
       var first = boards && boards[0];
       var board = first && (first.board || first);
+      const omitted = skipped + (first?.skipped_protected || 0);
       if(board && board.key) {
         _this.navigateToImportedBoard(board);
+        if (omitted) {
+          modalUtil.notice(i18n.t('import_skipped_protected', "Partial import. We left out protected boards (%{total}) and removed links to them.", { total: omitted }));
+        }
       } else if(modalUtil.is_open('importing-boards')) {
         modalUtil.close();
         modalUtil.notice(i18n.t('boards_imported', "Board(s) successfully imported!"));
@@ -219,9 +223,10 @@ export default Component.extend({
       this.collection = controller;
       this.set('status', { saving: true, transfer: true, count: 0 });
       const current = () => owner === this.transferAccount();
-      let file;
+      let file, skipped = 0;
       try {
         file = await receiveTransfer({
+          onSkip: count => { skipped = count; },
           signal: controller.signal, current,
           progress: count => {
             if (!controller.signal.aborted) { this.set('status.count', count); }
@@ -231,6 +236,10 @@ export default Component.extend({
         if (!current()) { throw new Error('unavailable'); }
       } catch (error) {
         if (!controller.signal.aborted) {
+          if (error.message === 'protected') {
+            this.set('status', { error: i18n.t('protected_import_root', "The home board is protected. No boards were imported.") });
+            return;
+          }
           this.set('status', { error: error.message === 'blocked' ?
             i18n.t('transfer_popup_blocked', "Your browser blocked the new tab. Allow pop-ups for LingoLinq or use the file option below.") :
             i18n.t('transfer_incomplete', "The transfer stopped before upload. Check both accounts and try again, or use the file option below.") });
@@ -239,7 +248,7 @@ export default Component.extend({
       } finally {
         if (this.collection === controller) { this.collection = null; }
       }
-      this.uploadBundle(file);
+      this.uploadBundle(file, skipped);
     },
     toggleImportMode() {
       if (this.get('status.saving')) { return; }
@@ -259,10 +268,11 @@ export default Component.extend({
       const controller = new AbortController();
       this.collection = controller;
       this.set('status', { saving: true, count: 0 });
-      let file, direct;
+      let file, direct, skipped = 0;
       try {
         direct = directBoardUrl(url);
         file = direct ? await downloadBoard(direct, controller.signal) : await collectSet(url, {
+          onSkip: count => { skipped = count; },
           signal: controller.signal,
           progress: count => {
             if (!controller.signal.aborted) { this.set('status.count', count); }
@@ -280,7 +290,7 @@ export default Component.extend({
         } else if (error.message === 'limit') {
           message = i18n.t('coughdrop_set_limit', "This set exceeds 500 boards or 50 MB. Try a smaller section.");
         } else if (error.message === 'protected') {
-          message = i18n.t('coughdrop_set_protected', "This set includes protected material that cannot be imported by link.");
+          message = i18n.t('protected_import_root', "The home board is protected. No boards were imported.");
         } else if (error.message === 'busy') {
           message = i18n.t('coughdrop_set_busy', "CoughDrop is limiting requests. Try again later.");
         }
@@ -293,7 +303,7 @@ export default Component.extend({
       if (direct) {
         this.importOpenBoard(file);
       } else {
-        this.uploadBundle(file);
+        this.uploadBundle(file, skipped);
       }
     },
     close() {

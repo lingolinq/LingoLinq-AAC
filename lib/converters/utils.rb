@@ -124,7 +124,9 @@ module Converters::Utils
     Progress.update_current_progress(0.2, :processing_file)
     Progress.as_percent(0.2, 1.0) do
       if url.match(/\.obz$/) || response.headers['Content-Type'] == 'application/obz'
-        boards = Converters::LingoLinq.from_obz(file.path, {'user' => user, 'private_import' => true})
+        boards = Converters::LingoLinq.from_obz(file.path, {'user' => user, 'private_import' => true}) do |count|
+          yield count if block_given?
+        end
         result = boards
       elsif url.match(/\.obf$/) || response.headers['Content-Type'] == 'application/obf'
         board = Converters::LingoLinq.from_obf(file.path, {'user' => user, 'private_import' => true})
