@@ -684,9 +684,9 @@ app/routes/user/board-detail.js|ember/no-runloop|457|7|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|581|5|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|80|5|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|98|5|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|82|5|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|112|7|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|113|7|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|84|5|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|114|7|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|115|7|2|5addc2170315
 app/routes/user/goal.js|ember/no-runloop|28|9|2|b7a9757b024f
 app/routes/user/home.js|ember/no-implicit-injections|48|18|2|b56779df9b9f
 app/routes/user/home.js|ember/no-implicit-injections|52|12|2|b56779df9b9f
