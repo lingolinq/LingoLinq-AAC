@@ -1872,7 +1872,8 @@ describe BoardDownstreamButtonSet, :type => :model do
 
     # No surrounding transaction: a Progress or Worker job has none, so each save's after-commit build runs nested
     # inside this call, as in production (a wrapping transaction would defer them until after it).
-    it "builds the root's set once, in a job with no queued-at time, and every other board's set points to it" do
+    # The other boards' sets come from the copy's queued jobs (the first tracking defers their builds, T509).
+    it "builds the root's set once, in a job with no queued-at time, and every other board's set points to it after the queued jobs" do
       user, copy = fresh_copy
       builds = count_builds
       expect(BoardDownstreamButtonSet.last_scheduled_stamp).to eq(nil)
@@ -1881,6 +1882,8 @@ describe BoardDownstreamButtonSet, :type => :model do
       expect(builds.values.max).to eq(1)
       set = copy.reload.board_downstream_button_set
       expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+      Worker.process_queues
+      Worker.process_queues
       others = user.boards.where.not(id: copy.id).map { |b| b.reload.board_downstream_button_set }
       expect(others.compact.length).to eq(9)
       expect(others.map { |bs| bs.data['source_id'] }.uniq).to eq([set.global_id])
@@ -2070,7 +2073,8 @@ describe BoardDownstreamButtonSet, :type => :model do
       allow(Typhoeus).to receive(:get).and_wrap_original do |m, url, *rest|
         calls += 1
         k = store.keys.detect { |kk| url.to_s.end_with?(kk) }
-        OpenStruct.new(body: calls == 1 ? 'not json' : store[k])
+        # The first read's two tries both fail (assert_extra_data tries twice).
+        OpenStruct.new(body: calls <= 2 ? 'not json' : store[k])
       end
       BoardDownstreamButtonSet.in_one_call do
         first = BoardDownstreamButtonSet.find(set.id)
@@ -2084,7 +2088,7 @@ describe BoardDownstreamButtonSet, :type => :model do
         expect(third.data['buttons']).to eq(second.data['buttons'])
         expect(third.data['buttons']).to_not equal(second.data['buttons'])
       end
-      expect(calls).to eq(2)
+      expect(calls).to eq(3)
     end
 
     it "keeps nothing after the call, so a later call downloads again" do

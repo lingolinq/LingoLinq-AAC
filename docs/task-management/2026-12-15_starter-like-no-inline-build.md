@@ -419,3 +419,10 @@ Verified myself before changing the plan:
 - Item 2: red test uses the fresh-copy shape (child with no `full_set_revision`) and a grandchild; comment the reliance on the board object from the job start.
 - Item 6: guard test, queued jobs run 60 s late leave pointer sets or no set, never a stale non-empty set.
 - Items 3, 4, 5: every red test runs with `REMOTE_EXTRA_DATA` and the fake S3 and is shown failing at HEAD. Item 3's LRU touches the key on the hit path too.
+
+## 2026-12-16: follow-ups built (dc106f88b, 9065ffbe7, this commit)
+
+Each red first, then green; mutants: LRU touch removed, item 2 old comparison, item 1 nil guard removed, generate_for guard removed (each caught); T509 and items 3/4 red runs.
+- Item 2 is partial: a direct child's queued job no longer rebuilds the root's set; a grandchild's job inside the 5 s window still can (the child's first tracking touches every board below it, `touch_downstreams`, so updated_at is not a clean change signal). The realistic probe (40 boards, both orders) shows 0 root rebuilds from the queued jobs. Comparison uses the board's updated_at read before its own tracking save.
+- Item 7: no new part-1 test; the necessity review found `user_starter_board_spec.rb` :141 and :234 already fail when part 1 is removed.
+- Wider run (14 files): 1512 examples, 2 failures, both tests added on this branch; Traci approved both changes 2026-12-16: (1) "builds the root's set once ... every other board's set points to it": T509 defers the sub-boards' pointer sets to the queued jobs, so the test now checks them after the queued jobs (other assertions unchanged); (2) "never reuses a failed download within the call": the fake fails both of the first read's tries (the new retry), so the GET count is 3 instead of 2; other assertions unchanged. Button-set spec after: 93 examples, 0 failures.
