@@ -24,11 +24,30 @@ sets a different value (found by the adversarial review of #1566 on the Contact 
 
 ## Fix
 
-To be filled in.
+`choose` records the picked value with its label (`_chosenId`, same line, so the `.eslint-todo` line anchors at
+`:192`, `:328`, `:349` hold). A new `didUpdateAttrs` (after the baselined lines) forgets the label when the page passes
+a selection other than the pick; the trigger then shows the page's selection, or the prompt when it is empty. When
+the page passes the pick back, the label stays.
+
+What the label still does: the component keeps its own copy of the picked value (`choose` sets `selection`), so the
+label only changed what is shown when the page passed a DIFFERENT value. That case is now the page's choice, so the
+old "parent re-render overwrites selection" protection is gone on purpose. A page whose dropdown shows one property
+while its handler saves another would now visibly snap back; a scan of all 160 uses found none bound with `mut` to a
+different property, one with no handler and no selection (`components/button-settings.js`, unaffected), and the rest
+call a handler. The handlers seen in the earlier scan save to the shown property (`updateX(x)`), but they were not
+all read one by one.
 
 ## Tests
 
-To be filled in.
+- `tests/integration/bound-select-page-change-test.js` (new): after a pick, the page setting another value, resetting
+  to the first value (Contact's Clear), or clearing it shows that value or the prompt. All three red before the fix,
+  each at its intended assertion.
+- `tests/acceptance/contact-clear-test.js`: "Clear shows the default recipient again" (red before: showed Technical
+  Support).
+- A fourth test ("keeps showing the pick when the page does not change the selection") was dropped: a mutant that
+  always forgets the label still passed it, because the component's own copy of the pick shows the same name.
+- Filter `/bound-select|Contact page Clear/i`: 30 of 30. `npm run lint:js:ci`: the same two
+  worktree-only findings as before (`retry_user_lookup`, `confirm_remove_device`).
 
 ## Learnings consulted
 
