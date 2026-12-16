@@ -4976,6 +4976,66 @@ describe LogSession, "when a stored log's download fails" do
     expect(log.extra_data_load_failed?).to eq(true)
   end
 
+  # Two stored sessions close enough in time to merge, for one person on one device.
+  def two_stored_logs
+    u = User.create
+    d = Device.create(user: u)
+    now = Time.now.to_i
+    a = LogSession.process_new({'events' => (1..6).map { |i| word("a#{i}", now - 900 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    b = LogSession.process_new({'events' => (1..6).map { |i| word("b#{i}", now - 800 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    [a, b].each { |l| l.detach_extra_data(true) }
+    a, b = LogSession.find(a.id), LogSession.find(b.id)
+    expect(a.id).to be < b.id
+    [a, b]
+  end
+
+  # Only the given log's downloads fail; check_for_merger runs on the older log (it merges the newer into it). The
+  # job stashes that could restore events are gone (as after JobStash's 2-week flush), and queued uploads run.
+  def merge_while_failing(a, b, failing)
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      url.to_s.include?("/LogSession/#{failing.global_id}/") ? OpenStruct.new(body: '', code: 0) : OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+    JobStash.where(log_session_id: [a.id, b.id]).delete_all
+    a.check_for_merger(true)
+    Worker.process_queues
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+  end
+
+  # Outcome check: without the guard nothing is lost either today, because the events to move are picked by the
+  # user id of the log's own events (none when it failed to download). The guard keeps it so if that changes.
+  it "does not merge into a log that cannot be downloaded" do
+    a, b = two_stored_logs
+    merge_while_failing(a, b, a)
+    expect(stored_labels(a)).to eq((1..6).map { |i| "a#{i}" }.sort)
+    expect(stored_labels(b)).to eq((1..6).map { |i| "b#{i}" }.sort)
+  end
+
+  it "skips a merger that cannot be downloaded" do
+    a, b = two_stored_logs
+    merge_while_failing(a, b, b)
+    expect(LogSession.find_by(id: b.id)).to_not eq(nil)
+    expect(stored_labels(a)).to eq((1..6).map { |i| "a#{i}" }.sort)
+    expect(stored_labels(b)).to eq((1..6).map { |i| "b#{i}" }.sort)
+  end
+
+  it "merges the two logs when both download (setup check)" do
+    a, b = two_stored_logs
+    a.check_for_merger(true)
+    expect(stored_labels(a)).to include('a1', 'b1')
+  end
+
+  it "stops scheduling retries of a delayed push after six" do
+    stash = JobStash.create(data: {'params' => {'events' => []}, 'non_user_params' => {}})
+    expect(Rails.logger).to receive(:error).with(/not processed after 6 retries/).once
+    7.times { LogSession.retry_delayed_follow_on_later(JobStash.find(stash.id), LogSession::ExtraDataUnavailable.new('x')) }
+    expect(JobStash.find(stash.id).data['load_retries']).to eq(6)
+    expect(RemoteAction.where(action: 'retry_log_follow_on', path: stash.global_id).count).to eq(6)
+  end
+
   it "keeps a delayed push's input and tries it again later when the log cannot be downloaded" do
     u, d, log = stored_log
     log.update_column(:ended_at, 5.minutes.ago)

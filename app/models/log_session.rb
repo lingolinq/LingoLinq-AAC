@@ -1506,8 +1506,10 @@ class LogSession < ApplicationRecord
   class ExtraDataUnavailable < StandardError; end
   DELAYED_FOLLOW_ON_RETRIES = 6
 
-  # A delayed push whose session could not be downloaded keeps its stash (the push itself) and runs again in
-  # 10 minutes, at most DELAYED_FOLLOW_ON_RETRIES times; after that the stash stays (JobStash keeps rows 2 weeks).
+  # A delayed push whose session could not be downloaded keeps its stash (the push itself) and runs again from a
+  # RemoteAction due in 10 minutes. RemoteActions run in the hourly scheduler batch, so a retry lands 10 to 70 minutes
+  # later, usually after the session's 1-hour window: the events then start a new session (as any late push does).
+  # At most DELAYED_FOLLOW_ON_RETRIES times; after that the stash stays (JobStash keeps rows 2 weeks).
   def self.retry_delayed_follow_on_later(stash, error)
     raise error unless stash
     tries = (stash.data['load_retries'] || 0) + 1
