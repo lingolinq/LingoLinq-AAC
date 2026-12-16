@@ -571,7 +571,7 @@ describe UserMailer, :type => :mailer do
       d = Device.create(:user => u, :settings => {'ip_address' => '1.2.3.4'})
       ENV['NEW_REGISTRATION_EMAIL'] = 'asdf@example.com'
       ENV['IPLOCATE_API_KEY'] = 'testkey'
-      expect(Typhoeus).to receive(:get).and_raise("no worky")
+      expect(Typhoeus).not_to receive(:get)
       m = UserMailer.new_user_registration(u.global_id)
       expect(m.subject).to eq('LingoLinq - New Communicator Registration')
       html = message_body(m, :html)
@@ -591,7 +591,7 @@ describe UserMailer, :type => :mailer do
       d = Device.create(:user => u, :settings => {'ip_address' => '1.2.3.4'})
       ENV['NEW_REGISTRATION_EMAIL'] = 'asdf@example.com'
       ENV['IPLOCATE_API_KEY'] = 'testkey'
-      expect(Typhoeus).to receive(:get).and_raise("no worky")
+      expect(Typhoeus).not_to receive(:get)
       m = UserMailer.new_user_registration(u.global_id)
       expect(m.subject).to eq('LingoLinq - New Supervisor Registration')
       html = message_body(m, :html)
@@ -606,24 +606,25 @@ describe UserMailer, :type => :mailer do
       expect(text).to_not match(/Location:/)
     end
     
-    it "should include location data if available" do
+    # The staff alert must not send the registrant's IP address to an outside geolocation service.
+    it "should not look up the registrant's location from their IP address" do
       u = User.create
       d = Device.create(:user => u, :settings => {'ip_address' => '1.2.3.4'})
       ENV['NEW_REGISTRATION_EMAIL'] = 'asdf@example.com'
       ENV['IPLOCATE_API_KEY'] = 'testkey'
-      expect(Typhoeus).to receive(:get).with("https://iplocate.io/api/lookup/1.2.3.4?apikey=testkey", {timeout: 5}).and_return(OpenStruct.new(body: {city: 'Paris', subdivision: 'Texas', country_code: 'US'}.to_json))
+      expect(Typhoeus).not_to receive(:get)
       m = UserMailer.new_user_registration(u.global_id)
       expect(m.subject).to eq('LingoLinq - New Communicator Registration')
       html = message_body(m, :html)
       expect(html).to match(/just signed up/)
       expect(html).to match(/#{u.user_name}/)
-      expect(html).to match(/Location: Paris, Texas, US/)
+      expect(html).to_not match(/Location:/)
       expect(html).to_not match(/Start Code:/)
 
       text = message_body(m, :text)
       expect(text).to match(/just signed up/)
       expect(text).to match(/#{u.user_name}/)
-      expect(text).to match(/Location: Paris, Texas, US/)
+      expect(text).to_not match(/Location:/)
     end
 
     it "should include activation code if set" do
@@ -632,21 +633,17 @@ describe UserMailer, :type => :mailer do
       u.save
       d = Device.create(:user => u, :settings => {'ip_address' => '1.2.3.4'})
       ENV['NEW_REGISTRATION_EMAIL'] = 'asdf@example.com'
-      ENV['IPLOCATE_API_KEY'] = 'testkey'
-      expect(Typhoeus).to receive(:get).with("https://iplocate.io/api/lookup/1.2.3.4?apikey=testkey", {timeout: 5}).and_return(OpenStruct.new(body: {city: 'Paris', subdivision: 'Texas', country_code: 'US'}.to_json))
       m = UserMailer.new_user_registration(u.global_id)
       expect(m.subject).to eq('LingoLinq - New Communicator Registration')
       html = message_body(m, :html)
       expect(html).to match(/just signed up/)
       expect(html).to match(/#{u.user_name}/)
-      expect(html).to match(/Location: Paris, Texas, US/)
       expect(html).to match(/Start Code:/)
       expect(html).to match(/asdf, qqqq/)
       
       text = message_body(m, :text)
       expect(text).to match(/just signed up/)
       expect(text).to match(/#{u.user_name}/)
-      expect(text).to match(/Location: Paris, Texas, US/)
     end
   end
   

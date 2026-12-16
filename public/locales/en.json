@@ -6549,6 +6549,8 @@
   "time": "Time",
   "start_time": "Start time",
   "end_time": "End time",
+  "time_placeholder_24h": "HH:MM",
+  "time_blocks_placeholder_24h": "24-hour time blocks, such as 08:00-12:00;13:00-15:30",
   "gps_uses_google": "NOTE: Place-based highlighting will send anonymous GPS data to Google APIs for place identification",
   "places": "Places",
   "location_names": "Location names",

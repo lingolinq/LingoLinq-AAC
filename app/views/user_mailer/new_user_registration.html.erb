@@ -5,7 +5,6 @@ Type: <b><%= @user.registration_type %></b><br/><br/>
 <% if (@user.settings['activations'] || []).length > 0 %>
   Start Code: <a href="<%= JsonApi::Json.absolute_host %>/start_codes/<%= CGI.escape(@user.settings['activations'][0]['code'] || 'none') %>"><%= @user.settings['activations'].map{|a| a['code'] || 'none' }.join(', ') %></a><br/>
 <% end %>
-<%if @location%>Location: <%= @location %><br/><% end %>
 <%if @user.settings['referrer']%>Source: <%= @user.settings['referrer'] %><br/><% end %>
 <%if @user.settings['ad_referrer']%>Ad Key: <%= @user.settings['ad_referrer'] %><br/><% end %>
 Thanks!<br/>
