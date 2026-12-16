@@ -1667,8 +1667,11 @@ var editManager = EmberObject.extend({
   move_button: function(a, b, decision) {
     var button = this.find_button(a);
     var folder = this.find_button(b);
+    var carried = null;
     if(button) {
-      button = editManager.Button.create(button.raw());
+      var source = button;
+      button = editManager.Button.create(source.raw());
+      carried = carried_for_move(source, this.controller && this.controller.get('model'), button);
     }
     if(!button || !folder) { return RSVP.reject({error: "couldn't find a button"}); }
     if(!folder.load_board || !folder.load_board.key) { return RSVP.reject({error: "not a folder!"}); }
@@ -1703,6 +1706,8 @@ var editManager = EmberObject.extend({
     var new_id;
     var update_buttons = ready_for_update.then(function(board) {
       new_id = board.add_button(button);
+      var added = (board.get('buttons') || []).find(function(entry) { return entry.id == new_id; });
+      if(added && carried) { Object.assign(added, carried); }
       return board.save().then(function(saved) { boardDetailCache.invalidate_board(board); return saved; }); // the folder changed: drop its cached copy (routes/user/board-alt.js:43-46)
     });
 
@@ -2322,37 +2327,7 @@ var editManager = EmberObject.extend({
               newButton.add_vocalization = !!emberGet(currentButton, 'force_add_to_vocalization');
             }
           }
-          if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
-            if(emberGet(currentButton, 'level_style') == 'none') {
-              emberSet(currentButton, 'level_modifications', null);
-            } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level'))) {
-              var mods = emberGet(currentButton, 'level_modifications') || {};
-              mods.pre = mods.pre || {};
-              if(emberGet(currentButton, 'hidden_level')) {
-                mods.pre['hidden'] = true;
-                set_basic_level(mods, 'hidden', emberGet(currentButton, 'hidden_level')); // utils/level_form.js
-              }
-              if(emberGet(currentButton, 'link_disabled_level')) {
-                mods.pre['link_disabled'] = true;
-                set_basic_level(mods, 'link_disabled', emberGet(currentButton, 'link_disabled_level'));
-              }
-              for(var ref_key in mods.pre) {
-                var found_change = false;
-                for(var level in mods) {
-                  if(level != 'pre' && mods[level][ref_key] != undefined && mods[level][ref_key] != mods.pre[ref_key]) {
-                    found_change = true;
-                  }
-                }
-                if(!found_change) {
-                  newButton[ref_key] = mods.pre[ref_key];
-                  delete mods.pre[ref_key];
-                }
-              }
-              emberSet(currentButton, 'level_modifications', mods);
-            } else if(emberGet(currentButton, 'level_json')) {
-              emberSet(currentButton, 'level_modifications', JSON.parse(emberGet(currentButton, 'level_json')));
-            }
-          }
+          apply_level_form(currentButton, newButton);
           newButton.level_modifications = emberGet(currentButton, 'level_modifications');
           // Folder cascade marker — set by paint_button when a folder-
           // typed button receives a level rule. Tells the backend to
@@ -3063,3 +3038,61 @@ import { with_device_sound } from './playback_sound';
 import boardDetailCache from './board_detail_cache'; // last, so the lint baseline rows above keep their lines
 import { copy_progress_report } from './copy_status_text';
 import { finish_org_home_copy } from './org_home_copy';
+
+// Button Settings' level form (level_style, hidden_level, link_disabled_level, level_json) becomes the button's
+// level_modifications here; a level now unchanged across levels moves onto `newButton` as a plain attribute. Shared by
+// process_for_saving and move_button, which takes the button off this board before any save sees the form.
+function apply_level_form(currentButton, newButton) {
+  if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
+    if(emberGet(currentButton, 'level_style') == 'none') {
+      emberSet(currentButton, 'level_modifications', null);
+    } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level'))) {
+      var mods = emberGet(currentButton, 'level_modifications') || {};
+      mods.pre = mods.pre || {};
+      if(emberGet(currentButton, 'hidden_level')) {
+        mods.pre['hidden'] = true;
+        set_basic_level(mods, 'hidden', emberGet(currentButton, 'hidden_level')); // utils/level_form.js
+      }
+      if(emberGet(currentButton, 'link_disabled_level')) {
+        mods.pre['link_disabled'] = true;
+        set_basic_level(mods, 'link_disabled', emberGet(currentButton, 'link_disabled_level'));
+      }
+      for(var ref_key in mods.pre) {
+        var found_change = false;
+        for(var level in mods) {
+          if(level != 'pre' && mods[level][ref_key] != undefined && mods[level][ref_key] != mods.pre[ref_key]) {
+            found_change = true;
+          }
+        }
+        if(!found_change) {
+          newButton[ref_key] = mods.pre[ref_key];
+          delete mods.pre[ref_key];
+        }
+      }
+      emberSet(currentButton, 'level_modifications', mods);
+    } else if(emberGet(currentButton, 'level_json')) {
+      emberSet(currentButton, 'level_modifications', JSON.parse(emberGet(currentButton, 'level_json')));
+    }
+  }
+}
+
+// What a button moved into a folder must take with it that raw() leaves out: the dialog's level form, and its words
+// in other languages, which live on the source board (models/board.js translations_for_button) or, after Button
+// Settings, in its unsaved translations_hash. The folder board is saved with them (process_buttons reads a button's
+// own `translations`, app/models/board.rb).
+function carried_for_move(source, model, moved) {
+  var extra = {};
+  apply_level_form(source, extra);
+  extra.level_modifications = emberGet(source, 'level_modifications');
+  var hash = emberGet(source, 'translations_hash');
+  if(!hash) {
+    var all = (model && emberGet(model, 'translations')) || {};
+    hash = Object.assign({}, all[source.id] || all[String(source.id)] || {});
+    delete hash.source_part_of_speech;
+  }
+  moved.set('translations_hash', hash);
+  moved.update_translations();
+  var translations = moved.get('translations');
+  if(translations && translations.length > 0) { extra.translations = translations; }
+  return extra;
+}
