@@ -1240,6 +1240,61 @@ describe('editManager', function() {
         });
       });
 
+      // Draft 5: the folder's board takes the button through raw(), which has no words in other languages and none
+      // of Button Settings' unsaved level form; those become saved data only when the source board is saved
+      // (process_for_saving), and the moved button has left it by then.
+      function moveIntoFolder(setupSource) {
+        editManager.setup(board);
+        stub(editManager, 'clear_button', function() { });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('model.translations', {'123': {es: {label: 'mantequilla de mani'}}});
+        board.set('ordered_buttons', [[a, b]]);
+        if(setupSource) { setupSource(a); }
+        var out = {done: false};
+        editManager.move_button(123, 987).then(function() {
+          out.moved = LingoLinq.store.peekRecord('board', 'a/b').get('buttons')[0];
+          out.done = true;
+        });
+        return out;
+      }
+      function spanishLabel(moved) {
+        var es = ((moved && moved.translations) || []).find(function(t) { return t.locale == 'es'; });
+        return es && es.label;
+      }
+
+      it("should carry the button's saved words in other languages into the folder", function() {
+        var out = moveIntoFolder();
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('mantequilla de mani'); });
+      });
+
+      it("should carry words changed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('crema de cacahuate'); });
+      });
+
+      it("should carry a level rule removed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+          a.set('level_style', 'none');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications || null).toEqual(null); });
+      });
+
+      it("should carry an advanced level rule set in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_style', 'advanced');
+          a.set('level_json', '{"pre":{"hidden":true},"3":{"hidden":false}}');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications).toEqual({pre: {hidden: true}, '3': {hidden: false}}); });
+      });
+
       // Drop on a folder whose board is view-only, then "Copy the Board" (components/swap-or-drop-button.js move_button).
       it("should move the dropped button, not an empty one, when the folder's board is copied after a view-only refusal", function() {
         editManager.setup(board);
