@@ -29,13 +29,22 @@ sets a different value (found by the adversarial review of #1566 on the Contact 
 a selection other than the pick; the trigger then shows the page's selection, or the prompt when it is empty. When
 the page passes the pick back, the label stays.
 
-What the label still does: the component keeps its own copy of the picked value (`choose` sets `selection`), so the
-label only changed what is shown when the page passed a DIFFERENT value. That case is now the page's choice, so the
-old "parent re-render overwrites selection" protection is gone on purpose. A page whose dropdown shows one property
-while its handler saves another would now visibly snap back; a scan of all 160 uses found none bound with `mut` to a
-different property, one with no handler and no selection (`components/button-settings.js`, unaffected), and the rest
-call a handler. The handlers seen in the earlier scan save to the shown property (`updateX(x)`), but they were not
-all read one by one.
+What the label still does: the component keeps its own copy of the picked value (`choose` sets `selection`), so for
+ordinary ids the label matches what `selectedItem` shows anyway. It is the ONLY way an option whose id is '' or null is
+shown, because `selectedItem` treats those as no selection (`:78`): telemetry's "All organization communicators" (id
+''), the room pickers' "[ Select User ]" (id null). So the check treats null and '' alike on both sides, and keeps
+the label when the page keeps the pick (corrected after the adversarial review: an earlier version said the label
+protected nothing).
+
+The old "parent re-render overwrites selection" protection is gone on purpose: a page that passes a different value now
+shows it. The adversarial review read every BoundSelect use (159; the 160th grep hit is a comment at
+`components/button-settings.js:71`): every `mut` writes the property it shows, the ctrlAction handlers store the
+option id unchanged, and no handler converts string and number ids. One exception, unreachable today: the Tool
+dropdown shows `integration` (an alias of a record) while its handler saves `integration_id`
+(`components/button-settings.hbs:761`, `.js:603`, `:1197`); it never renders, because its condition reads `.content`
+on a plain array (`.hbs:757`, `.js:695`). Whoever fixes that row must bind `@selection={{this.integration_id}}`.
+Telemetry's device filter, cleared to '' by `set_filter_user`, now shows the generic prompt instead of the stale
+device; showing "All devices" there needs the same '' handling in `selectedItem` (not changed).
 
 ## Tests
 
@@ -46,6 +55,8 @@ all read one by one.
   Support).
 - A fourth test ("keeps showing the pick when the page does not change the selection") was dropped: a mutant that
   always forgets the label still passed it, because the component's own copy of the pick shows the same name.
+- After the adversarial review: "keeps showing a picked option whose id is empty" and "... id is null" pin the
+  keep-the-label branch (the always-forget mutant fails them) and the null-and-'' check.
 - Filter `/bound-select|Contact page Clear/i`: 30 of 30. `npm run lint:js:ci`: the same two
   worktree-only findings as before (`retry_user_lookup`, `confirm_remove_device`).
 

@@ -482,12 +482,14 @@ export default Component.extend({
 
   /* The remembered label is for a page whose selection does not follow the pick. When the page passes a selection
      other than the pick (Contact's Clear, a filter cleared by another), it is the page's choice now: forget the label
-     so the trigger shows the selection, or the prompt when there is none (2026-12-16). */
+     so the trigger shows the selection, or the prompt when there is none (2026-12-16). When the page keeps the pick the
+     label stays: it is the only way an option whose id is '' or null ("All devices", "[ Select User ]") is shown, since
+     selectedItem treats those as no selection. */
   didUpdateAttrs() {
     this._super(...arguments);
     if (this.get('_chosenLabel') == null) { return; }
-    const sel = this.get('selection');
-    if (String(sel == null ? '' : sel) !== String(this.get('_chosenId'))) {
+    const asText = function(v) { return v == null ? '' : String(v); }; // null and '' both mean "no value" ('[ Select User ]' is id null)
+    if (asText(this.get('selection')) !== asText(this.get('_chosenId'))) {
       this.setProperties({ _chosenLabel: null, _chosenId: null });
     }
   },

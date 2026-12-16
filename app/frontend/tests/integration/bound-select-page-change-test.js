@@ -46,4 +46,22 @@ QUnit.module('Integration | Component | bound-select page changes the selection'
     await settled();
     assert.strictEqual(shown(), 'Choose a fruit');
   });
+
+  // The remembered label is the only way an option with an empty id is shown (selectedItem treats '' and null as no
+  // selection), so it must stay when the page keeps the pick: telemetry's "All organization communicators" is id ''.
+  QUnit.test('keeps showing a picked option whose id is empty', async function(assert) {
+    this.set('content', [{ id: '', name: 'All' }, { id: 'b', name: 'Bananas' }]);
+    this.set('selection', 'b');
+    await render(hbs`<BoundSelect @content={{this.content}} @selection={{this.selection}} @action={{this.follow}} />`);
+    await pick('All');
+    assert.strictEqual(shown(), 'All');
+  });
+
+  QUnit.test('keeps showing a picked option whose id is null', async function(assert) {
+    this.set('content', [{ id: null, name: '[ Select User ]' }, { id: 'b', name: 'Bananas' }]);
+    this.set('selection', 'b');
+    await render(hbs`<BoundSelect @content={{this.content}} @selection={{this.selection}} @action={{this.follow}} />`);
+    await pick('[ Select User ]');
+    assert.strictEqual(shown(), '[ Select User ]');
+  });
 });
