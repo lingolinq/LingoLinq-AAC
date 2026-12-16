@@ -427,3 +427,23 @@ send real user IPs to a processor whose DPA is unverified.
       overrides keep validating.
 - The senior-dev pass saw `user_mailer_spec.rb:486` fail once in one of three runs. It passes alone and in every
   other run, and it does not touch this change.
+
+### Need review of the whole PR (2026-12-16)
+
+An independent pass judged each part's need, not its correctness. Its verdict was **merge as is**.
+
+| Part | Verdict |
+|---|---|
+| Throttle key on `remote_ip` | Needed before launch |
+| Trusting the load balancer address | Needed whenever the key change ships, or that change does nothing in production |
+| `ClientIpHeaderFilter` | Not strictly needed. It is insurance: without it, a mismatched Client-IP would 500 every request, not only unauthenticated ones |
+| IPv6 /64 grouping | Not needed. `app.lingolinq.com` has no AAAA record (checked by dig 12-16), so it never runs for production users. Kept because removing it costs more than keeping it |
+| iplocate removal | Needed before launch, and consistent to ship with the load-balancer change |
+| Docs | Needed |
+
+- **Checked:** the filter's comment wrongly said an agreeing Client-IP would let the client choose an address. Rails reads X-Forwarded-For first (`remote_ip.rb:161`), and behind Cloud Run its last entry is the real client. Corrected.
+- **Not checked by anyone:**
+  - production `REMOTE_ADDR`;
+  - whether Google's front end strips Client-IP;
+  - whether the `IPLOCATE_API_KEY` secret holds a real key (one enabled version exists in each project);
+  - whether the production alert recipient is set.
