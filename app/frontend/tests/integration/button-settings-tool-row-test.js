@@ -40,8 +40,11 @@ module('Integration | Component | button-settings Tool row', function(hooks) {
 
   async function chooseTool(context) {
     await render(hbs`<ButtonSettings />`);
-    context.button.set('buttonAction', 'integration');
-    await settled();
+    // Through the Action menu, as a person does (updateModelButtonAction -> _apply_button_action), not by setting the
+    // action directly: that path also sets other fields, which re-runs Button.updateAction (adversarial review).
+    await click('#action');
+    var option = Array.from(context.element.querySelectorAll('.bound-select__option')).find(function(o) { return o.textContent.trim() === 'Activate a connected tool'; });
+    await click(option);
   }
 
   test('says no tools are connected when the list is empty', async function(assert) {
@@ -64,4 +67,5 @@ module('Integration | Component | button-settings Tool row', function(hooks) {
     assert.dom('#integration').hasText('Music box', 'the picked tool stays shown');
     await clearRender();
   });
+
 });

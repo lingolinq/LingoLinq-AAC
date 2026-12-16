@@ -90,6 +90,13 @@ first) and stubs `contentGrabbers.clear`, because it skips the board and grabber
 in the app could not open Button Settings from a script (three attempts), so the render test is the confirmation.
 Filter `/button-settings|bound-select|Contact page Clear/i`: 72 of 72.
 
+Adversarial review of d17a1c8af: ship with follow-ups. Its Medium (the test set the action directly, skipping the
+Action menu path, which also sets other fields from undefined and might bounce the action too) was checked: the tests
+now switch through the real Action menu and the action stays a connected tool. Its Low (no test for a saved tool) is NOT covered: a test that
+nudged the observers by hand (this harness skips the didInsertElement model swap that fires them in the app) passed
+and failed between runs, so it was dropped rather than shipped flaky. Opening an existing tool button should now show
+its tool (`update_integration_id` copies the saved id into `integration_id`, which the dropdown now shows); untested.
+
 ## Learnings consulted
 
 - `learnings-archive/2026-09.md` "measure a slow test before touching its timeout" (BoundSelect integration tests
