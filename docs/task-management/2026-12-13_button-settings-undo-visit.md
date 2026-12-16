@@ -311,6 +311,35 @@ Change the edit route only; `check_for_needing_purchase` is untouched.
 Mutants that must fail: no wait (today's code); wait without the observer (fails 2); wait without the route guard
 (fails 5); wait without the session check (fails 4).
 
+### Adversary review of plan B (round 2, 2026-12-15, at 4d3beb083) and what I verified
+Verdict: guard design sound; plan not ready. Verified by me at file:line:
+- F1 Medium, verified: `wait_for_session_user` ends at its own 1200 ms default unless given a timeout
+  (session_user_wait.js:33,37), and returns null at once with no promise in flight. routes/user/board-detail.js:722-725
+  passes a timeout explicitly; plan B did not. As written the fix would stop working past 1.2 s, the reported case.
+- F4 Medium, verified: during a setupController wait the page is live Speak Mode, not view mode
+  (routes/user/board-detail.js:570-574 persists current_mode speak). Taps speak, are logged, folders navigate.
+  The `afterModel` option (wait before the route resolves) was never weighed.
+- F8 Low, verified: `global_transition` closes modals on routeWillChange (app-state.js:749), before resetController,
+  so a wait ending in between could open the notice on the next page.
+- Follow-up, verified: today a null-user notice RESOLVES when dismissed for everyone (app-state.js:3091-3096:
+  `user && user.get('modeling_only')` is false when user is null). The no-user path is a reminder, not a gate;
+  the earlier "rejected" reasoning overstated it.
+- Taken as reported, not re-verified: F2 (emulator spec clicks Okay, so it cannot show the fix fails), F3 (router
+  reset skips resetController; timers must be cancelled in willDestroy too), F5 (tests must use the real check with
+  only modal.open stubbed; more mutants), F6 (token bump placement), F7 (observer judges the device copy).
+- Checked sound by the reviewer: only edit.js:55 runs during a load; guided-tour question moot; the check re-reads
+  sessionUser so expired / modeling_only outcomes are unchanged.
+
+### Revised proposal (plan C), for Traci's go-ahead
+Move the wait into the edit route's `afterModel`: if signed in and `sessionUser` is null, wait (10000 ms, passed
+explicitly) for the first non-null `sessionUser` (observer) or the fetch settling with a user; resolve either way.
+Ember keeps the loading page up and abandons the wait's continuation if the person navigates away, so no live Speak
+Mode during the wait and no entry token for the wait itself. setupController is unchanged except the step-3 guard
+(still on the editor for the same board) before setting edit_mode after a late notice dismissal. Cancel observer and
+timer on settle and in willDestroy. To confirm first: afterModel of the child runs before the parent's setupController
+(Ember resolves all models before any setupController); the loading template shown is board-detail-loading.
+Tests: F5's list plus an emulator run asserting the notice never opens (F2), recording its reason if it does.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
