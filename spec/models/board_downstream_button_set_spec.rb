@@ -1,4 +1,5 @@
 require 'spec_helper'
+require 'ostruct'
 
 describe BoardDownstreamButtonSet, :type => :model do
   # Examples below give a set the placeholder extra-data URL 'qwer'; fetching it requests
@@ -1906,4 +1907,125 @@ describe BoardDownstreamButtonSet, :type => :model do
       expect(builds[copy.id]).to eq(1)
     end
   end
+
+  # P8 F1 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): production keeps a built set's buttons only
+  # in S3 (REMOTE_EXTRA_DATA), and every record read of the root's set downloaded it again, about once per board in a
+  # fresh copy's first build: bytes grew with the square of the board count. One build downloads each set once.
+  describe "downloads during one build" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    # Production storage. spec_helper's own before hook sets it to nil for every example, so this runs after that.
+    before(:each) { ENV['REMOTE_EXTRA_DATA'] = '1' }
+    after(:each) { ENV['REMOTE_EXTRA_DATA'] = nil }
+
+    # An in-memory S3: uploads are kept by path; every download of a stored path is counted.
+    def fake_s3
+      store = {}
+      gets = []
+      allow(Uploader).to receive(:remote_upload) { |path, local, *_| store[path] = File.read(local); {path: path, uploaded: true} }
+      allow(Uploader).to receive(:signed_internal_url) { |u| u }
+      allow(Uploader).to receive(:check_existing_upload) { |path, *_| k = store.keys.detect { |kk| path.to_s.end_with?(kk) }; k ? {url: "https://cdn.example.com/#{k}"} : {} }
+      allow(Uploader).to receive(:remote_remove_later)
+      allow(Uploader).to receive(:remote_remove)
+      allow(Uploader).to receive(:remote_touch).and_return(true)
+      allow(Typhoeus).to receive(:get).and_wrap_original do |m, url, *rest|
+        k = store.keys.detect { |kk| url.to_s.end_with?(kk) }
+        if k
+          gets << k
+          OpenStruct.new(body: store[k])
+        else
+          m.call(url, *rest)
+        end
+      end
+      [store, gets]
+    end
+
+    # A set goes to S3 only above 200 buttons (generate_defaults), so the trees are sized past it.
+    def copied_tree(folders, leaves, per_leaf)
+      source = User.create(user_name: 'lingolinq')
+      fs = (1..folders).map do |f|
+        ls = (1..leaves).map do |l|
+          leaf = Board.create(user: source, public: true)
+          leaf.settings['buttons'] = (1..per_leaf).map { |i| {'id' => i, 'label' => "leaf#{f}#{l}w#{i}"} }
+          leaf.settings['grid'] = {'rows' => 1, 'columns' => per_leaf, 'order' => [(1..per_leaf).to_a]}
+          leaf.save
+          leaf
+        end
+        folder = Board.create(user: source, public: true)
+        folder.settings['buttons'] = ls.each_with_index.map { |l, i| {'id' => i + 1, 'label' => "f#{f}to#{i}", 'load_board' => {'id' => l.global_id, 'key' => l.key}} }
+        folder.settings['grid'] = {'rows' => 1, 'columns' => leaves, 'order' => [(1..leaves).to_a]}
+        folder.save
+        folder
+      end
+      root = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+      root.settings['buttons'] = fs.each_with_index.map { |f, i| {'id' => i + 1, 'label' => "root#{i}", 'load_board' => {'id' => f.global_id, 'key' => f.key}} }
+      root.settings['grid'] = {'rows' => 1, 'columns' => folders, 'order' => [(1..folders).to_a]}
+      root.save
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      Worker.flush_queues
+      RemoteAction.delete_all
+      user = User.create
+      user.copy_board_to_library({'id' => root.global_id, 'like_copy' => true}, source.global_id, nil)
+      [user, user.boards.where(parent_board: root).order('id DESC').first]
+    end
+
+    it "downloads the root's set a few times, not once per board, when the first open follows the copy's queued work" do
+      store, gets = fake_s3
+      user, copy = copied_tree(5, 4, 12)
+      expect(user.boards.count).to eq(26)
+      travel(60.seconds) do
+        RemoteAction.process_all
+        Worker.process_queues
+        Worker.process_queues
+      end
+      gets.clear
+      res = BoardDownstreamButtonSet.generate_for(copy.global_id, user.global_id)
+      expect(res[:success]).to eq(true)
+      expect(gets.length).to be <= 3
+      set = copy.reload.board_downstream_button_set
+      expect(set.buttons.map { |b| b['board_id'] }.uniq.length).to eq(26)
+    end
+
+    it "never reuses a failed download within the call" do
+      store, gets = fake_s3
+      user, copy = copied_tree(1, 1, 210)
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      set = BoardDownstreamButtonSet.find(copy.reload.board_downstream_button_set.id)
+      expect(set.data['buttons']).to eq(nil)
+      expect(set.extra_data_private_url).to_not eq(nil)
+      calls = 0
+      allow(Typhoeus).to receive(:get).and_wrap_original do |m, url, *rest|
+        calls += 1
+        k = store.keys.detect { |kk| url.to_s.end_with?(kk) }
+        OpenStruct.new(body: calls == 1 ? 'not json' : store[k])
+      end
+      BoardDownstreamButtonSet.in_one_call do
+        first = BoardDownstreamButtonSet.find(set.id)
+        first.assert_extra_data
+        expect(first.data['buttons']).to eq(nil)
+        second = BoardDownstreamButtonSet.find(set.id)
+        second.assert_extra_data
+        expect(second.data['buttons'].length).to eq(210 + 1 + 1)
+        third = BoardDownstreamButtonSet.find(set.id)
+        third.assert_extra_data
+        expect(third.data['buttons']).to eq(second.data['buttons'])
+        expect(third.data['buttons']).to_not equal(second.data['buttons'])
+      end
+      expect(calls).to eq(2)
+    end
+
+    it "keeps nothing after the call, so a later call downloads again" do
+      store, gets = fake_s3
+      user, copy = copied_tree(1, 1, 210)
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      set_id = copy.reload.board_downstream_button_set.id
+      gets.clear
+      BoardDownstreamButtonSet.in_one_call { BoardDownstreamButtonSet.find(set_id).assert_extra_data }
+      BoardDownstreamButtonSet.in_one_call { BoardDownstreamButtonSet.find(set_id).assert_extra_data }
+      expect(gets.length).to eq(2)
+    end
+  end
 end
+

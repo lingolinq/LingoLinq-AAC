@@ -345,3 +345,20 @@ e686e6 before); `user_starter_board_spec.rb` first-open tests now also run the r
 the set and the board to still match, and the liked copy's revision to equal what its board JSON served before the open
 (red before: set 0cee6f… vs board 1185e8… style mismatches). Guards that pass before and after: a new board keeps its
 revision; a real button change still changes it. Starter + board specs: 337 examples, 0 failures.
+
+## F1b built (2026-12-16): one S3 download per set per build
+
+`BoardDownstreamButtonSet.in_one_call` is the scope of one build (both per-call memories, cleared in `ensure` by the
+outermost call); `update_for` runs in it. `assert_extra_data` (override, BDBS only) reuses a download made earlier in
+the call, keyed by set id + private URL + `extra_data_private_checksum`, hands each reader its own copy of every button,
+and keeps only a download that decoded to a list.
+Red first (`board_downstream_button_set_spec.rb` "downloads during one build", production storage, fake S3): 26-board
+copy, queued work run late, then the first open: 27 GETs before, at most 3 after; a failed download is tried again by
+the next reader; a later call downloads again.
+Test-setup traps found: a set goes to S3 only above 200 buttons (`board_downstream_button_set.rb:47`), so the first
+trees (85 buttons) never touched S3 and the count test passed vacuously; and `spec_helper.rb:142` sets
+`REMOTE_EXTRA_DATA` to nil in its own before hook, which runs after an `around` hook, so the variable is set in a
+`before` hook inside the describe.
+Wider run on the final code (16 files: bdbs, starter, provisioner, board, upstream_downstream, button_sets controller,
+relinking, board_set_copier, progress, user, json_api button_set and board, signup_copies, extra_data, log_session,
+boards controller): 1656 examples, 0 failures, 18 pending.

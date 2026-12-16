@@ -429,13 +429,48 @@ class BoardDownstreamButtonSet < ApplicationRecord
   # a nested call for a set already built at the current revision returns at once. The list ends with the outermost
   # call, so separate jobs and requests never share it.
   BUILT_IN_CALL = :board_downstream_button_sets_built_in_call
+  DOWNLOADS_IN_CALL = :board_downstream_button_set_downloads_in_call
   def self.update_for(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
+    in_one_call { update_for_in_call(board_id, immediate_update, traversed_ids, retry_count) }
+  end
+
+  # The scope of one build: the sets built in it (built_in_this_call?) and the S3 copies downloaded in it
+  # (assert_extra_data). Created by the outermost call, cleared when it returns or raises, so separate jobs and
+  # requests never share either.
+  def self.in_one_call
     outermost = Thread.current[BUILT_IN_CALL].nil?
-    Thread.current[BUILT_IN_CALL] ||= {}
+    if outermost
+      Thread.current[BUILT_IN_CALL] = {}
+      Thread.current[DOWNLOADS_IN_CALL] = {}
+    end
     begin
-      update_for_in_call(board_id, immediate_update, traversed_ids, retry_count)
+      yield
     ensure
-      Thread.current[BUILT_IN_CALL] = nil if outermost
+      if outermost
+        Thread.current[BUILT_IN_CALL] = nil
+        Thread.current[DOWNLOADS_IN_CALL] = nil
+      end
+    end
+  end
+
+  # P8 F1: production keeps a built set's buttons only in S3 (REMOTE_EXTRA_DATA), and every record read of a set
+  # downloads them again (ExtraData#assert_extra_data). A fresh copy's first build read the root's set about once per
+  # board, so the bytes grew with the square of the board count. Inside one build, a set's S3 copy is downloaded once,
+  # keyed by the set, its private path and the checksum of what was uploaded there (so a changed upload is a different
+  # key), and each reader gets its own copy of every button (buttons_starting_from sets 'depth' in place). Only a
+  # download that decoded to a list is kept: a failed one (3 s timeout, rescued to nil) is tried again by the next reader.
+  def assert_extra_data
+    downloads = Thread.current[DOWNLOADS_IN_CALL]
+    url = downloads && !@cached_extra_data && self.data && !self.data['buttons'] && self.extra_data_private_url
+    checksum = url && self.data['extra_data_private_checksum']
+    key = checksum && [self.id, url, checksum]
+    if key && downloads[key]
+      self.data['buttons'] = downloads[key].map(&:dup)
+      return
+    end
+    super
+    if key && self.data['buttons'].is_a?(Array)
+      downloads[key] = self.data['buttons'].map(&:dup)
     end
   end
 
