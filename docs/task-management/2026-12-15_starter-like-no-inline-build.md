@@ -74,3 +74,62 @@ Next step (needs a decision, see the end-of-turn report): fix the guard so a set
 built, no `full_set_revision`) is built, AND candidate C (no repeated root rebuilds within one job), with red tests:
 the delayed-run variant (`travel(60.seconds)` before the queue run) and C's rebuild count. Then measure on staging.
 Not pushed.
+
+## The full fix: plan (2026-12-15, before review)
+
+Traci: "we need a real fix ... ensure that the button sets are built so that Find a Button works on a new account".
+Goal: after a sign-up, every copied library set's button set is BUILT (lists the buttons of every board in its tree)
+without anyone opening a board, and no job runs the N-squared cascade.
+
+### Measured (probe `/tmp/claude-1000/s/598562773366/scratchpad/p8fix/probe_cascade_spec.rb`, scratch)
+
+Copy of a 10-board tree (root -> 3 folders -> 2 leaves each), then `update_for(copy_root, true)` in a job with no
+queued-at time (`last_scheduled_stamp` nil: Progress jobs, generate_for, the old like): 19 `update_for` calls, the
+ROOT set fully built 10 times (21 `detach_extra_data` calls), every other set once.
+- 9 child builds come from `board.rb:1350` `build_missing_buttonset` (6 of them reached through
+  `upstream_downstream.rb:396`, tracking saving the child), one per board: needed (each board gets its set).
+- 9 root rebuilds come from `board_downstream_button_set.rb:519`: after a child's set is built, its source (the root's
+  set) is "older" than the child's (`do_update` at `:491`, `bs.updated_at <= set.updated_at`), so the root is rebuilt.
+  Always true for a set just made. This is the N-squared part.
+- `full_set_revision` is an MD5 of every downstream board's revision (`upstream_downstream.rb:143`), so a set built
+  at the board's current `full_set_revision` is current for the whole tree.
+
+### Parts
+
+1. **The queued `:slow` build really builds** (`bdbs.rb:455`). Today: `return if last_scheduled_stamp &&
+   (set.updated_at - 5) > last_scheduled_stamp`, checked right after `find_or_create_by` creates the set, so a job
+   running > 5 s late returns with an empty set. Change: skip only a set that was already BUILT before this call
+   (it had `data['full_set_revision']` when found) and was updated after the job was queued. A set created now, or an
+   empty one left by an earlier early return, is built.
+2. **No repeated rebuild of the same set within one top-level build** (candidate C). `update_for` keeps, for the
+   duration of its OUTERMOST call only (`Thread.current`, set on entry, cleared in `ensure` by the call that set it),
+   which sets it has built and at which `full_set_revision`. At the same check point, a set already built in this call
+   at the board's current `full_set_revision` returns at once. A changed board in the tree changes the revision, so it
+   is rebuilt. Nested calls (after-commit builds during tracking, `:519`, `:476-477`) share the memory; separate jobs
+   and requests never do (no Worker or spec_helper change needed).
+3. **Fix B** (already on the branch): the starter's like saves without post-processing, so the sign-up job is ~10 s.
+
+Together: the sign-up job ends in ~10 s; the starter's queued `:slow` build (part 1) builds its full set once, with
+each child built once (part 2); the six other library copies' queued builds also really build; the app's on-demand
+`generate_for` (guard off) costs one build per board instead of N squared.
+
+### Red tests (before any code change)
+
+- `spec/models/user_starter_board_spec.rb`: after `copy_board_to_library` with `like_copy`, run the queues 60 s late
+  (`travel`): the copy's set is built and lists the buttons of all its boards (root + folder + leaf). Red today
+  (0 buttons). Same for a library copy without the like.
+- `spec/models/board_downstream_button_set_spec.rb`: (a) the `:slow` job run late on a set it creates builds it; (b) a
+  set already built after the job was queued is still skipped (the guard's purpose kept); (c) building a fresh copy's
+  set in a job with no queued-at time builds the root's set once (count), every child once; (d) a board changed
+  between two top-level builds is rebuilt (memory does not outlive the call); (e) within one call, a revision change
+  rebuilds.
+- Falsify each: remove part 1 / part 2 in turn; the matching tests go red.
+
+### Risks to check in review
+
+- `update_for` is a listed hotspot; other callers (`Board#post_process` deferred builds, `flush_caches`,
+  `schedule_update`, `generate_for`, relinking) must behave the same apart from fewer repeated builds.
+- Returning early with the memory: what callers do with the return value (`set` vs `nil`).
+- The ensure-scoped memory under an exception mid-build (cleared; next call rebuilds).
+- After part 1, `:slow` jobs that used to exit at once now do real work: worker time per sign-up rises from ~0 to the
+  real cost of seven set builds (measure on staging).
