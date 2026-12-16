@@ -2603,6 +2603,7 @@ class Board < ApplicationRecord
     pref = user && user.settings['preferences']['preferred_symbols']
     include_other_sources = user && (user.supporter_role? || (user.settings['preferences']['preferred_symbols'] || 'original') != 'original')
     res['images'] = bis.map{|i| JsonApi::Image.as_json(i, :preferred_source => pref, :include_other_sources => include_other_sources, :allowed_sources => protected_sources) }
+    Converters::ImportMedia.for_viewer(res['images'], bis, self, user, protected_sources)
     if (self.buttons || []).detect{|b| b && b['sound_id']}
       res['sounds'] = self.known_button_sounds.map{|s| JsonApi::Sound.as_json(s) }#.slice('id', 'url') }
     else

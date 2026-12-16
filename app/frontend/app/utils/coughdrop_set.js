@@ -14,8 +14,72 @@ function rootKey(input) {
 // Also embedded in the bookmark, so this predicate must be self-contained.
 export function protectedBoard(board) {
   const flags = board.protected_settings || {};
-  return !!(board.protected || flags.media || flags.vocabulary ||
+  return !!(flags.vocabulary || flags.vocabulary_owner_id || board.protected_user_id ||
+    (board.protected && flags.media !== true) ||
     (Array.isArray(board.categories) && board.categories.includes('protected_vocabulary')));
+}
+
+// Runs in the source tab as well as for public links. A URL alone does
+// not identify which assets on a mixed board are licensed. Send references
+// for those items and let LingoLinq resolve them from its own libraries.
+export function prepareMedia(data) {
+  const board = data.board;
+  const flags = board.protected_settings || {};
+  const media = flags.media === true;
+  const libraries = ['pcs', 'symbolstix', 'lessonpix'];
+  if (media) {
+    const sources = Array.isArray(flags.media_sources) ? flags.media_sources.filter(s => libraries.includes(s)) : [];
+    board.protected_settings = { media: true, media_sources: sources };
+    delete board.image_url;
+    delete board.background;
+  }
+  for (const kind of ['image', 'sound']) {
+    const list = kind + 's';
+    const field = kind + '_id';
+    const map = kind + '_urls';
+    const urls = board[map] || {};
+    const blocked = new Set();
+    const seen = new Set();
+    const items = (Array.isArray(data[list]) ? data[list] : []).map(item => {
+      const id = String(item.id);
+      seen.add(id);
+      const source = item.protected_source || item.ext_coughdrop_protected_source || item.ext_sweetsuite_protected_source;
+      const marked = item.protected || item.ext_coughdrop_protected || item.ext_sweetsuite_protected;
+      const gatedUrl = [item.url, item.data_url, item.skin_url, urls[id]].some(url => /\/api\/v\d+\/users\/.+\/protected_image/.test(url));
+      if (!marked && !source && !gatedUrl && (!media || item.protected === false)) {
+        // An otherwise free image can have paid library alternates.
+        const free = Object.assign({}, item);
+        delete free.alternates;
+        delete free.fallback_url;
+        return free;
+      }
+      blocked.add(id);
+      const stub = { id: item.id, protected: true };
+      if (libraries.includes(source)) { stub.protected_source = source; }
+      return stub;
+    });
+    if (!media && !blocked.size) {
+      if (Array.isArray(data[list])) { data[list] = items; }
+      continue;
+    }
+    board.buttons = board.buttons.map(button => {
+      const id = String(button[field]);
+      if (media && button[field] != null && !seen.has(id)) {
+        seen.add(id);
+        blocked.add(id);
+        items.push({ id: button[field], protected: true });
+      }
+      if (!media && !blocked.has(id)) { return button; }
+      const copy = Object.assign({}, button);
+      delete copy[kind + '_url'];
+      return copy;
+    });
+    data[list] = items;
+    delete board[list];
+    board[map] = Object.fromEntries(Object.entries(urls).filter(([key]) =>
+      !blocked.has(key) && (media ? seen.has(key) : !blocked.has(key.split('-')[0]))));
+  }
+  return data;
 }
 
 function validate(board, publicOnly) {
@@ -79,7 +143,7 @@ async function buildSet(root, read, { signal, progress, onSkip, publicOnly }) {
     }
     board.public = false;
     board.visibility = 'private';
-    boards.push({ key: board.key, data });
+    boards.push({ key: board.key, data: prepareMedia(data) });
     for (const button of board.buttons) {
       const link = button.load_board;
       if (!link) { continue; }

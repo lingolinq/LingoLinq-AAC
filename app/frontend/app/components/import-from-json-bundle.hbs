@@ -22,7 +22,7 @@
                  aria-describedby="open-board-link-help" autocomplete="off" disabled={{this.status.saving}}>
           <details>
             <summary>{{t "Can I use a link to a board inside my app?" key="open_board_page_link_question"}}</summary>
-            <p id="coughdrop-link-help">{{t "For a CoughDrop link, the home board and every linked board must be public. We skip protected boards and remove links to them. A protected home board cannot be imported." key="open_board_page_link_help"}}</p>
+            <p id="coughdrop-link-help">{{t "For a CoughDrop link, the home board and every linked board must be public. We skip boards with protected vocabulary. Choose an unrestricted home board. Symbols and speech depend on your LingoLinq access." key="open_board_page_link_help"}}</p>
           </details>
         </div>
         <button type="submit" id="import-coughdrop-set" class="btn btn-primary" disabled={{this.status.saving}}>
@@ -53,7 +53,7 @@
     <section class="md-json-bundle-export" aria-labelledby="coughdrop-export-heading">
       <h4 id="coughdrop-export-heading" class="md-json-bundle-export__title">{{t "Moving from CoughDrop?" key="coughdrop_export_heading"}}</h4>
       {{#if this.appState.feature_flags.coughdrop_url_import}}
-        <p class="md-json-bundle-export__lead">{{t "Your boards stay private. Send your home board and its linked boards to this LingoLinq account. We skip protected boards and remove links to them." key="transfer_intro"}}</p>
+        <p class="md-json-bundle-export__lead">{{t "Your boards stay private. Send your home board and its linked boards to this LingoLinq account. We skip boards with protected vocabulary. Symbols and speech depend on your LingoLinq access." key="transfer_intro"}}</p>
         <p><strong>{{this.appState.sessionUser.user_name}}</strong></p>
         <ol class="md-json-bundle-export__steps">
           <li>

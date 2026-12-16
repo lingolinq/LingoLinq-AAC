@@ -1,11 +1,11 @@
-import { collectPrivateSet, protectedBoard } from './coughdrop_set';
+import { collectPrivateSet, protectedBoard, prepareMedia } from './coughdrop_set';
 import i18n from './i18n';
 
 const SOURCE = 'https://app.mycoughdrop.com';
 
 // This function is the bookmark. Keep it independent of Ember, imports and build helpers.
 // No external script is loaded into the signed-in tab. Never read or copy login state.
-export function sendFromBoard(win, destination, labels, restricted = protectedBoard) {
+export function sendFromBoard(win, destination, labels, restricted = protectedBoard, clean = prepareMedia) {
   if (win.location.origin !== 'https://app.mycoughdrop.com' || win !== win.top ||
       win.document.getElementById('ll-transfer')) { return; }
   const panel = win.document.createElement('div');
@@ -75,11 +75,12 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
         if (link) { allowed.add(link.key || link.id); }
       });
       const copy = {};
+      if (board.protected_settings?.media === true) { copy.protected_settings = board.protected_settings; }
       'id key name locale description grid buttons image_url image_urls sound_urls license home_board categories word_suggestions text_only hide_empty background'.split(' ').forEach(key => {
         if (board[key] !== undefined) { copy[key] = board[key]; }
       });
       busy = false;
-      port.postMessage({ boardData: { board: copy, images: data.images, sounds: data.sounds } });
+      port.postMessage({ boardData: clean({ board: copy, images: data.images, sounds: data.sounds }) });
     }).catch(fail);
   }
 
@@ -107,7 +108,7 @@ export function transferHref() {
     cancelled: i18n.t('transfer_cancelled', "Transfer stopped. Return to LingoLinq to try again."),
     failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
   };
-  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '))';
+  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '),(' + prepareMedia.toString() + '))';
   return 'javascript:' + encodeURIComponent(source);
 }
 

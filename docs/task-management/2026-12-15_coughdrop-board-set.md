@@ -87,3 +87,16 @@ cd app/frontend
 ./node_modules/.bin/ember test --filter="/CoughDrop set|Open Board import|Private transfer|Protected board import/i"
 npm run lint:js:ci
 ```
+
+## Separate board protection from media protection
+
+* Confirmed at 675c74fc1. Both protectedBoard and Converters::ImportProtection.restricted? treated media like vocabulary. The original board model and LingoLinq distinguish unshareable? (vocabulary) from protected_material? (media or vocabulary). Scot approved updating the two media-only expectations on 2026-12-15. Keep generic unspecified protection fail-closed. Never classify a board with vocabulary protection as media-only.
+* The bookmark previously omitted protected_settings. The JSON converter can synthesize media from URL maps without permissions. The old converter checked a protected source only when named. Keep explicit free assets and board navigation. Do not rehost gated recordings or symbols as free assets. Resolve protected images from the local symbol library with viewer permissions, using open symbols when available and retaining the text if no match exists. Let the recipient's speech engine use vocalization or label when audio is restricted. No account or voice license is transferred.
+* Reproduce with a protected-media home board, a co-protected sibling, an eligible page after it, a cycle, protected URLs and unlicensed/licensed views. Only use generated test boards.
+
+### Verification on 2026-12-16
+
+* Initial isolated runs of the protection cases reported “9 examples, 3 failures” in Rails and “tests 6”, “pass 4”, “fail 2” in Chrome. The approved media-only tests required the page to be kept. Co-protection, vocabulary ownership and ambiguous restrictions continue to block copying.
+* The additional mixed-media case caught a navigation target overwriting the media lookup after a linked button. Separate image, sound and board maps keep a protected recording from acquiring a free image ID. The JSON converter redacts flagged asset references before flattening. Neither a source voice nor its license is installed. Playback uses available speech for the button's text.
+* Repeated the commands above against isolated, compared source copies. Rails reported “200 examples, 0 failures, 3 pending” (the existing unimplemented data_url and known-board cases). Chrome reported “tests 27”, “pass 27”, “fail 0”. Template lint passed, npm run lint:js:ci reported “new=0” and the Ember production build reported “Built project successfully”.
+* Two simulated tabs using that build confirmed that media-only boards were kept private, paid URLs were removed and no page below the skipped branch was read. The temporary browser-only checker reported “Boards kept for this check: 2. Of those, 2 had protected media” and one skip. No live account or subscription was tested. A library match depends on the local symbol cache, locale, label and viewer access. Unclassified media on a media-protected page is treated as restricted. Artwork may differ or be unavailable.

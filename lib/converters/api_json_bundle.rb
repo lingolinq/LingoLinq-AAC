@@ -153,8 +153,13 @@ module Converters::ApiJsonBundle
       board = payload[:board]
       board[:key] = entry[:key] if entry[:key].present?
       raw = entry[:data] || entry
-      if [entry, raw, raw[:board], board[:ext_lingolinq_settings]].any? { |value| Converters::ImportProtection.restricted?(value) }
+      layers = [entry, raw, raw[:board], board, board[:ext_lingolinq_settings]].compact
+      if layers.any? { |value| Converters::ImportProtection.restricted?(value) }
+        # An inner media flag must never override a restricted wrapper.
         board[:protected] = true
+        board.delete(:protected_settings)
+      elsif (media = layers.filter_map { |value| Converters::ImportProtection.media_settings(value) }.first)
+        board[:protected_settings] = media.slice('media', 'media_sources')
       end
       payload
     end
@@ -264,10 +269,21 @@ module Converters::ApiJsonBundle
       sounds = merge_media_entries(sounds, synthesize_sounds_from_urls(sound_urls, buttons))
     end
 
-    images = images.map { |img| normalize_image(img.with_indifferent_access) }
-    sounds = sounds.map { |snd| normalize_sound(snd.with_indifferent_access) }
+    # Normalize protection before dropping OBF extension keys or combining
+    # shared assets. An unmarked URL from a mixed board is not a free asset.
+    media = Converters::ImportProtection.media_settings(inner_board) || Converters::ImportProtection.media_settings(wrapper)
+    images = images.map { |img| normalize_asset(img, media) { |item| normalize_image(item) } }
+    sounds = sounds.map { |snd| normalize_asset(snd, media) { |item| normalize_sound(item) } }
 
     [images, sounds]
+  end
+
+  def self.normalize_asset(asset, media)
+    item = asset.with_indifferent_access
+    return yield(item) unless Converters::ImportMedia.gated?(item, media)
+
+    { 'id' => media_entry_id(item), 'protected' => true,
+      'protected_source' => Converters::ImportMedia.source(item) }.compact
   end
 
   # When an export lists media stubs (id, no url), copy urls from board.*_urls.
@@ -370,6 +386,7 @@ module Converters::ApiJsonBundle
       }.compact
     }
 
+    obj['protected_settings'] = board[:protected_settings] if board[:protected_settings]
     if board[:background].present?
       obj['ext_lingolinq_background'] = normalize_background(board[:background])
     end

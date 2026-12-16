@@ -5,17 +5,26 @@ module Converters::ImportProtection
   def self.restricted?(board)
     return false unless board.is_a?(Hash)
 
-    settings = board['protected_settings'] || {}
-    return true if board['protected'] || settings['vocabulary'] || settings['media'] ||
-                   Array(board['categories']).include?('protected_vocabulary')
+    return true if vocabulary?(board)
 
     # The original fork used SweetSuite extension names. Inspect both
     # independently so that a conflicting, unflagged field cannot win.
     %w[ext_sweetsuite ext_coughdrop].any? do |prefix|
       extensions = board["#{prefix}_settings"] || {}
-      board["#{prefix}_protected"] || extensions['protected'] ||
-        Array(extensions['categories']).include?('protected_vocabulary')
+      board["#{prefix}_protected"] || vocabulary?(extensions)
     end
+  end
+
+  def self.vocabulary?(board)
+    flags = board['protected_settings'] || {}
+    flags['vocabulary'] || flags['vocabulary_owner_id'] || board['protected_user_id'] ||
+      (board['protected'] && flags['media'] != true) ||
+      Array(board['categories']).include?('protected_vocabulary')
+  end
+
+  def self.media_settings(board)
+    [board, board['ext_sweetsuite_settings'], board['ext_coughdrop_settings'], board['ext_lingolinq_settings']].compact
+      .map { |entry| entry['protected_settings'] }.find { |flags| flags && flags['media'] == true }
   end
 
   # The first page is the root. Filter before creating even a placeholder.

@@ -1,5 +1,6 @@
 require 'obf'
 require_relative 'import_protection'
+require_relative 'import_media'
 
 module Converters::LingoLinq
   EXT_PARAMS = ['link_disabled', 'add_to_vocalization', 'add_vocalization', 'hide_label', 'home_lock', 'blocking_speech', 'part_of_speech', 'external_id', 'video', 'book']
@@ -333,7 +334,9 @@ module Converters::LingoLinq
       raise Progress::ProgressError, "cannot import protected boards as the home board"
     end
     guard_settings = Converters::LingoLinq.ext_attr(obj, 'settings') || {}
-    if guard_settings['protected'] && guard_settings['key']
+    media = opts['private_import'] && Converters::ImportProtection.media_settings(obj)
+    external_media = media && !obj['ext_lingolinq_settings'] && guard_settings.dig('protected_settings', 'media') == true
+    if guard_settings['protected'] && guard_settings['key'] && !external_media
       importer = opts['user']
       board_owner_id = guard_settings['protected_user_id']
       user_name = guard_settings['key'].split(/\//)[0]
@@ -346,13 +349,27 @@ module Converters::LingoLinq
       raise "can't import protected boards to a different user" unless allowed
     end
 
-    hashes = {}
-    hashes['images_hash_ids'] = obj['buttons'].map { |b| b && b['image_id'] }.compact.map(&:to_s)
-    hashes['sounds_hash_ids'] = obj['buttons'].map { |b| b && b['sound_id'] }.compact.map(&:to_s)
+    libraries = Array(media && media['media_sources']) & JsonApi::Image::PROTECTED_SOURCES
+    gated_images = {}
+    media_ids = {}
+    referenced = {}
+    referenced['images_hash_ids'] = obj['buttons'].map { |b| b && b['image_id'] }.compact.map(&:to_s)
+    referenced['sounds_hash_ids'] = obj['buttons'].map { |b| b && b['sound_id'] }.compact.map(&:to_s)
     [['images_hash', ButtonImage], ['sounds_hash', ButtonSound]].each do |list, klass|
-      (obj[list] || {}).each do |id, item|
+      media_ids[list] = {}
+      (obj[list] || {}).each_value do |item|
         item_id = item['id'].to_s
-        next unless hashes["#{list}_ids"].include?(item_id)
+        next unless referenced["#{list}_ids"].include?(item_id)
+        if opts['private_import'] && Converters::ImportMedia.gated?(item, media)
+          if klass == ButtonImage
+            source = Converters::ImportMedia.source(item) || (libraries.first if libraries.one?)
+            gated_images[item_id] = JsonApi::Image::PROTECTED_SOURCES.include?(source) ? source : nil
+          end
+          next
+        end
+        # OBZ assets can be referenced by many pages. Keep the original id and
+        # URL intact for every later page in the same set.
+        item = item.dup
         record = Converters::Utils.find_by_data_url(item['data_url'])
         protected_val =
           if item.key?('ext_lingolinq_protected')
@@ -372,8 +389,7 @@ module Converters::LingoLinq
           next
         end
         if record
-          obj[list][item['id']]['id'] = record.global_id
-          hashes[item_id] = record.global_id
+          media_ids[list][item_id] = record.global_id
           # Round-trip .obz reuses ButtonImage via data_url. Still mark it so
           # background enrichment cannot swap the imported art by label search.
           # Only a picture the importer may edit: a shared library picture or another user's is
@@ -391,7 +407,7 @@ module Converters::LingoLinq
           record = klass.create(:user => opts['user'])
           item['ref_url'] = item['ext_lingolinq_unskinned_url'] || item['url']
         end
-        if record && !hashes[item_id]
+        if record && !media_ids[list][item_id]
           data_uri = item.delete('data') || item['ref_url']
           item.delete('url')
 
@@ -426,8 +442,7 @@ module Converters::LingoLinq
           if item['ref_url']
             record.upload_to_remote(item['ref_url']) if item['ref_url']
           end
-          hashes[item_id] = record.global_id
-          obj[list][item['id']]['id'] = record.global_id
+          media_ids[list][item_id] = record.global_id
         end
       end
     end
@@ -439,6 +454,8 @@ module Converters::LingoLinq
     params['image_url'] = Converters::LingoLinq.ext_attr(obj, 'image_url') || obj['image_url']
     params['license'] = OBF::Utils.parse_license(obj['license'])
     params['locale'] = obj['locale'] || 'en'
+    params.delete('image_url') if media
+    fallbacks = Converters::ImportMedia.fallbacks(obj['buttons'], gated_images, params['locale'], opts['user'])
 
     if obj['default_locale']
       params['translations'] ||= {}
@@ -463,11 +480,13 @@ module Converters::LingoLinq
       voc = vocalization_from_obf_button(button)
       new_button['vocalization'] = voc if voc
       if button['image_id']
-        mapped_image_id = hashes[button['image_id'].to_s]
+        image_id = button['image_id'].to_s
+        fallback = fallbacks[[image_id, button['label']]]
+        mapped_image_id = fallback&.global_id || media_ids['images_hash'][image_id]
         new_button['image_id'] = mapped_image_id if mapped_image_id
       end
       if button['sound_id']
-        mapped_sound_id = hashes[button['sound_id'].to_s]
+        mapped_sound_id = media_ids['sounds_hash'][button['sound_id'].to_s]
         new_button['sound_id'] = mapped_sound_id if mapped_sound_id
       end
       EXT_PARAMS.each do |param|
@@ -476,6 +495,10 @@ module Converters::LingoLinq
         # (e.g. hide_label: false) is preserved rather than dropped to the
         # LingoLinq default. Several EXT_PARAMS are booleans.
         new_button[param] = val unless val.nil?
+      end
+
+      if gated_images.key?(button['image_id'].to_s) && !fallback&.url
+        new_button['hide_label'] = false
       end
 
       if button['translations']
@@ -539,7 +562,7 @@ module Converters::LingoLinq
     params['hide_empty'] = ext_settings['hide_empty'] || false
 
     ext_background = Converters::LingoLinq.ext_attr(obj, 'background')
-    if ext_background || obj['background']
+    if !media && (ext_background || obj['background'])
       params['background'] = ext_background || obj['background']
     end
 

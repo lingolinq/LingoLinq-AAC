@@ -40,9 +40,50 @@ module('Unit | Utility | Protected board import', function(hooks) {
     });
   }
 
+  for (const source of ['link', 'bookmark']) {
+    test(source + ' keeps media-only pages and words, excludes vocabulary branches and strips paid source URLs', async function(assert) {
+      const root = page(1, [2, 3], { protected: true, protected_settings: { media: true, media_sources: ['pcs'] },
+        image_urls: { a: 'https://example.com/restricted.png' }, sound_urls: { b: 'https://example.com/restricted.mp3' } });
+      Object.assign(root.board.buttons[1], { image_id: 'a', sound_id: 'b', vocalization: 'Open more' });
+      root.images = [{ id: 'a', protected: true, protected_source: 'pcs', url: root.board.image_urls.a }];
+      const pages = {
+        'test/b1': root,
+        'test/b2': page(2, [4], { protected_settings: { vocabulary: true, media: true } }),
+        'test/b3': page(3, [1], { protected_settings: { media: true } })
+      };
+      let skipped = 0;
+      const options = { onSkip: n => { skipped = n; } };
+      const file = source === 'link' ? await collectSet('https://app.mycoughdrop.com/test/b1', {
+        ...options, request: async url => new Response(JSON.stringify(pages[url.split('/boards/')[1]]))
+      }) : await collectPrivateSet('test/b1', async path => pages[path], options);
+      const text = await file.text();
+      const boards = JSON.parse(text).boards.map(entry => entry.data.board);
+      assert.deepEqual(boards.map(b => b.id), ['1_1', '1_3']);
+      assert.strictEqual(skipped, 1);
+      assert.false(text.includes('restricted.'));
+      assert.true(boards[0].protected_settings.media);
+      assert.strictEqual(boards[0].buttons[1].vocalization, 'Open more');
+      assert.strictEqual(boards[0].buttons[1].load_board.id, '1_3');
+      assert.strictEqual(boards[0].buttons[0].load_board, undefined);
+    });
+  }
+
+  test('a free image stays available without transferring paid alternatives or protected audio', async function(assert) {
+    const data = page(1, [1], { protected_settings: { media: true },
+      image_urls: { a: 'https://example.com/free.png', 'a-pcs': 'https://example.com/restricted.png' } });
+    data.images = [{ id: 'a', protected: false, alternates: [{ url: data.board.image_urls['a-pcs'] }] }];
+    data.sounds = [{ id: 'a', ext_coughdrop_protected: true, url: 'https://example.com/restricted.mp3' }];
+    Object.assign(data.board.buttons[0], { image_id: 'a', sound_id: 'a' });
+    const file = await collectPrivateSet('test/b1', async () => data, {});
+    const text = await file.text();
+    assert.false(text.includes('restricted.'));
+    assert.true(text.includes('free.png'));
+    assert.true(JSON.parse(text).boards[0].data.sounds[0].protected);
+  });
+
   test('a protected root or an unreadable page cannot become a partial import', async function(assert) {
     const opts = { onSkip() {} };
-    for (const marker of [{ protected: true }, { protected_settings: { media: true } }, { categories: ['protected_vocabulary'] }]) {
+    for (const marker of [{ protected: true }, { protected_settings: { media: true, vocabulary: true } }, { categories: ['protected_vocabulary'] }]) {
       await assert.rejects(collectPrivateSet('test/b1', async () => page(1, [2], marker), opts), /protected/);
     }
     await assert.rejects(collectSet('https://app.mycoughdrop.com/test/b1', {
