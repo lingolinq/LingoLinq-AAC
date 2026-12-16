@@ -5,6 +5,7 @@ import EmberObject from '@ember/object';
 import { check_before_serving, in_place_allowed, is_quiet, signals, watch, stop_all_watchers, timers, CHECK_ON_OPEN_MS, QUIET_MS, QUIET_RETRY_MS, TICK_MS } from 'frontend/utils/board_freshness';
 import { restoreStubs, stub, stopBoardFreshnessWatchers } from '../../helpers/jasmine';
 import { recordOwnerGoneSkips } from '../../helpers/owner-gone';
+import { signals as quiet_signals, QUIET_MS as QUIET_MOMENT_MS } from 'frontend/utils/quiet_moment';
 
 /* Stage E (docs/task-management/2026-12-12_board-freshness-root-first.md): a board page checks for a newer version
  * before serving a cached copy (at most 1 s), watches for changes while open, and updates the board on screen only
@@ -16,10 +17,11 @@ module('Unit | Utility | board_freshness', function(hooks) {
     clock = { next: 1, pending: [] };
     stub(timers, 'set', function(fn, ms) { var t = { id: clock.next++, fn: fn, ms: ms }; clock.pending.push(t); return t.id; });
     stub(timers, 'clear', function(id) { clock.pending = clock.pending.filter(function(t) { return t.id !== id; }); });
-    // No finger down, no dialog, no scanning, unless a test says so.
+    // No finger down, no dialog, no scanning, no tour step, unless a test says so.
     stub(signals, 'pressing', function() { return false; });
     stub(signals, 'dialog_open', function() { return false; });
     stub(signals, 'scanning', function() { return false; });
+    stub(signals, 'tour_open', function() { return false; });
   });
   hooks.afterEach(function() {
     stop_all_watchers();
@@ -287,6 +289,20 @@ module('Unit | Utility | board_freshness', function(hooks) {
     open = false;
     stub(signals, 'scanning', function() { return true; });
     assert.false(is_quiet(owner, now), 'scanning runs');
+  });
+
+  // One quiet-moment rule for the whole app (utils/quiet_moment.js, PR #1563): a guided-tour step showing is not a
+  // quiet moment, so a changed board does not move under a tour step that points at it.
+  test('is_quiet: not while a guided-tour step is showing, the same rule as quiet_moment', function(assert) {
+    var now = 1000000;
+    var owner = EmberObject.create({ edit_mode: false, button_list: [], last_activation: 0 });
+    var showing = false;
+    stub(signals, 'tour_open', function() { return showing; });
+    assert.true(is_quiet(owner, now), 'quiet');
+    showing = true;
+    assert.false(is_quiet(owner, now), 'a tour step is showing');
+    assert.strictEqual(signals, quiet_signals, 'the signals are quiet_moment\'s, not a copy');
+    assert.strictEqual(QUIET_MS, QUIET_MOMENT_MS, 'the same 1.5 s');
   });
 
   test('in_place_allowed: dwell and switch-scanning users never get an in-place update (F3)', function(assert) {
