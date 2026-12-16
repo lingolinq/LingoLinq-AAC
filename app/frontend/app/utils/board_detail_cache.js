@@ -404,7 +404,7 @@ function _ingest_tree_response(cache, data, warm_opts, options) {
   var root_kept = _store_answer(cache, root_raw, started, [], {
     force: !!options.force,
     root_only: !!options.root_only
-  }, true); // into the store only when the cache kept this copy (_store_answer, end of this file)
+  }, 'fill'); // into the store only when the cache kept this copy, or the cache's copy when the store has none (_store_answer, end of this file)
   if (root_kept && options.warm_root_images !== false) {
     cache.warm_images(root_raw, options.speculative_root ? Object.assign({}, warm_opts, { speculative: true }) : warm_opts);
   }
@@ -412,7 +412,7 @@ function _ingest_tree_response(cache, data, warm_opts, options) {
     var sub_raw = normalize_board_payload(wrapped);
     if (!sub_raw) { return; }
     // a descendant saved (dropped) since the request was made stays out too
-    _store_answer(cache, sub_raw, started, [], undefined, true);
+    _store_answer(cache, sub_raw, started, [], undefined, 'fill');
   });
   return true;
 }
@@ -1314,14 +1314,14 @@ function _warm_tree_pages(cache, key, max_pages_override) {
         if (root_raw) {
           // Keeps the root-only mark: a page is not yet the whole tree. A skipped board stays a member, so the set is not
           // loaded until it is fetched again (_set_loaded, _refresh_members).
-          _store_answer(cache, root_raw, started, [key], { force: false, root_only: true }, true);
+          _store_answer(cache, root_raw, started, [key], { force: false, root_only: true }, 'fill');
           members.push(root_raw.key || root_raw.id);
         }
       }
       (data.descendants || []).forEach(function(wrapped) {
         var sub_raw = normalize_board_payload(wrapped);
         if (!sub_raw) { return; }
-        _store_answer(cache, sub_raw, started, [], undefined, true);
+        _store_answer(cache, sub_raw, started, [], undefined, 'fill');
         members.push(sub_raw.key || sub_raw.id);
         count += 1;
       });
@@ -1624,7 +1624,7 @@ function _fetch_board(cache, k) {
     var raw = normalize_board_payload(data);
     if (!raw) { return; }
     var old = _lookup(raw.key) || _lookup(raw.id);
-    _store_answer(cache, raw, started, [k], (old && old.root_only) ? { root_only: true } : undefined, true); // a root-only copy keeps its mark (its tree is not in this answer)
+    _store_answer(cache, raw, started, [k], (old && old.root_only) ? { root_only: true } : undefined, 'kept'); // a root-only copy keeps its mark (its tree is not in this answer)
   }, function(err) {
     if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(k, err); }
   });
@@ -1697,16 +1697,17 @@ function _dropped_since(seq, names) {
 }
 // Stores a board from a background answer asked for when the drop counter was `started` (a tree page, the sign-in
 // prefetch, a drawer or folder prefetch, a refresh). A board dropped since, under any of `names` or its own key or id (a
-// save, a revision change, a refusal), is skipped: the next open fetches it. With `push`, the answer goes into the store
+// save, a revision change, a refusal), is skipped: the next open fetches it. `push` 'kept': the answer goes into the store
 // only when the cache kept it, so an older copy never replaces a newer one the cache holds (a Modern refresh stores with
-// force, controllers/user/board-detail.js:3029). When the cache kept a different copy and the store has no record of the
-// board, the cache's copy goes in instead: Modern opens a cached board without a request only when the store has a
-// record with its key (routes/user/board-detail.js:128-133), and the folder prefetches fill the cache alone (adversarial
-// review of this fix, finding 1). Returns the entry the cache holds for it, or null when skipped.
+// force, controllers/user/board-detail.js:3029). `push` 'fill' (the tree pages and the sign-in prefetch, which pushed
+// every board before): also, when the cache kept a different copy and the store has no record of the board, the cache's
+// copy goes in instead. Modern opens a cached board without a request only when the store has a record with its key
+// (routes/user/board-detail.js:128-133), and the folder prefetches fill the cache alone (adversarial review of this fix,
+// finding 1). Returns the entry the cache holds for it, or null when skipped.
 function _store_answer(cache, raw, started, names, set_opts, push) {
   if (!raw || _dropped_since(started, (names || []).concat([raw.key, raw.id]))) { return null; }
   var kept = cache.set(raw, set_opts);
-  if (push && kept && kept.raw === raw) { _push_board_to_store(raw); } else if (push && kept && kept.raw && !_store_has_board(kept.raw)) { _push_board_to_store(kept.raw); }
+  if (push && kept && kept.raw === raw) { _push_board_to_store(raw); } else if (push === 'fill' && kept && kept.raw && !_store_has_board(kept.raw)) { _push_board_to_store(kept.raw); }
   return kept || null;
 }
 function _store_has_board(raw) {
