@@ -4250,7 +4250,26 @@ class User < ApplicationRecord
     ensure
       PaperTrail.request.whodunnit = pre_whodunnit
     end
+    track_liked_copy(copy)
     true
+  end
+
+  # The old like's set build also TRACKED the copy (UpstreamDownstream#track_downstream_boards!), so the copy's board
+  # JSON served a full_set_revision ("<hash>-<count>") from the start. Find a Button uses the board's button set only
+  # when the set's revision equals that board record's (app/frontend/app/components/find-button.js) and otherwise walks
+  # at most 60 boards in the browser, so an untracked copy (its JSON falls back to current_revision, a form no set ever
+  # carries) never matched its set. Track it here, with set builds deferred to :slow as during the copy
+  # (Board#post_process, bulk_copy_in_progress), so tracking's saves of the copied boards build nothing inline.
+  def track_liked_copy(copy)
+    board = Board.find_by(id: copy.id)
+    return if !board || board.settings['full_set_revision']
+    previous = Thread.current[:bulk_copy_in_progress]
+    begin
+      Thread.current[:bulk_copy_in_progress] = true
+      board.track_downstream_boards!
+    ensure
+      Thread.current[:bulk_copy_in_progress] = previous
+    end
   end
 
   # Libraries a home-board pick keeps as the LINKED shallow clone (later edits to the original keep

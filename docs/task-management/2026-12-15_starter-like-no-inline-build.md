@@ -301,3 +301,15 @@ stale label appears only at the root's next tracking (about 72 h), cost one chea
   with production storage (`REMOTE_EXTRA_DATA`, fake S3): GETs during a 26-board first open at most a small constant.
 - Follow-ups, not here: F2; `board.rb:1292` downloads a board's whole set on every post-processed save only to check it
   exists; `extra_data.rb:253-255` 3 s timeout with `rescue nil`.
+
+## T built (2026-12-16): the like tracks the copy again, builds deferred
+
+`User#track_liked_copy`, called by `like_library_copy!` right after the like: tracks the liked copy if it has no
+`settings['full_set_revision']` yet, with `bulk_copy_in_progress` on (previous value restored in `ensure`), so
+tracking's saves of the copied boards defer their set builds to `:slow`. Same scope as what fix B removed (the like's
+paths: new copy, retry, the home-board copy).
+Red first (`user_starter_board_spec.rb`): "leaves the liked copy tracked when the sign-up job ends ..." (nil before)
+and the first-open test's new check that the set's revision equals the revision the board JSON served before the open
+(set `6b06281822-3` vs served `b7bf05f2…` before). Green after: 11/11. One unexplained failure seen once in a full
+run of this file (a `super` error inside `linked_starter`'s `Worker.process_queues`), not reproduced in two more full
+runs or alone; watching for it.

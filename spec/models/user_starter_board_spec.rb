@@ -134,6 +134,22 @@ describe User, "#copy_board_to_library with like_copy" do
       expect(user.reload.settings['starred_board_ids']).to eq([copy.global_id])
     end
 
+    # Find a Button compares the button set's revision with the BOARD RECORD's full_set_revision
+    # (app/frontend/app/components/find-button.js) and walks at most 60 boards in the browser when they differ. On
+    # develop the like's inline build tracked the copy, so the board JSON served a tracked revision from the start;
+    # fix B dropped that with the build. The like now tracks the copy itself, with set builds deferred.
+    it "leaves the liked copy tracked when the sign-up job ends, so its board JSON serves a set-style revision" do
+      source, starter = linked_starter
+      user = User.create
+      expect(BoardDownstreamButtonSet).to_not receive(:update_for)
+      user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first.reload
+      expect(copy.settings['full_set_revision']).to match(/\A[0-9a-f]{10}-\d+\z/)
+      json = JsonApi::Board.as_json(copy, permissions: user, wrapper: true)['board']
+      expect(json['full_set_revision']).to eq(copy.settings['full_set_revision'])
+      expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
+    end
+
     # Find a Button on a new account (Traci, 2026-12-15). Opening a board asks for its set right after the board is
     # drawn (routes/user/board-detail.js, load_button_set); a missing set is built then by
     # BoardDownstreamButtonSet.generate_for in a :priority job, before the copy's queued :slow work. That build used to
@@ -149,6 +165,7 @@ describe User, "#copy_board_to_library with like_copy" do
           user.copy_board_to_library(library_board, source.global_id, nil)
         end
         copy = user.boards.where(parent_board: starter).order('id DESC').first
+        served_before_open = JsonApi::Board.as_json(copy.reload, permissions: user, wrapper: true)['board']['full_set_revision']
         builds = Hash.new(0)
         allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
           builds[m.receiver.board_id] += 1 if a[0] == true
@@ -166,6 +183,8 @@ describe User, "#copy_board_to_library with like_copy" do
         expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
         expect(set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
         expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+        # what Find a Button compares: the set against the board record the app loaded before the open
+        expect(set.data['full_set_revision']).to eq(served_before_open) if liked
         # the copy's queued work, run late: the set keeps every board's buttons
         travel(60.seconds) do
           RemoteAction.process_all
