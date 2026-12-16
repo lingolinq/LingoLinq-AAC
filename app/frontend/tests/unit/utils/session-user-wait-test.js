@@ -144,8 +144,8 @@ module('Unit | Utility | session_user_wait until sessionUser is set', function(h
     var done = false;
     var wait = wait_until_session_user(appState, timers);
     wait.promise.then(function() { done = true; });
-    appState.set('sessionUser', EmberObject.create({user_name: 'x'}));
-    appState.set('sessionUser', null);
+    // A change notice while the value is still null (as reset or logout would send).
+    appState.notifyPropertyChange('sessionUser');
     await settled();
     await later_wait(10);
     assert.false(done, 'still waiting');

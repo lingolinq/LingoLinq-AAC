@@ -2,7 +2,6 @@ import { module, test } from 'qunit';
 import EmberObject from '@ember/object';
 import Service from '@ember/service';
 import RSVP from 'rsvp';
-import { run } from '@ember/runloop';
 import { settled } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
 import AppState from 'frontend/services/app-state';
@@ -174,7 +173,7 @@ module('Unit | Route | user/board-detail/edit waits for the signed-in user', fun
     var second_cancels = 0;
     var second_cancel = second.cancel;
     second.cancel = function() { second_cancels++; return second_cancel(); };
-    run(this.route, 'destroy');
+    this.route.destroy();
     await settled();
     assert.strictEqual(second_cancels, 1, 'the route ending stops the wait');
     assert.true(entry.done, 'and the wait has ended');
