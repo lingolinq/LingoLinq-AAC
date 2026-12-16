@@ -1295,6 +1295,33 @@ describe('editManager', function() {
         runs(function() { expect(out.moved.level_modifications).toEqual({pre: {hidden: true}, '3': {hidden: false}}); });
       });
 
+      it("should not turn Button Settings' empty language slots into words", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es']);
+        });
+      });
+
+      it("should leave the source button's levels alone when the move is refused", function() {
+        editManager.setup(board);
+        prepareMoveTargetBoard('a/b', {permissions: {view: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+        a.set('level_style', 'none');
+        var refused = null;
+        editManager.move_button(123, 987).then(null, function(err) { refused = err; });
+        waitsFor(function() { return refused; });
+        runs(function() {
+          expect(refused).toEqual({error: 'view only'});
+          expect(a.get('level_modifications')).toEqual({pre: {hidden: true}, '2': {hidden: false}});
+        });
+      });
+
       // Drop on a folder whose board is view-only, then "Copy the Board" (components/swap-or-drop-button.js move_button).
       it("should move the dropped button, not an empty one, when the folder's board is copied after a view-only refusal", function() {
         editManager.setup(board);
