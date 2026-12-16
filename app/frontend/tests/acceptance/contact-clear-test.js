@@ -50,16 +50,18 @@ QUnit.module('Acceptance | Contact page Clear', function(hooks) {
 
   // A failed send keeps the message and unlocks the box (review of #1566).
   QUnit.test('the message box keeps the text and can be typed in after a failed send', async function(assert) {
-    assert.expect(2); // the assertions run inside try/finally, which restores modal.error
+    assert.expect(3); // the assertions run inside try/finally, which restores modal.error
     var realError = modal.error;
+    var errorsShown = 0;
     this.server.post('/messages', function() { return new Response(500, {}, { error: 'test failure' }); });
-    modal.error = function() { };
+    modal.error = function() { errorsShown++; };
     try {
       await visit('/contact');
       await fillIn('#contact_email', 'test.person@example.com');
       await fillIn('#contact_message', 'A typed message.');
       await click('.la-contact-form__actions .la-btn--primary'); // Send Message
       await waitUntil(function() { return !document.querySelector('.la-contact-form__actions .la-btn--primary').disabled; }, { timeout: 2000 });
+      assert.strictEqual(errorsShown, 1, 'the send failed and said so');
       assert.dom('#contact_message').hasValue('A typed message.', 'the message is kept');
       assert.false(document.querySelector('#contact_message').readOnly, 'the box can be typed in again');
     } finally {

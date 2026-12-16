@@ -42,25 +42,30 @@ Found by the adversarial review and folded in (Rule 16, same root cause):
   the send would be erased unsent, as on the Beta form. `readonly={{this.disabled}}` (`disabled` is set for the send,
   `:76`, `:84`, `:88`).
 - **Record Note** (`components/record-note.hbs`): picking a template set `note` (what Save stores) but the box kept
-  the typed text, so the saved note differed from what the supervisor saw. Same fix. Reachable for anyone in an
-  organization: every organization has three default templates (`app/models/organization.rb:947-960`).
+  the typed text, so the saved note differed from what the supervisor saw. Same fix. Reachable for organization
+  managers and supervisors: their organization links carry the templates (`app/models/organization.rb:1384`, `:1404`;
+  the member link at `:1348-1370` carries none), and every organization has three default templates unless it set its
+  own list (`:947-960`).
 - About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`). The review found
   on-screen value changes in these two; the others were NOT checked one by one. Listed as a follow-up, not changed.
 
 ## Tests
 
-All red before the fix (checked by building with develop's three templates: these 4 fail, 34 pass) and green after
-(38 of 38 in the filter `/beta.feedback|record note templates|Contact page Clear/i`):
+The first four (the Beta reopen and read-only tests, Record Note, Contact Clear) are red on develop's three templates
+(4 fail, 34 pass). The Contact read-only test is red without the lock, and the account-load test is red against this
+branch's binding before the `reset_on_load` change (on develop the content binding hid the wipe). The two failed-send
+tests are regression guards: develop's error paths already keep the text. Green after, as listed below:
 
 - `tests/integration/components/beta-feedback-form-send-test.js`: "the text boxes are empty when the drawer is
-  opened after a send" (fills the second box first and checks each box shows its own text, so a box bound to the
-  wrong field fails: checked by binding the second box to the main text); "the text boxes cannot be typed in while
+  opened after a send" (fills the second box first and checks it still shows its own text, so the second box bound
+  to the main text fails; the reverse, the main box bound to the second text, is caught by the failed-send test below;
+  both checked by mutation); "the text boxes cannot be typed in while
   the feedback is sending"; "the text boxes keep the text and can be typed in after a failed send".
 - `tests/integration/components/record-note-template-test.js` (new): picking a template after typing shows it.
 - `tests/acceptance/contact-clear-test.js` (new, imported in `tests/test-helper.js` per the acceptance README):
   Clear empties the message box; "the message box cannot be typed in while the message is sending" (holds the POST
   open at the Mirage route; red without the lock, at the read-only check); "the message box keeps the text and can be
-  typed in after a failed send"; "the message typed before the account loads is kept when it loads" (red before the
+  typed in after a failed send" (also checks the error was shown once); "the message typed before the account loads is kept when it loads" (red before the
   `reset_on_load` change, at "the message is kept").
 - The two failed-send tests fail when the error branch no longer clears `disabled` (checked). With all of them, the
   filter runs 42 of 42.
