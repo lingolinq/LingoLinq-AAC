@@ -362,3 +362,18 @@ trees (85 buttons) never touched S3 and the count test passed vacuously; and `sp
 Wider run on the final code (16 files: bdbs, starter, provisioner, board, upstream_downstream, button_sets controller,
 relinking, board_set_copier, progress, user, json_api button_set and board, signup_copies, extra_data, log_session,
 boards controller): 1656 examples, 0 failures, 18 pending.
+
+## Code review of T / F3a / F1b (39f96bd15, 2026-12-16): ship with conditions, no Critical/High
+
+CONFIRMED by the reviewer: T on a 97-board 4-level tree costs about 0.15 s inside the sign-up job (7 board saves, 6
+extra `:slow` jobs, 0 RemoteActions) and lists only the person's own boards; served JSON revision == set revision after
+the open, after late `:slow` jobs, and after the +73 h re-tracks, in both orders; F3a keeps the revision on 8 create
+paths; F1b's key field is the one `upload_remote_data` writes. Mutants: T_OFF, T_NOCLEAR, T_NORESCUE, T_LATE,
+T_NOFLAG, T_NORESTORE, F3_OFF, F1_OFF each caught; F1_SHALLOW and F1_NOCHK survive and are equivalent today (only
+top-level `depth` is mutated; a changed upload gets a new `/chksm…/` path, so the URL in the key changes).
+Follow-ups (Low): (1) the clear-before-first-track lives only in T, so the six other library copies and T's rescued
+failure path still list original boards at their first track (pre-existing on develop): move it into `update_for`'s
+first track for untracked copies; (2) the per-call download cache is unbounded: measure on staging, cap if needed.
+Conditions: CI green on the pushed head; a staging check with the real 94-board starter (sign-up job time, worker memory,
+S3 downloads at the first open, served revision == set revision).
+Merged develop 175e072af (clean); starter + bdbs + provisioner + user specs: 638 examples, 0 failures.
