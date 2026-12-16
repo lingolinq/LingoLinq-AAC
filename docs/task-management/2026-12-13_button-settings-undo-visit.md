@@ -340,6 +340,35 @@ timer on settle and in willDestroy. To confirm first: afterModel of the child ru
 (Ember resolves all models before any setupController); the loading template shown is board-detail-loading.
 Tests: F5's list plus an emulator run asserting the notice never opens (F2), recording its reason if it does.
 
+### Plan C as built (Traci approved 2026-12-15), and results
+- Built as planned except step 3 (the "still on the editor" guard in setupController's `.then`) was left out:
+  with the wait in afterModel the notice opens at the same moment as before the fix, so a late dismissal is
+  today's behaviour, not something this fix introduces (Rule 16). The wait watches `sessionUser` only:
+  refresh_session_user sets it before its promise resolves (app-state.js:2288-2304), and find_user cannot run
+  during the wait because it runs from the application route's setupController, after every afterModel.
+- Commits: 1521cb838 tests (red on develop's route), b3d1584a4 fix (utils/session_user_wait.js
+  `wait_until_session_user`, routes/user/board-detail/edit.js afterModel + willDestroy), then a test correction:
+  "a null write does not end the wait" first set a user then null, and the observer rightly ended on the user;
+  it now sends a null change notice, which is what the test is about.
+- Red (develop's route): 4 of 8 route tests fail for the right reason (3 "still waiting" assertions, 1 no wait to
+  replace); 4 pin unchanged behaviour and pass.
+- Green: 105 of 106 in the filtered run (new + device-copy + edit-route neighbours); the one failure was the
+  test corrected above. Green NOT yet re-run after that correction.
+- Mutants, one combined build: 1.2 s limit fails "outlasts 1.2 s"; no signed-in check fails "signed out";
+  no cancel in willDestroy times out the last test (60 s timer kept). The two helper mutants (observer ends on
+  null; no single-finish flag) did NOT run: the util module was filtered out.
+- Lint: the CI gate (`npm run lint:js:ci`, ci.yml:377) is line-keyed; it reports edit.js 49->82, 79->112,
+  80->113 and button-settings.js 1666->1667 (unit 1) as new. Updating `.eslint-todo` needs Traci's approval
+  (Rule 14). device-settings.js:54 orphaned-action warning: likely the worktree reading the main checkout's
+  templates; unverified.
+
+### Stopped here (Rule 0.13), 2026-12-15
+Two filter mistakes in a row: `--filter "a|b"` is a substring, not a regex (red run 1 matched nothing), and
+the regex form seems to match lower-cased names, so "sessionUser" never matched the util module (red run 2 and
+the mutant run). Next: rerun with `--filter "/waits for the signed-in user|until sessionuser is set/"` (check the
+util tests actually run), first green after the test correction, then the two helper mutants; then the emulator
+run asserting the notice never opens (F2), the device reruns, and an adversary review of the code.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
