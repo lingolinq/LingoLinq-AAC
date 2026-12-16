@@ -737,8 +737,8 @@ modal.claim_document_escape = function() {
     this.dialog_ate_escape = false;
     if (service) { service.set('dialog_ate_escape', false); }
     this.skip_clear_for_escape = true;
-    // The service close does not clear _component_based_template. If the
-    // dialog already closed, drop that flag here so is_open() is false and
+    // The service close clears _component_based_template (services/modal.js
+    // _clearOpenedThroughUtils); clearing it here as well keeps is_open() false and
     // scanning can restart. If the action has not closed yet, close once
     // below as a rejection (raw_events.js calls close(false) when this
     // returns true).
