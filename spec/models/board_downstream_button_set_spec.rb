@@ -1820,8 +1820,8 @@ describe BoardDownstreamButtonSet, :type => :model do
     end
   end
 
-  # P8 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): a fresh copy's button sets must be built
-  # once each, and a queued build that runs late must still build a set it creates.
+  # P8 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): one build of a fresh copy's set builds each
+  # set once, not the root's once per board.
   describe "building a fresh copy's sets" do
     include ActiveSupport::Testing::TimeHelpers
 
@@ -1883,15 +1883,6 @@ describe BoardDownstreamButtonSet, :type => :model do
       others = user.boards.where.not(id: copy.id).map { |b| b.reload.board_downstream_button_set }
       expect(others.compact.length).to eq(9)
       expect(others.map { |bs| bs.data['source_id'] }.uniq).to eq([set.global_id])
-    end
-
-    it "builds a set it creates when the queued build runs late" do
-      user, copy = fresh_copy
-      BoardDownstreamButtonSet.schedule_for(:slow, :update_for, copy.global_id, true)
-      travel(60.seconds) { Worker.process_queues }
-      set = copy.reload.board_downstream_button_set
-      expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
-      expect(set.buttons.length).to eq(3 + 6 + 6)
     end
 
     it "still skips a set that was built after the job was queued" do

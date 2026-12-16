@@ -480,12 +480,8 @@ class BoardDownstreamButtonSet < ApplicationRecord
       set.data['source_id'] = nil if set.data['source_id'] == set.global_id
       return set if built_in_this_call?(set, board)
       # Don't re-update if you've updated more recently than when this
-      # job was scheduled. Only a set that was already usable (its own buttons, or a source it points to) counts: a
-      # set created just now by find_or_create_by above is newer than the job too, and returning then left it empty,
-      # so a queued build that ran more than 5 s late never built anything (P8). 'outdated' sets (buttons, url_for)
-      # have neither, so they are rebuilt.
-      already_usable = !!(set.has_buttons_defined? || set.data['source_id'])
-      return if self.last_scheduled_stamp && already_usable && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
+      # job was scheduled
+      return if self.last_scheduled_stamp && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
       
       set.data['full_set_revision'] = board.full_set_revision
       existing_board_ids = (set.data || {})['linked_board_ids'] || []

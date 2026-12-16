@@ -156,3 +156,46 @@ copy's `downstream_board_ids`, copied from the original (`board_cloner.rb:110`; 
 children), so it hashes in the originals' revisions; the set is built at that revision; a later tracking pass
 (`upstream_downstream.rb:385`) walks the copy's own boards and gets another revision. Pre-existing. Effect: the first
 Find a Button use sees a mismatch and asks for one build (no cascade now). Decision on fixing it: Traci.
+
+## Code review of f15230654 (2026-12-15): ship with changes; needed parts = fix B + part 2
+
+Verified myself before acting:
+- CONFIRMED: part 1's "already usable" check is false for every built set in production. Nothing writes
+  `data['extra_url']`; a set stored remotely has `buttons` deleted (`extra_data.rb:54-59`); production sets
+  `REMOTE_EXTRA_DATA` (`deploy-cloudrun.yml`), specs never do. So part 1 would rebuild sets the old guard skipped, and
+  its test passed only because test storage keeps buttons inline. And it changes nothing the person sees (the set's
+  revision still differs, so the first open rebuilds anyway). Part 1 REMOVED; the guard is develop's again.
+- CONFIRMED: opening a board asks for its set right after it is drawn (`routes/user/board-detail.js:456-466`); a
+  missing set is built by `generate_for` on `:priority`, before the copy's `:slow` work. That build was the cascade;
+  part 2 makes it one build.
+- CONFIRMED: Find a Button uses the board's set only when its revision matches the board record
+  (`components/find-button.js:320-333`), else walks up to 60 boards in the browser (`:17`).
+
+Final shape: fix B (`user.rb like_library_copy!`) + part 2 (`update_for` wrapper with the per-call memory).
+
+Tests (rewritten to the production order; the two starter tests are new on this branch, not an existing spec):
+- `user_starter_board_spec.rb` "the first open builds the liked starter / library copy's set once, with every board's
+  buttons": the sign-up copy, then `generate_for` as the first open's `:priority` build, BEFORE the copy's queued work:
+  root built once, every set at most once, set at the board's revision, every board's buttons; then the queued work run
+  60 s late: the set keeps its buttons.
+- `board_downstream_button_set_spec.rb` "building a fresh copy's sets": root built once with no surrounding
+  transaction, children point at it; a set built after the job was queued is still skipped (develop's guard); a later
+  call rebuilds.
+- Mutants: part 2 disabled (`built_in_this_call?` false): both starter tests red (3 root builds for 3 boards) and the
+  bdbs root-once test red (10 for 10). Fix B reverted: the two "builds no button set inside the copy job" tests red
+  (reviewer's run). Files restored (cmp).
+
+Wider run on the final code (bdbs, starter, provisioner, board, upstream_downstream, button_sets controller,
+relinking, board_set_copier, progress, user, json_api/button_set): 1097 examples, 0 failures, 12 pending.
+
+Follow-ups (not in this PR):
+- The first-open rebuild of a fresh copy downloads the root set from S3 about four times per board
+  (`board_downstream_button_set.rb` step 1 `bs.buttons(false)` and `:95`): bytes grow with the square of the board
+  count. Reviewer's probe: 101 GETs, 1.56 MB for 26 boards. Load the root set once per outermost call. Measure the
+  94-board starter on staging first.
+- When the first open lands within 5 s of the copy's queued jobs, each child's `:slow` job rebuilds the root
+  (`:491`/`:505` do_update). Pre-existing; de-duplicate the queued `update_for` jobs or change the check.
+- The copy's first tracking hashes the original's deeper boards (`board_cloner.rb:110` copies `downstream_board_ids`),
+  so a board record loaded before the first-open build carries a different revision than the built set, and Find a
+  Button may walk 60 boards in the browser in the first session (94-board starter). Pre-existing; needs a browser check
+  on staging after deploy.

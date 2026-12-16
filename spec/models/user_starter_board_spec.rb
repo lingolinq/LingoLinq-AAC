@@ -134,11 +134,13 @@ describe User, "#copy_board_to_library with like_copy" do
       expect(user.reload.settings['starred_board_ids']).to eq([copy.global_id])
     end
 
-    # Find a Button on a new account (Traci, 2026-12-15): the copy's button set must be BUILT, with the buttons of
-    # every board in the copied set, without anyone opening a board. On one busy worker the queued build runs minutes
-    # after it was queued; it used to return early with an empty set (board_downstream_button_set.rb guard).
+    # Find a Button on a new account (Traci, 2026-12-15). Opening a board asks for its set right after the board is
+    # drawn (routes/user/board-detail.js, load_button_set); a missing set is built then by
+    # BoardDownstreamButtonSet.generate_for in a :priority job, before the copy's queued :slow work. That build used to
+    # rebuild the root's set once per board in the copy (minutes for the starter); it must build each set once and
+    # list every board's buttons.
     [true, false].each do |liked|
-      it "builds the #{liked ? 'liked starter' : 'library'} copy's set with every board's buttons when the queued build runs late" do
+      it "the first open builds the #{liked ? 'liked starter' : 'library'} copy's set once, with every board's buttons" do
         source, starter = linked_starter
         user = User.create
         library_board = {'id' => starter.global_id}
@@ -147,16 +149,30 @@ describe User, "#copy_board_to_library with like_copy" do
           user.copy_board_to_library(library_board, source.global_id, nil)
         end
         copy = user.boards.where(parent_board: starter).order('id DESC').first
+        builds = Hash.new(0)
+        allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+          builds[m.receiver.board_id] += 1 if a[0] == true
+          m.call(*a)
+        end
+        # the S3 copy the answer points to (no network in specs)
+        allow(Uploader).to receive(:remote_upload).and_return({url: 'https://www.example.com/set.json'})
+        # The person opens the board seconds after the copy: its :priority build runs before the copy's queued :slow
+        # work, which waits behind the other library copies on the single worker.
+        res = BoardDownstreamButtonSet.generate_for(copy.global_id, user.global_id)
+        expect(res[:success]).to eq(true)
+        expect(builds[copy.id]).to eq(1)
+        expect(builds.values.max).to eq(1)
+        set = copy.reload.board_downstream_button_set
+        expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
+        expect(set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
+        expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+        # the copy's queued work, run late: the set keeps every board's buttons
         travel(60.seconds) do
           RemoteAction.process_all
           Worker.process_queues
           Worker.process_queues
         end
-        set = copy.reload.board_downstream_button_set
-        expect(set).to_not eq(nil)
-        expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
-        expect(set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
-        expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+        expect(copy.reload.board_downstream_button_set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
       end
     end
   end
