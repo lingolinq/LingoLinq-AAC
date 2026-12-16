@@ -46,6 +46,12 @@ Each removal goes through `_drop` (`:57-61`), which numbers it (`_note_drop`, `:
 6. Replaced by a newer copy with `force` (Modern's refresh, `controllers/user/board-detail.js:3029`) or by `_fetch_board`.
    `set` keeps it, but the page still pushes its own older copy into the store.
 7. Emptied by sign-out (`clear`): already handled, `generation !== _cache_generation` (`:1308`).
+8. **Never cached, then saved** (found while writing test 4). A Basic open of a board the cache does not hold fetches it
+   with `store.findRecord` and writes no cache entry (CONFIRMED `routes/user/board-alt.js:83-96`). Its save calls
+   `invalidate_board`, which finds no entry and so records no drop (`_invalidate_board` `:1374-1381`: `if (entry)
+   _drop(entry)`). A tree page carrying that board (a folder tapped before its page arrived) then stores the old copy,
+   and no drop check can see it. `invalidate` (`:577-584`) has the same shape. So the fix must also record the names a
+   save invalidates when no entry exists.
 
 ### (c) Claims about other code
 
@@ -67,6 +73,7 @@ Each removal goes through `_drop` (`:57-61`), which numbers it (`_note_drop`, `:
 and push it into the store only when the cache kept this copy (`kept.raw === raw`). One shared helper, used by
 `_fetch_board`, `_warm_tree_pages` and `_ingest_tree_response`; the two prefetches use its drop check (they push nothing).
 A skipped board stays in the warm's member list, so the set counts as not loaded and `_refresh_members` fetches it again.
+`invalidate_board` and `invalidate` also record each name they are given as dropped when no entry holds it (state 8).
 
 **Candidate B (rejected): a Basic save writes its saved copy into the cache with `force`, as Modern does.** Then `set`
 keeps it and a late page cannot replace it. It covers only state 1 (not revisions, refusals or eviction), and building

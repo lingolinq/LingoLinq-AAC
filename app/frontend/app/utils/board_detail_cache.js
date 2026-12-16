@@ -368,7 +368,7 @@ function _process_roots_sequentially(cache, rootKeys, warm_opts, gapMs, seq_opts
     if (!tree_req) {
       /* Prefetch uses root_only so speak-mode can two-phase load the
          full tree on open. Board-detail still fetches the full /tree. */
-      tree_req = persistence.ajax('/api/v1/boards/' + key + '/tree?root_only=1', { type: 'GET' });
+      tree_req = persistence.ajax('/api/v1/boards/' + key + '/tree?root_only=1', { type: 'GET' }); tree_req.drop_seq_at_start = _drop_seq; // a pass that joins this request judges drops from when it was made
       _inflight[tree_lookup] = tree_req;
       var _clear_tree_inflight = function() {
         if (_inflight[tree_lookup] === tree_req) { delete _inflight[tree_lookup]; }
@@ -378,7 +378,7 @@ function _process_roots_sequentially(cache, rootKeys, warm_opts, gapMs, seq_opts
     return tree_req.then(function(data) {
       _ingest_tree_response(cache, data, warm_opts, {
         warm_root_images: !boardsPageListCache.isBoardsPageActive() && (!!seq_opts.own_home || !speculative_pictures.held()), speculative_root: !seq_opts.own_home, // while held (Data Saver, 2G, a sync running or due) only the signed-in person's own home board warms its pictures
-        root_only: true
+        root_only: true, started: tree_req.drop_seq_at_start
       });
     }, function() {
       /* swallow per-board errors */
@@ -400,19 +400,19 @@ function _ingest_tree_response(cache, data, warm_opts, options) {
   // when a staler entry is still within TTL — so the route's cache-first read
   // and the store record agree on the newest server response. Prefetch callers
   // pass no options, so their non-forcing behavior is unchanged.
-  cache.set(root_raw, {
+  var started = options.started === undefined ? _drop_seq : options.started; // a prefetch passes when it asked: a board dropped since (a save) is not stored
+  var root_kept = _store_answer(cache, root_raw, started, [], {
     force: !!options.force,
     root_only: !!options.root_only
-  });
-  if (options.warm_root_images !== false) {
+  }, true); // into the store only when the cache kept this copy (_store_answer, end of this file)
+  if (root_kept && options.warm_root_images !== false) {
     cache.warm_images(root_raw, options.speculative_root ? Object.assign({}, warm_opts, { speculative: true }) : warm_opts);
   }
-  _push_board_to_store(root_raw);
   (data.descendants || []).forEach(function(wrapped) {
     var sub_raw = normalize_board_payload(wrapped);
     if (!sub_raw) { return; }
-    cache.set(sub_raw);
-    _push_board_to_store(sub_raw);
+    // a descendant saved (dropped) since the request was made stays out too
+    _store_answer(cache, sub_raw, started, [], undefined, true);
   });
   return true;
 }
@@ -579,7 +579,7 @@ export default {
   // Drops a cached entry (e.g. on save or before edit-mode entry).
   on_boards_revoked: _on_boards_revoked, invalidate_board: _invalidate_board, invalidate: function(key_or_id) {
     var entry = _lookup(key_or_id);
-    if (entry) { _drop(entry); }
+    if (entry) { _drop(entry); } else if (key_or_id) { _note_dropped_names([key_or_id]); } // not cached: an answer on the way for it is still discarded
   },
 
   // Wipe everything (e.g. on logout / user switch).
@@ -708,11 +708,11 @@ export default {
       if (fetched >= max) { return; }
       fetched++;
 
-      var owner = LingoLinq.appState, generation = _cache_generation; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked
+      var owner = LingoLinq.appState, generation = _cache_generation, started = _drop_seq; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked; started: a board dropped since (a save) is not stored
         delete _inflight[lookup];
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
-          _this.set(board_raw);
+          _store_answer(_this, board_raw, started, [lookup], undefined, false); // the cache only, as before (_store_answer, end of this file)
         }
       }, function(err) {
         delete _inflight[lookup]; if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(lookup, err); } // a board the server refuses leaves the cache (below)
@@ -755,11 +755,11 @@ export default {
       if (_inflight[lookup]) { promises.push(_inflight[lookup]); return; }
       if (fetched >= max) { return; }
       fetched++;
-      var owner = LingoLinq.appState, generation = _cache_generation; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked
+      var owner = LingoLinq.appState, generation = _cache_generation, started = _drop_seq; var p = persistence.ajax('/api/v1/boards/' + lookup, { type: 'GET' }).then(function(data) { // owner, generation: a refusal is judged only for the session that asked; started: a board dropped since (a save) is not stored
         delete _inflight[lookup];
         var board_raw = normalize_board_payload(data);
         if (board_raw) {
-          _this.set(board_raw);
+          if (!_store_answer(_this, board_raw, started, [lookup], undefined, false)) { return; } // dropped since it was asked for: not stored, not warmed
           if (!speculative_pictures.held()) { _this.warm_images(board_raw, Object.assign({}, opts, { speculative: true })); } // as above
         }
       }, function(err) {
@@ -1304,6 +1304,7 @@ function _warm_tree_pages(cache, key, max_pages_override) {
   };
   var step = function() {
     if (owner_gone(owner)) { return RSVP.resolve({ warmed: false }); }
+    var started = _drop_seq; // a board dropped (saved) while this page is on the way is not stored from it (_store_answer)
     return persistence.ajax('/api/v1/boards/' + key + '/tree?offset=' + offset, { type: 'GET' }).then(function(data) {
       if (generation !== _cache_generation) { return { warmed: false }; }
       if (!data || (offset === 0 && !(data.root && data.root.board))) { return { warmed: false }; }
@@ -1311,18 +1312,17 @@ function _warm_tree_pages(cache, key, max_pages_override) {
       if (offset === 0) {
         var root_raw = normalize_board_payload(data.root);
         if (root_raw) {
-          // Keeps the root-only mark: a page is not yet the whole tree.
-          cache.set(root_raw, { force: false, root_only: true });
+          // Keeps the root-only mark: a page is not yet the whole tree. A skipped board stays a member, so the set is not
+          // loaded until it is fetched again (_set_loaded, _refresh_members).
+          _store_answer(cache, root_raw, started, [key], { force: false, root_only: true }, true);
           members.push(root_raw.key || root_raw.id);
-          _push_board_to_store(root_raw);
         }
       }
       (data.descendants || []).forEach(function(wrapped) {
         var sub_raw = normalize_board_payload(wrapped);
         if (!sub_raw) { return; }
-        cache.set(sub_raw);
+        _store_answer(cache, sub_raw, started, [], undefined, true);
         members.push(sub_raw.key || sub_raw.id);
-        _push_board_to_store(sub_raw);
         count += 1;
       });
       var next = data.next_offset;
@@ -1376,7 +1376,7 @@ function _invalidate_board(ref) {
   ['key', 'id', 'global_id', '_actual_id'].forEach(function(name) {
     var value = (typeof ref.get === 'function') ? ref.get(name) : ref[name];
     var entry = value ? _lookup(value) : null;
-    if (entry) { _drop(entry); }
+    if (entry) { _drop(entry); } else if (value) { _note_dropped_names([value]); } // a board saved while not cached (a Basic open fetched it, routes/user/board-alt.js:83) still discards an answer on the way
   });
 }
 
@@ -1622,10 +1622,9 @@ function _fetch_board(cache, k) {
   var p = persistence.ajax('/api/v1/boards/' + k, { type: 'GET' }).then(function(data) {
     if (owner_gone(owner) || generation !== _cache_generation) { return; }
     var raw = normalize_board_payload(data);
-    if (!raw || _dropped_since(started, [k, raw.key, raw.id])) { return; } // dropped while on the way: the next open fetches it
+    if (!raw) { return; }
     var old = _lookup(raw.key) || _lookup(raw.id);
-    var kept = cache.set(raw, (old && old.root_only) ? { root_only: true } : undefined); // a root-only copy keeps its mark (its tree is not in this answer)
-    if (kept && kept.raw === raw) { _push_board_to_store(raw); } // a newer copy the cache kept (a refresh or a save landed first) stays in the store too
+    _store_answer(cache, raw, started, [k], (old && old.root_only) ? { root_only: true } : undefined, true); // a root-only copy keeps its mark (its tree is not in this answer)
   }, function(err) {
     if (!owner_gone(owner) && generation === _cache_generation) { _drop_if_refused(k, err); }
   });
@@ -1687,12 +1686,25 @@ function _board_identity(key_or_id, entry) {
 var _drop_seq = 0;
 var _dropped_at = {};
 function _note_drop(entry) {
+  _note_dropped_names([entry.key, entry.id]);
+}
+function _note_dropped_names(names) {
   _drop_seq += 1;
-  if (entry.key) { _dropped_at[entry.key] = _drop_seq; }
-  if (entry.id) { _dropped_at[entry.id] = _drop_seq; }
+  names.forEach(function(name) { if (name) { _dropped_at[name] = _drop_seq; } });
 }
 function _dropped_since(seq, names) {
   return names.some(function(name) { return !!name && (_dropped_at[name] || 0) > seq; });
+}
+// Stores a board from a background answer asked for when the drop counter was `started` (a tree page, the sign-in
+// prefetch, a drawer or folder prefetch, a refresh). A board dropped since, under any of `names` or its own key or id (a
+// save, a revision change, a refusal), is skipped: the next open fetches it. With `push`, the copy goes into the store
+// only when the cache kept it, so an older copy never replaces a newer one the cache holds (a Modern refresh stores with
+// force, controllers/user/board-detail.js:3029). Returns the entry the cache holds for it, or null when skipped.
+function _store_answer(cache, raw, started, names, set_opts, push) {
+  if (!raw || _dropped_since(started, (names || []).concat([raw.key, raw.id]))) { return null; }
+  var kept = cache.set(raw, set_opts);
+  if (push && kept && kept.raw === raw) { _push_board_to_store(raw); }
+  return kept || null;
 }
 
 // A board the revisions check proves changed leaves the cache, but its store record may still be on screen with the old data
