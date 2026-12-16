@@ -397,4 +397,20 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
 
 ## Unit 2: draft 5
 
-To be written after unit 1 is verified.
+### Reachability, traced in code 2026-12-16 (not yet reproduced in a browser)
+- Path: dragging a button onto a folder in the editor (controllers/user/board-detail.js:10166 `switch_buttons`)
+  opens "swap-or-drop-button" (utils/edit_manager.js:1641-1646); choosing move calls `move_button`
+  (edit_manager.js:1667). CONFIRMED (code).
+- `move_button` copies the button with `Button.create(button.raw())` (:1671) and the folder board takes it with
+  `add_button`, which copies `button.raw()` again (models/board.js add_button). `raw()` keeps only
+  `Button.attributes` (utils/button.js): `level_modifications` and `inflections` yes; `level_style`, `hidden_level`,
+  `link_disabled_level`, `level_json`, `translations_hash` and `translations` no. CONFIRMED (code).
+- Those dialog fields become saved data only in `process_for_saving` (edit_manager.js:2236; level form :2325,
+  translations :2372), which runs when the SOURCE board is saved. After the move the button is cleared from the
+  source (`clear_button`, :1709), so that save never sees it. CONFIRMED (code).
+- So: change the levels or Language words in Button Settings, close it, drag the button into a folder and pick
+  move before saving: the folder's copy carries the OLD level rule and none of the new words. INFERRED from the
+  above; browser reproduction pending.
+- Wider, unverified: saved translations live on the board (`board.translations_for_button`), and `add_button`
+  copies none, so even saved words may not follow a moved button. ASSUMED; check before scoping the fix.
+
