@@ -2026,5 +2026,12 @@ describe BoardDownstreamButtonSet, :type => :model do
       BoardDownstreamButtonSet.in_one_call { BoardDownstreamButtonSet.find(set_id).assert_extra_data }
       expect(gets.length).to eq(2)
     end
+
+    it "clears the call's scope when the build raises" do
+      expect(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_raise(RuntimeError, 'boom')
+      expect { BoardDownstreamButtonSet.update_for('1_1', true) }.to raise_error(RuntimeError, 'boom')
+      expect(Thread.current[BoardDownstreamButtonSet::BUILT_IN_CALL]).to be_nil
+      expect(Thread.current[BoardDownstreamButtonSet::DOWNLOADS_IN_CALL]).to be_nil
+    end
   end
 end

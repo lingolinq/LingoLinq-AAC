@@ -384,3 +384,11 @@ Merged develop 175e072af (clean); starter + bdbs + provisioner + user specs: 638
 - P2 to P4: not applicable (no auth, access, compliance or register paths).
 - P5: status block, Not covered and Author-Model present. P6: no UI flow; the staging check is listed in the body.
 - `git diff --check`: removed a trailing blank line at the end of two spec files (whitespace only).
+
+## 2026-12-16: adversarial review of the pushed head 5d59fb262
+
+Verdict: ship with conditions; two Low findings, both verified at file:line and fixed here.
+- The per-call keys `BUILT_IN_CALL` and `DOWNLOADS_IN_CALL` were not registered in `Worker.clear_request_thread_caches`, which `lib/worker.rb` names the single clear site for request/job `Thread.current` state. Added them. Red first: new `worker_spec.rb` example failed (`got: {1 => "rev"}`); green after. Its red run also showed the leak in practice: the left-over key made the next example's `update_for` a nested call.
+- No test covered the scope being cleared when a build raises. New example in `board_downstream_button_set_spec.rb`; mutant (the `ensure` replaced by a clear on normal return only) caught it (`got: {}`), file restored byte-for-byte.
+- Run: worker, button-set, starter and application-controller specs, 197 examples, 0 failures, 2 pending (existing).
+- Not changed: the reviewer's other notes (clear-before-first-track only in `track_liked_copy`; no cap on the per-call download cache) are already follow-ups in the PR body.
