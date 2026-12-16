@@ -56,4 +56,25 @@ close; a highlight close keeps the dialog flag.
   failures are the new "Got It" and outlet tests. Bundle restored (cmp).
 - [x] `npm run -s lint:js:ci`: first run found 1 new finding in the new test (qunit/require-expect, assertions in a
   `.then`), committed by mistake in 268897ebb; fixed with `assert.expect(5)` in the next commit, then new=0.
-- [ ] Adversarial review; dev re-run after deploy (needs the PR merged to develop).
+- [x] Adversarial review of 85f879907: ship with conditions, 4 Lows, nothing blocking (below).
+- [x] Merged develop 1a18f3704 (#1565: when the tip opens, app-state.js only); learnings conflict kept both entries.
+- [ ] Dev re-run after deploy (needs the PR merged to develop), including closing "Importing boards" with X.
+
+## Adversarial review (2026-12-15): ship with conditions
+
+Refuted: clearing a flag for a dialog still open (replace paths never reach `_closeModal`; highlight, flash and preview
+closes return before it), Escape clearing the sentence (`skip_clear_for_escape`), an import cycle (scanner already
+imports utils/modal), the stale `last_promise` beyond the case below.
+Behaviour changes, all restoring intended behaviour (listed in the PR):
+- "Importing boards" closed with X (`components/importing-boards.js:66-67`): when the import finishes the app no longer
+  navigates to the imported board; it shows "Board(s) successfully imported!" (`services/content-grabbers.js:3205-3208`,
+  `components/import-from-json-bundle.js:213-218`). CONFIRMED by reading. Same rule as copying-board ("dismiss means
+  dismiss").
+- The import failure branches (`content-grabbers.js:3211, 3230`) and `save_after_media.js:32` no longer close whatever
+  dialog happens to be open; `guided-tour.js:734` stops waiting for an AI notice already closed;
+  `swap-or-drop-button.js:95` shows its error as a toast; `sync.js:856` follow navigation runs again.
+- A service close followed in the same tick by a utils open now gives the first opener its real close result instead
+  of `{replaced: true}` (reviewer's probe). Reachable at `voice-output.js:173-174` and `speak-menu.js`; their openers
+  ignore the promise; the Article 50 gate re-checks before resolving.
+Low, not done: the new tests build the opened state by hand; a rendering test can run the real open (as
+big-button-nested-open-test.js does). The reviewer's probe ran the real path on head: correct.
