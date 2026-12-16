@@ -19,8 +19,10 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     this.owner.register('service:persistence', Service.extend({}));
     var context = this;
     context.sent = [];
-    this.owner.lookup('service:persistence').ajax = function(url) {
+    context.messages = [];
+    this.owner.lookup('service:persistence').ajax = function(url, opts) {
       context.sent.push(url);
+      if (opts && typeof opts.data === 'string') { context.messages.push(JSON.parse(opts.data).message); }
       return RSVP.resolve({});
     };
     stub(modal, 'success', function() { });
@@ -170,5 +172,69 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
 
     assert.true(context.get('open'), 'the reopened drawer stays open');
     assert.strictEqual(sendLabel(element), labels.send(), 'the reopened form is ready to send');
+  });
+
+  // Dev check of #1541 (2026-12-13): after a send the form cleared general_feedback and workflow_context, but
+  // the boxes were filled by their text content, which sets only the starting value, so the reopened drawer
+  // still showed what had been sent.
+  test('the text boxes are empty when the drawer is opened after a send', async function(assert) {
+    var context = this;
+    this.set('open', true);
+    this.set('onSubmitSuccess', function() { context.set('open', false); }); // as the drawer's caller does
+    await render(hbs`<BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.open}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    // The second box first: a second box bound to the main box's text would then show the main text (adversarial review).
+    await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
+    await fillIn('#beta_general', 'This is long enough to send.');
+    assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, 'Trying Speak Mode.', 'each box shows its own text');
+    await click(sendButton(this.element));
+    assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.strictEqual(this.messages[0].general_feedback, 'This is long enough to send.', 'with the main box text');
+    assert.strictEqual(this.messages[0].workflow_context, 'Trying Speak Mode.', 'and the "What were you trying to do?" text');
+    assert.false(context.get('open'), 'the drawer closed');
+
+    context.set('open', true);
+    await settled();
+    assert.strictEqual(this.element.querySelector('#beta_general').value, '', 'the main box is empty');
+    assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, '', 'the "What were you trying to do?" box is empty');
+  });
+
+  // Clearing the boxes after a send now reaches the screen, so text typed while the send was running would be erased
+  // without being sent. The boxes are read-only while it runs.
+  test('the text boxes cannot be typed in while the feedback is sending', async function(assert) {
+    var answer = RSVP.defer();
+    this.owner.lookup('service:persistence').ajax = function() { return answer.promise; };
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    var element = this.element;
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
+    assert.true(element.querySelector('#beta_general').readOnly, 'the main box is read-only');
+    assert.true(element.querySelector('#beta_workflow_context').readOnly, 'so is the "What were you trying to do?" box');
+    answer.resolve({});
+    await clicking;
+    assert.false(element.querySelector('#beta_general').readOnly, 'they can be typed in again after the send');
+    assert.false(element.querySelector('#beta_workflow_context').readOnly);
+  });
+
+  // A failed send keeps the text and unlocks the boxes, so the person can change it and send again (review of #1566).
+  test('the text boxes keep the text and can be typed in after a failed send', async function(assert) {
+    var answer = RSVP.defer();
+    this.owner.lookup('service:persistence').ajax = function() { return answer.promise; };
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    var element = this.element;
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
+    answer.reject({ error: 'test failure' });
+    await clicking;
+    await waitUntil(function() { return sendLabel(element) === labels.send(); }, { timeout: 2000 });
+    assert.false(element.querySelector('#beta_general').readOnly, 'the main box can be typed in again');
+    assert.false(element.querySelector('#beta_workflow_context').readOnly, 'so can the "What were you trying to do?" box');
+    assert.strictEqual(element.querySelector('#beta_general').value, 'This is long enough to send.', 'the main box keeps its text');
+    assert.strictEqual(element.querySelector('#beta_workflow_context').value, 'Trying Speak Mode.', 'the second box keeps its text');
   });
 });

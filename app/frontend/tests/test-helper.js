@@ -150,6 +150,7 @@ QUnit.on('runEnd', function(runEnd) {
 import 'frontend/tests/acceptance/board-detail-empty-state-test';
 import 'frontend/tests/acceptance/board-lock-test';
 import 'frontend/tests/acceptance/lesson_expired_test';
+import 'frontend/tests/acceptance/contact-clear-test';
 import 'frontend/tests/unit/controllers/board-index-word-prediction-locale-test';
 import 'frontend/tests/unit/controllers/copying-board-test';
 import 'frontend/tests/unit/controllers/user-board-detail-display-prefs-dirty-test';
