@@ -24,9 +24,9 @@ export default Controller.extend({
   set_recipient_if_sales: observer('to', function() {
     this.set('recipient', this.get('to'));
   }),
-  reset_on_load: observer('app_state.currentUser', function() {
+  reset_on_load: observer('app_state.currentUser', function() { // fills only who is writing: a message typed while the account loaded stays
     if(this.get('name') || this.get('email')) { return; }
-    this.send('reset');
+    this.setProperties({ name: app_state.get('currentUser.name'), email: app_state.get('currentUser.email') });
   }),
   init() {
     this._super(...arguments);
