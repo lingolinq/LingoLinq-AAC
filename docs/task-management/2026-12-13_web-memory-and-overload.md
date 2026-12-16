@@ -447,3 +447,28 @@ An independent pass judged each part's need, not its correctness. Its verdict wa
   - whether Google's front end strips Client-IP;
   - whether the `IPLOCATE_API_KEY` secret holds a real key (one enabled version exists in each project);
   - whether the production alert recipient is set.
+
+### Classroom sign-in risk: recorded, to address if it shows up (2026-12-16, Traci)
+
+The limits are kept as they are. Traci considered a separate sign-in-only limit of 3 per 3 s and decided
+against it for now.
+
+**The risk.** Rack::Attack keeps one `general:<client>` counter for all of a client's requests. The `/token`
+limit (20 per 3 s) is compared against that total, not against sign-in attempts only
+(`config/initializers/throttling.rb:76-85`; rack-attack `throttle.rb` `matched_by?`). A school reaches us
+through one shared address, so its devices share one counter. One device signing in sent 34 requests in 3 s
+on staging, so a class signing in together will get some sign-ins refused with a 429. The client does not
+retry a 429.
+
+This PR still improves on today, where every user everywhere shares one counter, but it does not fix the
+classroom case.
+
+**If classrooms start failing to sign in**, options (none built):
+- a separate throttle that counts only `POST /token`, keyed per client, so other page traffic no longer
+  uses up the sign-in allowance;
+- a higher general limit;
+- a "too many attempts, wait a moment" message in the sign-in UI;
+- optionally, per-organization allowances.
+
+Note that `^/token` also matches the OAuth paths. Cost is not a reason to change anything: refused requests
+still reach Cloud Run, and only Cloud Armor plus the ingress lockdown stop them before Cloud Run.
