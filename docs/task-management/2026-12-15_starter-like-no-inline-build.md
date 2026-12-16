@@ -377,3 +377,10 @@ first track for untracked copies; (2) the per-call download cache is unbounded: 
 Conditions: CI green on the pushed head; a staging check with the real 94-board starter (sign-up job time, worker memory,
 S3 downloads at the first open, served revision == set revision).
 Merged develop 175e072af (clean); starter + bdbs + provisioner + user specs: 638 examples, 0 failures.
+
+## 2026-12-16: /pr-preflight
+
+- P1: every identifier and test name in the PR body found at HEAD. `board.rb:1292` (a develop line number) corrected to `board.rb:1319` at HEAD; confirmed that `board_downstream_button_set` calls `assert_extra_data` (`board.rb:250`), so the existence check downloads the whole set. `extra_data.rb:253-255` is correct.
+- P2 to P4: not applicable (no auth, access, compliance or register paths).
+- P5: status block, Not covered and Author-Model present. P6: no UI flow; the staging check is listed in the body.
+- `git diff --check`: removed a trailing blank line at the end of two spec files (whitespace only).

@@ -2028,4 +2028,3 @@ describe BoardDownstreamButtonSet, :type => :model do
     end
   end
 end
-
