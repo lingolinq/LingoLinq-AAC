@@ -405,3 +405,25 @@ Both passes reviewed the same preflighted diff:
     regression.
   - Worker-mode boot (`RESQUE_WORKER=true rails runner`) fails at `config/environment.rb:33` (AppSearcher).
     Checked: identical on develop's `config/application.rb`, so it is pre-existing.
+
+### iplocate removal and review round 2 (2026-12-16)
+
+Commit `0863dcc3b` removes the unconsented iplocate.io lookup from the staff "new registration" and "new
+subscription" alerts (LL-07f1869d92). Traci decided it: once `remote_ip` is the real client, that lookup would
+send real user IPs to a processor whose DPA is unverified.
+
+- A local `adversary-local` pass found two problems, and both were fixed before the push:
+  - removing `@location` from the registry would have made saved admin overrides fall back to the default email;
+  - a spec leaked `ENV`.
+- Round 2 reviewed that one commit:
+  `REVIEWED=range 1ad34c38a (1ad34c38af55aadbb0303970ae0452c328a17906) ... 0863dcc3b (0863dcc3bf1788979bd0273878539ac33c7451f4) in /Users/traciday/Documents/GitHub/lingolinq/LingoLinq-AAC-web-overload`
+  - `/review-pr`: approve with follow-ups.
+  - `/adversary-review`: ship with follow-ups. It confirmed with a scratch render that a saved override renders
+    `@location` as blank, and that the new placeholder spec goes red when the registry line is reverted.
+  - Both raised the same two Low follow-ups:
+    - the HubSpot `ExternalTracker` iplocate path remains. It is consent-gated and dormant: no `HUBSPOT_ACCESS_TOKEN`
+      is wired in `.github`, `scripts` or `config`, nor on staging (checked 12-16).
+    - the template editor still lists `@location`, which now always renders blank. That is deliberate, so saved
+      overrides keep validating.
+- The senior-dev pass saw `user_mailer_spec.rb:486` fail once in one of three runs. It passes alone and in every
+  other run, and it does not touch this change.
