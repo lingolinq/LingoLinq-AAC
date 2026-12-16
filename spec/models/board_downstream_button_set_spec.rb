@@ -1917,18 +1917,20 @@ describe BoardDownstreamButtonSet, :type => :model do
       [child, leaf]
     end
 
-    # Not covered: a grandchild's job inside the 5 s window still rebuilds once, because the child's first tracking
-    # touches every board below it (touch_downstreams), which moves the grandchild's updated_at without a change.
-    it "does not rebuild the root's set from a child's queued job when nothing changed" do
+    # The child's first tracking touches every board below it (touch_downstreams), so a grandchild's updated_at moves
+    # without a change; the set records each board's revision when built, and only a different revision is a change.
+    it "does not rebuild the root's set from a child's or grandchild's queued job when nothing changed" do
       user, copy = fresh_copy
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
       child, leaf = child_and_leaf(copy)
       builds = count_builds
-      begin
-        BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
-        BoardDownstreamButtonSet.update_for(child.global_id, true)
-      ensure
-        BoardDownstreamButtonSet.last_scheduled_stamp = nil
+      [child, leaf].each do |b|
+        begin
+          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+          BoardDownstreamButtonSet.update_for(b.global_id, true)
+        ensure
+          BoardDownstreamButtonSet.last_scheduled_stamp = nil
+        end
       end
       expect(builds[copy.id]).to eq(0)
     end

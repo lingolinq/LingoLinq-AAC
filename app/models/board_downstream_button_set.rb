@@ -494,6 +494,20 @@ class BoardDownstreamButtonSet < ApplicationRecord
     built[set.id] = set.data['full_set_revision'] if built && set.id
   end
 
+  # Whether this board changed after source_set was built, i.e. whether source_set must be rebuilt for it. A set
+  # records each board's revision when built; a board whose revision is still that one has not changed, however
+  # often its updated_at moved (tracking an upstream board touches every board below it,
+  # UpstreamDownstream#touch_downstreams). A set built before the record existed, or without this board, falls back
+  # to comparing times (board_changed_at: the board's updated_at read before this job's own tracking save).
+  def self.changed_since_built?(source_set, board, board_changed_at)
+    built = source_set.data['board_revisions']
+    if built && built.key?(board.global_id)
+      built[board.global_id] != board.current_revision
+    else
+      source_set.updated_at <= board_changed_at
+    end
+  end
+
   def self.update_for_in_call(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
     traversed_ids ||= []
     key = "traversed/button_set/#{board_id}"
@@ -571,9 +585,8 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if valid_button && bs != set
             # Rebuild the parent's set only if this BOARD changed after that set was built. Comparing with this
             # board's own set (as before) always rebuilt it from a copy's queued job, since this job had just
-            # created or saved that set. board_changed_at is read before this job's own tracking save; a real
-            # edit saves the board before its job runs.
-            do_update = true if bs.updated_at <= board_changed_at
+            # created or saved that set.
+            do_update = true if changed_since_built?(bs, board, board_changed_at)
             set.data['source_id'] = bs.global_id
             set.data['buttons'] = nil
             set.save
@@ -588,7 +601,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if valid_button && bs.data['source_id'] != set.global_id
             source = BoardDownstreamButtonSet.find_by_global_id(bs.data['source_id'])
             if source
-              do_update = true if source.updated_at <= board_changed_at
+              do_update = true if changed_since_built?(source, board, board_changed_at)
               source_board_id = source.related_global_id(source.board_id) if source
               set.data['source_id'] = bs.data['source_id']
               set.data['buttons'] = nil
@@ -621,6 +634,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
       # TODO: Should we limit the depth?
       boards_to_visit = [{:board_id => board.global_id, :depth => 0, :index => 0}]
       visited_board_ids = []
+      board_revisions = {}
       linked_board_ids = []
       all_buttons = []
       # set.data['tmp_buttons'] = []
@@ -636,6 +650,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if bv && board_to_visit
             images = board_to_visit.known_button_images
             visited_board_ids << board_to_visit.global_id
+            board_revisions[board_to_visit.global_id] = board_to_visit.current_revision
             # add all buttons
             trans = BoardContent.load_content(board_to_visit, 'translations') || {}
 
@@ -747,6 +762,8 @@ class BoardDownstreamButtonSet < ApplicationRecord
 
       # Step 3: Update the resulting data
       set.data['included_board_ids'] = visited_board_ids
+      # Each board's revision as built, so a board's later job can tell a real change from a touch (changed_since_built?)
+      set.data['board_revisions'] = board_revisions
       set.data['buttons'] = all_buttons
       set.data['source_id'] = nil
       set.generate_defaults(true)
