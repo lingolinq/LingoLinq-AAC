@@ -1697,14 +1697,24 @@ function _dropped_since(seq, names) {
 }
 // Stores a board from a background answer asked for when the drop counter was `started` (a tree page, the sign-in
 // prefetch, a drawer or folder prefetch, a refresh). A board dropped since, under any of `names` or its own key or id (a
-// save, a revision change, a refusal), is skipped: the next open fetches it. With `push`, the copy goes into the store
+// save, a revision change, a refusal), is skipped: the next open fetches it. With `push`, the answer goes into the store
 // only when the cache kept it, so an older copy never replaces a newer one the cache holds (a Modern refresh stores with
-// force, controllers/user/board-detail.js:3029). Returns the entry the cache holds for it, or null when skipped.
+// force, controllers/user/board-detail.js:3029). When the cache kept a different copy and the store has no record of the
+// board, the cache's copy goes in instead: Modern opens a cached board without a request only when the store has a
+// record with its key (routes/user/board-detail.js:128-133), and the folder prefetches fill the cache alone (adversarial
+// review of this fix, finding 1). Returns the entry the cache holds for it, or null when skipped.
 function _store_answer(cache, raw, started, names, set_opts, push) {
   if (!raw || _dropped_since(started, (names || []).concat([raw.key, raw.id]))) { return null; }
   var kept = cache.set(raw, set_opts);
-  if (push && kept && kept.raw === raw) { _push_board_to_store(raw); }
+  if (push && kept && kept.raw === raw) { _push_board_to_store(raw); } else if (push && kept && kept.raw && !_store_has_board(kept.raw)) { _push_board_to_store(kept.raw); }
   return kept || null;
+}
+function _store_has_board(raw) {
+  try {
+    var store = typeof window !== 'undefined' && LingoLinq && LingoLinq.store;
+    if (!store || typeof store.peekRecord !== 'function' || !raw.id) { return false; }
+    return !!store.peekRecord('board', raw.id);
+  } catch (e) { return false; }
 }
 
 // A board the revisions check proves changed leaves the cache, but its store record may still be on screen with the old data

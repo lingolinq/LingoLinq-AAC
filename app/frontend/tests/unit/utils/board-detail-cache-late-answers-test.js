@@ -80,8 +80,10 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     // Saved on Basic: the open board (cached) and a folder opened from the server before its page arrived (never cached).
     boardDetailCache.invalidate_board({ key: 'user/home', id: '1_1' });
     boardDetailCache.invalidate_board({ key: 'user/folder', id: '1_2' });
-    releases.page0(page(board('user/home', '1_1', 'Home before the save', 'a'), [board('user/folder', '1_2', 'Folder before the save', 'a')]));
+    releases.page0(page(board('user/home', '1_1', 'Home before the save', 'a'), [board('user/folder', '1_2', 'Folder before the save', 'a'), board('user/other', '1_5', 'Other', 'a')]));
     await warm;
+    assert.strictEqual(boardDetailCache.peek('user/other').name, 'Other', 'a board on the same page that was not saved is stored');
+    assert.strictEqual(pushed('user/other').length, 1, 'and pushed');
     assert.strictEqual(boardDetailCache.peek('user/home'), null, 'the saved board is not cached from the old page');
     assert.strictEqual(boardDetailCache.peek('user/folder'), null, 'nor the never-cached folder saved meanwhile');
     assert.deepEqual(pushed('user/home'), [], 'the old copy of the saved board is not pushed into the store');
@@ -102,7 +104,75 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     releases.page0(page(board('user/home', '1_1', 'Home', 'a'), [board('user/folder', '1_2', 'Folder before the save', 'a')]));
     await warm;
     assert.strictEqual(boardDetailCache.peek('user/folder').name, 'Folder after the save', 'the cache keeps the newer copy');
-    assert.deepEqual(pushed('user/folder'), [], 'the older copy is not pushed into the store');
+    assert.deepEqual(pushed('user/folder').map(function(p) { return p.name; }).filter(function(n) { return n === 'Folder before the save'; }), [], 'the older copy is never pushed into the store');
+  });
+
+  // Adversarial review of this fix, finding 1: Modern opens a cached board without a request only when the store has a
+  // record with its key (routes/user/board-detail.js:128-133). The folder prefetch fills the cache alone, so a page that
+  // finds the board already cached must still put the cache's copy into the store when the store has none.
+  test('a tree page fills the store with the cache\'s copy when the store has no record of the board', async function(assert) {
+    var records = {};
+    LingoLinq.store.peekRecord = function(type, id) { return records[id] || null; };
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?offset=0/.test(url)) { return held('page0'); }
+      return undefined;
+    });
+    boardDetailCache.ingest_tree(page(board('user/home', '1_1', 'Home', 'a'), []), null, { root_only: true });
+    var warm = boardDetailCache.warm_full_tree_if_root_only('user/home');
+    await waitUntil(function() { return !!releases.page0; }, { timeout: 2000 });
+    boardDetailCache.set(board('user/folder', '1_2', 'Folder from the prefetch', 'a')); // prefetch_linked: the cache only
+    records['1_6'] = { id: '1_6' }; // a board the store already holds
+    boardDetailCache.set(board('user/held', '1_6', 'Held from the prefetch', 'a'));
+    pushes = [];
+    releases.page0(page(board('user/home', '1_1', 'Home', 'a'), [board('user/folder', '1_2', 'Folder from the page', 'a'), board('user/held', '1_6', 'Held from the page', 'a')]));
+    await warm;
+    assert.deepEqual(pushed('user/folder').map(function(p) { return p.name; }), ['Folder from the prefetch'], 'the cache\'s copy went into the store');
+    assert.deepEqual(pushed('user/held'), [], 'a record the store already has is left alone');
+  });
+
+  test('two sign-in passes sharing one request both judge drops from when it was made', async function(assert) {
+    var asked = 0;
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?root_only=1/.test(url)) { asked += 1; return held('root'); }
+      if (/\/api\/v1\/boards\?/.test(url)) { return RSVP.resolve([]); }
+      return undefined;
+    });
+    var user_with = function(id) {
+      return { get: function(k) {
+        if (k === 'id') { return id; }
+        if (k === 'preferences.home_board') { return { key: 'user/home', id: '1_1' }; }
+        return null;
+      } };
+    };
+    var first = boardDetailCache._run_prefetch_pipeline(user_with('1_50'), {}, { gapMs: 0, generation: cache_generation() });
+    await waitUntil(function() { return !!releases.root; }, { timeout: 2000 });
+    boardDetailCache.invalidate_board({ key: 'user/home', id: '1_1' }); // saved after the request was made
+    var second = boardDetailCache._run_prefetch_pipeline(user_with('1_51'), {}, { gapMs: 0, generation: cache_generation() }); // joins it
+    await settle_a_moment();
+    assert.strictEqual(asked, 1, 'one request for both passes');
+    releases.root(page(board('user/home', '1_1', 'Home before the save', 'a'), []));
+    await first;
+    await second;
+    await settle_a_moment();
+    assert.strictEqual(boardDetailCache.peek('user/home'), null, 'neither pass cached the old copy');
+    assert.deepEqual(pushed('user/home'), [], 'nor pushed it');
+  });
+
+  test('a tree page does not put back a board the sync says was revoked while it was on the way', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?offset=0/.test(url)) { return held('page0'); }
+      return undefined;
+    });
+    boardDetailCache.ingest_tree(page(board('user/home', '1_1', 'Home', 'a'), []), null, { root_only: true });
+    boardDetailCache.set(board('user/shared', '1_7', 'Shared', 'a'));
+    var warm = boardDetailCache.warm_full_tree_if_root_only('user/home');
+    await waitUntil(function() { return !!releases.page0; }, { timeout: 2000 });
+    boardDetailCache.on_boards_revoked(['1_7']);
+    pushes = [];
+    releases.page0(page(board('user/home', '1_1', 'Home', 'a'), [board('user/shared', '1_7', 'Shared', 'a')]));
+    await warm;
+    assert.strictEqual(boardDetailCache.peek('user/shared'), null, 'not cached again');
+    assert.deepEqual(pushed('user/shared'), [], 'nor pushed');
   });
 
   test('a tree page does not put back a board the revisions check dropped while it was on the way', async function(assert) {
