@@ -412,5 +412,7 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
   move before saving: the folder's copy carries the OLD level rule and none of the new words. INFERRED from the
   above; browser reproduction pending.
 - Wider, unverified: saved translations live on the board (`board.translations_for_button`), and `add_button`
-  copies none, so even saved words may not follow a moved button. ASSUMED; check before scoping the fix.
+  copies none, so even saved words may not follow a moved button. CONFIRMED (code): translations are per board,
+  keyed by button id (models/board.js:513); the server takes a button's words from its `translations` or the folder
+  board's own entry for that id (app/models/board.rb:2323); the moved copy has neither. Saved words are lost too.
 
