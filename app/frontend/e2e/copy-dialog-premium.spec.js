@@ -84,6 +84,25 @@ test.describe('Premium symbols when the dialog opens', () => {
   });
 });
 
+test.describe('Keyboard focus in the dialog', () => {
+  // Many dialogs end on a button that disables itself while it saves, and stay open if the save fails. Chromium and
+  // Firefox then move focus to the page body, and WebKit leaves it on the disabled button; either way the next Tab
+  // used to go past the dialog to the page behind it.
+  test('Tab after the last button disables itself while focused stays in the dialog', async ({ page }) => {
+    await signIn(page, 'e2e_copy_premium', SEED);
+    await openBoard(page, SOURCE);
+    await openFromMoreMenu(page, 'Make a Copy');
+    const dialog = copyDialog(page);
+    const last = dialog.locator('.md-modal-footer button').last();
+    await expect(last).toBeEnabled();
+
+    await last.focus();
+    await last.evaluate((el) => { el.disabled = true; }); // what a save in progress does
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus left the dialog').toBe(true);
+  });
+});
+
 test.describe('A supervisor picks who the copy is for', () => {
   let communicatorId;
 

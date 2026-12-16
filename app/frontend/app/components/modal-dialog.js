@@ -112,24 +112,24 @@ export default Component.extend({
 
     // Tab key trapping
     if (event.keyCode === 9) {
-      const tabbable = $(this.element).find('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])').filter(':visible').not(':disabled'); // a disabled control takes no focus, so it is never first or last
+      const tabbable = $(this.element).find(TABBABLE).filter(':visible').not(':disabled'); // a disabled control takes no focus, so it is never first or last
       if (tabbable.length === 0) {
         event.preventDefault();
         return;
       }
       const first = tabbable[0];
       const last = tabbable[tabbable.length - 1];
-
-      if (event.shiftKey) {
-        if (document.activeElement === first) {
-          last.focus();
-          event.preventDefault();
-        }
-      } else {
-        if (document.activeElement === last) {
-          first.focus();
-          event.preventDefault();
-        }
+      const from = document.activeElement;
+      // WebKit keeps focus on a control that disabled itself (a button saving); Tab from there can leave the dialog.
+      let target = null;
+      if (lostFocusability(from, this.element, tabbable)) {
+        target = tabbableBeside(tabbable, from, event.shiftKey);
+      } else if (from === (event.shiftKey ? first : last)) {
+        target = event.shiftKey ? last : first;
+      }
+      if (target) {
+        target.focus();
+        event.preventDefault();
       }
     }
   },
@@ -265,5 +265,53 @@ export default Component.extend({
         modal.cancel_auto_close();
       }
     }
+  },
+
+  // Chromium and Firefox move focus to the page body when the focused control disables itself (a button saving),
+  // so keyDown above never sees the next Tab and the browser carries on from where the control was: out of the
+  // dialog when it was the last one. That Tab is caught here, for the dialog that last had focus.
+  didInsertElement() {
+    this._super(...arguments);
+    this._lastFocused = null;
+    this._onDocumentFocusIn = (event) => {
+      this._lastFocused = (this.element && this.element.contains(event.target)) ? event.target : null;
+    };
+    this._onDocumentKeyDown = (event) => this._tabFromBody(event);
+    document.addEventListener('focusin', this._onDocumentFocusIn, true);
+    document.addEventListener('keydown', this._onDocumentKeyDown);
+  },
+  willDestroyElement() {
+    document.removeEventListener('focusin', this._onDocumentFocusIn, true);
+    document.removeEventListener('keydown', this._onDocumentKeyDown);
+    this._lastFocused = null;
+    this._super(...arguments);
+  },
+  _tabFromBody(event) {
+    if (event.keyCode !== 9 || this.isDestroyed || this.isDestroying || !this.element) { return; }
+    if (document.activeElement && document.activeElement !== document.body) { return; }
+    const tabbable = $(this.element).find(TABBABLE).filter(':visible').not(':disabled');
+    if (tabbable.length === 0 || !lostFocusability(this._lastFocused, this.element, tabbable)) { return; }
+    tabbableBeside(tabbable, this._lastFocused, event.shiftKey).focus();
+    event.preventDefault();
   }
 });
+
+const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+// True when `el`, inside `root`, is a control of a kind Tab stops on that can no longer take focus (it disabled or
+// hid itself). Anything else, such as a heading focused for reading, is left to the browser.
+export function lostFocusability(el, root, tabbable) {
+  if (!el || !root || !el.isConnected || !root.contains(el) || !el.matches(TABBABLE)) { return false; }
+  return tabbable.index(el) === -1;
+}
+
+// The tabbable control after `from` in document order (before it, backwards), wrapping at the ends.
+export function tabbableBeside(tabbable, from, backwards) {
+  const list = tabbable.toArray();
+  const follows = (el) => from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+  if (backwards) {
+    const before = list.filter((el) => !follows(el));
+    return before.length ? before[before.length - 1] : list[list.length - 1];
+  }
+  return list.find(follows) || list[0];
+}

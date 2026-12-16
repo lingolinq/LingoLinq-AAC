@@ -276,3 +276,40 @@ The click-test steps from #1552 as an e2e spec, `app/frontend/e2e/copy-dialog-pr
   lookup never reached the network, even after `unloadRecord()`. That stands in for a slow device or server.
 - Two hangs, neither from the code: `waitForLoadState('networkidle')` after opening a board never settled for the
   supervisor (now waits for the board's More button), and the Mac's sleep paused the runs (`caffeinate -dis`).
+
+## Tab after a dialog's last button disables itself (2026-12-15)
+
+The Low follow-up from review round 3, checked and fixed on this branch.
+
+- Checked in three engines (Playwright, a plain page with a dialog's buttons). When the focused button disables
+  itself, Chromium and Firefox move focus to the page body and the next Tab goes to the first control after the
+  button, outside the dialog. WebKit keeps focus on the disabled button and Tab also leaves. So the finding is real,
+  and wider than recorded: round 3 suggested a change inside `keyDown`, which would not have helped Chromium or
+  Firefox, because a key pressed with focus on the page body never reaches the dialog's `keyDown`. The Chromium and
+  Firefox case was there before #1552 too.
+- Reachable: about 40 dialogs end on a primary button bound to a saving or loading flag (`confirm-remove-goal`,
+  `confirm-delete-board`, `add-supervisor`, `new-goal`, `copy-board`, `set-as-home` and others). A save that fails
+  keeps the dialog open with that button disabled, and the next Tab took a keyboard user to the page behind it.
+- Fix in `components/modal-dialog.js`, in two places:
+  - `keyDown` (WebKit). When focus sits on a Tab-stop control that can no longer take focus, move to the control
+    beside it, wrapping at the ends.
+  - A page-level `keydown` listener (Chromium, Firefox), added in `didInsertElement` and removed in
+    `willDestroyElement`. A capturing `focusin` listener records the control this dialog last focused (it is cleared
+    when focus moves outside the dialog). A Tab pressed with focus on the page body, when that control can no
+    longer take focus, does the same as above.
+  - Anything else is left to the browser: a heading focused for reading, or focus on the body after a click on
+    dialog text, still Tabs as before.
+- The lint baseline anchors five existing findings in this file by line, so `keyDown` keeps its line count and the
+  new code sits below the last anchored row; `npm run -s lint:js:ci`: no new findings.
+- Tests:
+  - `tests/unit/components/modal-dialog-tab-lost-focus-test.js`. The three defect tests failed on the pre-fix file
+    and the two guard tests passed.
+  - The e2e test "Tab after the last button disables itself while focused stays in the dialog" disables Make a
+    Copy's last button while it has focus, then presses Tab. It failed on the pre-fix file (focus left the dialog).
+- Falsified on the running stack:
+  - Removing the page-level listener failed the e2e test in Chromium.
+  - Removing the `keyDown` branch failed the same test in WebKit (an ad hoc WebKit project; the committed project is
+    Chrome only).
+  - With the fix it passed in Chromium, WebKit and Firefox.
+- Runs: all 6 e2e tests passed, and the modal, Tab-trap and copy-dialog QUnit tests passed (139 tests, 1 existing
+  todo).
