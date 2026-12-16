@@ -427,3 +427,13 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
 - Lint: nine edit_manager.js no-runloop rows moved (2008, 2015, 2060, 2075, 2512, 2537, 2615, 2813, 2884); moving
   them in `.eslint-todo` needs Traci's approval. Not done: browser check of the move, adversary review of the code.
 
+- Browser check (desktop Chromium, real server, outside the repo: /home/tracid/bs-undo-probe/move-check.js): moving
+  a translated button with an unsaved advanced level form into a new folder board stored es "manzana" and the level
+  rule on the server. With the carry switched off (in-place, bundle checked): neither arrived.
+- Adversary review of the code (2aa805bc1): no Critical/High. Fixed: Medium, Button Settings' empty language slots
+  became the English label saved as that language's word (now dropped before building the list); Low, a refused or
+  cancelled move changed the source button's levels (the form is now applied to a copy). Red then green: editManager
+  197 (196 pass, 1 skip). Follow-ups: clear_button leaves the moved button's words on the emptied cell (pre-existing);
+  the move still drops _pending_cascade_level and painted/suggested part of speech.
+- `.eslint-todo`: the nine moved edit_manager.js rows updated (Traci approved); gate shows only the two worktree
+  artifacts (copy-board.js:347, device-settings.js:54: the main checkout's older templates).
