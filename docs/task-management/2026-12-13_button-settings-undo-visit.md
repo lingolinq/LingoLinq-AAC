@@ -416,3 +416,14 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
   keyed by button id (models/board.js:513); the server takes a button's words from its `translations` or the folder
   board's own entry for that id (app/models/board.rb:2323); the moved copy has neither. Saved words are lost too.
 
+### Fix, 2026-12-16 (Traci: fix draft 5 on this branch, one PR)
+- Tests 41fa14f6a (red on develop's move_button: 4 of 4 new fail, 10 existing pass). Fix: the level-form step in
+  process_for_saving is now `apply_level_form`, shared with move_button; `carried_for_move` adds the button's words
+  (unsaved `translations_hash`, else the source board's entry for its id) and the converted level form to the
+  folder board's new button entry.
+- Green: editManager module 194 pass, 1 skip, 0 fail (save path included).
+- Mutants (one build): no board-words fallback fails only "saved words"; no level-form step fails only the two level
+  tests; "unsaved words" still passes.
+- Lint: nine edit_manager.js no-runloop rows moved (2008, 2015, 2060, 2075, 2512, 2537, 2615, 2813, 2884); moving
+  them in `.eslint-todo` needs Traci's approval. Not done: browser check of the move, adversary review of the code.
+
