@@ -328,3 +328,20 @@ Reviewer's other result: T also removes the first-open cascade and its downloads
 101 GETs / 4.3 MB -> 2 GETs / 0.09 MB). F1b is still needed for the order "queued jobs first, then the open" (26
 boards: 27 GETs / 1.16 MB; 49: 51 / 4.34 MB, from `:95` via `:32`). F3a: build its hash from the grid
 `generate_defaults` normalises (copies keep buttons and grid in BoardContent), not from settings.
+
+Wider run on 46171ef2a with no other test process: 1111 examples, 0 failures, 12 pending. The 3 failures in the
+earlier run (board_spec.rb:5114, relinking_spec.rb:423 and :1274, incl. a users.user_name deadlock) came from a reviewer
+probe running rspec at the same time on the same test DB and Redis (shared Resque queues); all three pass alone and in
+this run. Lesson: never run two rspec processes against the test DB at once.
+
+## F3a built (2026-12-16): a new board's revision is final from its first insert
+
+`Board#revision_data_hash` (one place for the hash); `generate_defaults` keeps the normalised grid and translations it
+hashed (`@revision_inputs`); `after_create :finalize_first_revision` recomputes with the final id and public and writes
+only the `current_revision` column (`update_columns`), plus the in-memory last revision entry. Settings are not
+written (the reviewer's probe: a settings write breaks `board_spec.rb:2508`).
+Red first: `board_spec.rb` "first revision" "keeps a copy's revision across a save with no change" (copy 1c5576 ->
+e686e6 before); `user_starter_board_spec.rb` first-open tests now also run the root's next tracking (+73 h) and require
+the set and the board to still match, and the liked copy's revision to equal what its board JSON served before the open
+(red before: set 0cee6f… vs board 1185e8… style mismatches). Guards that pass before and after: a new board keeps its
+revision; a real button change still changes it. Starter + board specs: 337 examples, 0 failures.

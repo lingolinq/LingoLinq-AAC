@@ -68,6 +68,7 @@ class Board < ApplicationRecord
   after_commit :build_missing_buttonset, on: %i[create update]
   after_rollback :forget_missing_buttonset_build
   after_commit :enqueue_suggested_sounds_if_deferred, on: %i[create update]
+  after_create :finalize_first_revision
   after_save :post_process
   after_save :assert_shallow_mapping
   after_commit :schedule_pending_privacy_update, on: :create
@@ -969,7 +970,8 @@ class Board < ApplicationRecord
     self.settings['downstream_board_ids'] = self.settings['downstream_board_ids'][0, 500] if self.settings['downstream_board_ids']
     
     translations = (BoardContent.load_content(self, 'translations') || {})
-    data_hash = Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+    data_hash = revision_data_hash(grid, translations)
+    @revision_inputs = [grid, translations] # for finalize_first_revision, after the first insert
     self.settings['revision_hashes'] ||= []
     if !self.settings['revision_hashes'].last || self.settings['revision_hashes'].last[0] != data_hash
       @track_revision = [data_hash, Time.now.to_i]
@@ -1094,6 +1096,31 @@ class Board < ApplicationRecord
   
   def current_revision
     self.attributes['current_revision'] || (self.settings && self.settings['revision_hashes'] && self.settings['revision_hashes'][-1] && self.settings['revision_hashes'][-1][0])
+  end
+
+  # The board's content revision: what the board shows (grid, buttons, translations), who it is (global_id) and who may
+  # see it (public, unlisted). generate_defaults computes it before every save.
+  def revision_data_hash(grid, translations)
+    Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+  end
+
+  # P8 F3 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): on the first insert two inputs are not
+  # final when generate_defaults hashes them: global_id (no id yet) and public (defaulted after the hash). A board saved
+  # again in its create path got a final revision then; a copy saved once (copy_for, the set copier's leaves) kept the
+  # provisional one, and its next save with no change gave it a new revision, so a button set built at the old one
+  # stopped matching (Find a Button's 60-board walk) and devices re-downloaded the board. Recompute once the row exists,
+  # from the same grid and translations generate_defaults used (a copy's grid comes from BoardContent), and store only
+  # the current_revision column: the create's transaction is still open, so no client saw the provisional value. The
+  # stored revision_hashes keep the provisional entry; the next save appends the final hash with the same value, so the
+  # revision does not change.
+  def finalize_first_revision
+    grid, translations = @revision_inputs
+    return unless grid
+    final = revision_data_hash(grid, translations)
+    return if final == self.attributes['current_revision']
+    self.update_columns(current_revision: final)
+    last = self.settings['revision_hashes'] && self.settings['revision_hashes'][-1]
+    last[0] = final if last
   end
   
   def full_set_revision

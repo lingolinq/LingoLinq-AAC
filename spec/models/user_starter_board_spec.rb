@@ -215,6 +215,15 @@ describe User, "#copy_board_to_library with like_copy" do
           Worker.process_queues
         end
         expect(copy.reload.board_downstream_button_set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
+        # the root's next tracking (a RemoteAction, 24 to 72 hours later): its revision, and so its set, still match
+        travel(73.hours) do
+          RemoteAction.process_all
+          Worker.process_queues
+          Worker.process_queues
+        end
+        copy.reload
+        expect(copy.board_downstream_button_set.data['full_set_revision']).to eq(copy.full_set_revision)
+        expect(copy.full_set_revision).to eq(served_before_open) if liked
       end
     end
   end
