@@ -4277,15 +4277,13 @@ class User < ApplicationRecord
   def track_liked_copy(copy)
     board = Board.find_by(id: copy.id)
     return if !board || board.settings['full_set_revision']
-    previous = Thread.current[:bulk_copy_in_progress]
     begin
-      Thread.current[:bulk_copy_in_progress] = true
-      board.settings['downstream_board_ids'] = []
-      board.track_downstream_boards!
+      Board.with_set_builds_deferred do
+        board.settings['downstream_board_ids'] = []
+        board.track_downstream_boards!
+      end
     rescue StandardError => e
       Rails.logger.warn("[User#track_liked_copy] tracking #{board.global_id} failed: #{e.class}: #{e.message}")
-    ensure
-      Thread.current[:bulk_copy_in_progress] = previous
     end
   end
 

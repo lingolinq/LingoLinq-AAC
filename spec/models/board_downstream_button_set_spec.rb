@@ -1906,6 +1906,77 @@ describe BoardDownstreamButtonSet, :type => :model do
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
       expect(builds[copy.id]).to eq(1)
     end
+
+    # A copy's queued :slow job for a child (or grandchild) runs soon after the first open built the root's set.
+    def child_and_leaf(copy)
+      child = Board.find_by_path(copy.reload.buttons[0]['load_board']['id'])
+      leaf = Board.find_by_path(child.buttons[0]['load_board']['id'])
+      [child, leaf]
+    end
+
+    # Not covered: a grandchild's job inside the 5 s window still rebuilds once, because the child's first tracking
+    # touches every board below it (touch_downstreams), which moves the grandchild's updated_at without a change.
+    it "does not rebuild the root's set from a child's queued job when nothing changed" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      child, leaf = child_and_leaf(copy)
+      builds = count_builds
+      begin
+        BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+        BoardDownstreamButtonSet.update_for(child.global_id, true)
+      ensure
+        BoardDownstreamButtonSet.last_scheduled_stamp = nil
+      end
+      expect(builds[copy.id]).to eq(0)
+    end
+
+    it "still rebuilds the root's set from a child's job after the child was edited" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      child, leaf = child_and_leaf(copy)
+      travel 10.seconds do
+        child = Board.find(child.id)
+        buttons = child.buttons.map(&:dup)
+        buttons[0]['label'] = 'edited label'
+        child.process({'buttons' => buttons}, {user: user})
+        builds = count_builds
+        begin
+          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+          BoardDownstreamButtonSet.update_for(child.global_id, true)
+        ensure
+          BoardDownstreamButtonSet.last_scheduled_stamp = nil
+        end
+        expect(builds[copy.id]).to eq(1)
+        expect(copy.reload.board_downstream_button_set.buttons.map { |b| b['label'] }).to include('edited label')
+      end
+    end
+
+    it "the first open of a library copy that is not liked tracks it without building every board's set inline" do
+      user, copy = fresh_copy
+      calls = 0
+      allow(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_wrap_original { |m, *a| calls += 1; m.call(*a) }
+      builds = count_builds
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      expect(builds[copy.id]).to eq(1)
+      expect(calls).to eq(1)
+    end
+
+    it "leaves no out-of-date set behind when the copy's queued jobs run a minute after the first open" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      travel 60.seconds do
+        Worker.process_queues
+        Worker.process_queues
+      end
+      copy.reload
+      ids = [copy.global_id] + (copy.settings['downstream_board_ids'] || [])
+      Board.find_all_by_global_id(ids).each do |b|
+        set = BoardDownstreamButtonSet.find_by(board_id: b.id, user_id: nil)
+        next if !set || set.data['source_id']
+        expect([b.global_id, set.data['full_set_revision']]).to eq([b.global_id, b.full_set_revision]) if set.buttons.length > 0
+      end
+      expect(copy.board_downstream_button_set.buttons.length).to be > 0
+    end
   end
 
   # P8 F1 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): production keeps a built set's buttons only
@@ -2027,6 +2098,44 @@ describe BoardDownstreamButtonSet, :type => :model do
       expect(gets.length).to eq(2)
     end
 
+    it "does not download a board's set when a save only checks that the set exists" do
+      store, gets = fake_s3
+      user, copy = copied_tree(1, 1, 210)
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      set = BoardDownstreamButtonSet.find(copy.reload.board_downstream_button_set.id)
+      expect(set.data['buttons']).to eq(nil)
+      expect(set.extra_data_private_url).to_not eq(nil)
+      gets.clear
+      copy = Board.find(copy.id)
+      copy.settings['name'] = 'Renamed'
+      copy.save
+      expect(gets).to eq([])
+      expect(copy.instance_variable_get('@build_buttonset_after_commit')).to_not eq(true)
+    end
+
+    it "keeps at most four sets' downloads in one call, dropping the one used longest ago" do
+      store, gets = fake_s3
+      user, copy = copied_tree(1, 1, 210)
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      set_id = copy.reload.board_downstream_button_set.id
+      BoardDownstreamButtonSet.in_one_call do
+        downloads = Thread.current[BoardDownstreamButtonSet::DOWNLOADS_IN_CALL]
+        downloads[[-1, 'a', 'x']] = []
+        downloads[[-2, 'b', 'x']] = []
+        downloads[[-3, 'c', 'x']] = []
+        downloads[[-4, 'd', 'x']] = []
+        BoardDownstreamButtonSet.find(set_id).assert_extra_data
+        expect(downloads.size).to eq(4)
+        expect(downloads.keys.map(&:first)).to eq([-2, -3, -4, set_id])
+        # A reuse counts as a use: the set moves to the newest end, so the next eviction drops -2, not it.
+        downloads[[-5, 'e', 'x']] = []
+        gets.clear
+        BoardDownstreamButtonSet.find(set_id).assert_extra_data
+        expect(gets).to eq([])
+        expect(downloads.keys.last.first).to eq(set_id)
+      end
+    end
+
     it "clears the call's scope when the build raises" do
       expect(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_raise(RuntimeError, 'boom')
       expect { BoardDownstreamButtonSet.update_for('1_1', true) }.to raise_error(RuntimeError, 'boom')
@@ -2035,3 +2144,4 @@ describe BoardDownstreamButtonSet, :type => :model do
     end
   end
 end
+

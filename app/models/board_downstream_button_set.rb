@@ -430,6 +430,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
   # call, so separate jobs and requests never share it.
   BUILT_IN_CALL = :board_downstream_button_sets_built_in_call
   DOWNLOADS_IN_CALL = :board_downstream_button_set_downloads_in_call
+  MAX_DOWNLOADS_IN_CALL = 4
   def self.update_for(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
     in_one_call { update_for_in_call(board_id, immediate_update, traversed_ids, retry_count) }
   end
@@ -465,12 +466,17 @@ class BoardDownstreamButtonSet < ApplicationRecord
     checksum = url && self.data['extra_data_private_checksum']
     key = checksum && [self.id, url, checksum]
     if key && downloads[key]
+      # A reuse is a use: move the entry to the newest end, so the cap below drops the one used longest ago.
+      downloads[key] = downloads.delete(key)
       self.data['buttons'] = downloads[key].map(&:dup)
       return
     end
     super
     if key && self.data['buttons'].is_a?(Array)
       downloads[key] = self.data['buttons'].map(&:dup)
+      # One build reads the root's set again for every board, plus a few other sets (its parents, up to 10), so
+      # a handful of entries keeps the saving while capping memory. Hashes keep insertion order: drop the oldest.
+      downloads.delete(downloads.keys.first) while downloads.size > MAX_DOWNLOADS_IN_CALL
     end
   end
 
@@ -506,7 +512,14 @@ class BoardDownstreamButtonSet < ApplicationRecord
       return
     end
     return if board && traversed_ids.include?(board.global_id)
-    board.track_downstream_boards! if board && (!board.settings || !board.settings['full_set_revision'])
+    # When this board last changed, read before its own first tracking below saves it (see the do_update checks).
+    board_changed_at = board && board.updated_at
+    if board && (!board.settings || !board.settings['full_set_revision'])
+      # A copy's first tracking saves every board in it; with inline builds each save would build its own set and
+      # walk up to rebuild this one (a not-liked library copy's first open: 19 update_for calls for 10 boards).
+      # This call builds the set itself below, so the boards' own builds go to :slow, as during the copy.
+      Board.with_set_builds_deferred { board.track_downstream_boards! }
+    end
     if board
       # Prevent loop from running forever
       traversed_ids << board.global_id
@@ -552,7 +565,11 @@ class BoardDownstreamButtonSet < ApplicationRecord
           # legacy lists don't correctly filter linked board ids
           valid_button = bs.buttons(false).detect{|b| b['linked_board_id'] == board.global_id } # && !b['hidden'] && !b['link_disabled'] }
           if valid_button && bs != set
-            do_update = true if bs.updated_at <= set.updated_at
+            # Rebuild the parent's set only if this BOARD changed after that set was built. Comparing with this
+            # board's own set (as before) always rebuilt it from a copy's queued job, since this job had just
+            # created or saved that set. board_changed_at is read before this job's own tracking save; a real
+            # edit saves the board before its job runs.
+            do_update = true if bs.updated_at <= board_changed_at
             set.data['source_id'] = bs.global_id
             set.data['buttons'] = nil
             set.save
@@ -567,7 +584,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if valid_button && bs.data['source_id'] != set.global_id
             source = BoardDownstreamButtonSet.find_by_global_id(bs.data['source_id'])
             if source
-              do_update = true if source.updated_at <= set.updated_at
+              do_update = true if source.updated_at <= board_changed_at
               source_board_id = source.related_global_id(source.board_id) if source
               set.data['source_id'] = bs.data['source_id']
               set.data['buttons'] = nil

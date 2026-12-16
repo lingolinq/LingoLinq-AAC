@@ -238,17 +238,32 @@ class Board < ApplicationRecord
     full_id = id + "_" + GoSecure.sha512(id, 'button_set_id')[0, 10]
   end
   
+  # Runs the block with Board#post_process's per-board set builds sent to :slow (the bulk-copy flag), as during a copy,
+  # and puts the flag back as it was. Used where tracking saves many boards that need no inline build.
+  def self.with_set_builds_deferred
+    previous = Thread.current[:bulk_copy_in_progress]
+    Thread.current[:bulk_copy_in_progress] = true
+    yield
+  ensure
+    Thread.current[:bulk_copy_in_progress] = previous
+  end
+
   def board_downstream_button_set
-    bs = nil
-    if @sub_id
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
-    elsif self.settings && self.settings['board_downstream_button_set_id']
-      bs = BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
-    else
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
-    end
+    bs = board_downstream_button_set_record
     bs.assert_extra_data if bs
     bs
+  end
+
+  # The board's button set record without its buttons: on production a set's buttons are in S3, and
+  # board_downstream_button_set downloads them. Use this when only the record (or whether it exists) is needed.
+  def board_downstream_button_set_record
+    if @sub_id
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
+    elsif self.settings && self.settings['board_downstream_button_set_id']
+      BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
+    else
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
+    end
   end
 
   def source_board
@@ -1316,7 +1331,7 @@ class Board < ApplicationRecord
     # Create/update buttonset when board is saved (especially for new boards)
     # Check if buttonset exists to determine if this is a new board (more reliable than @brand_new)
     # Use was_brand_new in case @brand_new was cleared
-    existing_buttonset = self.board_downstream_button_set
+    existing_buttonset = self.board_downstream_button_set_record
     is_new_board = was_brand_new || @brand_new || (!existing_buttonset && content_changed)
     
     Rails.logger.debug("[Board#post_process] Checking buttonset creation - content_changed: #{content_changed}, id: #{self.id}, @brand_new: #{@brand_new.inspect}, existing_buttonset: #{existing_buttonset ? existing_buttonset.global_id : 'none'}, is_new_board: #{is_new_board}")

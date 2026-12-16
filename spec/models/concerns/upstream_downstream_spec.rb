@@ -549,4 +549,49 @@ describe UpstreamDownstream, :type => :model do
       expect(after.length).to be > 0
     end
   end
+
+  describe "a copy's first tracking" do
+    # root -> second -> third -> leaf for one user, tracked so the original's stored lists are complete.
+    def tracked_chain
+      u = User.create
+      leaf = Board.create(user: u, public: true)
+      third = Board.create(user: u, public: true)
+      second = Board.create(user: u, public: true)
+      root = Board.create(user: u, public: true)
+      [[third, leaf], [second, third], [root, second]].each do |parent, child|
+        parent.settings['buttons'] = [{'id' => 1, 'label' => 'go', 'load_board' => {'id' => child.global_id, 'key' => child.key}}]
+        parent.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+        parent.save
+      end
+      2.times { RemoteAction.process_all; Worker.process_queues }
+      expect(root.reload.settings['downstream_board_ids'].sort).to eq([second, third, leaf].map(&:global_id).sort)
+      [u, root, third, leaf]
+    end
+
+    it "lists only the boards the copy reaches, and keeps its revision across the next tracking" do
+      u, root, third, leaf = tracked_chain
+      u2 = User.create
+      new_root = root.copy_for(u2)
+      Board.copy_board_links_for(u2, {:starting_old_board => root, :starting_new_board => new_root})
+      new_root.reload
+      new_root.track_downstream_boards!
+      own = u2.boards.where.not(id: new_root.id).map(&:global_id).sort
+      expect(own.length).to eq(3)
+      expect(new_root.reload.settings['downstream_board_ids'].sort).to eq(own)
+      revision = new_root.settings['full_set_revision']
+      expect(revision).to match(/-4\z/)
+      new_root.track_downstream_boards!
+      expect(new_root.reload.settings['full_set_revision']).to eq(revision)
+    end
+
+    it "still tracks a set that links to a board since deleted" do
+      u, root, third, leaf = tracked_chain
+      leaf.destroy
+      expect(third.reload.settings['immediately_downstream_board_ids']).to eq([leaf.global_id])
+      root = Board.find(root.id)
+      root.settings['downstream_board_ids'] = []
+      expect { root.track_downstream_boards! }.to_not raise_error
+      expect(root.reload.settings['downstream_board_ids']).to include(third.global_id)
+    end
+  end
 end
