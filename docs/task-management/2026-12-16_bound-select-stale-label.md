@@ -60,6 +60,15 @@ device; showing "All devices" there needs the same '' handling in `selectedItem`
 - Filter `/bound-select|Contact page Clear/i`: 30 of 30. `npm run lint:js:ci`: the same two
   worktree-only findings as before (`retry_user_lookup`, `confirm_remove_device`).
 
+## Click-test (local stack from this branch, Rails 5015 + Ember 8215, Playwright, 2026-12-16)
+
+- Contact, signed out: picking Sales then Technical Support shows each; Clear shows General Information again and
+  empties the message; a pick after Clear shows. No message was sent (a send can email the team).
+- Preferences, signed in as the local `example` account: three dropdowns (account type, a "- Select -" use and a
+  language) each picked a different option and still showed it 1.5 s later (no snap-back). Nothing was saved.
+- Not click-tested: organization room/rooms, telemetry, copy board, evaluation jump, note templates, core words (they
+  need an organization or a supervisee set up locally). The component tests cover the shared behaviour.
+
 ## Learnings consulted
 
 - `learnings-archive/2026-09.md` "measure a slow test before touching its timeout" (BoundSelect integration tests
