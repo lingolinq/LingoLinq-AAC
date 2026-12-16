@@ -313,3 +313,18 @@ and the first-open test's new check that the set's revision equals the revision 
 (set `6b06281822-3` vs served `b7bf05f2…` before). Green after: 11/11. One unexplained failure seen once in a full
 run of this file (a `super` error inside `linked_starter`'s `Worker.process_queues`), not reproduced in two more full
 runs or alone; watching for it.
+
+## Plan review 2 (2026-12-16): sound with changes; T gaps fixed
+
+Verified myself: on a 4-level tree (probe `p8fix/probe_deep_spec.rb`) the copy's root, tracked by T, listed 1 original
+board among 4 and its revision ended `-5` instead of `-4` (relinking remaps only direct children,
+`relinking.rb:113`). Fixed in `track_liked_copy`: an untracked copy's `downstream_board_ids` is cleared before
+tracking, so tracking walks the copy's own links. Also from the review: the track runs before the already-liked early
+return (a retry after a job that died between the like and the track), and a tracking error is logged, not raised
+(the copy succeeded; a failed job would make the app copy again). New red tests, each red before: "tracks a deep starter
+copy with only the person's own boards", "tracks an already-liked copy that was left untracked", "keeps the copy job a
+success when tracking fails, and puts the bulk-copy flag back". Starter spec 14/14.
+Reviewer's other result: T also removes the first-open cascade and its downloads when the open comes first (26 boards:
+101 GETs / 4.3 MB -> 2 GETs / 0.09 MB). F1b is still needed for the order "queued jobs first, then the open" (26
+boards: 27 GETs / 1.16 MB; 49: 51 / 4.34 MB, from `:95` via `:32`). F3a: build its hash from the grid
+`generate_defaults` normalises (copies keep buttons and grid in BoardContent), not from settings.

@@ -4238,7 +4238,15 @@ class User < ApplicationRecord
     home = prefs['home_board'] && prefs['home_board']['id'] && Board.find_by_global_id(prefs['home_board']['id'])
     copy = (home && home.user_id == self.id && home.parent_board_id == original.id) ? home : self.boards.where(parent_board: original).order('id DESC').first
     return false unless copy
-    return true if copy.starred_by?(self)
+    # Tracked even when the like is already there: a retry after a job that died between the like and the track.
+    unless copy.starred_by?(self)
+      like_without_set_build(copy)
+    end
+    track_liked_copy(copy)
+    true
+  end
+
+  def like_without_set_build(copy)
     # The like saves without post-processing (P8, 2026-12-13): a plain star! save of a copy whose button set
     # is still queued builds that set inline, and that build walks the copied set once per board (a 9-minute
     # sign-up job on staging). The set comes from the :slow job copy_for already queued, as for every other
@@ -4250,8 +4258,6 @@ class User < ApplicationRecord
     ensure
       PaperTrail.request.whodunnit = pre_whodunnit
     end
-    track_liked_copy(copy)
-    true
   end
 
   # The old like's set build also TRACKED the copy (UpstreamDownstream#track_downstream_boards!), so the copy's board
@@ -4260,13 +4266,24 @@ class User < ApplicationRecord
   # at most 60 boards in the browser, so an untracked copy (its JSON falls back to current_revision, a form no set ever
   # carries) never matched its set. Track it here, with set builds deferred to :slow as during the copy
   # (Board#post_process, bulk_copy_in_progress), so tracking's saves of the copied boards build nothing inline.
+  #
+  # A copy starts with its original's downstream_board_ids and relinking remaps only the root's direct children
+  # (concerns/relinking.rb), so tracking would list and hash the original boards deeper down; that revision changed at
+  # the next re-track and the set built at it no longer matched. An untracked copy's list is cleared first, so tracking
+  # walks the copy's own links from the root.
+  #
+  # A failure here does not fail the copy job: the copy and the like are done, and the first build of its set tracks
+  # it (BoardDownstreamButtonSet.update_for). A failed job would make the app copy the starter again.
   def track_liked_copy(copy)
     board = Board.find_by(id: copy.id)
     return if !board || board.settings['full_set_revision']
     previous = Thread.current[:bulk_copy_in_progress]
     begin
       Thread.current[:bulk_copy_in_progress] = true
+      board.settings['downstream_board_ids'] = []
       board.track_downstream_boards!
+    rescue StandardError => e
+      Rails.logger.warn("[User#track_liked_copy] tracking #{board.global_id} failed: #{e.class}: #{e.message}")
     ensure
       Thread.current[:bulk_copy_in_progress] = previous
     end

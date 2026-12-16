@@ -150,6 +150,29 @@ describe User, "#copy_board_to_library with like_copy" do
       expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
     end
 
+    it "tracks an already-liked copy that was left untracked (a retry after the job died between the like and the track)" do
+      source, starter = linked_starter
+      user = User.create
+      user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      copy.reload.settings.delete('full_set_revision')
+      copy.save_without_post_processing
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      expect(copy.reload.settings['full_set_revision']).to match(/\A[0-9a-f]{10}-\d+\z/)
+    end
+
+    it "keeps the copy job a success when tracking fails, and puts the bulk-copy flag back" do
+      source, starter = linked_starter
+      user = User.create
+      allow_any_instance_of(Board).to receive(:track_downstream_boards!).and_raise(RuntimeError, 'tracking failed')
+      Thread.current[:bulk_copy_in_progress] = nil
+      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
+    end
+
     # Find a Button on a new account (Traci, 2026-12-15). Opening a board asks for its set right after the board is
     # drawn (routes/user/board-detail.js, load_button_set); a missing set is built then by
     # BoardDownstreamButtonSet.generate_for in a :priority job, before the copy's queued :slow work. That build used to
@@ -194,6 +217,39 @@ describe User, "#copy_board_to_library with like_copy" do
         expect(copy.reload.board_downstream_button_set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
       end
     end
+  end
+
+  # A copy starts with its original's downstream_board_ids, and relinking remaps only the root's direct children
+  # (app/models/concerns/relinking.rb), so tracking a copy 4+ levels deep listed and hashed an original board: its
+  # revision then changed at the next re-track and its built set no longer matched (Find a Button's 60-board walk).
+  it "tracks a deep starter copy with only the person's own boards" do
+    source = User.create(user_name: 'lingolinq')
+    chain = nil
+    ['leaf', 'third', 'second'].each do |label|
+      b = Board.create(user: source, public: true)
+      btn = {'id' => 1, 'label' => label}
+      btn['load_board'] = {'id' => chain.global_id, 'key' => chain.key} if chain
+      b.settings['buttons'] = [btn]
+      b.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      b.save
+      chain = b
+    end
+    starter = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+    starter.settings['buttons'] = [{'id' => 1, 'label' => 'go', 'load_board' => {'id' => chain.global_id, 'key' => chain.key}}]
+    starter.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+    starter.save
+    RemoteAction.process_all
+    Worker.process_queues
+    Worker.process_queues
+    Worker.flush_queues
+    RemoteAction.delete_all
+    user = User.create
+    user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+    copy = user.boards.where(parent_board: starter).order('id DESC').first.reload
+    own = user.boards.where.not(id: copy.id).map(&:global_id)
+    expect(own.length).to eq(3)
+    expect(copy.settings['downstream_board_ids'].sort).to eq(own.sort)
+    expect(copy.settings['full_set_revision']).to match(/-4\z/)
   end
 
   it "does nothing when the starter board is missing" do
