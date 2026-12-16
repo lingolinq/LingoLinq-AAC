@@ -1819,4 +1819,100 @@ describe BoardDownstreamButtonSet, :type => :model do
       expect(bs.data['remote_paths'].keys).to eq(['live'])
     end
   end
+
+  # P8 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): a fresh copy's button sets must be built
+  # once each, and a queued build that runs late must still build a set it creates.
+  describe "building a fresh copy's sets" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    # A public set (root -> 3 folders -> 2 leaves each, one button per leaf) copied for a new user, with no button sets
+    # built yet and no queued work left over.
+    def fresh_copy
+      source = User.create(user_name: 'lingolinq')
+      folders = (1..3).map do |f|
+        leaves = (1..2).map do |l|
+          leaf = Board.create(user: source, public: true)
+          leaf.settings['buttons'] = [{'id' => 1, 'label' => "leaf#{f}#{l}"}]
+          leaf.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+          leaf.save
+          leaf
+        end
+        folder = Board.create(user: source, public: true)
+        folder.settings['buttons'] = leaves.each_with_index.map { |l, i| {'id' => i + 1, 'label' => "folder#{f}to#{i}", 'load_board' => {'id' => l.global_id, 'key' => l.key}} }
+        folder.settings['grid'] = {'rows' => 1, 'columns' => 2, 'order' => [[1, 2]]}
+        folder.save
+        folder
+      end
+      root = Board.create(user: source, public: true)
+      root.settings['buttons'] = folders.each_with_index.map { |f, i| {'id' => i + 1, 'label' => "root#{i}", 'load_board' => {'id' => f.global_id, 'key' => f.key}} }
+      root.settings['grid'] = {'rows' => 1, 'columns' => 3, 'order' => [[1, 2, 3]]}
+      root.save
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      user = User.create
+      Board.transaction(requires_new: true) { user.copy_board_to_library({'id' => root.global_id}, source.global_id, nil) }
+      Worker.flush_queues
+      RemoteAction.delete_all
+      copy = user.boards.where(parent_board: root).order('id DESC').first
+      [user, copy]
+    end
+
+    # How many times each set was fully built (step 3 calls generate_defaults(true) once per build; a set that only
+    # points to another set's buttons never does), keyed by board id.
+    def count_builds
+      builds = Hash.new(0)
+      allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+        builds[m.receiver.board_id] += 1 if a[0] == true
+        m.call(*a)
+      end
+      builds
+    end
+
+    # No surrounding transaction: a Progress or Worker job has none, so each save's after-commit build runs nested
+    # inside this call, as in production (a wrapping transaction would defer them until after it).
+    it "builds the root's set once, in a job with no queued-at time, and every other board's set points to it" do
+      user, copy = fresh_copy
+      builds = count_builds
+      expect(BoardDownstreamButtonSet.last_scheduled_stamp).to eq(nil)
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      expect(builds[copy.id]).to eq(1)
+      expect(builds.values.max).to eq(1)
+      set = copy.reload.board_downstream_button_set
+      expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+      others = user.boards.where.not(id: copy.id).map { |b| b.reload.board_downstream_button_set }
+      expect(others.compact.length).to eq(9)
+      expect(others.map { |bs| bs.data['source_id'] }.uniq).to eq([set.global_id])
+    end
+
+    it "builds a set it creates when the queued build runs late" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.schedule_for(:slow, :update_for, copy.global_id, true)
+      travel(60.seconds) { Worker.process_queues }
+      set = copy.reload.board_downstream_button_set
+      expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
+      expect(set.buttons.length).to eq(3 + 6 + 6)
+    end
+
+    it "still skips a set that was built after the job was queued" do
+      user, copy = fresh_copy
+      Board.transaction(requires_new: true) { BoardDownstreamButtonSet.update_for(copy.global_id, true) }
+      builds = count_builds
+      BoardDownstreamButtonSet.last_scheduled_stamp = 60.seconds.ago.to_i
+      begin
+        BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      ensure
+        BoardDownstreamButtonSet.last_scheduled_stamp = nil
+      end
+      expect(builds[copy.id]).to eq(0)
+    end
+
+    it "builds again in a later call: what one call remembers is not kept" do
+      user, copy = fresh_copy
+      Board.transaction(requires_new: true) { BoardDownstreamButtonSet.update_for(copy.global_id, true) }
+      builds = count_builds
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      expect(builds[copy.id]).to eq(1)
+    end
+  end
 end

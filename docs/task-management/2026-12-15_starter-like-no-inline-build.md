@@ -133,3 +133,26 @@ each child built once (part 2); the six other library copies' queued builds also
 - The ensure-scoped memory under an exception mid-build (cleared; next call rebuilds).
 - After part 1, `:slow` jobs that used to exit at once now do real work: worker time per sign-up rises from ~0 to the
   real cost of seven set builds (measure on staging).
+
+## Plan review (2026-12-15): sound with changes; implementation
+
+Changes adopted from the plan review: part 1's "already built" marker is `has_buttons_defined? || source_id` (an
+'outdated' set is rebuilt); test (c) runs with no surrounding transaction (production has none, so after-commit builds
+nest inside the call) and counts builds by `generate_defaults(true)`; children are asserted to point at the root's
+set. Not adopted, disclosed: when queued jobs run within 5 s of being queued (a second idle worker), a child's own job
+still rebuilds the root through `:491`/`:505`; on the single production worker the seven copy jobs run on `:priority`
+first, so the children's `:slow` jobs run late and part 1 skips that.
+
+Implemented: `update_for` is a wrapper that owns the per-call memory (`BUILT_IN_CALL`) and calls `update_for_in_call`
+(the old body); the memory is checked at the guard point and recorded after a step-1 pointer save and after step 3.
+
+Results: new bdbs tests 4/4 (root built once, children point at it; late queued build builds; built-after-queued set
+still skipped; a later call rebuilds). Wider run (bdbs, starter, provisioner, board, upstream_downstream,
+button_sets controller, relinking, board_set_copier, progress): 566 examples, 2 failures, 5 pending. The 2 failures
+are the two new starter tests' revision assertion.
+
+Revision label (CONFIRMED by trace, probe_drift_spec.rb in scratch): the first tracking of a fresh copy reads the
+copy's `downstream_board_ids`, copied from the original (`board_cloner.rb:110`; relinking remaps only direct
+children), so it hashes in the originals' revisions; the set is built at that revision; a later tracking pass
+(`upstream_downstream.rb:385`) walks the copy's own boards and gets another revision. Pre-existing. Effect: the first
+Find a Button use sees a mismatch and asks for one build (no cascade now). Decision on fixing it: Traci.

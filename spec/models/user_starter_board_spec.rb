@@ -78,9 +78,14 @@ describe User, "#copy_board_to_library with like_copy" do
   # the whole copied set once per board (a 9-minute job on staging). The like now saves without that build;
   # the copy's set comes from the :slow job the copy already queued, as for every other library copy.
   describe "with a starter that links to other boards" do
+    include ActiveSupport::Testing::TimeHelpers
+
     def linked_starter
       source = User.create(user_name: 'lingolinq')
       leaf = Board.create(user: source, public: true)
+      leaf.settings['buttons'] = [{'id' => 1, 'label' => 'leafword'}]
+      leaf.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      leaf.save
       middle = Board.create(user: source, public: true)
       middle.settings['buttons'] = [{'id' => 1, 'label' => 'more', 'load_board' => {'id' => leaf.global_id, 'key' => leaf.key}}]
       middle.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
@@ -127,6 +132,32 @@ describe User, "#copy_board_to_library with like_copy" do
       expect(own_ids.length).to eq(2)
       expect(copy.settings['downstream_board_ids'].sort).to eq(own_ids.sort)
       expect(user.reload.settings['starred_board_ids']).to eq([copy.global_id])
+    end
+
+    # Find a Button on a new account (Traci, 2026-12-15): the copy's button set must be BUILT, with the buttons of
+    # every board in the copied set, without anyone opening a board. On one busy worker the queued build runs minutes
+    # after it was queued; it used to return early with an empty set (board_downstream_button_set.rb guard).
+    [true, false].each do |liked|
+      it "builds the #{liked ? 'liked starter' : 'library'} copy's set with every board's buttons when the queued build runs late" do
+        source, starter = linked_starter
+        user = User.create
+        library_board = {'id' => starter.global_id}
+        library_board['like_copy'] = true if liked
+        Board.transaction(requires_new: true) do
+          user.copy_board_to_library(library_board, source.global_id, nil)
+        end
+        copy = user.boards.where(parent_board: starter).order('id DESC').first
+        travel(60.seconds) do
+          RemoteAction.process_all
+          Worker.process_queues
+          Worker.process_queues
+        end
+        set = copy.reload.board_downstream_button_set
+        expect(set).to_not eq(nil)
+        expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
+        expect(set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
+        expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+      end
     end
   end
 

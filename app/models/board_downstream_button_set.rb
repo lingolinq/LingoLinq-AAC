@@ -421,7 +421,35 @@ class BoardDownstreamButtonSet < ApplicationRecord
     end
   end
 
+  # P8 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): building a set saves the boards it tracks,
+  # and each of those saves can build its own set and then rebuild the set it points to (the root's) from inside this
+  # call (Board#build_missing_buttonset, step 1's do_update below). So one call built a fresh copy's root set once per
+  # board in it: minutes for a sign-up's starter. The outermost call keeps a list of the sets built during it, with
+  # the board's full_set_revision at the time (a hash of every board in the set, so any change in the set changes it);
+  # a nested call for a set already built at the current revision returns at once. The list ends with the outermost
+  # call, so separate jobs and requests never share it.
+  BUILT_IN_CALL = :board_downstream_button_sets_built_in_call
   def self.update_for(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
+    outermost = Thread.current[BUILT_IN_CALL].nil?
+    Thread.current[BUILT_IN_CALL] ||= {}
+    begin
+      update_for_in_call(board_id, immediate_update, traversed_ids, retry_count)
+    ensure
+      Thread.current[BUILT_IN_CALL] = nil if outermost
+    end
+  end
+
+  def self.built_in_this_call?(set, board)
+    built = Thread.current[BUILT_IN_CALL]
+    !!(built && set.id && built[set.id] && built[set.id] == board.full_set_revision)
+  end
+
+  def self.remember_built_in_this_call(set)
+    built = Thread.current[BUILT_IN_CALL]
+    built[set.id] = set.data['full_set_revision'] if built && set.id
+  end
+
+  def self.update_for_in_call(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
     traversed_ids ||= []
     key = "traversed/button_set/#{board_id}"
     cached_traversed = (JSON.parse(RedisInit.default.get(key)) rescue nil) || []
@@ -450,9 +478,14 @@ class BoardDownstreamButtonSet < ApplicationRecord
       set = BoardDownstreamButtonSet.find_or_create_by(:board_id => board.id, :user_id => Board.local_ids([board.instance_variable_get('@sub_id')].compact)[0]) rescue nil
       set ||= BoardDownstreamButtonSet.find_or_create_by(:board_id => board.id, :user_id => Board.local_ids([board.instance_variable_get('@sub_id')].compact)[0])
       set.data['source_id'] = nil if set.data['source_id'] == set.global_id
+      return set if built_in_this_call?(set, board)
       # Don't re-update if you've updated more recently than when this
-      # job was scheduled
-      return if self.last_scheduled_stamp && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
+      # job was scheduled. Only a set that was already usable (its own buttons, or a source it points to) counts: a
+      # set created just now by find_or_create_by above is newer than the job too, and returning then left it empty,
+      # so a queued build that ran more than 5 s late never built anything (P8). 'outdated' sets (buttons, url_for)
+      # have neither, so they are rebuilt.
+      already_usable = !!(set.has_buttons_defined? || set.data['source_id'])
+      return if self.last_scheduled_stamp && already_usable && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
       
       set.data['full_set_revision'] = board.full_set_revision
       existing_board_ids = (set.data || {})['linked_board_ids'] || []
@@ -492,6 +525,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
             set.data['source_id'] = bs.global_id
             set.data['buttons'] = nil
             set.save
+            remember_built_in_this_call(set)
             source_board_id = bs.related_global_id(bs.board_id)
           end
         # Otherwise if the parent board has a source_id, use that
@@ -507,6 +541,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
               set.data['source_id'] = bs.data['source_id']
               set.data['buttons'] = nil
               set.save
+              remember_built_in_this_call(set)
             end
           end
         end
@@ -666,6 +701,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
       # Don't ever save data['buttons'] to the db, it's too big
       set.detach_extra_data(true)
       set.save
+      remember_built_in_this_call(set)
 
       # Step 4: Any boards that used to potentially use this board as their
       # source but who can no longer do that due to a link removal
