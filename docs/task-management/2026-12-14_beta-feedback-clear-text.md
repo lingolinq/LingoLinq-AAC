@@ -35,6 +35,10 @@ Found by the adversarial review and folded in (Rule 16, same root cause):
   (`controllers/contact.js` `reset`) but the box kept the text, so a second Send posted an empty message. Same fix.
   Its `reset_on_load` observer resets only when name and email are both empty, so binding cannot wipe a draft of a
   signed-in person.
+- **Contact's message box is read-only while sending too** (found by the `/review-pr` pass on #1566, 2026-12-15): a
+  successful send runs `reset` (`controllers/contact.js:83`), which now visibly empties the box, so text typed during
+  the send would be erased unsent, as on the Beta form. `readonly={{this.disabled}}` (`disabled` is set for the send,
+  `:76`, `:84`, `:88`).
 - **Record Note** (`components/record-note.hbs`): picking a template set `note` (what Save stores) but the box kept
   the typed text. Same fix. Reachable only for organizations with note templates.
 - About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`). The review found
@@ -50,7 +54,8 @@ All red before the fix (checked by building with develop's three templates: thes
   fails); "the text boxes cannot be typed in while the feedback is sending".
 - `tests/integration/components/record-note-template-test.js` (new): picking a template after typing shows it.
 - `tests/acceptance/contact-clear-test.js` (new, imported in `tests/test-helper.js` per the acceptance README):
-  Clear empties the message box.
+  Clear empties the message box; "the message box cannot be typed in while the message is sending" (holds the POST
+  open at the Mirage route; red without the lock, at the read-only check). With it, the filter runs 39 of 39.
 
 ## Learnings consulted
 
