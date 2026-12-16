@@ -2,7 +2,8 @@ import { module, test } from 'qunit';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { setupTest } from '../../helpers';
-import { wait_for_session_user } from 'frontend/utils/session_user_wait';
+import { settled } from '@ember/test-helpers';
+import { wait_for_session_user, wait_until_session_user } from 'frontend/utils/session_user_wait';
 
 /* The cold-boot wait for the signed-in user record.
  *
@@ -99,5 +100,74 @@ module('Unit | Utility | session_user_wait', function(hooks) {
     assert.strictEqual(res, null, 'the timeout supplied the answer');
     assert.deepEqual(cancelled, [], 'nothing to cancel on the timeout path');
     assert.ok(fire, 'the timeout callback was the one registered');
+  });
+});
+
+/* Waiting for `sessionUser` itself, from any writer, for routes/user/board-detail/edit.js#afterModel.
+ * It ends early only on a user, never on a failed or empty fetch, so a slow load is not cut short. */
+module('Unit | Utility | session_user_wait until sessionUser is set', function(hooks) {
+  setupTest(hooks);
+
+  function later_wait(ms) {
+    return new RSVP.Promise(function(res) { setTimeout(res, ms); });
+  }
+
+  function fake_timers() {
+    var out = {set: 0, cancelled: []};
+    out.later = function(fn) { out.set++; out.fire = fn; return {token: out.set}; };
+    out.cancel = function(h) { out.cancelled.push(h); };
+    return out;
+  }
+
+  test('resolves at once with a user already set', async function(assert) {
+    var user = EmberObject.create({user_name: 'me'});
+    var timers = fake_timers();
+    var res = await wait_until_session_user(EmberObject.create({sessionUser: user}), timers).promise;
+    assert.strictEqual(res, user);
+    assert.strictEqual(timers.set, 0, 'no timer');
+  });
+
+  test('resolves with the user when any writer sets it', async function(assert) {
+    var appState = EmberObject.create({sessionUser: null});
+    var timers = fake_timers();
+    var wait = wait_until_session_user(appState, timers);
+    var user = EmberObject.create({user_name: 'me'});
+    appState.set('sessionUser', user);
+    var res = await wait.promise;
+    assert.strictEqual(res, user);
+    assert.deepEqual(timers.cancelled, [{token: 1}], 'the timer is cancelled');
+  });
+
+  test('a null write does not end the wait', async function(assert) {
+    var appState = EmberObject.create({sessionUser: null});
+    var timers = fake_timers();
+    var done = false;
+    var wait = wait_until_session_user(appState, timers);
+    wait.promise.then(function() { done = true; });
+    appState.set('sessionUser', EmberObject.create({user_name: 'x'}));
+    appState.set('sessionUser', null);
+    await settled();
+    await later_wait(10);
+    assert.false(done, 'still waiting');
+    timers.fire();
+    assert.strictEqual(await wait.promise, null, 'the limit ends it');
+  });
+
+  test('resolves with null at the limit', async function(assert) {
+    var appState = EmberObject.create({sessionUser: null});
+    var res = await wait_until_session_user(appState, {timeout: 20}).promise;
+    assert.strictEqual(res, null);
+  });
+
+  test('cancel ends it with null, once, and later writes are ignored', async function(assert) {
+    var appState = EmberObject.create({sessionUser: null});
+    var timers = fake_timers();
+    var wait = wait_until_session_user(appState, timers);
+    wait.cancel();
+    wait.cancel();
+    appState.set('sessionUser', EmberObject.create({user_name: 'me'}));
+    await settled();
+    assert.strictEqual(await wait.promise, null);
+    assert.deepEqual(timers.cancelled, [{token: 1}], 'the timer is cancelled once');
   });
 });
