@@ -64,13 +64,13 @@ test.beforeAll(assertLocalStack);
 
 const modernEdit = (user) => async (page) => {
   await page.goto(`/${user}/board-detail/save-waits/edit`);
-  // On a slow device (the Android emulator) the edit route's purchase check runs before the signed-in user has loaded
-  // and shows "Premium Membership Required" (services/app-state.js check_for_needing_purchase, the no-user branch);
-  // the editor opens once it is closed. A person taps Okay.
+  // A direct load must open the editor with no "Premium Membership Required" notice: the edit route waits for the
+  // signed-in user before its purchase check (routes/user/board-detail/edit.js afterModel). Before that fix, a slow
+  // device (the Android emulator) ran the check with no user yet and showed the notice.
   const editor = page.locator('.md-board-edit-session');
-  const okay = page.locator('.modal.in button:visible', { hasText: /^\s*Okay\s*$/ });
-  await expect.poll(async () => (await editor.count()) + (await okay.count()), { timeout: 60_000 }).toBeGreaterThan(0);
-  if (!(await editor.count()) && (await okay.count())) { await okay.first().click(); }
+  const notice = page.locator('.modal.in button:visible', { hasText: /^\s*Okay\s*$/ });
+  await expect.poll(async () => ((await notice.count()) ? 'notice' : ((await editor.count()) ? 'editor' : 'loading')),
+    { timeout: 60_000, message: 'the editor opens with no premium notice' }).toBe('editor');
   await expect(editor).toBeVisible({ timeout: 60_000 });
   // On a phone held upright, a "Larger screen recommended" overlay covers the board until it is dismissed.
   const continueAnyway = page.locator('.md-board-detail-portrait-overlay button:visible', { hasText: 'Continue Anyway' });
