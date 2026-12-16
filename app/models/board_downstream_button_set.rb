@@ -330,6 +330,10 @@ class BoardDownstreamButtonSet < ApplicationRecord
     end
 
     # Generate a subset version of the button set for the specified user's access level
+    button_set.assert_extra_data
+    # A failed download reads as no buttons; building from it would zero the set's counts and cache an empty list
+    # for this user until the revision changes. Report it instead, so the client asks again.
+    return {success: false, error: 'button set could not be downloaded, try again'} if button_set.extra_data_load_failed?
     button_set.generate_defaults(true)
     bad_ids = {}
     unviewable_ids.each{|id| bad_ids[id] = true }

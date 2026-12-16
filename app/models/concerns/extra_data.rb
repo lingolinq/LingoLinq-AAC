@@ -248,12 +248,25 @@ module ExtraData
       self.data[self.extra_data_attribute] = @cached_extra_data
     end
     if url && !self.data[self.extra_data_attribute]
-      # The uploads bucket blocks public access; an unsigned GET on the raw
-      # bucket URL 403s, so sign it (non-bucket URLs pass through unchanged)
-      req = Typhoeus.get(Uploader.signed_internal_url(url), timeout: 3)
-      data = self.decrypted_json(req.body) rescue nil
+      data = nil
+      # Tried twice, 3 s each (this runs inside web requests too, under a 16 s Rack::Timeout). Success is judged by
+      # what decodes, not the response code: a timeout or error decodes to nil.
+      2.times do |attempt|
+        # The uploads bucket blocks public access; an unsigned GET on the raw
+        # bucket URL 403s, so sign it (non-bucket URLs pass through unchanged)
+        req = Typhoeus.get(Uploader.signed_internal_url(url), timeout: 3)
+        data = self.decrypted_json(req.body) rescue nil
+        break if data.is_a?(Array) || data.is_a?(Hash)
+        Rails.logger.warn("[ExtraData] #{self.class.name} #{self.global_id} download failed (attempt #{attempt + 1}): code=#{req.respond_to?(:code) ? req.code : nil}")
+      end
+      # A failed download reads as no data, so a writer must check this before saving over the stored copy.
+      @extra_data_load_failed = !(data.is_a?(Array) || data.is_a?(Hash))
       self.data[self.extra_data_attribute] = data
     end
+  end
+
+  def extra_data_load_failed?
+    !!@extra_data_load_failed
   end
 
   def clear_extra_data

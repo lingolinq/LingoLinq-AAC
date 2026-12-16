@@ -2136,6 +2136,27 @@ describe BoardDownstreamButtonSet, :type => :model do
       end
     end
 
+    it "does not store an empty per-user list when the set cannot be downloaded" do
+      store, gets = fake_s3
+      user, copy = copied_tree(1, 1, 210)
+      root = copy.reload.parent_board
+      BoardDownstreamButtonSet.update_for(root.global_id, true)
+      set = BoardDownstreamButtonSet.find(root.reload.board_downstream_button_set.id)
+      expect(set.data['buttons']).to eq(nil)
+      count = set.data['button_count']
+      expect(count).to be > 200
+      leaf = Board.find_by_path(Board.find_by_path(root.buttons[0]['load_board']['id']).buttons[0]['load_board']['id'])
+      leaf.update_column(:public, false)
+      viewer = User.create
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(body: '', code: 0))
+      allow(Uploader).to receive(:check_existing_upload).and_return({})
+      res = BoardDownstreamButtonSet.generate_for(root.global_id, viewer.global_id)
+      expect(res[:success]).to eq(false)
+      set = BoardDownstreamButtonSet.find(set.id)
+      expect(set.data['button_count']).to eq(count)
+      expect(set.data['remote_paths'] || {}).to eq({})
+    end
+
     it "clears the call's scope when the build raises" do
       expect(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_raise(RuntimeError, 'boom')
       expect { BoardDownstreamButtonSet.update_for('1_1', true) }.to raise_error(RuntimeError, 'boom')

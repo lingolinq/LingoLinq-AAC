@@ -1503,6 +1503,23 @@ class LogSession < ApplicationRecord
     return result
   end
   
+  class ExtraDataUnavailable < StandardError; end
+  DELAYED_FOLLOW_ON_RETRIES = 6
+
+  # A delayed push whose session could not be downloaded keeps its stash (the push itself) and runs again in
+  # 10 minutes, at most DELAYED_FOLLOW_ON_RETRIES times; after that the stash stays (JobStash keeps rows 2 weeks).
+  def self.retry_delayed_follow_on_later(stash, error)
+    raise error unless stash
+    tries = (stash.data['load_retries'] || 0) + 1
+    if tries > DELAYED_FOLLOW_ON_RETRIES
+      Rails.logger.error("[LogSession] delayed push #{stash.global_id} not processed after #{tries - 1} retries: #{error.message}")
+      return
+    end
+    stash.data['load_retries'] = tries
+    stash.save
+    RemoteAction.create(path: stash.global_id, act_at: 10.minutes.from_now, action: 'retry_log_follow_on')
+  end
+
   def self.process_delayed_follow_on(params_data, non_user_params)
     params = params_data
     stash = nil
@@ -1548,11 +1565,16 @@ class LogSession < ApplicationRecord
     if params['events']
       params['events'] = valid_events
       if active_session && !non_user_params['imported']
-        ApplicationRecord.using(:master) do
-          # active_session.with_lock do
-            active_session.process(params, non_user_params)
-            active_session.check_for_merger
-          # end
+        begin
+          ApplicationRecord.using(:master) do
+            # active_session.with_lock do
+              active_session.process(params, non_user_params)
+              active_session.check_for_merger
+            # end
+          end
+        rescue ExtraDataUnavailable => e
+          # Nothing was saved; keep the push (its stash) and try again later.
+          return retry_delayed_follow_on_later(stash, e)
         end
       else
         session = self.process_new(params, non_user_params)
@@ -1764,6 +1786,8 @@ class LogSession < ApplicationRecord
     ApplicationRecord.using(:master) do
       # log.with_lock do
         log.assert_extra_data
+        # Merging moves events between logs and saves both; never with a log that failed to download.
+        return if log.extra_data_load_failed?
         cutoff = (log.user && log.user.log_session_duration) || User.default_log_session_duration
         matches = LogSession.where(log_type: 'session', user_id: log.user_id, author_id: log.author_id, device_id: log.device_id); matches.count
         mergers = []
@@ -1775,6 +1799,7 @@ class LogSession < ApplicationRecord
           next if merger.id == log.id || merger == log || stop_iterating
           # merger.with_lock do
             merger.assert_extra_data
+            next if merger.extra_data_load_failed?
             # always merge the newer log into the older log
             if log.id < merger.id
               ids = (log.data['events'] || []).map{|e| e['id'] }.compact
@@ -1921,11 +1946,15 @@ class LogSession < ApplicationRecord
         @goal_clustering_scheduled = true
       end
     else
-      ids = (self.data['events'] || []).map{|e| e['id'] }.max || 0
       ip_address = non_user_params[:ip_address]
       if params['events']
         self.assert_extra_data
+        # A log stored in S3 that cannot be downloaded must not be saved with only the new events: that save
+        # uploads over the stored copy. Stop before changing anything; the caller keeps the push and retries.
+        raise ExtraDataUnavailable, "log #{self.global_id} could not be downloaded" if self.extra_data_load_failed?
         self.data['events'] ||= []
+        # Read after the download: before it, a stored log has no events here and new ids restart at 1.
+        ids = (self.data['events'] || []).map{|e| e['id'] }.max || 0
 
         if self.user && (!self.id || self.created_at > 24.hours.ago)
           if ((self.user.settings || {})['preferences'] || {})['allow_log_reports']

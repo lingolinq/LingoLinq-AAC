@@ -4900,3 +4900,97 @@ describe LogSession, :type => :model do
     end
   end
 end
+
+describe LogSession, "when a stored log's download fails" do
+  # Production storage: spec_helper's own before hook resets it to nil for every example, so set it here.
+  before(:each) do
+    @prior_remote = ENV['REMOTE_EXTRA_DATA']
+    ENV['REMOTE_EXTRA_DATA'] = '1'
+    @store = {}
+    @fail_gets = false
+    @gets = 0
+    allow(Uploader).to receive(:remote_upload) { |path, local, *_| @store[path] = File.read(local); {path: path, uploaded: true} }
+    allow(Uploader).to receive(:signed_internal_url) { |u| u }
+    allow(Uploader).to receive(:remote_remove_later)
+    allow(Uploader).to receive(:remote_remove)
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      @gets += 1
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      @fail_gets ? OpenStruct.new(body: '', code: 0) : OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+  end
+  after(:each) { ENV['REMOTE_EXTRA_DATA'] = @prior_remote }
+
+  def word(label, ts, user)
+    {'type' => 'button', 'button' => {'label' => label, 'board' => {'id' => '1_1'}}, 'timestamp' => ts, 'user_id' => user.global_id}
+  end
+
+  # A session of 8 events, stored in S3 only.
+  def stored_log
+    u = User.create
+    d = Device.create(user: u)
+    now = Time.now.to_i
+    s = LogSession.process_new({'events' => (1..8).map { |i| word("word#{i}", now - 600 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    s.detach_extra_data(true)
+    s = LogSession.find(s.id)
+    expect(s.data['events']).to eq(nil)
+    [u, d, s]
+  end
+
+  def stored_labels(log)
+    log = LogSession.find(log.id)
+    log.assert_extra_data
+    (log.data['events'] || []).map { |e| e['button']['label'] }.sort
+  end
+
+  def append_while_downloads_fail(u, d, log)
+    @fail_gets = true
+    begin
+      log.process({'events' => [word('new', Time.now.to_i, u)]}, {:user => u, :author => u, :device => d})
+      log.detach_extra_data(true)
+    rescue LogSession::ExtraDataUnavailable
+    end
+    @fail_gets = false
+  end
+
+  it "keeps every stored event when an append cannot download the log (no job stash left)" do
+    u, d, log = stored_log
+    JobStash.where(log_session_id: log.id).delete_all
+    append_while_downloads_fail(u, d, log)
+    expect(stored_labels(log)).to eq((1..8).map { |i| "word#{i}" }.sort)
+  end
+
+  it "keeps every stored event when an append cannot download the log (job stash kept)" do
+    u, d, log = stored_log
+    append_while_downloads_fail(u, d, log)
+    expect(stored_labels(log)).to include('word1')
+  end
+
+  it "tries the download twice and logs the failure" do
+    u, d, log = stored_log
+    @fail_gets = true
+    @gets = 0
+    expect(Rails.logger).to receive(:warn).with(/download failed/).twice
+    log.assert_extra_data
+    expect(@gets).to eq(2)
+    expect(log.extra_data_load_failed?).to eq(true)
+  end
+
+  it "keeps a delayed push's input and tries it again later when the log cannot be downloaded" do
+    u, d, log = stored_log
+    log.update_column(:ended_at, 5.minutes.ago)
+    stash = JobStash.create(data: {'params' => {'events' => [word('new', Time.now.to_i, u)]}, 'non_user_params' => {'user_id' => u.global_id, 'author_id' => u.global_id, 'device_id' => d.global_id}})
+    @fail_gets = true
+    LogSession.process_delayed_follow_on(stash.global_id, nil)
+    @fail_gets = false
+    expect(JobStash.find_by(id: stash.id)).to_not eq(nil)
+    ra = RemoteAction.find_by(action: 'retry_log_follow_on', path: stash.global_id)
+    expect(ra).to_not eq(nil)
+    expect(stored_labels(log)).to eq((1..8).map { |i| "word#{i}" }.sort)
+    ra.update(act_at: 1.minute.ago)
+    RemoteAction.process_all
+    Worker.process_queues
+    expect(stored_labels(log)).to include('new', 'word1')
+    expect(JobStash.find_by(id: stash.id)).to eq(nil)
+  end
+end
