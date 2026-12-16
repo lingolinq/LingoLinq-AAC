@@ -98,7 +98,7 @@ app/components/button-preview.js|ember/require-super-in-lifecycle-hooks|14|3|1|0
 app/components/button-set.js|ember/no-runloop|339|9|2|5addc2170315
 app/components/button-settings.js|ember/no-runloop|1173|7|2|5addc2170315
 app/components/button-settings.js|ember/no-runloop|1275|11|2|5addc2170315
-app/components/button-settings.js|ember/no-runloop|1666|9|2|5addc2170315
+app/components/button-settings.js|ember/no-runloop|1667|9|2|5addc2170315
 app/components/button-settings.js|ember/no-runloop|236|9|2|5addc2170315
 app/components/button-settings.js|ember/no-runloop|773|5|2|5addc2170315
 app/components/button-settings.js|lingolinq/no-orphaned-action|1178|5|1|1031aa94a68d
@@ -684,9 +684,9 @@ app/routes/user/board-detail.js|ember/no-runloop|457|7|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|581|5|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|80|5|2|5addc2170315
 app/routes/user/board-detail.js|ember/no-runloop|98|5|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|49|5|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|79|7|2|5addc2170315
-app/routes/user/board-detail/edit.js|ember/no-runloop|80|7|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|82|5|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|112|7|2|5addc2170315
+app/routes/user/board-detail/edit.js|ember/no-runloop|113|7|2|5addc2170315
 app/routes/user/goal.js|ember/no-runloop|28|9|2|b7a9757b024f
 app/routes/user/home.js|ember/no-implicit-injections|48|18|2|b56779df9b9f
 app/routes/user/home.js|ember/no-implicit-injections|52|12|2|b56779df9b9f
