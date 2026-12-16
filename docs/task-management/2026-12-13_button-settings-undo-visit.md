@@ -369,6 +369,18 @@ the mutant run). Next: rerun with `--filter "/waits for the signed-in user|until
 util tests actually run), first green after the test correction, then the two helper mutants; then the emulator
 run asserting the notice never opens (F2), the device reruns, and an adversary review of the code.
 
+### Resumed 2026-12-16
+- `.eslint-todo`: Traci approved; only the four moved rows changed (ad64fae70). A full `lint:js:todo` also pruned
+  stale rows and added the device-settings.js warning, so that output was discarded. The gate now reports only the
+  device-settings.js:54 warning (not this branch's file; worktree artifact suspected, unverified).
+- Filter lesson: `--module "<exact name>"` selects a module reliably; the `/a|b/` regex form did not match the util
+  module even lower-cased.
+- Green: route module 8/8; util module 5/5 (includes the corrected null-notice test).
+- Helper mutants: observer ends on null fails "a null write does not end the wait"; no single-finish flag fails
+  "cancel ends it..." (second removeObserver throws). With the earlier three, all five mutants are caught.
+- Left: device-settings warning check on the main checkout, emulator run asserting the notice never opens (F2),
+  device reruns, adversary review of the code. Paused to save Traci's usage.
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
