@@ -211,6 +211,106 @@ Draft issue for the PR description.
 
 Remaining before the PR: adversary review of the fix code, learnings entry, /pr-preflight.
 
+## Unit 3: "Premium Membership Required" on a slow load (Traci, 2026-12-15: fix it in this PR)
+
+### Symptom
+Chrome on the Android emulator, premium synthetic user, opening `/<user>/board-detail/<board>/edit` directly (a load,
+not an in-app transition): "Premium Membership Required / This user's premium access has ended" appears and edit mode
+waits until it is closed. Same user and URL on desktop Chromium: no notice.
+
+### Fact sheet
+- (a) Where read: `check_for_needing_purchase` reads `this.get('sessionUser')` once, at its first line
+  (services/app-state.js:3074), and opens the notice when it is null OR really_expired OR modeling_only (:3080).
+  The edit route calls it from setupController (routes/user/board-detail/edit.js:55) and enters edit mode only in its
+  `.then`. CONFIRMED (code).
+- (b) Shapes of `sessionUser` at that read: (1) a loaded user; (2) null while signed in, with the user fetch in flight
+  (cold load: `global_transition` stores that fetch as `session_user_promise`, app-state.js:775-781, and
+  `refresh_session_user` sets `sessionUser` when it lands, :2288-2309; `find_user` from setup_controller is a second
+  writer, :471-544); (3) null while signed in with no fetch in flight or a failed one (offline, error); (4) null when
+  signed out. Writers: find_user, refresh_session_user, reset (:426), logout (:2150). CONFIRMED (code).
+- (c) That the emulator took the null branch: INFERRED by elimination, not observed. The user is premium
+  (`currently_premium` true on the emulator after the load) and desktop shows no notice, so really_expired and
+  modeling_only are false; null is the only branch left. Three probes to observe it directly failed (instrumentation,
+  not results) and were stopped under Rule 0.13. The red unit test below demonstrates the mechanism instead.
+- (c) Callers: about 25 (grep `check_for_needing_purchase`). Most run on a click after the app has loaded (shape 1);
+  the cold-load ones are route hooks: routes/application.js:204, user/index.js:31, user/board-detail/edit.js:55,
+  user/account.js:39, user/boards.js:98. CONFIRMED (grep), reachability of each on a cold load ASSUMED.
+
+### Proposal
+- **A (recommended): wait inside the check.** When `sessionUser` is null and the session is signed in, wait for the
+  fetch already in flight with the existing helper (`utils/session_user_wait.js wait_for_session_user`, as
+  routes/user/board-detail.js `_session_user_loaded` does), then judge the user it returns (or `sessionUser`). If the
+  wait ends with no user (timeout, failure, nothing in flight) or the session is signed out, behave exactly as today
+  (show the notice). Fixes every cold-load caller at the shared root.
+- **B: wait in the edit route only**, before calling the check. Smaller, but leaves the other cold-load route hooks
+  with the same defect.
+- Rejected: treating "no user yet" as premium. It would let an expired or modeling-only account past the gate
+  whenever its record is slow; modeling-only accounts are PREVENTED there (reject), not only reminded.
+- Timeout: the helper's default is 1200 ms (`DEFAULT_WAIT_MS`); the emulator's user load is slower than that is
+  unknown. routes/user.js uses 10000 ms offline. Proposal: 10000 ms, with no change of outcome on expiry (notice).
+- Risks: (1) a cold-load caller now waits up to the timeout before its notice or its action, only when the user has
+  not loaded; (2) the promise can resolve a different record than `sessionUser` if the session changes mid-wait
+  (logout); judge `sessionUser` after the wait, falling back to the resolved record only if it is still null;
+  (3) gating: the outcome for a really_expired or modeling_only user must be unchanged once known.
+- Open questions: does any caller depend on the check resolving synchronously in the same runloop (guided-tour.js:529
+  mentions the edit route's promise)? Is `session_user_promise` always set on a cold load (it is set only on
+  routeWillChange with no sessionUser)?
+
+### Red test (before the fix)
+Unit test of `check_for_needing_purchase` in services/app-state tests: session signed in, `sessionUser` null,
+`session_user_promise` resolving shortly with a premium user (and setting `sessionUser`): expect `{dialog: false}` and
+no `modal.open`. Fails today (opens the notice). Companions: the promise resolving with a modeling_only user rejects
+after the notice; with really_expired it resolves after the notice; signed out and no promise: notice as today.
+Mutation that must fail them: the current code (no wait).
+
+### Adversary review of the proposal (round 1, 2026-12-15) and what I verified
+- High, verified: the edit route's `.then` (routes/user/board-detail/edit.js:55-83) has no check that the person is
+  still on the editor. With a wait of up to 10 s in front of it, a late continuation sets `edit_mode` on a page they
+  left. Plan A blocked.
+- Medium, verified: fact (c) callers above is wrong. routes/application.js:204, user/index.js:31, user/account.js:39
+  and user/boards.js:98 are inside `actions:` handlers (taps after load). Only edit.js:55 runs during a load.
+  So the shared-root argument for A falls away.
+- Medium, verified: `wait_for_session_user` listens only to `session_user_promise`. `find_user` can set `sessionUser`
+  from the device copy while that fetch is still pending (refresh_session_user reloads first when the record is over
+  5 minutes old, models/base.js:44-52, app-state.js:2288-2309), so the wait can sit out its whole timeout with a user
+  already present.
+- Medium: the red test plan above passes with a plain fixed delay; it needs cases a delay cannot pass.
+- Low: check the session is the same signed-in one after the wait. Low: assert the notice's `reason`, not only that
+  it opened.
+- Separate root-cause question (not this PR): `refresh_session_user` withholds the device copy until the reload lands.
+
+### Revised proposal (plan B), for review round 2
+Change the edit route only; `check_for_needing_purchase` is untouched.
+1. In `setupController`, after the existing setup and before the check, if `appState.sessionUser` is null and the
+   session is signed in, wait for the FIRST of: `sessionUser` becoming non-null (observer on appState), the
+   `session_user_promise` settling (`wait_for_session_user`, which always resolves), or a timeout (default 10000 ms,
+   overridable on the route for tests). Cancel the observer and timer when the wait ends. If `sessionUser` is already
+   set, no wait: the call happens in the same runloop as today.
+2. After the wait: if the session is no longer signed in, or the route is no longer current for the same board
+   (an entry token bumped in `setupController` and `resetController`, plus `model` identity), do nothing.
+   Otherwise call `check_for_needing_purchase()` exactly as today; it re-reads `sessionUser` itself, so a still-null
+   user shows the notice as today (no gate weakened).
+3. In the check's `.then`, repeat the "still current, same board, same entry" guard before setting `edit_mode`
+   (a notice the person dismisses late must not switch a page they left).
+- Rejected: plan A (wait inside the shared check): the four other callers run after load and gain nothing; it
+  changes timing for about 25 tap handlers.
+- Rejected: treat "no user yet" as premium (lets expired / modeling-only accounts past while the record is slow).
+- Risks: the editor stays in view mode up to the timeout when the user record is slow; the grid_loading fallback
+  (edit.js:47-52) clears at 800 ms regardless. A leftover observer if cancel is missed (test asserts teardown).
+- Open questions: is 10000 ms right (offline wait in routes/user.js is 10000)? Does guided-tour.js:529 rely on
+  edit mode starting in the same runloop as setupController?
+
+### Red tests for plan B (before the fix), route unit tests
+1. sessionUser null, signed in, promise resolves later with a premium user: no notice, edit_mode set.
+2. sessionUser set mid-wait by another writer while the promise never settles: no notice, edit_mode set before the
+   timeout (a fixed delay shorter than the timeout cannot pass this and 3 together).
+3. Nothing ever arrives: after the timeout the notice opens with reason "combo2-true.no-user", as today.
+4. Signed out during the wait: no notice, no edit_mode.
+5. Route exited during the wait: no notice, no edit_mode. And exited while the notice is open: no edit_mode after.
+6. sessionUser already set (premium): no wait, same behaviour as today; modeling_only user: notice, no edit_mode.
+Mutants that must fail: no wait (today's code); wait without the observer (fails 2); wait without the route guard
+(fails 5); wait without the session check (fails 4).
+
 ## Unit 2: draft 5
 
 To be written after unit 1 is verified.
