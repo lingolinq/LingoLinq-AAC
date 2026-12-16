@@ -3082,10 +3082,23 @@ function apply_level_form(currentButton, newButton) {
 // own `translations`, app/models/board.rb).
 function carried_for_move(source, model, moved) {
   var extra = {};
-  apply_level_form(source, extra);
-  extra.level_modifications = emberGet(source, 'level_modifications');
+  // On a copy: the move can still be refused or cancelled, and the source button must keep its form for that.
+  var form = {level_modifications: JSON.parse(JSON.stringify(emberGet(source, 'level_modifications') || null))};
+  ['level_style', 'hidden_level', 'link_disabled_level', 'level_json', 'level_form_basis'].forEach(function(key) {
+    form[key] = emberGet(source, key);
+  });
+  apply_level_form(form, extra);
+  extra.level_modifications = form.level_modifications;
   var hash = emberGet(source, 'translations_hash');
-  if(!hash) {
+  if(hash) {
+    // Button Settings opens with an empty slot for every language of the board (components/button-settings.js
+    // translations_at_open); update_translations would fill each with this label, saving it as that language's word.
+    hash = Object.assign({}, hash);
+    Object.keys(hash).forEach(function(code) {
+      var entry = hash[code];
+      if(entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length === 0) { delete hash[code]; }
+    });
+  } else {
     var all = (model && emberGet(model, 'translations')) || {};
     hash = Object.assign({}, all[source.id] || all[String(source.id)] || {});
     delete hash.source_part_of_speech;
