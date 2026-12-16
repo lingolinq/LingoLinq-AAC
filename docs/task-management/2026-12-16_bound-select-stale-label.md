@@ -69,6 +69,27 @@ device; showing "All devices" there needs the same '' handling in `selectedItem`
 - Not click-tested: organization room/rooms, telemetry, copy board, evaluation jump, note templates, core words (they
   need an organization or a supervisee set up locally). The component tests cover the shared behaviour.
 
+## Tool dropdown in Button Settings (folded in at Traci's request, 2026-12-16)
+
+Two bugs, both CONFIRMED in a real render (`tests/integration/button-settings-tool-row-test.js`):
+
+1. **The Tool row never showed anything.** It required `user_integrations.content`, but the list is the plain array
+   `Utils.all_pages` resolves (`utils/misc.js:96-118`). Fix: `user_integrations_loaded` (an array check, last in
+   `components/button-settings.js` for the ESLint baseline); the template lists `user_integrations` directly and binds
+   `@selection={{this.integration_id}}`, which is what the handler saves (it showed `integration`, a record).
+2. **Choosing "Activate a connected tool" bounced back to "Speak" once the person's tools loaded.** With tools loaded
+   and no tool picked, `update_integration` set `model.integration` from undefined (a Button has no default) to null
+   (`components/button-settings.js:606-607`); that change re-ran `Button.updateAction` (`utils/button.js:86`), which
+   set the action back to talk and hid the section. The old dropdown label memory kept showing "Activate a connected
+   tool" over it. Fix: clear `model.integration` only when it holds something (same line).
+
+Tests: empty list shows "You haven't connected any tools yet"; two tools: the action stays a connected tool, the
+tools are listed by name and the pick stays shown. Red before each fix; the guard's test fails with the old line put
+back. The test returns the button from the modal service's `getSettingsFor` (the component reads settings there
+first) and stubs `contentGrabbers.clear`, because it skips the board and grabber setup a real button gets. Click-testing
+in the app could not open Button Settings from a script (three attempts), so the render test is the confirmation.
+Filter `/button-settings|bound-select|Contact page Clear/i`: 72 of 72.
+
 ## Learnings consulted
 
 - `learnings-archive/2026-09.md` "measure a slow test before touching its timeout" (BoundSelect integration tests
