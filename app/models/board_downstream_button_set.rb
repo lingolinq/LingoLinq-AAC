@@ -499,6 +499,9 @@ class BoardDownstreamButtonSet < ApplicationRecord
   # often its updated_at moved (tracking an upstream board touches every board below it,
   # UpstreamDownstream#touch_downstreams). A set built before the record existed, or without this board, falls back
   # to comparing times (board_changed_at: the board's updated_at read before this job's own tracking save).
+  # Accepted gap: a change the revision does not cover (a locale-only change, a key rename) no longer rebuilds the
+  # parent's set from this check; it shows the old key or locale until a revision in the set changes (old keys
+  # still resolve through OldKey).
   def self.changed_since_built?(source_set, board, board_changed_at)
     built = source_set.data['board_revisions']
     if built && built.key?(board.global_id)

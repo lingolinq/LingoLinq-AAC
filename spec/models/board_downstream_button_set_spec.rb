@@ -1956,6 +1956,56 @@ describe BoardDownstreamButtonSet, :type => :model do
       end
     end
 
+    # A board set that is not a copy: a grandchild's set reaches the root's set through its parent's source_id.
+    def edit_and_run(board, user, label)
+      buttons = board.buttons.map(&:dup)
+      buttons[0]['label'] = label
+      board.process({'buttons' => buttons}, {user: user})
+      builds = count_builds
+      begin
+        BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+        BoardDownstreamButtonSet.update_for(board.global_id, true)
+      ensure
+        BoardDownstreamButtonSet.last_scheduled_stamp = nil
+      end
+      builds
+    end
+
+    it "rebuilds an original (not copied) root's set from a grandchild's job after the grandchild was edited" do
+      user, copy = fresh_copy
+      root = copy.reload.parent_board
+      BoardDownstreamButtonSet.update_for(root.global_id, true)
+      folder = Board.find_by_path(root.buttons[0]['load_board']['id'])
+      leaf = Board.find_by_path(folder.buttons[0]['load_board']['id'])
+      expect(leaf.settings['copy_id']).to eq(nil)
+      travel 10.seconds do
+        builds = edit_and_run(Board.find(leaf.id), root.user, 'edited leaf')
+        expect(builds[root.id]).to eq(1)
+        expect(root.reload.board_downstream_button_set.buttons.map { |b| b['label'] }).to include('edited leaf')
+      end
+    end
+
+    it "uses the time comparison for a set built before it recorded board revisions" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      set = copy.reload.board_downstream_button_set_record
+      set.data.delete('board_revisions')
+      set.save
+      child, leaf = child_and_leaf(copy)
+      travel 10.seconds do
+        builds = count_builds
+        begin
+          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+          BoardDownstreamButtonSet.update_for(child.global_id, true)
+        ensure
+          BoardDownstreamButtonSet.last_scheduled_stamp = nil
+        end
+        expect(builds[copy.id]).to eq(0)
+        builds = edit_and_run(Board.find(child.id), user, 'edited child')
+        expect(builds[copy.id]).to eq(1)
+      end
+    end
+
     it "the first open of a library copy that is not liked tracks it without building every board's set inline" do
       user, copy = fresh_copy
       calls = 0
