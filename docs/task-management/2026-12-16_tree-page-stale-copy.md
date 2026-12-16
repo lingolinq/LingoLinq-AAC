@@ -82,12 +82,15 @@ a raw payload from Basic's record is new code with its own risks.
 **Candidate C (rejected): end every warm on a save by moving `_cache_generation`.** It would also cancel unrelated loads
 (the home set) and reset the confirmed revisions (`_clear_warm_state`, `:1282`).
 
-**Risks.** The store gets fewer pushes: a page's copy is no longer pushed when the cache kept a different copy. The board
-pages push the cached copy into the store on open (`routes/user/board-alt.js:44-45`, `routes/user/board-detail.js:145-146`),
-so what a page shows on open is unchanged. Existing tests that count pushes may need to be read, not edited.
+**Risks.** As first written: "the board pages push the cached copy into the store on open, so what a page shows on
+open is unchanged". WRONG for Modern (adversarial review of the fix, finding 1, re-checked): Modern takes its fast path
+only when the store already has a record with the board's key (`routes/user/board-detail.js:128-133`); the folder
+prefetch fills the cache alone, so a board it cached first would never reach the store and its first tap would load it
+again. Fixed: when the cache kept a different copy and the store has no record of the board, the cache's copy is pushed;
+an existing record is left alone (the pages re-push the cached copy on open, `board-detail.js:141-144`,
+`board-alt.js:44-45`).
 
-**Unresolved.** Whether anything reads a descendant's store record between a page's arrival and the board's open
-(answered by the existing tests' behaviour, not assumed).
+**Unresolved.** None left from the proposal; the store question above was answered by the review.
 
 **Tests (red first).**
 1. Basic save during a tree warm: a root-only entry, a warm started, the board invalidated while page 0 is on the way,
@@ -103,3 +106,32 @@ Mutation that must turn them red: remove the drop check from the shared helper (
 ## Log
 
 - 2026-12-16: fact sheet and proposal written before any code.
+- While writing test 4: state 8 (a saved board that was never cached records no drop). Added to the fix.
+- `prefetch_all` (`board_detail_cache.js` ~1079) stores answers with a bare `set` too, but nothing in `app/` calls it,
+  so it is left as is.
+- Verification (Node 22, test builds in the scratchpad, `--test-port 7391`):
+  - Fixed code, the test modules of every test file that imports the cache (one `--filter` regex over their module
+    names; `tests/utils/persistence-sync-test.js` only names the cache in comments, lines 6658-7628): 420 tests, 420 pass.
+  - develop's code with the new tests only: 5 fail on their first intended assertion, the 2 controls pass (red first).
+  - Mutants, each built and run alone: no drop check fails tests 1, 3, 4 and 5; pushing regardless of `kept` fails test
+    2 only; no name recording fails tests 1, 4 and 5 (the never-cached boards). Controls pass in every mutant.
+  - `node scripts/eslint-todo-gate.js`: new=0. The four pinned `ember/no-runloop` rows (lines 175, 268, 328, 936) did
+    not move.
+- Adversarial review of the fix (one reviewer, committed content only), each finding re-checked in code:
+  1. Medium, CONFIRMED: the push gate left Modern folder taps cold (above). Fixed in f779f1c6d. Test 2's zero-push
+     expectation encoded the regression, so it now asserts the older copy is never pushed; a new test covers the gap fill
+     and a record already in the store.
+  2. Low, CONFIRMED: no test for two sign-in passes sharing one `tree:` request, nor for a refusal drop, and the "nothing
+     stored" tests passed with a guard that skips everything. Added a joined-request test, a revoked-board test, and a
+     board on the same page that is still stored.
+  3. Low, PLAUSIBLE, not changed: eviction (`_bound_entries`, past 400 boards) counts as a drop, so a board evicted while
+     its page was on the way is skipped and fetched again by `_refresh_members`. Extra requests only, in very large sessions.
+  4. Low, not changed (narrow windows, follow-up): `force` stores outside this file are unguarded
+     (`controllers/user/board-detail.js:3029`, `:5812`; `utils/old_copy_gate.js:91, :116`). The claim above covers the
+     background paths in `board_detail_cache.js` only.
+  5. Low, pre-existing, out of scope (follow-up issue draft): `prefetch_linked` and `prefetch_boards` success handlers do
+     not check `generation`/`owner`, so an answer after an in-app sign-out can land in the next person's cache.
+- Trace to the read for each guard: `_store_answer` is the only place the five background paths call `cache.set` and
+  `_push_board_to_store`, and its `_dropped_since` check runs before both. `_dropped_at` is read only by
+  `_dropped_since`. `started` is read before the request is sent on every path (per page in `_warm_tree_pages`; on the
+  shared `tree:` request object, so a pass that joins it uses the same start).
