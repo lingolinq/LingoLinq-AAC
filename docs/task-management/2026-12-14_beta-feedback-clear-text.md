@@ -33,14 +33,17 @@ Found by the adversarial review and folded in (Rule 16, same root cause):
   flag, `:684`, `:699`, `:731`).
 - **Contact page** (`templates/contact.hbs`): Clear and a successful send set `message` to `''`
   (`controllers/contact.js` `reset`) but the box kept the text, so a second Send posted an empty message. Same fix.
-  Its `reset_on_load` observer resets only when name and email are both empty, so binding cannot wipe a draft of a
-  signed-in person.
+  Its `reset_on_load` observer ran the full `reset` when the account loaded with name and email still empty, which is
+  the cold load of `/contact` by a signed-in person; with the value bound that visibly emptied a message typed while
+  the account loaded (corrected after the adversarial review on #1566: an earlier version of this log said the binding
+  could not wipe a draft). It now fills only name and email (`controllers/contact.js:27-30`).
 - **Contact's message box is read-only while sending too** (found by the `/review-pr` pass on #1566, 2026-12-15): a
   successful send runs `reset` (`controllers/contact.js:83`), which now visibly empties the box, so text typed during
   the send would be erased unsent, as on the Beta form. `readonly={{this.disabled}}` (`disabled` is set for the send,
   `:76`, `:84`, `:88`).
 - **Record Note** (`components/record-note.hbs`): picking a template set `note` (what Save stores) but the box kept
-  the typed text. Same fix. Reachable only for organizations with note templates.
+  the typed text, so the saved note differed from what the supervisor saw. Same fix. Reachable for anyone in an
+  organization: every organization has three default templates (`app/models/organization.rb:947-960`).
 - About 40 other textareas still fill through content (`grep -P "<textarea[^>]*>\s*\{\{"`). The review found
   on-screen value changes in these two; the others were NOT checked one by one. Listed as a follow-up, not changed.
 
@@ -50,12 +53,20 @@ All red before the fix (checked by building with develop's three templates: thes
 (38 of 38 in the filter `/beta.feedback|record note templates|Contact page Clear/i`):
 
 - `tests/integration/components/beta-feedback-form-send-test.js`: "the text boxes are empty when the drawer is
-  opened after a send" (also checks the sent message carried both boxes' text, so a box bound to the wrong field
-  fails); "the text boxes cannot be typed in while the feedback is sending".
+  opened after a send" (fills the second box first and checks each box shows its own text, so a box bound to the
+  wrong field fails: checked by binding the second box to the main text); "the text boxes cannot be typed in while
+  the feedback is sending"; "the text boxes keep the text and can be typed in after a failed send".
 - `tests/integration/components/record-note-template-test.js` (new): picking a template after typing shows it.
 - `tests/acceptance/contact-clear-test.js` (new, imported in `tests/test-helper.js` per the acceptance README):
   Clear empties the message box; "the message box cannot be typed in while the message is sending" (holds the POST
-  open at the Mirage route; red without the lock, at the read-only check). With it, the filter runs 39 of 39.
+  open at the Mirage route; red without the lock, at the read-only check); "the message box keeps the text and can be
+  typed in after a failed send"; "the message typed before the account loads is kept when it loads" (red before the
+  `reset_on_load` change, at "the message is kept").
+- The two failed-send tests fail when the error branch no longer clears `disabled` (checked). With all of them, the
+  filter runs 42 of 42.
+- Follow-up, not changed (pre-existing, different cause, Rule 16): Contact's Recipient dropdown keeps showing the old
+  choice after Clear or a send, because `components/bound-select.js` remembers its label (`:68`, `:82-85`, `:342`),
+  so the form can show Technical Support while the message goes to general info.
 
 ## Learnings consulted
 

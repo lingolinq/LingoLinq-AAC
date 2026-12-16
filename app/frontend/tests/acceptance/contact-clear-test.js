@@ -1,6 +1,7 @@
 import { setupApplicationTest } from 'ember-qunit';
 import { setupMirage } from 'ember-cli-mirage/test-support';
-import { visit, click, fillIn, waitUntil } from '@ember/test-helpers';
+import { visit, click, fillIn, waitUntil, settled } from '@ember/test-helpers';
+import { Response } from 'miragejs';
 import RSVP from 'rsvp';
 import modal from 'frontend/utils/modal';
 
@@ -45,5 +46,36 @@ QUnit.module('Acceptance | Contact page Clear', function(hooks) {
     } finally {
       modal.success = realSuccess;
     }
+  });
+
+  // A failed send keeps the message and unlocks the box (review of #1566).
+  QUnit.test('the message box keeps the text and can be typed in after a failed send', async function(assert) {
+    assert.expect(2); // the assertions run inside try/finally, which restores modal.error
+    var realError = modal.error;
+    this.server.post('/messages', function() { return new Response(500, {}, { error: 'test failure' }); });
+    modal.error = function() { };
+    try {
+      await visit('/contact');
+      await fillIn('#contact_email', 'test.person@example.com');
+      await fillIn('#contact_message', 'A typed message.');
+      await click('.la-contact-form__actions .la-btn--primary'); // Send Message
+      await waitUntil(function() { return !document.querySelector('.la-contact-form__actions .la-btn--primary').disabled; }, { timeout: 2000 });
+      assert.dom('#contact_message').hasValue('A typed message.', 'the message is kept');
+      assert.false(document.querySelector('#contact_message').readOnly, 'the box can be typed in again');
+    } finally {
+      modal.error = realError;
+    }
+  });
+
+  // A signed-in person who opens /contact directly starts typing before their account loads; when it loads, the page
+  // fills in their name and email, and must not empty the message (adversarial review of #1566).
+  QUnit.test('the message typed before the account loads is kept when it loads', async function(assert) {
+    await visit('/contact');
+    await fillIn('#contact_message', 'A typed message.');
+    this.owner.lookup('service:app-state').set('currentUser', { name: 'Test Student', email: 'test.student@example.com' });
+    await settled();
+    assert.dom('#contact_name').hasValue('Test Student', 'the name is filled in');
+    assert.dom('#contact_email').hasValue('test.student@example.com', 'so is the email');
+    assert.dom('#contact_message').hasValue('A typed message.', 'the message is kept');
   });
 });
