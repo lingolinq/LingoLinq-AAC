@@ -117,6 +117,8 @@ describe SubscriptionMailer, :type => :mailer do
   end
   
   describe "new_subscription" do
+    restore_env_after_each('NEW_REGISTRATION_EMAIL', 'IPLOCATE_API_KEY')
+
     it "should generate the correct message" do
       ENV['NEW_REGISTRATION_EMAIL'] = "nobody@example.com"
       u = User.create(:settings => {'name' => 'fred', 'email' => 'fred@example.com'})
@@ -127,7 +129,18 @@ describe SubscriptionMailer, :type => :mailer do
       html = m.body.to_s
       expect(html).to match(/just updated their LingoLinq billing information/)
       expect(html).to match(/#{u.user_name}<\/a>/)
-    end  
+    end
+
+    # The staff alert must not send the subscriber's IP address to an outside geolocation service.
+    it "should not look up the subscriber's location from their IP address" do
+      ENV['NEW_REGISTRATION_EMAIL'] = "nobody@example.com"
+      ENV['IPLOCATE_API_KEY'] = 'testkey'
+      u = User.create(:settings => {'name' => 'fred', 'email' => 'fred@example.com'})
+      Device.create(:user => u, :settings => {'ip_address' => '203.0.113.10'})
+      expect(Typhoeus).not_to receive(:get)
+      m = SubscriptionMailer.new_subscription(u.global_id)
+      expect(m.body.to_s).to_not match(/Location:/)
+    end
   end
  
   describe "subscription_pause_failed" do
