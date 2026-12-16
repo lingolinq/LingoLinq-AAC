@@ -199,3 +199,64 @@ Follow-ups (not in this PR):
   so a board record loaded before the first-open build carries a different revision than the built set, and Find a
   Button may walk 60 boards in the browser in the first session (94-board starter). Pre-existing; needs a browser check
   on staging after deploy.
+
+## Follow-ups brought into this PR (Traci, 2026-12-16): findings before any fix
+
+Merged develop 1a18f3704 (clean). Probes are scratch, under `/tmp/claude-1000/s/598562773366/scratchpad/p8f1/` and
+`p8fix/`, transactional.
+
+**Correction.** The "revision label" cause written above (the cloner's copied `downstream_board_ids` hashing the
+originals) is WRONG. Logging the hash input of both tracking passes (`upstream_downstream.rb:143`): the first pass
+hashed ROOT, copy leaf, copy middle (all copies, no originals); the second hashed ROOT, the copy leaf under a DIFFERENT
+revision, copy middle. The real cause is F3 below.
+
+### F1. A fresh copy's first-open build downloads the root's set from S3 about 4 times per board (CONFIRMED)
+
+Probe `p8f1/probe_s3_spec.rb` (production storage: `REMOTE_EXTRA_DATA` on, fake in-memory S3, leaves with 6 buttons):
+
+| Boards | S3 GETs | Bytes | Time (test) |
+|---|---|---|---|
+| 10 | 37 | 0.50 MB | 2.9 s |
+| 26 | 101 | 4.34 MB | 7.2 s |
+| 49 | 193 | 16.4 MB | 13.4 s |
+
+Downloads grow with N, bytes with N squared. Sites (per child board):
+- `board_downstream_button_set.rb:505` (x2): `brd.board_downstream_button_set` twice to compare revisions;
+  `Board#board_downstream_button_set` always runs `assert_extra_data` (`board.rb:249`), which downloads.
+- `:510`: the same lookup again for the buttons step 1 needs.
+- `:95` via `:32`: the child's own `generate_defaults` reads `buttons`, which loads its source (the root's set) again.
+Extrapolation (ASSUMED): the 94-board starter, up to 60 buttons a board, is hundreds of MB downloaded and decrypted in
+one job; likely part of P18's memory pressure.
+
+### F2. A child's queued `:slow` job can rebuild the root's set (reviewer's probe; production reach PLAUSIBLE, low)
+
+When the root's set is built within 5 s after a child's job was queued, that job is not skipped by the guard, and step
+1's `do_update` (`:491`/`:505`, "source older than my set") rebuilds the root. Separate jobs, so part 2's per-call
+memory cannot help. Reach: the copy's `:slow` jobs are queued during the copy job and run after every `:priority` job
+(the other six library copies, the first open's build), so most run more than 5 s late; the last few children are the
+ones at risk.
+
+### F3. A copied board's revision changes on its first later save, with no content change (CONFIRMED)
+
+Probe `p8fix/probe_rev_spec.rb`: `Board.create` ends with 2 revision hashes and a plain save keeps the revision;
+`copy_for` ends with 1 hash, and a plain save changes the revision (`1c5576` -> `ef4661`). The revision hash includes
+`global_id` (`board.rb:972`), which is nil before the first insert (CONFIRMED: `Board.new.global_id` is nil). ASSUMED:
+a normal create gets a second hash from a second save in its create path; the set copier's leaves are saved once.
+Effect: the first-open build tracks the root with the leaves' first (no-id) revisions, the same build's tracking then
+saves the leaves (new revisions), so the root's `full_set_revision` no longer matches its new set; the next open sees a
+mismatch, gets no URL (`url_for` `:208`) and rebuilds; Find a Button meanwhile walks up to 60 boards in the browser.
+
+### Candidate fixes (for review before any code)
+
+- F1a: step 1's revision checks and pointer checks read the set record without downloading its buttons (a lookup
+  without `assert_extra_data`); download only where buttons are read. About 2 fewer GETs per child.
+- F1b: inside one outermost `update_for` call, download a set's S3 copy once (keyed by its S3 path and
+  `extra_data_revision`) and reuse it; freed when the call ends. Brings the root to about one download per call.
+  Risk: shared mutable arrays; a set re-uploaded within the call (key by revision).
+- F2a: step 1 rebuilds the source only if this board's content changed after the source was built (store
+  `data['built_at']` at step 3; compare with the board's latest revision time); sets without `built_at` keep today's
+  rule. Keeps edits reaching the root's set. Depends on F3 (a spurious revision change looks like an edit).
+- F3a: right after a board is first inserted, if its revision was computed without an id, recompute it with the id and
+  store it (`update_columns`, no callbacks), so a copy's revision is stable from creation. Only new boards change.
+- F3b (rejected for now): drop `global_id` from the revision hash. Every board's revision would change on its next
+  save, and every device would re-download those boards once.
