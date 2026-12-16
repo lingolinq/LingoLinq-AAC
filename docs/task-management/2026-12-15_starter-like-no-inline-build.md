@@ -260,3 +260,44 @@ mismatch, gets no URL (`url_for` `:208`) and rebuilds; Find a Button meanwhile w
   store it (`update_columns`, no callbacks), so a copy's revision is stable from creation. Only new boards change.
 - F3b (rejected for now): drop `global_id` from the revision hash. Every board's revision would change on its next
   save, and every device would re-download those boards once.
+
+## Review of the F1-F3 findings (2026-12-16) and what I verified
+
+Verified myself (CONFIRMED):
+- `buttons_starting_from` sets `depth` on the cached buttons in place (`board_downstream_button_set.rb:145-148`): a
+  shared cache must hand out copies.
+- F3's cause is two hash inputs that are not final at the first insert: `global_id` (nil) and `public` (nil on a copy,
+  `board_cloner.rb:138`; defaulted at `board.rb:989`, after the hash at `:972`). Not the cloner's downstream list.
+- Find a Button compares the set's revision with the BOARD RECORD's `full_set_revision` (`find-button.js:317`, `:322`,
+  `:330`); the client's set load reloads the set, never the board record (`buttonset.js:1312-1335`).
+- **Regression introduced by fix B** (probe `p8fix/probe_root_rev_spec.rb`, develop vs this branch, same tree):
+  develop: when the sign-up job ends the copy's root is TRACKED (`settings['full_set_revision']` "7dce7b24ef-3", the
+  board JSON serves that). Branch: not tracked; the board JSON serves `current_revision` (32 hex), which no built set
+  ever carries. The old like's inline build tracked the root; fix B removed the tracking with the build. So with fix B
+  alone, a new account's Find a Button would never match its set and walk 60 boards. Must be fixed in this PR.
+
+Reviewer's other results: F1 stands (floor is `:95` via `:32`, the child's own save); F1a would break set pointing in
+production (`has_buttons_defined?` false without the S3 body) -> dropped; F1b is the fix, with copies handed out and a
+key of set id + `extra_data_private_checksum`; F2 real but needs 2+ workers and an immediate open -> follow-up; F3's
+stale label appears only at the root's next tracking (about 72 h), cost one cheap rebuild.
+
+## Plan, second part (before code)
+
+- **T. Track the copy's root in the copy job, without building.** In `User#copy_board_to_library`, after
+  `copy_board_links`, run the new root's `track_downstream_boards!` with `Thread.current[:bulk_copy_in_progress]` on
+  (restored after), so the saves tracking makes defer their set builds to `:slow` (`board.rb:1302-1321`) as during the
+  copy. Restores develop's "tracked when the job ends" for the starter, without the cascade, and gives the other library
+  copies the same. Red test: after the sign-up job, `settings['full_set_revision']` present and the board JSON serves
+  it; and after the first open's build, the set's revision equals the board JSON's.
+- **F3a. A new board's revision is final from its first insert.** Extract the revision hash (`board.rb:972`) into one
+  method; in an after_create, recompute it (id and public now final) and, if it differs, write `current_revision` with
+  `update_columns` (no callbacks; settings untouched, per the reviewer's probe). The in-memory `revision_hashes` gets the
+  same value, so a later save with no change appends nothing new to `current_revision`. Red test: a `copy_for` copy and a
+  set copier leaf keep their revision across a plain save; the set built at the first open still matches after the
+  root's next tracking.
+- **F1b. One S3 download per set per build.** In `BoardDownstreamButtonSet`, `assert_extra_data` consults a cache that
+  exists only inside the outermost `update_for` call (the `BUILT_IN_CALL` scope), keyed by set id +
+  `extra_data_private_checksum`, holding the decrypted buttons and handing each caller a copy (`map(&:dup)`). Red test
+  with production storage (`REMOTE_EXTRA_DATA`, fake S3): GETs during a 26-board first open at most a small constant.
+- Follow-ups, not here: F2; `board.rb:1292` downloads a board's whole set on every post-processed save only to check it
+  exists; `extra_data.rb:253-255` 3 s timeout with `rescue nil`.
