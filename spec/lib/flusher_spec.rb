@@ -638,6 +638,32 @@ describe Flusher do
       expect(ContactMessage.find_by(id: m.id)).to eq(nil)
     end
 
+    # Every row is decrypted to find the sender, and a row can carry a screenshot of up to 2.2M
+    # base64 characters (ContactMessage#process_params), so a default 1000-row batch could exhaust
+    # the worker's memory and stall every pending deletion. Small batches bound that.
+    it "should read messages in small batches" do
+      u = User.create
+      expect(ContactMessage).to receive(:find_each).with(batch_size: Flusher::CONTACT_MESSAGE_SWEEP_BATCH).and_call_original
+      Flusher.flush_user_contact_messages(u)
+      expect(Flusher::CONTACT_MESSAGE_SWEEP_BATCH).to be <= 50
+    end
+
+    it "should remove the user's messages in every batch and keep the others" do
+      stub_const('Flusher::CONTACT_MESSAGE_SWEEP_BATCH', 1)
+      u = User.create
+      other = User.create(settings: {'name' => 'Other Tester', 'email' => 'other-tester@example.com'})
+      # Two of the user's rows back to back, then another person's: paging that skipped a row after
+      # a deletion (OFFSET instead of the primary-key cursor find_each uses) would leave one behind.
+      first = beta_feedback_from(u)
+      second = beta_feedback_from(u)
+      theirs = beta_feedback_from(other)
+      [first, second, theirs].each { |m| expect(m.id).to_not eq(nil) }
+      Flusher.flush_user_contact_messages(u)
+      expect(ContactMessage.find_by(id: first.id)).to eq(nil)
+      expect(ContactMessage.find_by(id: second.id)).to eq(nil)
+      expect(ContactMessage.find_by(id: theirs.id)).to_not eq(nil)
+    end
+
     it "should keep messages other people sent" do
       u = User.create
       other = User.create(settings: {'name' => 'Other Tester', 'email' => 'other-tester@example.com'})

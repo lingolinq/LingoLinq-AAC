@@ -49,6 +49,28 @@ record change is a records PR, not an edit here. Two cases still touch this repo
   register hashes the same files and goes red when this PR merges, so it needs a **paired records PR**
   that refreshes the same rows. List the refreshed rows in this PR's body so the records PR can
   match them. An attested row is a stop: `/re-attest-record`.
+- **A PR here that moves a line the capability ledger cites.** `capability-check.rb --check`
+  compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
+  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<merge-base>` the
+  PR's merge base (`git merge-base HEAD origin/<base branch>`), the row may move only when both hold:
+  - the snippet occurs on exactly one line of the BASE file (substring match, as the check does).
+    Read it from the ledger by row id rather than pasting it, since a snippet can contain quotes;
+    this prints `1`, and refuses a missing or invalid merge base:
+    ```
+    ruby -rjson -ropen3 -e 'abort("usage: <row-id> <merge-base>, both required") unless ARGV.size == 2 && !ARGV[0].empty? && !ARGV[1].empty?; _, ok = Open3.capture2e("git", "rev-parse", "--verify", "--quiet", "#{ARGV[1]}^{commit}"); abort("not a commit: #{ARGV[1]}") unless ok.success?; row = JSON.parse(File.read("audit-reports/CAPABILITY-LEDGER.json"))["capabilities"].find { |c| c["id"] == ARGV[0] }; e = row && row["currentEvidence"]; abort("no ledger evidence for row #{ARGV[0]}") unless e && e["file"] && e["snippet"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <merge-base>
+    ```
+  - the cited line survives unchanged: in `git diff <merge-base> -- <file>` it is never a `-` line.
+
+  Then take its new number from the diff's offset, move only that row's `line` in
+  `audit-reports/CAPABILITY-LEDGER.json`, run `ruby scripts/capability-check.rb --render`, and run
+  `scripts/regenerate-register.sh` to refresh the unattested `contentHash` of the render's register
+  row. That rewrites four frozen files: the ledger JSON, `docs/legal/CAPABILITY_LEDGER.md`,
+  `audit-reports/DOCUMENT-REGISTER.json` and `audit-reports/DOCUMENT-REGISTER.md`. Never change a
+  `snippet` or a `status` here. If either condition fails, stop and ask Scot instead: a snippet with
+  a second copy would turn the check green on the copy after the cited code was removed, and an
+  edited or removed line means the capability claim changed, which the frozen ledger here still
+  fails and only he can approve along with the records PR. The records ledger cites the same lines,
+  so list the moved rows in this PR's body for the paired records PR.
 - **A PR here that changes something a compliance record claims** (a control, a data flow, a
   retention period, a subprocessor). It needs a paired records PR that updates the claim; link it in
   this PR's body, or list the record as a known-stale follow-up.

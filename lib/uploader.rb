@@ -787,7 +787,12 @@ module Uploader
   # SigV2 policy (AWSAccessKeyId + HMAC-SHA1) can't satisfy buckets that require
   # SSE-KMS ("Requests specifying Server Side Encryption with AWS KMS managed
   # keys require AWS Signature Version 4") -- see LL-705b10bcd7.
-  def self.remote_upload_params(remote_path, content_type, max_bytes: CONTENT_LENGTH_RANGE, private_upload: false)
+  # Stored on a write that is its key's final copy (a picture's, see Uploadable#remote_upload_params),
+  # so browsers and the CDN keep it for a year without asking again. S3 keeps it with the object: an
+  # object written with it must never be rewritten in place, or devices keep the old bytes for a year.
+  IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+  def self.remote_upload_params(remote_path, content_type, max_bytes: CONTENT_LENGTH_RANGE, private_upload: false, immutable: false)
     config = remote_upload_config
     use_acl = !private_upload && !ENV['UPLOADS_S3_NO_ACL'].to_s.match(/\A(1|true|yes)\z/i)
 
@@ -799,6 +804,7 @@ module Uploader
       signature_expiration: S3_EXPIRATION_TIME.seconds.from_now
     }
     post_options[:acl] = 'public-read' if use_acl
+    post_options[:cache_control] = IMMUTABLE_CACHE_CONTROL if immutable
     # TODO: for pdfs, post_options[:content_disposition] = 'inline'
 
     post = Aws::S3::PresignedPost.new(

@@ -38,9 +38,9 @@ module Supervising
     UserLink.links_for(self).select{|l| l['type'] == 'supervisor' && l['user_id'] == self.global_id }
   end
   
-  def supervisor_for?(user)
+  def supervisor_for?(user, include_admin_managers=true)
     user.supervisor_user_ids.include?(self.global_id) ||
-      Organization.manager_for?(self, user) ||
+      Organization.manager_for?(self, user, include_admin_managers) ||
       supervisor_relationship_active_as_supervisor?(user)
   end
 

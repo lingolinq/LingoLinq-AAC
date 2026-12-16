@@ -1209,6 +1209,30 @@ export default {
     return _check_revisions(user, opts);
   },
 
+  // fn(ids) after a revisions answer that dropped boards because they changed on the server (stage E: the board pages
+  // update the one on screen). Returns the unsubscribe function. See _notify_changed at the end of this file.
+  on_changed: function(fn) {
+    return _on_changed(fn);
+  },
+
+  // How long ago the last successful revisions answer arrived, in ms; Infinity when there has been none (or after
+  // sign-out). The board routes check again before serving a cached copy when this is past the gap (stage E).
+  revisions_answer_age: function() {
+    return _revisions_checked_at ? Math.max(0, _now() - _revisions_checked_at) : Infinity;
+  },
+
+  // The current gap between background revisions checks (2 minutes, 4 on Data Saver or 2G).
+  revisions_gap: function() {
+    return _revisions_gap_ms();
+  },
+
+  // How long ago the cached copy of this board was fetched, in ms; Infinity when there is none. A copy fetched after the
+  // last revisions answer is at least as current as that answer, so the board routes do not wait for one (stage E).
+  copy_age: function(key_or_id) {
+    var entry = _lookup(key_or_id);
+    return entry ? Math.max(0, _now() - entry.fetched_at) : Infinity;
+  },
+
   // Whether every board of the set under this top board is cached and usable; see _load_set.
   set_loaded: function(key) {
     return _set_loaded(key);
@@ -1364,9 +1388,12 @@ function _invalidate_board(ref) {
    same buttons. A board whose revision changed is dropped, so the next open fetches it. Boards the server did not
    report, and copies with no revision, keep the 5-minute rule. One answer replaces the last; a failed check keeps
    it. clear() (sign-out) empties it through _clear_warm_state, and an answer that arrives after that is ignored. */
-// A check every 4 minutes at most while boards are opened, so an active session renews before a confirmation lapses
-// (TTL_MS after the last successful check: never staler than the 5-minute rule); a minute after a failed one.
-var REVISIONS_CHECK_GAP_MS = TTL_MS - 60 * 1000;
+// A check every 2 minutes at most while boards are opened (Traci, 2026-12-12), so a board changed on another device is
+// noticed within about 2 minutes, and an active session renews before a confirmation lapses (TTL_MS after the last
+// successful check: never staler than the 5-minute rule); every 4 minutes on Data Saver or 2G (_revisions_gap_ms, end of
+// this file); a minute after a failed one.
+var REVISIONS_CHECK_GAP_MS = 2 * 60 * 1000;
+var REVISIONS_CHECK_GAP_CONSTRAINED_MS = 4 * 60 * 1000;
 var REVISIONS_RETRY_MS = 60 * 1000;
 var _revisions_next_at = 0;
 var _confirmed_revisions = {};
@@ -1390,7 +1417,7 @@ function _check_revisions(user, opts) {
   if (!user_id || !_is_online()) { return RSVP.resolve({ checked: false, dropped: [] }); }
   if (_revisions_check) { return _revisions_check; }
   var reconnecting = !!(opts.reconnect && _revisions_reconnect_armed);
-  if (!opts.force && !reconnecting && _now() < _revisions_next_at && _revisions_next_at - _now() <= REVISIONS_CHECK_GAP_MS) { return RSVP.resolve({ checked: false, dropped: [] }); } // a wait longer than the gap means the clock moved back
+  if (!opts.force && !reconnecting && _now() < _revisions_next_at && _revisions_next_at - _now() <= REVISIONS_CHECK_GAP_CONSTRAINED_MS) { return RSVP.resolve({ checked: false, dropped: [] }); } // a wait longer than the gap means the clock moved back
   if (reconnecting) { _revisions_reconnect_armed = false; }
   var owner = LingoLinq.appState;
   var generation = _cache_generation;
@@ -1413,7 +1440,8 @@ function _check_revisions(user, opts) {
     if (wrapped && Array.isArray(res.revoked_ids)) { res.revoked_ids.forEach(function(rid) { _drop_refused_board(rid, null); }); }
     _confirmed_revisions = revisions;
     _revisions_checked_at = _now();
-    _revisions_next_at = _now() + REVISIONS_CHECK_GAP_MS; _revisions_reconnect_armed = false; _revisions_last_failed = false;
+    _revisions_next_at = _now() + _revisions_gap_ms(); _revisions_reconnect_armed = false; _revisions_last_failed = false;
+    if (dropped.length) { _notify_changed(dropped); } // the board pages redraw a board on screen that changed (stage E)
     return { checked: true, dropped: dropped };
   }, function(err) {
     // A failed check confirms nothing new and does not extend the last answer; try again in a minute, not on every open.
@@ -1680,5 +1708,24 @@ function _mark_old_records(entry) {
       if (same) { r.set('served_stale', true); }
     });
   } catch (e) { /* best effort: the age mark and the server conflict follow-up still apply */ }
+}
+
+// Stage E (docs/task-management/2026-12-12_board-freshness-root-first.md). Listeners for boards a revisions answer proved
+// changed, and the check gap. Placed last so the lint baseline rows above keep their lines.
+var _changed_listeners = [];
+function _on_changed(fn) {
+  _changed_listeners.push(fn);
+  return function() { _changed_listeners = _changed_listeners.filter(function(f) { return f !== fn; }); };
+}
+function _notify_changed(ids) {
+  _changed_listeners.slice().forEach(function(fn) {
+    try { fn(ids.slice()); } catch (e) { /* one listener's failure must not stop the others or the check */ }
+  });
+}
+// Data Saver or a 2G-like connection doubles the gap (capabilities.constrained_connection, from #1538).
+function _revisions_gap_ms() {
+  var constrained = false;
+  try { constrained = !!(capabilities && typeof capabilities.constrained_connection === 'function' && capabilities.constrained_connection()); } catch (e) { constrained = false; }
+  return constrained ? REVISIONS_CHECK_GAP_CONSTRAINED_MS : REVISIONS_CHECK_GAP_MS;
 }
 import speculative_pictures from './speculative_pictures'; // at the end, like the imports above, so the lint baseline rows keep their lines
