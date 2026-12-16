@@ -2,6 +2,7 @@ import Route from '@ember/routing/route';
 import { later as runLater } from '@ember/runloop';
 import { inject as service } from '@ember/service';
 import boardDetailCache from '../../../utils/board_detail_cache';
+import { wait_until_session_user } from '../../../utils/session_user_wait';
 
 function scrollAllToTop() {
   window.scrollTo(0, 0);
@@ -17,9 +18,41 @@ export default Route.extend({
   router: service(),
   appState: service('app-state'),
   stashes: service('stashes'),
+  session: service('session'),
+
+  // How long opening the editor by its address waits for the signed-in user before the premium
+  // check in setupController runs without one. The same limit as the offline wait in routes/user.js.
+  session_user_wait_ms: 10000,
 
   model: function() {
     return this.modelFor('user.board-detail');
+  },
+
+  // On a load, `sessionUser` is still arriving when this route is set up, and the premium check
+  // (services/app-state.js check_for_needing_purchase) shows "Premium Membership Required" when there
+  // is no user. Wait here, before anything is set up: Ember keeps the loading page up meanwhile and
+  // drops this transition if the person goes elsewhere. The check itself is unchanged, so an expired
+  // or modeling-only user, or no user by the limit, gets the same outcome as before.
+  afterModel: function() {
+    this._stop_session_user_wait();
+    if(this.appState.get('sessionUser') || !this.session.get('isAuthenticated')) { return; }
+    var _this = this;
+    var wait = wait_until_session_user(this.appState, {timeout: this.session_user_wait_ms});
+    this._session_user_wait = wait;
+    return wait.promise.then(function() {
+      if(_this._session_user_wait === wait) { _this._session_user_wait = null; }
+    });
+  },
+
+  _stop_session_user_wait: function() {
+    var wait = this._session_user_wait;
+    this._session_user_wait = null;
+    if(wait) { wait.cancel(); }
+  },
+
+  willDestroy: function() {
+    this._stop_session_user_wait();
+    this._super(...arguments);
   },
 
   setupController: function(controller, model) {
