@@ -549,10 +549,11 @@ class BoardDownstreamButtonSet < ApplicationRecord
       set.data['source_id'] = nil if set.data['source_id'] == set.global_id
       return set if built_in_this_call?(set, board)
       # Don't re-update if you've updated more recently than when this
-      # job was scheduled. Only a set that was BUILT counts (it has a revision): a set this job just created, or one
-      # left empty, is newer than the job only because it was just created, and skipping it left it empty (a copy's
-      # queued jobs running late after its first open left every sub-board's set empty).
-      return if self.last_scheduled_stamp && set.data['full_set_revision'] && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
+      # job was scheduled. Except a set THIS job just created: it is newer than the job only because it was just
+      # created, and skipping it left it empty (a copy's queued jobs running late after its first open left every
+      # sub-board's set empty). A set another job created after this one was queued is still skipped (that build may
+      # still be running).
+      return if self.last_scheduled_stamp && !set.previously_new_record? && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
       
       set.data['full_set_revision'] = board.full_set_revision
       existing_board_ids = (set.data || {})['linked_board_ids'] || []

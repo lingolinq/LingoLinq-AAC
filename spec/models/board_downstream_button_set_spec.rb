@@ -1924,9 +1924,10 @@ describe BoardDownstreamButtonSet, :type => :model do
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
       child, leaf = child_and_leaf(copy)
       builds = count_builds
-      [child, leaf].each do |b|
+      # Queued now, and queued a minute ago (a late job passes the "built since queued?" check).
+      [[child, 0], [leaf, 0], [child, 60], [leaf, 60]].each do |b, late|
         begin
-          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i - late
           BoardDownstreamButtonSet.update_for(b.global_id, true)
         ensure
           BoardDownstreamButtonSet.last_scheduled_stamp = nil
@@ -2032,6 +2033,20 @@ describe BoardDownstreamButtonSet, :type => :model do
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
       expect(builds[copy.id]).to eq(1)
       expect(calls).to eq(1)
+    end
+
+    it "still skips a set another job created after this job was queued, while that build runs" do
+      user, copy = fresh_copy
+      child, leaf = child_and_leaf(copy)
+      BoardDownstreamButtonSet.create(board_id: child.id, user_id: nil)
+      builds = count_builds
+      begin
+        BoardDownstreamButtonSet.last_scheduled_stamp = 60.seconds.ago.to_i
+        BoardDownstreamButtonSet.update_for(child.global_id, true)
+      ensure
+        BoardDownstreamButtonSet.last_scheduled_stamp = nil
+      end
+      expect(builds.values.sum).to eq(0)
     end
 
     it "gives every sub-board a set pointing to the root's when the copy's queued jobs run a minute after the first open" do
