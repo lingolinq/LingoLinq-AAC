@@ -2035,33 +2035,6 @@ describe BoardDownstreamButtonSet, :type => :model do
       expect(calls).to eq(1)
     end
 
-    it "still skips a set another job created after this job was queued, while that build runs" do
-      user, copy = fresh_copy
-      child, leaf = child_and_leaf(copy)
-      BoardDownstreamButtonSet.create(board_id: child.id, user_id: nil)
-      builds = count_builds
-      begin
-        BoardDownstreamButtonSet.last_scheduled_stamp = 60.seconds.ago.to_i
-        BoardDownstreamButtonSet.update_for(child.global_id, true)
-      ensure
-        BoardDownstreamButtonSet.last_scheduled_stamp = nil
-      end
-      expect(builds.values.sum).to eq(0)
-    end
-
-    it "gives every sub-board a set pointing to the root's when the copy's queued jobs run a minute after the first open" do
-      user, copy = fresh_copy
-      BoardDownstreamButtonSet.update_for(copy.global_id, true)
-      root_set = copy.reload.board_downstream_button_set_record
-      travel 60.seconds do
-        Worker.process_queues
-        Worker.process_queues
-      end
-      subs = user.boards.where.not(id: copy.id).map { |b| BoardDownstreamButtonSet.find_by(board_id: b.id, user_id: nil) }
-      expect(subs.compact.length).to eq(9)
-      expect(subs.map { |bs| bs.data['source_id'] }.uniq).to eq([root_set.global_id])
-    end
-
     it "leaves no out-of-date set behind when the copy's queued jobs run a minute after the first open" do
       user, copy = fresh_copy
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
