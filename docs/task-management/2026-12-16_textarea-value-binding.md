@@ -38,8 +38,15 @@ Not changed:
 
 ## Fix
 
-To be filled in.
+`value={{...}}` on the seven boxes above, keeping each one's input (or keyup) handler. Template lint clean.
+The reply box is also read-only while a reply sends (`readonly={{this.reply_status.loading}}`), as #1566 did for
+Contact and Beta feedback: a successful send now visibly clears it, so text typed during the send would otherwise be
+erased unsent. A failed send sets `reply_status` to `{error: true}`, which unlocks it with the text kept
+(`controllers/utterance.js:178-190`).
 
 ## Tests
 
-To be filled in.
+- `tests/integration/components/generate-board-labels-test.js` (new): typed labels, then "Suggest labels"; the box
+  shows the generated labels. Red with the old binding (showed "typed first").
+- The other forms were not given a test each, to keep usage down: the change is the same one-attribute binding #1566
+  tested on three forms. Not click-tested.
