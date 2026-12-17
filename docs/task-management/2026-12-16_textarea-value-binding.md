@@ -52,7 +52,11 @@ erased unsent. A failed send sets `reply_status` to `{error: true}`, which unloc
 
 - `tests/integration/components/generate-board-labels-test.js` (new): typed labels, then "Suggest labels"; the box
   shows the generated labels, and the description box the generated description. Red with the old labels binding
-  (showed "typed first"); green with the fix.
+  (showed "typed first") and with the old description binding (at "and the generated description"); green with the
+  fix.
+- A Note Templates test (pick A, type, pick B, the box shows B's text) was red on the old binding at the intended
+  assertion and green alone with the fix, but failed every time it ran after the Generate board test (no options
+  found when picking a template; cause not found). Dropped rather than shipped order-dependent.
 - The other forms were not given a test each, to keep usage down: the change is the same one-attribute binding #1566
   tested on three forms. Not click-tested.
 
