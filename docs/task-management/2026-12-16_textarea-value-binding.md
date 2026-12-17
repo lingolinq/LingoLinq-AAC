@@ -25,11 +25,15 @@ Need fixing (the box is on screen when code sets the value, and the person may h
 - Evaluation, AI narrative (`components/eval-comprehensive-runner.hbs:111`): generating again replaces it
   (`eval-comprehensive-runner.js:413`).
 - Shared sentence reply (`templates/utterance.hbs:98`): Clear and a successful send empty `message`
-  (`controllers/utterance.js:173`, `:187`); the box kept the text, so a second Send went out empty (as Contact did).
-- Admin email templates, HTML and plain text (`templates/system-settings/email-edit.hbs:52`, `:58`): loading a
-  template sets both (`controllers/system-settings/email-edit.js:116-128`).
+  (`controllers/utterance.js:173`, `:187`); the box kept the text, so a second Send did nothing (`reply` returns on an
+  empty message, `:177`), and typing more sent the old text again with the new words (corrected after review).
+- Note Templates contents (`components/note-templates.hbs:27`), missed by the scan and found by the adversarial review:
+  it shows `current_template.text`, a computed of the picked template (`note-templates.js:63`), so editing template A
+  and then picking B (or Add New, `:98`, `:103`) kept A's text in the box, and the next keystroke wrote it into B.
 
 Not changed:
+- Admin email templates: loading a template first swaps the form for "Loading..." (`email-edit.js:112-117`,
+  `.hbs:7`), so the boxes are rebuilt with the loaded text (first included, reverted after the adversarial review).
 - Button Settings inflection rules and level JSON: refreshed only while the dialog opens (`button-settings.js:193`,
   `:245`), before anyone types.
 - New goal description: filled only on save when empty.
@@ -38,7 +42,7 @@ Not changed:
 
 ## Fix
 
-`value={{...}}` on the seven boxes above, keeping each one's input (or keyup) handler. Template lint clean.
+`value={{...}}` on the six boxes above, keeping each one's input (or keyup) handler. Template lint clean.
 The reply box is also read-only while a reply sends (`readonly={{this.reply_status.loading}}`), as #1566 did for
 Contact and Beta feedback: a successful send now visibly clears it, so text typed during the send would otherwise be
 erased unsent. A failed send sets `reply_status` to `{error: true}`, which unlocks it with the text kept
@@ -47,6 +51,18 @@ erased unsent. A failed send sets `reply_status` to `{error: true}`, which unloc
 ## Tests
 
 - `tests/integration/components/generate-board-labels-test.js` (new): typed labels, then "Suggest labels"; the box
-  shows the generated labels. Red with the old binding (showed "typed first").
+  shows the generated labels, and the description box the generated description. Red with the old labels binding
+  (showed "typed first"); green with the fix.
 - The other forms were not given a test each, to keep usage down: the change is the same one-attribute binding #1566
   tested on three forms. Not click-tested.
+
+## Adversarial review (faf4f9b93): ship with follow-ups
+
+Fixed: the missed Note Templates box (Medium), the unneeded email-edit change (reverted), the reply wording, and the
+missing description check. Not changed, follow-ups:
+- Text typed while an AI request runs (focus words, generate board, narrative Regenerate) is replaced when it returns;
+  those boxes could be read-only while busy. Before this fix the reverse happened silently.
+- Pre-existing: the narrative box listens for keyup, so a paste or dictation is not saved until the next key press,
+  and emptying the box hides it (`eval-comprehensive-runner.hbs:110`).
+- PLAUSIBLE, not checked: the goal page's previous/next links may keep an edited description box (`goals/goal.hbs:119`).
+- No test for the focus words, narrative, reply or Note Templates boxes (same binding as tested); not click-tested.

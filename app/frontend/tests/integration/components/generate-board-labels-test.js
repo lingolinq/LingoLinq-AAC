@@ -9,7 +9,7 @@ import { hbs } from 'ember-cli-htmlbars';
 module('Integration | Component | generate-board labels', function(hooks) {
   setupRenderingTest(hooks);
 
-  test('generated labels replace typed ones in the box', async function(assert) {
+  test('generated labels and description replace typed ones in their boxes', async function(assert) {
     var persistence = this.owner.lookup('service:persistence');
     var realAjax = persistence.ajax;
     persistence.ajax = function() { return RSVP.resolve({ labels: 'apple, banana', description: 'Fruit words.' }); };
@@ -17,8 +17,10 @@ module('Integration | Component | generate-board labels', function(hooks) {
       await render(hbs`<GenerateBoard />`);
       await fillIn('#generate_board_prompt', 'Fruit for snack time');
       await fillIn('#generate_board_labels', 'typed first');
+      await fillIn('#generate_board_description', 'typed description');
       await click('button.la-btn--ghost'); // "Suggest labels" (generate-board.hbs:86), the first ghost button
       assert.dom('#generate_board_labels').hasValue('apple, banana', 'the box shows the generated labels');
+      assert.dom('#generate_board_description').hasValue('Fruit words.', 'and the generated description');
     } finally {
       persistence.ajax = realAjax;
     }
