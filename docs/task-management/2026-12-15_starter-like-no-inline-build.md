@@ -8,7 +8,7 @@ inline in the job).
 ## Problem
 
 A new account's starter copy job (`Progress.perform_action` -> `User#copy_board_to_library` with `like_copy`) ran
-for 464 to 635 s on staging and production, although the copy itself took about 10 s. The rest was one save: the
+for 538 to 547 s on staging and 464 to 556 s on production, although the copy itself took about 10 s. The rest was one save: the
 like (`like_library_copy!` -> `Board#star!` -> `save`). The copy's button set was still queued on `:slow` (one worker,
 busy with this job), so `post_process` asked for it to be built inline after commit (`board.rb:1325`,
 `build_missing_buttonset`). That build tracks the set, which saves each child, and each child save builds its own
