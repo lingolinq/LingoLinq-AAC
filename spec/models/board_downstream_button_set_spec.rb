@@ -1985,6 +1985,24 @@ describe BoardDownstreamButtonSet, :type => :model do
       end
     end
 
+    it "does not rebuild an original (not copied) root's set from a grandchild's job when nothing changed" do
+      user, copy = fresh_copy
+      root = copy.reload.parent_board
+      BoardDownstreamButtonSet.update_for(root.global_id, true)
+      folder = Board.find_by_path(root.buttons[0]['load_board']['id'])
+      leaf = Board.find_by_path(folder.buttons[0]['load_board']['id'])
+      travel 10.seconds do
+        builds = count_builds
+        begin
+          BoardDownstreamButtonSet.last_scheduled_stamp = Time.now.to_i
+          BoardDownstreamButtonSet.update_for(leaf.global_id, true)
+        ensure
+          BoardDownstreamButtonSet.last_scheduled_stamp = nil
+        end
+        expect(builds[root.id]).to eq(0)
+      end
+    end
+
     it "uses the time comparison for a set built before it recorded board revisions" do
       user, copy = fresh_copy
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
@@ -2014,6 +2032,19 @@ describe BoardDownstreamButtonSet, :type => :model do
       BoardDownstreamButtonSet.update_for(copy.global_id, true)
       expect(builds[copy.id]).to eq(1)
       expect(calls).to eq(1)
+    end
+
+    it "gives every sub-board a set pointing to the root's when the copy's queued jobs run a minute after the first open" do
+      user, copy = fresh_copy
+      BoardDownstreamButtonSet.update_for(copy.global_id, true)
+      root_set = copy.reload.board_downstream_button_set_record
+      travel 60.seconds do
+        Worker.process_queues
+        Worker.process_queues
+      end
+      subs = user.boards.where.not(id: copy.id).map { |b| BoardDownstreamButtonSet.find_by(board_id: b.id, user_id: nil) }
+      expect(subs.compact.length).to eq(9)
+      expect(subs.map { |bs| bs.data['source_id'] }.uniq).to eq([root_set.global_id])
     end
 
     it "leaves no out-of-date set behind when the copy's queued jobs run a minute after the first open" do
