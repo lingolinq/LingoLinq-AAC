@@ -2171,8 +2171,7 @@ describe BoardDownstreamButtonSet, :type => :model do
       allow(Typhoeus).to receive(:get).and_wrap_original do |m, url, *rest|
         calls += 1
         k = store.keys.detect { |kk| url.to_s.end_with?(kk) }
-        # The first read's two tries both fail (assert_extra_data tries twice).
-        OpenStruct.new(body: calls <= 2 ? 'not json' : store[k])
+        OpenStruct.new(body: calls == 1 ? 'not json' : store[k])
       end
       BoardDownstreamButtonSet.in_one_call do
         first = BoardDownstreamButtonSet.find(set.id)
@@ -2186,7 +2185,7 @@ describe BoardDownstreamButtonSet, :type => :model do
         expect(third.data['buttons']).to eq(second.data['buttons'])
         expect(third.data['buttons']).to_not equal(second.data['buttons'])
       end
-      expect(calls).to eq(3)
+      expect(calls).to eq(2)
     end
 
     it "keeps nothing after the call, so a later call downloads again" do

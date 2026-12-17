@@ -4966,13 +4966,24 @@ describe LogSession, "when a stored log's download fails" do
     expect(stored_labels(log)).to include('word1')
   end
 
-  it "tries the download twice and logs the failure" do
+  it "tries the download twice in a background job and logs the failure" do
     u, d, log = stored_log
     @fail_gets = true
     @gets = 0
+    allow(Worker).to receive(:current_speed).and_return(:slow)
     expect(Rails.logger).to receive(:warn).with(/download failed/).twice
     log.assert_extra_data
     expect(@gets).to eq(2)
+    expect(log.extra_data_load_failed?).to eq(true)
+  end
+
+  it "tries the download once in a web request, so a slow S3 does not lengthen it" do
+    u, d, log = stored_log
+    @fail_gets = true
+    @gets = 0
+    expect(Worker.current_speed).to eq(nil)
+    log.assert_extra_data
+    expect(@gets).to eq(1)
     expect(log.extra_data_load_failed?).to eq(true)
   end
 

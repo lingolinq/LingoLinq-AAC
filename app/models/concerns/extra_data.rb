@@ -249,9 +249,11 @@ module ExtraData
     end
     if url && !self.data[self.extra_data_attribute]
       data = nil
-      # Tried twice, 3 s each (this runs inside web requests too, under a 16 s Rack::Timeout). Success is judged by
-      # what decodes, not the response code: a timeout or error decodes to nil.
-      2.times do |attempt|
+      # 3 s per try. Background jobs (the writers that must not save over a stored copy) try twice; a web request
+      # tries once, as before, so a slow S3 does not lengthen requests (Worker.current_speed is set only while a job
+      # runs). Success is judged by what decodes, not the response code: a timeout or error decodes to nil.
+      tries = Worker.current_speed ? 2 : 1
+      tries.times do |attempt|
         # The uploads bucket blocks public access; an unsigned GET on the raw
         # bucket URL 403s, so sign it (non-bucket URLs pass through unchanged)
         req = Typhoeus.get(Uploader.signed_internal_url(url), timeout: 3)
