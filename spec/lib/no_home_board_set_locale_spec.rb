@@ -9,8 +9,8 @@ require 'json'
 # WHY THIS EXISTS
 #   Issue #1525 item 2: de, es, ga, ja, ru, uk, zh and zh_TW still showed a
 #   machine translation of the old heading "No Home Board Set". That text
-#   reads as nonsense (Spanish: "No Home Juego de tablero"; Russian: "not at
-#   home, set of boards"). Current English is a full sentence about setting a
+#   reads as nonsense (Spanish: "No Home   Juego de tablero"; Russian:
+#   "Нет дома   Набор досок"). Current English is a full sentence about setting a
 #   home board in user settings. The recorded English after " [[ " was still
 #   the old heading, including a <br/> that is not in the current English.
 #
@@ -81,6 +81,11 @@ describe 'no_home_board_set locale strings' do
 
       it 'is not the old nonsense translation' do
         expect(translation).not_to eq(NoHomeBoardSetLocaleSpec::OLD_DISPLAY.fetch(locale))
+      end
+
+      it 'has a non-empty translation that is not the English source' do
+        expect(translation.to_s.strip).not_to be_empty
+        expect(translation).not_to eq(english['no_home_board_set'])
       end
 
       it 'records the current English after " [[ "' do
