@@ -3361,7 +3361,7 @@
   "password_reset_prompt": "Ingrese su nombre de usuario o dirección de correo electrónico y le enviaremos un enlace que puede usar para restablecer su contraseña. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Enviar [[ Submit",
   "approve_board_share": "Aprobar el uso compartido del tablero [[ Approve Board Share",
-  "share_warning": "Este tablero, %{board_key} se ha compartido contigo. ¿Le gustaría aceptar esta acción? Tenga en cuenta que cualquier persona con el mismo nivel de uso compartido que usted podrá ver los tableros que haya creado y que también estén vinculados desde este tablero. [[ This board, %{board_key} has been shared with you. Would you like to accept this share? Keep in mind that anyone with the same share level as you will be able to see any boards you have created that are linked from this board as well.",
+  "share_warning": "Alguien ha compartido con usted el tablero <b>%{board_key}</b>. Si lo acepta, esa persona obtendrá acceso a cualquiera de sus tableros vinculados, con el mismo nivel de uso compartido. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Compartido por: [[ Shared by:",
   "includes_downstream_editing": ", permiso de edición en este y otros tableros por cualquier autor [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Actualizando el estado del recurso compartido ... [[ Updating share status...",
