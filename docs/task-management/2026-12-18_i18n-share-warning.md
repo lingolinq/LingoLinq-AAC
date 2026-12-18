@@ -34,7 +34,8 @@ Arabic is left unchanged until #1392 and #1393 land.
   沟通板, 溝通板.
 - Spanish uses the formal usted form, and names the recipient as the owner of
   the linked boards (`de usted`) so `sus` cannot be read as the sharer's boards.
-- Portuguese likewise says `de você`.
+- Portuguese says `pranchas vinculadas que são suas`, which names the recipient
+  as owner without the unidiomatic `de você`.
 - German, Russian and Ukrainian attach "same share level" to the access, not to
   the boards.
 - Added `spec/lib/share_warning_locale_spec.rb`. The spec checks structure
@@ -47,7 +48,9 @@ them.
 
 - Red run of `spec/lib/share_warning_locale_spec.rb` on the old locale values:
   45 examples, 33 failures. Each of the 11 languages failed the bold-placeholder
-  check, the recorded-English check, and the HTML check.
+  check, the recorded-English check, and the HTML example. The HTML example
+  failed on the old values because they had no `<b>` tags, not because they
+  contained stray markup.
 - After the translations: the same spec, 45 examples, 0 failures.
 - Existing locale and i18n specs listed in the PR: 116 examples, 0 failures
   (includes the new spec). Re-run after the review wording fixes: 116 examples,

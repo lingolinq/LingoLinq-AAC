@@ -4327,7 +4327,7 @@
   "password_reset_prompt": "Por favor, digite seu nome de usuário ou endereço de e-mail e nós lhe enviaremos um link que você pode usar para redefinir sua senha. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Enviar [[ Submit",
   "approve_board_share": "Aprovar compartilhamento da prancha [[ Approve Board Share",
-  "share_warning": "Alguém compartilhou a prancha <b>%{board_key}</b> com você. Aceitar concederá a essa pessoa acesso a qualquer uma das pranchas vinculadas de você, no mesmo nível de compartilhamento. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
+  "share_warning": "Alguém compartilhou a prancha <b>%{board_key}</b> com você. Aceitar concederá a essa pessoa acesso a qualquer uma das pranchas vinculadas que são suas, no mesmo nível de compartilhamento. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Compartilhado por: [[ Shared by:",
   "includes_downstream_editing": ", permissão de edição nesta e nas pranchas vinculadas por qualquer autor [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Atualizando status de compartilhamento... [[ Updating share status...",
