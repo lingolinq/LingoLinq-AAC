@@ -3,7 +3,9 @@
 require 'spec_helper'
 require 'json'
 
-# Pins the board-share warning in the 11 languages this PR retranslates.
+# Pins the structure of the board-share warning in the 11 languages this PR
+# retranslates. It does not judge translation meaning; a native speaker still
+# needs to read the displayed strings.
 #
 # WHY THIS EXISTS
 #   Issue #1525 item 1: the translations of `share_warning` were made from older
@@ -18,8 +20,9 @@ require 'json'
 #   text is inserted as HTML and is not escaped.
 #   i18n.js:447-449 uses the locale value when it does not start with "*** ",
 #   and renders only the part before a " [[ " translator note.
-#   i18n.js:14-21 and 469 escape the interpolated board_key, not the surrounding
-#   translation. Extra HTML or "{{" in a translation would therefore render.
+#   i18n.js:14-21, 469 and 480 escape the interpolated board_key, not the
+#   surrounding translation. Extra HTML or "{{" in a translation would therefore
+#   render.
 #
 # Arabic is omitted on purpose: #1392 and #1393 change ar.json.
 #

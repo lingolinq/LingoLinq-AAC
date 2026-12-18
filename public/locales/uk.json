@@ -4327,7 +4327,7 @@
   "password_reset_prompt": "Будь ласка, введіть своє ім’я користувача або адресу електронної пошти, і ми надішлемо вам електронною поштою посилання, за допомогою якого можна скинути пароль. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Подати [[ Submit",
   "approve_board_share": "Затвердити спільний доступ до дошки [[ Approve Board Share",
-  "share_warning": "Хтось поділився з вами дошкою <b>%{board_key}</b>. Прийняття надасть цій людині доступ до будь-яких ваших пов’язаних дощок із тим самим рівнем спільного доступу. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
+  "share_warning": "Хтось поділився з вами дошкою <b>%{board_key}</b>. Прийняття надасть цій людині доступ із тим самим рівнем спільного доступу до будь-яких ваших пов’язаних дощок. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Поділився: [[ Shared by:",
   "includes_downstream_editing": ", дозвіл на редагування на цій і наступних дошках будь-якого автора [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Оновлення статусу спільного доступу... [[ Updating share status...",
