@@ -34,8 +34,11 @@ Limits: Playwright runs the browser build, so the reads are IndexedDB. The insta
 | core (production shape) | desktop Chrome | 62 rows, 0.9 MB | 3 | 12 ms / 25 ms | 82.5 s / 11.1 s |
 | core | Pixel 7 profile | 62 rows, 0.9 MB | 3 | 23 ms / 29 ms | 160.6 s / 9.6 s |
 
-- CONFIRMED: a sync reads the whole board table 3 times for one person and once more per supervisee
-  (supervisor with 3: 6). The #1371 comment counted 4 for that case (`sync_boards` only); the other 2 are per sync.
+- CONFIRMED: through `storage.find_all`, a sync reads the whole board table 3 times for one person and once more per
+  supervisee (supervisor with 3: 6). The #1371 comment counted 4 for that case (`sync_boards` only).
+  Corrected by the review below: this UNDERCOUNTS. The changed-record check (`storage_find_changed`,
+  `utils/capabilities.js:2170-2193`, every sync for the main user, `services/persistence.js:2259-2261`) calls
+  `dbman.find_all` directly, a full scan the wrapper does not see.
 - CONFIRMED (desktop CPU): the reads are at most about 4% of a sync (435 ms of 11.8 s with a 43 MB table).
   A first sync's time is downloads.
 - NOT MEASURED: a phone CPU. The Pixel 7 profile is screen size only, no CPU limit. The emulator run
@@ -60,8 +63,25 @@ Chrome's CPU throttling at 6x stands in for a mid-range phone (the emulator was 
   repeat sync (12%). A supervisor holding a table like that would do about twice the reads (ASSUMED, not run).
 - The first sync's reads are small because the table is still empty when they run.
 
-## Conclusion
+## Conclusion (first draft, withdrawn after review)
 
-The whole-table reads are not where sync time goes: downloads are. Change 1 ("one board read per sync", 1 to 2
-days) would save under 0.25 s per sync for production-shaped boards. Recommendation: do not build it; record the
-numbers on #1371 and close F9. Reopen only if a device holds boards with pictures inline (the dev shape).
+The first draft said: not where sync time goes, do not build, close F9. That was too strong (review below).
+
+## Adversarial review (2026-12-17) and corrected conclusion
+
+Posted on #1587 (comment 7831731460). Verified myself:
+1. F9 came from the installed app, which uses SQLite (`utils/dbman.js:661-663`). `2026-10-30_sync-bounded-reads.md`
+   measured about 2 s per 4 MB batch there on the emulator: one whole read of a 183-board production account is
+   about 2 s, roughly 100x the IndexedDB figures above, and a sync does 3 or more.
+2. The wrapper misses the changed-record full scan (above).
+3. Reads still running when a sync ends are dropped: `takeReads` replaces the counters while the background
+   `local_boards` read (`board_revocation.js`, after `finish_sync`) is in flight. Raw rows: the 6x big repeat has 3
+   calls but 116 rows (2 x 58). So the 43 MB figures are low by about one read.
+Not verified (reviewer's estimates): a supervisor of 10 core-sized supervisees, 3 to 4.6 s per sync in Chromium at
+6x; repeat-sync time is mostly the fixed 1.5 s pauses between steps, so percentages mislead; 6x throttling slows
+the main thread only and long tasks (UI blocking) were not measured.
+
+Corrected conclusion: in the browser (IndexedDB), with one person or a small supervisor and production-shaped
+boards, the reads cost a quarter of a second or less per sync. That does not cover the installed apps (SQLite),
+where earlier evidence puts each read at about 2 s, nor large caseloads. F9 stays OPEN. Next step: time the reads
+on the installed app (`dbman.js` `log_timing` with `capabilities.log_events`) and run the `caseload` shape.
