@@ -472,3 +472,11 @@ Remaining, in order (not done):
 3. Fix the spec comment above "leaves the liked copy tracked ..." if needed, and the PR draft's evidence row (it says the harness cannot observe the like's build).
 4. Re-run starter + button-set specs, then the wider set; then the short review of the final change; then ask Traci before pushing.
 Accepted Low from the review: a retry on an already-liked copy whose job died before the build does nothing itself; the queued :slow update_for or the first open builds it later.
+
+## 2026-12-17: remaining steps done (plan reviewed first: proceed with changes, all adopted)
+
+1. user.rb restored from 175e072af (02a5de060): diff to the merge base and to develop empty; no references to the removed methods.
+2. "builds the copy's set once inside the copy job, not once per board": red before the restore (line 120, builds[copy.id] 0), green after. Mutants (restored with git checkout, git status checked before and after): deferral alone removed: survives (the per-call memory keeps the build to 1); deferral + per-call memory removed: caught on the builds line (expected 1, got 2); develop's whole board_downstream_button_set.rb: fails in setup (not counted). So the test proves "once" for the deferral and the per-call memory together.
+3. Two tests no longer tested their claim (the plan review's Medium, verified): the liked first open made 0 set builds (the "1" was generate_for's per-user list), and the download-count test passed with the cache off (the set is built in the job). Rewritten with Traci's approval (2ad69bad9): liked first open asserts 0 set builds (fails with the old like: 1); downloads measured on the rebuild after a sub-board edit (1 with the cache, 4 without; fails with the cache off).
+4. Stale spec comments corrected (9f36751c6); PR draft evidence and design note corrected.
+Runs: button-set + starter 108 examples, 0 failures; wider 15 files 1522 examples, 0 failures, 17 pending.
