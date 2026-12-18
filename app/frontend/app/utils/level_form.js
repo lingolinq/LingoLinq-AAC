@@ -63,3 +63,66 @@ export function set_basic_level(mods, attribute, level) {
   mods[key] = mods[key] || {};
   mods[key][attribute] = false;
 }
+
+// How Button Settings shows a button's level rule when it opens (components/button-settings.js didInsertElement):
+// 'none', 'advanced' (anything the Basic form cannot show), or 'basic' with the level the button appears from
+// (hidden_level) and the level its link works from (link_disabled_level). For each rule a Basic form shows, the rule
+// holds only `pre[rule]` (true, or absent) and `<level>[rule] = false`; anything else makes the form Advanced. Save asks
+// the same question (utils/edit_manager.js apply_level_form), so a cleared level removes only what the form showed.
+export function level_form_for(mods) {
+  if(!mods || Object.keys(mods).length == 0) { return {style: 'none'}; }
+  var hidden_level = null, link_disabled_level = null;
+  var advanced = false;
+  var strip = function(list) { return (list || []).filter(function(k) { return k != 'hidden' && k != 'link_disabled'; }); };
+  for(var idx in mods) {
+    var extra_keys;
+    if(idx == 'pre') {
+      extra_keys = strip(Object.keys(mods[idx]).sort());
+      if(extra_keys.length > 0) {
+        advanced = true;
+      } else if(mods[idx]['hidden'] != undefined && mods[idx]['hidden'] != true) {
+        advanced = true;
+      } else if(mods[idx]['link_disabled'] != undefined && mods[idx]['link_disabled'] != true) {
+        advanced = true;
+      }
+    } else if(parseInt(idx, 10) > 0) {
+      extra_keys = strip(Object.keys(mods[idx]).sort());
+      if(extra_keys.length > 0) {
+        advanced = true;
+      } else if(mods[idx]['hidden'] != undefined && (hidden_level || mods[idx]['hidden'] !== false)) {
+        advanced = true;
+      } else if(mods[idx]['link_disabled'] != undefined && (link_disabled_level || mods[idx]['link_disabled'] !== false)) {
+        advanced = true;
+      } else {
+        // Both rules can start at one level, and both dropdowns then show it (Traci, 2026-12-18).
+        if(mods[idx]['hidden'] === false) { hidden_level = parseInt(idx, 10); }
+        if(mods[idx]['link_disabled'] === false) { link_disabled_level = parseInt(idx, 10); }
+      }
+    }
+  }
+  if(advanced) { return {style: 'advanced'}; }
+  if(hidden_level || link_disabled_level) { return {style: 'basic', hidden_level: hidden_level, link_disabled_level: link_disabled_level}; }
+  return {style: 'none'};
+}
+
+// For Save's Basic form: the rules (hidden, link_disabled) whose level the form showed and the person cleared to "[  ]"
+// (Traci, 2026-12-17 and 2026-12-18). Only while the form is current (level_form_is_current), so the levels are the
+// ones the form showed.
+export function cleared_basic_rules(button) {
+  if(emberGet(button, 'level_style') != 'basic') { return []; }
+  var shown = level_form_for(emberGet(button, 'level_modifications'));
+  if(shown.style != 'basic') { return []; }
+  return ['hidden', 'link_disabled'].filter(function(rule) {
+    return shown[rule + '_level'] && !emberGet(button, rule + '_level');
+  });
+}
+
+// Removes `rule` (hidden or link_disabled) from before every level and from every level, as level_form_for showed it.
+// The level's other rule stays; a level left with no rules goes. The person's override stays.
+export function remove_basic_rule(mods, rule) {
+  Object.keys(mods).forEach(function(idx) {
+    if(!(idx === 'pre' || parseInt(idx, 10) > 0) || !mods[idx]) { return; }
+    delete mods[idx][rule];
+    if(Object.keys(mods[idx]).length === 0) { delete mods[idx]; }
+  });
+}

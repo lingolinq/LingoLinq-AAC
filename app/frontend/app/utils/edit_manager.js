@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit, without_empty } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level } from './level_form'; import { stash_options } from './stash_apply';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit, without_empty } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level, cleared_basic_rules, remove_basic_rule } from './level_form'; import { stash_options } from './stash_apply';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -3044,10 +3044,12 @@ import { finish_org_home_copy } from './org_home_copy';
 // process_for_saving and move_button, which takes the button off this board before any save sees the form.
 function apply_level_form(currentButton, newButton) {
   if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
+    var cleared = cleared_basic_rules(currentButton); // a level the Basic form showed, now "[  ]": its rule goes
     if(emberGet(currentButton, 'level_style') == 'none') {
       emberSet(currentButton, 'level_modifications', null);
-    } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level'))) {
+    } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level') || cleared.length > 0)) {
       var mods = emberGet(currentButton, 'level_modifications') || {};
+      cleared.forEach(function(rule) { remove_basic_rule(mods, rule); });
       mods.pre = mods.pre || {};
       if(emberGet(currentButton, 'hidden_level')) {
         mods.pre['hidden'] = true;
@@ -3069,7 +3071,15 @@ function apply_level_form(currentButton, newButton) {
           delete mods.pre[ref_key];
         }
       }
-      emberSet(currentButton, 'level_modifications', mods);
+      if(Object.keys(mods.pre).length === 0) { delete mods.pre; }
+      emberSet(currentButton, 'level_modifications', Object.keys(mods).length > 0 ? mods : null);
+      // A removed rule no longer sets the button's value, and the tile's value may be one the rule gave it
+      // (models/board.js apply_button_level). The person's override still counts. The tile too: a later save copies it.
+      cleared.forEach(function(rule) {
+        var value = !!(mods.override && Button.coerce_level_value(rule, mods.override[rule]));
+        newButton[rule] = value;
+        emberSet(currentButton, rule, value);
+      });
     } else if(emberGet(currentButton, 'level_json')) {
       emberSet(currentButton, 'level_modifications', JSON.parse(emberGet(currentButton, 'level_json')));
     }
