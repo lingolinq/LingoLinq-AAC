@@ -276,16 +276,29 @@ class Api::SearchController < ApplicationController
     end
 
     if !error
-      str = "data:" + fetched_content_type
-      str += ";base64," + Base64.strict_encode64(fetched_body)
-      # Rails 7: render json: expects a hash, not a pre-encoded string
-      render json: {content_type: fetched_content_type, data: str}
+      render json: proxy_answer_json(fetched_content_type, fetched_body)
     else
       api_error error_status, {error: error}
     end
   end
 
   private
+
+  # The proxy's answer, {"content_type":...,"data":"data:<type>;base64,<data>"}, written into one buffer of
+  # the exact size: the same bytes as `render json: {content_type:, data:}`, without the separate base64,
+  # data and JSON copies of the data (about 5.6 times the body before, 1.33 now; P18). The content type comes
+  # from the remote server, so it is JSON-encoded, never interpolated.
+  def proxy_answer_json(content_type, body)
+    head = +'{"content_type":'
+    head << content_type.to_json << ',"data":'
+    # The encoded prefix ends with its closing quote; drop it so the base64 data continues the string.
+    head << ('data:' + content_type + ';base64,').to_json.chomp('"')
+    out = String.new(capacity: head.bytesize + ((body.bytesize + 2) / 3) * 4 + 2)
+    out << head
+    [body].pack('m0', buffer: out)
+    out << '"}'
+    out.force_encoding(Encoding::UTF_8)
+  end
 
   def safe_proxy_request(url)
     request = SafeHttp.build_typhoeus_request(url)
@@ -425,9 +438,19 @@ class Api::SearchController < ApplicationController
   end
   
 
+  # The proxy's own download limit, below Uploader::CONTENT_LENGTH_RANGE (200 MB). The answer holds the body
+  # and its base64 copy, so a file near 200 MB would take about 0.6 GB of a 2 GiB web instance. Until P18 the
+  # per-chunk copying made anything over about 35 MB run past the 14 s download limit, so nothing that worked is
+  # refused: the largest picture the app keeps is 20 MB (Uploadable::LARGE_IMAGE_MAX_BYTES) and the largest
+  # production proxy answer from 2026-11-01 to 2026-12-18 was 5.1 MB.
+  PROXY_MAX_BYTES = 32.megabytes.to_i
+
   def get_url_in_chunks(request)
     content_type = nil
-    body = ""
+    # Added to in place: `body += chunk` copied the whole body for each chunk (about 800 MB allocated for a
+    # 5 MB picture in 16 KB chunks), which the web server then kept (P18).
+    body = String.new(encoding: Encoding::BINARY)
+    limit = [Uploader::CONTENT_LENGTH_RANGE, PROXY_MAX_BYTES].min
     so_far = 0
     done = false
     url_response = nil
@@ -462,10 +485,10 @@ class Api::SearchController < ApplicationController
         url_response = nil
       end
       so_far += chunk.size
-      if so_far < Uploader::CONTENT_LENGTH_RANGE
-        body += chunk
+      if so_far < limit
+        body << chunk
       else
-        raise BadFileError, "File too big (> #{Uploader::CONTENT_LENGTH_RANGE})"
+        raise BadFileError, "File too big (> #{limit})"
       end
     end
     request.on_complete do |response|
