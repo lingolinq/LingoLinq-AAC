@@ -46,4 +46,19 @@ save creates a user and a board, which the Time rule's `travel_to` warning cover
 
 ## Verification
 
-(filled in below as it runs)
+All local, `TZ=UTC`, under the shared rspec lock.
+
+- Red, then green, at a forced boundary: a throwaway spec (not committed) wrapped
+  `Board#update_setting` to add one second to the `last_tracked` it stores, which puts a boundary
+  between the two writes every time. The old example body failed with CI's exact error
+  (`got: false` at the first `scheduled_for?`); the new body passed; the new body without forcing
+  passed.
+- Still catches the bug it guards: with `process_action`'s `schedule_once_for(:slow,
+  :track_downstream_with_visited)` replaced by `nil` (reverted after), the fixed example failed
+  (`got: false`).
+- The fixed example passed 5/5 alone, and `spec/models/board_spec.rb` passed whole
+  (323 examples, 0 failures, 2 pending).
+
+## Follow-up
+
+PR #1592's rspec failure is this flake. Once this merges, #1592's rspec can be re-run on that basis.
