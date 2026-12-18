@@ -52,8 +52,12 @@ gem 'json', '>= 2.19.2'
 # oj is a faster JSON parser/generator (5-10x faster than stdlib json).
 # Used via Oj.mimic_JSON in config/initializers/oj.rb to transparently
 # replace the JSON module across the app, including Rails internals.
-# CVE-2026-54500/54502/54592; bundler-audit minimum
-gem 'oj', '>= 3.17.3'
+# CVE-2026-54500/54502/54592; CVE-2026-133859 / GHSA-7cgx-8vc6-8c3w (mutex deadlock) needs >= 3.17.7;
+# bundler-audit minimum
+gem 'oj', '>= 3.17.7'
+# OpenStruct is used across app/ and lib/ (lib/safe_http.rb requires it). oj loaded it until 3.17.8, and
+# ostruct leaves Ruby's default gems in a later Ruby, so declare it here for production.
+gem 'ostruct', '>= 0.6.3'
 # GHSA-46fp-8f5p-pf2m + GHSA-5qhf-9phg-95m2 + GHSA-8whx-365g-h9vv + GHSA-9wjq-cp2p-hrgf
 # (allowed_uri? javascript: bypasses via char refs; SVG href local-reference bypass); ensure >= 2.25.2.
 # GHSA-345x-3rq2-jfrm, GHSA-h6v6-rg66-fqj4, GHSA-jcff-cj73-4w4f, GHSA-m3x9-938q-5767, GHSA-mf2j-8f84-cc9q,
@@ -67,8 +71,9 @@ gem 'rails-html-sanitizer', '>= 1.7.2'
 gem 'nokogiri', '>= 1.19.5'
 # GHSA-6jxj-px6v-747w et al.; GHSA-pq4g-8rxf-4g29 (bad-URL tokenization, CSS sanitizer bypass) needs >= 1.0.8.
 # bundler-audit minimum. crass is required by loofah and sanitize, both direct dependencies
-# (rails-html-sanitizer also pulls in loofah).
-gem 'crass', '>= 1.0.8'
+# (rails-html-sanitizer also pulls in loofah). GHSA-cpc4-vxpc-8mf7 + GHSA-r354-rvfx-wqvc (CSS sanitizer
+# bypasses via token handling) need >= 1.0.10.
+gem 'crass', '>= 1.0.10'
 # ERB @_init deserialization guard bypass (def_module/def_method/def_class); pulled transitively, pin patched 6.x
 gem 'erb', '>= 6.0.4'
 gem 'pg', '~> 1.5'
@@ -132,8 +137,11 @@ gem 'sinatra', '~> 4.2', '>= 4.2.2' # >= 4.2.2 pins rack-protection 4.2.2, clear
 # GHSA-wgw9-qhqg-8hv5 (CSS nesting bypasses the property and protocol allowlists in <style>,
 # which Processable#process_html allows through Sanitize::Config::RELAXED); ensure >= 7.0.1.
 # GHSA-599p-54q3-ff89 and GHSA-mg79-gw37-jxx7 (both custom-config only; DEFAULT and RELAXED,
-# the configs Processable uses, are not affected) are fixed in 7.0.2, the bundler-audit minimum.
-gem 'sanitize', '>= 7.0.2'
+# the configs Processable uses, are not affected) are fixed in 7.0.2. GHSA-c48c-gjq9-vcq5 (var() and
+# image-set() bypass the CSS URL protocol allowlist), GHSA-gvjx-gg7f-4rjq (allowlists bypassed when
+# sanitized CSS is reserialized) and GHSA-v33q-c83g-g2f2 (Sanitize#node! can leave unsanitized
+# content) need >= 7.0.4, the bundler-audit minimum.
+gem 'sanitize', '>= 7.0.4'
 gem 'anthropic', '~> 1.36'
 gem 'ruby-openai', '~> 7.0'  # Used for Gemini fallback (OpenAI-compatible endpoint)
 
