@@ -48,8 +48,9 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
 
 - New: `tests/integration/home-board-copy-labels-test.js` (7 tests). Green on `d0a4307b6`.
 - Targeted runs on that build: trial-bar 26/27, board-preview pick mode 5/5, basic home assign 4/4, board-copy 15/15.
-- The trial-bar failure is `tests/integration/trial-bar-wording-test.js`: it asserts the old "Use this board" for a
-  library board, the wording this change replaces. Not edited (Rule #0.14): waiting on Traci.
+- The trial-bar failure was `tests/integration/trial-bar-wording-test.js`: it asserted the old "Use this board" for a
+  library board, the wording this change replaces. Traci approved changing its expected string (2026-12-18, `cab2e5a1c`).
+- Final targeted run on `cab2e5a1c`: #1032 7/7, trial-bar 27/27, board-preview 7/7, basic home assign 4/4, board-copy 15/15.
 - Mutant (both templates back to develop, `belongs_to` returning false; one build): 4 of 7 new tests fail, the 4
   predicted (ownership check, both trial-bar copy labels, the setup-user preview case). The 3 that stay green assert the
   OLD label for owned boards and the always-copy library case, which that mutant leaves true. Undone with
@@ -58,7 +59,17 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
   `no-orphaned-action`): the plugin reads the main checkout through the `node_modules` symlink, which is at develop
   `ef5897d11` (12-07), where those actions are not yet referenced. `lint:hbs` clean.
 
+## Adversarial review (adversary agent on `cab2e5a1c`): ship with conditions, nothing blocking
+
+- Medium, CONFIRMED by me: the three new keys were in no locale file, so 12 languages would show English where the old
+  keys were translated in all 13. Added to `en.json` by hand (precedent #1563); the other 12 are Omer's (#1525).
+- Low, CONFIRMED: no trial-bar test had the two people differ. Added; falsified with the reviewer's mutant (label from
+  the signed-in user only): that test alone failed under it; on `1054e0f1a` #1032 8/8 and trial-bar 27/27.
+- Low: other one-click copies not in the inventory. Reachable: the board picker's "Assign a Home Board For Me"
+  (`tour-board-picker.hbs:19`, `templates/board-picker.hbs`; copies the starter through
+  `utils/assign-vocal-flair-home.js:60`). Not reachable: `board-selection-tool.hbs` "Make This my Home Board" sits behind
+  `/setup` and `/search/home`, both redirected in `beforeModel` (learnings 2026-12-06). Scope is Traci's call.
+
 ## Open
 
-- The old wording test: Traci's OK to change its expected string.
 - New i18n keys: translations are Omer's (#1525); post the new keys there with Traci's OK.
