@@ -11,6 +11,11 @@ try to keep labels and buttons as clear and concise as possible. Paragraphs of t
 can adjust freely, but buttons and labels often have limited space in which to be
 shown. Also please try to match capitalization where posssible.
 
+Before you start, check the AAC glossary for your language and the list of English
+words with more than one meaning (like "back", "clear" and "home") in
+[docs/translations](translations/README.md). They show which word the app means, so the
+translation doesn't pick the wrong one.
+
 ### Translation Files
 
 LingoLinq supports displaying the app interface in multiple languages. Each language must

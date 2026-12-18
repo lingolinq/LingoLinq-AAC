@@ -1,0 +1,87 @@
+word,where,aac_sense_tag,wrong_senses,other_sense_is_right_when,risk,seen_wrong_2026_12_17
+back,both,back (go back to the previous board/screen),body part; behind (preposition); in return,a body-parts board: back (body part),high,"UI: fr Dos x5; es/zh/zh_TW body part in back_lower; ar ""behind"""
+home,both,home (the home board / start screen),a house; a family home; hometown,a places or family board: home (where you live),high,"UI: ar, de, fr, ja, ru, zh, zh_TW, ga ""house""; es Hogar in board_detail_home and home_nav; pt Lar"
+clear,both,clear (erase the message),obvious; transparent; bright; sure,a describing board: clear (see-through),high,"UI: es Claro on the sentence bar Clear; de, fr, pt, ru, uk, ar, pl, ga in 1-4 keys each"
+board,ui,"board (AAC communication board, a grid of buttons)",council or committee; plank; blackboard; circuit board,never in the app UI,high,"UI: ar singular is still ""blackboard"" (سبورة)"
+folder,ui,folder (a button that opens another board),briefcase; paper file,never in the app UI,medium,UI: pl teczka (briefcase) in folder_lower
+log,ui,log (record of what was said),piece of firewood; tree trunk,never in the app UI,high,UI: fr bûches (firewood)
+play,both,play (play the sound or recording),play a game; play an instrument; a theatre play,a play/toys board: play (have fun),high,"UI audio Play: ar, ja, zh, zh_TW, ru, uk, pl, ga, fr ""play a game""; es tocar"
+light,both,light (light colour theme / light skin tone),illumination; lamp; not heavy,a things or describing board: light (lamp) or light (not heavy),high,"UI theme and skin-tone Light: all 12 say ""illumination"""
+record,both,record (an audio recording / to record sound),a register or written record; a world record,a reports screen: record (written entry),medium,"UI short label Record: es, pt Registro; ar, zh, zh_TW written record"
+save,ui,save (keep my changes),save money; rescue,never in the app UI,high,"UI: zh 救 (rescue); board editor Save: es Ahorrar, pl Ratować, zh/zh_TW save money; es Salvar"
+share,ui,share (send or show to someone),a share of money or stock; quota,never in the app UI,high,UI: es Cuota (quota)
+copy,ui,copy (make a copy),a single copy of a book,never in the app UI,medium,UI: es Dupdo (not a word)
+run,ui,run (start a program or profile),run with your legs,a verbs board: run (move fast),high,"UI profile Run: 10 of 12 say ""run with legs"""
+close,both,close (shut a window or door),near,a places or describing board: close (near),high,"UI: ja 近い, pt Perto (near)"
+left,ui,"left (remaining, as in ""3 left"")",left side; departed,a directions board: left (side),high,"UI ""(n left)"": all 12 say left side or departed"
+may,ui,May (the month),may (permission / possibility),a core board: may (allowed),high,"UI month May: ar, fr, pl, pt, ru, zh, zh_TW"
+am,ui,"am (a.m., morning time)",am (I am),a core board: am (be),high,"UI am: ar, de, fr, pl, pt, ru, zh, zh_TW"
+room,ui,room (a class or group in an organization),bedroom; hotel room; lodging; guest room,a house or places board: room (part of a house),high,UI: es Habitación and Alojamiento; fr Chambre; ru Номер; ja 客室; pt quartos
+goal,ui,goal (a therapy goal),goal in sport (score),a sports board: goal (score),high,"UI: de Tor, pl Bramka, uk Гол (sport)"
+pin,ui,PIN (secret number code),sewing pin; to pin,a sewing or crafts board: pin,high,"UI PIN label: ar, de, fr, ga, pl, pt, ru, zh, zh_TW say sewing pin"
+core,ui,"core (core vocabulary, the most-used words)",centre; nucleus; essence,never in the app UI,medium,UI Core: es Centro; zh 核
+modeling,ui,modeling (aided language modeling: an adult points to buttons while talking),3D modeling; fashion modeling; styling,never in the app UI,medium,"UI: zh, zh_TW 造型 (styling)"
+premium,ui,"premium (paid tier, extra features)",insurance premium; bonus; prize; expensive,never in the app UI,high,"UI: es prima, de Prämie, pt Prêmio, pl premia, ar ""expensive"""
+menu,ui,menu (list of app options),restaurant menu,a food board: menu,high,"UI: ar, de, pt (food menu)"
+settings,ui,settings (app options),"preferences as ""likes""; priority",never in the app UI,high,"UI Preferences: zh, zh_TW 优先 (priority), uk ""likes"""
+lock,ui,lock (stop this from changing),a lock (object); castle,a things board: lock (object),medium,"UI: es Cerrar (close), pl Zamek, ru/uk Замок (noun or castle)"
+switch,both,switch (change to the other one) / switch (accessibility switch),light switch,scanning settings: switch (input device),medium,"UI sentence bar Switch: ru, uk, pl, ja ""switch device"""
+check,ui,check (payment by cheque) OR check (verify): say which,the other one,depends on screen,medium,"UI subscription ""Check"" (cheque): es, fr, de, ar etc. say ""verify""; pl Czek is right"
+trial,ui,trial (free trial period) OR trial (one try in a therapy session): say which,court trial,depends on screen,medium,not checked
+star,ui,star (mark as a favourite),star in the sky; celebrity,a space board: star,low,UI ok (fixed earlier)
+key,both,key (keyboard key),key for a lock; answer key,a things board: key (for a lock),medium,not checked (no live UI key)
+scan,ui,scan (switch scanning: highlight buttons one by one),scan a document; medical scan,never in the app UI,medium,not checked
+dwell,ui,dwell (select by resting your gaze or pointer),live somewhere; think about,never in the app UI,medium,not checked
+mode,ui,"mode (Speak Mode, Edit Mode)",fashion,never in the app UI,low,not checked
+sync,ui,sync (copy boards between devices),synchronise video,never,low,UI ok
+label,ui,label (the word on a button),sticker; record label; brand,never in the app UI,medium,"UI: ar ملصق (sticker), ru Этикетка (product label)"
+supervisor,ui,"supervisor (parent, therapist or teacher linked to a communicator)",boss; manager; prison guard,never in the app UI,medium,see glossary README
+communicator,ui,communicator (the person who uses AAC),a communication device; telecoms,never in the app UI,medium,UI: ar متصل (connected)
+done,both,"done (finished, ""all done"")",cooked; made (adjective),never,medium,UI: ru Сделанный (made)
+more,both,more (I want more),more (comparative: more beautiful),never on core boards,medium,UI: ru Более (comparative)
+like,both,like (enjoy),similar to,a describing board: like (similar),medium,"board words, not checked"
+right,board,right (correct),right side; a legal right,a directions board: right (side),high,"board words, not checked"
+can,board,can (be able to),a tin can,a food or kitchen board: can (container),high,"board words, not checked"
+will,board,will (future),a legal will; willpower,never on core boards,medium,"board words, not checked"
+watch,board,watch (look at),wristwatch,a clothes or things board: watch (on your wrist),high,"board words, not checked"
+turn,board,turn (my turn),turn around; turn a corner,a movement board: turn (rotate),high,"board words, not checked"
+go,board,go (move / leave),the game Go,never,low,"board words, not checked"
+get,board,get (receive / fetch),become,never,low,"board words, not checked"
+make,board,make (create),brand / make of car,never,low,"board words, not checked"
+stop,both,stop (stop it),bus stop; stop sign,a places board: bus stop,low,"board words, not checked"
+help,board,help (I need help),a helper (noun),never,low,"board words, not checked"
+fall,board,fall (fall down),autumn,a seasons or weather board: fall (autumn),high,"board words, not checked"
+spring,board,spring (the season),metal spring; water spring; jump,a toys board: spring (coil),medium,"board words, not checked"
+present,board,present (a gift),now; to present,a time board: present (now),medium,"board words, not checked"
+bat,board,bat (animal),baseball bat,a sports board: bat (for baseball),high,"board words, not checked"
+mouse,board,mouse (animal),computer mouse,a computer board: mouse,medium,"board words, not checked"
+duck,board,duck (animal),duck down,never on core boards,low,"board words, not checked"
+bear,board,bear (animal),bear it; carry,never,low,"board words, not checked"
+fly,board,fly (move through the air),insect,an animals or bugs board: fly (insect),medium,"board words, not checked"
+swing,board,swing (playground swing),to swing; swing music,a verbs board: swing (move),medium,"board words, not checked"
+slide,board,slide (playground slide),presentation slide; to slide,a verbs board: slide (move),medium,"board words, not checked"
+park,board,park (playground or green space),park the car,a car board: park (verb),medium,"board words, not checked"
+train,board,train (vehicle),train (exercise or teach),a sports board: train (practise),medium,"board words, not checked"
+glasses,board,glasses (spectacles),drinking glasses,a kitchen board: glasses (to drink from),medium,"board words, not checked"
+chips,board,chips (snack),computer chips; poker chips; UK fries,UK boards: chips = fries,medium,"board words, not checked"
+pants,board,pants (US: trousers),UK: underwear,UK English source boards,medium,"board words, not checked"
+top,board,top (shirt or top part),spinning top,a clothes board: top (shirt),low,"board words, not checked"
+bottom,board,bottom (lowest part),buttocks,a body-parts board: bottom,medium,"board words, not checked"
+cold,board,cold (feeling cold),a cold (illness),a health board: cold (illness),medium,"board words, not checked"
+sick,board,sick (ill),vomit (UK),never,low,"board words, not checked"
+hot,board,hot (temperature),spicy,a food board: hot (spicy),medium,"board words, not checked"
+cool,board,cool (great),a bit cold,a weather board: cool (a bit cold),medium,"board words, not checked"
+mad,board,mad (angry),crazy,never on feelings boards,high,"board words, not checked"
+mean,board,mean (unkind),to mean; average,never on feelings boards,medium,"board words, not checked"
+kind,board,kind (nice),type or sort,never on feelings boards,medium,"board words, not checked"
+fine,board,fine (OK),a penalty; thin,never,medium,"board words, not checked"
+drink,board,drink (verb: I want to drink),a drink (noun),a food and drink board: drink (noun),medium,"board words: verb vs noun, not checked"
+dress,board,dress (get dressed),a dress (clothing),a clothes board: dress (noun),medium,"board words: verb vs noun, not checked"
+change,board,change (change it / change my nappy),coins,a money board: change (coins),medium,"board words, not checked"
+ring,board,ring (jewellery),phone ringing; boxing ring,a phone board: ring (call),low,"board words, not checked"
+letter,board,letter (alphabet letter),a letter in the post,a post board: letter (mail),medium,"board words, not checked"
+date,board,date (calendar date),a fruit; a romantic date,a food board: date (fruit),low,"board words, not checked"
+orange,board,orange (colour) or orange (fruit): say which,the other one,colours board vs food board,low,"board words, not checked"
+who,board,who (question word),"WHO, the World Health Organization",never,high,already overridden in the app for Spanish (quién)
+it,board,it (pronoun),IT (information technology),never,medium,"board words, not checked"
+us,both,us (pronoun),US (United States),never,medium,"UI: es ""A nosotros"" awkward"
