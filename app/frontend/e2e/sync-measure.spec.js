@@ -21,7 +21,8 @@
 //   E2E_MEASURE_READS    set to time the device reads in each sync: every storage find_all by table (calls, ms, rows)
 //                        and each sync_boards call (once per synced user), kept as `reads` on each row (F9 on #1371)
 //   E2E_MEASURE_CPU      slow the page's processor by this factor (Chrome's CPU throttling, as in DevTools), to stand in
-//                        for a phone; kept as `cpu_slowdown` on each row. Not on the emulator project.
+//                        for a phone; kept as `cpu_slowdown` on each row. Chromium projects only (not measure-iphone,
+//                        not the emulator project).
 // The link is limited from the moment the board walk starts, as in the 2026-11-19 emulator baseline
 // (2026-11-16_sync-late-copy-current.md, "Android emulator"); sign-in and the start of the sync run at full speed.
 
@@ -92,6 +93,7 @@ async function takeReads(page) {
   if (!process.env.E2E_MEASURE_READS) { return undefined; }
   return page.evaluate(async () => {
     const reads = window.__syncReads;
+    if (!reads) { return { lost: true }; } // the page reloaded since watchReads, taking the wrappers with it
     const round = (n) => Math.round(n);
     const out = { sync_boards: { calls: reads.sync_boards.calls, ms: round(reads.sync_boards.ms) }, find_all: {} };
     Object.entries(reads.find_all).forEach(([store, e]) => { out.find_all[store] = { calls: e.calls, ms: round(e.ms), rows: e.rows, slowest_ms: round(e.slowest_ms) }; });
@@ -176,7 +178,8 @@ for (const shape of shapes) {
       if (!who) { throw new Error(`unknown shape ${shape}: one of ${Object.keys(SHAPES).join(', ')}`); }
       const warnings = [];
       page.on('console', (msg) => { const text = msg.text(); if (WARNING.test(text)) { warnings.push(text.slice(0, 200)); } });
-      const cpu = parseFloat(process.env.E2E_MEASURE_CPU || '1');
+      const cpu = Number(process.env.E2E_MEASURE_CPU || '1');
+      if (!(cpu >= 1)) { throw new Error(`E2E_MEASURE_CPU must be a number of 1 or more, not ${process.env.E2E_MEASURE_CPU}`); }
       if (cpu > 1) {
         const cdp = await page.context().newCDPSession(page);
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
