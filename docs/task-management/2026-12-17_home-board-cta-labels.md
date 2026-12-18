@@ -117,6 +117,27 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
 - Mutants, one round (all six steps broken at once, each aimed at a different test): exactly the six new tests failed.
   Tree clean after. Not tested: the `{{#if this.show_copy_explainer}}` wrapper in the template (one line).
 
+## Fourth adversarial review (`d07909144`) and the last round
+
+- Medium, CONFIRMED, my error: hiding the copying explainer also dropped its "This can take several minutes", the
+  reassurance added because a spinner alone read as a hang (comment at `board-preview-overlay.hbs` above it). The
+  "Assign a Home Board For Me" route now says "This can take a few minutes." (`setting_up_your_board_wait`, en.json).
+  Lesson: when hiding a sentence for one reason, check what else it carries.
+- Low, CONFIRMED: the setup message was tested only through its computed, and Basic's `try_board` was not driven.
+  Both now tested by rendering the overlay mid-pick (copy lookup held open by a stub) and by `try_board` with a
+  classic-view user.
+- Low, CONFIRMED (pre-existing): Basic's More menu still offered Set as Home (the "Make a New Copy" dialog) during your
+  own trial; the header button and Modern hide it. Traci: include. `templates/application.hbs` menu condition now adds
+  `(not (basic-try-home "self"))`. Not covered by a test (application template).
+- Low, left as they are (Traci): the trial bar's failure message names the copy; "Recently tried" reopens a preview
+  without the marker.
+- Runs on `d9afeea01`: #1032 23/23, trial-bar 27/27, board-preview 10/10, recommended_home_board 9/9, board picker
+  5/5, board_picker_landing 12/12. Mutants (the time-line branch removed; Basic `try_board` not passing the marker):
+  exactly the two aimed tests failed; tree clean after. `lint:js:ci` new=2 (main-checkout artifacts), `lint:hbs` clean.
+- Review rounds stop here (Traci, 2026-12-18); CI and Codex review the final head on the PR.
+
 ## Open
+
+- Post `setting_up_your_board_wait` on #1525 with Traci's OK.
 
 - New i18n keys: translations are Omer's (#1525); post the new keys there with Traci's OK.
