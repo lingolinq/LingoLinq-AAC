@@ -510,7 +510,7 @@ export default Component.extend({
     } catch(e) { /* DOM may be unavailable; ignore */ }
   },
   // The "Setting up your board..." explainer says a copy is made; not when "Assign a Home Board For Me" opened the
-  // preview (#1032: that person asked to have it assigned, not how).
+  // preview (#1032: that person asked to have it assigned, not how), which says only how long it can take.
   show_copy_explainer: computed('modal.boardPreview.assign_for_me', function() {
     return !this.get('modal.boardPreview.assign_for_me');
   })

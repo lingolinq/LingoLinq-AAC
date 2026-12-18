@@ -603,7 +603,7 @@
                   {{t "Edit Board" key="edit_board"}}
                 </button>
               {{/if}}
-              {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")))}}
+              {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")) (not (basic-try-home "self")))}}
                 <button type="button" class="la-board-mobile-menu__item" {{on "click" (this.ctrlAction "setAsHome")}}>
                   <span class="glyphicon glyphicon-home"></span>
                   {{t "Set as Home" key="set_as_home"}}

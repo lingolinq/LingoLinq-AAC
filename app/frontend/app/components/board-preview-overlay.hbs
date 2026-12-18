@@ -51,7 +51,7 @@
                         what is happening and why it is worth the wait. --}}
                   {{#if this.show_copy_explainer}}<span class="md-board-details-modal__overlay-subtext">
                     {{t "Copying the full board set to this account. This can take several minutes, and it's what makes the board work offline." key="setting_up_your_board_explainer"}}
-                  </span>{{/if}}
+                  </span>{{else}}<span class="md-board-details-modal__overlay-subtext">{{t "This can take a few minutes." key="setting_up_your_board_wait"}}</span>{{/if}}
                 {{else if this.preview_images_total}}
                   <span class="md-board-details-modal__overlay-text">
                     {{t "Loading board images..." key="loading_board_images"}}

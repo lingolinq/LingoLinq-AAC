@@ -1,5 +1,5 @@
 import { setupRenderingTest, setupTest } from 'frontend/tests/helpers';
-import { render, settled, waitUntil } from '@ember/test-helpers';
+import { render, settled, waitUntil, click } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject from '@ember/object';
 import * as QUnit from 'qunit';
@@ -8,6 +8,7 @@ import LingoLinq from 'frontend/app';
 import modal from 'frontend/utils/modal';
 import openRecommendedHomeBoard from 'frontend/utils/recommended_home_board';
 import app_state from 'frontend/utils/app_state';
+import persistence from 'frontend/utils/persistence';
 import { mark_basic_try, clear_basic_try } from 'frontend/utils/board_picker_landing';
 import { belongs_to } from 'frontend/utils/board-copy';
 
@@ -198,8 +199,10 @@ QUnit.module('Integration | assign-for-me stays quiet about the copy (#1032)', f
   var realFindRecord = null;
   var realQuery = null;
   var realPreview = null;
+  var realForceReload = null;
 
   hooks.beforeEach(function() {
+    realForceReload = persistence.force_reload;
     realFindRecord = LingoLinq.store.findRecord;
     realQuery = LingoLinq.store.query;
     realPreview = modal.board_preview;
@@ -211,6 +214,8 @@ QUnit.module('Integration | assign-for-me stays quiet about the copy (#1032)', f
     this.owner.lookup('service:modal').set('boardPreview', null);
     app_state.set('board_detail_try_origin', null);
     clear_basic_try(app_state);
+    persistence.force_reload = realForceReload; // utils/board-copy.js#findExistingUserCopy sets it while its lookup runs
+    app_state.set('board_picker_pick_in_progress', false);
     var stray = document.getElementById('ll-pre-reload-overlay');
     if (stray) { stray.parentNode.removeChild(stray); }
   });
@@ -264,6 +269,52 @@ QUnit.module('Integration | assign-for-me stays quiet about the copy (#1032)', f
     var mark = app_state.get('board_detail_try_origin');
     assert.ok(mark, 'a trial mark was written');
     assert.strictEqual(mark.key, 'lingolinq/vocal-flair-60');
+    assert.true(mark.assign_for_me);
+    c.destroy();
+  });
+
+  // The pick's copy step is held open: the preview's own load gets the board, and the next lookup
+  // (utils/board-copy.js#findExistingUserCopy) never answers, so the overlay stays in its "Setting up" state.
+  async function pickAndHold(owner, assignForMe) {
+    var me = EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'aiden', save: function() { return RSVP.resolve(); } });
+    owner.lookup('service:app-state').set('currentUser', me);
+    var calls = 0;
+    LingoLinq.store.findRecord = function() {
+      calls++;
+      if (calls > 1) { return new RSVP.Promise(function() {}); }
+      return RSVP.resolve(EmberObject.create({ key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60', permissions: { view: true }, image_urls: { a: 'x' }, buttons: [{ id: 1, image_id: 'a' }] }));
+    };
+    var up = document.createElement('div'); up.id = 'll-pre-reload-overlay'; document.body.appendChild(up);
+    owner.lookup('service:modal').set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60' }), recommend: true, assign_for_me: assignForMe });
+    await render(hbs`<BoardPreviewOverlay />`);
+    await click('.md-board-preview__action--primary');
+    await waitUntil(function() { return document.querySelector('.md-board-details-modal__overlay-subtext'); });
+  }
+
+  QUnit.test('"Assign a Home Board For Me": the setup message says how long, not that it copies', async function(assert) {
+    await pickAndHold(this.owner, true);
+    assert.dom('.md-board-details-modal__overlay-text').hasText('Setting up your board...');
+    assert.dom('.md-board-details-modal__overlay-subtext').hasText('This can take a few minutes.');
+  });
+
+  QUnit.test('any other pick keeps the copying explainer', async function(assert) {
+    await pickAndHold(this.owner, false);
+    assert.dom('.md-board-details-modal__overlay-subtext').includesText('Copying the full board set to this account.');
+  });
+
+  QUnit.test('"Try this Board" from that preview marks the trial (Basic)', function(assert) {
+    var me = EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'aiden', preferences: { board_view_style: 'classic' } });
+    var appState = this.owner.lookup('service:app-state');
+    appState.set('currentUser', me);
+    appState.set('sessionUser', me);
+    this.owner.lookup('service:modal').set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60' }), recommend: true, assign_for_me: true });
+    var up = document.createElement('div'); up.id = 'll-pre-reload-overlay'; document.body.appendChild(up);
+    var went = null;
+    var c = this.owner.factoryFor('component:board-preview-overlay').create({ router: { transitionTo: function() { went = Array.prototype.slice.call(arguments); return RSVP.resolve(); } } });
+    c.send('try_board');
+    assert.deepEqual(went, ['board', 'lingolinq/vocal-flair-60'], 'Basic opens the board page');
+    var mark = app_state.get('basic_try_home');
+    assert.ok(mark, 'a Basic trial mark was written');
     assert.true(mark.assign_for_me);
     c.destroy();
   });
