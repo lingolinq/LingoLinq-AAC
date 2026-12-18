@@ -62,9 +62,8 @@ export function clear_basic_try(appState) {
 
 /* WHOSE TRY IS ON SCREEN (2026-10-01): 'other' when the board was tried for someone else (an SLP
    choosing for a communicator), 'self' when for the signed-in user (or no user was recorded), null
-   when the board on screen was not tried. The board header shows ONE home button from this: the
-   trial bar's "Use this board for X" (components/trial-bar.js) for 'other', the grey "Set
-   as Home" (templates/application.hbs, via helpers/basic-try-home.js) for 'self'. */
+   when the board on screen was not tried. During a trial either way the trial bar's "Use" (components/trial-bar.js)
+   is the one home button: "Set as Home" is hidden (helpers/basic-offers-set-home.js, since 2026-10-14). */
 export function basic_try_target(appState) {
   var mark = basic_try_for(appState, appState.get('currentBoardState.key'));
   if(!mark) { return null; }

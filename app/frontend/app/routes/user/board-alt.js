@@ -146,6 +146,11 @@ export default Route.extend({
   deactivate: function() {
     this._super(...arguments);
     if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
+    /* A Basic trial ends when its board page is left, however it is left (#1032): folder hops stay on this route, and
+       the trial bar's own buttons clear it before leaving. A record that survived would count a later, unrelated board
+       as still in the trial (utils/board_picker_landing.js#basic_try_for) and hide its "Set as Home". Modern does the
+       same on its page (routes/user/board-detail.js#resetController). */
+    clear_basic_try(this.appState);
   },
   willDestroy: function() {
     if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
@@ -196,3 +201,4 @@ import { getOwner } from '@ember/application';
 import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
 import { basic_board, mark_copy, update_on_screen } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines
 import { check_before_serving, watch as watch_freshness } from '../../utils/board_freshness'; // last, like the imports above
+import { clear_basic_try } from '../../utils/board_picker_landing'; // last, like the imports above
