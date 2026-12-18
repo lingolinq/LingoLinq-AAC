@@ -30,7 +30,7 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
   function fail() {
     if (finished) { return; }
     if (port) { port.postMessage({ error: true }); }
-    stop(labels.failed);
+    stop(!port && labels.unpaired ? labels.unpaired : labels.failed);
   }
 
   // A compact board response lists URLs without the protection flags. Only
@@ -76,7 +76,12 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
       const { kind, id, path } = task;
       if (!mediaCache.has(path)) {
         if (paused || mediaCache.size >= 1200) { return; }
-        const result = getRecord(path).then(response => {
+        // A hung optional media read must not consume the whole board timeout.
+        let deadline;
+        const timeout = new Promise((resolve, reject) => {
+          deadline = setTimeout(() => reject(new Error('media-timeout')), 12000);
+        });
+        const result = Promise.race([getRecord(path), timeout]).then(response => {
           const item = response && (response[kind] || response);
           if (!item || item.id !== id) { return null; }
           return {
@@ -87,7 +92,7 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
           // Do not retry a denial or keep making calls after a service error.
           paused = true;
           return null;
-        });
+        }).finally(() => clearTimeout(deadline));
         mediaCache.set(path, result);
       }
       return mediaCache.get(path).then(item => {
@@ -181,6 +186,7 @@ export function transferHref() {
     media: i18n.t('transfer_checking_media', "Checking pictures and sounds"),
     done: i18n.t('transfer_sent', "Boards sent. Return to LingoLinq to see import progress."),
     cancelled: i18n.t('transfer_cancelled', "Transfer stopped. Return to LingoLinq to try again."),
+    unpaired: i18n.t('transfer_unpaired', "This tab did not connect. Start again from Import boards in LingoLinq and use the CoughDrop tab it opens."),
     failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
   };
   const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '),(' + prepareMedia.toString() + '))';
@@ -189,7 +195,7 @@ export function transferHref() {
 
 // Offer a fresh port only to the exact source origin in the tab we opened.
 // A tab opened independently, even at that same origin, never receives an offer.
-export function receiveTransfer({ signal, current, progress, onSkip }) {
+export function receiveTransfer({ signal, current, progress, onSkip, onStage }) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) { return Promise.reject(new Error('blocked')); }
   tab.opener = null;
@@ -203,6 +209,8 @@ export function receiveTransfer({ signal, current, progress, onSkip }) {
       if (closed) { return; }
       closed = true;
       clearInterval(poll);
+      clearTimeout(hint);
+      window.removeEventListener('focus', offer);
       clearTimeout(timeout);
       signal.removeEventListener('abort', cancel);
       for (const port of offers) { port.close(); }
@@ -243,6 +251,8 @@ export function receiveTransfer({ signal, current, progress, onSkip }) {
         if (data.error) { cancel(); return; }
         if (!active) {
           active = port1;
+          clearTimeout(hint);
+          onStage?.('connected');
           offers.delete(active);
           for (const port of offers) { port.close(); }
           offers.clear();
@@ -250,6 +260,7 @@ export function receiveTransfer({ signal, current, progress, onSkip }) {
             finish(valid() ? file : null);
           }, error => finish(null, error));
         } else if (waiting && data.mediaProgress === true) {
+          onStage?.('media');
           clearTimeout(timeout);
           timeout = setTimeout(cancel, 60000);
         } else if (waiting && data.boardData) {
@@ -267,7 +278,13 @@ export function receiveTransfer({ signal, current, progress, onSkip }) {
       }
     }
 
+    // Background polling may pause. Re-offer immediately when the user
+    // returns, still only to the tab we opened and the expected origin.
     const poll = setInterval(offer, 1000);
+    const hint = setTimeout(() => {
+      if (valid() && !active) { onStage?.('waiting'); }
+    }, 25000);
+    window.addEventListener('focus', offer);
     timeout = setTimeout(cancel, 10 * 60 * 1000);
     signal.addEventListener('abort', cancel);
     offer();

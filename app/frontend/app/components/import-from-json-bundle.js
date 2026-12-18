@@ -228,8 +228,17 @@ export default Component.extend({
         file = await receiveTransfer({
           onSkip: count => { skipped = count; },
           signal: controller.signal, current,
+          onStage: stage => {
+            if (controller.signal.aborted) { return; }
+            const messages = {
+              waiting: i18n.t('transfer_still_waiting', "The bookmark has not connected yet. Click Send to LingoLinq in the CoughDrop tab opened here, then return to this tab."),
+              connected: i18n.t('transfer_reading_home', "Connected. Reading the home board."),
+              media: i18n.t('transfer_checking_media', "Checking pictures and sounds")
+            };
+            this.set('status.step', messages[stage]);
+          },
           progress: count => {
-            if (!controller.signal.aborted) { this.set('status.count', count); }
+            if (!controller.signal.aborted) { this.set('status', { saving: true, transfer: true, count }); }
           }
         });
         if (controller.signal.aborted) { return; }

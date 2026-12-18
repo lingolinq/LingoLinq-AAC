@@ -110,6 +110,26 @@ module('Unit | Utility | Private transfer', function(hooks) {
     assert.strictEqual(JSON.parse(body).boards.length, 1);
   });
 
+  test('returning to the importer offers a fresh port and reports connection before reading', async function(assert) {
+    const send = tab.postMessage;
+    const states = [];
+    let offers = 0;
+    tab.postMessage = (...args) => {
+      offers++;
+      if (offers === 1) { args[2][0].close(); return; }
+      send(...args);
+    };
+    const result = receiveTransfer({ signal: controller.signal, current: () => true,
+      onStage: stage => states.push(stage), progress: () => states.push('board') });
+    window.dispatchEvent(new Event('focus'));
+    assert.strictEqual(offers, 2);
+    await result;
+    assert.deepEqual(states, ['connected', 'board', 'board']);
+    const total = offers;
+    window.dispatchEvent(new Event('focus'));
+    assert.strictEqual(offers, total);
+  });
+
   test('an unrelated window origin and an unrelated board path cannot read private pages', async function(assert) {
     const { port1, port2 } = new MessageChannel();
     listen({ data: 'lingolinq:board-import', origin: 'https://example.com', ports: [port2] });

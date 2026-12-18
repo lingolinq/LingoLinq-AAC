@@ -69,7 +69,9 @@
         </ol>
         {{#if this.status.transfer}}
           <p role="status">
-            {{#if this.status.count}}
+            {{#if this.status.step}}
+              {{this.status.step}}
+            {{else if this.status.count}}
               {{t "Boards found so far" key="transfer_count"}} {{this.status.count}}
             {{else}}
               {{t "Waiting for the bookmark in the new tab." key="transfer_waiting"}}
