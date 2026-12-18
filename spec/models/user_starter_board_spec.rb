@@ -115,11 +115,15 @@ describe User, "#copy_board_to_library with like_copy" do
         builds[m.receiver.board_id] += 1 if a[0] == true
         m.call(*a)
       end
+      # Each update_for call is one set's build or walk; without the deferral each board's own build nests in here.
+      set_calls = 0
+      allow(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_wrap_original { |m, *a| set_calls += 1; m.call(*a) }
       expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
       copy = user.boards.where(parent_board: starter).order('id DESC').first
       expect(copy.reload.starred_by?(user)).to eq(true)
       expect(builds[copy.id]).to eq(1)
       expect(builds.values.sum).to eq(1)
+      expect(set_calls).to eq(1)
       set = copy.board_downstream_button_set_record
       expect(set.data['full_set_revision']).to eq(copy.settings['full_set_revision'])
       expect(Worker.scheduled?(User, :perform_action, {'id' => user.id, 'method' => 'remember_starred_board!', 'arguments' => [copy.global_id]})).to eq(true)
