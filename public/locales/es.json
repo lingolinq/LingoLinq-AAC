@@ -3025,7 +3025,7 @@
   "welcome_message_not_public": "Si desea que otros puedan ver su perfil y encontrar fácilmente su tablero público, presione 'perfil' a la izquierda y haga pública su cuenta. [[ If you want others to be able to see your profile and easily find your public board then hit 'profile' on the left and make your account public.",
   "some_starting_boards": "Aún no has seleccionado un tablero de inicio. Aquí hay algunos tableros prediseñados que pueden gustarle. ¡O siempre puedes crear el tuyo propio! Si te gusta uno, solo ábrelo y presiona 'Establecer como Inicio'. [[ You haven't selected a home board yet. Here's a few pre-built boards that you may like. Or you can always create your own! If you like one, just open it and hit 'Set as Home'.",
   "help_me_choose": "Ayúdame a elegir [[ Help me Choose",
-  "no_home_board_set": "No Home   Juego de tablero [[ No Home<br/>Board Set",
+  "no_home_board_set": "Aún no ha seleccionado un tablero de inicio. Puede establecer uno en sus ajustes de usuario. [[ You haven't selected a home board yet. You can set one in your user settings.",
   "current_home_board_cap": "Tablero de casa actual [[ Current home board",
   "current_home_board_set": "Conjunto de tableros actual [[ Current board set",
   "starred_boards": "Tableros que le gustaron [[ Liked boards",
