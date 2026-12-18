@@ -1,5 +1,6 @@
 import RSVP from 'rsvp';
 import { later as runLater, cancel as runCancel } from '@ember/runloop';
+import { addObserver, removeObserver } from '@ember/object/observers';
 
 // Wait, briefly, for the signed-in user record that the app is ALREADY fetching.
 //
@@ -70,6 +71,44 @@ export function wait_for_session_user(appState, opts) {
     };
     promise.then(finish, function() { finish(null); });
   });
+}
+
+// Wait for `appState.sessionUser` ITSELF to be set, by whichever writer sets it, up to the timeout.
+//
+// For routes/user/board-detail/edit.js#afterModel. Unlike wait_for_session_user above, this does not
+// end when the in-flight fetch fails or settles empty: on a slow load the user can still arrive
+// (find_user retries a timed-out fetch, services/app-state.js find_user), so only a user or the
+// timeout ends the wait. refresh_session_user sets `sessionUser` before its promise resolves
+// (services/app-state.js refresh_session_user), so watching the property sees that writer too.
+//
+// Returns {promise, cancel}. The promise ALWAYS resolves: with the user, or with null at the timeout
+// or on cancel. `cancel` stops the timer and the observer; a route calls it when it is torn down, so
+// no runloop timer outlives it (a pending runLater holds `settled()` in tests).
+export function wait_until_session_user(appState, opts) {
+  var options = opts || {};
+  var later_fn = options.later || runLater;
+  var cancel_fn = options.cancel || runCancel;
+  var current = appState.get('sessionUser');
+  if(current) { return {promise: RSVP.resolve(current), cancel: function() { }}; }
+
+  var done = false;
+  var timer = null;
+  var resolve_wait = null;
+  var promise = new RSVP.Promise(function(resolve) { resolve_wait = resolve; });
+  var on_change = function() {
+    var user = appState.get('sessionUser');
+    if(user) { finish(user); }
+  };
+  var finish = function(user) {
+    if(done) { return; }
+    done = true;
+    cancel_fn(timer);
+    removeObserver(appState, 'sessionUser', on_change);
+    resolve_wait(user || null);
+  };
+  addObserver(appState, 'sessionUser', on_change);
+  timer = later_fn(function() { finish(null); }, options.timeout || DEFAULT_WAIT_MS);
+  return {promise: promise, cancel: function() { finish(null); }};
 }
 
 export default wait_for_session_user;
