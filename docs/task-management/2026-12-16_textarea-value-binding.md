@@ -79,4 +79,10 @@ missing description check. Not changed, follow-ups:
 - Confirmed by the review: Note Templates' Remove path (`note-templates.js:83-87`) had the same cross-template write;
   the binding fixes it too. The reply box's read-only lock cannot stay on (both send outcomes replace `reply_status`).
 - Follow-ups, not changed: a test for the reply box (lock, clear, unlock with text kept); the Note Templates test
-  (order-dependent failure, cause unknown); read-only while AI requests run.
+  (order-dependent failure, cause unknown).
+- Fixed (Traci, 2026-12-17): the AI boxes are read-only while their request runs, so text typed during the wait is
+  not replaced when the result arrives: focus words (`ai_generating`), Generate board labels and description
+  (`status.generatingLabels`), the evaluation narrative (`aiBusy`). Each flag is cleared on success and failure
+  (`focus-words.js:628`, `:685`; `eval-comprehensive-runner.js:407`, `:434`, `:450`; `generate-board.js` replaces
+  `status`), so the lock cannot stay on. The Generate board test holds the request open: both boxes are read-only,
+  then editable after; it times out without the lock.

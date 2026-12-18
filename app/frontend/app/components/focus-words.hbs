@@ -288,7 +288,7 @@
             {{/if}}
             {{/if}}
             <div class="form-group">
-              <textarea aria-label={{t "Enter a custom list of focus words" key="enter_custom_focus_words_placeholder"}} class="form-control" placeholder={{t "Enter a custom list of focus words" key="enter_custom_focus_words_placeholder"}} value={{this.words}} {{on "input" (set-field this "words")}}></textarea>
+              <textarea aria-label={{t "Enter a custom list of focus words" key="enter_custom_focus_words_placeholder"}} class="form-control" placeholder={{t "Enter a custom list of focus words" key="enter_custom_focus_words_placeholder"}} value={{this.words}} readonly={{this.ai_generating}} {{on "input" (set-field this "words")}}></textarea>
             </div>
           </div>
           {{#if this.model.user}}
