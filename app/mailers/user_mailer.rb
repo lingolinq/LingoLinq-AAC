@@ -53,18 +53,6 @@ class UserMailer < ActionMailer::Base
 
   def new_user_registration(user_id)
     @user = User.find_by_global_id(user_id)
-    d = @user.devices[0]
-    ip = d && d.settings['ip_address']
-    @location = nil
-    if ip && ENV['IPLOCATE_API_KEY']
-      url = "https://iplocate.io/api/lookup/#{ip}?apikey=#{ENV['IPLOCATE_API_KEY']}"
-      begin
-        res = Typhoeus.get(url, timeout: 5)
-        json = JSON.parse(res.body)
-        @location = json && "#{json['city']}, #{json['subdivision']}, #{json['country_code']}"
-      rescue => e
-      end
-    end
     recipient = JsonApi::Json.current_domain['settings']['admin_email'] || ENV['NEW_REGISTRATION_EMAIL']
     if recipient
       user_type = @user.supporter_registration? ? 'Supervisor' : 'Communicator'
