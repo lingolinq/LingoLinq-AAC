@@ -402,7 +402,21 @@ describe Api::SearchController, :type => :controller do
       expect(json['content_type']).to eq('image/png')
       expect(json['data']).to eq('data:image/png;base64,MTIzNDU=')
     end
-    
+
+    # The answer is built in one buffer to avoid extra copies of a large body (P18); its bytes stay those of
+    # encoding the hash. The content type comes from the remote server, so it holds characters JSON escapes.
+    it "should answer the same bytes as encoding the hash, for binary data and an unusual content type" do
+      token_user
+      body = ((0..255).map(&:chr).join.b * 41) + "\xFF\x00".b
+      content_type = %q{image/png; name="a<b>&c\\d"} + " "
+      stub_proxy_request(content_type: content_type, body: body)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+      expect(response.media_type).to eq('application/json')
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64," + Base64.strict_encode64(body)}.to_json
+      expect(response.body).to eq(expected)
+    end
+
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
     # The proxy accepted it, so the app saved a broken picture; with no file storage an iPad then keeps
     # reusing that copy (#1221).
@@ -703,6 +717,40 @@ describe Api::SearchController, :type => :controller do
       url = "http://www.example.com/pic.png:"
       req = FakeRequest.new(200, "image/png", url * 2, {'Location' => url})
       expect(controller.get_url_in_chunks(req)).to eq(['image/png', url * 2])
+    end
+
+    # A download is added to in place. Copying the whole body for each chunk made a 5 MB picture allocate
+    # about 800 MB, which the web server then kept (P18, web out-of-memory).
+    it "should not copy the whole body for each chunk" do
+      chunked = Class.new do
+        def initialize(chunk, count)
+          @chunk = chunk
+          @count = count
+        end
+        def url; 'whatevs'; end
+        def on_headers(&block); @header_block = block; end
+        def on_body(&block); @body_block = block; end
+        def on_complete(&block); @complete_block = block; end
+        def run
+          res = OpenStruct.new(:success? => true, :code => 200, :headers => {'Content-Type' => 'image/png'})
+          @header_block.call(res)
+          @count.times { @body_block.call(@chunk) }
+          @complete_block.call(res)
+        end
+      end
+      req = chunked.new(('x' * 16_384).b, 320)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        content_type, body = controller.get_url_in_chunks(req)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(content_type).to eq('image/png')
+      expect(body.bytesize).to eq(320 * 16_384)
+      expect(grown).to be < 4 * body.bytesize
     end
 
     # The callbacks run inside libcurl (Ethon's Curl.easy_perform). A redirect must end the transfer through
