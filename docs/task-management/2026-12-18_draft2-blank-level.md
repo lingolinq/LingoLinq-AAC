@@ -67,6 +67,8 @@ the leftover onto the button; caught after adding the override-false test.
 - [x] fix
 - [x] lint rows re-anchored (nine rows, -40 lines)
 - [x] targeted Ember runs and mutants after the review fixes (all green; every mutant caught)
-- [x] screenshots of the same-level display sent to Traci; waiting for her approval
+- [x] screenshots of the same-level display sent to Traci; she approved the display 2026-12-18
 - [x] adversarial review of the fix
 - [x] lesson in `learnings-archive/2026-12.md`
+- [x] merged develop (`c4658209e`; docs and rules only, no app code), learnings conflict kept both entries
+- [ ] push and PR to develop (Traci's OK 2026-12-18); Codex review
