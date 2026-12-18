@@ -440,6 +440,7 @@ describe Api::SearchController, :type => :controller do
       expect(json).to eq({content_type: 'image/png', data: "data:image/png;base64," + Base64.strict_encode64(body)}.to_json)
       expect(grown).to be < 2.5 * body.bytesize
       # One buffer of the exact size, not one grown by appending.
+      require 'objspace'
       expect(ObjectSpace.memsize_of(json)).to be < json.bytesize + 64
     end
 
