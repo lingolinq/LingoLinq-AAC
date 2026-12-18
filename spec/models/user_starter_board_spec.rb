@@ -155,7 +155,7 @@ describe User, "#copy_board_to_library with like_copy" do
     # rebuild the root's set once per board in the copy (minutes for the starter); it must build each set once and
     # list every board's buttons.
     [true, false].each do |liked|
-      it "the first open builds the #{liked ? 'liked starter' : 'library'} copy's set once, with every board's buttons" do
+      it "the first open #{liked ? "finds the liked starter copy's set already built" : "builds the library copy's set once"}, with every board's buttons" do
         source, starter = linked_starter
         user = User.create
         library_board = {'id' => starter.global_id}
@@ -174,9 +174,16 @@ describe User, "#copy_board_to_library with like_copy" do
         allow(Uploader).to receive(:remote_upload).and_return({url: 'https://www.example.com/set.json'})
         # The person opens the board seconds after the copy: its :priority build runs before the copy's queued :slow
         # work, which waits behind the other library copies on the single worker.
+        set_builds = 0
+        allow(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_wrap_original { |m, *a| set_builds += 1; m.call(*a) }
         res = BoardDownstreamButtonSet.generate_for(copy.global_id, user.global_id)
         expect(res[:success]).to eq(true)
-        expect(builds[copy.id]).to eq(1)
+        if liked
+          # the like built it inside the sign-up job; generate_for only writes this person's list
+          expect(set_builds).to eq(0)
+        else
+          expect(builds[copy.id]).to eq(1)
+        end
         expect(builds.values.max).to eq(1)
         set = copy.reload.board_downstream_button_set
         expect(set.data['full_set_revision']).to eq(copy.full_set_revision)

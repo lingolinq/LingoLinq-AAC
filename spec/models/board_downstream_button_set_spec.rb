@@ -2116,7 +2116,9 @@ describe BoardDownstreamButtonSet, :type => :model do
       [user, user.boards.where(parent_board: root).order('id DESC').first]
     end
 
-    it "downloads the root's set a few times, not once per board, when the first open follows the copy's queued work" do
+    # The like builds the copy's set in the sign-up job; the next full build of the root's set comes after an edit, from
+    # the edited board's job (its revision differs from the one the set recorded).
+    it "downloads the root's set a few times, not once per board, when a sub-board's edit rebuilds it" do
       store, gets = fake_s3
       user, copy = copied_tree(5, 4, 12)
       expect(user.boards.count).to eq(26)
@@ -2125,11 +2127,27 @@ describe BoardDownstreamButtonSet, :type => :model do
         Worker.process_queues
         Worker.process_queues
       end
-      gets.clear
-      res = BoardDownstreamButtonSet.generate_for(copy.global_id, user.global_id)
-      expect(res[:success]).to eq(true)
-      expect(gets.length).to be <= 3
+      root_set = copy.reload.board_downstream_button_set_record
+      expect(root_set.extra_data_private_url).to_not eq(nil)
+      folder = Board.find_by_path(copy.buttons[0]['load_board']['id'])
+      leaf = Board.find_by_path(folder.buttons[0]['load_board']['id'])
+      travel(120.seconds) do
+        buttons = leaf.buttons.map(&:dup)
+        buttons[0]['label'] = 'edited leaf word'
+        leaf.process({'buttons' => buttons}, {user: user})
+        builds = Hash.new(0)
+        allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+          builds[m.receiver.board_id] += 1 if a[0] == true
+          m.call(*a)
+        end
+        gets.clear
+        BoardDownstreamButtonSet.update_for(leaf.global_id, true)
+        expect(builds[copy.id]).to eq(1)
+        # 1 download with the per-build cache; 4 without it on this 26-board tree (more on deeper trees)
+        expect(gets.length).to be <= 1
+      end
       set = copy.reload.board_downstream_button_set
+      expect(set.buttons.map { |b| b['label'] }).to include('edited leaf word')
       expect(set.buttons.map { |b| b['board_id'] }.uniq.length).to eq(26)
     end
 
