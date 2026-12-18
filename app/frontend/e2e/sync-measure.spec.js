@@ -63,7 +63,7 @@ async function watchReads(page) {
   if (!process.env.E2E_MEASURE_READS) { return; }
   await page.evaluate(() => {
     if (window.__syncReads) { return; }
-    const reads = { find_all: {}, sync_boards: { calls: 0, ms: 0 } };
+    const reads = { find_all: {}, sync_boards: { calls: 0, ms: 0 }, pending: new Set() };
     window.__syncReads = reads;
     const storage = window.lingoLinqExtras.storage;
     const findAll = storage.find_all;
@@ -71,13 +71,18 @@ async function watchReads(page) {
       const started = performance.now();
       const entry = reads.find_all[store] = reads.find_all[store] || { calls: 0, ms: 0, rows: 0, slowest_ms: 0 };
       entry.calls += 1;
-      return Promise.resolve(findAll.call(this, store, ...rest)).then((list) => {
+      const read = Promise.resolve(findAll.call(this, store, ...rest)).then((list) => {
         const ms = performance.now() - started;
         entry.ms += ms;
         entry.slowest_ms = Math.max(entry.slowest_ms, ms);
         entry.rows += (list || []).length;
         return list;
       });
+      // Kept until it settles, so a snapshot waits for reads still running (the sync's end starts one in the background).
+      reads.pending.add(read);
+      const done = () => { reads.pending.delete(read); };
+      read.then(done, done);
+      return read;
     };
     const p = window.persistence;
     const syncBoards = p.sync_boards;
@@ -94,6 +99,7 @@ async function takeReads(page) {
   return page.evaluate(async () => {
     const reads = window.__syncReads;
     if (!reads) { return { lost: true }; } // the page reloaded since watchReads, taking the wrappers with it
+    await Promise.allSettled(Array.from(reads.pending));
     const round = (n) => Math.round(n);
     const out = { sync_boards: { calls: reads.sync_boards.calls, ms: round(reads.sync_boards.ms) }, find_all: {} };
     Object.entries(reads.find_all).forEach(([store, e]) => { out.find_all[store] = { calls: e.calls, ms: round(e.ms), rows: e.rows, slowest_ms: round(e.slowest_ms) }; });

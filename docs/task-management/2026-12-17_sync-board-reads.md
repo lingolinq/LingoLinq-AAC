@@ -71,9 +71,13 @@ The first draft said: not where sync time goes, do not build, close F9. That was
 
 Posted on #1587 (comment 7831731460). Verified myself:
 1. F9 came from the installed app, which uses SQLite (`utils/dbman.js:661-663`). `2026-10-30_sync-bounded-reads.md`
-   measured about 2 s per 4 MB batch there on the emulator (500 ms per MB). That is about 20 to 40 times the 6x
-   browser rate above (core 22 ms per MB, big 13.5 ms per MB). Estimated, not measured: one whole read of a
-   183-board production account (about 4 MB) takes about 2 s there, and a sync does 3 or more.
+   read a 153.7 MB board table in 107 s on the emulator (lines 21, 291-293): about 700 ms per MB. Browser rates
+   from the rows above (big uses its 2 completed reads, item 3):
+   - same speed (unthrottled; the emulator ran on a dev host, its CPU architecture not recorded): core 8.8 to 10 ms
+     per MB, big 2.8 to 3.5 ms per MB, so SQLite is about 70 to 250 times slower;
+   - 6x throttled, the phone stand-in: core 22.5 ms per MB, big 13.5 ms per MB, so about 30 to 50 times.
+   Estimated, not measured: one whole read of a 183-board production account (about 4 MB) takes about 2 to 3 s
+   there, and a sync does 3 or more.
 2. The wrapper misses the changed-record full scan (above).
 3. Reads still running when a sync ends are dropped: `takeReads` replaces the counters while the background
    `local_boards` read (`board_revocation.js`, after `finish_sync`) is in flight. Raw rows: the 6x big repeat has 3
@@ -84,12 +88,16 @@ the main thread only and long tasks (UI blocking) were not measured.
 
 Corrected conclusion: in the browser (IndexedDB), with one person or a small supervisor and production-shaped
 boards, the reads cost a quarter of a second or less per sync. That does not cover the installed apps (SQLite),
-where the earlier rate puts each read at about 2 s (estimated), nor large caseloads. F9 stays OPEN. Next step: time the reads
+where the earlier rate puts each read at about 2 to 3 s (estimated), nor large caseloads. F9 stays OPEN. Next step: time the reads
 on the installed app (`dbman.js` `log_timing` with `capabilities.log_events`) and run the `caseload` shape.
 
 ## Senior-dev review (2026-12-17, #1587 comment 7831918890): approve with comments
 
-Fixed: the SQLite gap was first written as "roughly 100x"; against the 6x rows it is about 20 to 40 times (only
-unthrottled desktop reaches 57 to 143 times), and the 2 s per production read is an estimate. `E2E_MEASURE_CPU` now
+Fixed: the SQLite gap was first written as "roughly 100x" with no CPU basis, and the 2 s per production read is an
+estimate. A first correction ("20 to 40 times", from the 4 MB batch limit) was itself wrong; the adversarial review of
+the fixes recomputed it from the measured 153.7 MB in 107 s: item 1 above now gives both comparisons. `E2E_MEASURE_CPU` now
 rejects a value that is not a number of 1 or more and the header says Chromium only; `takeReads` returns
-`{lost: true}` when a reload removed the wrappers.
+`{lost: true}` when a reload removed the wrappers; and it now waits for reads still running before it takes the
+counts (Codex P2 on #1587), so the end-of-sync read is no longer dropped. Rows recorded before this change lack it.
+Checked 2026-12-18 (big, 6x, Pixel 7 profile): the repeat sync now has 3 calls and 174 rows (3 x 58; before: 116),
+and its reads take 1,665 ms of a 10.0 s sync (before: 1,167 ms with one read missing).
