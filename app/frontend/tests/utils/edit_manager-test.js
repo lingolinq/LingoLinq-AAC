@@ -1305,6 +1305,15 @@ describe('editManager', function() {
         });
       });
 
+      it("should keep a language slot that has a word but no label", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {vocalization: 'beurre'}, de: {inflections: null}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es', 'fr']);
+        });
+      });
+
       it("should leave the source button's levels alone when the move is refused", function() {
         editManager.setup(board);
         prepareMoveTargetBoard('a/b', {permissions: {view: true}});

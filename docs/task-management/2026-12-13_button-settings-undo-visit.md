@@ -443,3 +443,8 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
   utils/dialog_edit.js); editManager 196 pass, 1 skip. Medium: the PR body's draft 3 cause was wrong (develop's step
   came from the close action calling change_button every time, button-settings.js:1615); body rewritten. Medium:
   "modeling-only same outcome" holds only with a current record; reworded.
+- Targeted review of those fixes (2026-12-17, at 6b84c308e): ship. Low, confirmed: a direct load now stops a
+  modeling-only user (develop's no-user notice let them in); the edit.js comment and PR body said "same outcome",
+  both reworded. Low, added: a test that a slot with a word but no label is kept (guard, passes; move_button 17/17).
+  Low, accepted: a slot holding only `rules: []` (an incomplete rule typed in another language) is not dropped, so
+  the label is saved for that language; rare, loses nothing.

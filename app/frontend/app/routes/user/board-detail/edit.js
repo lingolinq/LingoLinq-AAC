@@ -33,8 +33,8 @@ export default Route.extend({
   // is no user. Wait here, before this route is set up: on a load Ember shows the board loading page
   // (templates/user/board-detail-loading.hbs), and entering it sets up the application route, whose
   // find_user usually supplies the user and ends the wait early. Ember drops this transition if the
-  // person goes elsewhere. The check itself is unchanged, so an expired
-  // or modeling-only user, or no user by the limit, gets the same outcome as before.
+  // person goes elsewhere. The check is unchanged but now judges the real user, so a modeling-only user is
+  // stopped here as in the app (before, no user let them in); no user by the limit shows the notice as before.
   afterModel: function() {
     this._stop_session_user_wait();
     if(this.appState.get('sessionUser') || !this.session.get('isAuthenticated')) { return; }
