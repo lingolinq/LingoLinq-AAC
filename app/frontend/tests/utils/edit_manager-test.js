@@ -1937,6 +1937,60 @@ describe('editManager', function() {
           expect(out.hidden).toEqual(true);
         });
 
+        it("removes the rule from before every level too, when the override shows the button", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}, override: {hidden: false}}, '', '', {hidden: false});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({override: {hidden: false}});
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("saves a same-level rule unchanged when both dropdowns are left as they opened", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, 3, {hidden: true, link_disabled: true});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}});
+        });
+
+        it("removes only the link rule when both rules are at one level and only the link level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("moves one rule and removes the other when one level changes and the other is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 5, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 5: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("removes the rule when the form recorded the levels it was made from", function() {
+          start();
+          var rule = {pre: {hidden: true}, 3: {hidden: false}};
+          form(rule, '', '', {hidden: true, level_form_basis: JSON.stringify(rule)});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        // Same cause, other forms: the rule goes and the tile's level-given value must not be saved in its place.
+        it("'No Level Overrides' removes the rule and the button shows at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("an Advanced rule with no hide rule left shows the button at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'advanced', level_json: '{}', hidden: true});
+          expect(saved(0).hidden).toEqual(false);
+        });
+
         it("keeps a rule the form showed as blank", function() {
           start();
           // Hidden before every level with no level that shows it: the hide dropdown opens blank.

@@ -126,3 +126,12 @@ export function remove_basic_rule(mods, rule) {
     if(Object.keys(mods[idx]).length === 0) { delete mods[idx]; }
   });
 }
+
+// Which of hidden and link_disabled the rule sets before every level or at a level (not the person's override).
+export function level_rule_keys(mods) {
+  return ['hidden', 'link_disabled'].filter(function(rule) {
+    return Object.keys(mods || {}).some(function(idx) {
+      return (idx === 'pre' || parseInt(idx, 10) > 0) && mods[idx] && mods[idx][rule] !== undefined;
+    });
+  });
+}

@@ -34,18 +34,39 @@ code and the save both use it. For a Basic save, an attribute is removed only wh
 the person cleared that level. The classifier is exact for each attribute it shows: it marks a rule Advanced when an
 attribute appears at two levels, at a level with `true`, or in `pre` with anything but `true`, so a shown attribute's
 entries are exactly `pre[attr]` (true or absent) and `level[attr] = false`. Removing those entries removes only what
-the form showed. Only the removed attribute is reset, to the person's `override` if there is one, else false, on the
-saved button and on the tile (a later save copies the tile).
+the form showed. After any form branch runs (cleared Basic level, "No Level Overrides", Advanced), each of `hidden` and
+`link_disabled` that the old rule set and the new rule no longer sets is reset, to the person's `override` if there is
+one, else false, on the saved button and on the tile (a later save copies the tile). A value the save itself moves onto
+the button (a rule no level changes) is left as moved. "No Level Overrides" and Advanced had the same defect on develop
+(the tile's level-given `hidden: true` was saved after the rule went, hiding the button at every level), found by the
+adversarial review and fixed here because it has the same cause (Rule 16).
 
-Known limit: a Hidden Tool hide on a button that also has a hide level rule cannot be told apart from the level's own
-hide, so clearing the hide level shows the button.
+Known limits:
+- A person's own Hide or link-off with no override cannot be told apart from the rule's value, so removing the rule
+  resets it. That covers the Hidden Tool on a button with a hide rule, and any hide or link-off made before its rule
+  existed (`Button.set_attribute` writes an override only when a level already holds the key).
+- Accepted: a rule typed in Advanced as `{3: {hidden: false, link_disabled: false}}` with no `pre` now opens Basic with
+  both dropdowns at 3, and saving it unchanged adds `pre.link_disabled: true`. Only Advanced typing makes that shape (the
+  paint tools and the Basic save always write `pre`); develop already did this for a link rule at its own level.
+
+## Review
+
+Adversarial review at `e246d860b` (2026-12-18): no Critical or High. Both earlier blockers closed, checked with a
+harness over 19,683 rule shapes. Findings handled: the leftover hide in "No Level Overrides" and Advanced (fixed), the
+wider known limit (above), the Advanced-typed shape (accepted, above), four missing tests (added).
+
+## Mutants
+
+Build 1 (reset both rules; no tile write; ignore override; remove a level shown blank): each caught by its own test.
+Build 2 (old same-level display): caught. Build 3 (removal skips `pre`): survived, since the save's collapse step moves
+the leftover onto the button; caught after adding the override-false test.
 
 ## Progress
 
-- [ ] red tests (save path and move path)
-- [ ] fix
-- [ ] lint rows re-anchored
-- [ ] targeted Ember runs and mutants (one at a time)
-- [ ] screenshots of the same-level display for Traci
-- [ ] adversarial review of the fix
-- [ ] lesson in `learnings-archive/2026-12.md`
+- [x] red tests (save path and move path): 12 red on develop
+- [x] fix
+- [x] lint rows re-anchored (nine rows, -40 lines)
+- [x] targeted Ember runs and mutants after the review fixes (all green; every mutant caught)
+- [x] screenshots of the same-level display sent to Traci; waiting for her approval
+- [x] adversarial review of the fix
+- [x] lesson in `learnings-archive/2026-12.md`
