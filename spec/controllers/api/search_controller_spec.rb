@@ -439,6 +439,19 @@ describe Api::SearchController, :type => :controller do
       end
       expect(json).to eq({content_type: 'image/png', data: "data:image/png;base64," + Base64.strict_encode64(body)}.to_json)
       expect(grown).to be < 2.5 * body.bytesize
+      # One buffer of the exact size, not one grown by appending.
+      expect(ObjectSpace.memsize_of(json)).to be < json.bytesize + 64
+    end
+
+    # pack(buffer:) marks the whole string as 7-bit, so a non-ASCII content type (from the remote header) must
+    # not leave a string whose length and hash disagree with its bytes.
+    it "should give a correct string for a content type with non-ASCII characters" do
+      content_type = 'image/png; name="é"'
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
     end
 
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
