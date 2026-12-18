@@ -68,7 +68,8 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
 - Low: other one-click copies not in the inventory. Reachable: the board picker's "Assign a Home Board For Me"
   (`tour-board-picker.hbs:19`, `templates/board-picker.hbs`; copies the starter through
   `utils/assign-vocal-flair-home.js:60`). Not reachable: `board-selection-tool.hbs` "Make This my Home Board" sits behind
-  `/setup` and `/search/home`, both redirected in `beforeModel` (learnings 2026-12-06). Scope is Traci's call.
+  `/setup` and `/search/home`, both redirected in `beforeModel` (learnings 2026-12-06). Traci, 2026-12-18: "Assign a Home Board
+  For Me" stays as it is; someone who asks to have a board assigned for them is not told how it is done.
 
 ## Open
 
