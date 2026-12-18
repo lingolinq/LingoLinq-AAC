@@ -115,6 +115,26 @@ predates the repair (last batch request 2026-12-15 ~20:00 UTC; none since, so no
 yet). So the main cause of the dev/staging kills is most likely already fixed by the data repair; PR A is a
 safety net only, and PR B fixes real but smaller waste (bursts, double builds).
 
+## Production memory (read-only monitoring and logs, lingolinq-prod, 2026-11-18 to 2026-12-18)
+
+- (C) Hourly p99 memory of `lingolinq-web` climbs in STEPS and never falls back until the instance restarts: e.g.
+  0.58 (12-01) -> 0.83 (12-02 01-02 UTC) -> flat 0.78-0.83 for five days -> 0.96 (12-07) -> restart 12-08. Steps of
+  +0.20 in one hour on 11-19, 12-02, 12-08, 12-17. Flat between steps: heavy requests leave memory Ruby/glibc keeps.
+- (C) In the step hours: `GET /api/v1/boards/lingolinq/jokes/tree?root_only=1` answered 5.73 MB (12-02 x4, 12-07,
+  12-08); `search/proxy` relayed 2.5-5.1 MB board-set files from the uploads CDN (11-19: 1,917 proxy requests in one
+  hour; 12-07); single private boards of 0.34-2.3 MB (12-17, 40 `users/:id/boards` that hour).
+- (C) Production's public `lingolinq/jokes` (fetched 2026-12-18): 5.73 MB, 27 of 28 `image_urls` are inline
+  `data:image` (5.4 MB). The embedded-picture repair (#1426) has not run on production. The large private boards
+  could not be checked from outside.
+- (P) So production has the same inline-picture data as dev/staging had, plus proxy traffic for board-set files
+  (CORS failure on the uploads CDN, the "CDN fix" proposal). Each heavy request leaves memory behind (glibc keeps
+  freed memory; jemalloc or `MALLOC_ARENA_MAX` would let it go: Scot, measurable locally first).
+
+Candidate fixes for production, biggest first: (1) repair dry run on production, then the repair (operator, Scot's
+OK); (2) PR C proxy memory fix (now worth more than PR B); (3) the CDN CORS fix (Scot, AWS) removes the proxy
+relaying of board-set files; (4) jemalloc / `MALLOC_ARENA_MAX`, measured locally by replaying these requests
+against a 2-worker server; (5) PR A as a guard against boards that still hold inline pictures.
+
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
