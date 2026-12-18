@@ -140,7 +140,9 @@ Verdict "ship with conditions", no Critical or High. Each finding re-checked her
 - Inside Button Settings, an 'advanced' `level_json` is not refreshed after `clear_override`, so Save restores the
   override. Dialog-only, different cause.
 - Opening and closing Button Settings with no change added an undo step in the probes (history 2, not 1, before the
-  paint). Not traced.
+  paint). Not traced. Later traced (2026-12-14): closing the dialog writes `inflections: null` into every language's
+  translations, so the dialog compared unequal. Fixed on `traci/fix/button-settings-undo-visit`
+  (see [button-settings undo visit](2026-12-13_button-settings-undo-visit.md)).
 - Moving a button into a folder (`move_button`) copies it through `raw()`, which leaves out a form set in the dialog.
   Not checked for reachability.
 

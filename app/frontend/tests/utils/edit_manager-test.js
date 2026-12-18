@@ -12,7 +12,7 @@ import {
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit } from '../../utils/dialog_edit';
 import { record_level_form_basis } from '../../utils/level_form';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
@@ -1240,6 +1240,98 @@ describe('editManager', function() {
         });
       });
 
+      // Draft 5: the folder's board takes the button through raw(), which has no words in other languages and none
+      // of Button Settings' unsaved level form; those become saved data only when the source board is saved
+      // (process_for_saving), and the moved button has left it by then.
+      function moveIntoFolder(setupSource) {
+        editManager.setup(board);
+        stub(editManager, 'clear_button', function() { });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('model.translations', {'123': {es: {label: 'mantequilla de mani'}}});
+        board.set('ordered_buttons', [[a, b]]);
+        if(setupSource) { setupSource(a); }
+        var out = {done: false};
+        editManager.move_button(123, 987).then(function() {
+          out.moved = LingoLinq.store.peekRecord('board', 'a/b').get('buttons')[0];
+          out.done = true;
+        });
+        return out;
+      }
+      function spanishLabel(moved) {
+        var es = ((moved && moved.translations) || []).find(function(t) { return t.locale == 'es'; });
+        return es && es.label;
+      }
+
+      it("should carry the button's saved words in other languages into the folder", function() {
+        var out = moveIntoFolder();
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('mantequilla de mani'); });
+      });
+
+      it("should carry words changed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('crema de cacahuate'); });
+      });
+
+      it("should carry a level rule removed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+          a.set('level_style', 'none');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications || null).toEqual(null); });
+      });
+
+      it("should carry an advanced level rule set in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_style', 'advanced');
+          a.set('level_json', '{"pre":{"hidden":true},"3":{"hidden":false}}');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications).toEqual({pre: {hidden: true}, '3': {hidden: false}}); });
+      });
+
+      it("should not turn Button Settings' empty language slots into words", function() {
+        var out = moveIntoFolder(function(a) { // fr as Button Settings opens it; de as closing leaves it (components/button-settings.js _runClosing)
+          a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}, de: {inflections: null}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es']);
+        });
+      });
+
+      it("should keep a language slot that has a word but no label", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {vocalization: 'beurre'}, de: {inflections: null}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es', 'fr']);
+        });
+      });
+
+      it("should leave the source button's levels alone when the move is refused", function() {
+        editManager.setup(board);
+        prepareMoveTargetBoard('a/b', {permissions: {view: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+        a.set('level_style', 'none');
+        var refused = null;
+        editManager.move_button(123, 987).then(null, function(err) { refused = err; });
+        waitsFor(function() { return refused; });
+        runs(function() {
+          expect(refused).toEqual({error: 'view only'});
+          expect(a.get('level_modifications')).toEqual({pre: {hidden: true}, '2': {hidden: false}});
+        });
+      });
+
       // Drop on a folder whose board is view-only, then "Copy the Board" (components/swap-or-drop-button.js move_button).
       it("should move the dropped button, not an empty one, when the folder's board is copied after a view-only refusal", function() {
         editManager.setup(board);
@@ -1874,6 +1966,62 @@ describe('editManager', function() {
         var visit = open({label: 'dog'});
         end_dialog_edit(editManager, visit);
         expect(editManager.get('history').length).toEqual(0);
+      });
+
+      // Fields Save reads that are not Button.attributes (docs/task-management/2026-12-13_button-settings-undo-visit.md).
+      it("is undoable when only the Language tab's words changed", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'lobo'}});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("is undoable when only the level chosen in its form changed", function() {
+        var visit = open({label: 'dog'});
+        cell().set('level_style', 'basic');
+        cell().set('hidden_level', 2);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("makes no step for the words and level form that opening itself wrote", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'perro'}, fr: {label: 'chien'}});
+        cell().set('level_style', 'none');
+        cell().set('level_json', '{}');
+        settle_dialog_edit(editManager, visit);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      // Closing writes an empty inflections list into the words of every language it built a form for
+      // (components/button-settings.js _runClosing), changed or not. Empty is the same as never set.
+      it("makes no step for the empty inflections closing writes", function() {
+        var visit = open({label: 'dog', translations_hash: {en: {}, es: {label: 'perro'}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').en.inflections = null;
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      it("is undoable when the inflections a language had were cleared", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro', inflections: ['perros']}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      ['pending_image', 'pending_sound'].forEach(function(field) {
+        it("is undoable while a " + field + " the person chose is still saving", function() {
+          var visit = open({label: 'dog'});
+          var token = begin_pending_media(cell(), field, 'user');
+          end_dialog_edit(editManager, visit);
+          expect(editManager.get('history').length).toEqual(1);
+          finish_pending_media(token, 'landed');
+          reset_pending_media();
+        });
       });
 
       it("keeps the edits before and after it as their own steps", function() {

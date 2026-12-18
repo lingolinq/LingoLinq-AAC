@@ -206,7 +206,7 @@ describe OfflineShellController, :type => :controller do
         it "uses the existing icons, each a real file of the stated size" do
           get :manifest
           icons = JSON.parse(response.body)['icons']
-          expect(icons.length).to eq(5)
+          expect(icons.length).to eq(7)
           icons.each do |icon|
             path = Rails.root.join('public', icon['src'].delete_prefix('/'))
             expect(File.file?(path)).to eq(true), "missing #{icon['src']}"
@@ -225,13 +225,30 @@ describe OfflineShellController, :type => :controller do
             name = controller.instance_variable_get(:@domain_overrides)['settings']['app_name'] || 'LingoLinq'
             expect(json['name']).to eq("#{name} [#{label}]")
             expect(json['short_name']).to eq("#{name} [#{label}]")
-            expect(json['icons'].length).to eq(5)
+            expect(json['icons'].length).to eq(7)
             json['icons'].each do |icon|
               expect(icon['src']).to match(/\A\/icons\/logo-\d+-#{slug}\.png\z/)
               path = Rails.root.join('public', icon['src'].delete_prefix('/'))
               expect(File.file?(path)).to eq(true), "missing #{icon['src']}"
               width, height = File.open(path, 'rb') { |f| f.read(16); f.read(8).unpack('NN') }
               expect(icon['sizes']).to eq("#{width}x#{height}")
+            end
+          end
+        end
+
+        # Chromium's install criteria ask for both sizes; without them an installed copy can show a
+        # blank page icon (the Windows taskbar, 2026-12-17).
+        {'app.lingolinq.com' => '', 'dev.lingolinq.com' => '-dev', 'staging.lingolinq.com' => '-staging'}.each do |host, suffix|
+          it "lists a 192 and a 512 icon on #{host}" do
+            request.host = host
+            get :manifest
+            icons = JSON.parse(response.body)['icons']
+            [192, 512].each do |size|
+              icon = icons.detect { |i| i['sizes'] == "#{size}x#{size}" }
+              expect(icon).not_to eq(nil), "no #{size}x#{size} icon on #{host}"
+              expect(icon['src']).to eq("/icons/logo-#{size}#{suffix}.png")
+              expect(icon['type']).to eq('image/png')
+              expect(icon).not_to have_key('purpose')
             end
           end
         end
