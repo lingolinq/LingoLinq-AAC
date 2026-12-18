@@ -12,7 +12,7 @@ module('Unit | Component | button-settings undo visit', function(hooks) {
 
   hooks.beforeEach(function() {
     this.originals = { controller: editManager.controller, dialog_edit: editManager.dialog_edit, history: editManager.get('history'),
-      future: editManager.get('future'), Button: editManager.Button, all_pages: Utils.all_pages };
+      future: editManager.get('future'), Button: editManager.Button, all_pages: Utils.all_pages, change_button: editManager.change_button };
     Utils.all_pages = () => ({ then: function() { return this; } });
     this.tile = Button.create({ id: 4, label: 'dog' });
     // The first thing the dialog does to its button once the visit has begun; stopping there keeps this to the hook.
@@ -31,6 +31,7 @@ module('Unit | Component | button-settings undo visit', function(hooks) {
     editManager.controller = this.originals.controller;
     editManager.dialog_edit = this.originals.dialog_edit;
     editManager.Button = this.originals.Button;
+    editManager.change_button = this.originals.change_button;
     Utils.all_pages = this.originals.all_pages;
   });
 
@@ -48,6 +49,39 @@ module('Unit | Component | button-settings undo visit', function(hooks) {
     assert.notOk(editManager.dialog_edit, 'the visit is over');
     editManager.save_state({ button_id: 4, changes: ['label'] });
     assert.strictEqual(editManager.get('history').length, 2);
+  });
+
+  // The close action copies speech, sound and colours to board.buttons, which Save reads, but only what differs: a copy
+  // with nothing new would make the visit's undo step and empty Redo (docs/task-management/2026-12-13_button-settings-undo-visit.md).
+  const closeLikeThePerson = async (context) => {
+    const sent = [];
+    editManager.change_button = (id, options) => { sent.push([id, options]); };
+    context.component.set('model', context.tile);
+    context.component.set('label_at_open', context.tile.get('label'));
+    context.owner.lookup('service:content-grabbers').save_pending = () => Promise.resolve();
+    context.owner.lookup('service:modal').close = () => {};
+    context.component.send('close');
+    context.component.willDestroyElement();
+    await Promise.resolve();
+    return sent;
+  };
+
+  test('closing with nothing changed adds no undo step and keeps Redo', async function(assert) {
+    assert.throws(() => this.component.didInsertElement(), /opened/);
+    const redo = [[]];
+    editManager.set('future', [redo]);
+    const sent = await closeLikeThePerson(this);
+    assert.deepEqual(sent, [], 'nothing to copy');
+    assert.notOk(editManager.dialog_edit, 'the visit is over');
+    assert.strictEqual(editManager.get('history').length, 0, 'no undo step');
+    assert.deepEqual(editManager.get('future'), [redo], 'Redo is kept');
+  });
+
+  test('closing copies a colour that reached only the button on screen', async function(assert) {
+    assert.throws(() => this.component.didInsertElement(), /opened/);
+    this.tile.set('background_color', 'rgb(1, 2, 3)');
+    const sent = await closeLikeThePerson(this);
+    assert.deepEqual(sent, [[4, { background_color: 'rgb(1, 2, 3)' }]], 'only the colour goes to board.buttons, which Save reads');
   });
 
   test('closing ends it even when the closing work fails', async function(assert) {

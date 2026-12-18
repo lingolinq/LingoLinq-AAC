@@ -117,7 +117,7 @@ Keep routine fixes scoped to the verified cause.
 
 Work through the checklist in `.claude/skills/pr-preflight/SKILL.md` (claim
 verification against HEAD, entry-point enumeration for access changes,
-`scripts/regenerate-register.sh --check` for compliance paths, the status block the PR
+the paired records PR when a change alters a compliance claim, the status block the PR
 template expects). Tests: `bundle exec rspec` and `cd app/frontend && ember test`. Testing
 standards (which kind of test, red-then-falsify, test isolation enforced by the frontend leak
 check, Playwright e2e is not in CI, the CI gates) are in `.claude/rules/testing-frontend.md`.
@@ -254,11 +254,8 @@ only when the untested path could break the app or lose data.
 
 Path-scoped rules that Claude loads by file path and Codex does not. Compliance records
 (`.claude/rules/compliance-docs.md`, which Claude loads in every session): the registers and
-legal docs live in the private `lingolinq/compliance-records` repo at `LL_RECORDS_DIR`; the
-copies under `docs/legal/` and `audit-reports/` here are frozen until step A6 removes them, except
-refreshing an unattested `contentHash` and moving a capability-ledger evidence `line` when a change
-shifts the cited source line unchanged (a duplicate snippet or an edited line is a stop: `/pr-preflight`
-P3); a
+legal docs live in the private `lingolinq/compliance-records` repo at `LL_RECORDS_DIR`, and this
+repo keeps no copy of them; a
 change here that alters a compliance claim, or edits a file a register row hashes, needs a
 paired records PR. Before touching
 fixtures, factories, cassettes, seeds, migrations, `db/language/` or `lib/tasks/` read
