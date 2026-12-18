@@ -47,3 +47,10 @@ provisional, with a read-only scan.
 - F2 (for Scot, not in this PR): CC BY 4.0 inbound terms need a translators credit record (name, language, date,
   licence) before the first CC BY translation merges, plus the lawyer check.
 - Merged `develop` to clear an append conflict in `learnings-archive/2026-12.md`.
+
+## Review round 1, follow-up (Traci, 2026-12-18)
+
+- Verdict "ship". F2 lowered to Low: the About page's Attributions section (`about.hbs`) is the simple place to
+  credit volunteer translators.
+- Fixed: the `save` row now names the pricing label `save_25_percent` ("save 25%") as the place where "save money" is right.
+- Merged `develop` again to clear a second append conflict in `learnings-archive/2026-12.md`.
