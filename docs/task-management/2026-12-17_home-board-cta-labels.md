@@ -70,6 +70,34 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
   `utils/assign-vocal-flair-home.js:60`). Not reachable: `board-selection-tool.hbs` "Make This my Home Board" sits behind
   `/setup` and `/search/home`, both redirected in `beforeModel` (learnings 2026-12-06). Traci, 2026-12-18: "Assign a Home Board
   For Me" stays as it is; someone who asks to have a board assigned for them is not told how it is done.
+  (Correction from the second review: for yourself, that button opens the recommended-board preview
+  (`controllers/board-picker.js:255-258` -> `openRecommendedHomeBoard`), not `assign-vocal-flair-home.js`; only the
+  supervisor branch copies straight away.)
+
+## Second adversarial review (PR #1588 head `ea4ff258d`), posted on the PR
+
+- Medium, CONFIRMED: "Assign a Home Board For Me" for yourself opens the `recommend` preview, which this PR had
+  relabelled "Copy as Home Board". Traci: exempt it. The board picker now passes `assign_for_me` through
+  `openRecommendedHomeBoard` -> `modal.board_preview` -> the modal service's `boardPreview` -> `board-preview-overlay.hbs`
+  -> `BoardPreview @assignForMe`, and `pick_copies` is false for it. The evaluation report's preview and the tour
+  still say "Copy as Home Board". Trying the board from that preview and using it from the trial bar still says
+  "Use a copy": that is the trial bar's own button, outside this exemption.
+- Medium, CONFIRMED: the PR conflicted with develop on this archive (#1584 also appended), so CI never ran. My
+  pre-PR merge check had reported clean; it was wrong. Merged develop (no force-push), both sections kept.
+- Low, CONFIRMED: no test rendered the preview button. Added three rendering tests (library, owned, assign-for-me)
+  and one test per hop of the marker.
+- Lint: the two property additions in `utils/modal.js` and `services/modal.js` first went on new lines, which shifted
+  10 legacy `ember/no-runloop` rows; they now sit on the existing `recommend:` lines. The new tests' redundant
+  `settled()` after `render()` and an `&&` inside an assertion were fixed in the same commit (no assertion weakened).
+- Runs on `6975bfe60` (develop merged): #1032 14/14, trial-bar 27/27, board-preview 10/10, recommended_home_board 9/9,
+  board picker 4/4, basic home assign 4/4, board-copy 15/15. `lint:js:ci` new=2 (the main-checkout artifacts above),
+  `lint:hbs` clean.
+- Mutants (one script, `git checkout HEAD --` after each, tree clean after): round 1 (preview template back to
+  develop, the marker dropped at the opener, `utils/modal.js` and the modal service) failed exactly the library
+  render test and the three hop tests; round 2 (`pick_copies` ignoring `assignForMe`) failed exactly the
+  assign-for-me render test.
+- Not tested: `controllers/board-picker.js:258` passing the marker and `board-preview-overlay.hbs:66` binding it
+  (one line each, read at HEAD); a dev check after merge covers the whole path.
 
 ## Open
 
