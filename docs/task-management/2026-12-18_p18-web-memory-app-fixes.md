@@ -151,19 +151,26 @@ Measured locally (Ruby 3.4.13, 16 KB chunks, fresh process each):
   60 MB (`<<`: +15 MB, 27 MB) and take 0.67 s against 0.01 s.
 - (C) Only the proxy has this pattern (`on_body` appears once in app/ and lib/).
 
-Changes, smallest that removes the waste, response bytes unchanged:
-1. `get_url_in_chunks`: `body = String.new(encoding: Encoding::BINARY)` and `body << chunk`. Today's result is
-   ASCII-8BIT for binary data and UTF-8 for an ASCII-only body; base64 output is the same bytes either way.
-2. `proxy` answer: build `{"content_type":...,"data":"data:<type>;base64,<b64>"}` in one buffer, encoding the
-   content type and the prefix with `to_json` (the header is remote-controlled) and appending base64 in
-   3-byte-aligned slices, then drop the body before `render json:` (a String is sent as is). Bytes compared in a
-   spec with `{content_type:, data:}.to_json`, including binary data and a content type holding `"`, `<` and `&`.
-3. Not changed: the 200 MB cap (button-set JSON goes through the proxy; the largest is unmeasured), the 14 s
-   timeout, redirects, the regenerate path (it calls the same helper, so it gets change 1).
+Changes as built (after a design review and a code review, both adversarial):
+1. `get_url_in_chunks`: `body = String.new(encoding: Encoding::BINARY)` and `body << chunk`. The body is now
+   always binary (it was UTF-8 for an ASCII-only body); it is only base64-encoded, so no output changes.
+2. A proxy-only limit, `PROXY_MAX_BYTES` = 32 MB, applied as `min(Uploader::CONTENT_LENGTH_RANGE, 32 MB)`. The
+   design review found the per-chunk copying was quietly acting as a limit: files over roughly 35 to 40 MB ran past
+   the 14 s download limit, so without a new limit a ~200 MB file would now finish and take ~0.6 GB. Largest picture
+   kept: 20 MB; largest production proxy answer 2026-11-01 to 2026-12-18: 5.1 MB. Not measured: the largest
+   button-set file (button sets go through the proxy only when the direct download fails).
+3. `proxy_answer_json`: the answer written into one exactly sized buffer with one `pack('m0', buffer:)`, the
+   content type and the prefix JSON-encoded (the header is remote-controlled). Same bytes as
+   `render json: {content_type:, data:}` (spec with `"`, `<`, `&`, `\`, U+2028). A content type with non-ASCII
+   bytes is answered the old way, because `pack(buffer:)` marks the string 7-bit and its length and hash would be
+   wrong. The body is not dropped before render (the request's callbacks still hold it); no such claim is made.
 
-Tests (red first): an allocation spec driving `get_url_in_chunks` with 320 x 16 KB chunks (FakeRequest style), GC
-paused, asserting `malloc_increase_bytes` under 4x the body (today ~150x); the byte-identity spec above; existing
-proxy and `get_url_in_chunks` specs unchanged.
+Measured (GC paused, per body byte): download `+=` 160x, `<<` 1.6x; answer old 5.6x, new 1.33x.
+
+Tests (each written failing first; each change falsified by a mutant that the tests caught): per-chunk copy, the
+proxy limit, the answer's bytes, the answer's allocation and exact buffer size, the proxy using the builder, the
+non-ASCII content type. `search_controller_spec`, `safe_http_spec`, `response_compression_spec`: 144 examples,
+0 failures.
 
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
