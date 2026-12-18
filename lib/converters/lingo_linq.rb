@@ -360,7 +360,19 @@ module Converters::LingoLinq
       (obj[list] || {}).each_value do |item|
         item_id = item['id'].to_s
         next unless referenced["#{list}_ids"].include?(item_id)
-        if opts['private_import'] && Converters::ImportMedia.gated?(item, media)
+        record = Converters::Utils.find_by_data_url(item['data_url'])
+        local_protected = record.is_a?(klass) && record.protected?
+        if opts['private_import'] && (local_protected || Converters::ImportMedia.gated?(item, media))
+          # Native exports identify the original by data_url. Reuse a licensed
+          # local library record or an editable personal item without copying
+          # its URL. Media view permission alone is granted to everyone.
+          library = record.settings['protected_source'] if local_protected
+          if local_protected && library.present? && protected_sources.include?(library) &&
+             (record.allows?(opts['user'], 'edit') || (klass == ButtonImage && !record.user_id)) &&
+             [nil, library].include?(Converters::ImportMedia.source(item))
+            media_ids[list][item_id] = record.global_id
+            next
+          end
           if klass == ButtonImage
             source = Converters::ImportMedia.source(item) || (libraries.first if libraries.one?)
             gated_images[item_id] = JsonApi::Image::PROTECTED_SOURCES.include?(source) ? source : nil
@@ -370,7 +382,6 @@ module Converters::LingoLinq
         # OBZ assets can be referenced by many pages. Keep the original id and
         # URL intact for every later page in the same set.
         item = item.dup
-        record = Converters::Utils.find_by_data_url(item['data_url'])
         protected_val =
           if item.key?('ext_lingolinq_protected')
             item['ext_lingolinq_protected']

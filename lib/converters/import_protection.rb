@@ -47,27 +47,41 @@ module Converters::ImportProtection
       by_key[key] = board if key.present?
     end
 
-    # A missing target must not fall back to an unrelated local board. A
-    # button keeps its position and speech even if its folder is unavailable.
-    queue = [boards.first]
-    seen = Set.new
-    queue.each do |board|
-      next unless seen.add?(board['id'].to_s)
-
-      Array(board['buttons']).each do |button|
+    # A bundle may contain independent pages. Exclude descendants of a
+    # protected branch unless an eligible entry also leads to them.
+    children = {}
+    boards.each do |board|
+      children[board['id'].to_s] = Array(board['buttons']).filter_map do |button|
         next unless button.is_a?(Hash) && button['load_board']
 
         link = button['load_board']
         target = link.is_a?(Hash) && by_id[link['id'].to_s]
         keyed = link.is_a?(Hash) && by_key[link['key']]
-        if (!target && !keyed) || (target && keyed && !target.equal?(keyed)) || restricted?(target || keyed)
+        child = target || keyed
+        if !child || (target && keyed && !target.equal?(keyed))
           button.delete('load_board')
-        else
-          queue << (target || keyed)
+          next
         end
+        button.delete('load_board') if restricted?(child)
+        child['id'].to_s
       end
     end
+
+    blocked_ids = blocked.map { |b| b['id'].to_s }.to_set
+    descendants = reachable(children, blocked_ids.to_a, Set.new)
+    entries = [boards.first['id'].to_s] + (children.keys - descendants.to_a)
+    seen = reachable(children, entries, blocked_ids)
     yield blocked.length if block_given?
     boards.select { |board| seen.include?(board['id'].to_s) }
+  end
+
+  def self.reachable(children, queue, excluded)
+    seen = Set.new
+    queue.each do |id|
+      next if excluded.include?(id) || !seen.add?(id)
+
+      queue.concat(children.fetch(id))
+    end
+    seen
   end
 end

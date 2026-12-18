@@ -65,6 +65,20 @@ module('Unit | Utility | CoughDrop set', function(hooks) {
     }
   });
 
+  test('counts a linked page only once when both its key and id are queued', async function(assert) {
+    const links = Array.from({ length: 250 }, (_, i) => [{ key: 'test/b' + i }, { id: '1_' + i }]).flat();
+    let calls = 0;
+    const request = async url => {
+      calls++;
+      if (url.endsWith('/test/home')) { return page('1_999', 'test/home', links); }
+      const n = url.split('/test/b')[1];
+      return page('1_' + n, 'test/b' + n);
+    };
+    const result = JSON.parse(await (await collectSet(home, { request })).text());
+    assert.strictEqual(calls, 251);
+    assert.strictEqual(result.boards.length, 251);
+  });
+
   test('bounds the graph and rejects unsafe links before more requests', async function(assert) {
     assert.expect(4);
     for (const links of [[{ key: '../other' }], Array.from({ length: 500 }, (_, i) => ({ key: 'test/b' + i }))]) {

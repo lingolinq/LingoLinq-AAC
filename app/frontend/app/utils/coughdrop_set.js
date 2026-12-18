@@ -118,12 +118,14 @@ export async function collectPrivateSet(root, read, { signal, progress, onSkip }
 async function buildSet(root, read, { signal, progress, onSkip, publicOnly }) {
   let skipped = 0;
   const pending = new Set([root]);
+  let queuedKeys = 1;
   const byKey = new Map();
   const byId = new Map();
   const boards = [];
   for (const path of pending) {
     pending.delete(path);
-    if (byKey.has(path) || byId.has(path)) { continue; }
+    if (KEY.test(path)) { queuedKeys--; }
+    if (byId.size >= MAX_BOARDS) { throw new Error('limit'); }
     const data = await read(path);
     if (signal?.aborted) { throw new Error('cancelled'); }
     const board = data.board;
@@ -133,6 +135,9 @@ async function buildSet(root, read, { signal, progress, onSkip, publicOnly }) {
     }
     // Index only the identity of skipped pages. Never follow their buttons.
     const target = { id: board.id, key: board.key, skipped: protectedBoard(board) };
+    // Each page has one key and one ID. Remove its other alias on resolution.
+    if (pending.delete(board.key)) { queuedKeys--; }
+    pending.delete(board.id);
     byKey.set(board.key, target);
     byId.set(board.id, target);
     if (target.skipped) {
@@ -149,8 +154,10 @@ async function buildSet(root, read, { signal, progress, onSkip, publicOnly }) {
       if (!link) { continue; }
       if (link.key ? typeof link.key !== 'string' || !KEY.test(link.key) : typeof link.id !== 'string' || !ID.test(link.id)) { throw new Error('unavailable'); }
       if (!byKey.has(link.key) && !byId.has(link.id)) {
+        if (link.key && !pending.has(link.key)) { queuedKeys++; }
         pending.add(link.key || link.id);
-        if (byId.size + pending.size > MAX_BOARDS) { throw new Error('limit'); }
+        // Either namespace alone gives a lower bound on distinct pages.
+        if (byId.size + Math.max(queuedKeys, pending.size - queuedKeys) > MAX_BOARDS) { throw new Error('limit'); }
       }
     }
     progress?.(boards.length);

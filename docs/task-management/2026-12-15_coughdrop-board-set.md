@@ -117,3 +117,10 @@ npm run lint:js:ci
 
 * Initial Chrome run with the new focus test reported “tests 1”, “pass 0”, “fail 1”. After the update the focused set reported “tests 30”, “pass 30”, “fail 0”. Template lint passed and the ESLint gate reported “new=0”. The production build reported “Built project successfully”.
 * Compiled simulation first reported “This tab did not connect” in an unmatched tab, then reported “PASS connection and media stages” for a paired transfer. The temporary single-tab checker also completed with its setup tab closed. It checked 397 of 397 simulated references, reported 0 of 397 when media stalled and still completed all 52 synthetic pages. It refused a vocabulary-protected root. No live account tested. This diagnostic runs separately from LingoLinq and never imports a board.
+
+## Pre-PR regression checks, 2026-12-18
+
+* KAN-181, KAN-182 and KAN-184. A mixed bundle lost independent pages when a blocked branch was present. Preserve independent entries and shared children, and exclude blocked pages and descendants reachable only through them.
+* Native file imports can reuse an existing local premium symbol when the account has its library enabled and the record is a library image or editable by that account. The image model grants view to everyone. View alone fails the personal-image isolation example. Do not copy paid URLs from another service.
+* The new converter examples reproduced both original failures. The duplicate-link Chrome example hit the limit with 251 distinct pages. Enforce 500 resolved boards and bound the key and ID queues separately.
+* The focused run including private_import_fidelity_spec.rb reported 203 examples, 0 failures, 3 existing pending. Chrome reported 31 passed, no failures. Template lint passed and ESLint reported no new findings. The live worker and end-to-end dev transfer remain unverified.
