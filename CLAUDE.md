@@ -318,9 +318,7 @@ upgrade regressions into the separate `audit-reports/ember-upgrade/FINDINGS-EMBE
 registers, the merge and citation scripts, the run log and the private run records live in the private
 `lingolinq/compliance-records` repo, checked out at `LL_RECORDS_DIR` and checked by
 `scripts/records_root.rb`; the audit skills, agents and hooks that use the records refuse when it
-is missing or wrong (scripts here that do not load the resolver, such as the CI checks, still read
-the frozen copies until A6), and the copies
-under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them. A change here
+is missing or wrong. This repo keeps no copy of the records (step A6 removed them). A change here
 that alters a compliance claim needs a paired records PR. Headline is the count of open
 Critical/High findings. Only Scot closes, downgrades, or accepts risk; restamping
 `meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md` and the records
