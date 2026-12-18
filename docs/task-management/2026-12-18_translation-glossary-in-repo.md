@@ -1,0 +1,30 @@
+# Put the translation glossary and wrong-meaning word list in the repo
+
+**Goal:** contributors working on `public/locales` (Spanish first) couldn't see the AAC glossary or the list of
+multi-meaning English words, because both only existed in a private planning folder. Put them in the repo, labeled
+provisional, with a read-only scan.
+
+**Scope:** docs, data and one read-only script. No app code, no locale string changes.
+
+## Evidence
+
+- Root cause of wrong-meaning strings: `WordData.translate_locale_batch` (`app/models/word_data.rb`, around line 737)
+  and `WordData.translate_batch` (around line 690) send bare strings to Google Translate v2 (`query_translations`,
+  around line 836) with no context.
+- Board translation also stores the first Google answer in the shared word table (`persist_translation`, `||=`,
+  around line 896), so a wrong sense is reused for later boards. `TRANSLATION_OVERRIDES` (around line 635, only
+  `who` for Spanish) is the existing override hook.
+- Scan on `develop` `9ef932c`: the same wrong meanings appear in all 12 non-English locales (for example Light
+  theme as "illumination" in all 12, "3 left" as "left side" in all 12, `back_lower` as the body part in es, zh,
+  zh_TW, French Back as "Dos" in 5 keys). Output reproducible with `python3 scripts/i18n_multi_meaning_scan.py`.
+- Glossary `current_in_app` refreshed from `develop` `9ef932c`: 15 rows had changed since the 2026-12-07 draft
+  (mostly fixed by #1518, #1523, #1531, #1553), marked `ok` where they now match the proposal; `ru` `home_board`
+  changed away from the proposal and is left for the reviewer.
+
+## Not done here
+
+- No locale string fixes (they need a native-speaker check first).
+- Board button labels weren't checked: the Spanish starter boards aren't on production and board content isn't in
+  the repo.
+- The in-app fix (context or overrides for board translation, an LLM with the glossary for the UI task) is a
+  follow-up issue.
