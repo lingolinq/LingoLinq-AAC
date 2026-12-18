@@ -135,6 +135,14 @@ OK); (2) PR C proxy memory fix (now worth more than PR B); (3) the CDN CORS fix 
 relaying of board-set files; (4) jemalloc / `MALLOC_ARENA_MAX`, measured locally by replaying these requests
 against a 2-worker server; (5) PR A as a guard against boards that still hold inline pictures.
 
+## Production count (2026-12-18, read-only, audited runner on the `lingolinq-migrate` job, main image)
+
+Execution `lingolinq-migrate-x2frn`, USER_KEY `traci-p18-picture-count-readonly`, SELECT-only counts. Pictures with
+no url: 978; stuck (url nil, data set): 947, every one a `data:` URI, 27.1 MB in all, 3 over 512 KB; 946 belong to
+one owner (the library account, P), 1 to another; none flagged public and none carry a `board_id`. The repair code
+(#1426) is on staging, not on main, so applying it waits for the next staging to main release; then dry run, APPLY
+(production's hourly sweep uploads them), then REFRESH.
+
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
