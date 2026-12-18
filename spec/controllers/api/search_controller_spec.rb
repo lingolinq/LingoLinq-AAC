@@ -417,6 +417,22 @@ describe Api::SearchController, :type => :controller do
       expect(response.body).to eq(expected)
     end
 
+    # Building the answer allocated about 5.6 times the body (the base64 string, the data string, the JSON).
+    it "should build the answer without extra copies of the data" do
+      body = Random.new(7).bytes(5 * 1024 * 1024)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        json = controller.send(:proxy_answer_json, 'image/png', body)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(json).to eq({content_type: 'image/png', data: "data:image/png;base64," + Base64.strict_encode64(body)}.to_json)
+      expect(grown).to be < 2.5 * body.bytesize
+    end
+
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
     # The proxy accepted it, so the app saved a broken picture; with no file storage an iPad then keeps
     # reusing that copy (#1221).
@@ -751,6 +767,18 @@ describe Api::SearchController, :type => :controller do
       expect(content_type).to eq('image/png')
       expect(body.bytesize).to eq(320 * 16_384)
       expect(grown).to be < 4 * body.bytesize
+    end
+
+    # Copying per chunk made anything over about 35 MB run past the 14 s download limit, so the proxy never
+    # finished a file near the upload limit (200 MB). It has its own lower limit instead (P18).
+    it "should refuse a download over the proxy's own limit even when the upload limit is higher" do
+      stub_const("Api::SearchController::PROXY_MAX_BYTES", 300)
+      req = FakeRequest.new(true, "image/png", 400)
+      expect { controller.get_url_in_chunks(req) }.to raise_error(Api::SearchController::BadFileError, 'File too big (> 300)')
+    end
+
+    it "should keep the proxy's own limit at 32 MB" do
+      expect(Api::SearchController::PROXY_MAX_BYTES).to eq(32 * 1024 * 1024)
     end
 
     # The callbacks run inside libcurl (Ethon's Curl.easy_perform). A redirect must end the transfer through
