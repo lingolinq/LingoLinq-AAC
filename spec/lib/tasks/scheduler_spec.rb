@@ -61,6 +61,22 @@ describe 'scheduler:dispatch rake task' do
       Rake::Task['scheduler:dispatch'].invoke
     end
 
+    it 'invokes the 2-month API call purge' do
+      # No arguments: the 2-month window and batch size are the model's defaults (RETENTION_MONTHS).
+      expect(ApiCall).to receive(:purge_old_calls!).with(no_args).and_return(0)
+      expect {
+        Rake::Task['scheduler:dispatch'].invoke
+      }.to output(/purge_old_api_calls\] done: 0 API calls purged \(2-month retention\)/).to_stdout
+    end
+
+    it 'skips the API call purge while it is paused' do
+      RetentionPurgePause.pause!('api_calls')
+      expect(ApiCall).not_to receive(:purge_old_calls!)
+      expect {
+        Rake::Task['scheduler:dispatch'].invoke
+      }.to output(/purge_old_api_calls\] done: paused/).to_stdout
+    end
+
     it 'invokes DemoDistrict.refresh! to roll the demo organization forward' do
       expect(DemoDistrict).to receive(:refresh!).and_return({ skipped_org: true })
       expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error
