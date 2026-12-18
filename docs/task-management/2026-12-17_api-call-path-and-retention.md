@@ -69,8 +69,21 @@ purge deletes old rows only, honours the pause; scheduler invokes it. Mutations:
 
 ## Progress
 
-- [ ] Red specs
-- [ ] Fix
-- [ ] Falsify
-- [ ] Retention doc + register check
+- [x] Red specs: 9 failures before the fix, each for its own reason (no `path`, no
+  `purge_old_calls!`, unknown pause key, no scheduler task).
+- [x] Fix: `spec/models/api_call_spec.rb`, `spec/lib/tasks/scheduler_spec.rb`,
+  `spec/lib/retention_purge_pause_spec.rb`, `spec/controllers/application_controller_spec.rb`:
+  128 examples, 0 failures.
+- [x] Falsify: `request.url` back (2 failures), model pause removed (1), cutoff 1 month (1),
+  scheduler pause removed (1). Restored and diffed against a copy.
+- [x] Retention doc: new `ApiCall` row and a dated disclosure; register re-rendered (unattested
+  row, hash only); `regenerate-register.sh --check`, naming check, disclosure guard and its test
+  pass.
 - [ ] Review
+- Changed assertion: `spec/models/api_call_spec.rb` expected `'url' => 'http://www.example.com/api/v1/bacon'`;
+  it now expects `'path' => '/api/v1/bacon'`. The specification changed (Scot approved storing the
+  path only, 2026-12-16); nothing else in that example changed.
+- Not changed: audit finding LL-b083d7b5c5 (only Scot closes findings); the superseded retention
+  drafts and the counsel review (frozen records); the privacy page, which does not list API
+  request records and calls logging "strictly anonymized" while these rows carry a user id
+  (follow-up for Scot); `tmp_token` still sent in query strings (no longer stored here).
