@@ -446,5 +446,9 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
 - Targeted review of those fixes (2026-12-17, at 6b84c308e): ship. Low, confirmed: a direct load now stops a
   modeling-only user (develop's no-user notice let them in); the edit.js comment and PR body said "same outcome",
   both reworded. Low, added: a test that a slot with a word but no label is kept (guard, passes; move_button 17/17).
-  Low, accepted: a slot holding only `rules: []` (an incomplete rule typed in another language) is not dropped, so
-  the label is saved for that language; rare, loses nothing.
+  Low, accepted: a slot holding only `rules: []` is not dropped, so the label is saved for that language. CONFIRMED
+  by me: closing writes rules only when the language's rules box has text (button-settings.js:298), `parse_rules`
+  returns [] when no line is a valid "a=b" rule (edit_manager.js:238), and `without_empty` keeps every array
+  (dialog_edit.js:36). Rare, loses nothing.
+- Checked by me after that review: a filter that drops every slot without a label fails only "should keep a
+  language slot that has a word but no label" (got ["es"]); restored.
