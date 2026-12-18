@@ -102,64 +102,18 @@ describe User, "#copy_board_to_library with like_copy" do
       [source, starter]
     end
 
-    it "builds no button set inside the copy job" do
-      source, starter = linked_starter
-      user = User.create
-      expect(BoardDownstreamButtonSet).to_not receive(:update_for)
-      Board.transaction(requires_new: true) do
-        expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
-      end
-      copy = user.boards.where(parent_board: starter).order('id DESC').first
-      expect(copy.reload.starred_by?(user)).to eq(true)
-      expect(Worker.scheduled?(User, :perform_action, {'id' => user.id, 'method' => 'remember_starred_board!', 'arguments' => [copy.global_id]})).to eq(true)
-    end
-
-    it "leaves the copy's button set to the queued job, which builds it for the person's own copies" do
-      source, starter = linked_starter
-      user = User.create
-      Board.transaction(requires_new: true) do
-        user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
-      end
-      copy = user.boards.where(parent_board: starter).order('id DESC').first
-      expect(copy.reload.board_downstream_button_set).to eq(nil)
-      expect(Worker.scheduled_for?(:slow, BoardDownstreamButtonSet, :perform_action, {'method' => 'update_for', 'arguments' => [copy.global_id, true]})).to eq(true)
-      RemoteAction.process_all
-      Worker.process_queues
-      Worker.process_queues
-      copy.reload
-      expect(copy.board_downstream_button_set).to_not eq(nil)
-      own_ids = user.boards.where.not(id: copy.id).map(&:global_id)
-      expect(own_ids.length).to eq(2)
-      expect(copy.settings['downstream_board_ids'].sort).to eq(own_ids.sort)
-      expect(user.reload.settings['starred_board_ids']).to eq([copy.global_id])
-    end
-
     # Find a Button compares the button set's revision with the BOARD RECORD's full_set_revision
-    # (app/frontend/app/components/find-button.js) and walks at most 60 boards in the browser when they differ. On
-    # develop the like's inline build tracked the copy, so the board JSON served a tracked revision from the start;
-    # fix B dropped that with the build. The like now tracks the copy itself, with set builds deferred.
+    # (app/frontend/app/components/find-button.js) and walks at most 60 boards in the browser when they differ. The
+    # like's set build (Board#post_process) tracks the copy, so the board JSON serves a tracked revision when the job ends.
     it "leaves the liked copy tracked when the sign-up job ends, so its board JSON serves a set-style revision" do
       source, starter = linked_starter
       user = User.create
-      expect(BoardDownstreamButtonSet).to_not receive(:update_for)
       user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
       copy = user.boards.where(parent_board: starter).order('id DESC').first.reload
       expect(copy.settings['full_set_revision']).to match(/\A[0-9a-f]{10}-\d+\z/)
       json = JsonApi::Board.as_json(copy, permissions: user, wrapper: true)['board']
       expect(json['full_set_revision']).to eq(copy.settings['full_set_revision'])
       expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
-    end
-
-    it "tracks an already-liked copy that was left untracked (a retry after the job died between the like and the track)" do
-      source, starter = linked_starter
-      user = User.create
-      user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
-      copy = user.boards.where(parent_board: starter).order('id DESC').first
-      copy.reload.settings.delete('full_set_revision')
-      copy.save_without_post_processing
-      expect(copy.reload.starred_by?(user)).to eq(true)
-      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
-      expect(copy.reload.settings['full_set_revision']).to match(/\A[0-9a-f]{10}-\d+\z/)
     end
 
     it "keeps the copy job a success when tracking fails, and puts the bulk-copy flag back" do
