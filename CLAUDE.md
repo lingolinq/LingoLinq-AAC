@@ -245,6 +245,23 @@ test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 - **Standards** (which kind of test, isolation enforced by the leak check, e2e, CI gates):
   `.claude/rules/testing-frontend.md`; RSpec: `.claude/rules/testing.md`.
 
+## Optimization requests
+
+Use this process when the task explicitly asks for optimization or redesign.
+Keep routine fixes scoped to the verified cause.
+
+1. Define the user outcome, baseline workload, metric and quality floor. Treat
+   any stretch target (even 10x) as a hypothesis. Identify the limiting step.
+2. Compare a small fix with eliminating repeated work or changing the approach.
+   Check an established technique from another field when relevant. Explain
+   the tradeoffs and stay within the authorized scope.
+3. Test comparable inputs before and after. Preserve communication access,
+   motor patterns, offline recovery, privacy, security and required checks.
+   Reject gains that shift costs to users or skip safeguards.
+4. Report measurements with units, test conditions, regressions and limits.
+   Distinguish predictions from results. If blocked, give a reproducible test
+   and identify what remains unverified. Stop when evidence settles the choice.
+
 ## Before a PR
 
 Run `/pr-preflight`. Then review, sized to what the PR touches:
