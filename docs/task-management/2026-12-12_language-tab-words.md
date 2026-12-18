@@ -89,7 +89,8 @@ On `traci/wip/language-tab-first-try`:
   1740, not 1741, which #1537 also changes.
 - Step 4 was dropped. In the browser, with the marker removed, a Language-only visit still made an undo step and leaving
   edit mode still asked. Every Button Settings visit already makes an undo step, even with no change (seen in #1537's
-  probes too, a follow-up draft there; cause not traced). So the loss the review described cannot happen today. It
+  probes too, a follow-up draft there; cause later traced to the closing `inflections: null` write and fixed together
+  with keeping the Language-only step, see [button-settings undo visit](2026-12-13_button-settings-undo-visit.md)). So the loss the review described cannot happen today. It
   would appear if that extra step were fixed, so the two belong together.
 
 ## Results
