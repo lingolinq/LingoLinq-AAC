@@ -34,8 +34,8 @@ Arabic is left unchanged until #1392 and #1393 land.
   沟通板, 溝通板.
 - Spanish uses the formal usted form, and names the recipient as the owner of
   the linked boards (`de usted`) so `sus` cannot be read as the sharer's boards.
-- Portuguese says `pranchas vinculadas que são suas`, which names the recipient
-  as owner without the unidiomatic `de você`.
+- Portuguese says `pranchas vinculadas que pertencem a você`, which names the
+  recipient as owner. `suas` can mean "your" or "his/hers".
 - German, Russian and Ukrainian attach "same share level" to the access, not to
   the boards.
 - Added `spec/lib/share_warning_locale_spec.rb`. The spec checks structure
