@@ -47,20 +47,24 @@ Out of scope (step A7 and Scot): the roughly 40 code comments and 5 error string
 - No records register row hashes a file this PR deletes: the 11 rows with `repo=LingoLinq-AAC` are
   all `.claude/agents/*.md`, and this PR does not edit them.
 - Delta sync: of the 16 commits here that touched the record paths since the records seed, only
-  #1513 was not yet in the records repo; records PR #14 ports it.
+  #1513 was not yet in the records repo; records PR #14 ports it. The plan's delta-sync command
+  names only the record folders, so it missed #1473 (2598c1d7c), which fixed four of the moved
+  scripts (a `printf | grep -q` race under pipefail). The adversary review found it; records PR #15
+  ports it. Every other moved script differs from its records copy only by the records repo's own
+  two-root changes (no other commit here touched them after the seed).
 - Without the spec split, the whole spec file fails at load time (`Errno::ENOENT`, 0 examples): the
   retention-schedule `describe` reads `docs/legal/2026-09-22_data-retention.md` while loading.
 - Without the records-root edit, its case fails: the resolver now says "is not a directory" instead
   of "inside the LingoLinq-AAC checkout".
 - The disclosure guard no longer runs on PRs here. The records repo's nightly run scans `develop`,
   `staging`, `main` and every open PR head, and its integrity run scans `develop` (plan section
-  2.6, "Lost property").
+  5, "Lost property").
 
 ## Paired records PRs
 
 - #14: port #1513's retention rows (delta sync). Merge before this PR.
-- The restamp test and the `.gitattributes` line. It reads only the records repo's own files, so it
-  can merge before or after this PR.
+- #15: the restamp test, the `.gitattributes` line and the #1473 port. It touches only the records
+  repo's own files, so it can merge before or after this PR.
 
 ## Follow-ups (not in this PR)
 

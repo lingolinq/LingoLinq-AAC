@@ -36,14 +36,17 @@ Enforcement lives at the Rails API layer. Client-side Ember flags are UX polish,
 the security boundary. The PR body carries a table `| Entry point | Enforced at | Test |`
 and lists any uncovered path under "Not covered", never omits it.
 
-## P3. Generated artifacts and git metadata (compliance or register PRs)
+## P3. Paired records PR (a change the compliance records hash, cite or claim)
 
 **Where the records live.** The registers and legal docs are kept in the private
 `lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. This repo keeps no copy
 of them (step A6 removed the old ones), so a record change is a records PR, never an edit here. The
 records repo's integrity checks run against this repo's `develop`, so three kinds of change here
 need a **paired records PR**. Merge this PR first, then rerun the records PR's integrity check and
-merge it:
+merge it. Make the records PR in a records worktree on its own branch (the `records` launcher), never
+in the main records checkout: start every command that writes there with
+`AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb" --branch)" || exit 1`,
+which refuses `main` (`/audit-run` Step 0 has the detail).
 
 - **A PR here that edits a file a register row hashes** (the agent definitions under
   `.claude/agents/`, for example). The records register goes red when this PR merges, so the paired
@@ -82,8 +85,9 @@ AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.r
 (cd "${R:?}" && ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json)
 ```
 
-**contentHash drift triage:** read whether the FAIL names an ATTESTED row. Unattested: run
-`(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` and commit it in the records PR.
+**contentHash drift triage:** read whether the FAIL names an ATTESTED row. Unattested: in the records
+PR's worktree, after the `--branch` resolver line above, run
+`(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` and commit it there.
 Attested: stop, do not run render; revert the file here or use `/re-attest-record`. See
 `docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records checkout ("When CI is red").
 
