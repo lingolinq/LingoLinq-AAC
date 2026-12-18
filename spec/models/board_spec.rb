@@ -6663,4 +6663,41 @@ describe Board, :type => :model do
       expect(bb.downstream_board_ids).to eq(["#{b3.global_id}-#{u2.global_id}", "#{b4.global_id}"])
     end
   end
+
+  # P8 F3 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): the revision hash includes the board's id
+  # and public flag, neither final at the first insert of a copy, so a copy's revision changed on its first later save
+  # with no change, and a button set built at the old revision stopped matching (Find a Button's 60-board walk).
+  describe "first revision" do
+    it "keeps a copy's revision across a save with no change" do
+      u = User.create
+      src = Board.create(user: u, public: true)
+      src.settings['buttons'] = [{'id' => 1, 'label' => 'w'}]
+      src.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      src.save
+      copy = src.copy_for(User.create)
+      first = copy.reload.current_revision
+      expect(first).to_not eq(nil)
+      Board.find(copy.id).save
+      expect(copy.reload.current_revision).to eq(first)
+    end
+
+    it "keeps a new board's revision across a save with no change" do
+      b = Board.create(user: User.create)
+      first = b.reload.current_revision
+      Board.find(b.id).save
+      expect(b.reload.current_revision).to eq(first)
+    end
+
+    it "still changes the revision when the buttons change" do
+      u = User.create
+      src = Board.create(user: u, public: true)
+      copy = src.copy_for(User.create)
+      first = copy.reload.current_revision
+      copy.settings['buttons'] = [{'id' => 1, 'label' => 'new'}]
+      copy.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      copy.instance_variable_set('@buttons_changed', true)
+      copy.save
+      expect(copy.reload.current_revision).to_not eq(first)
+    end
+  end
 end

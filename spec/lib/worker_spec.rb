@@ -127,6 +127,8 @@ describe Worker do
       Thread.current[:board_content_cache] = nil
       Thread.current[:word_inflection_cache] = nil
       Thread.current[:bulk_copy_in_progress] = nil
+      Thread.current[BoardDownstreamButtonSet::BUILT_IN_CALL] = nil
+      Thread.current[BoardDownstreamButtonSet::DOWNLOADS_IN_CALL] = nil
       PiiScrubber.reset_blocklist!
     end
 
@@ -144,6 +146,14 @@ describe Worker do
       expect(Thread.current[:uploader_find_images_error]).to be_nil
       expect(PiiScrubber.blocklist).to eq([])
       expect(Thread.current[:pii_scrubber_blocklist_pattern]).to be_nil
+    end
+
+    it "clears the button-set build scope (BUILT_IN_CALL, DOWNLOADS_IN_CALL)" do
+      Thread.current[BoardDownstreamButtonSet::BUILT_IN_CALL] = {1 => 'rev'}
+      Thread.current[BoardDownstreamButtonSet::DOWNLOADS_IN_CALL] = {1 => {}}
+      Worker.clear_request_thread_caches
+      expect(Thread.current[BoardDownstreamButtonSet::BUILT_IN_CALL]).to be_nil
+      expect(Thread.current[BoardDownstreamButtonSet::DOWNLOADS_IN_CALL]).to be_nil
     end
 
     it "should clear caches after a normal job runs via Worker.perform" do
