@@ -61,17 +61,23 @@ module OfflineShell
     '/icons/logo-120.png',
     '/icons/logo-152.png',
     '/icons/logo-180.png',
+    '/icons/logo-192.png',
+    '/icons/logo-512.png',
     # The same icons with the Dev or Staging badge (ApplicationHelper#environment_tab_label).
     '/icons/logo-60-dev.png',
     '/icons/logo-76-dev.png',
     '/icons/logo-120-dev.png',
     '/icons/logo-152-dev.png',
     '/icons/logo-180-dev.png',
+    '/icons/logo-192-dev.png',
+    '/icons/logo-512-dev.png',
     '/icons/logo-60-staging.png',
     '/icons/logo-76-staging.png',
     '/icons/logo-120-staging.png',
     '/icons/logo-152-staging.png',
     '/icons/logo-180-staging.png',
+    '/icons/logo-192-staging.png',
+    '/icons/logo-512-staging.png',
     # The loading skeleton's logo and the images boards/index.html.erb preloads.
     '/images/LL_Logo_Line_Bright.png',
     '/images/speak-circle-simple-dark.webp',
@@ -97,8 +103,9 @@ module OfflineShell
     '/images/square.svg'
   ].freeze
 
-  # Manifest icons: the existing Home Screen icons, largest first.
-  MANIFEST_ICON_SIZES = [180, 152, 120, 76, 60].freeze
+  # Manifest icons, largest first. Chromium's install criteria ask for a 192 and a 512; the rest are
+  # the Home Screen sizes.
+  MANIFEST_ICON_SIZES = [512, 192, 180, 152, 120, 76, 60].freeze
 
   # The Home Screen icons, or their badged copies on the Dev and Staging hosts ('DEV', 'STAGING').
   def self.manifest_icons(label = nil)
