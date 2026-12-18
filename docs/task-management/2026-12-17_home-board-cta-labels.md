@@ -28,7 +28,37 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
   its template condition.
 - `learnings-archive/2026-12.md` 2026-12-08 sticky notices: not touched by a label change.
 
+## Wording (Traci, 2026-12-18: "proceed" on the proposal)
+
+- Board preview pick mode: "Copy as Home Board" (`copy_as_home_board_cta`).
+- Trial bar: "Use a copy of this board" (`trial_bar_use_copy`), "Use a copy for %{user_name}" (`trial_bar_use_copy_for`).
+- A board the person owns (key `<user_name>/...`, `utils/board-copy.js#belongs_to`) keeps the old label. A library
+  board the person already has a copy of still says "copy": finding that copy is a server lookup at click time
+  (`findExistingUserCopy`), too costly for a label, and the result (their copy is the home board) matches the words.
+
+## Work
+
+- `belongs_to(key, user_name)` in `utils/board-copy.js`; `basic_home_assign.js` now uses it for its own identical check.
+- `board-preview.js#pick_copies` reads `setup_user || currentUser`, as `pick_for_home` does.
+- `trial-bar.js#copies` reads the mark's `user_name`, falling back to the signed-in user for older marks.
+- The `belongs_to` import sits below the component in `board-preview.js` so the legacy `.eslint-todo` fingerprint at
+  line 17 does not shift (precedent: the bottom imports in `utils/board-copy.js`).
+
+## Tests
+
+- New: `tests/integration/home-board-copy-labels-test.js` (7 tests). Green on `d0a4307b6`.
+- Targeted runs on that build: trial-bar 26/27, board-preview pick mode 5/5, basic home assign 4/4, board-copy 15/15.
+- The trial-bar failure is `tests/integration/trial-bar-wording-test.js`: it asserts the old "Use this board" for a
+  library board, the wording this change replaces. Not edited (Rule #0.14): waiting on Traci.
+- Mutant (both templates back to develop, `belongs_to` returning false; one build): 4 of 7 new tests fail, the 4
+  predicted (ownership check, both trial-bar copy labels, the setup-user preview case). The 3 that stay green assert the
+  OLD label for owned boards and the always-copy library case, which that mutant leaves true. Undone with
+  `git checkout HEAD --`; tree clean after.
+- Lint: `lint:js:ci` new=2, both in files this branch does not touch (`copy-board.js:347`, `device-settings.js:54`
+  `no-orphaned-action`): the plugin reads the main checkout through the `node_modules` symlink, which is at develop
+  `ef5897d11` (12-07), where those actions are not yet referenced. `lint:hbs` clean.
+
 ## Open
 
-- Exact wording: waiting on Traci.
+- The old wording test: Traci's OK to change its expected string.
 - New i18n keys: translations are Omer's (#1525); post the new keys there with Traci's OK.
