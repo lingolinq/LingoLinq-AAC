@@ -8,7 +8,7 @@ log,ui,log (record of what was said),piece of firewood; tree trunk,never in the 
 play,both,play (play the sound or recording),play a game; play an instrument; a theatre play,a play/toys board: play (have fun),high,"UI audio Play: ar, ja, zh, zh_TW, ru, uk, pl, ga, fr ""play a game""; es tocar"
 light,both,light (light colour theme / light skin tone),illumination; lamp; not heavy,a things or describing board: light (lamp) or light (not heavy),high,"UI theme and skin-tone Light: all 12 say ""illumination"""
 record,both,record (an audio recording / to record sound),a register or written record; a world record,a reports screen: record (written entry),medium,"UI short label Record: es, pt Registro; ar, zh, zh_TW written record"
-save,ui,save (keep my changes),save money; rescue,never in the app UI,high,"UI: zh 救 (rescue); board editor Save: es Ahorrar, pl Ratować, zh/zh_TW save money; es Salvar"
+save,ui,save (keep my changes),save money; rescue,"the pricing label ""save 25%"" (key save_25_percent): save money is right there",high,"UI: zh 救 (rescue); board editor Save: es Ahorrar, pl Ratować, zh/zh_TW save money; es Salvar"
 share,ui,share (send or show to someone),a share of money or stock; quota,never in the app UI,high,UI: es Cuota (quota)
 copy,ui,copy (make a copy),a single copy of a book,never in the app UI,medium,UI: es Dupdo (not a word)
 run,ui,run (start a program or profile),run with your legs,a verbs board: run (move fast),high,"UI profile Run: 10 of 12 say ""run with legs"""
