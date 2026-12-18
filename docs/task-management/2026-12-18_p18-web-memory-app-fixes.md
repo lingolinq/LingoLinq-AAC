@@ -105,6 +105,16 @@ default) optional; turning it on needs an env var in the deploy (Scot) or a `Set
   defense against boards that do carry inline pictures (possible in production too after a failed upload). PR B's
   burst and double-build fixes help everywhere. The production 96% peak is not explained by this path.
 
+## Correction (2026-12-18): the inline pictures were already repaired
+
+The section above said the repair had not been confirmed run. Wrong: the sync-plan memory note records the embedded
+picture repair DONE on dev/staging on 2026-12-16 (35,655 queued; the last 41 retried that evening, 0 left; button
+sets rebuilt). Today's fetch of the public starter set (1.77 MB, 0 inline pictures) matches: that same set held
+3,013 inline pictures before the repair. Every oversized batch answer and every out-of-memory event in the logs
+predates the repair (last batch request 2026-12-15 ~20:00 UTC; none since, so no after-repair sizes exist in logs
+yet). So the main cause of the dev/staging kills is most likely already fixed by the data repair; PR A is a
+safety net only, and PR B fixes real but smaller waste (bursts, double builds).
+
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
