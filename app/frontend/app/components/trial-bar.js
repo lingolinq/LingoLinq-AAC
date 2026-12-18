@@ -73,10 +73,12 @@ export default Component.extend({
     return trial.user_name;
   }),
   // "Use" copies anyone else's board before it becomes the home board, so the label says so (#1032). The owner is
-  // the person the board was tried for; an older mark without a name was tried for the signed-in user.
+  // the person the board was tried for; an older mark without a name was tried for the signed-in user. Not when it
+  // was tried from "Assign a Home Board For Me" (`assign_for_me`, board-preview-overlay.js#try_board): that person
+  // asked to have it assigned, not how.
   copies: computed('trial', 'appState.currentUser.user_name', function() {
     var trial = this.get('trial');
-    if(!trial) { return false; }
+    if(!trial || trial.assign_for_me) { return false; }
     return !belongs_to(trial.key, trial.user_name || this.get('appState.currentUser.user_name'));
   }),
 

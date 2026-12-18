@@ -1,5 +1,5 @@
 import { setupRenderingTest, setupTest } from 'frontend/tests/helpers';
-import { render, settled } from '@ember/test-helpers';
+import { render, settled, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject from '@ember/object';
 import * as QUnit from 'qunit';
@@ -7,6 +7,8 @@ import RSVP from 'rsvp';
 import LingoLinq from 'frontend/app';
 import modal from 'frontend/utils/modal';
 import openRecommendedHomeBoard from 'frontend/utils/recommended_home_board';
+import app_state from 'frontend/utils/app_state';
+import { mark_basic_try, clear_basic_try } from 'frontend/utils/board_picker_landing';
 import { belongs_to } from 'frontend/utils/board-copy';
 
 /* #1032 (decided 2026-12-17, option 4): the two buttons that set someone else's board as a home board WITHOUT asking
@@ -126,24 +128,28 @@ QUnit.module('Integration | board-preview pick button text (#1032)', function(ho
   QUnit.test('a library board says "Copy as Home Board"', async function(assert) {
     serve('lingolinq/vocal-flair-60');
     await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} />`);
+    assert.dom('.md-board-preview__title').hasText('Vocal Flair 60', 'the board loaded');
     assert.dom('.md-board-preview__action--primary').hasText('Copy as Home Board');
   });
 
   QUnit.test('your own board says "Set as Home Board"', async function(assert) {
     serve('aiden/my-board');
     await render(hbs`<BoardPreview @key="aiden/my-board" @recommend={{true}} />`);
+    assert.dom('.md-board-preview__title').hasText('Vocal Flair 60', 'the board loaded');
     assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
   });
 
   QUnit.test('"Assign a Home Board For Me" keeps "Set as Home Board" for a library board', async function(assert) {
     serve('lingolinq/vocal-flair-60');
     await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} @assignForMe={{true}} />`);
+    assert.dom('.md-board-preview__title').hasText('Vocal Flair 60', 'the board loaded');
     assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
   });
 });
 
 /* "Assign a Home Board For Me" -> openRecommendedHomeBoard -> modal.board_preview -> the modal service's
-   boardPreview settings -> board-preview-overlay.hbs -> BoardPreview @assignForMe. Each hop that could drop it. */
+   boardPreview settings -> board-preview-overlay.hbs -> BoardPreview @assignForMe. The three hops in between; the board
+   picker and the overlay binding are tested in the module below. */
 QUnit.module('Unit | assign-for-me reaches the preview (#1032)', function(hooks) {
   setupTest(hooks);
 
@@ -181,5 +187,100 @@ QUnit.module('Unit | assign-for-me reaches the preview (#1032)', function(hooks)
     service._openBoardPreview({ board: {}, recommend: true, assign_for_me: true });
     assert.true(service.get('boardPreview.assign_for_me'));
     service.set('boardPreview', null);
+  });
+});
+
+/* "Make it consistent" (Traci, 2026-12-18): after "Assign a Home Board For Me" nothing says a copy is made, including
+   the trial bar after "Try this Board" and the "Setting up your board..." message. The two hops the PR #1588 review
+   found untested (the board picker passing the marker, the overlay binding it) are covered here too. */
+QUnit.module('Integration | assign-for-me stays quiet about the copy (#1032)', function(hooks) {
+  setupRenderingTest(hooks);
+  var realFindRecord = null;
+  var realQuery = null;
+  var realPreview = null;
+
+  hooks.beforeEach(function() {
+    realFindRecord = LingoLinq.store.findRecord;
+    realQuery = LingoLinq.store.query;
+    realPreview = modal.board_preview;
+  });
+  hooks.afterEach(function() {
+    LingoLinq.store.findRecord = realFindRecord;
+    LingoLinq.store.query = realQuery;
+    modal.board_preview = realPreview;
+    this.owner.lookup('service:modal').set('boardPreview', null);
+    app_state.set('board_detail_try_origin', null);
+    clear_basic_try(app_state);
+    var stray = document.getElementById('ll-pre-reload-overlay');
+    if (stray) { stray.parentNode.removeChild(stray); }
+  });
+
+  QUnit.test('the board picker passes the marker for yourself', async function(assert) {
+    var me = EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'aiden', save: function() { return RSVP.resolve(); } });
+    this.owner.lookup('service:app-state').set('currentUser', me);
+    var seen = null;
+    LingoLinq.store.query = function() { return RSVP.resolve([EmberObject.create({ key: 'lingolinq/vocal-flair-60' })]); };
+    modal.board_preview = function(b, locale, allow, cb, opts) { seen = opts; };
+    var controller = this.owner.lookup('controller:board-picker');
+    controller.set('setup_user', me);
+    assert.true(controller.get('for_self'), 'the picker is choosing for the signed-in person');
+    controller.send('assign_default_home_board');
+    await waitUntil(function() { return seen; });
+    assert.true(seen.assign_for_me);
+  });
+
+  QUnit.test('the overlay hands the marker to the preview, whose button keeps "Set as Home Board"', async function(assert) {
+    this.owner.lookup('service:app-state').set('currentUser', EmberObject.create({ user_name: 'aiden' }));
+    LingoLinq.store.findRecord = function() {
+      return RSVP.resolve(EmberObject.create({ key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60', permissions: { view: true }, image_urls: { a: 'x' }, buttons: [{ id: 1, image_id: 'a' }] }));
+    };
+    this.owner.lookup('service:modal').set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60' }), recommend: true, assign_for_me: true });
+    await render(hbs`<BoardPreviewOverlay />`);
+    assert.dom('.md-board-preview__title').hasText('Vocal Flair 60', 'the board loaded');
+    assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
+  });
+
+  QUnit.test('the setup message leaves out the copying sentence only for "Assign a Home Board For Me"', function(assert) {
+    var service = this.owner.lookup('service:modal');
+    var c = this.owner.factoryFor('component:board-preview-overlay').create();
+    service.set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60' }), recommend: true, assign_for_me: true });
+    assert.false(c.get('show_copy_explainer'));
+    service.set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60' }), recommend: true, assign_for_me: false });
+    assert.true(c.get('show_copy_explainer'));
+    c.destroy();
+  });
+
+  QUnit.test('"Try this Board" from that preview marks the trial (Modern)', function(assert) {
+    var me = EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'aiden', preferences: { board_view_style: 'modern' } });
+    var appState = this.owner.lookup('service:app-state');
+    appState.set('currentUser', me);
+    this.owner.lookup('service:modal').set('boardPreview', { board: EmberObject.create({ key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60' }), recommend: true, assign_for_me: true });
+    // An overlay already up: paint_view_switch_overlay then only runs the transition (utils/view_switch_overlay.js).
+    var up = document.createElement('div'); up.id = 'll-pre-reload-overlay'; document.body.appendChild(up);
+    var went = null;
+    var c = this.owner.factoryFor('component:board-preview-overlay').create({ router: { transitionTo: function() { went = Array.prototype.slice.call(arguments); return RSVP.resolve(); } } });
+    c.send('try_board');
+    assert.ok(went, 'the board opened');
+    var mark = app_state.get('board_detail_try_origin');
+    assert.ok(mark, 'a trial mark was written');
+    assert.strictEqual(mark.key, 'lingolinq/vocal-flair-60');
+    assert.true(mark.assign_for_me);
+    c.destroy();
+  });
+
+  QUnit.test('the Basic trial mark carries it', function(assert) {
+    var me = EmberObject.create({ id: '1_3', global_id: '1_3', user_name: 'aiden' });
+    mark_basic_try(app_state, 'lingolinq/vocal-flair-60', me, 'Vocal Flair 60', { assign_for_me: true });
+    assert.true(app_state.get('basic_try_home').assign_for_me);
+    mark_basic_try(app_state, 'lingolinq/vocal-flair-60', me, 'Vocal Flair 60');
+    assert.strictEqual(app_state.get('basic_try_home').assign_for_me, undefined, 'any other trial does not');
+  });
+
+  QUnit.test('the trial bar keeps "Use this board" for a library board tried from it', async function(assert) {
+    this.owner.lookup('service:app-state').set('currentUser', EmberObject.create({ id: '1_3', user_name: 'aiden' }));
+    this.set('board', EmberObject.create({ key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60' }));
+    this.set('mark', { key: 'lingolinq/vocal-flair-60', name: 'Vocal Flair 60', user_id: '1_3', user_name: 'aiden', assign_for_me: true });
+    await render(hbs`<TrialBar @board={{this.board}} @view="modern" @mark={{this.mark}} />`);
+    assert.dom('.ll-trial-bar__use').hasText('Use this board');
   });
 });

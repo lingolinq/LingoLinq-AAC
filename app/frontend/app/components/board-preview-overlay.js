@@ -304,7 +304,7 @@ export default Component.extend({
       remember_trial(app_state, board, document.getElementById('content') || document.scrollingElement);
       var basic = is_classic(app_state.get('effective_view_user'));
       if (basic) {
-        mark_basic_try(app_state, key, app_state.get('setup_user') || app_state.get('currentUser'), board.get ? board.get('name') : board.name);
+        mark_basic_try(app_state, key, app_state.get('setup_user') || app_state.get('currentUser'), board.get ? board.get('name') : board.name, { assign_for_me: !!preview.assign_for_me });
         if (typeof app_state.set_history === 'function') { app_state.set_history([]); } // the trial's own trail (utils/board_picker_landing.js#basic_try_for)
       } else {
         // Who it is for rides along (2026-10-12), as Basic's marker does: the trial bar's "Use this board"
@@ -312,7 +312,7 @@ export default Component.extend({
         var tryFor = app_state.get('setup_user') || app_state.get('currentUser');
         // `name` so the bar names the tried board even inside one of its folders, and a fresh trail so the
         // trial's folders are recognised by it (controllers/user/board-detail.js#try_origin_board, 2026-10-13).
-        app_state.set('board_detail_try_origin', { key: key, name: board.get ? board.get('name') : board.name, from: 'board_picker', user_id: backend_user_id(tryFor), user_name: tryFor && tryFor.get('user_name') });
+        app_state.set('board_detail_try_origin', { key: key, name: board.get ? board.get('name') : board.name, from: 'board_picker', user_id: backend_user_id(tryFor), user_name: tryFor && tryFor.get('user_name'), assign_for_me: !!preview.assign_for_me });
         app_state.set('board_detail_nav_history', []); app_state.set('board_detail_trial_boards', null); // and none of an earlier trial's boards (controllers/user/board-detail.js#_recordTrialBoard)
       }
 
@@ -508,7 +508,12 @@ export default Component.extend({
       var ov = (typeof document !== 'undefined') && document.getElementById('ll-pre-reload-overlay');
       if (ov && ov.parentNode) { ov.parentNode.removeChild(ov); }
     } catch(e) { /* DOM may be unavailable; ignore */ }
-  }
+  },
+  // The "Setting up your board..." explainer says a copy is made; not when "Assign a Home Board For Me" opened the
+  // preview (#1032: that person asked to have it assigned, not how).
+  show_copy_explainer: computed('modal.boardPreview.assign_for_me', function() {
+    return !this.get('modal.boardPreview.assign_for_me');
+  })
 });
 
 // Imported last so the .eslint-todo rows above keep their lines.
