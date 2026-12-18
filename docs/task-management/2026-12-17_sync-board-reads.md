@@ -22,6 +22,24 @@ The original database was not changed. Production build of this branch, server o
 Limits: Playwright runs the browser build, so the reads are IndexedDB. The installed apps read SQLite
 (`dbman.js`), which this harness cannot time.
 
-## Results
+## Results (2026-12-17, full link speed, IndexedDB)
 
-(pending)
+"Repeat" is a second sync straight after the first, nothing changed. Times are from the in-page wrappers.
+
+| Shape | Browser | Board table | Whole-table reads per sync | Time in them | Whole sync |
+|---|---|---|---|---|---|
+| supervisor (3 supervisees) | desktop Chrome | 33 rows, 0.4 MB | 6 | 23 ms / 33 ms | 33.5 s / 11.1 s |
+| big (pictures inline) | desktop Chrome | 58 rows, 43 MB | 4 / 3 | 10 ms / 435 ms (slowest 151) | 15.7 s / 11.8 s |
+| big | Pixel 7 profile | 58 rows, 43 MB | 3 | 129 ms / 369 ms (slowest 141) | 15.6 s / 9.6 s |
+| core (production shape) | desktop Chrome | 62 rows, 0.9 MB | 3 | 12 ms / 25 ms | 82.5 s / 11.1 s |
+| core | Pixel 7 profile | 62 rows, 0.9 MB | 3 | 23 ms / 29 ms | 160.6 s / 9.6 s |
+
+- CONFIRMED: a sync reads the whole board table 3 times for one person and once more per supervisee
+  (supervisor with 3: 6). The #1371 comment counted 4 for that case (`sync_boards` only); the other 2 are per sync.
+- CONFIRMED (desktop CPU): the reads are at most about 4% of a sync (435 ms of 11.8 s with a 43 MB table).
+  A first sync's time is downloads.
+- NOT MEASURED: a phone CPU. The Pixel 7 profile is screen size only, no CPU limit. The emulator run
+  (`measure-android-emulator`, big + supervisor) lost its connection to the emulator's Chrome at once ("Channel
+  closed", empty trace), waited out the 1 h limit, and the emulator (`ll_trace`, up 3 days, not started by this
+  session) was no longer running afterwards. Whether this run stopped it is not known.
+- NOT MEASURABLE HERE: SQLite on the installed apps.
