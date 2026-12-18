@@ -126,21 +126,18 @@ QUnit.module('Integration | board-preview pick button text (#1032)', function(ho
   QUnit.test('a library board says "Copy as Home Board"', async function(assert) {
     serve('lingolinq/vocal-flair-60');
     await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} />`);
-    await settled();
     assert.dom('.md-board-preview__action--primary').hasText('Copy as Home Board');
   });
 
   QUnit.test('your own board says "Set as Home Board"', async function(assert) {
     serve('aiden/my-board');
     await render(hbs`<BoardPreview @key="aiden/my-board" @recommend={{true}} />`);
-    await settled();
     assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
   });
 
   QUnit.test('"Assign a Home Board For Me" keeps "Set as Home Board" for a library board', async function(assert) {
     serve('lingolinq/vocal-flair-60');
     await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} @assignForMe={{true}} />`);
-    await settled();
     assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
   });
 });
@@ -175,7 +172,8 @@ QUnit.module('Unit | assign-for-me reaches the preview (#1032)', function(hooks)
     } finally {
       modal._getService = realGet;
     }
-    assert.true(opened && opened.assign_for_me);
+    assert.ok(opened, 'the preview was opened');
+    assert.true(opened.assign_for_me);
   });
 
   QUnit.test("the modal service keeps it in boardPreview", function(assert) {
