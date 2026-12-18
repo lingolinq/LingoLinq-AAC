@@ -46,4 +46,15 @@ production, Dev and Staging icon sets. Small UI fix to a shipped feature: no fea
 
 ## Validation
 
-See the PR body for the commands and output.
+- Freshness: web.dev "Add a web app manifest" and Chrome's Lighthouse "installable-manifest" page both
+  state the 192 and 512 requirement (searched 2026-12-17).
+- RSpec (Ruby 3.4.13, own test database and Redis namespace):
+  `spec/controllers/offline_shell_controller_spec.rb`, `spec/lib/offline_shell_spec.rb`,
+  `spec/controllers/boards_controller_spec.rb`: 93 examples, 0 failures, 1 pending.
+- The new checks fail without the fix: with the old `MANIFEST_ICON_SIZES`, the offline-shell controller spec
+  gives 30 examples, 6 failures ("no 192x192 icon on app.lingolinq.com", dev and staging likewise, plus the
+  three examples that count the icons: production, Dev and Staging). With `public/icons/logo-512-staging.png` moved away, the static-files and staging
+  manifest examples fail ("missing public/icons/logo-512-staging.png"): 55 examples, 2 failures.
+- Looked at all six new icons side by side: plain mark, D badge (green) and S badge (rust) at both sizes,
+  placed as on the existing sizes.
+- Not yet verified: the Windows taskbar icon itself. Needs a reinstall of the Dev app after deploy.
