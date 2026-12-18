@@ -74,6 +74,181 @@ describe User, "#copy_board_to_library with like_copy" do
     expect(user.settings['starred_board_ids']).to eq([copy.global_id])
   end
 
+  # P8 (2026-12-13 staging check): the like's save built the copy's button set inline, and that build walked
+  # the whole copied set once per board (a 9-minute job on staging). The build is still the like's, but the copy's
+  # first tracking inside it now defers the other boards' builds to :slow (BoardDownstreamButtonSet.update_for,
+  # Board.with_set_builds_deferred), so it builds the set once and the set is ready when the job ends.
+  describe "with a starter that links to other boards" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    def linked_starter
+      source = User.create(user_name: 'lingolinq')
+      leaf = Board.create(user: source, public: true)
+      leaf.settings['buttons'] = [{'id' => 1, 'label' => 'leafword'}]
+      leaf.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      leaf.save
+      middle = Board.create(user: source, public: true)
+      middle.settings['buttons'] = [{'id' => 1, 'label' => 'more', 'load_board' => {'id' => leaf.global_id, 'key' => leaf.key}}]
+      middle.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      middle.save
+      starter = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+      starter.settings['buttons'] = [{'id' => 1, 'label' => 'go', 'load_board' => {'id' => middle.global_id, 'key' => middle.key}}]
+      starter.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      starter.save
+      RemoteAction.process_all
+      Worker.process_queues
+      Worker.process_queues
+      Worker.flush_queues
+      RemoteAction.delete_all
+      [source, starter]
+    end
+
+    # The like builds the copy's set once, inside the sign-up job (Board#post_process, then build_missing_buttonset after
+    # commit). The copy's first tracking in that build defers the other boards' builds to :slow
+    # (BoardDownstreamButtonSet.update_for, Board.with_set_builds_deferred), so it does not rebuild the root's set once
+    # per board.
+    it "builds the copy's set once inside the copy job, not once per board" do
+      source, starter = linked_starter
+      user = User.create
+      builds = Hash.new(0)
+      allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+        builds[m.receiver.board_id] += 1 if a[0] == true
+        m.call(*a)
+      end
+      # Each update_for call is one set's build or walk; without the deferral each board's own build nests in here.
+      set_calls = 0
+      allow(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_wrap_original { |m, *a| set_calls += 1; m.call(*a) }
+      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(builds[copy.id]).to eq(1)
+      expect(builds.values.sum).to eq(1)
+      expect(set_calls).to eq(1)
+      set = copy.board_downstream_button_set_record
+      expect(set.data['full_set_revision']).to eq(copy.settings['full_set_revision'])
+      expect(Worker.scheduled?(User, :perform_action, {'id' => user.id, 'method' => 'remember_starred_board!', 'arguments' => [copy.global_id]})).to eq(true)
+    end
+
+    # Find a Button compares the button set's revision with the BOARD RECORD's full_set_revision
+    # (app/frontend/app/components/find-button.js) and walks at most 60 boards in the browser when they differ. The
+    # like's set build (Board#post_process) tracks the copy, so the board JSON serves a tracked revision when the job ends.
+    it "leaves the liked copy tracked when the sign-up job ends, so its board JSON serves a set-style revision" do
+      source, starter = linked_starter
+      user = User.create
+      user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first.reload
+      expect(copy.settings['full_set_revision']).to match(/\A[0-9a-f]{10}-\d+\z/)
+      json = JsonApi::Board.as_json(copy, permissions: user, wrapper: true)['board']
+      expect(json['full_set_revision']).to eq(copy.settings['full_set_revision'])
+      expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
+    end
+
+    it "keeps the copy job a success when tracking fails, and puts the bulk-copy flag back" do
+      source, starter = linked_starter
+      user = User.create
+      allow_any_instance_of(Board).to receive(:track_downstream_boards!).and_raise(RuntimeError, 'tracking failed')
+      Thread.current[:bulk_copy_in_progress] = nil
+      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(Thread.current[:bulk_copy_in_progress]).to eq(nil)
+    end
+
+    # Find a Button on a new account (Traci, 2026-12-15). Opening a board asks for its set right after the board is
+    # drawn (routes/user/board-detail.js, load_button_set); a missing set is built then by
+    # BoardDownstreamButtonSet.generate_for in a :priority job, before the copy's queued :slow work. That build used to
+    # rebuild the root's set once per board in the copy (minutes for the starter); it must build each set once and
+    # list every board's buttons. The liked starter's set is already built by the like, in the sign-up job.
+    [true, false].each do |liked|
+      it "the first open #{liked ? "finds the liked starter copy's set already built" : "builds the library copy's set once"}, with every board's buttons" do
+        source, starter = linked_starter
+        user = User.create
+        library_board = {'id' => starter.global_id}
+        library_board['like_copy'] = true if liked
+        Board.transaction(requires_new: true) do
+          user.copy_board_to_library(library_board, source.global_id, nil)
+        end
+        copy = user.boards.where(parent_board: starter).order('id DESC').first
+        served_before_open = JsonApi::Board.as_json(copy.reload, permissions: user, wrapper: true)['board']['full_set_revision']
+        builds = Hash.new(0)
+        allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+          builds[m.receiver.board_id] += 1 if a[0] == true
+          m.call(*a)
+        end
+        # the S3 copy the answer points to (no network in specs)
+        allow(Uploader).to receive(:remote_upload).and_return({url: 'https://www.example.com/set.json'})
+        # The person opens the board seconds after the copy: its :priority build runs before the copy's queued :slow
+        # work, which waits behind the other library copies on the single worker.
+        set_builds = 0
+        allow(BoardDownstreamButtonSet).to receive(:update_for_in_call).and_wrap_original { |m, *a| set_builds += 1; m.call(*a) }
+        res = BoardDownstreamButtonSet.generate_for(copy.global_id, user.global_id)
+        expect(res[:success]).to eq(true)
+        if liked
+          # the like built it inside the sign-up job; generate_for only writes this person's list
+          expect(set_builds).to eq(0)
+        else
+          expect(builds[copy.id]).to eq(1)
+        end
+        expect(builds.values.max).to eq(1)
+        set = copy.reload.board_downstream_button_set
+        expect(set.data['full_set_revision']).to eq(copy.full_set_revision)
+        expect(set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
+        expect(set.buttons.map { |b| b['board_id'] }.uniq.sort).to eq(user.boards.map(&:global_id).sort)
+        # what Find a Button compares: the set against the board record the app loaded before the open
+        expect(set.data['full_set_revision']).to eq(served_before_open) if liked
+        # the copy's queued work, run late: the set keeps every board's buttons
+        travel(60.seconds) do
+          RemoteAction.process_all
+          Worker.process_queues
+          Worker.process_queues
+        end
+        expect(copy.reload.board_downstream_button_set.buttons.map { |b| b['label'] }.sort).to eq(['go', 'leafword', 'more'])
+        # the root's next tracking (a RemoteAction, 24 to 72 hours later): its revision, and so its set, still match
+        travel(73.hours) do
+          RemoteAction.process_all
+          Worker.process_queues
+          Worker.process_queues
+        end
+        copy.reload
+        expect(copy.board_downstream_button_set.data['full_set_revision']).to eq(copy.full_set_revision)
+        expect(copy.full_set_revision).to eq(served_before_open) if liked
+      end
+    end
+  end
+
+  # A copy starts with its original's downstream_board_ids, and relinking remaps only the root's direct children
+  # (app/models/concerns/relinking.rb), so tracking a copy 4+ levels deep listed and hashed an original board: its
+  # revision then changed at the next re-track and its built set no longer matched (Find a Button's 60-board walk).
+  it "tracks a deep starter copy with only the person's own boards" do
+    source = User.create(user_name: 'lingolinq')
+    chain = nil
+    ['leaf', 'third', 'second'].each do |label|
+      b = Board.create(user: source, public: true)
+      btn = {'id' => 1, 'label' => label}
+      btn['load_board'] = {'id' => chain.global_id, 'key' => chain.key} if chain
+      b.settings['buttons'] = [btn]
+      b.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      b.save
+      chain = b
+    end
+    starter = Board.process_new({name: 'Vocal Flair 60', public: true}, {user: source, key: 'vocal-flair-60'})
+    starter.settings['buttons'] = [{'id' => 1, 'label' => 'go', 'load_board' => {'id' => chain.global_id, 'key' => chain.key}}]
+    starter.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+    starter.save
+    RemoteAction.process_all
+    Worker.process_queues
+    Worker.process_queues
+    Worker.flush_queues
+    RemoteAction.delete_all
+    user = User.create
+    user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)
+    copy = user.boards.where(parent_board: starter).order('id DESC').first.reload
+    own = user.boards.where.not(id: copy.id).map(&:global_id)
+    expect(own.length).to eq(3)
+    expect(copy.settings['downstream_board_ids'].sort).to eq(own.sort)
+    expect(copy.settings['full_set_revision']).to match(/-4\z/)
+  end
+
   it "does nothing when the starter board is missing" do
     source = User.create(user_name: 'lingolinq')
     user = User.create

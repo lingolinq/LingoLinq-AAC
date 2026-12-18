@@ -217,6 +217,10 @@ We are actively seeking contributions in the following areas:
 
 We're happy to provide guidance for any of these projects to help get them underway.
 
+### Compliance Records
+
+LingoLinq's compliance records (privacy, security and data retention documents) are kept privately, not in this repository; a school district or other customer can request them by emailing <support@lingolinq.com>.
+
 ### License
 
 LingoLinq-AAC is a fork of Sweet-suite, which was originally forked from CoughDrop AAC. We are grateful to the original developers for creating a strong open-source foundation for AAC.
