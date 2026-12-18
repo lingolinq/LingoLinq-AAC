@@ -1,5 +1,5 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render } from '@ember/test-helpers';
+import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject from '@ember/object';
 import * as QUnit from 'qunit';
@@ -45,6 +45,19 @@ QUnit.module('Integration | home board copy labels (#1032)', function(hooks) {
     this.set('mark', { key: 'aiden/my-board', name: 'My Board', user_id: '1_3', user_name: 'aiden' });
     await render(hbs`<TrialBar @board={{this.board}} @view="modern" @mark={{this.mark}} />`);
     assert.dom('.ll-trial-bar__use').hasText('Use this board');
+  });
+
+  QUnit.test('trial bar: the person the board is tried for decides, not the signed-in supervisor', async function(assert) {
+    var me = EmberObject.create({ id: '1_3', user_name: 'slp_sam' });
+    this.owner.lookup('service:app-state').set('currentUser', me);
+    this.set('board', EmberObject.create({ key: 'slp_sam/sams-board', name: "Sam's Board" }));
+    this.set('mark', { key: 'slp_sam/sams-board', name: "Sam's Board", user_id: '1_9', user_name: 'test_student' });
+    await render(hbs`<TrialBar @board={{this.board}} @view="modern" @mark={{this.mark}} />`);
+    assert.dom('.ll-trial-bar__use').hasText('Use a copy for test_student', "the supervisor's own board is copied for the communicator");
+    this.set('board', EmberObject.create({ key: 'test_student/their-board', name: 'Their Board' }));
+    this.set('mark', { key: 'test_student/their-board', name: 'Their Board', user_id: '1_9', user_name: 'test_student' });
+    await settled();
+    assert.dom('.ll-trial-bar__use').hasText('Use this board for test_student', 'the communicator already owns it');
   });
 
   QUnit.test('trial bar: a mark without a user name falls back to the signed-in user', async function(assert) {
