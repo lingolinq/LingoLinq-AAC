@@ -293,6 +293,9 @@ class Api::SearchController < ApplicationController
     head << content_type.to_json << ',"data":'
     # The encoded prefix ends with its closing quote; drop it so the base64 data continues the string.
     head << ('data:' + content_type + ';base64,').to_json.chomp('"')
+    # pack(buffer:) marks the whole string 7-bit, which is wrong once the head holds non-ASCII bytes (its length
+    # and hash would disagree with its bytes). A content type like that is rare; build that answer the old way.
+    return {content_type: content_type, data: 'data:' + content_type + ';base64,' + Base64.strict_encode64(body)}.to_json unless head.ascii_only?
     out = String.new(capacity: head.bytesize + ((body.bytesize + 2) / 3) * 4 + 2)
     out << head
     [body].pack('m0', buffer: out)
@@ -440,9 +443,9 @@ class Api::SearchController < ApplicationController
 
   # The proxy's own download limit, below Uploader::CONTENT_LENGTH_RANGE (200 MB). The answer holds the body
   # and its base64 copy, so a file near 200 MB would take about 0.6 GB of a 2 GiB web instance. Until P18 the
-  # per-chunk copying made anything over about 35 MB run past the 14 s download limit, so nothing that worked is
-  # refused: the largest picture the app keeps is 20 MB (Uploadable::LARGE_IMAGE_MAX_BYTES) and the largest
-  # production proxy answer from 2026-11-01 to 2026-12-18 was 5.1 MB.
+  # per-chunk copying made files over roughly 35 to 40 MB run past the 14 s download limit, so the 200 MB limit
+  # was never reached in practice. The largest picture the app keeps is 20 MB (Uploadable::LARGE_IMAGE_MAX_BYTES)
+  # and the largest production proxy answer from 2026-11-01 to 2026-12-18 was 5.1 MB.
   PROXY_MAX_BYTES = 32.megabytes.to_i
 
   def get_url_in_chunks(request)
