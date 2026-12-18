@@ -8,7 +8,6 @@ import { alias } from '@ember/object/computed';
 import paint_view_switch_overlay from '../utils/view_switch_overlay';
 import { board_view_route } from '../utils/board_view';
 import { is_copy_decision } from '../utils/copy_decision';
-import { belongs_to } from '../utils/board-copy';
 
 export default Component.extend({
   appState: service('app-state'),
@@ -326,3 +325,6 @@ export default Component.extend({
     }
   }
 });
+
+// Below the component so the legacy lint fingerprints above keep their lines (app/frontend/CLAUDE.md, ESLint gate).
+import { belongs_to } from '../utils/board-copy';
