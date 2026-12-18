@@ -25,7 +25,7 @@ describe ApiCall, :type => :model do
     expect(c).not_to eq(nil)
     expect(c.user_id).to eq(u.id)
     expect(c.data).to eq({
-      'url' => 'http://www.example.com/api/v1/bacon',
+      'path' => '/api/v1/bacon',
       'method' => 'post',
       'access_token_prefix' => 'asdf'[0..7],
       'access_token_hash' => Digest::SHA256.hexdigest('asdf'),
@@ -66,5 +66,76 @@ describe ApiCall, :type => :model do
     expect(ApiCall.log('asdf', nil, req, res, 1.351)).to eq(false)
     c = ApiCall.last
     expect(c).to eq(nil)
+  end
+
+  # Query strings have carried sign-in tokens (access_token before #1323, tmp_token still), so
+  # only the path is kept: request.path is script_name + path_info, never the query string.
+  it "records the path and never the query string" do
+    req = OpenStruct.new({
+      :path => "/api/v1/token_check",
+      :url => "http://www.example.com/api/v1/token_check?access_token=secret-token-value&tmp_token=other-secret"
+    })
+    allow(req).to receive(:method).and_return('get')
+    u = User.create
+    res = OpenStruct.new({:code => '200'})
+    expect(ApiCall.log('asdf', u, req, res, 0.5)).to eq(true)
+    c = ApiCall.last
+    expect(c.data['path']).to eq('/api/v1/token_check')
+    expect(c.data).not_to have_key('url')
+    expect(c.data.to_json).not_to include('secret-token-value')
+    expect(c.data.to_json).not_to include('other-secret')
+  end
+
+  describe ".purge_old_calls!" do
+    let(:user) { User.create }
+
+    def call_at(time)
+      c = ApiCall.create!(user_id: user.id, data: {'path' => '/api/v1/bacon'})
+      c.update_columns(created_at: time, updated_at: time)
+      c
+    end
+
+    it "deletes calls older than 2 months and keeps newer ones" do
+      old = call_at(2.months.ago - 1.day)
+      recent = call_at(2.months.ago + 1.day)
+      expect(ApiCall.purge_old_calls!).to eq(1)
+      expect(ApiCall.exists?(old.id)).to eq(false)
+      expect(ApiCall.exists?(recent.id)).to eq(true)
+    end
+
+    it "deletes every old call across several batches" do
+      old_ids = 3.times.map { call_at(3.months.ago).id }
+      recent = call_at(1.day.ago)
+      expect(ApiCall.purge_old_calls!(batch_size: 1)).to eq(3)
+      expect(ApiCall.where(id: old_ids).count).to eq(0)
+      expect(ApiCall.exists?(recent.id)).to eq(true)
+    end
+
+    it "deletes nothing and returns 0 while paused" do
+      old = call_at(3.months.ago)
+      RetentionPurgePause.pause!('api_calls')
+      expect(Rails.logger).to receive(:warn).with(/ApiCall\.purge_old_calls! paused/)
+      expect(ApiCall.purge_old_calls!).to eq(0)
+      expect(ApiCall.exists?(old.id)).to eq(true)
+    end
+
+    it "is not paused by the other purge switches" do
+      old = call_at(3.months.ago)
+      RetentionPurgePause.pause!('ai_api_logs')
+      RetentionPurgePause.pause!('cluster_locations')
+      RetentionPurgePause.pause!('ai_focus_word_sets')
+      expect(ApiCall.purge_old_calls!).to eq(1)
+      expect(ApiCall.exists?(old.id)).to eq(false)
+    end
+
+    # A zero or negative window from the console would match every row.
+    it "refuses a window under one month and a bad batch size" do
+      [0, -1, 1.5, '2', nil, 1.second, 2.months].each do |months|
+        expect { ApiCall.purge_old_calls!(months: months) }.to raise_error(ArgumentError)
+      end
+      [0, -1, nil, '10'].each do |size|
+        expect { ApiCall.purge_old_calls!(batch_size: size) }.to raise_error(ArgumentError)
+      end
+    end
   end
 end
