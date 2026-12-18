@@ -604,7 +604,7 @@ export default Component.extend({
       }
     } else {
       _this.set('selected_integration', null);
-      _this.set('model.integration', null);
+      if(_this.get('model.integration') != null) { _this.set('model.integration', null); } // undefined -> null re-ran Button.updateAction, which turned a just-chosen tool action back into talk
     }
   }),
   update_integration_id: observer('model.integration.user_integration_id', function() {
@@ -1733,7 +1733,13 @@ export default Component.extend({
       if(person_picture_pending(id, board)) { return; }
       editManager.lucky_symbol(id);
     });
-  }
+  },
+  /* The Tool row's list is the plain array Utils.all_pages resolves (utils/misc.js), or {loading}/{error} while it
+     loads. The template showed the tools only when the list had `.content`, which a plain array never has, so the row
+     stayed empty with tools or without (2026-12-16). Placed last for the ESLint baseline. */
+  user_integrations_loaded: computed('user_integrations', function() {
+    return Array.isArray(this.get('user_integrations'));
+  })
 });
 
 import backend_user_id from '../utils/backend_user_id';
