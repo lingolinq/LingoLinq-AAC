@@ -143,6 +143,28 @@ one owner (the library account, P), 1 to another; none flagged public and none c
 (#1426) is on staging, not on main, so applying it waits for the next staging to main release; then dry run, APPLY
 (production's hourly sweep uploads them), then REFRESH.
 
+## PR C design: picture proxy memory (branch `traci/perf/proxy-memory`)
+
+Measured locally (Ruby 3.4.13, 16 KB chunks, fresh process each):
+- (C) `body += chunk` (`search_controller.rb:466`) copies the whole body per chunk: a 5 MB download allocates
+  ~804 MB (GC paused) against 8 MB with `<<`. With GC on, three 5 MB downloads raise peak by 79 MB and leave RSS at
+  60 MB (`<<`: +15 MB, 27 MB) and take 0.67 s against 0.01 s.
+- (C) Only the proxy has this pattern (`on_body` appears once in app/ and lib/).
+
+Changes, smallest that removes the waste, response bytes unchanged:
+1. `get_url_in_chunks`: `body = String.new(encoding: Encoding::BINARY)` and `body << chunk`. Today's result is
+   ASCII-8BIT for binary data and UTF-8 for an ASCII-only body; base64 output is the same bytes either way.
+2. `proxy` answer: build `{"content_type":...,"data":"data:<type>;base64,<b64>"}` in one buffer, encoding the
+   content type and the prefix with `to_json` (the header is remote-controlled) and appending base64 in
+   3-byte-aligned slices, then drop the body before `render json:` (a String is sent as is). Bytes compared in a
+   spec with `{content_type:, data:}.to_json`, including binary data and a content type holding `"`, `<` and `&`.
+3. Not changed: the 200 MB cap (button-set JSON goes through the proxy; the largest is unmeasured), the 14 s
+   timeout, redirects, the regenerate path (it calls the same helper, so it gets change 1).
+
+Tests (red first): an allocation spec driving `get_url_in_chunks` with 320 x 16 KB chunks (FakeRequest style), GC
+paused, asserting `malloc_increase_bytes` under 4x the body (today ~150x); the byte-identity spec above; existing
+proxy and `get_url_in_chunks` specs unchanged.
+
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
