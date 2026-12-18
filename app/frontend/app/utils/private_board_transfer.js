@@ -1,11 +1,11 @@
-import { collectPrivateSet, protectedBoard, prepareMedia } from './coughdrop_set';
+import { collectPrivateSet, protectedBoard, prepareMedia, mediaChecker } from './coughdrop_set';
 import i18n from './i18n';
 
 const SOURCE = 'https://app.mycoughdrop.com';
 
 // This function is the bookmark. Keep it independent of Ember, imports and build helpers.
 // No external script is loaded into the signed-in tab. Never read or copy login state.
-export function sendFromBoard(win, destination, labels, restricted = protectedBoard, clean = prepareMedia) {
+export function sendFromBoard(win, destination, labels, restricted = protectedBoard, clean = prepareMedia, makeChecker = mediaChecker) {
   if (win.location.origin !== 'https://app.mycoughdrop.com' || win !== win.top ||
       win.document.getElementById('ll-transfer')) { return; }
   const panel = win.document.createElement('div');
@@ -33,12 +33,6 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
     stop(!port && labels.unpaired ? labels.unpaired : labels.failed);
   }
 
-  // A compact board response lists URLs without the protection flags. Only
-  // resolve ids on this permitted page, using the source tab's view access.
-  // Cache across pages by kind. Never pass an entire media response to the port.
-  const mediaCache = new Map();
-  let paused = false;
-
   function getRecord(path) {
     const client = win.persistence || (win.CoughDrop && win.CoughDrop.persistence);
     return Promise.resolve().then(() => {
@@ -50,72 +44,12 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
     });
   }
 
-  function checkMedia(data) {
-    const board = data.board;
-    if (!board.protected_settings?.media) { return Promise.resolve(data); }
-    const tasks = [];
-    for (const kind of ['image', 'sound']) {
-      const list = kind + 's';
-      const urls = board[kind + '_urls'] || {};
-      const items = Array.isArray(data[list]) ? data[list].slice() : [];
-      data[list] = items;
-      const seen = new Set(items.map(item => String(item.id)));
-      for (const button of board.buttons) {
-        const id = button[kind + '_id'];
-        if (typeof id !== 'string' || !/^\d+_\d+(?:_[a-z0-9]+)?$/i.test(id) ||
-            seen.has(id) || typeof urls[id] !== 'string' || !urls[id]) { continue; }
-        seen.add(id);
-        tasks.push({ kind, id, items, url: urls[id], path: '/api/v1/' + list + '/' + id });
-      }
-    }
-
-    let index = 0;
-    function next() {
-      if (finished || index >= tasks.length) { return; }
-      const task = tasks[index++];
-      const { kind, id, path } = task;
-      if (!mediaCache.has(path)) {
-        if (paused || mediaCache.size >= 1200) { return; }
-        // A hung optional media read must not consume the whole board timeout.
-        let deadline;
-        const timeout = new Promise((resolve, reject) => {
-          deadline = setTimeout(() => reject(new Error('media-timeout')), 12000);
-        });
-        const result = Promise.race([getRecord(path), timeout]).then(response => {
-          const item = response && (response[kind] || response);
-          if (!item || item.id !== id) { return null; }
-          return {
-            id, protected: item.protected, protected_source: item.protected_source,
-            fallback: item.fallback === true, url: item.protected === false && !item.protected_source ? item.url : null
-          };
-        }).catch(() => {
-          // Do not retry a denial or keep making calls after a service error.
-          paused = true;
-          return null;
-        }).finally(() => clearTimeout(deadline));
-        mediaCache.set(path, result);
-      }
-      return mediaCache.get(path).then(item => {
-        if (finished) { return; }
-        if (item && (item.protected || item.protected_source || item.fallback ||
-            (item.protected === false && item.url === task.url))) {
-          // A different URL may be a substitute, never proof the original is free.
-          const record = { id, protected: item.protected, protected_source: item.protected_source,
-            fallback: item.fallback };
-          if (item.url !== task.url && item.protected === false) { delete record.protected; }
-          task.items.push(record);
-        }
-        if (index % 5 === 0 || index === tasks.length) {
-          clearTimeout(timer);
-          timer = setTimeout(fail, 75000);
-          port.postMessage({ mediaProgress: true });
-          panel.textContent = labels.media + ' ' + index + ' / ' + tasks.length;
-        }
-        return next();
-      });
-    }
-    return Promise.all([next(), next()]).then(() => data);
-  }
+  const checkMedia = makeChecker(getRecord, () => finished, (done, total) => {
+    clearTimeout(timer);
+    timer = setTimeout(fail, 75000);
+    port.postMessage({ mediaProgress: true });
+    panel.textContent = labels.media + ' ' + done + ' / ' + total;
+  });
 
   function read(event) {
     if (finished) { return; }
@@ -189,7 +123,7 @@ export function transferHref() {
     unpaired: i18n.t('transfer_unpaired', "This tab did not connect. Start again from Import boards in LingoLinq and use the CoughDrop tab it opens."),
     failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
   };
-  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '),(' + prepareMedia.toString() + '))';
+  const source = '(' + sendFromBoard.toString() + ')(window,' + JSON.stringify(window.location.origin) + ',' + JSON.stringify(labels) + ',(' + protectedBoard.toString() + '),(' + prepareMedia.toString() + '),(' + mediaChecker.toString() + '))';
   return 'javascript:' + encodeURIComponent(source);
 }
 

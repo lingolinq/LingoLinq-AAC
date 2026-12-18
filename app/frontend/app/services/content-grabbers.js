@@ -7,6 +7,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
 // import $ from 'jquery';
 import i18n from '../utils/i18n';
+import boardImportNotice from '../utils/board_import_notice';
 import LingoLinq from '../app';
 import editManager from '../utils/edit_manager';
 import lingoLinqExtras from '../utils/extras';
@@ -3186,8 +3187,7 @@ var boardGrabber = EmberObject.extend({
         };
         if(boards[0] && boards[0].key) {
           var importKey = boards[0].key;
-          const skipped = boards[0].skipped_protected;
-          const partial = skipped && i18n.t('import_skipped_protected', "Partial import. We left out protected boards (%{total}) and removed links to them.", { total: skipped });
+          const partial = boardImportNotice(boards[0]);
           if(dismissBg) {
             modal.flash(
               partial || i18n.t('board_import_finished_background', "Your board import finished."),

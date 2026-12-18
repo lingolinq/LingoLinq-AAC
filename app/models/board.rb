@@ -683,6 +683,19 @@ class Board < ApplicationRecord
     end
   end
   
+  # Kept in memory for the job result only, never in a board or its exports.
+  attr_accessor :import_media_fallback_buttons
+
+  def self.import_results(boards, primary, skipped_protected)
+    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    if result.first
+      result.first['skipped_protected'] = skipped_protected if skipped_protected.positive?
+      affected = boards.sum { |board| board.import_media_fallback_buttons.to_i }
+      result.first['media_fallback_buttons'] = affected if affected.positive?
+    end
+    result
+  end
+
   # Imports OBF/OBZ from remote +url+. When +extra+ includes +recipient_global_ids+,
   # converts once for the first recipient (same order preserved by the caller), then
   # clones the full bundle to each subsequent user via BoardSetCopier semantics.
@@ -756,9 +769,7 @@ class Board < ApplicationRecord
       end
     end
 
-    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
-    result.first['skipped_protected'] = skipped_protected if skipped_protected.positive? && result.first
-    result
+    import_results(boards, primary, skipped_protected)
   end
 
   # Imports a JSON bundle ({ root, boards: [{ key, data }] }) exported from
@@ -826,9 +837,7 @@ class Board < ApplicationRecord
       end
     end
 
-    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
-    result.first['skipped_protected'] = skipped_protected if skipped_protected.positive? && result.first
-    result
+    import_results(boards, primary, skipped_protected)
   end
   
   def generate_download(user_id, type, opts)

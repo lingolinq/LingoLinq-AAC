@@ -351,6 +351,7 @@ module Converters::LingoLinq
 
     libraries = Array(media && media['media_sources']) & JsonApi::Image::PROTECTED_SOURCES
     gated_images = {}
+    gated_sounds = Set.new
     media_ids = {}
     referenced = {}
     referenced['images_hash_ids'] = obj['buttons'].map { |b| b && b['image_id'] }.compact.map(&:to_s)
@@ -376,6 +377,8 @@ module Converters::LingoLinq
           if klass == ButtonImage
             source = Converters::ImportMedia.source(item) || (libraries.first if libraries.one?)
             gated_images[item_id] = JsonApi::Image::PROTECTED_SOURCES.include?(source) ? source : nil
+          else
+            gated_sounds.add(item_id)
           end
           next
         end
@@ -476,7 +479,11 @@ module Converters::LingoLinq
     end
 
     loc_hash = {'nw' => 0, 'n' => 1, 'ne' => 2, 'w' => 3, 'e' => 4, 'sw' => 5, 's' => 6, 'se' => 7};
+    affected = 0
     params['buttons'] = obj['buttons'].map do |button|
+      if gated_images.key?(button['image_id'].to_s) || gated_sounds.include?(button['sound_id'].to_s)
+        affected += 1
+      end
       new_button = {
         'id' => button['id'],
         'label' => button['label'],
@@ -586,6 +593,7 @@ module Converters::LingoLinq
       board = Board.process_new(params, non_user_params)
     end
     opts['boards'] ||= {}
+    board.import_media_fallback_buttons = affected if affected.positive?
     opts['boards'][obj['id']] = {
       'id' => board.global_id,
       'key' => board.key

@@ -9,6 +9,7 @@ import { inject as service } from '@ember/service';
 import modalUtil from '../utils/modal';
 import editManager from '../utils/edit_manager';
 import i18n from '../utils/i18n';
+import boardImportNotice from '../utils/board_import_notice';
 import buildEventAction from '../utils/event_action';
 import { board_view_route } from '../utils/board_view';
 
@@ -177,15 +178,13 @@ export default Component.extend({
 
       var first = boards && boards[0];
       var board = first && (first.board || first);
-      const omitted = skipped + (first?.skipped_protected || 0);
+      const partial = boardImportNotice(first, skipped);
       if(board && board.key) {
         _this.navigateToImportedBoard(board);
-        if (omitted) {
-          modalUtil.notice(i18n.t('import_skipped_protected', "Partial import. We left out protected boards (%{total}) and removed links to them.", { total: omitted }));
-        }
+        if (partial) { modalUtil.notice(partial); }
       } else if(modalUtil.is_open('importing-boards')) {
         modalUtil.close();
-        modalUtil.notice(i18n.t('boards_imported', "Board(s) successfully imported!"));
+        modalUtil.notice(partial || i18n.t('boards_imported', "Board(s) successfully imported!"));
       }
     }, function() {
       if(modalUtil.is_open('importing-boards')) {

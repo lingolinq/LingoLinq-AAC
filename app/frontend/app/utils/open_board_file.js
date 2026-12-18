@@ -31,12 +31,12 @@ export async function downloadBoard(url, signal) {
   return file;
 }
 
-export async function readBoardData(url, request, signal, budget) {
+export async function readBoardData(url, request, signal, budget, timeout = 30000) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal?.aborted) { throw new Error('cancelled'); }
   signal?.addEventListener('abort', cancel);
-  const timer = setTimeout(cancel, 30000);
+  const timer = setTimeout(cancel, timeout);
   try {
     const response = await request(url, {
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
