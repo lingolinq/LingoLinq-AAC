@@ -183,9 +183,19 @@ export function land_media_in_snapshots(manager, id, options) {
 // loosely (a number and its string). A token on another board's button with the same id does not
 // count; the drop's placeholder `{id}` (services/content-grabbers.js) has no board, so it matches on id.
 export function person_picture_pending(id, board) {
+  return person_pending(id, board, ['pending_image']);
+}
+
+// The same for a picture or a sound the person chose (sounds use 'pending_sound', services/content-grabbers.js
+// record and upload paths). Ending a Button Settings visit counts either as a change (utils/dialog_edit.js).
+export function person_media_pending(id, board) {
+  return person_pending(id, board, ['pending_image', 'pending_sound']);
+}
+
+function person_pending(id, board, fields) {
   var found = false;
   live.forEach(function(token) {
-    if(found || token.kind !== 'user' || token.field !== 'pending_image' || !token.button) { return; }
+    if(found || token.kind !== 'user' || fields.indexOf(token.field) < 0 || !token.button) { return; }
     if(emberGet(token.button, 'id') != id) { return; }
     var token_board = emberGet(token.button, 'board');
     if(!token_board || token_board === board) { found = true; }

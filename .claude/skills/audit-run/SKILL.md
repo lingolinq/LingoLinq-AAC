@@ -126,8 +126,7 @@ SHA so the records repo's `scripts/citation-check.rb` can validate snippets agai
 ## Step 0: The records checkout (every mode, before anything else)
 The registers, the legal docs, the run log and the private run records live in the private
 `lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. This runbook reads and
-writes them there and only there. The copies under `audit-reports/`, `docs/legal/` and `COMPLIANCE.md`
-in this repo are frozen until step A6 removes them: never read, write, cite or fall back to them.
+writes them there and only there. This repo keeps no copy of them (step A6 removed the old ones).
 
 `scripts/records_root.rb` checks the value. A run writes records, so its first records command (Step
 1) uses `--write`, which needs a clean records checkout on a branch other than `main` (a run never

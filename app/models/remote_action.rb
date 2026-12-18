@@ -47,6 +47,9 @@ class RemoteAction < ApplicationRecord
       if session
         session.schedule_for(:slow, :detach_extra_data, true)
       end
+    elsif ra.action == 'retry_log_follow_on'
+      stash = JobStash.find_by_global_id(ra.path)
+      LogSession.schedule(:process_delayed_follow_on, ra.path, stash.data['non_user_params']) if stash
     elsif ra.action == 'upload_extra_data'
       board_id, user_id = ra.path.split(/::/, 2)
       BoardDownstreamButtonSet.schedule_for(:slow, :generate_for, board_id, user_id)

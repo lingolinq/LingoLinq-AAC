@@ -83,7 +83,7 @@ ln -s "$REPO_ROOT" "$WORK/link-to-aac"
 out=$(resolve "$WORK/link-to-aac"); rc=$?
 expect 'a symlink to this LingoLinq-AAC checkout is refused' 1 'inside the LingoLinq-AAC checkout'
 
-out=$(resolve "$REPO_ROOT/audit-reports"); rc=$?
+out=$(resolve "$REPO_ROOT/scripts"); rc=$?
 expect 'a directory inside this LingoLinq-AAC checkout is refused' 1 'inside the LingoLinq-AAC checkout'
 
 # A records repo placed inside another forbidden root (the way the gate passes --root).

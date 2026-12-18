@@ -306,7 +306,7 @@ loading the test page in a browser, where the load error is visible.
 
 ## 8. CI gates
 
-`.github/workflows/ci.yml`: `rspec`, `build-and-test`, `audit-artifacts-integrity`,
+`.github/workflows/ci.yml`: `rspec`, `build-and-test`,
 `secret-detection`, `codex-review-tests` and `data-bearing-paths/<base>` (posted by
 `.github/workflows/data-bearing-paths.yml`) are required on develop (and on staging and main);
 `security-scan` also gates main. `build-and-test` is a gate job: it passes only when
