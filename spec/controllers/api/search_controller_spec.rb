@@ -417,6 +417,14 @@ describe Api::SearchController, :type => :controller do
       expect(response.body).to eq(expected)
     end
 
+    it "should build its answer with the one-buffer builder" do
+      token_user
+      stub_proxy_request
+      expect(controller).to receive(:proxy_answer_json).with('image/png', '12345').and_call_original
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+    end
+
     # Building the answer allocated about 5.6 times the body (the base64 string, the data string, the JSON).
     it "should build the answer without extra copies of the data" do
       body = Random.new(7).bytes(5 * 1024 * 1024)
