@@ -437,3 +437,9 @@ run asserting the notice never opens (F2), the device reruns, and an adversary r
   the move still drops _pending_cascade_level and painted/suggested part of speech.
 - `.eslint-todo`: the nine moved edit_manager.js rows updated (Traci approved); gate shows only the two worktree
   artifacts (copy-board.js:347, device-settings.js:54: the main checkout's older templates).
+- Pre-PR adversary review (2026-12-17, at ce097da5b): ship with conditions, all met. Medium: the move's empty-slot
+  filter only dropped `{}`, but closing leaves `{inflections: null}` (this log, line 131); the test used `{}` and
+  proved nothing. Test now has both shapes (red: "es,de"), filter uses `without_empty` (now exported from
+  utils/dialog_edit.js); editManager 196 pass, 1 skip. Medium: the PR body's draft 3 cause was wrong (develop's step
+  came from the close action calling change_button every time, button-settings.js:1615); body rewritten. Medium:
+  "modeling-only same outcome" holds only with a current record; reworded.
