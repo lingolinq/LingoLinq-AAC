@@ -290,6 +290,19 @@ task "scheduler:dispatch" => :environment do
         "#{res[:sessions_created]} sessions, #{res[:summaries_updated]} summaries, #{res[:goals_tracked]} goals, #{res[:profiles_refreshed]} profiles through #{res[:through]}; skipped #{res[:skipped_users].length} users"
       end
     end
+
+    # ApiCall retention: request records (user id, method, route, status, time) are deleted
+    # 2 months after creation. Last in the daily block: its first run on a table that was never
+    # purged deletes the most rows. See ApiCall.purge_old_calls!.
+    run_task.call("purge_old_api_calls") do
+      require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
+      if RetentionPurgePause.paused?('api_calls')
+        "paused (RetentionPurgePause 'api_calls'); no API calls purged"
+      else
+        count = ApiCall.purge_old_calls!
+        "#{count} API calls purged (2-month retention)"
+      end
+    end
   end
 
   # Hourly, after the daily block. Only enqueues: the sweep loads embedded pictures one at a
