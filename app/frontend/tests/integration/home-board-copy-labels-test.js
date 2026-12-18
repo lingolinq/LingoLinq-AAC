@@ -1,8 +1,12 @@
-import { setupRenderingTest } from 'frontend/tests/helpers';
+import { setupRenderingTest, setupTest } from 'frontend/tests/helpers';
 import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject from '@ember/object';
 import * as QUnit from 'qunit';
+import RSVP from 'rsvp';
+import LingoLinq from 'frontend/app';
+import modal from 'frontend/utils/modal';
+import openRecommendedHomeBoard from 'frontend/utils/recommended_home_board';
 import { belongs_to } from 'frontend/utils/board-copy';
 
 /* #1032 (decided 2026-12-17, option 4): the two buttons that set someone else's board as a home board WITHOUT asking
@@ -96,5 +100,88 @@ QUnit.module('Unit | board-preview pick label (#1032)', function(hooks) {
     assert.true(c.get('pick_copies'), "the supervisor's own board is copied for the communicator");
     app.set('setup_user', null);
     c.destroy();
+  });
+});
+
+/* The board-preview button as rendered (#1032 review of PR #1588: the tests above read `pick_copies` without
+   rendering, so swapping the template's branches went unseen). The store is stubbed so the preview loads one board. */
+QUnit.module('Integration | board-preview pick button text (#1032)', function(hooks) {
+  setupRenderingTest(hooks);
+  var realFindRecord = null;
+
+  hooks.beforeEach(function() {
+    realFindRecord = LingoLinq.store.findRecord;
+    this.owner.lookup('service:app-state').set('currentUser', EmberObject.create({ user_name: 'aiden' }));
+  });
+  hooks.afterEach(function() {
+    LingoLinq.store.findRecord = realFindRecord;
+  });
+
+  function serve(key) {
+    LingoLinq.store.findRecord = function() {
+      return RSVP.resolve(EmberObject.create({ key: key, name: 'Vocal Flair 60', permissions: { view: true }, image_urls: { a: 'x' }, buttons: [{ id: 1, image_id: 'a' }] }));
+    };
+  }
+
+  QUnit.test('a library board says "Copy as Home Board"', async function(assert) {
+    serve('lingolinq/vocal-flair-60');
+    await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} />`);
+    await settled();
+    assert.dom('.md-board-preview__action--primary').hasText('Copy as Home Board');
+  });
+
+  QUnit.test('your own board says "Set as Home Board"', async function(assert) {
+    serve('aiden/my-board');
+    await render(hbs`<BoardPreview @key="aiden/my-board" @recommend={{true}} />`);
+    await settled();
+    assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
+  });
+
+  QUnit.test('"Assign a Home Board For Me" keeps "Set as Home Board" for a library board', async function(assert) {
+    serve('lingolinq/vocal-flair-60');
+    await render(hbs`<BoardPreview @key="lingolinq/vocal-flair-60" @recommend={{true}} @assignForMe={{true}} />`);
+    await settled();
+    assert.dom('.md-board-preview__action--primary').hasText('Set as Home Board');
+  });
+});
+
+/* "Assign a Home Board For Me" -> openRecommendedHomeBoard -> modal.board_preview -> the modal service's
+   boardPreview settings -> board-preview-overlay.hbs -> BoardPreview @assignForMe. Each hop that could drop it. */
+QUnit.module('Unit | assign-for-me reaches the preview (#1032)', function(hooks) {
+  setupTest(hooks);
+
+  QUnit.test('openRecommendedHomeBoard passes assign_for_me only when asked', async function(assert) {
+    var realQuery = LingoLinq.store.query;
+    var realPreview = modal.board_preview;
+    var seen = [];
+    LingoLinq.store.query = function() { return RSVP.resolve([EmberObject.create({ key: 'lingolinq/vocal-flair-60' })]); };
+    modal.board_preview = function(b, locale, allow, cb, opts) { seen.push(opts); };
+    try {
+      await openRecommendedHomeBoard(undefined, undefined, { assign_for_me: true });
+      await openRecommendedHomeBoard();
+    } finally {
+      LingoLinq.store.query = realQuery;
+      modal.board_preview = realPreview;
+    }
+    assert.deepEqual(seen, [{ recommend: true, assign_for_me: true }, { recommend: true, assign_for_me: false }]);
+  });
+
+  QUnit.test('utils/modal.board_preview forwards it to the modal service', function(assert) {
+    var realGet = modal._getService;
+    var opened = null;
+    modal._getService = function() { return { open: function(name, settings) { opened = settings; return RSVP.resolve(); } }; };
+    try {
+      modal.board_preview(EmberObject.create({ key: 'lingolinq/vocal-flair-60' }), 'en', false, null, { recommend: true, assign_for_me: true });
+    } finally {
+      modal._getService = realGet;
+    }
+    assert.true(opened && opened.assign_for_me);
+  });
+
+  QUnit.test("the modal service keeps it in boardPreview", function(assert) {
+    var service = this.owner.lookup('service:modal');
+    service._openBoardPreview({ board: {}, recommend: true, assign_for_me: true });
+    assert.true(service.get('boardPreview.assign_for_me'));
+    service.set('boardPreview', null);
   });
 });

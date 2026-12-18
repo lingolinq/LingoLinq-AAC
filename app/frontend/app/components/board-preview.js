@@ -164,8 +164,10 @@ export default Component.extend({
     return !!(this.get('appState.tour_board_picker_active') || this.get('recommend'));
   }),
   // pick_for_home copies anyone else's board for the person it is picked for (`setup_user || currentUser`, as
-  // board-preview-overlay#pick_for_home resolves it), so its label says so (#1032).
-  pick_copies: computed('model.key', 'appState.setup_user.user_name', 'appState.currentUser.user_name', function() {
+  // board-preview-overlay#pick_for_home resolves it), so its label says so (#1032). Not when the board picker's
+  // "Assign a Home Board For Me" opened it (`assignForMe`): that person asked to have it assigned, not how.
+  pick_copies: computed('assignForMe', 'model.key', 'appState.setup_user.user_name', 'appState.currentUser.user_name', function() {
+    if (this.get('assignForMe')) { return false; }
     var user = this.get('appState.setup_user') || this.get('appState.currentUser');
     return !belongs_to(this.get('model.key'), user && user.get && user.get('user_name'));
   }),
