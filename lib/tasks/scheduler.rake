@@ -291,10 +291,9 @@ task "scheduler:dispatch" => :environment do
       end
     end
 
-    # ApiCall retention: request records (user id, method, path, status, time) are deleted
+    # ApiCall retention: request records (user id, method, route, status, time) are deleted
     # 2 months after creation. Last in the daily block: its first run on a table that was never
-    # purged deletes the most rows. See ApiCall.purge_old_calls! and
-    # docs/legal/2026-09-22_data-retention.md.
+    # purged deletes the most rows. See ApiCall.purge_old_calls!.
     run_task.call("purge_old_api_calls") do
       require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
       if RetentionPurgePause.paused?('api_calls')
