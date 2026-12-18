@@ -13,9 +13,11 @@ class ApiCall < ApplicationRecord
       call = ApiCall.new
       call.user_id = user.id
       call.data ||= {}
-      # The path only: query strings have carried sign-in tokens (access_token, tmp_token).
-      # request.path is script_name + path_info and never includes the query string.
-      call.data['path'] = request.path
+      # The route pattern the router matched (/api/v1/gifts/:id(.:format)), never the path or
+      # the URL: query strings have carried sign-in tokens (access_token, tmp_token), and some
+      # paths carry secrets (gift codes, utterance reply codes). Set by the router
+      # (action_dispatch/journey/router.rb), so nil outside a routed request.
+      call.data['route'] = request.route_uri_pattern
       call.data['method'] = request.method
       call.data['access_token_prefix'] = token[0..7]
       call.data['access_token_hash'] = Digest::SHA256.hexdigest(token)

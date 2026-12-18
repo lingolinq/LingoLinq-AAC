@@ -62,7 +62,8 @@ describe 'scheduler:dispatch rake task' do
     end
 
     it 'invokes the 2-month API call purge' do
-      expect(ApiCall).to receive(:purge_old_calls!).and_return(0)
+      # No arguments: the 2-month window and batch size are the model's defaults (RETENTION_MONTHS).
+      expect(ApiCall).to receive(:purge_old_calls!).with(no_args).and_return(0)
       expect {
         Rake::Task['scheduler:dispatch'].invoke
       }.to output(/purge_old_api_calls\] done: 0 API calls purged \(2-month retention\)/).to_stdout

@@ -13,7 +13,8 @@ describe ApiCall, :type => :model do
     req = OpenStruct.new({
       :path => "/api/v1/bacon",
       :method => "post", 
-      :url => "http://www.example.com/api/v1/bacon"
+      :url => "http://www.example.com/api/v1/bacon",
+      :route_uri_pattern => "/api/v1/bacon(.:format)"
     })
     expect(req).to receive(:method).and_return('post')
     u = User.create
@@ -25,7 +26,7 @@ describe ApiCall, :type => :model do
     expect(c).not_to eq(nil)
     expect(c.user_id).to eq(u.id)
     expect(c.data).to eq({
-      'path' => '/api/v1/bacon',
+      'route' => '/api/v1/bacon(.:format)',
       'method' => 'post',
       'access_token_prefix' => 'asdf'[0..7],
       'access_token_hash' => Digest::SHA256.hexdigest('asdf'),
@@ -68,22 +69,26 @@ describe ApiCall, :type => :model do
     expect(c).to eq(nil)
   end
 
-  # Query strings have carried sign-in tokens (access_token before #1323, tmp_token still), so
-  # only the path is kept: request.path is script_name + path_info, never the query string.
-  it "records the path and never the query string" do
+  # Query strings have carried sign-in tokens (access_token before #1323, tmp_token still) and
+  # some paths carry secrets, so only the matched route pattern is kept. The real router is
+  # exercised in spec/requests/api_call_logging_spec.rb.
+  it "records the route pattern and never the path or the query string" do
     req = OpenStruct.new({
-      :path => "/api/v1/token_check",
-      :url => "http://www.example.com/api/v1/token_check?access_token=secret-token-value&tmp_token=other-secret"
+      :path => "/api/v1/gifts/giftsecret",
+      :url => "http://www.example.com/api/v1/gifts/giftsecret?access_token=secret-token-value&tmp_token=other-secret",
+      :route_uri_pattern => "/api/v1/gifts/:id(.:format)"
     })
     allow(req).to receive(:method).and_return('get')
     u = User.create
     res = OpenStruct.new({:code => '200'})
     expect(ApiCall.log('asdf', u, req, res, 0.5)).to eq(true)
     c = ApiCall.last
-    expect(c.data['path']).to eq('/api/v1/token_check')
+    expect(c.data['route']).to eq('/api/v1/gifts/:id(.:format)')
     expect(c.data).not_to have_key('url')
-    expect(c.data.to_json).not_to include('secret-token-value')
-    expect(c.data.to_json).not_to include('other-secret')
+    expect(c.data).not_to have_key('path')
+    ['giftsecret', 'secret-token-value', 'other-secret'].each do |secret|
+      expect(c.data.to_json).not_to include(secret)
+    end
   end
 
   describe ".purge_old_calls!" do
@@ -106,7 +111,15 @@ describe ApiCall, :type => :model do
     it "deletes every old call across several batches" do
       old_ids = 3.times.map { call_at(3.months.ago).id }
       recent = call_at(1.day.ago)
-      expect(ApiCall.purge_old_calls!(batch_size: 1)).to eq(3)
+      deletes = []
+      counter = ->(*, payload) { deletes << payload[:sql] if payload[:sql] =~ /\ADELETE FROM "api_calls"/ }
+      result = ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+        ApiCall.purge_old_calls!(batch_size: 1)
+      end
+      expect(result).to eq(3)
+      # One DELETE per batch, each still bounded by the cutoff.
+      expect(deletes.length).to eq(3)
+      deletes.each { |sql| expect(sql).to include('created_at') }
       expect(ApiCall.where(id: old_ids).count).to eq(0)
       expect(ApiCall.exists?(recent.id)).to eq(true)
     end
