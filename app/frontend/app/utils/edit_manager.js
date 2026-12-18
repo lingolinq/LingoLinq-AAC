@@ -19,7 +19,7 @@ import { saveHomeBoard } from './home_board';
 import { observer } from '@ember/object';
 import utterance from './utterance';
 import { begin_pending_image, finish_pending_image } from './pending_image';
-import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level } from './level_form'; import { stash_options } from './stash_apply';
+import { is_cancelled, rebind_pending_media, land_media_in_snapshots } from './pending_media'; import { snapshot_board_buttons, restore_board_buttons, complete_copy, redraw_level_preview } from './edit_snapshots'; import { covers_dialog_edit, without_empty } from './dialog_edit'; import { level_form_is_current, drop_level_form, drop_level_form_by_id, set_basic_level } from './level_form'; import { stash_options } from './stash_apply';
 
 /** True when fast_html can be shown ({{#if board.fast_html.html}}). Ember SafeString is truthy in JS even when empty. */
 export function fastHtmlHasRenderableContent(fast) {
@@ -3092,11 +3092,11 @@ function carried_for_move(source, model, moved) {
   var hash = emberGet(source, 'translations_hash');
   if(hash) {
     // Button Settings opens with an empty slot for every language of the board (components/button-settings.js
-    // translations_at_open); update_translations would fill each with this label, saving it as that language's word.
+    // translations_at_open), and closing leaves `inflections: null` in it (_runClosing); update_translations would fill each with this label, saving it as that language's word.
     hash = Object.assign({}, hash);
     Object.keys(hash).forEach(function(code) {
       var entry = hash[code];
-      if(entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length === 0) { delete hash[code]; }
+      if(entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(without_empty(entry)).length === 0) { delete hash[code]; }
     });
   } else {
     var all = (model && emberGet(model, 'translations')) || {};

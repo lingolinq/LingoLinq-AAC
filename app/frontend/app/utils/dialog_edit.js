@@ -32,7 +32,7 @@ function saved_values(manager, id) {
 var DIALOG_FIELDS = ['translations_hash', 'level_style', 'hidden_level', 'link_disabled_level', 'level_json'];
 // Empty values are all alike inside the words too: closing writes `inflections: null` into every language it built an
 // inflections form for, changed or not (components/button-settings.js _runClosing).
-function without_empty(value) {
+export function without_empty(value) {
   if(!value || typeof value !== 'object' || Array.isArray(value)) { return value || null; }
   var kept = {};
   Object.keys(value).sort().forEach(function(key) {
