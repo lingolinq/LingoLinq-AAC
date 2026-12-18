@@ -43,3 +43,25 @@ Limits: Playwright runs the browser build, so the reads are IndexedDB. The insta
   closed", empty trace), waited out the 1 h limit, and the emulator (`ll_trace`, up 3 days, not started by this
   session) was no longer running afterwards. Whether this run stopped it is not known.
 - NOT MEASURABLE HERE: SQLite on the installed apps.
+
+## Phone-speed run (2026-12-17, `E2E_MEASURE_CPU=6`, Pixel 7 profile, full link speed)
+
+Chrome's CPU throttling at 6x stands in for a mid-range phone (the emulator was not available, above).
+
+| Shape | Board table | Reads per sync | Time in them (first / repeat) | Whole sync (first / repeat) |
+|---|---|---|---|---|
+| big (pictures inline) | 58 rows, 43 MB | 3 | 7 ms / 1,167 ms (slowest 665) | 15.7 s / 9.9 s |
+| supervisor (3 supervisees) | 33 rows, 0.4 MB | 6 | 119 ms / 239 ms | 71.8 s / 14.8 s |
+| core (production shape) | 62 rows, 0.9 MB | 3 | 69 ms / 64 ms | 188 s / 10.3 s |
+
+- CONFIRMED: with production-shaped boards the reads stay under a quarter of a second per sync, even for the
+  supervisor's 6 reads at phone speed: 2% or less of the sync.
+- CONFIRMED: only the dev-only shape (pictures inline, about 0.75 MB a board) reaches a second: 1.2 s of a 9.9 s
+  repeat sync (12%). A supervisor holding a table like that would do about twice the reads (ASSUMED, not run).
+- The first sync's reads are small because the table is still empty when they run.
+
+## Conclusion
+
+The whole-table reads are not where sync time goes: downloads are. Change 1 ("one board read per sync", 1 to 2
+days) would save under 0.25 s per sync for production-shaped boards. Recommendation: do not build it; record the
+numbers on #1371 and close F9. Reopen only if a device holds boards with pictures inline (the dev shape).

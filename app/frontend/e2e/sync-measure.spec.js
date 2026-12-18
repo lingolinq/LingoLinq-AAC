@@ -20,6 +20,8 @@
 //                        direct download, with their type, headers and sending frame (support/sync.js routePictures)
 //   E2E_MEASURE_READS    set to time the device reads in each sync: every storage find_all by table (calls, ms, rows)
 //                        and each sync_boards call (once per synced user), kept as `reads` on each row (F9 on #1371)
+//   E2E_MEASURE_CPU      slow the page's processor by this factor (Chrome's CPU throttling, as in DevTools), to stand in
+//                        for a phone; kept as `cpu_slowdown` on each row. Not on the emulator project.
 // The link is limited from the moment the board walk starts, as in the 2026-11-19 emulator baseline
 // (2026-11-16_sync-late-copy-current.md, "Android emulator"); sign-in and the start of the sync run at full speed.
 
@@ -174,13 +176,18 @@ for (const shape of shapes) {
       if (!who) { throw new Error(`unknown shape ${shape}: one of ${Object.keys(SHAPES).join(', ')}`); }
       const warnings = [];
       page.on('console', (msg) => { const text = msg.text(); if (WARNING.test(text)) { warnings.push(text.slice(0, 200)); } });
+      const cpu = parseFloat(process.env.E2E_MEASURE_CPU || '1');
+      if (cpu > 1) {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+      }
       await signIn(page, who.user, SEED);
       await waitForApp(page);
       await page.waitForLoadState('networkidle').catch(() => {});
       await watchReads(page);
       const base = {
         at: new Date().toISOString(), project: testInfo.project.name, shape, user: who.user, note: who.note,
-        rate_kbps: rate, latency_ms: latency, build: process.env.E2E_MEASURE_BUILD || null,
+        rate_kbps: rate, latency_ms: latency, cpu_slowdown: cpu, build: process.env.E2E_MEASURE_BUILD || null,
       };
       // Pictures the page fetched before the sync started (its own warm-up of linked boards), then counted per sync.
       const before = { pictures_before_sync: pictures.served, ...repeats(pictures) };
