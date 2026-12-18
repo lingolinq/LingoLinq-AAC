@@ -75,8 +75,9 @@ describe User, "#copy_board_to_library with like_copy" do
   end
 
   # P8 (2026-12-13 staging check): the like's save built the copy's button set inline, and that build walked
-  # the whole copied set once per board (a 9-minute job on staging). The like now saves without that build;
-  # the copy's set comes from the :slow job the copy already queued, as for every other library copy.
+  # the whole copied set once per board (a 9-minute job on staging). The build is still the like's, but the copy's
+  # first tracking inside it now defers the other boards' builds to :slow (BoardDownstreamButtonSet.update_for,
+  # Board.with_set_builds_deferred), so it builds the set once and the set is ready when the job ends.
   describe "with a starter that links to other boards" do
     include ActiveSupport::Testing::TimeHelpers
 
@@ -153,7 +154,7 @@ describe User, "#copy_board_to_library with like_copy" do
     # drawn (routes/user/board-detail.js, load_button_set); a missing set is built then by
     # BoardDownstreamButtonSet.generate_for in a :priority job, before the copy's queued :slow work. That build used to
     # rebuild the root's set once per board in the copy (minutes for the starter); it must build each set once and
-    # list every board's buttons.
+    # list every board's buttons. The liked starter's set is already built by the like, in the sign-up job.
     [true, false].each do |liked|
       it "the first open #{liked ? "finds the liked starter copy's set already built" : "builds the library copy's set once"}, with every board's buttons" do
         source, starter = linked_starter
