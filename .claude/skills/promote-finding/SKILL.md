@@ -23,9 +23,8 @@ mechanical: `scripts/promote-finding.rb` refuses to write any other status or di
 
 The register and everything derived from it live in the private `lingolinq/compliance-records`
 checkout at `LL_RECORDS_DIR`. Every `audit-reports/...`, `docs/legal/...` and `scripts/...` path
-below is in that checkout, and the scripts are the records repo's own. The copies under
-`audit-reports/` and `docs/legal/` in this repo are frozen until step A6 removes them: never read,
-edit or fall back to them. Promoting writes the register, so start every command that touches it
+below is in that checkout, and the scripts are the records repo's own; this repo keeps no copy of
+them. Promoting writes the register, so start every command that touches it
 with a resolver line from `/audit-run` Step 0: `--write` (a clean records checkout on a branch other
 than `main`) up to and including the promotion in Step 4, and `--branch` (the same branch, with the
 promotion's uncommitted work allowed) after it. Run the records scripts in a subshell from inside it
