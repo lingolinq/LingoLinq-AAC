@@ -24,7 +24,7 @@
         <div class="md-org-settings-field">
           {{#let (unique-id) as |templateContentsId|}}
             <label for={{templateContentsId}} class="md-org-settings-field__label">{{t "Template Contents" key="template_contents"}}</label>
-            <textarea id={{templateContentsId}} rows={{8}} class="md-org-settings-textarea" placeholder="Template Contents" {{on "input" (set-field this "current_template.text")}}>{{this.current_template.text}}</textarea>
+            <textarea id={{templateContentsId}} rows={{8}} class="md-org-settings-textarea" placeholder="Template Contents" value={{this.current_template.text}} {{on "input" (set-field this "current_template.text")}}></textarea>
           {{/let}}
         </div>
         <div style="text-align: right; margin-top: 8px;">
