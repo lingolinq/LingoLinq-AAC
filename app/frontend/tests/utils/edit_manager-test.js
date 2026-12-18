@@ -1296,7 +1296,8 @@ describe('editManager', function() {
       });
 
       it("should not turn Button Settings' empty language slots into words", function() {
-        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}}); });
+        var out = moveIntoFolder(function(a) { // fr as Button Settings opens it; de as closing leaves it (components/button-settings.js _runClosing)
+          a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}, de: {inflections: null}}); });
         waitsFor(function() { return out.done; });
         runs(function() {
           var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
