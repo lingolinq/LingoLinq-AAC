@@ -54,4 +54,4 @@ How to contribute translations in general: [TRANSLATIONS.md](../TRANSLATIONS.md)
 
 ## License
 
-The files in this folder (the glossaries, the word list and the findings) are offered under [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/), the same license as the OpenAAC language data, so other AAC projects can reuse them with credit to LingoLinq. The scan script is part of the LingoLinq code and is covered by the repository's AGPLv3 license.
+The files in this folder (the glossaries, the word list and the findings) are offered under [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/), the same license as the OpenAAC language data, so other AAC projects can reuse them with credit to LingoLinq. Reviewers' corrections are offered under the same license, and each reviewer is credited by the name they choose (or not named, if they prefer). The scan script is part of the LingoLinq code and is covered by the repository's AGPLv3 license.

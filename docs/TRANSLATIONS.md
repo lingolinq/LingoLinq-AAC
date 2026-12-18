@@ -81,8 +81,10 @@ your translation file with other translators or experts to ensure it is up to ou
 professional standards. Please be patient as we do this.
 
 Also note that by submitting your translations, you are agreeing to have them included
-in the LingoLinq code repository, and you transfer ownership of the updated text
-to the copyright holders listed in this repository.
+in the LingoLinq code repository, and you license them under
+[Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+That means LingoLinq and others can use and change them, and anyone who does must credit
+you. Tell us the name you'd like to be credited under, or if you'd rather not be named.
 
 ### New Translations
 

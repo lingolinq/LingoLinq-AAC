@@ -21,6 +21,12 @@ provisional, with a read-only scan.
   (mostly fixed by #1518, #1523, #1531, #1553), marked `ok` where they now match the proposal; `ru` `home_board`
   changed away from the proposal and is left for the reviewer.
 
+## Decisions
+
+- Scot, 2026-12-18: the glossary, word list and findings are CC BY 4.0. Volunteer translators license their text under
+  CC BY 4.0 and are credited by the name they choose, instead of handing over ownership. `docs/TRANSLATIONS.md` is
+  updated to say so; a lawyer check of that wording is recommended before merge.
+
 ## Not done here
 
 - No locale string fixes (they need a native-speaker check first).
