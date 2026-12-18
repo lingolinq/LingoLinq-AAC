@@ -14,7 +14,8 @@ shown. Also please try to match capitalization where posssible.
 Before you start, check the AAC glossary for your language and the list of English
 words with more than one meaning (like "back", "clear" and "home") in
 [docs/translations](translations/README.md). They show which word the app means, so the
-translation doesn't pick the wrong one.
+translation doesn't pick the wrong one. Both are provisional AI drafts that no native
+speaker has reviewed yet, so treat them as a guide, and tell us where you disagree.
 
 ### Translation Files
 

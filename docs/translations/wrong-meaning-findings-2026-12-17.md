@@ -37,6 +37,8 @@ The translation task (`WordData.translate_locale_batch`) and board translation (
 
 To see every language and key, run `python3 scripts/i18n_multi_meaning_scan.py` from the repository root.
 
+**Watch out for `background_split_back` and `background_split_ground`.** They're the two halves of "Background" split over two lines in the board editor ("Back-" / "ground"), not "go back". Translate the whole word across the pair. The scan lists `background_split_back` under "back" only because its English matches.
+
 ### Spanish keys to fix (draft suggestions, native check needed)
 
 - `back_lower`: espalda → Atrás
@@ -54,7 +56,6 @@ To see every language and key, run `python3 scripts/i18n_multi_meaning_scan.py` 
 - `core_label`: Centro → Núcleo (reviewer picks; "vocabulario núcleo" is the usual AAC term)
 - `premium`, `premium_paren`: prima → premium
 - `lock`: Cerrar → Bloquear
-- `check` (pay by cheque): Controlar → Cheque
 
 PR #1553 listed `home_nav` and `rooms` as known leftovers.
 

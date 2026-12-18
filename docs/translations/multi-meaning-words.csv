@@ -1,5 +1,5 @@
 word,where,aac_sense_tag,wrong_senses,other_sense_is_right_when,risk,seen_wrong_2026_12_17
-back,both,back (go back to the previous board/screen),body part; behind (preposition); in return,a body-parts board: back (body part),high,"UI: fr Dos x5; es/zh/zh_TW body part in back_lower; ar ""behind"""
+back,both,back (go back to the previous board/screen),body part; behind (preposition); in return,a body-parts board: back (body part),high,"UI: fr Dos x5; es/zh/zh_TW body part in back_lower; ar ""behind""; note background_split_back is the first half of ""Back-ground"", not go back"
 home,both,home (the home board / start screen),a house; a family home; hometown,a places or family board: home (where you live),high,"UI: ar, de, fr, ja, ru, zh, zh_TW, ga ""house""; es Hogar in board_detail_home and home_nav; pt Lar"
 clear,both,clear (erase the message),obvious; transparent; bright; sure,a describing board: clear (see-through),high,"UI: es Claro on the sentence bar Clear; de, fr, pt, ru, uk, ar, pl, ga in 1-4 keys each"
 board,ui,"board (AAC communication board, a grid of buttons)",council or committee; plank; blackboard; circuit board,never in the app UI,high,"UI: ar singular is still ""blackboard"" (سبورة)"
@@ -26,7 +26,7 @@ menu,ui,menu (list of app options),restaurant menu,a food board: menu,high,"UI: 
 settings,ui,settings (app options),"preferences as ""likes""; priority",never in the app UI,high,"UI Preferences: zh, zh_TW 优先 (priority), uk ""likes"""
 lock,ui,lock (stop this from changing),a lock (object); castle,a things board: lock (object),medium,"UI: es Cerrar (close), pl Zamek, ru/uk Замок (noun or castle)"
 switch,both,switch (change to the other one) / switch (accessibility switch),light switch,scanning settings: switch (input device),medium,"UI sentence bar Switch: ru, uk, pl, ja ""switch device"""
-check,ui,check (payment by cheque) OR check (verify): say which,the other one,depends on screen,medium,"UI subscription ""Check"" (cheque): es, fr, de, ar etc. say ""verify""; pl Czek is right"
+check,ui,"check (verify, as in check a gift or discount code)",a cheque (payment),never in the app UI: nothing in the app takes cheque payments,medium,"UI gift-code Check: pl Czek (a cheque) is wrong; the other languages say ""verify"", which is right"
 trial,ui,trial (free trial period) OR trial (one try in a therapy session): say which,court trial,depends on screen,medium,not checked
 star,ui,star (mark as a favourite),star in the sky; celebrity,a space board: star,low,UI ok (fixed earlier)
 key,both,key (keyboard key),key for a lock; answer key,a things board: key (for a lock),medium,not checked (no live UI key)
