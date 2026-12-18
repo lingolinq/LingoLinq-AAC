@@ -55,6 +55,9 @@ gem 'json', '>= 2.19.2'
 # CVE-2026-54500/54502/54592; CVE-2026-133859 / GHSA-7cgx-8vc6-8c3w (mutex deadlock) needs >= 3.17.7;
 # bundler-audit minimum
 gem 'oj', '>= 3.17.7'
+# OpenStruct is used across app/ and lib/ (lib/safe_http.rb requires it). oj loaded it until 3.17.8, and
+# ostruct leaves Ruby's default gems in a later Ruby, so declare it here for production.
+gem 'ostruct', '>= 0.6.3'
 # GHSA-46fp-8f5p-pf2m + GHSA-5qhf-9phg-95m2 + GHSA-8whx-365g-h9vv + GHSA-9wjq-cp2p-hrgf
 # (allowed_uri? javascript: bypasses via char refs; SVG href local-reference bypass); ensure >= 2.25.2.
 # GHSA-345x-3rq2-jfrm, GHSA-h6v6-rg66-fqj4, GHSA-jcff-cj73-4w4f, GHSA-m3x9-938q-5767, GHSA-mf2j-8f84-cc9q,

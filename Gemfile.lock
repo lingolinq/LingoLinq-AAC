@@ -624,6 +624,7 @@ DEPENDENCIES
   nokogiri (>= 1.19.5)
   obf
   oj (>= 3.17.7)
+  ostruct (>= 0.6.3)
   paper_trail (~> 15.0)
   permissable-coughdrop
   pg (~> 1.5)
