@@ -25,8 +25,7 @@ The document register, the legal docs and the render scripts live in the private
 `lingolinq/compliance-records` checkout at `LL_RECORDS_DIR`. Every `audit-reports/...`,
 `docs/legal/...`, `COMPLIANCE.md` and `scripts/...` path below is in that checkout. Rows for files in
 this repo (the agent definitions, for example) are hashed from this checkout through `--code-root`.
-The copies under `audit-reports/` and `docs/legal/` here are frozen until step A6 removes them: never
-attest, edit or fall back to them. An attestation writes the register, so start every command with a
+This repo keeps no copy of the records. An attestation writes the register, so start every command with a
 resolver line from `/audit-run` Step 0: `--write` (a clean records checkout on a branch other than
 `main`) for the first, and `--branch` (the same branch, with the attestation's uncommitted work
 allowed) once a file there has changed. Run the records scripts in a subshell from inside it:

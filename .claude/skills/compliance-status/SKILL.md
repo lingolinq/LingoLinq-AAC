@@ -15,8 +15,7 @@ only Scot moves a finding to `verified-closed`/`accepted-risk`.
 
 The register, the calendar and the drafts live in the private `lingolinq/compliance-records`
 checkout at `LL_RECORDS_DIR` (step A5); every `audit-reports/...` and `docs/legal/...` path below is
-in that checkout. The copies in this repo are frozen until step A6 removes them: never read or report
-from them. The status read works on any records branch, `main` included. The officer's drafts do
+in that checkout; this repo keeps no copy of them. The status read works on any records branch, `main` included. The officer's drafts do
 not: its write hook allows them only while the records checkout is on its own branch, not `main`, so
 a session pointed at `main` gets the report and no drafts. If the resolver below refuses, stop and
 show Scot its message.

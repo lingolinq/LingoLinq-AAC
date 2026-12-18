@@ -24,7 +24,7 @@ repository"). `CLAUDE.md` and `AGENTS.md` still apply in full; these rules add t
   - Cosmetic nits that change no behaviour and that no app user sees: drop them.
 - **Run the verify commands already named in `AGENTS.md`** ("Before a PR") for what the
   change touches: `bundle exec rspec` for backend changes, `cd app/frontend && ember test`
-  for frontend changes, `scripts/regenerate-register.sh --check` for compliance paths, and
+  for frontend changes, the paired records PR when a change alters a compliance claim, and
   the `.claude/skills/pr-preflight/SKILL.md` checklist.
 - **Stop and ask** before pushing a change under a data-bearing path (fixtures, factories,
   seeds, cassettes, migrations, `db/language/`, `lib/tasks/`; see
