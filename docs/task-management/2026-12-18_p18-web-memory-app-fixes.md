@@ -1,0 +1,96 @@
+# P18: web out-of-memory, the app-side fixes (2026-12-18)
+
+Source proposal: "Web memory crash fixes" (Claude artifact, 2026-12-13, staging problem P18). Steps 1, 2, 6 (settings),
+7 (`config/puma.rb`) and 9 need Scot; this log covers only the app-code steps (3, 4, 5, 8), re-checked on develop
+`970b5ae5c`.
+
+## Still happening (read-only logs, 2026-12-18)
+
+Out-of-memory events since 2026-12-13: staging 3 (last 2026-12-14 04:00, little traffic since); dev 10, six on
+2026-12-15 during the two-device dev check. Dev runs develop with #1545 (gzip) and #1538 (sync pictures), so neither
+fixed it.
+
+## Facts (C = CONFIRMED by reading the code path; P = PLAUSIBLE)
+
+Server, `Api::UsersController#boards` (`app/controllers/api/users_controller.rb:868-881`)
+- F1 (C) Max 25 ids (400 above). Loads all 25 rows, builds 25 full `JsonApi::Board` hashes into one array, then
+  `render json: res` makes one string. Peak = 25 hash trees + the ~20 MB string.
+- F2 (C) Each board hash carries buttons, grid, translations, image_urls, sound_urls; `skip_subs` drops full
+  images/sounds but `images_and_sounds_for` still builds and discards them (`board.rb:2620-2660`).
+- F3 (C) `BoardContent.load_content` keeps raw content in `Thread.current` and returns a `deep_dup`
+  (`board_content.rb:63-69`); cleared after the request (`application_controller.rb:11,25-29`).
+- F4 (C) Rack::Deflater streams (rack 3.2.9 `GzipStream#each`); it is not the problem.
+
+Client, `app/frontend/app/services/persistence.js` (the live copy; `utils/persistence.js` forwards to it)
+- F5 (C) `next_batch()` runs once per SAVED BOARD (`:2975-2977`), not per chunk: the first chunk's saves start
+  chunks 2, 3 and 4 at once, and the 4th save ends the batch step (`batch_resolve`, `:2987`) while those chunks are
+  still downloading. The tree walk then fetches the same boards one by one (P: duplicate requests).
+- F6 (C) Batching only when `0 < need_fresh_ids < 100` (`:2944`).
+- F7 (C) The call sets no timeout, so `$.ajax` gives a GET 8 s on the first try, then retries a timed-out GET twice
+  at 20 s (`utils/extras.js:186-190, 361-364`). The server keeps building each abandoned 20 MB answer.
+- F8 (C) Supervisee syncs run in parallel, each with its own batches (`:2589-2640`); no limiter covers this request.
+- F9 (C) Any failed chunk: stop batching, fall back to the per-board walk (`:2981-2985`); the walk already retries
+  0/429/5xx with `utils/board_retry.js retry_delay` (10 s, 30 s, 90 s, +-20%).
+- F10 (C) Installed phone apps get client changes only in an app release (`lib/tasks/extras.rake:655-690`), so the
+  server fix must stand alone.
+
+Other heavy paths
+- F11 (C) Picture proxy `Api::SearchController#proxy` (`search_controller.rb:169-283`): 14 s total download timeout
+  since #1517 (on staging 2026-12-11); cap `Uploader::CONTENT_LENGTH_RANGE` 200 MB; buffers with `body += chunk`
+  (`:465`, a new String per chunk); answers a base64 data URI inside JSON (about 5x the body at peak). Button-set
+  JSON can go through it (sync `store_url` fallback), so a lower cap needs the largest set size measured first.
+- F12 (C) `/tree`: Rack::ETag hashes the built body; an early 304 would need a complete cheap validator. Not worth
+  the stale-board risk without evidence of many 304s.
+- F13 (C) No memory/GC logging exists; `application_controller.rb` `log_api_call` is the request hook.
+
+## Plan (each its own PR into develop; red test first; adversarial review of the code before push)
+
+PR A, server (step 3, first: it protects old phone apps too). `users#boards` builds and serializes ONE board at a
+time into a single output string, loading rows in slices, so peak is one board's tree plus the output instead of 25
+trees. Response bytes identical to today (spec compares old and new output for the same boards and order).
+Measured locally before/after (peak allocated, GC heap) on a realistic 25-board set. Deferred, decide after A is
+measured: a per-worker cap on concurrent builds (503 + Retry-After; old clients fall back to the walk, no storm).
+
+PR B, client (step 5; sync = fix-proposal discipline). In `sync_boards`: (1) one chunk at a time, the next only after
+every board of the current chunk is saved, and the batch step resolves only when all chunks are done; (2) an explicit
+longer timeout for this call so a slow build is not abandoned and rebuilt (value to decide: 30-45 s, under Cloud
+Run's request timeout); (3) one `boards?ids=` request in flight per device across supervisee syncs (small FIFO gate
+in `utils/`, released on success, failure and cancel); (4) on 0/429/5xx keep today's fallback to the walk (it already
+backs off) rather than adding a second retry layer.
+
+PR C, proxy (step 8 part): `<<` buffering on an unfrozen String, reject on Content-Length before reading, and build
+the JSON without the extra base64 copy. Cap unchanged unless the largest button-set JSON is measured under 20 MB.
+
+Not doing: early 304 on `/tree` (F12); proxy streaming (changes 7 callers' contract); `config/puma.rb`, Dockerfile,
+deploy workflow, jemalloc/`MALLOC_ARENA_MAX`, memory size, alerts (Scot). Step 4 (memory logging middleware, off by
+default) optional; turning it on needs an env var in the deploy (Scot) or a `Setting` switch.
+
+## Plan review (adversary, 2026-12-18): ship with conditions; key claims re-checked by me
+
+- R1 High (C, `board_content.rb:63-68`): the per-request content cache keeps every board's parsed buttons/grid until
+  the request ends, so one-at-a-time serialization alone saves maybe half. PR A must drop each board's cache entries
+  (and its `board_content` association) after serializing it, in an `ensure`, and prove the saving by live heap after
+  `GC.start`, measured through a request.
+- R2 Medium (C): per-element `.to_json` joined gives today's bytes (reviewer's probe with the app's ActiveSupport +
+  Oj); `JSON.generate` does not. `find_all_by_global_id` has no ORDER BY (`global_id.rb:140`), so keep one query (or
+  dedupe + keep order); fixtures with `<&>` and U+2028; follow the `/tree` pattern (`boards_controller.rb:487-509`).
+- R3 Medium (C): `boards#bulk` builds up to 200 board hashes in one array (`boards_controller.rb:538-547`); same
+  helper should cover it. Two web paths build a whole button set inline (proxy regenerate-on-miss, a debug option on
+  `generate`); count them in logs before calling P18 fixed.
+- R4 Medium (C): Rack::Timeout ends requests at 16 s (`config/initializers/rack_timeout.rb`), so F7's real cost is two
+  overlapping builds for 8-16 s builds. An explicit timeout is copied into the retries (`extras.js:181, 361-363`):
+  use ~30 s with `attempt: 3` (no client retry; the walk is the retry layer).
+- R5 Medium (C): advance to the next chunk when the response is pushed (saves are already tracked by
+  `track_eventual_write`), not when every save finishes; check cancel and sync id at the top of each step. Tests:
+  partial list, empty list, a save that never finishes, cancel mid-chunk.
+- R6 Medium (P): a cross-supervisee gate needs a hold time limit, release in `finally`, cancel-aware wait and a
+  give-up that sends that supervisee to the walk. Supervisor syncs get slower.
+- R7 Medium (C): PR C must encode `content_type` (remote-controlled header) with `.to_json`, never interpolate.
+- R8 Low (C): `utils/persistence.js:2973-3010` holds an older copy of the loop that runs only without
+  `window.persistence`; change both or state why not.
+- Reviewer: measure the per-worker build cap as part of PR A (old installed apps never get PR B).
+
+## Open questions
+- Q1 Timeout value for the batch call (PR B 2).
+- Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
+- Q3 Step 4 middleware: wanted now?
