@@ -99,6 +99,24 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
 - Not tested: `controllers/board-picker.js:258` passing the marker and `board-preview-overlay.hbs:66` binding it
   (one line each, read at HEAD); a dev check after merge covers the whole path.
 
+## Third adversarial review (marker commits, local `2880cd0f9`) and "make it consistent"
+
+- Low, CONFIRMED: the board picker passing the marker and the overlay binding it had no test, though a test comment
+  claimed every hop was tested. Both now tested; comment corrected.
+- Low, CONFIRMED: two preview render tests passed even if the stubbed board never loaded (a loading model has no key,
+  so `pick_copies` is true). Each render test now first asserts the board's title.
+- Low: after "Assign a Home Board For Me", "Try this Board" led to a trial bar reading "Use a copy of this board", and
+  the setup message says "Copying the full board set to this account..." (hidden by the full-screen cover, possibly
+  read by screen readers; not tested with one). Traci: make it consistent. `try_board` now writes `assign_for_me` on
+  both trial marks (Modern `board_detail_try_origin`, Basic via `mark_basic_try`), `trial-bar.js#copies` is false for
+  it, and `board-preview-overlay.js#show_copy_explainer` hides that sentence ("Setting up your board..." stays).
+- `show_copy_explainer` sits at the end of the component so the overlay's `.eslint-todo` rows (114-203) keep their lines.
+- Runs on `d07909144`: #1032 20/20, trial-bar 27/27, board-preview 10/10, recommended_home_board 9/9, board picker
+  5/5, board_picker_landing 12/12, basic home assign 4/4, board-copy 15/15. `lint:js:ci` new=2 (main-checkout
+  artifacts), `lint:hbs` clean.
+- Mutants, one round (all six steps broken at once, each aimed at a different test): exactly the six new tests failed.
+  Tree clean after. Not tested: the `{{#if this.show_copy_explainer}}` wrapper in the template (one line).
+
 ## Open
 
 - New i18n keys: translations are Omer's (#1525); post the new keys there with Traci's OK.
