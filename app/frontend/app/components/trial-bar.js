@@ -4,7 +4,7 @@ import { computed, action } from '@ember/object';
 import RSVP from 'rsvp';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
-import { copy_or_reuse_as_home, discard_cancelled_copy } from '../utils/board-copy';
+import { copy_or_reuse_as_home, discard_cancelled_copy, belongs_to } from '../utils/board-copy';
 import { saveHomeBoard } from '../utils/home_board';
 import { basic_try_for, clear_basic_try, after_pick_for_other } from '../utils/board_picker_landing';
 import { preload_board_images } from '../utils/board_preview_warmer';
@@ -71,6 +71,13 @@ export default Component.extend({
     // 'self'-keyed or the real-id-keyed record of the same person (utils/backend_user_id.js).
     if(same_person(trial.user_id, this.get('appState.currentUser'), this.get('appState.sessionUser'))) { return null; }
     return trial.user_name;
+  }),
+  // "Use" copies anyone else's board before it becomes the home board, so the label says so (#1032). The owner is
+  // the person the board was tried for; an older mark without a name was tried for the signed-in user.
+  copies: computed('trial', 'appState.currentUser.user_name', function() {
+    var trial = this.get('trial');
+    if(!trial) { return false; }
+    return !belongs_to(trial.key, trial.user_name || this.get('appState.currentUser.user_name'));
   }),
 
   _endTrial: function() {
