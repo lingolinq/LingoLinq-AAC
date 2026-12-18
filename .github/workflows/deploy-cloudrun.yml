@@ -61,9 +61,8 @@ name: Deploy to Cloud Run
 # branch of a PR into `main`. What makes automatic deploy acceptable is therefore NOT
 # provenance, it is the four gates below, and removing any of them removes the safety:
 #   1. Required status checks on `main` (rspec, build-and-test (a gate on lint, the build and the
-#      Ember shards), audit-artifacts-integrity,
-#      codex-review-tests, security-scan, secret-detection) with enforce_admins on, so no PR
-#      merges red against the base it was tested against, whatever branch it came from.
+#      Ember shards), codex-review-tests, security-scan, secret-detection) with enforce_admins
+#      on, so no PR merges red against the base it was tested against, whatever branch it came from.
 #      Note `strict` is FALSE, deliberately: requiring every PR to be up to date with `main`
 #      before merging would block a hotfix behind a merge-back. The residual risk is real --
 #      a PR green against base X can merge after `main` has advanced to Y, so `main` can be

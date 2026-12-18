@@ -1,6 +1,6 @@
 ---
 name: pr-preflight
-description: Mandatory checklist before opening a PR or pushing to an open PR in LingoLinq-AAC. Claim verification against HEAD, entry-point enumeration for auth/visibility changes, the generated-artifact checks that mirror the audit-artifacts-integrity CI job, the cross-doc sweep for compliance docs, the honest status block the PR template expects, and the behavioural definition of done for UI flows. Run it yourself before every push; invoke as /pr-preflight.
+description: Mandatory checklist before opening a PR or pushing to an open PR in LingoLinq-AAC. Claim verification against HEAD, entry-point enumeration for auth/visibility changes, the paired records PR for compliance changes, the cross-doc sweep for compliance docs, the honest status block the PR template expects, and the behavioural definition of done for UI flows. Run it yourself before every push; invoke as /pr-preflight.
 allowed-tools: Read, Grep, Glob, Bash
 ---
 
@@ -38,92 +38,66 @@ and lists any uncovered path under "Not covered", never omits it.
 
 ## P3. Generated artifacts and git metadata (compliance or register PRs)
 
-**Where the records live (step A5).** The registers and legal docs are kept in the private
-`lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. The copies under
-`audit-reports/`, `docs/legal/` and `COMPLIANCE.md` here are frozen until step A6 removes them, so a
-record change is a records PR, not an edit here. Two cases still touch this repo:
+**Where the records live.** The registers and legal docs are kept in the private
+`lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`. This repo keeps no copy
+of them (step A6 removed the old ones), so a record change is a records PR, never an edit here. The
+records repo's integrity checks run against this repo's `develop`, so three kinds of change here
+need a **paired records PR**. Merge this PR first, then rerun the records PR's integrity check and
+merge it:
 
 - **A PR here that edits a file a register row hashes** (the agent definitions under
-  `.claude/agents/`, for example). Until A6, this repo's CI still checks its own frozen register,
-  so refresh only the unattested `contentHash` values here with the checks below. The records
-  register hashes the same files and goes red when this PR merges, so it needs a **paired records PR**
-  that refreshes the same rows. List the refreshed rows in this PR's body so the records PR can
-  match them. An attested row is a stop: `/re-attest-record`.
-- **A PR here that moves a line the capability ledger cites.** `capability-check.rb --check`
-  compares each evidence `snippet` with the exact `line` it names, so adding lines above a cited
-  one (a new flag in `lib/feature_flags.rb`, for example) fails the required check. With `<merge-base>` the
-  PR's merge base (`git merge-base HEAD origin/<base branch>`), the row may move only when both hold:
+  `.claude/agents/`, for example). The records register goes red when this PR merges, so the paired
+  records PR refreshes the same rows' unattested `contentHash`. List the rows in this PR's body so
+  the records PR can match them. An attested row is a stop: `/re-attest-record`.
+- **A PR here that moves a line the capability ledger cites.** The records repo's
+  `capability-check.rb --check` compares each evidence `snippet` with the exact `line` it names, so
+  adding lines above a cited one (a new flag in `lib/feature_flags.rb`, for example) turns it red
+  once this PR merges. With `<merge-base>` this PR's merge base (`git merge-base HEAD origin/<base
+  branch>`), the row may move only when both hold:
   - the snippet occurs on exactly one line of the BASE file (substring match, as the check does).
-    Read it from the ledger by row id rather than pasting it, since a snippet can contain quotes;
-    this prints `1`, and refuses a missing or invalid merge base:
+    Read it from the records ledger by row id rather than pasting it, since a snippet can contain
+    quotes. Run this from this checkout; it prints `1`, and refuses a missing or invalid merge base:
     ```
-    ruby -rjson -ropen3 -e 'abort("usage: <row-id> <merge-base>, both required") unless ARGV.size == 2 && !ARGV[0].empty? && !ARGV[1].empty?; _, ok = Open3.capture2e("git", "rev-parse", "--verify", "--quiet", "#{ARGV[1]}^{commit}"); abort("not a commit: #{ARGV[1]}") unless ok.success?; row = JSON.parse(File.read("audit-reports/CAPABILITY-LEDGER.json"))["capabilities"].find { |c| c["id"] == ARGV[0] }; e = row && row["currentEvidence"]; abort("no ledger evidence for row #{ARGV[0]}") unless e && e["file"] && e["snippet"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <merge-base>
+    R="$(ruby scripts/records_root.rb)" || exit 1
+    R="$R" ruby -rjson -ropen3 -e 'abort("usage: <row-id> <merge-base>, both required") unless ARGV.size == 2 && !ARGV[0].empty? && !ARGV[1].empty?; _, ok = Open3.capture2e("git", "rev-parse", "--verify", "--quiet", "#{ARGV[1]}^{commit}"); abort("not a commit: #{ARGV[1]}") unless ok.success?; row = JSON.parse(File.read(File.join(ENV.fetch("R"), "audit-reports/CAPABILITY-LEDGER.json")))["capabilities"].find { |c| c["id"] == ARGV[0] }; e = row && row["currentEvidence"]; abort("no ledger evidence for row #{ARGV[0]}") unless e && e["file"] && e["snippet"]; out, st = Open3.capture2("git", "show", "#{ARGV[1]}:#{e["file"]}"); abort("cannot read #{e["file"]} at #{ARGV[1]}") unless st.success?; puts out.lines.count { |l| l.include?(e["snippet"]) }' <row-id> <merge-base>
     ```
   - the cited line survives unchanged: in `git diff <merge-base> -- <file>` it is never a `-` line.
 
-  Then take its new number from the diff's offset, move only that row's `line` in
-  `audit-reports/CAPABILITY-LEDGER.json`, run `ruby scripts/capability-check.rb --render`, and run
-  `scripts/regenerate-register.sh` to refresh the unattested `contentHash` of the render's register
-  row. That rewrites four frozen files: the ledger JSON, `docs/legal/CAPABILITY_LEDGER.md`,
-  `audit-reports/DOCUMENT-REGISTER.json` and `audit-reports/DOCUMENT-REGISTER.md`. Never change a
-  `snippet` or a `status` here. If either condition fails, stop and ask Scot instead: a snippet with
-  a second copy would turn the check green on the copy after the cited code was removed, and an
-  edited or removed line means the capability claim changed, which the frozen ledger here still
-  fails and only he can approve along with the records PR. The records ledger cites the same lines,
-  so list the moved rows in this PR's body for the paired records PR.
+  Then the paired records PR takes the new number from this diff's offset, moves only that row's
+  `line` in its `audit-reports/CAPABILITY-LEDGER.json`, and runs `ruby scripts/capability-check.rb
+  --render` and `scripts/regenerate-register.sh --code-root "$AAC"` there. Never change a `snippet`
+  or a `status`. If either condition fails, stop and ask Scot: a snippet with a second copy would
+  turn the check green on the copy after the cited code was removed, and an edited or removed line
+  means the capability claim changed, which only he can approve. List the moved rows in this PR's
+  body.
 - **A PR here that changes something a compliance record claims** (a control, a data flow, a
-  retention period, a subprocessor). It needs a paired records PR that updates the claim; link it in
-  this PR's body, or list the record as a known-stale follow-up.
+  retention period, a subprocessor). The paired records PR updates the claim; link it in this PR's
+  body, or list the record as a known-stale follow-up.
 
-The register checks for the records repo run there, with this checkout as the code root:
+The register checks run in the records checkout, with this checkout as the code root. Run them for
+any of the three cases above:
 ```
 AAC="$(git rev-parse --show-toplevel)" && R="$(ruby "$AAC/scripts/records_root.rb")" || exit 1
 (cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC" --check)
 (cd "${R:?}" && ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json)
 ```
 
-The checks below cover this repo's frozen copies until A6, and most of the CI job
-`audit-artifacts-integrity`. The wrapper does not run the
-minimized-disclosure guard or its test, and its legal-naming check compares against
-`origin/staging` while CI compares against the PR's base, so run the wrapper and then the
-base-pinned checks, with `<base>` the PR's base branch (`gh pr view <n> --json baseRefName`):
-
-```
-scripts/regenerate-register.sh --check    # verify only; omit --check to regenerate
-base=$(git merge-base HEAD origin/<base>)
-ruby scripts/legal-naming-check.rb --base-ref "$base" --check
-ruby scripts/minimized-disclosure-guard.rb --check --base-ref "$base"
-scripts/tests/minimized-disclosure-guard-test.sh
-```
-
-Or the individual checks:
-
-```
-ruby scripts/compliance-notion-publish.rb --check
-ruby scripts/document-register-render.rb --check
-ruby scripts/compliance-calendar-render.rb --check
-ruby scripts/compliance-publication-status.rb --check
-ruby scripts/capability-check.rb --check
-ruby scripts/register-lint.rb audit-reports/FINDINGS.json audit-reports/ember-upgrade/FINDINGS-EMBER.json
-git diff --check
-```
+**contentHash drift triage:** read whether the FAIL names an ATTESTED row. Unattested: run
+`(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` and commit it in the records PR.
+Attested: stop, do not run render; revert the file here or use `/re-attest-record`. See
+`docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records checkout ("When CI is red").
 
 Exec bit: only for CHANGED scripts that a doc or skill invokes directly (`./script`),
 not every file under `scripts/`. List them explicitly, for example:
 
 ```
-for s in scripts/regenerate-register.sh; do
+for s in <changed script> ...; do
   git ls-files -s "$s" | awk '$1 !~ /^100755/ {print "NOT EXECUTABLE: " $4}'
 done
 ```
 
-If a doc instructs running a script directly, the executable bit is part of the PR. If a
-check fails, fix it in THIS PR before pushing.
-
-**contentHash drift triage:** read whether the FAIL names an ATTESTED row. Unattested:
-run `scripts/regenerate-register.sh` and commit. Attested: stop, do not run render;
-revert the file or use `/re-attest-record`. See `docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records
-checkout ("When CI is red").
+If a doc instructs running a script directly, the executable bit is part of the PR. Run
+`git diff --check` too. If a check fails, fix it in THIS PR before pushing.
 
 ## P4. Cross-doc consistency (a change to a compliance claim)
 

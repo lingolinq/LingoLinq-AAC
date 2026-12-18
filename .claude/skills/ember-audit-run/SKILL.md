@@ -36,7 +36,7 @@ must be it.
 
 ## Step 0: The records checkout
 The register, its run log and any crawl output live in the private `lingolinq/compliance-records`
-checkout at `LL_RECORDS_DIR`, never in this repo's frozen `audit-reports/` copy (step A6 removes it).
+checkout at `LL_RECORDS_DIR`, never in this repo (step A6 removed its old `audit-reports/` copy).
 `/audit-run` Step 0 has the detail: the same resolver line starts every command that touches the
 records, the records repo's own scripts run from inside it in a subshell with `LL_AAC_DIR` set to
 this checkout, a run's first records command uses `--write` (a clean records checkout on a branch
