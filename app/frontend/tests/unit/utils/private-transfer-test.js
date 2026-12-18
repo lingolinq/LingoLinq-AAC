@@ -64,6 +64,52 @@ module('Unit | Utility | Private transfer', function(hooks) {
     assert.true(decodeURIComponent(transferHref()).includes(JSON.stringify(window.location.origin)));
   });
 
+  test('missing records on a mixed board are checked once per kind without forwarding licensed art or account data', async function(assert) {
+    tab.persistence.ajax = async url => {
+      reads.push(url);
+      if (url.endsWith('/images/1_1')) { return { image: { id: '1_1', protected: false,
+        url: 'https://example.com/free.png', permissions: { edit: true }, name: 'omit-me' } }; }
+      if (url.endsWith('/images/1_2')) { return { image: { id: '1_2', protected: true,
+        protected_source: 'pcs', url: 'https://example.com/licensed.png' } }; }
+      if (url.endsWith('/sounds/1_1')) { return { sound: { id: '1_1', protected: true } }; }
+      const home = url.endsWith('/home');
+      return { board: { id: home ? '1_10' : '1_20', key: home ? 'test/home' : 'test/food',
+        protected: true, protected_settings: { media: true }, grid: { order: [[1, 2, 3]] },
+        buttons: [{ id: 1, image_id: '1_1', sound_id: '1_1', load_board: { key: 'test/food' } },
+          { id: 2, image_id: '1_2' }, { id: 3, image_id: '1_1' }],
+        image_urls: { '1_1': 'https://example.com/free.png', '1_2': 'https://example.com/licensed.png',
+          '1_9': 'https://example.com/unused.png' }, sound_urls: { '1_1': 'https://example.com/licensed.mp3' }
+      } };
+    };
+    const file = await receiveTransfer({ signal: controller.signal, current: () => true });
+    const body = await file.text();
+    assert.deepEqual(reads.sort(), ['/api/v1/boards/test/food', '/api/v1/boards/test/home',
+      '/api/v1/images/1_1', '/api/v1/images/1_2', '/api/v1/sounds/1_1']);
+    assert.false(/licensed|unused|omit-me|permissions/.test(body));
+    const pages = JSON.parse(body).boards;
+    assert.strictEqual(pages.length, 2);
+    assert.true(pages.every(p => p.data.board.image_urls['1_1'] === 'https://example.com/free.png'));
+    assert.true(pages.every(p => p.data.images.some(item => item.protected_source === 'pcs')));
+    assert.true(pages.every(p => p.data.sounds[0].protected));
+  });
+
+  test('mixed board lookup ignores unsafe paths, mismatched records and denied requests', async function(assert) {
+    tab.persistence.ajax = async url => {
+      reads.push(url);
+      if (url.endsWith('/images/1_1')) { return { image: { id: '1_9', protected: false, url: 'https://example.com/wrong.png' } }; }
+      if (url.endsWith('/images/1_2')) { throw new Error('denied'); }
+      return { board: { id: '1_10', key: 'test/home', protected_settings: { media: true }, grid: { order: [[1, 2, 3]] },
+        buttons: [{ id: 1, image_id: '1_1' }, { id: 2, image_id: '1_2' }, { id: 3, image_id: '../users' }],
+        image_urls: { '1_1': 'https://example.com/unknown.png', '1_2': 'https://example.com/denied.png',
+          '../users': 'https://example.com/other.png' } } };
+    };
+    const file = await receiveTransfer({ signal: controller.signal, current: () => true });
+    const body = await file.text();
+    assert.deepEqual(reads.sort(), ['/api/v1/boards/test/home', '/api/v1/images/1_1', '/api/v1/images/1_2']);
+    assert.false(body.includes('https://'));
+    assert.strictEqual(JSON.parse(body).boards.length, 1);
+  });
+
   test('an unrelated window origin and an unrelated board path cannot read private pages', async function(assert) {
     const { port1, port2 } = new MessageChannel();
     listen({ data: 'lingolinq:board-import', origin: 'https://example.com', ports: [port2] });

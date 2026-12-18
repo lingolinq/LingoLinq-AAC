@@ -33,6 +33,85 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
     stop(labels.failed);
   }
 
+  // A compact board response lists URLs without the protection flags. Only
+  // resolve ids on this permitted page, using the source tab's view access.
+  // Cache across pages by kind. Never pass an entire media response to the port.
+  const mediaCache = new Map();
+  let paused = false;
+
+  function getRecord(path) {
+    const client = win.persistence || (win.CoughDrop && win.CoughDrop.persistence);
+    return Promise.resolve().then(() => {
+      if (client && typeof client.ajax === 'function') { return client.ajax(path, { type: 'GET' }); }
+      return win.fetch(path, { credentials: 'same-origin', redirect: 'error' }).then(response => {
+        if (!response.ok) { throw new Error('unavailable'); }
+        return response.json();
+      });
+    });
+  }
+
+  function checkMedia(data) {
+    const board = data.board;
+    if (!board.protected_settings?.media) { return Promise.resolve(data); }
+    const tasks = [];
+    for (const kind of ['image', 'sound']) {
+      const list = kind + 's';
+      const urls = board[kind + '_urls'] || {};
+      const items = Array.isArray(data[list]) ? data[list].slice() : [];
+      data[list] = items;
+      const seen = new Set(items.map(item => String(item.id)));
+      for (const button of board.buttons) {
+        const id = button[kind + '_id'];
+        if (typeof id !== 'string' || !/^\d+_\d+(?:_[a-z0-9]+)?$/i.test(id) ||
+            seen.has(id) || typeof urls[id] !== 'string' || !urls[id]) { continue; }
+        seen.add(id);
+        tasks.push({ kind, id, items, url: urls[id], path: '/api/v1/' + list + '/' + id });
+      }
+    }
+
+    let index = 0;
+    function next() {
+      if (finished || index >= tasks.length) { return; }
+      const task = tasks[index++];
+      const { kind, id, path } = task;
+      if (!mediaCache.has(path)) {
+        if (paused || mediaCache.size >= 1200) { return; }
+        const result = getRecord(path).then(response => {
+          const item = response && (response[kind] || response);
+          if (!item || item.id !== id) { return null; }
+          return {
+            id, protected: item.protected, protected_source: item.protected_source,
+            fallback: item.fallback === true, url: item.protected === false && !item.protected_source ? item.url : null
+          };
+        }).catch(() => {
+          // Do not retry a denial or keep making calls after a service error.
+          paused = true;
+          return null;
+        });
+        mediaCache.set(path, result);
+      }
+      return mediaCache.get(path).then(item => {
+        if (finished) { return; }
+        if (item && (item.protected || item.protected_source || item.fallback ||
+            (item.protected === false && item.url === task.url))) {
+          // A different URL may be a substitute, never proof the original is free.
+          const record = { id, protected: item.protected, protected_source: item.protected_source,
+            fallback: item.fallback };
+          if (item.url !== task.url && item.protected === false) { delete record.protected; }
+          task.items.push(record);
+        }
+        if (index % 5 === 0 || index === tasks.length) {
+          clearTimeout(timer);
+          timer = setTimeout(fail, 75000);
+          port.postMessage({ mediaProgress: true });
+          panel.textContent = labels.media + ' ' + index + ' / ' + tasks.length;
+        }
+        return next();
+      });
+    }
+    return Promise.all([next(), next()]).then(() => data);
+  }
+
   function read(event) {
     if (finished) { return; }
     const request = event.data || {};
@@ -48,15 +127,7 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
     clearTimeout(timer);
     timer = setTimeout(fail, 75000);
     panel.textContent = labels.reading + ' ' + (++count);
-    const api = '/api/v1/boards/' + path;
-    const client = win.persistence || (win.CoughDrop && win.CoughDrop.persistence);
-    Promise.resolve().then(() => {
-      if (client && typeof client.ajax === 'function') { return client.ajax(api, { type: 'GET' }); }
-      return win.fetch(api, { credentials: 'same-origin', redirect: 'error' }).then(response => {
-        if (!response.ok) { throw new Error('unavailable'); }
-        return response.json();
-      });
-    }).then(data => {
+    getRecord('/api/v1/boards/' + path).then(data => {
       if (finished) { return; }
       const board = data.board || data;
       if (!board || (path !== board.key && path !== board.id)) {
@@ -79,8 +150,11 @@ export function sendFromBoard(win, destination, labels, restricted = protectedBo
       'id key name locale description grid buttons image_url image_urls sound_urls license home_board categories word_suggestions text_only hide_empty background'.split(' ').forEach(key => {
         if (board[key] !== undefined) { copy[key] = board[key]; }
       });
-      busy = false;
-      port.postMessage({ boardData: clean({ board: copy, images: data.images, sounds: data.sounds }) });
+      return checkMedia({ board: copy, images: data.images, sounds: data.sounds }).then(result => {
+        if (finished) { return; }
+        busy = false;
+        port.postMessage({ boardData: clean(result) });
+      });
     }).catch(fail);
   }
 
@@ -104,6 +178,7 @@ export function transferHref() {
     openBoard: i18n.t('transfer_open_home', "Open your home board, then click Send to LingoLinq again."),
     connecting: i18n.t('transfer_connecting', "Connecting to LingoLinq. Keep both tabs open."),
     reading: i18n.t('transfer_reading', "Reading board"),
+    media: i18n.t('transfer_checking_media', "Checking pictures and sounds"),
     done: i18n.t('transfer_sent', "Boards sent. Return to LingoLinq to see import progress."),
     cancelled: i18n.t('transfer_cancelled', "Transfer stopped. Return to LingoLinq to try again."),
     failed: i18n.t('transfer_failed', "Could not send the set. Return to LingoLinq and open CoughDrop from Import boards.")
@@ -174,6 +249,9 @@ export function receiveTransfer({ signal, current, progress, onSkip }) {
           collectPrivateSet(data.root, read, { signal, progress, onSkip }).then(file => {
             finish(valid() ? file : null);
           }, error => finish(null, error));
+        } else if (waiting && data.mediaProgress === true) {
+          clearTimeout(timeout);
+          timeout = setTimeout(cancel, 60000);
         } else if (waiting && data.boardData) {
           const pending = waiting;
           waiting = null;
