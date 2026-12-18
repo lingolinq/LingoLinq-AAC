@@ -86,3 +86,10 @@ missing description check. Not changed, follow-ups:
   (`focus-words.js:628`, `:685`; `eval-comprehensive-runner.js:407`, `:434`, `:450`; `generate-board.js` replaces
   `status`), so the lock cannot stay on. The Generate board test holds the request open: both boxes are read-only,
   then editable after; it times out without the lock.
+- Third review (1dc082c71 + c23f68a2d): ship with follow-ups. Fixed: the Generate board name input is read-only while
+  generating too (the result always replaces it, `generate-board.js:234`; the server always sends a name, the AI's or a
+  fallback from the prompt, `boards_controller.rb:686-691`). The test fails at "so is the name box" without the lock. Follow-ups, not changed: goal edit mode
+  survives previous/next and Cancel does not roll edits back (`controllers/goals/goal.js:147-149`, pre-existing);
+  Create Board stays enabled while labels generate (`generate-board.js:102-103`); no failure-path test for the locks
+  and no tests for the focus words and narrative locks; the narrative box disappears when emptied (pre-existing).
+  Note on the goal fix: A's text reached B only when the person typed in B's box.

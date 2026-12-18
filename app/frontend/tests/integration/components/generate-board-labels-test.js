@@ -10,7 +10,7 @@ module('Integration | Component | generate-board labels', function(hooks) {
   setupRenderingTest(hooks);
 
   test('generated labels and description replace typed ones in their boxes', async function(assert) {
-    assert.expect(4); // the assertions run inside try/finally, which restores persistence.ajax
+    assert.expect(5); // the assertions run inside try/finally, which restores persistence.ajax
     var persistence = this.owner.lookup('service:persistence');
     var realAjax = persistence.ajax;
     var answer = RSVP.defer();
@@ -23,7 +23,8 @@ module('Integration | Component | generate-board labels', function(hooks) {
       var suggest = Array.from(this.element.querySelectorAll('button')).find(function(b) { return /Generate with AI/.test(b.textContent); });
       var clicking = click(suggest);
       await waitUntil(function() { return document.querySelector('#generate_board_labels').readOnly; }, { timeout: 2000 });
-      assert.true(document.querySelector('#generate_board_description').readOnly, 'both boxes are read-only while generating');
+      assert.true(document.querySelector('#generate_board_description').readOnly, 'the description box is read-only while generating');
+      assert.true(document.querySelector('#generate_board_name').readOnly, 'so is the name box');
       answer.resolve({ labels: 'apple, banana', description: 'Fruit words.' });
       await clicking;
       assert.false(document.querySelector('#generate_board_labels').readOnly, 'they can be typed in again after');
