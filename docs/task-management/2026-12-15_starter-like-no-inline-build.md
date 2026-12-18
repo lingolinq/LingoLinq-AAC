@@ -458,3 +458,17 @@ Wider run (15 files): 1520 examples, 0 failures, 17 pending.
 - A replacement test ("builds the copy's set once inside the copy job") could not work: in the spec harness the like saves while the copy's bulk-copy flag is on, so it queues its build instead of building inline (the old part-1 test passed with part 1 removed for the same reason). Removed before commit; the in-job build is measured by the realistic probe (scratch/intentreview/flow_spec.rb).
 - Description: parts renumbered (8); the deferral credited as the P8 fix; the per-call memory described as a backstop; the sub-board "as on develop" sentence and the job-order claims corrected.
 - Wider run: 1522 examples, 1 failure (that test), 17 pending; button-set + starter after removal: 107 examples, 0 failures.
+
+## 2026-12-17: CORRECTION to the entry above, and stop (Rule #0.13)
+
+The entry above is wrong in two places (found by the review of ab7da1a3a, verified with `git show --stat ab7da1a3a`):
+1. ab7da1a3a does NOT restore app/models/user.rb: the uncommitted restore was overwritten by `intentreview/mutate.py restore` (it copies its saved HEAD backup of every file it mutates back over the file), run after the restore. HEAD still has like_without_set_build and track_liked_copy.
+2. The "builds the copy's set once inside the copy job" test failed because user.rb was not restored, not because the spec harness cannot observe the like's build. The reviewer's probe with develop's like shows the bulk-copy flag is nil at like time and the copy is tracked inline. That test was removed for a wrong reason.
+Two self-inflicted errors close together: stopped here. Nothing pushed; the PR is still at b40d17200.
+
+Remaining, in order (not done):
+1. Restore app/models/user.rb to the merge base (175e072af) and confirm `git diff 175e072af HEAD -- app/models/user.rb` is empty. Never run a scratch mutate.py restore after an intended edit again.
+2. Re-add the "builds the copy's set once inside the copy job, not once per board" test (no transaction wrapper first; the reviewer's probe says the like runs outside the copier's flag) and show it passing; falsify it with part 1 (the deferral) removed.
+3. Fix the spec comment above "leaves the liked copy tracked ..." if needed, and the PR draft's evidence row (it says the harness cannot observe the like's build).
+4. Re-run starter + button-set specs, then the wider set; then the short review of the final change; then ask Traci before pushing.
+Accepted Low from the review: a retry on an already-liked copy whose job died before the build does nothing itself; the queued :slow update_for or the first open builds it later.
