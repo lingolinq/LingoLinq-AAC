@@ -77,4 +77,19 @@ module('Unit | Component | button-settings level form', function(hooks) {
     assert.strictEqual(this.tile.get('level_style'), 'basic');
     assert.strictEqual(this.tile.get('hidden_level'), 3);
   });
+  test('a rule hiding and turning the link off at the same level opens with that level in both dropdowns', function(assert) {
+    this.tile.set('level_modifications', { pre: { hidden: true, link_disabled: true }, 3: { hidden: false, link_disabled: false } });
+    this.open();
+    assert.strictEqual(this.tile.get('level_style'), 'basic');
+    assert.strictEqual(this.tile.get('hidden_level'), 3);
+    assert.strictEqual(this.tile.get('link_disabled_level'), 3);
+  });
+
+  test('a rule the Basic form cannot show opens in the Advanced form', function(assert) {
+    const rule = { pre: { hidden: true }, 3: { hidden: false, label: 'APPLE' } };
+    this.tile.set('level_modifications', rule);
+    this.open();
+    assert.strictEqual(this.tile.get('level_style'), 'advanced');
+    assert.deepEqual(JSON.parse(this.tile.get('level_json')), rule);
+  });
 });
