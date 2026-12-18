@@ -102,6 +102,28 @@ describe User, "#copy_board_to_library with like_copy" do
       [source, starter]
     end
 
+    # The like builds the copy's set once, inside the sign-up job (Board#post_process, then build_missing_buttonset after
+    # commit). The copy's first tracking in that build defers the other boards' builds to :slow
+    # (BoardDownstreamButtonSet.update_for, Board.with_set_builds_deferred), so it does not rebuild the root's set once
+    # per board.
+    it "builds the copy's set once inside the copy job, not once per board" do
+      source, starter = linked_starter
+      user = User.create
+      builds = Hash.new(0)
+      allow_any_instance_of(BoardDownstreamButtonSet).to receive(:generate_defaults).and_wrap_original do |m, *a|
+        builds[m.receiver.board_id] += 1 if a[0] == true
+        m.call(*a)
+      end
+      expect(user.copy_board_to_library({'id' => starter.global_id, 'like_copy' => true}, source.global_id, nil)).to eq(true)
+      copy = user.boards.where(parent_board: starter).order('id DESC').first
+      expect(copy.reload.starred_by?(user)).to eq(true)
+      expect(builds[copy.id]).to eq(1)
+      expect(builds.values.sum).to eq(1)
+      set = copy.board_downstream_button_set_record
+      expect(set.data['full_set_revision']).to eq(copy.settings['full_set_revision'])
+      expect(Worker.scheduled?(User, :perform_action, {'id' => user.id, 'method' => 'remember_starred_board!', 'arguments' => [copy.global_id]})).to eq(true)
+    end
+
     # Find a Button compares the button set's revision with the BOARD RECORD's full_set_revision
     # (app/frontend/app/components/find-button.js) and walks at most 60 boards in the browser when they differ. The
     # like's set build (Board#post_process) tracks the copy, so the board JSON serves a tracked revision when the job ends.
