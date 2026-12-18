@@ -34,3 +34,16 @@ provisional, with a read-only scan.
   the repo.
 - The in-app fix (context or overrides for board translation, an LLM with the glossary for the UI task) is a
   follow-up issue.
+
+## Review round 1 (Traci, 2026-12-18)
+
+- F1 (fixed): `check` is the gift or discount code button (`app/frontend/app/components/subscription-form.hbs`,
+  `check_gift`), not a cheque. The word-list row now says "verify", pl "Czek" is the wrong one, and the es
+  "Cheque" suggestion is gone. My first reading guessed the sense from the word alone, which is the same mistake
+  the list is meant to prevent: check the template before assigning a sense.
+- F3 (fixed): `background_split_back` is the first half of "Back-ground" (`user/board-detail.hbs`), noted in the
+  findings and the word list.
+- Pointer in `docs/TRANSLATIONS.md` now says the files are provisional.
+- F2 (for Scot, not in this PR): CC BY 4.0 inbound terms need a translators credit record (name, language, date,
+  licence) before the first CC BY translation merges, plus the lawyer check.
+- Merged `develop` to clear an append conflict in `learnings-archive/2026-12.md`.
