@@ -24,6 +24,7 @@ module('Unit | Utility | Compact board media', function() {
   });
 
   test('a mixed public link keeps verified free art, skips paid assets and never asks for credentials', async function(assert) {
+    assert.expect(12);
     const calls = [];
     const board = page('1_10', 'test/home', ['1_1', '1_2']);
     board.images = [{ id: '1_1' }];
@@ -42,7 +43,7 @@ module('Unit | Utility | Compact board media', function() {
     const text = await (await collectSet(home, { request })).text();
     assert.true(text.includes(free));
     assert.false(/paid|omit-me/.test(text));
-    assert.strictEqual(JSON.parse(text).boards[0].data.images.find(i => i.id === '1_1').protected, false);
+    assert.false(JSON.parse(text).boards[0].data.images.find(i => i.id === '1_1').protected);
     assert.deepEqual(calls.sort(), ['boards/test/home', 'images/1_1', 'images/1_2', 'sounds/1_1'].map(p => site + '/api/v1/' + p));
   });
 
@@ -64,6 +65,7 @@ module('Unit | Utility | Compact board media', function() {
   });
 
   test('a different URL, a fallback or a protected root cannot authorize an original', async function(assert) {
+    assert.expect(4);
     for (const extra of [{ url: free }, { fallback: true }]) {
       const request = async url => new Response(JSON.stringify(url.endsWith('/home') ?
         page('1_10', 'test/home', ['1_2']) : { image: { id: '1_2', protected: false, url: paid, ...extra } }));

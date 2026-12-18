@@ -1,6 +1,5 @@
 import { isTesting } from '@ember/debug';
-import Service from '@ember/service';
-import { inject as service } from '@ember/service';
+import Service, { inject as service } from '@ember/service';
 import EmberObject from '@ember/object';
 import { later as runLater, cancel, run, schedule } from '@ember/runloop';
 import { set as emberSet, get as emberGet } from '@ember/object';
