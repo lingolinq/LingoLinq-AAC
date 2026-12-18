@@ -469,6 +469,14 @@ module Converters::LingoLinq
     params['license'] = OBF::Utils.parse_license(obj['license'])
     params['locale'] = obj['locale'] || 'en'
     params.delete('image_url') if media
+    if opts['private_import']
+      # Older bundles can have button IDs without a record or URL. Include
+      # them in the same label restoration and notice as withheld media.
+      (referenced['images_hash_ids'] - media_ids['images_hash'].keys).each do |id|
+        gated_images[id] = nil unless gated_images.key?(id)
+      end
+      gated_sounds.merge(referenced['sounds_hash_ids'] - media_ids['sounds_hash'].keys)
+    end
     fallbacks = Converters::ImportMedia.fallbacks(obj['buttons'], gated_images, params['locale'], opts['user'])
 
     if obj['default_locale']

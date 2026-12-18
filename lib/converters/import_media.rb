@@ -12,7 +12,7 @@ module Converters::ImportMedia
 
   def self.gated?(item, media)
     markers = PREFIXES.map { |prefix| item["#{prefix}protected"] }.compact
-    source(item) || markers.any? || (media && !markers.include?(false)) ||
+    item['fallback'] || source(item) || markers.any? || (media && !markers.include?(false)) ||
       %w[url skin_url data_url ext_lingolinq_unskinned_url].any? { |key| Uploader.protected_remote_url?(item[key].to_s) }
   end
 
