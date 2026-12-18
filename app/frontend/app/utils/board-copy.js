@@ -25,8 +25,11 @@ import { HOME_COPY_TIMEOUT_MS } from './org_home_copy';
    HOME board to the wrong board. For AAC users that's a correctness/safety bug,
    so an unconfirmed match resolves to null and the caller copies a fresh copy
    instead (a harmless duplicate at worst, never the wrong board). A rejected
-   lookup (e.g. 404 — no such owned board) also resolves to null. */
-export function findExistingUserCopy(board, user) {
+   lookup (e.g. 404 — no such owned board) also resolves to null.
+   `opts.strict` (the sign-up copy follow, utils/home_copy_follow.js): only "not found" resolves to null; any other
+   failure (offline, a timeout, a server error) rejects with it, so the caller can ask again instead of copying. */
+export function findExistingUserCopy(board, user, opts) {
+  var strict = !!(opts && opts.strict);
   var origKey = (board && board.get && board.get('key')) || '';
   var userName = user && user.get && user.get('user_name');
   if (!origKey || !userName || origKey.indexOf('/') === -1) { return RSVP.resolve(null); }
@@ -62,7 +65,7 @@ export function findExistingUserCopy(board, user) {
   persistence.force_reload = force_key;
   // Wrap in RSVP.Promise + .catch so a 404/reject always resolves to null; a bare
   // .then(success, reject) can fail to run the pick flow when the adapter rejects.
-  return new RSVP.Promise(function(resolve) {
+  return new RSVP.Promise(function(resolve, reject) {
     LingoLinq.store.findRecord('board', expectedKey, { reload: true }).then(function(found) {
       restore_force_reload();
       if (!found) { resolve(null); return; }
@@ -75,8 +78,9 @@ export function findExistingUserCopy(board, user) {
       } else {
         resolve(null);
       }
-    }).catch(function() {
+    }).catch(function(err) {
       restore_force_reload();
+      if (strict && !is_not_found(err)) { reject(err); return; }
       resolve(null);
     });
   });
@@ -134,8 +138,13 @@ export function wait_for_signup_copy(board, user, opts) {
    against what the server stored; otherwise copies the board and its links and sets the COPY
    (`links_copy_as_home`). Resolves with the home board; rejects with a display string.
    The symbol library for a copy is the user's preferred set when they can use it
-   (utils/symbol-access.js#usable_symbol_library); it falls back to 'original'. */
+   (utils/symbol-access.js#usable_symbol_library); it falls back to 'original'.
+   For the sign-up copy follow (utils/home_copy_follow.js) only:
+   - `opts.strict_lookup`: a lookup that FAILED (not one that found nothing) rejects with {lookup_failed: true, error}
+     instead of copying, so the caller asks again rather than making a second copy;
+   - `opts.fresh`: copy without reusing, for a sign-up job that ended in an error (the copy it left is half made). */
 export function copy_or_reuse_as_home(board, user, locale, opts) {
+  var strict = !!(opts && opts.strict_lookup);
   var isCancelled = opts && typeof opts.isCancelled === 'function' ? opts.isCancelled : null;
   if (isCancelled && !can_cancel_home_copy(board, user)) { isCancelled = null; }
   /* WHO STARTED IT (adversary review of #1141, 2026-10-15). An SPA logout (auth_spa_transition) does not
@@ -179,14 +188,16 @@ export function copy_or_reuse_as_home(board, user, locale, opts) {
   // a cancel during that wait just stops. With no wait, cancelling works as it always has (the skip_home path).
   return wait_for_signup_copy(board, user, { isCancelled: isCancelled }).then(function(waited) {
     if (waited && isCancelled && isCancelled()) { return RSVP.reject({ cancelled: true, session_user_id: startedFor }); }
-    return findExistingUserCopy(board, user).then(function(existing) {
+    if (opts && opts.fresh) { return copy(); }
+    return findExistingUserCopy(board, user, { strict: strict }).then(function(existing) {
       if (!existing) { return copy(); }
       // Theirs already: a cancel here changes nothing and deletes nothing.
       if (isCancelled && isCancelled()) { return RSVP.reject({ cancelled: true, session_user_id: startedFor }); }
       return saveHomeBoard(user, existing, locale).then(function() { return existing; }, function() {
         return RSVP.reject(i18n.t('set_as_home_failed', "Home board update failed unexpectedly"));
       });
-    }, function() {
+    }, function(err) {
+      if (strict) { return RSVP.reject({ lookup_failed: true, error: err }); }
       // The lookup itself failed: copy, so the user is never blocked (a duplicate beats a dead end).
       return copy();
     });
@@ -277,3 +288,4 @@ function record_id(record) {
   return record ? (record.id || (record.get && record.get('id'))) : null;
 }
 import { usable_symbol_library } from './symbol-access';
+import { is_not_found } from './not_found';

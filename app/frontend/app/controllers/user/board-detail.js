@@ -10528,15 +10528,41 @@ BoardDetailController.reopen({
       var merged = boardDetailCache.normalize_board_payload(data);
       if(_this.isDestroyed || _this.isDestroying || !usable_copy(merged)) { return; }
       if(_this.get('model.key') !== key || !(_this.get('served_from_device') || _this.get('served_stale'))) { return; }
-      boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: !!_this.get('served_from_device') || boardDetailCache.is_root_only(key) });
-      mark_copy(LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged)))), false); // the server's copy (utils/old_copy_gate.js)
-      _this.set('served_from_device', false); _this.set('served_stale', false);
-      route.set('_raw_board_data', merged);
-      _this._build_from_raw(merged);
+      _this._show_server_copy(merged, !!_this.get('served_from_device') || boardDetailCache.is_root_only(key));
     }, function(err) {
       done();
       if(!_this.isDestroyed && !_this.isDestroying && _this.get('model.key') === key) { route.device_copy_fetch_failed(key, err, _this.get('model.id')); }
     });
+  },
+  // Puts the server's copy of the board on screen in place: into the cache and the store as the server's copy, and
+  // redrawn from it. Shared by _refresh_device_copy and _update_on_screen.
+  _show_server_copy: function(merged, root_only) {
+    var route = getOwner(this).lookup('route:user/board-detail');
+    boardDetailCache.set(JSON.parse(JSON.stringify(merged)), { force: true, root_only: root_only });
+    mark_copy(LingoLinq.store.push(LingoLinq.store.normalize('board', JSON.parse(JSON.stringify(merged)))), false); // the server's copy (utils/old_copy_gate.js)
+    this.set('served_from_device', false); this.set('served_stale', false);
+    route.set('_raw_board_data', merged);
+    this._build_from_raw(merged);
+  },
+  /* Stage E (utils/board_freshness.js watch, started by the route): the board on screen changed on the server. Fetch
+     it now and put it on screen at the next quiet moment (when_quiet: no edit mode, an empty sentence bar, no tap for
+     1.5 s), never while it would move a button from under a finger. A failed fetch changes nothing; the next open
+     fetches it, since the revisions answer already dropped the old copy. */
+  _update_on_screen: function(when_quiet) {
+    var _this = this;
+    var key = this.get('model.key');
+    if(!key || this._updating_on_screen) { return; }
+    this._updating_on_screen = true;
+    var done = function() { _this._updating_on_screen = false; };
+    boardDetailCache.latest_board(key).then(function(data) {
+      done();
+      var merged = boardDetailCache.normalize_board_payload(data);
+      if(_this.isDestroyed || _this.isDestroying || !usable_copy(merged) || _this.get('model.key') !== key) { return; }
+      when_quiet(function() {
+        if(_this.isDestroyed || _this.isDestroying || _this.get('model.key') !== key) { return; }
+        _this._show_server_copy(merged, boardDetailCache.is_root_only(key));
+      });
+    }, done);
   },
   /* One run of `updateSuggestions` per turn. A tap changes several of the keys that observer
      watches at once (replacing the button list changes five), and each changed key calls it; every

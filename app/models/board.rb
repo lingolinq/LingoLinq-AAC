@@ -68,6 +68,7 @@ class Board < ApplicationRecord
   after_commit :build_missing_buttonset, on: %i[create update]
   after_rollback :forget_missing_buttonset_build
   after_commit :enqueue_suggested_sounds_if_deferred, on: %i[create update]
+  after_create :finalize_first_revision
   after_save :post_process
   after_save :assert_shallow_mapping
   after_commit :schedule_pending_privacy_update, on: :create
@@ -237,17 +238,32 @@ class Board < ApplicationRecord
     full_id = id + "_" + GoSecure.sha512(id, 'button_set_id')[0, 10]
   end
   
+  # Runs the block with Board#post_process's per-board set builds sent to :slow (the bulk-copy flag), as during a copy,
+  # and puts the flag back as it was. Used where tracking saves many boards that need no inline build.
+  def self.with_set_builds_deferred
+    previous = Thread.current[:bulk_copy_in_progress]
+    Thread.current[:bulk_copy_in_progress] = true
+    yield
+  ensure
+    Thread.current[:bulk_copy_in_progress] = previous
+  end
+
   def board_downstream_button_set
-    bs = nil
-    if @sub_id
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
-    elsif self.settings && self.settings['board_downstream_button_set_id']
-      bs = BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
-    else
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
-    end
+    bs = board_downstream_button_set_record
     bs.assert_extra_data if bs
     bs
+  end
+
+  # The board's button set record without its buttons: on production a set's buttons are in S3, and
+  # board_downstream_button_set downloads them. Use this when only the record (or whether it exists) is needed.
+  def board_downstream_button_set_record
+    if @sub_id
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
+    elsif self.settings && self.settings['board_downstream_button_set_id']
+      BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
+    else
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
+    end
   end
 
   def source_board
@@ -969,7 +985,8 @@ class Board < ApplicationRecord
     self.settings['downstream_board_ids'] = self.settings['downstream_board_ids'][0, 500] if self.settings['downstream_board_ids']
     
     translations = (BoardContent.load_content(self, 'translations') || {})
-    data_hash = Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+    data_hash = revision_data_hash(grid, translations)
+    @revision_inputs = [grid, translations] # for finalize_first_revision, after the first insert
     self.settings['revision_hashes'] ||= []
     if !self.settings['revision_hashes'].last || self.settings['revision_hashes'].last[0] != data_hash
       @track_revision = [data_hash, Time.now.to_i]
@@ -1094,6 +1111,31 @@ class Board < ApplicationRecord
   
   def current_revision
     self.attributes['current_revision'] || (self.settings && self.settings['revision_hashes'] && self.settings['revision_hashes'][-1] && self.settings['revision_hashes'][-1][0])
+  end
+
+  # The board's content revision: what the board shows (grid, buttons, translations), who it is (global_id) and who may
+  # see it (public, unlisted). generate_defaults computes it before every save.
+  def revision_data_hash(grid, translations)
+    Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+  end
+
+  # P8 F3 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): on the first insert two inputs are not
+  # final when generate_defaults hashes them: global_id (no id yet) and public (defaulted after the hash). A board saved
+  # again in its create path got a final revision then; a copy saved once (copy_for, the set copier's leaves) kept the
+  # provisional one, and its next save with no change gave it a new revision, so a button set built at the old one
+  # stopped matching (Find a Button's 60-board walk) and devices re-downloaded the board. Recompute once the row exists,
+  # from the same grid and translations generate_defaults used (a copy's grid comes from BoardContent), and store only
+  # the current_revision column: the create's transaction is still open, so no client saw the provisional value. The
+  # stored revision_hashes keep the provisional entry; the next save appends the final hash with the same value, so the
+  # revision does not change.
+  def finalize_first_revision
+    grid, translations = @revision_inputs
+    return unless grid
+    final = revision_data_hash(grid, translations)
+    return if final == self.attributes['current_revision']
+    self.update_columns(current_revision: final)
+    last = self.settings['revision_hashes'] && self.settings['revision_hashes'][-1]
+    last[0] = final if last
   end
   
   def full_set_revision
@@ -1289,7 +1331,7 @@ class Board < ApplicationRecord
     # Create/update buttonset when board is saved (especially for new boards)
     # Check if buttonset exists to determine if this is a new board (more reliable than @brand_new)
     # Use was_brand_new in case @brand_new was cleared
-    existing_buttonset = self.board_downstream_button_set
+    existing_buttonset = self.board_downstream_button_set_record
     is_new_board = was_brand_new || @brand_new || (!existing_buttonset && content_changed)
     
     Rails.logger.debug("[Board#post_process] Checking buttonset creation - content_changed: #{content_changed}, id: #{self.id}, @brand_new: #{@brand_new.inspect}, existing_buttonset: #{existing_buttonset ? existing_buttonset.global_id : 'none'}, is_new_board: #{is_new_board}")
@@ -3315,7 +3357,12 @@ class Board < ApplicationRecord
     changed = false
     known_button_images.each do |bi|
       next unless force || bi.needs_library_url_enrichment?
-      if bi.ensure_library_url_for_skin!(label: labels[bi.global_id], force: force)
+      # This board's label may choose the stored result only for a picture its owner can edit;
+      # a picture this board cannot search is left alone (ButtonImage#skin_lookup_source_for).
+      source = bi.skin_lookup_source_for(self.user)
+      next unless source
+      label = source == :board_label ? labels[bi.global_id] : nil
+      if bi.ensure_library_url_for_skin!(label: label, force: force)
         changed = true
       end
     end

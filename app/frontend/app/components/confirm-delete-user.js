@@ -84,7 +84,7 @@ export default Component.extend({
           }).then(() => {
             this.set('deleting', false);
             this.get('modal').close();
-            modalUtil.success(i18n.t('user_to_be_deleted', "Your user account will be deleted within approximately the next 24 hours."), false, true);
+            modalUtil.success(i18n.t('user_deletion_scheduled', "Your user account will be permanently deleted no sooner than 36 hours from now."), false, true);
             runLater(function() {
               session.invalidate();
             }, 10000);

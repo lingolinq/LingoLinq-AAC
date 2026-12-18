@@ -4611,6 +4611,102 @@ describe Api::UsersController, :type => :controller do
       expect(response).to be_redirect
       expect(response.location).to eq('http://test.host/images/square.svg')
     end
+
+    describe "whose LessonPix access is used" do
+      before(:each) do
+        @owner = User.create
+        @viewer = User.create
+        @fallback = OpenStruct.new(headers: {'Content-Type' => 'image/png'}, body: 'free')
+      end
+
+      it "does not fetch with the account in the address for an unrelated viewer" do
+        expect(Uploader).not_to receive(:found_image_url).with('123', 'lessonpix', @owner)
+        expect(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Typhoeus).to receive(:get).with('https://lessonpix.com/drawings/123/100x100/123.png', {timeout: 3}).and_return(@fallback)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('free')
+      end
+
+      it "does not serve the saved copy to an unrelated viewer without LessonPix" do
+        ButtonImage.create(user: @owner, url: 'lingolinq://protected_image/lessonpix/12345', settings: {'cached_copy_url' => 'http://www.example.com/pic.png'})
+        allow(Uploader).to receive(:lessonpix_credentials) { |u| u == @owner ? {} : nil }
+        expect(Typhoeus).to receive(:get).with('https://lessonpix.com/drawings/12345/100x100/12345.png', {timeout: 3}).and_return(@fallback)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '12345'}
+        expect(response).to be_successful
+        expect(response.body).to eq('free')
+      end
+
+      it "uses the viewer's own LessonPix access" do
+        expect(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return('http://www.example.com/pic.png')
+        res = OpenStruct.new(headers: {'Content-Type' => 'image/png'}, body: 'full')
+        expect(Typhoeus).to receive(:get).with('http://www.example.com/pic.png', {timeout: 3}).and_return(res)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('full')
+      end
+
+      it "uses the account in the address when the viewer supervises that user" do
+        User.link_supervisor_to_user(@viewer, @owner)
+        allow(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @owner).and_return('http://www.example.com/pic.png')
+        res = OpenStruct.new(headers: {'Content-Type' => 'image/png'}, body: 'full')
+        expect(Typhoeus).to receive(:get).with('http://www.example.com/pic.png', {timeout: 3}).and_return(res)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('full')
+      end
+
+      # A user can name any account as their own supervisor without that account agreeing
+      # (SupervisorKeyProcessor#process_add), and the board data never grants a viewer their
+      # supervisor's libraries (User#enabled_protected_sources), so this link shares nothing.
+      it "does not use the account in the address when that user supervises the viewer" do
+        User.link_supervisor_to_user(@owner, @viewer)
+        expect(@owner.reload.supervisor_for?(@viewer.reload)).to eq(true)
+        expect(Uploader).not_to receive(:found_image_url).with('123', 'lessonpix', @owner)
+        allow(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Typhoeus).to receive(:get).with('https://lessonpix.com/drawings/123/100x100/123.png', {timeout: 3}).and_return(@fallback)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('free')
+      end
+
+      it "does not count managing the admin organization as a team with every user" do
+        o = Organization.create(:admin => true, :settings => {'total_licenses' => 1})
+        o.add_manager(@owner.user_name, true)
+        expect(@owner.reload.supervisor_for?(@viewer)).to eq(true)
+        expect(Uploader).not_to receive(:found_image_url).with('123', 'lessonpix', @owner)
+        allow(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Typhoeus).to receive(:get).with('https://lessonpix.com/drawings/123/100x100/123.png', {timeout: 3}).and_return(@fallback)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('free')
+      end
+
+      it "does not let an admin-organization manager use any user's account" do
+        o = Organization.create(:admin => true, :settings => {'total_licenses' => 1})
+        o.add_manager(@viewer.user_name, true)
+        expect(Uploader).not_to receive(:found_image_url).with('123', 'lessonpix', @owner)
+        allow(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Typhoeus).to receive(:get).with('https://lessonpix.com/drawings/123/100x100/123.png', {timeout: 3}).and_return(@fallback)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.reload.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('free')
+      end
+
+      it "uses the LessonPix access of a communicator the viewer supervises" do
+        communicator = User.create
+        User.link_supervisor_to_user(@viewer, communicator)
+        expect(Uploader).not_to receive(:found_image_url).with('123', 'lessonpix', @owner)
+        allow(Uploader).to receive(:found_image_url).with('123', 'lessonpix', @viewer).and_return(nil)
+        expect(Uploader).to receive(:found_image_url).with('123', 'lessonpix', communicator).and_return('http://www.example.com/pic.png')
+        res = OpenStruct.new(headers: {'Content-Type' => 'image/png'}, body: 'full')
+        expect(Typhoeus).to receive(:get).with('http://www.example.com/pic.png', {timeout: 3}).and_return(res)
+        get 'protected_image', params: {'user_id' => @owner.global_id, 'user_token' => @viewer.reload.user_token, 'library' => 'lessonpix', 'image_id' => '123'}
+        expect(response).to be_successful
+        expect(response.body).to eq('full')
+      end
+    end
   end
 
   describe "word_map" do

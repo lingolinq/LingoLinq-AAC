@@ -14,15 +14,22 @@
 import { is_classic } from './view_style';
 import backend_user_id, { same_person } from './backend_user_id';
 
-export function open_picked_board(router, key, viewUser) {
-  if(is_classic(viewUser)) { return router.transitionTo('board', key); }
+/* Basic lands in normal mode: a Speak Mode left by a reload or Back keeps current_mode 'speak' saved on the
+   device, and the Basic board page would open the board in it, where the trial bar hides (staging P5,
+   2026-12-13). `appState` is optional so a caller without it lands as before. */
+function basic_normal_mode(appState) {
+  if(appState && typeof appState.clear_mode === 'function') { appState.clear_mode(); }
+}
+
+export function open_picked_board(router, key, viewUser, appState) {
+  if(is_classic(viewUser)) { basic_normal_mode(appState); return router.transitionTo('board', key); }
   var parts = key.split('/');
   // Speak (use) mode = the board-detail INDEX route.
   return router.transitionTo('user.board-detail', parts[0], parts.slice(1).join('/'));
 }
 
-export function after_pick_for_other(router, key, userName, viewUser) {
-  if(is_classic(viewUser)) { return router.transitionTo('board', key); }
+export function after_pick_for_other(router, key, userName, viewUser, appState) {
+  if(is_classic(viewUser)) { basic_normal_mode(appState); return router.transitionTo('board', key); }
   return router.transitionTo('user.boards', userName);
 }
 

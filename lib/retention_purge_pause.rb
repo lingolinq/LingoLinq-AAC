@@ -7,14 +7,14 @@
 # deploys, and the purge reads it fresh on every run.
 #
 # From the audited console (bin/audit_console), which records who did it:
-#   RetentionPurgePause.pause!('ai_api_logs')        # or 'cluster_locations', 'ai_focus_word_sets'
+#   RetentionPurgePause.pause!('ai_api_logs')        # or 'cluster_locations', 'ai_focus_word_sets', 'api_calls'
 #   RetentionPurgePause.resume!('ai_api_logs')
 #   RetentionPurgePause.paused?('ai_api_logs')
 #
 # A value written by hand pauses the purge unless it is an explicit off value (false, 0, off,
 # no, or blank): a pause that silently does nothing is the worse failure for a delete.
 module RetentionPurgePause
-  PURGES = %w[ai_api_logs cluster_locations ai_focus_word_sets].freeze
+  PURGES = %w[ai_api_logs cluster_locations ai_focus_word_sets api_calls].freeze
   OFF_VALUES = %w[false 0 off no].freeze
 
   def self.key(purge)

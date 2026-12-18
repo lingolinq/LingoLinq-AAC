@@ -60,20 +60,34 @@ class ButtonImage < ApplicationRecord
         self.user.schedule(:track_protected_source,self.settings['protected_source'])
       end
     end
-    if self.settings && self.protected? && !self.settings['fallback']
-      if self.settings['button_label'] || self.settings['search_term']
-        Worker.schedule_for(:slow, ButtonImage, :perform_action, {
-          'id' => self.id,
-          'method' => 'generate_fallback',
-          'arguments' => []
-        })
-      end
-    end
+    schedule_generate_fallback
+    true
+  end
+
+  # A protected picture needs a public fallback for viewers without that library
+  # (JsonApi::Image, lib/json_api/image.rb:37-38); generate_fallback looks one up by label.
+  def schedule_generate_fallback
+    return false unless self.settings && self.protected? && !self.settings['fallback']
+    return false unless self.settings['button_label'] || self.settings['search_term']
+    Worker.schedule_for(:slow, ButtonImage, :perform_action, {
+      'id' => self.id,
+      'method' => 'generate_fallback',
+      'arguments' => []
+    })
     true
   end
 
   def assert_fallback(button_image)
     # When swapping images, user the fallback image after the swap if one wasn't already defined
+    # A picture with no owner is a library-cache picture served to every user of that library and
+    # word (LibraryCache#add_word, app/models/library_cache.rb:105-106). It may take the fallback
+    # and alternates of another library picture (a swap of a starter or library set), never of a
+    # user's own picture, which would show that user's choice to everyone. Instead it gets the
+    # server's own fallback lookup, which track_image_use_later skips under queue pressure.
+    if !self.user_id && button_image && button_image.user_id
+      schedule_generate_fallback
+      return false
+    end
     changed = false
     if button_image && !button_image.protected?
       if self.protected? && !self.settings['fallback']
@@ -289,6 +303,18 @@ class ButtonImage < ApplicationRecord
     return false if library_url_for_skin
     return false if settings['library_url_lookup_attempted']
     !!(url.to_s.match(/amazonaws|lingolinq.*uploads/i))
+  end
+
+  # What a board owned by board_user may look this picture up by, for the skin lookup in
+  # ensure_library_url_for_skin!. The result is stored on the picture, so the board's label counts
+  # only when board_user can edit the picture (:board_label); otherwise only the picture's own
+  # button_label or search_term can (:own_word). nil means this board cannot search it, so it must
+  # neither schedule the lookup (JsonApi::Board) nor run it (Board#enrich_button_images_for_skin_worker):
+  # running it would mark library_url_lookup_attempted with no search and block the owner's board.
+  def skin_lookup_source_for(board_user)
+    return :board_label if allows?(board_user, 'edit')
+    return :own_word if settings['button_label'].present? || settings['search_term'].present?
+    nil
   end
 
   # Re-resolve a plain S3 copy to the canonical OpenSymbols/library URL so
