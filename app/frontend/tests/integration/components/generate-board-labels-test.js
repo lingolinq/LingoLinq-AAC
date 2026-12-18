@@ -18,7 +18,8 @@ module('Integration | Component | generate-board labels', function(hooks) {
       await fillIn('#generate_board_prompt', 'Fruit for snack time');
       await fillIn('#generate_board_labels', 'typed first');
       await fillIn('#generate_board_description', 'typed description');
-      await click('button.la-btn--ghost'); // "Suggest labels" (generate-board.hbs:86), the first ghost button
+      var suggest = Array.from(this.element.querySelectorAll('button')).find(function(b) { return /Generate with AI/.test(b.textContent); });
+      await click(suggest);
       assert.dom('#generate_board_labels').hasValue('apple, banana', 'the box shows the generated labels');
       assert.dom('#generate_board_description').hasValue('Fruit words.', 'and the generated description');
     } finally {

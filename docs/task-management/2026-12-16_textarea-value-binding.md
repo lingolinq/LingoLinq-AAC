@@ -50,7 +50,7 @@ erased unsent. A failed send sets `reply_status` to `{error: true}`, which unloc
 
 ## Tests
 
-- `tests/integration/components/generate-board-labels-test.js` (new): typed labels, then "Suggest labels"; the box
+- `tests/integration/components/generate-board-labels-test.js` (new): typed labels, then "Generate with AI"; the box
   shows the generated labels, and the description box the generated description. Red with the old labels binding
   (showed "typed first") and with the old description binding (at "and the generated description"); green with the
   fix.
@@ -68,5 +68,15 @@ missing description check. Not changed, follow-ups:
   those boxes could be read-only while busy. Before this fix the reverse happened silently.
 - Pre-existing: the narrative box listens for keyup, so a paste or dictation is not saved until the next key press,
   and emptying the box hides it (`eval-comprehensive-runner.hbs:110`).
-- PLAUSIBLE, not checked: the goal page's previous/next links may keep an edited description box (`goals/goal.hbs:119`).
 - No test for the focus words, narrative, reply or Note Templates boxes (same binding as tested); not click-tested.
+
+## Second review round (c6eeb7c9b): adversarial (ship with follow-ups) and /review-pr (approve with comments)
+
+- Fixed: the goal page's sequence description and description boxes (`templates/goals/goal.hbs:106`, `:119`). The
+  route does not turn editing off when the goal changes (`routes/goals/goal.js:21-25`) and the previous/next/header
+  goal links show while editing, so one goal's typed description was carried into the next and saved with it.
+- Fixed: the Generate board test finds "Generate with AI" by its text, not by being the first ghost button.
+- Confirmed by the review: Note Templates' Remove path (`note-templates.js:83-87`) had the same cross-template write;
+  the binding fixes it too. The reply box's read-only lock cannot stay on (both send outcomes replace `reply_status`).
+- Follow-ups, not changed: a test for the reply box (lock, clear, unlock with text kept); the Note Templates test
+  (order-dependent failure, cause unknown); read-only while AI requests run.
