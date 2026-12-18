@@ -90,6 +90,21 @@ default) optional; turning it on needs an env var in the deploy (Scot) or a `Set
   `window.persistence`; change both or state why not.
 - Reviewer: measure the per-worker build cap as part of PR A (old installed apps never get PR B).
 
+## Approach review 2: what makes the answers 20 MB (2026-12-18, read-only)
+
+- (C) dev/staging request logs since 2026-12-10: 211 `users/<id>/boards?ids=` answers, median 10.1 MB, p90 18.8 MB,
+  max 26.9 MB; the 109 answers over 3 MB come from two account paths and still ran on 2026-12-15 (54 that day).
+- (C) In those big answers the median is ~530 KB per board. The public starter set on dev, fetched board by board
+  (95 boards), is 1.77 MB in all (2-35 KB a board) with no `data:image` in any of them.
+- (P) The big boards are private copies (not readable without that account's token); the 2026-12-04 board-cache
+  evaluation measured ~99% of a dev set as inline `data:` pictures in `image_urls`. So the 20 MB answers are most
+  likely inline pictures from uploads that never completed, a data state of the shared dev/staging database (Scot,
+  2026-12-04: production's set is 1.35 MB). `rake repair:embedded_images` (#1426) exists for exactly this; its dry
+  run only counts; it has not been confirmed run on the nonprod database.
+- Consequence: at production sizes a 25-board answer is ~0.5 MB, so PR A changes little in production; it is
+  defense against boards that do carry inline pictures (possible in production too after a failed upload). PR B's
+  burst and double-build fixes help everywhere. The production 96% peak is not explained by this path.
+
 ## Open questions
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
