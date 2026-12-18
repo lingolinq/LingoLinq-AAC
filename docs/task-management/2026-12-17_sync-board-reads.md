@@ -39,7 +39,8 @@ Limits: Playwright runs the browser build, so the reads are IndexedDB. The insta
   Corrected by the review below: this UNDERCOUNTS. The changed-record check (`storage_find_changed`,
   `utils/capabilities.js:2170-2193`, every sync for the main user, `services/persistence.js:2259-2261`) calls
   `dbman.find_all` directly, a full scan the wrapper does not see.
-- CONFIRMED (desktop CPU): the reads are at most about 4% of a sync (435 ms of 11.8 s with a 43 MB table).
+- CONFIRMED (desktop CPU), as a minimum: the timed reads are about 4% of a sync (435 ms of 11.8 s with a 43 MB
+  table). The changed-record scan is not timed (above), so the true share is higher.
   A first sync's time is downloads.
 - NOT MEASURED: a phone CPU. The Pixel 7 profile is screen size only, no CPU limit. The emulator run
   (`measure-android-emulator`, big + supervisor) lost its connection to the emulator's Chrome at once ("Channel
@@ -57,10 +58,11 @@ Chrome's CPU throttling at 6x stands in for a mid-range phone (the emulator was 
 | supervisor (3 supervisees) | 33 rows, 0.4 MB | 6 | 119 ms / 239 ms | 71.8 s / 14.8 s |
 | core (production shape) | 62 rows, 0.9 MB | 3 | 69 ms / 64 ms | 188 s / 10.3 s |
 
-- CONFIRMED: with production-shaped boards the reads stay under a quarter of a second per sync, even for the
-  supervisor's 6 reads at phone speed: 2% or less of the sync.
+- CONFIRMED, as a minimum: with production-shaped boards the timed reads stay under a quarter of a second per
+  sync, even for the supervisor's 6 reads at phone speed: 2% or less of the sync. The untimed changed-record scan
+  comes on top.
 - CONFIRMED: only the dev-only shape (pictures inline, about 0.75 MB a board) reaches a second: 1.2 s of a 9.9 s
-  repeat sync (12%). A supervisor holding a table like that would do about twice the reads (ASSUMED, not run).
+  repeat sync (12%), with one read missing; the recheck with the fix gives 1,665 ms of 10.0 s (17%, below). A supervisor holding a table like that would do about twice the reads (ASSUMED, not run).
 - The first sync's reads are small because the table is still empty when they run.
 
 ## Conclusion (first draft, withdrawn after review)
