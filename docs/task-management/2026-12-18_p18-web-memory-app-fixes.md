@@ -168,6 +168,9 @@ Changes as built (after a design review and a code review, both adversarial):
    wrong. The body is not dropped before render (the request's callbacks still hold it); no such claim is made.
 
 Measured (GC paused, per body byte): download `+=` 160x, `<<` 1.6x; answer old 5.6x, new 1.33x.
+Peak per request is higher than the answer alone: Rack::Deflater compresses the one-piece answer into one more
+buffer, so file + answer + gzip is about 3.4x the file (about 108 MB at the 32 MB limit), measured by the #1597
+adversarial review's probe, not reproduced here. Older code was higher (5.6x plus the same gzip).
 
 Tests (each written failing first, except the builder-wiring test, added after the code review and checked by
 breaking the code; each change falsified by a mutant that the tests caught): per-chunk copy, the
@@ -187,9 +190,12 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
 
 - 6,332 board sets (5,042 with boards). Estimated size per set = stored board text plus shared board content:
   largest 2.27 MB, none over 20 MB.
-- The estimate leaves out inline pictures. All inline pictures on production total 27.1 MB (947 pictures, none
-  stored with a `data:` URL), so a set holding every one of them once would still be about 29.4 MB, under 32 MB.
-  A picture repeated on many buttons could exceed that in theory; the repair after the next release removes them.
+- Corrected by the adversarial review of #1597: these are sizes of the board JSON. The stored button-set file the
+  proxy relays is that JSON encrypted (AES-GCM) and base64-encoded (`app/models/external_nonce.rb:77`, via
+  `concerns/extra_data.rb:168`), about 1.36x larger: the largest set is about 3.1 MB stored, and 32 MB of file is
+  about 23.5 MB of JSON. The 947 stuck inline pictures do not enter a set at all: a set entry carries `image.url`
+  (`board_downstream_button_set.rb:695`), which is nil for them. Compare the STORED file size with 32 MB when
+  rechecking after the production picture repair.
 - Uploaded picture sizes are not in the database and were not measured; the proxy limit applies to them only
   when a direct download fails. Recommendation: keep the 32 MB limit.
 
@@ -201,4 +207,9 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
   differ (the app's Oj mimic escapes them the same way), so it was not a valid mutant; `String#dump` (`\x01` for
   `\u0001`) failed the new example and the existing byte test. Lows (watch only): the GC-paused memory specs can
   only fail falsely, never pass falsely; recheck the largest button set after the production picture repair.
+- Adversarial review (HEAD 1027fd1c6; remote head d989a329f, Traci's merge of develop, same controller): ship, no
+  Critical/High/Medium. Two Lows, both docs, checked and corrected above: the encrypted, base64 stored file size
+  (1.36x) and the gzip buffer in the per-request peak. Its real-transfer probe: a 31 MB file now succeeds in 0.05 s;
+  at the merge base 31 MB already timed out at about 14 s on this machine, so no file that reliably worked before
+  is newly refused. Follow-up if out-of-memory crashes continue: a lower proxy limit (for example 20 MB).
 
