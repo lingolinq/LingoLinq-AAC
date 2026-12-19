@@ -1202,7 +1202,7 @@
   "welcome_message_not_public": "Если вы хотите, чтобы другие могли видеть ваш профиль и легко находить вашу общедоступную доску, нажмите «профиль» слева и сделайте вашу учетную запись общедоступной. [[ If you want others to be able to see your profile and easily find your public board then hit 'profile' on the left and make your account public.",
   "some_starting_boards": "Вы еще не выбрали домашнюю доску. Вот несколько готовых досок, которые могут вам понравиться. Или вы всегда можете создать свою собственную! Если доска вам нравится, просто откройте ее и нажмите «Установить как главную». [[ You haven't selected a home board yet. Here's a few pre-built boards that you may like. Or you can always create your own! If you like one, just open it and hit 'Set as Home'.",
   "help_me_choose": "Помогите мне выбрать [[ Help me Choose",
-  "no_home_board_set": "Нет дома   Набор досок [[ No Home<br/>Board Set",
+  "no_home_board_set": "Вы еще не выбрали домашнюю доску. Вы можете установить её в настройках пользователя. [[ You haven't selected a home board yet. You can set one in your user settings.",
   "current_home_board_cap": "Текущая домашняя доска [[ Current home board",
   "current_home_board_set": "Текущий набор досок [[ Current board set",
   "starred_boards": "Понравившиеся доски [[ Liked boards",
