@@ -103,8 +103,12 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   happens only after a sync has already failed, so the test was dropped. A second review said sign-out also clears it
   mid-sync; the third review showed that is false (`services/session.js:926` calls `clear_user_state` on the
   persistence service, which has no such method; the no-reload sign-out is behind `auth_spa_transition`, off by
-  default). With that flag on, the earlier sync may keep running after sign-out (the review's reading, not checked
-  here): older than this PR, a follow-up.
+  default). With that flag on, nothing in that sign-out stops the earlier sync (`services/session.js:917-935`;
+  `services/app-state.js` `clear_user_state` drops only queued syncs), and when it ends it writes `sync_status` and
+  puts the previous person's entry back into `sync_log` (`services/persistence.js:2431`, `:4971-4972`). Older than
+  this PR; follow-up (fourth review, checked here): also correct the same false claim in
+  `docs/AUTH_SPA_TRANSITION_PLAN.md:426` (risk R12), `docs/task-management/2026-11-15_persist-sync-log.md:45`
+  (dated note) and the comment at `services/persistence.js:5036`.
 
 ## Cancel without waiting for the chunk in flight (Traci, 2026-12-18: fix in this PR)
 
@@ -131,4 +135,7 @@ answer is not pushed. Mutant: drop the waker.
   the sync stopped (`batch_stopped`); Cancel sets `canceled` before it wakes (`:1992`). Red test first ("keeps the
   batch download going when Try now is pressed...", red `1 downloaded`). Third review (f15186d95): ship; its one
   finding was the sign-out sentence, corrected above.
+- 2026-12-18: fourth review (the sign-out correction, 8204709ad): the corrected lesson is accurate; the same false
+  claim survives in three older places (listed in the follow-up above, not changed here: not this PR's code), and the
+  "may keep running" hedge was checkable: replaced with the checked facts.
 
