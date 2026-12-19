@@ -101,3 +101,21 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   added to Risks above. (3) the newer-sync part of the guard had no test; added one and falsified it by removing
   that clause. A test that cleared `sync_progress` while the sync was still running hung the sync: that state
   happens only after a sync has already failed, so the test was dropped.
+
+## Cancel without waiting for the chunk in flight (Traci, 2026-12-18: fix in this PR)
+
+Fact sheet:
+- (a) CONFIRMED `services/persistence.js:1990-1994`: `cancel_sync` sets `sync_progress.canceled`, then calls
+  `wake_parked(sync_progress)`, which calls every waker registered on that object (`utils/board_retry.js:121-129`).
+  The walk's `board_lookup` (`:2733`) rejects a cancelled sync, so once the batch step ends the sync ends cancelled.
+- (b) States at Cancel: before a chunk is requested (the existing check at the top of `next_batch`); a chunk in
+  flight (new: a waker ends the batch step at once); after the batch step ended (the waker's resolve does nothing;
+  an RSVP promise resolves once). A chunk that answers after the stop: its boards are not pushed or saved.
+- (c) A newer sync taking over does not call `wake_parked`, so that case still waits for the chunk in flight; it is
+  not a button the user presses. Not changed.
+
+Proposal: register `{wake: () => batch_resolve(res)}` with `register_parking` on the batch's `sync_progress`, and
+check the same stop condition when a chunk answers. Rejected: a timer polling the flag (a second mechanism for the
+same signal). Test (red first): a Cancel with a chunk in flight ends the sync before the chunk answers, and the late
+answer is not pushed. Mutant: drop the waker.
+

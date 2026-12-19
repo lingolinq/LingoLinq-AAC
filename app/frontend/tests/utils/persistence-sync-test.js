@@ -7704,6 +7704,29 @@ describe("persistence-sync", function() {
       stopsBetweenChunks(function(target) { target.set('sync_progress.sync_id', 'newer-sync'); });
     });
 
+    // Cancel ends the batch step at once (the waker cancel_sync calls, utils/board_retry.js wake_parked); it used to
+    // wait for the chunk in flight, up to 30 s. A chunk that answers after the cancel is not pushed or saved.
+    it("ends the sync at once when Cancel is pressed while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          (persistenceTarget() || persistence).cancel_sync();
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000);
+          runs(function() {
+            expect(state.done).toEqual(true);
+            state.answer(0);
+            var until = Date.now() + 300;
+            waitsFor(function() { return Date.now() >= until; });
+            runs(function() {
+              expect([state.chunks.length, !!LingoLinq.store.peekRecord('board', '1_200')].join(' ')).toEqual('1 false'); // chunks asked for, a board of the late answer in the store
+              endWholeSync();
+            });
+          });
+        });
+      });
+    });
+
     // An error while pushing a chunk's boards (a store push that throws) ends the batch step; the board walk then
     // fetches what is missing. Advancing after the loop must not leave the batch step, and so the sync, waiting.
     it("finishes the sync when pushing a board from a chunk throws", function() {
