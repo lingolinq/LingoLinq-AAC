@@ -157,8 +157,9 @@ Changes as built (after a design review and a code review, both adversarial):
 2. A proxy-only limit, `PROXY_MAX_BYTES` = 32 MB, applied as `min(Uploader::CONTENT_LENGTH_RANGE, 32 MB)`. The
    design review found the per-chunk copying was quietly acting as a limit: files over roughly 35 to 40 MB ran past
    the 14 s download limit, so without a new limit a ~200 MB file would now finish and take ~0.6 GB. Largest picture
-   the server downloads: 20 MB (a direct upload may be up to 200 MB); largest production proxy answer 2026-11-01 to 2026-12-18: 5.1 MB. Not measured: the largest
-   button-set file (button sets go through the proxy only when the direct download fails).
+   the server downloads: 20 MB (a direct upload may be up to 200 MB); largest production proxy answer 2026-11-01 to 2026-12-18: 5.1 MB. Button-set files were
+   estimated read-only on production on 2026-12-18 (audited runner, see below); the file store itself could not
+   be listed, because the job has no storage access.
 3. `proxy_answer_json`: the answer written into one exactly sized buffer with one `pack('m0', buffer:)`, the
    content type and the prefix JSON-encoded (the header is remote-controlled). Same bytes as
    `render json: {content_type:, data:}` (the spec's content type holds `"`, `<`, `&`, `\`; U+2028, U+2029, control characters and binary-tagged
@@ -178,3 +179,17 @@ non-ASCII content type. `search_controller_spec`, `safe_http_spec`, `response_co
 - Q1 Timeout value for the batch call (PR B 2).
 - Q2 Does the per-device gate (PR B 3) belong in this PR or after A+B are measured?
 - Q3 Step 4 middleware: wanted now?
+
+## Production board-set size estimate (2026-12-18, read-only, audited runner, main image)
+
+Executions `lingolinq-migrate-nblpc` and `lingolinq-migrate-l47fv`, SELECT-only. A first attempt to list the
+upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job has no storage credentials.
+
+- 6,332 board sets (5,042 with boards). Estimated size per set = stored board text plus shared board content:
+  largest 2.27 MB, none over 20 MB.
+- The estimate leaves out inline pictures. All inline pictures on production total 27.1 MB (947 pictures, none
+  stored with a `data:` URL), so a set holding every one of them once would still be about 29.4 MB, under 32 MB.
+  A picture repeated on many buttons could exceed that in theory; the repair after the next release removes them.
+- Uploaded picture sizes are not in the database and were not measured; the proxy limit applies to them only
+  when a direct download fails. Decision: keep the 32 MB limit.
+
