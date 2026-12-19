@@ -236,6 +236,32 @@ more, and step 4 waits for it and walks its list with at most 10 children syncin
 `settled_decision` ignores it (no mark after a complete 12 to 11); page validation removed (false mark); no limit
 (12 at once); start guard removed (child syncs after progress is null).
 
+## Fix: implementation (2026-12-19, 52aa5aedf)
+
+- `app/frontend/app/utils/supervisee_snapshot.js`: `load_supervisee_snapshot` (as proposed: record under 10,
+  complete; otherwise every page at 50, each validated, at most 100 pages; any failure or invalid page, the record's
+  list, incomplete), `snapshot_for_sync` (writes the result onto the progress object of the sync that asked; calls
+  back when incomplete), `start_limited` (at most `limit` jobs at once, in order), `SUPERVISEE_CAP` (moved here from
+  `board_revocation.js`, which now imports it) and `SUPERVISEE_SYNC_LIMIT` (10).
+- `utils/board_revocation.js`: `settled_decision` takes its supervisees, completeness and expected users from
+  `progress.supervisee_snapshot` when present (`decision_caseload`), otherwise as before.
+- `services/persistence.js`, line-neutral (its `.eslint-todo` rows run through the sync code; the import is the last
+  line): the root sync starts the snapshot next to `var sync_promises` and counts a `supervisee` failure when it is
+  incomplete; step 4 waits for it and passes its list and the sync's id; `sync_supervisees(user, force, list,
+  root_sync_id)` walks `list` (else the record's) through `start_limited`, and starts a child, and calls its
+  `sync()`, only while progress exists with that sync id. The lint findings in the five changed files are the
+  baselined ones, on the same lines.
+- Departure from review finding 3, after a test: the review asked to skip a child quietly when the sync is canceled
+  too. `tests/unit/utils/persistence-revoked-lists-test.js:109-125` ("a failed supervisee sync is recorded") runs
+  `sync_supervisees` with `canceled: true` and expects the failed child to void revocation; the canceled check made
+  it skip quietly and the test failed. The test was not changed (Rule 0.14). The guard now checks only that progress
+  exists with the same sync id, which is what stops a child making itself the root; a canceled sync behaves as before
+  (its queued lookups resolve empty, `queue_sync_action`, so no child reaches `sync()`).
+- Red run before the fix: 7 failures for the right reasons (decision 10 not 12; 10 walked not 12; 10 started not 12;
+  three warnings after the sync ended; 10 not 11 with one child lacking `supervise`; step 4 given the record's list;
+  no failure counted), and the helper's tests could not load. After: 169 of 169 in the supervisee, revocation and
+  caseload modules.
+
 ## Log
 
 - 2026-12-19: worktree and log created.
