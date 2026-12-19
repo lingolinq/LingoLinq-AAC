@@ -68,6 +68,30 @@ Adversarial review on PR #1594 (first version stamped all three steps). It found
 steps 3 and 4, which never race, let wrong `last_tracked` values pass (the +3600 s and millisecond
 mutants above), and that the cause is #1544. Both were checked and fixed: only step 1 is stamped now.
 
+## Round 2 review (head `f3e53a907`)
+
+- The PR conflicted with develop (#1593 appended to the same learnings file), so the step-1-only
+  version had never run in CI. Develop merged in, both entries kept.
+- Stamping step 1 had stopped that step checking the action's own stamp: a mutant stamping the first
+  action 2 s early passed. Added, before the stamp, `expect(last_tracked - queued_at).to be_between(0, 1)`:
+  the save stores `last_tracked` after queuing the action, at most a second later.
+- Verified old body (develop) against new body, each mutant reverted after:
+
+  | Case | develop body | new body |
+  |---|---|---|
+  | natural timing | pass | pass |
+  | real second boundary (sleep into the next second before storing `last_tracked`) | FAIL | pass |
+  | action stamped 2 s early | FAIL | FAIL |
+  | action stamped 1 s late | pass | FAIL |
+  | `last_tracked` +1 s, +1 hour, or in milliseconds | FAIL | FAIL |
+  | guard's `schedule_once_for` replaced by `nil` | FAIL | FAIL |
+
+- The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
+  passed together (377 examples, 0 failures, 3 pending).
+- Approval: Traci approved changing this test's input on 2026-12-18 (Rule #0.14); the specification
+  it encodes changed with #1544.
+
 ## Follow-up
 
-PR #1592's rspec failure is this race. Once this merges, #1592's rspec can be re-run on that basis.
+Do not re-run #1592's old failed job (run 50375644040): a GitHub re-run reuses that run's commit,
+which does not have this fix. #1592 has since been pushed (`32a188621`) and its rspec passed there.

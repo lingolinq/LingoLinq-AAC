@@ -1467,8 +1467,12 @@ describe Board, :type => :model do
       # job when last_tracked is a later second than the action, so a second boundary between the two
       # writes would fail this check. Stamp the action with that stored second, the case that must
       # schedule. Later saves here do not store last_tracked again, so their checks use the real stamps.
+      # Before stamping, check the save wrote them in that order and close together, so a wrong
+      # stamp on either still fails here.
       last_tracked = Board.find(b.id).settings['last_tracked']
-      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked)) if last_tracked
+      queued_at = RemoteAction.find_by(path: b.global_id, action: 'track_downstream_with_visited').updated_at.to_i
+      expect(last_tracked - queued_at).to be_between(0, 1)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked))
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
