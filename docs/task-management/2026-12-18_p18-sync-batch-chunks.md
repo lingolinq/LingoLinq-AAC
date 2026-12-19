@@ -100,7 +100,9 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   when pushing a board from a chunk throws", red as an unhandled `push failed`). (2) the slower walk and Cancel,
   added to Risks above. (3) the newer-sync part of the guard had no test; added one and falsified it by removing
   that clause. A test that cleared `sync_progress` while the sync was still running hung the sync: that state
-  happens only after a sync has already failed, so the test was dropped.
+  happens only after a sync has already failed, so the test was dropped. Corrected by the second review: sign-out
+  also clears it mid-sync (`utils/persistence.js` `clear_user_state`, from `services/session.js`); a possible hang
+  there predates this PR and is a follow-up.
 
 ## Cancel without waiting for the chunk in flight (Traci, 2026-12-18: fix in this PR)
 

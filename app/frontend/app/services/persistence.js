@@ -2955,7 +2955,7 @@ var persistence = Service.extend({
               // not wait for the saves; the sync's result already waits for them (track_eventual_write).
               // Cancelled or replaced: the walk stops on the same check (board_lookup), so the batch step ends.
               var batch_stopped = function() { return !_this_sync_boards.get('sync_progress') || _this_sync_boards.get('sync_progress.canceled') || (sync_id && sync_id !== true && sync_id != _this_sync_boards.get('sync_progress.sync_id')); };
-              register_parking(_this_sync_boards.get('sync_progress'), {wake: function() { batch_resolve(res); }}); // Cancel (cancel_sync calls wake_parked, utils/board_retry.js) ends the batch step at once, not after the chunk in flight
+              register_parking(_this_sync_boards.get('sync_progress'), {wake: function() { if(batch_stopped()) { batch_resolve(res); } }}); // Cancel (cancel_sync sets canceled, then calls wake_parked, utils/board_retry.js) ends the batch step at once, not after the chunk in flight; the drawer's Try now also calls wake_parked and leaves a running batch alone
               var next_batch = function() {
                 if(batch_stopped()) { batch_resolve(res); return; }
                 if(ids_left.length > 0) {
