@@ -26,6 +26,17 @@ module('Unit | Route | a Basic trial ends when the board page is left', function
     assert.strictEqual(appState.get('basic_try_home'), null, 'no trial record after leaving');
   });
 
+  test('passing through a Basic loading page is not leaving', function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    var route = this.owner.lookup('route:user/board-alt');
+    var mark = { key: 'lingolinq/vocal-flair-60', user_id: '1_3', user_name: 'test_student' };
+    appState.set('basic_try_home', mark);
+    route.deactivate({ to: { name: 'user.board-alt_loading' } });
+    assert.deepEqual(appState.get('basic_try_home'), mark, 'kept through a slow folder hop');
+    route.deactivate({ to: { name: 'index' } });
+    assert.strictEqual(appState.get('basic_try_home'), null, 'dropped when going elsewhere');
+  });
+
   test('a board reached after leaving is no longer counted as in the trial', function(assert) {
     var appState = this.owner.lookup('service:app-state');
     var route = this.owner.lookup('route:user/board-alt');
