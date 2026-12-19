@@ -7727,6 +7727,32 @@ describe("persistence-sync", function() {
       });
     });
 
+    // The drawer's Try now (components/sync-progress-drawer.js onTryNow) also calls wake_parked, to bring back parked
+    // boards early. It must not end a batch download that is still running: only a cancelled or replaced sync does.
+    it("keeps the batch download going when Try now is pressed while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          wake_parked((persistenceTarget() || persistence).get('sync_progress'));
+          state.answer(0);
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
+          runs(function() {
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              state.answer(2);
+              waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect([state.home_requests, homeStatus()].join(' ')).toEqual('0 downloaded'); // the home board (last chunk) was not fetched on its own
+                endWholeSync();
+              });
+            });
+          });
+        });
+      });
+    });
+
     // An error while pushing a chunk's boards (a store push that throws) ends the batch step; the board walk then
     // fetches what is missing. Advancing after the loop must not leave the batch step, and so the sync, waiting.
     it("finishes the sync when pushing a board from a chunk throws", function() {
@@ -9553,3 +9579,4 @@ function restoreSyncTestGlobals() {
   persistence.force_reload = null;
 }
 import { begin as begin_counters, finish as counters_finish } from '../../utils/sync_counters'; // item 0.1
+import { wake_parked } from '../../utils/board_retry'; // what the drawer's Try now calls (P18 batch download test)
