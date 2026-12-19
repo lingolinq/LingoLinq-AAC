@@ -1460,18 +1460,16 @@ describe Board, :type => :model do
     it "should schedule downstream tracking only if specified" do
       u = User.create
       b = Board.new(:user => u)
-      # A save queues the action and then tracks the board, each stamped in whole seconds, and
-      # process_action skips the job when the board was tracked in a later second than the action
-      # was queued. So that a second boundary between the two writes cannot fail this example, stamp
-      # the action with the second the save stored as last_tracked, the case that must schedule.
-      process_tracking = lambda do
-        last_tracked = Board.find(b.id).settings['last_tracked']
-        RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked)) if last_tracked
-        RemoteAction.process_all
-      end
       b.save
       expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
-      process_tracking.call
+      # A new board's first save queues this action and then, after commit, builds its button set,
+      # which stores last_tracked; each write is stamped in whole seconds. process_action skips the
+      # job when last_tracked is a later second than the action, so a second boundary between the two
+      # writes would fail this check. Stamp the action with that stored second, the case that must
+      # schedule. Later saves here do not store last_tracked again, so their checks use the real stamps.
+      last_tracked = Board.find(b.id).settings['last_tracked']
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked)) if last_tracked
+      RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
       Worker.flush_queues
@@ -1483,7 +1481,7 @@ describe Board, :type => :model do
       b.instance_variable_set('@button_links_changed', true)
       b.save
       expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
-      process_tracking.call
+      RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
       Worker.flush_queues
@@ -1491,7 +1489,7 @@ describe Board, :type => :model do
       b.instance_variable_set('@track_downstream_boards', true)
       b.save
       expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
-      process_tracking.call
+      RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
     end

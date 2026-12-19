@@ -24,41 +24,50 @@ expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {... 'track_downstr
 - The sizeof cache is not the cause: `spec/spec_helper.rb` deletes `sizeof/*` before each example,
   and nothing in this example fills a queue.
 - `RemoteAction#process_action` schedules the job only when
-  `(board.settings['last_tracked'] - 1) < ra.updated_at.to_i` (`app/models/remote_action.rb:106-107`).
-- A probe spec (not committed) recorded the order of the writes inside one `b.save`:
+  `(board.settings['last_tracked'] - 1) < ra.updated_at.to_i` (`app/models/remote_action.rb:109-110`).
+- A probe spec (not committed) recorded the order of the writes inside a new board's first save:
   `RemoteAction.create` at `…389.7506`, then `update_setting` with `last_tracked = 389` at `…389.7839`.
-  The save queues the action first and tracks the board about 33 ms later, each stamping the clock
-  in whole seconds.
+  The save queues the action, and the button-set build that runs after commit stores `last_tracked`
+  about 33 ms later; the app reads the clock for each, in whole seconds.
 - When a second boundary falls between the two writes, `last_tracked` is N+1 and the action's
   `updated_at` is N, so the check is `N < N`, false, and no job is scheduled. The app is right to
   skip (the board was tracked after the action was queued); the example assumed both writes land in
-  the same second. Two clock reads, per the Time rule.
-- Not reproducible on demand: 8/8 passes alone, 2/2 as the whole file, and the example passed in a
-  local run of CI's shard 2 file list. One hit in the last 40 failed CI runs (#1592's).
-- History: the check is from `d55bef946` (2023-10-18); the example last changed in 2022.
+  the same second.
+- The race comes from #1544 (`8b7b478f0`, 2026-12-12). Before it, the missing-buttonset build ran
+  inline in `post_process`, before `schedule_downstream_checks`, so `last_tracked` was stored before
+  the action was queued and the example could not fail. #1544 moved the build after commit
+  (`app/models/board.rb:68`, `build_missing_buttonset`), after the action is queued.
+- Only the example's first `process_all` races. A probe showed the later saves (3 and 4) leave
+  `last_tracked` at save 1's second while their actions are stamped later, so those checks are
+  deterministic.
 
 ## Fix
 
-The example's three `RemoteAction.process_all` calls each carry the race. Before each, stamp the
-queued action with the second the save stored as `last_tracked` (the value the code under test
-reads as its input), which is the same-second case the code must schedule. No clock freeze: the
-save creates a user and a board, which the Time rule's `travel_to` warning covers.
+Before the first `RemoteAction.process_all` only, stamp the queued action with the second the save
+stored as `last_tracked` (the value the code under test reads as its input), the same-second case
+the code must schedule. The two later `process_all` calls are unchanged, so they still check the
+guard against the real stamps. No clock freeze: the save creates a user and a board, which the Time
+rule's `travel_to` warning covers.
 
 ## Verification
 
 All local, `TZ=UTC`, under the shared rspec lock.
 
-- Red, then green, at a forced boundary: a throwaway spec (not committed) wrapped
-  `Board#update_setting` to add one second to the `last_tracked` it stores, which puts a boundary
-  between the two writes every time. The old example body failed with CI's exact error
-  (`got: false` at the first `scheduled_for?`); the new body passed; the new body without forcing
-  passed.
-- Still catches the bug it guards: with `process_action`'s `schedule_once_for(:slow,
-  :track_downstream_with_visited)` replaced by `nil` (reverted after), the fixed example failed
-  (`got: false`).
+- Real boundary: a throwaway spec (not committed) wrapped `Board#update_setting` to sleep into the
+  next second before storing `last_tracked`. The old example body failed with CI's error
+  (`got: false` at the first `scheduled_for?`); the new body passed, forced and unforced.
+- Mutants, each reverted after: `last_tracked` stored as `Time.now.to_i + 3600` failed the fixed
+  example at step 3 (`board_spec.rb:1486`); stored in milliseconds failed at step 3; the guard's
+  `schedule_once_for` replaced by `nil` failed at step 1.
 - The fixed example passed 5/5 alone, and `spec/models/board_spec.rb` passed whole
   (323 examples, 0 failures, 2 pending).
 
+## Review
+
+Adversarial review on PR #1594 (first version stamped all three steps). It found that stamping
+steps 3 and 4, which never race, let wrong `last_tracked` values pass (the +3600 s and millisecond
+mutants above), and that the cause is #1544. Both were checked and fixed: only step 1 is stamped now.
+
 ## Follow-up
 
-PR #1592's rspec failure is this flake. Once this merges, #1592's rspec can be re-run on that basis.
+PR #1592's rspec failure is this race. Once this merges, #1592's rspec can be re-run on that basis.
