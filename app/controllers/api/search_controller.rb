@@ -444,8 +444,9 @@ class Api::SearchController < ApplicationController
   # The proxy's own download limit, below Uploader::CONTENT_LENGTH_RANGE (200 MB). The answer holds the body
   # and its base64 copy, so a file near 200 MB would take about 0.6 GB of a 2 GiB web instance. Until P18 the
   # per-chunk copying made files over roughly 35 to 40 MB run past the 14 s download limit, so the 200 MB limit
-  # was never reached in practice. The largest picture the app keeps is 20 MB (Uploadable::LARGE_IMAGE_MAX_BYTES)
-  # and the largest production proxy answer from 2026-11-01 to 2026-12-18 was 5.1 MB.
+  # was never reached in practice. A picture the server downloads is kept up to 20 MB
+  # (Uploadable::LARGE_IMAGE_MAX_BYTES); a direct upload may be larger. The largest production proxy answer
+  # from 2026-11-01 to 2026-12-18 was 5.1 MB.
   PROXY_MAX_BYTES = 32.megabytes.to_i
 
   def get_url_in_chunks(request)

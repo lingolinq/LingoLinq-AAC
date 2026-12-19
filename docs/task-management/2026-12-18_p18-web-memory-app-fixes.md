@@ -157,7 +157,7 @@ Changes as built (after a design review and a code review, both adversarial):
 2. A proxy-only limit, `PROXY_MAX_BYTES` = 32 MB, applied as `min(Uploader::CONTENT_LENGTH_RANGE, 32 MB)`. The
    design review found the per-chunk copying was quietly acting as a limit: files over roughly 35 to 40 MB ran past
    the 14 s download limit, so without a new limit a ~200 MB file would now finish and take ~0.6 GB. Largest picture
-   kept: 20 MB; largest production proxy answer 2026-11-01 to 2026-12-18: 5.1 MB. Not measured: the largest
+   the server downloads: 20 MB (a direct upload may be up to 200 MB); largest production proxy answer 2026-11-01 to 2026-12-18: 5.1 MB. Not measured: the largest
    button-set file (button sets go through the proxy only when the direct download fails).
 3. `proxy_answer_json`: the answer written into one exactly sized buffer with one `pack('m0', buffer:)`, the
    content type and the prefix JSON-encoded (the header is remote-controlled). Same bytes as
