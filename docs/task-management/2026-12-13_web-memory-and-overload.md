@@ -456,9 +456,11 @@ against it for now.
 **The risk.** Rack::Attack keeps one `general:<client>` counter for all of a client's requests. The `/token`
 limit (20 per 3 s) is compared against that total, not against sign-in attempts only
 (`config/initializers/throttling.rb:76-85`; rack-attack `throttle.rb` `matched_by?`). A school reaches us
-through one shared address, so its devices share one counter. One device signing in sent 34 requests in 3 s
-on staging, so a class signing in together will get some sign-ins refused with a 429. The client does not
-retry a 429.
+through one shared address, so its devices share one counter. How many requests one ordinary sign-in sends was
+not measured. (Corrected 2026-12-16: an earlier version said "one device signing in sent 34 requests in 3 s".
+The 34 were all requests reaching staging in one 3 s window during the 12-12 overload, from an admin account
+with many boards.) A class signing in together is still likely to push the shared count past 20 and get
+some sign-ins refused with a 429. The client does not retry a 429.
 
 This PR still improves on today, where every user everywhere shares one counter, but it does not fix the
 classroom case.
