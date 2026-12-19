@@ -7682,6 +7682,46 @@ describe("persistence-sync", function() {
       });
     });
 
+    // The same stop when a newer sync has taken over (a new sync_id).
+    function stopsBetweenChunks(stop) {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          stop(persistenceTarget() || persistence);
+          state.answer(0);
+          var until = Date.now() + 300;
+          waitsFor(function() { return Date.now() >= until; });
+          runs(function() {
+            expect(state.chunks.length).toEqual(1);
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() { endWholeSync(); });
+          });
+        });
+      });
+    }
+    it("asks for no further chunk after a newer sync took over", function() {
+      stopsBetweenChunks(function(target) { target.set('sync_progress.sync_id', 'newer-sync'); });
+    });
+
+    // An error while pushing a chunk's boards (a store push that throws) ends the batch step; the board walk then
+    // fetches what is missing. Advancing after the loop must not leave the batch step, and so the sync, waiting.
+    it("finishes the sync when pushing a board from a chunk throws", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        var push = LingoLinq.store.push;
+        stub(LingoLinq.store, 'push', function(json) {
+          if(json && json.data && json.data.id === '1_203') { throw new Error('push failed'); }
+          return push.apply(LingoLinq.store, arguments);
+        });
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync finished, chunks asked for
+          endWholeSync();
+        });
+      });
+    });
+
     it("a sync leaves alone a board that is current in memory and already on the device", function() {
       db_wait(function() {
         var state = syncWithHomeInMemory(true);
