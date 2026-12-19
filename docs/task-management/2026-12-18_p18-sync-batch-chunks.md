@@ -100,9 +100,10 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   when pushing a board from a chunk throws", red as an unhandled `push failed`). (2) the slower walk and Cancel,
   added to Risks above. (3) the newer-sync part of the guard had no test; added one and falsified it by removing
   that clause. A test that cleared `sync_progress` while the sync was still running hung the sync: that state
-  happens only after a sync has already failed, so the test was dropped. Corrected by the second review: sign-out
-  also clears it mid-sync (`utils/persistence.js` `clear_user_state`, from `services/session.js`); a possible hang
-  there predates this PR and is a follow-up.
+  happens only after a sync has already failed, so the test was dropped. A second review said sign-out also clears it
+  mid-sync; the third review showed that is false (`services/session.js:926` calls `clear_user_state` on the
+  persistence service, which has no such method; the no-reload sign-out is behind `auth_spa_transition`, off by
+  default). With that flag on, the earlier sync keeps running after sign-out: older than this PR, a follow-up.
 
 ## Cancel without waiting for the chunk in flight (Traci, 2026-12-18: fix in this PR)
 
@@ -124,4 +125,9 @@ answer is not pushed. Mutant: drop the waker.
   the fix, the eight chunk tests pass; dropping the waker fails only the new test, and dropping the late-answer check
   fails only the new test (the late chunk's boards were pushed). Sync module: 198 tests, 197 pass, 1 skip, 0 fail.
   Lint gate: new=0 (the change keeps the service file's line count).
+- 2026-12-18: second adversarial review (acbd633dd): ship, one Low: the drawer's Try now also calls `wake_parked`
+  (`components/sync-progress-drawer.js:55`), so it ended a running batch early. Fixed: the waker resolves only when
+  the sync stopped (`batch_stopped`); Cancel sets `canceled` before it wakes (`:1992`). Red test first ("keeps the
+  batch download going when Try now is pressed...", red `1 downloaded`). Third review (f15186d95): ship; its one
+  finding was the sign-out sentence, corrected above.
 
