@@ -138,8 +138,68 @@ Scope for A: sync and offline, another user's data and revocation: `/fix-proposa
 review, red tests first (12 supervisees all synced; a child removed from a caseload of 12 is marked; a `/supervisees`
 page failure falls back without marking anyone; one snapshot for both), dual review at PR time.
 
+## Fix: fact sheet (2026-12-19, Traci chose to build fix A; issue #1606)
+
+- (a) Where the list is READ. CONFIRMED: twice per root sync, from the user record, at different moments.
+  1. Revocation: `board_revocation.js:157-168` `fetch_revisions`, for the root user only (`progress.root_user ==
+     user_id && !state.root`), when the root's step 3 `sync_boards` asks for revisions: `supervisees_complete =
+     length < SUPERVISEE_CAP` (`:163`), `supervisees` (`:164-166`), `expected` (`:167`).
+  2. Step 4: `services/persistence.js:2292-2298` checks `user.get('supervisees') && !ignore_supervisees`, then after
+     the `spread_out` delay (1.5 s a step, `:2234`; 0 under `sync_testing`) `sync_supervisees` iterates
+     `user.get('supervisees')` (`:2594`) and resolves with it (`:2638`; only used to settle the step,
+     `:2295`).
+  Both are on the service; `utils/persistence.js:2321` has a copy, not on the sync path (the app syncs through
+  `window.persistence`, the service, `services/persistence.js:124`).
+- (b) Shapes of the record's `supervisees`. CONFIRMED: `null`/absent (not a supervisor), `[]`, the server's filtered
+  first 10 (any server write: load, reload of a record with no local value, save commit), or the client's full list
+  (the refetch, `models/user.js:852-853`), which a reload keeps and a later save replaces. Rows: `{id, user_name, ...}`
+  (`lib/json_api/user.rb:270`, `limited_identity`); `known_supervisees` reads `all_supervisees` first
+  (`user.js:871`). The full list from `GET /users/:id/supervisees` (`users_controller.rb:635-663`): same per-child
+  filter, `user_name` order, pages of 25 (max 50), rows with `id` and `user_name`; `Utils.all_pages`
+  (`utils/misc.js:96-120`) follows `meta.next_url` and rejects if any page fails.
+- (c) Cross-file claims. CONFIRMED: the nested list is cut only at 10 (`json_api/user.rb:270`), so a list under 10 is
+  the server's whole filtered list. CONFIRMED: `queue_sync_action` runs `find_supervisee` 1 at a time on mobile and
+  4 on desktop (`persistence.js:2816`); the nested `sync(...)` per supervisee is not queued. CONFIRMED: `spread_out`
+  pushes its promise into `sync_promises` (`:2250`), so the sync waits for step 4. CONFIRMED: `settled_decision`
+  returns null when any expected user has no entry (`board_revocation.js:250-256`), and a supervisee whose sync fails
+  calls `note_failure` (`persistence.js:2631`), which also voids the decision.
+
+## Fix: proposal
+
+Diagnosis: sync and revocation read the record's `supervisees` (above), which holds 10 or the full list depending on
+writes the sync cannot see, and read it twice at different moments.
+
+- A1 (chosen): a new `utils/supervisee_snapshot.js` `load_supervisee_snapshot(user, fetch_all)`: a record list under
+  10 is the whole list (`complete: true`, no request); 10 or more reads `GET /users/:id/supervisees` through
+  `Utils.all_pages` (`complete: true`); if that rejects, the record's list with `complete: false` (today's
+  behaviour). The root sync (`root_user == user_id`, `!ignore_supervisees`, the record has a list) starts it once,
+  keeps the result in `sync_progress.supervisee_snapshot`, and both readers use it: `fetch_revisions` takes `list`
+  and `complete` from it when present (falling back to the record as now), and step 4 waits for it and walks its
+  list. The root's step 3 waits for the snapshot before asking for revisions, so revocation and step 4 see the same
+  list. Nothing is written to the record. `sync_supervisees` starts at most 2 supervisee syncs at a time on mobile, 4
+  on desktop, and starts no more once the sync is canceled or replaced.
+- A2 (rejected): fetch the list inside `sync_supervisees` only. Leaves revocation on the record's list: removals at
+  10 or more stay undetected, and the two lists still differ.
+- B (rejected): drop the server cap. Every user payload grows; old installed builds unchanged.
+- C, simplest (rejected): wait for the model's refetch. It never retries after a failure and a save still resets it.
+
+Risks: one request more at the start of a root sync, only for supervisors whose record holds 10 or more; the root's
+board sync waits for it (one page per 25 supervisees). More expected users make one failed supervisee likelier to
+void the revocation decision (as today for 10). A caseload change between pages can skip a child, who would read as
+removed and get marked (more than 25 supervisees and a change mid-read; the next settled sync clears it only if the
+child is back; Low). With the concurrency limit, a large caseload syncs more slowly in total than all at once.
+Unresolved: the limit values (2 mobile, 4 desktop) are a judgement, not measured.
+
+Tests (red first): unit tests of `load_supervisee_snapshot` (under 10, no request, complete; 10 or more, all pages,
+complete; a failed page, record list, incomplete); `fetch_revisions` with a snapshot of 12 sets `supervisees_complete`
+true and 13 expected users; with no snapshot, as today. A whole sync of a supervisor whose record holds 10 and whose
+`/supervisees` answers 12: 12 supervisee syncs, at most the limit at once, and the revocation `expected` holds 13.
+Mutations: snapshot ignored in step 4 (10 syncs); snapshot ignored in `fetch_revisions` (`expected` 11); failure
+branch returns `complete: true`; no concurrency limit (max in flight 12).
+
 ## Log
 
 - 2026-12-19: worktree and log created.
 - 2026-12-19: three Explore slices (writers and timing, readers, server); key lines checked; conclusion and options written; waiting on Traci.
 - 2026-12-19: adversarial review of the findings: impact findings held; root cause and the when-10 list corrected (cold-start refetch reaches 'self'; app_added and any-save withdrawn; failed refetch never retries added); revocation snapshot defect and fix A conditions added.
+- 2026-12-19: Traci chose to build fix A (#1606). Fact sheet and proposal written; adversarial proposal review next (another user's data, revocation).
