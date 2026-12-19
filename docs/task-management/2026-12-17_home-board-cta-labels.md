@@ -136,6 +136,21 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
   exactly the two aimed tests failed; tree clean after. `lint:js:ci` new=2 (main-checkout artifacts), `lint:hbs` clean.
 - Review rounds stop here (Traci, 2026-12-18); CI and Codex review the final head on the PR.
 
+## Fifth adversarial review (`0ab74347b`): the leftover Basic trial
+
+- Medium, CONFIRMED: only `trial-bar.js#_endTrial` cleared `basic_try_home`, and `basic_try_for` matches any board whose
+  browse history holds the tried board. Leaving a trial another way (Exit Boards, the sidebar) kept the record, so a
+  later board reached with that trail counted as in the trial: the header (since 2026-10-14) and, with this branch's
+  menu change, the menu hid Set as Home there. Traci: fix it in this PR.
+- Fix: `routes/user/board-alt.js#deactivate` clears it, like Modern's `resetController`. Folder hops stay on the route
+  (no `user.board-alt` loading substate exists), and every reader of the record (`trial-bar.js`,
+  `utils/board_picker_trials.js`) runs before leaving.
+- Low, CONFIRMED: the header and menu conditions were written twice (how they drifted in October). Both now read
+  `helpers/basic-offers-set-home.js`; `helpers/basic-try-home.js` is unused by templates, left in place.
+- Red tests first (`0544a384a`), fix `21235bac6`. Runs: new 2/2 and 3/3, basic-try-home 3/3, freshness wiring 3/3,
+  board-alt 15/15, #1032 23/23, trial-bar 27/27, board_picker_landing 12/12. Mutant (route clear removed, helper ignores
+  the trial): exactly the 3 aimed tests failed; tree clean after. Not tested: both template sites calling the helper.
+
 ## Open
 
 - Post `setting_up_your_board_wait` on #1525 with Traci's OK.
