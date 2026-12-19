@@ -754,11 +754,11 @@
           <p class='form-control-static'>{{t "Loading tools..." key="loading_tools"}}</p>
         {{else if this.user_integrations.error}}
           <p class='text-danger form-control-static'>{{t "Error loading tools" key="error_loading_tools"}}</p>
-        {{else if this.user_integrations.content}}
-          {{#unless this.user_integrations.content.length}}
+        {{else if this.user_integrations_loaded}}
+          {{#unless this.user_integrations.length}}
             <p class='form-control-static'>{{t "You haven't connected any tools yet. Open a web browser and visit your User Profile page to add integrations." key="no_integrations_found"}}</p>
           {{else}}
-            <BoundSelect @select_class="form-control" @select_id="integration" @content={{this.user_integrations.content}} @selection={{this.integration}} @action={{this.ctrlAction "updateIntegrationId"}} @optionLabelPath="content.name" />
+            <BoundSelect @select_class="form-control" @select_id="integration" @content={{this.user_integrations}} @selection={{this.integration_id}} @action={{this.ctrlAction "updateIntegrationId"}} />
           {{/unless}}
         {{/if}}
       </div>
