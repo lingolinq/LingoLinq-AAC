@@ -112,6 +112,62 @@
     return walk();
   }
 
+  // Standalone file exporter (no Ember runtime). Compact responses omit the
+  // item records. Include only the matching protection metadata in the file.
+  var mediaRecords = new Map();
+  var pauseMedia = false;
+  async function addMediaFlags(data) {
+    var board = data.board || data;
+    var flags = board.protected_settings || {};
+    if (global.location.origin !== 'https://app.mycoughdrop.com' || flags.media !== true ||
+        flags.vocabulary || flags.vocabulary_owner_id || board.protected_user_id ||
+        (board.categories || []).includes('protected_vocabulary')) { return; }
+
+    for (const kind of ['image', 'sound']) {
+      const list = kind + 's';
+      const urls = board[kind + '_urls'] || {};
+      const items = data[list] = Array.isArray(data[list]) ? data[list] : [];
+      const existing = new Map(items.map(item => [String(item.id), item]));
+      const seen = new Set();
+      for (const button of board.buttons || []) {
+        const id = button[kind + '_id'];
+        if (typeof id !== 'string' || !/^\d+_\d+(?:_[a-z0-9]+)?$/i.test(id) || seen.has(id)) { continue; }
+        seen.add(id);
+        const stub = existing.get(id);
+        if (stub && (stub.protected != null || stub.protected_source || stub.fallback)) { continue; }
+        const url = urls[id];
+        if (!url || (stub && stub.url && stub.url !== url)) { continue; }
+        const path = '/api/v1/' + list + '/' + id;
+        if (!mediaRecords.has(path)) {
+          if (pauseMedia || mediaRecords.size >= 1200) { continue; }
+          let timer;
+          try {
+            const timeout = new Promise((resolve, reject) => { timer = setTimeout(reject, 12000); });
+            const response = await Promise.race([coughdropFetch(path), timeout]);
+            const item = response && (response[kind] || response);
+            mediaRecords.set(path, item && item.id === id ? {
+              protected: item.protected, source: item.protected_source, fallback: item.fallback, url: item.url
+            } : null);
+          } catch (error) {
+            pauseMedia = true;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        const record = mediaRecords.get(path);
+        if (!record) { continue; }
+        const target = stub || { id: id };
+        if (record.protected || record.source) {
+          target.protected = true;
+          if (record.source) { target.protected_source = record.source; }
+        } else if (record.protected === false && !record.fallback && record.url === url) {
+          target.protected = false;
+        } else { continue; }
+        if (!stub) { items.push(target); }
+      }
+    }
+  }
+
   function exportBoardJsonBundle(rootKey) {
     setStatus('LingoLinq: finding linked boards…');
 
@@ -147,7 +203,9 @@
         setStatus('LingoLinq: exporting ' + index + ' / ' + keys.length + ' — ' + key);
 
         return coughdropFetch('/api/v1/boards/' + key).then(function(data) {
-          boards.push({ key: key, data: data });
+          return addMediaFlags(data).then(function() {
+            boards.push({ key: key, data: data });
+          });
         }).catch(function(err) {
           console.warn('LingoLinq export skipped board:', key, err);
         }).then(function() {

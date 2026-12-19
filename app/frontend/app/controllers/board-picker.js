@@ -255,7 +255,7 @@ export default Controller.extend({
       if (_this.get('for_self')) {
         _this.set('assigning_home_board', true);
         var done = function() { _this.set('assigning_home_board', false); };
-        openRecommendedHomeBoard().then(done, done);
+        openRecommendedHomeBoard(undefined, undefined, { assign_for_me: true }).then(done, done);
         return;
       }
       _this.set('assigning_home_board', true);

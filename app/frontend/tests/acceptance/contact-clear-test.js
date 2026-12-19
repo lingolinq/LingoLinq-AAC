@@ -80,4 +80,16 @@ QUnit.module('Acceptance | Contact page Clear', function(hooks) {
     assert.dom('#contact_email').hasValue('test.student@example.com', 'so is the email');
     assert.dom('#contact_message').hasValue('A typed message.', 'the message is kept');
   });
+
+  // The Recipient dropdown kept showing the last pick after Clear, while the message would go to general info
+  // (components/bound-select.js remembered the picked label; 2026-12-16).
+  QUnit.test('Clear shows the default recipient again', async function(assert) {
+    await visit('/contact');
+    await click('#contact_recipient');
+    var support = Array.from(document.querySelectorAll('.bound-select__option')).find(function(o) { return o.textContent.trim() === 'Technical Support'; });
+    await click(support);
+    assert.dom('#contact_recipient').hasText('Technical Support', 'the pick is shown');
+    await click('.la-contact-form__actions .la-btn--ghost'); // Clear
+    assert.dom('#contact_recipient').hasText('General Information', 'the default recipient is shown again');
+  });
 });

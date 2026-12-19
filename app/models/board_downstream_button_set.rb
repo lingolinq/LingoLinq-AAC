@@ -330,6 +330,10 @@ class BoardDownstreamButtonSet < ApplicationRecord
     end
 
     # Generate a subset version of the button set for the specified user's access level
+    button_set.assert_extra_data
+    # A failed download reads as no buttons; building from it would zero the set's counts and cache an empty list
+    # for this user until the revision changes. Report it instead, so the client asks again.
+    return {success: false, error: 'button set could not be downloaded, try again'} if button_set.extra_data_load_failed?
     button_set.generate_defaults(true)
     bad_ids = {}
     unviewable_ids.each{|id| bad_ids[id] = true }
@@ -421,7 +425,93 @@ class BoardDownstreamButtonSet < ApplicationRecord
     end
   end
 
+  # P8 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): building a set saves the boards it tracks,
+  # and each of those saves can build its own set and then rebuild the set it points to (the root's) from inside this
+  # call (Board#build_missing_buttonset, step 1's do_update below). So one call built a fresh copy's root set once per
+  # board in it: minutes for a sign-up's starter. The outermost call keeps a list of the sets built during it, with
+  # the board's full_set_revision at the time (a hash of every board in the set, so any change in the set changes it);
+  # a nested call for a set already built at the current revision returns at once. The list ends with the outermost
+  # call, so separate jobs and requests never share it.
+  BUILT_IN_CALL = :board_downstream_button_sets_built_in_call
+  DOWNLOADS_IN_CALL = :board_downstream_button_set_downloads_in_call
+  MAX_DOWNLOADS_IN_CALL = 4
   def self.update_for(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
+    in_one_call { update_for_in_call(board_id, immediate_update, traversed_ids, retry_count) }
+  end
+
+  # The scope of one build: the sets built in it (built_in_this_call?) and the S3 copies downloaded in it
+  # (assert_extra_data). Created by the outermost call, cleared when it returns or raises, so separate jobs and
+  # requests never share either.
+  def self.in_one_call
+    outermost = Thread.current[BUILT_IN_CALL].nil?
+    if outermost
+      Thread.current[BUILT_IN_CALL] = {}
+      Thread.current[DOWNLOADS_IN_CALL] = {}
+    end
+    begin
+      yield
+    ensure
+      if outermost
+        Thread.current[BUILT_IN_CALL] = nil
+        Thread.current[DOWNLOADS_IN_CALL] = nil
+      end
+    end
+  end
+
+  # P8 F1: production keeps a built set's buttons only in S3 (REMOTE_EXTRA_DATA), and every record read of a set
+  # downloads them again (ExtraData#assert_extra_data). A fresh copy's first build read the root's set about once per
+  # board, so the bytes grew with the square of the board count. Inside one build, a set's S3 copy is downloaded once,
+  # keyed by the set, its private path and the checksum of what was uploaded there (so a changed upload is a different
+  # key), and each reader gets its own copy of every button (buttons_starting_from sets 'depth' in place). Only a
+  # download that decoded to a list is kept: a failed one (3 s timeout, rescued to nil) is tried again by the next reader.
+  def assert_extra_data
+    downloads = Thread.current[DOWNLOADS_IN_CALL]
+    url = downloads && !@cached_extra_data && self.data && !self.data['buttons'] && self.extra_data_private_url
+    checksum = url && self.data['extra_data_private_checksum']
+    key = checksum && [self.id, url, checksum]
+    if key && downloads[key]
+      # A reuse is a use: move the entry to the newest end, so the cap below drops the one used longest ago.
+      downloads[key] = downloads.delete(key)
+      self.data['buttons'] = downloads[key].map(&:dup)
+      return
+    end
+    super
+    if key && self.data['buttons'].is_a?(Array)
+      downloads[key] = self.data['buttons'].map(&:dup)
+      # One build reads the root's set again for every board, plus a few other sets (its parents, up to 10), so
+      # a handful of entries keeps the saving while capping memory. Hashes keep insertion order: drop the oldest.
+      downloads.delete(downloads.keys.first) while downloads.size > MAX_DOWNLOADS_IN_CALL
+    end
+  end
+
+  def self.built_in_this_call?(set, board)
+    built = Thread.current[BUILT_IN_CALL]
+    !!(built && set.id && built[set.id] && built[set.id] == board.full_set_revision)
+  end
+
+  def self.remember_built_in_this_call(set)
+    built = Thread.current[BUILT_IN_CALL]
+    built[set.id] = set.data['full_set_revision'] if built && set.id
+  end
+
+  # Whether this board changed after source_set was built, i.e. whether source_set must be rebuilt for it. A set
+  # records each board's revision when built; a board whose revision is still that one has not changed, however
+  # often its updated_at moved (tracking an upstream board touches every board below it,
+  # UpstreamDownstream#touch_downstreams). A set built before the record existed, or without this board, falls back
+  # to comparing times (board_changed_at: the board's updated_at read before this job's own tracking save).
+  # Accepted gap: a change the revision does not cover (a locale-only change, a key rename) no longer rebuilds the
+  # parent's set from this check; it shows the old key or locale until a revision in the set changes (old keys
+  # still resolve through OldKey).
+  def self.changed_since_built?(source_set, board, board_changed_at)
+    built = source_set.data['board_revisions']
+    if built && built.key?(board.global_id)
+      built[board.global_id] != board.current_revision
+    else
+      source_set.updated_at <= board_changed_at
+    end
+  end
+
+  def self.update_for_in_call(board_id, immediate_update=false, traversed_ids=[], retry_count=0)
     traversed_ids ||= []
     key = "traversed/button_set/#{board_id}"
     cached_traversed = (JSON.parse(RedisInit.default.get(key)) rescue nil) || []
@@ -443,13 +533,21 @@ class BoardDownstreamButtonSet < ApplicationRecord
       return
     end
     return if board && traversed_ids.include?(board.global_id)
-    board.track_downstream_boards! if board && (!board.settings || !board.settings['full_set_revision'])
+    # When this board last changed, read before its own first tracking below saves it (see the do_update checks).
+    board_changed_at = board && board.updated_at
+    if board && (!board.settings || !board.settings['full_set_revision'])
+      # A copy's first tracking saves every board in it; with inline builds each save would build its own set and
+      # walk up to rebuild this one (a not-liked library copy's first open: 19 update_for calls for 10 boards).
+      # This call builds the set itself below, so the boards' own builds go to :slow, as during the copy.
+      Board.with_set_builds_deferred { board.track_downstream_boards! }
+    end
     if board
       # Prevent loop from running forever
       traversed_ids << board.global_id
       set = BoardDownstreamButtonSet.find_or_create_by(:board_id => board.id, :user_id => Board.local_ids([board.instance_variable_get('@sub_id')].compact)[0]) rescue nil
       set ||= BoardDownstreamButtonSet.find_or_create_by(:board_id => board.id, :user_id => Board.local_ids([board.instance_variable_get('@sub_id')].compact)[0])
       set.data['source_id'] = nil if set.data['source_id'] == set.global_id
+      return set if built_in_this_call?(set, board)
       # Don't re-update if you've updated more recently than when this
       # job was scheduled
       return if self.last_scheduled_stamp && (set.updated_at.to_i - 5) > self.last_scheduled_stamp
@@ -488,10 +586,14 @@ class BoardDownstreamButtonSet < ApplicationRecord
           # legacy lists don't correctly filter linked board ids
           valid_button = bs.buttons(false).detect{|b| b['linked_board_id'] == board.global_id } # && !b['hidden'] && !b['link_disabled'] }
           if valid_button && bs != set
-            do_update = true if bs.updated_at <= set.updated_at
+            # Rebuild the parent's set only if this BOARD changed after that set was built. Comparing with this
+            # board's own set (as before) always rebuilt it from a copy's queued job, since this job had just
+            # created or saved that set.
+            do_update = true if changed_since_built?(bs, board, board_changed_at)
             set.data['source_id'] = bs.global_id
             set.data['buttons'] = nil
             set.save
+            remember_built_in_this_call(set)
             source_board_id = bs.related_global_id(bs.board_id)
           end
         # Otherwise if the parent board has a source_id, use that
@@ -502,11 +604,12 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if valid_button && bs.data['source_id'] != set.global_id
             source = BoardDownstreamButtonSet.find_by_global_id(bs.data['source_id'])
             if source
-              do_update = true if source.updated_at <= set.updated_at
+              do_update = true if changed_since_built?(source, board, board_changed_at)
               source_board_id = source.related_global_id(source.board_id) if source
               set.data['source_id'] = bs.data['source_id']
               set.data['buttons'] = nil
               set.save
+              remember_built_in_this_call(set)
             end
           end
         end
@@ -534,6 +637,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
       # TODO: Should we limit the depth?
       boards_to_visit = [{:board_id => board.global_id, :depth => 0, :index => 0}]
       visited_board_ids = []
+      board_revisions = {}
       linked_board_ids = []
       all_buttons = []
       # set.data['tmp_buttons'] = []
@@ -549,6 +653,7 @@ class BoardDownstreamButtonSet < ApplicationRecord
           if bv && board_to_visit
             images = board_to_visit.known_button_images
             visited_board_ids << board_to_visit.global_id
+            board_revisions[board_to_visit.global_id] = board_to_visit.current_revision
             # add all buttons
             trans = BoardContent.load_content(board_to_visit, 'translations') || {}
 
@@ -660,12 +765,15 @@ class BoardDownstreamButtonSet < ApplicationRecord
 
       # Step 3: Update the resulting data
       set.data['included_board_ids'] = visited_board_ids
+      # Each board's revision as built, so a board's later job can tell a real change from a touch (changed_since_built?)
+      set.data['board_revisions'] = board_revisions
       set.data['buttons'] = all_buttons
       set.data['source_id'] = nil
       set.generate_defaults(true)
       # Don't ever save data['buttons'] to the db, it's too big
       set.detach_extra_data(true)
       set.save
+      remember_built_in_this_call(set)
 
       # Step 4: Any boards that used to potentially use this board as their
       # source but who can no longer do that due to a link removal

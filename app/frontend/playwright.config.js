@@ -28,6 +28,10 @@ const syncProject = (name, use) => ({ name, testMatch: /sync\.spec\.js/, timeout
 // pictures and sounds using the link's bandwidth too. Run on demand; the setup is at the top of that spec.
 const measureProject = (name, use) => ({ name, testMatch: /sync-measure\.spec\.js/, timeout: 3_600_000, use: { ...use, baseURL: SYNC_LINK, measureLink: true } });
 
+// A Button Settings visit leaves no undo step unless it changed something (e2e/button-settings-visit-editor-undo.spec.js),
+// on phones and tablets too. The desktop Chrome run is the editor-undo project below.
+const buttonSettingsVisitProject = (name, use) => ({ name, testMatch: /button-settings-visit-editor-undo\.spec\.js/, timeout: 180_000, use });
+
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:8184';
 
 module.exports = defineConfig({
@@ -174,6 +178,13 @@ module.exports = defineConfig({
       timeout: 180_000,
       use: { ...devices['Desktop Chrome'] },
     },
+    buttonSettingsVisitProject('button-settings-visit-firefox', { ...devices['Desktop Firefox'] }),
+    buttonSettingsVisitProject('button-settings-visit-safari', { ...devices['Desktop Safari'] }),
+    buttonSettingsVisitProject('button-settings-visit-android-chrome', { ...devices['Pixel 7'] }),
+    buttonSettingsVisitProject('button-settings-visit-iphone', { ...devices['iPhone 15'] }),
+    buttonSettingsVisitProject('button-settings-visit-ipad', { ...IPAD_AS_MAC, browserName: 'webkit' }),
+    // Chrome on a real Android emulator, over its DevTools socket (the spec has the setup; start the emulator and its Chrome first).
+    buttonSettingsVisitProject('button-settings-visit-android-emulator', { ...devices['Desktop Chrome'] }),
     // The offline board sync (#1322 and the sync proposal) on every platform: e2e/sync.spec.js has the setup.
     // PCs:
     syncProject('sync-desktop-chrome', { ...devices['Desktop Chrome'] }),

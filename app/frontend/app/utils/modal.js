@@ -602,7 +602,7 @@ var modal = EmberObject.extend({
         // `setup_user || currentUser` (board-preview.js#pick_for_home_mode →
         // board-preview-overlay#pick_for_home). Used by the eval report's
         // "Preview & choose for <user>" card via utils/recommended_home_board.
-        recommend: !!(opts && opts.recommend)
+        recommend: !!(opts && opts.recommend), assign_for_me: !!(opts && opts.assign_for_me) // assign_for_me: board-preview.js#pick_copies
       });
     }
   },
@@ -737,8 +737,8 @@ modal.claim_document_escape = function() {
     this.dialog_ate_escape = false;
     if (service) { service.set('dialog_ate_escape', false); }
     this.skip_clear_for_escape = true;
-    // The service close does not clear _component_based_template. If the
-    // dialog already closed, drop that flag here so is_open() is false and
+    // The service close clears _component_based_template (services/modal.js
+    // _clearOpenedThroughUtils); clearing it here as well keeps is_open() false and
     // scanning can restart. If the action has not closed yet, close once
     // below as a rejection (raw_events.js calls close(false) when this
     // returns true).
