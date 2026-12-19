@@ -7535,6 +7535,153 @@ describe("persistence-sync", function() {
       });
     });
 
+    // P18 (web memory): the batch download asks for one chunk of up to 25 boards at a time. It used to start the next
+    // chunk on every saved board, so the rest of the chunks ran at once (each a large server answer) and the batch
+    // step ended while they were still in flight. Sixty boards the device does not have: three chunks, with the
+    // home board last, so a walk that starts early fetches it on its own.
+    // opts.auto: answer each chunk after 50 ms; otherwise state.answer(i) answers chunk i.
+    // opts.hold_saves: board saves wait until state.release_saves().
+    function syncInChunks(opts) {
+      var state = { tailDone: false, done: false, chunks: [], in_flight: 0, max_in_flight: 0, home_requests: 0, held: [] };
+      primeBoardRevisionsSyncHarness(function() { state.tailDone = true; });
+      primeLocalSyncStorage([]);
+      var board_for = function(id) {
+        return {id: id, key: id == '1_145' ? 'fred/home' : 'fred/b' + id, full_set_revision: 'current', permissions: {}, current_revision: 'current',
+          image_urls: {}, image_url: 'http://example.com/board.png', buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}};
+      };
+      var revisions = {};
+      for(var i = 200; i < 259; i++) { revisions['1_' + i] = 'current'; }
+      revisions['1_145'] = 'current';
+      revisions['fred/home'] = 'current';
+      var answer_chunk = function(chunk) {
+        if(chunk.answered) { return; }
+        chunk.answered = true;
+        state.in_flight--;
+        chunk.resolve(chunk.ids.map(board_for));
+      };
+      state.answer = function(i) { emberRun(function() { answer_chunk(state.chunks[i]); }); };
+      stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+      chainPersistenceAjax(function(url, ajax_opts) {
+        if(url == '/api/v1/users/1340/board_revisions') { return RSVP.resolve({revisions: revisions, revoked_ids: []}); }
+        if(url.indexOf('/api/v1/users/1340/boards?ids=') === 0) {
+          var chunk = { url: url, opts: ajax_opts || {}, ids: url.split('ids=')[1].split(',') };
+          state.chunks.push(chunk);
+          state.in_flight++;
+          state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
+          var promise = new RSVP.Promise(function(resolve) { chunk.resolve = resolve; });
+          if(opts.auto) { setTimeout(function() { emberRun(function() { answer_chunk(chunk); }); }, 50); }
+          return promise;
+        }
+      });
+      stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+      var local_store = lingoLinqExtras.storage.store;
+      state.release_saves = function() { var held = state.held; state.held = []; held.forEach(function(go) { go(); }); };
+      stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+        if(opts.hold_saves && store === 'board') {
+          return new RSVP.Promise(function(resolve, reject) {
+            state.held.push(function() { local_store.call(lingoLinqExtras.storage, store, record, key).then(resolve, reject); });
+          });
+        }
+        return local_store.call(lingoLinqExtras.storage, store, record, key);
+      });
+      persistence.force_reload = null;
+      LingoLinq.all_wait = true;
+      queryLog.real_lookup = true;
+      stub(window.$, 'realAjax', function(options) {
+        if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
+        if(options.url === '/api/v1/users/1340') {
+          return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+        } else if(options.url == '/api/v1/boards/1_145') {
+          state.home_requests++;
+          return RSVP.resolve({board: board_for('1_145')});
+        } else if(options.url && options.url.match(/\/api\/v1\/buttonsets\//)) {
+          return RSVP.resolve({ buttonset: { buttons: [], full_set_revision: 'current' } });
+        }
+        return RSVP.reject({});
+      });
+      var finish = function() { state.done = true; };
+      persistence.sync(1340).then(finish, finish);
+      return state;
+    }
+    it("asks for one chunk of the batch download at a time", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.max_in_flight].join(' ')).toEqual('3 1'); // chunks asked for, most at once
+          endWholeSync();
+        });
+      });
+    });
+
+    it("finishes the batch download before the walk starts, so a board in the last chunk is not fetched again", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.home_requests, homeStatus()].join(' ')).toEqual('0 downloaded'); // the home board's own requests, its status
+          endWholeSync();
+        });
+      });
+    });
+
+    // The call sets no timeout of its own, so it got 8 s and then two retries of 20 s, and the server built each
+    // abandoned answer again. One try of up to 30 s; a failure falls back to the board walk, which retries.
+    it("asks for each chunk once, with a 30 second timeout", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect(state.chunks.map(function(c) { return c.opts.timeout + '/' + c.opts.attempt; })).toEqual(['30000/3', '30000/3', '30000/3']);
+          endWholeSync();
+        });
+      });
+    });
+
+    // The walk reads a downloaded board from the sync's lookups, set when the board is pushed; the result already
+    // waits for the saves (track_eventual_write). So a slow device save must not hold back the next chunk.
+    // This helper's waitsFor only sets the condition of the next runs, and each runs polls from the start, so a
+    // sequence of steps is written as nested runs.
+    it("asks for the next chunk while the last chunk's boards are still being saved", function() {
+      db_wait(function() {
+        var state = syncInChunks({hold_saves: true});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          state.answer(0);
+          var until = Date.now() + 300;
+          waitsFor(function() { return Date.now() >= until; });
+          runs(function() {
+            expect([state.chunks.length, state.held.length > 0].join(' ')).toEqual('2 true'); // chunks asked for, saves still held
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              state.answer(2);
+              waitsFor(function() { state.release_saves(); return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+              runs(function() { endWholeSync(); });
+            });
+          });
+        });
+      });
+    });
+
+    it("asks for no further chunk after the sync is cancelled", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          emberRun(function() { (persistenceTarget() || persistence).cancel_sync(); });
+          state.answer(0);
+          var until = Date.now() + 300;
+          waitsFor(function() { return Date.now() >= until; });
+          runs(function() {
+            expect(state.chunks.length).toEqual(1);
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() { endWholeSync(); });
+          });
+        });
+      });
+    });
+
     it("a sync leaves alone a board that is current in memory and already on the device", function() {
       db_wait(function() {
         var state = syncWithHomeInMemory(true);
