@@ -1298,7 +1298,7 @@
   "help_me_choose": "Допоможіть мені вибрати [[ Help me Choose",
   "external_aac": "Зовнішній AAC [[ External AAC",
   "average_size_colon": "середній розмір: [[ avg size:",
-  "no_home_board_set": "Немає домашнього Набору дошки [[ No Home<br/>Board Set",
+  "no_home_board_set": "Ви ще не вибрали домашню дошку. Ви можете встановити її в налаштуваннях користувача. [[ You haven't selected a home board yet. You can set one in your user settings.",
   "latest_profile": "Останній профіль спілкування: [[ Latest Communication Profile:",
   "current_home_board_cap": "Поточна домашня дошка [[ Current home board",
   "current_home_board_set": "Актуальний комплект дошки [[ Current board set",
