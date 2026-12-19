@@ -204,6 +204,13 @@ export function copy_or_reuse_as_home(board, user, locale, opts) {
   });
 }
 
+/* Whether a board key belongs to `user_name` (`<user_name>/...`): such a board is set as a home board as it is, and
+   anyone else's is copied first (copy_or_reuse_as_home). The buttons that copy without asking label themselves from
+   this (#1032). */
+export function belongs_to(key, user_name) {
+  return !!(key && user_name && key.indexOf(user_name + '/') === 0);
+}
+
 /* Whether a home-board copy can be cancelled. Not for an organization's home board: copy_board
    sets that one on the SERVER in a single user save (edit_manager.js, the org branch of
    `links_copy_as_home`), so there is no later step a cancel could skip. */

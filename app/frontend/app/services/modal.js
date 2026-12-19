@@ -217,7 +217,7 @@ export default Service.extend({
       remove: options.remove,
       // When true, the preview is a "recommended home board" suggestion (opened by
       // "Assign a Home Board For Me") — the overlay swaps its header copy.
-      recommend: options.recommend
+      recommend: options.recommend, assign_for_me: options.assign_for_me // assign_for_me: board-preview.js#pick_copies
     });
 
     return RSVP.resolve();

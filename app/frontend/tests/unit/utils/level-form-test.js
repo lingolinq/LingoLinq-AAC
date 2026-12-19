@@ -1,6 +1,6 @@
 import { module, test } from 'qunit';
 import Button from 'frontend/utils/button';
-import { record_level_form_basis, level_form_is_current, drop_stale_level_form, set_basic_level } from 'frontend/utils/level_form';
+import { record_level_form_basis, level_form_is_current, drop_stale_level_form, set_basic_level, level_form_for } from 'frontend/utils/level_form';
 
 /* Button Settings leaves a level form on its button (components/button-settings.js didInsertElement), and Save
  * builds the button's levels from it (utils/edit_manager.js process_for_saving). The form counts only while the
@@ -68,5 +68,29 @@ module('Unit | Utility | level form', function() {
     const mods = { pre: { hidden: true }, 2: { hidden: false }, override: { hidden: true } };
     set_basic_level(mods, 'hidden', '7');
     assert.deepEqual(mods, { pre: { hidden: true }, 7: { hidden: false }, override: { hidden: true } });
+  });
+  // What Button Settings' level form shows for a rule (components/button-settings.js, on open). Save asks the same
+  // question, so clearing a level removes only a rule the form showed (utils/edit_manager.js apply_level_form).
+  test('a rule hiding and turning the link off at the same level shows that level in both dropdowns', function(assert) {
+    assert.deepEqual(level_form_for({ pre: { hidden: true, link_disabled: true }, 3: { hidden: false, link_disabled: false } }),
+      { style: 'basic', hidden_level: 3, link_disabled_level: 3 });
+  });
+
+  test('hide and link rules at different levels show each level, and an override is not shown', function(assert) {
+    assert.deepEqual(level_form_for({ pre: { hidden: true, link_disabled: true }, 3: { hidden: false }, 6: { link_disabled: false }, override: { hidden: true } }),
+      { style: 'basic', hidden_level: 3, link_disabled_level: 6 });
+  });
+
+  test('a rule the Basic form cannot show is Advanced', function(assert) {
+    assert.strictEqual(level_form_for({ pre: { hidden: true }, 3: { hidden: false, label: 'APPLE' } }).style, 'advanced', 'another setting at a level');
+    assert.strictEqual(level_form_for({ pre: { hidden: true }, 3: { hidden: false }, 5: { hidden: false } }).style, 'advanced', 'one rule at two levels');
+    assert.strictEqual(level_form_for({ pre: { hidden: true, link_disabled: true }, 3: { hidden: false, link_disabled: false }, 5: { link_disabled: false } }).style, 'advanced', 'the link rule again at a second level');
+    assert.strictEqual(level_form_for({ pre: { hidden: false }, 3: { hidden: true } }).style, 'advanced', 'hidden from a level on');
+    assert.strictEqual(level_form_for({ pre: { label: 'x' } }).style, 'advanced', 'another setting before every level');
+  });
+
+  test('no rule shows no levels', function(assert) {
+    assert.deepEqual(level_form_for(null), { style: 'none' });
+    assert.deepEqual(level_form_for({}), { style: 'none' });
   });
 });

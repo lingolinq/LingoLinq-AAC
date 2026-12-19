@@ -3390,7 +3390,7 @@
   "password_reset_prompt": "Wprowadź swoją nazwę użytkownika lub adres e-mail, a wyślemy Ci e-mail z linkiem, którego możesz użyć do zresetowania hasła. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Zatwierdź [[ Submit",
   "approve_board_share": "Zatwierdź udział w tablicy [[ Approve Board Share",
-  "share_warning": "Ta tablica %{board_key} została Ci udostępniona. Czy chcesz zaakceptować to udostępnienie? Pamiętaj, że każdy, kto ma taki sam poziom udziału, jak Ty, będzie mógł zobaczyć wszystkie utworzone przez Ciebie tablice, które są połączone z tą tablicą. [[ This board, %{board_key} has been shared with you. Would you like to accept this share? Keep in mind that anyone with the same share level as you will be able to see any boards you have created that are linked from this board as well.",
+  "share_warning": "Ktoś udostępnił Ci tablicę <b>%{board_key}</b>. Zaakceptowanie przyzna tej osobie dostęp do dowolnej z Twoich połączonych tablic na tym samym poziomie udostępniania. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Udostępnione przez: [[ Shared by:",
   "includes_downstream_editing": ", uprawnienia do edycji na tej i podrzędnych tablicach przez dowolnego autora [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Aktualizuję stan udostępniania ... [[ Updating share status...",
