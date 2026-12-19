@@ -76,7 +76,9 @@ function claim_setup_user(for_user) {
   setTimeout(tick, 400);
 }
 
-export default function openRecommendedHomeBoard(buttons, for_user) {
+// `opts.assign_for_me`: opened by the board picker's "Assign a Home Board For Me", whose preview does not say that
+// a copy is made (#1032, Traci 2026-12-18: someone who asks to have it assigned is not told how).
+export default function openRecommendedHomeBoard(buttons, for_user, opts) {
   var n = VOCAL_FLAIR_BUTTON_COUNTS.indexOf(buttons) >= 0 ? buttons : STARTER_BOARD_BUTTONS;
   var exact = new RegExp('(^|/)vocal-flair-' + n + '$');
   var loose = new RegExp('vocal-flair-' + n);
@@ -98,7 +100,7 @@ export default function openRecommendedHomeBoard(buttons, for_user) {
     // return above (no board found) must not leave setup_user pointing anywhere.
     claim_setup_user(for_user);
     // recommend:true swaps the preview header to the "We recommend this board" copy.
-    modal.board_preview(board, board.preview_locale, false, null, { recommend: true });
+    modal.board_preview(board, board.preview_locale, false, null, { recommend: true, assign_for_me: !!(opts && opts.assign_for_me) });
   }, function() {
     modal.error(i18n.t('home_board_assign_not_found', "We couldn't find the recommended home board. Please pick one below."));
   });

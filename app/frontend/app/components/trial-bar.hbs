@@ -5,7 +5,13 @@
     </span>
     <span class="ll-trial-bar__actions">
       <button type="button" class="ll-trial-bar__use" disabled={{this.busy}} {{on "click" this.use}}>
-        {{#if this.forUserName}}
+        {{#if this.copies}}
+          {{#if this.forUserName}}
+            {{t "Use a copy for %{user_name}" key="trial_bar_use_copy_for" user_name=this.forUserName}}
+          {{else}}
+            {{t "Use a copy of this board" key="trial_bar_use_copy"}}
+          {{/if}}
+        {{else if this.forUserName}}
           {{t "Use this board for %{user_name}" key="trial_bar_use_for" user_name=this.forUserName}}
         {{else}}
           {{t "Use this board" key="trial_bar_use"}}
