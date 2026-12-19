@@ -84,6 +84,17 @@ adversarially review the findings and the fixes.
   item); test 3 passed, the known gap. (2) `preventDefault` removed from the helper: all three failed on "does not
   follow #". Tree clean after each.
 
+## Adversarial review of the fix (`35ed7a127`)
+
+- No Critical, High or Medium. Checked clean: argument and event forwarding, the restored arguments equal the pre-#625
+  template, nothing relies on following "#", the language menu still closes (Bootstrap clearMenus), no double fire on
+  mouse, the newly live paths are the ones the Modern sidebar already uses, board lock still warns.
+- Low, known: the language menu's template line is not exercised (Traci accepted the narrower test).
+- Low, CONFIRMED (`raw_events.js:68-69`, `:1801`): the tests click with a mouse, so the synthetic click that touch,
+  dwell and gaze produce is never dispatched in them. Today it is cancelable (`:72`) and runs the same handler. A full
+  touch test needs new harness work (existing touch tests check raw_events pieces only); listed as a follow-up.
+- Lesson added to `learnings-archive/2026-12.md`.
+
 ## Plan
 
 - A: restore the arguments; test through the real application template.
