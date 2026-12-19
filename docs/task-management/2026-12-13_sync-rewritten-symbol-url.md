@@ -449,3 +449,22 @@ Critical or High findings. Each finding was checked by me:
 - Develop was 37 commits ahead. The only conflict was `learnings-archive/2026-12.md` (both sides appended); kept both, no develop line dropped.
 - Develop's #1562 (sidebar Alert picture, `app/frontend/app/utils/sidebar_pictures.js:33`) asks `store_url_quick_check` whether a picture is saved, so it now gets the normalized lookup too.
 - On the merged tree: `--filter "/database_picture|persistence saved pictures|sidebar pictures/"` 55/55, a complete run; `npm run -s lint:js:ci` `new=0`.
+
+## 2026-12-19: are the three low items real and likely? No; none fixed
+
+- **Shared device after an SPA sign-out (`auth_spa_transition`): not a defect of this change.** The no-reload sign-out never runs in
+  the installed app (`app/frontend/app/services/session.js:814-818`, `!capabilities.installed_app`). The on-device database is chosen
+  once per page load from the signed-in user name (`app/frontend/app/utils/capabilities.js:2513-2524`,
+  `app/frontend/app/utils/_stashes.js:309-312`), and `url_cache` is rebuilt from that same database. So within one page load
+  `url_cache` and the open database agree, and "already saved" is true only when the file really is on the device. That the web SPA
+  path keeps the first person's database open for the next person is older than this branch and wider than pictures. The flag is
+  not in `ENABLED_FRONTEND_FEATURES` (`lib/feature_flags.rb:136`). CONFIRMED by reading; not run.
+- **An expired token when Sync is pressed: not reachable.** The token lasts 30 days (`app/models/user.rb:5257`), and every sync
+  first reloads the user and stops if that fails (`app/frontend/app/services/persistence.js:2109-2111`), so the walk personalizes
+  with a newly issued token. The server's fallback picture is served only for a token it rejects (`app/controllers/api/users_controller.rb:1231-1240`),
+  or when the person has no LessonPix access, where the fallback is the intended result. CONFIRMED by reading.
+- **No test of the hand-off from the Sync button to `walk_stores_picture`: a coverage gap, not a defect.** Traced: the Sync buttons
+  call `sync('self', true)` (`app/frontend/app/components/sync-details.js:299`, `app/frontend/app/components/sync-progress-drawer.js:156`), `sync` passes
+  `force` to `sync_boards` (`app/frontend/app/services/persistence.js:2284,2286`), and `force` is that function's own parameter,
+  neither reassigned nor shadowed before the walk (services 2863 to 3192; utils copy 2893 to 3220). A walk test needs the full
+  sync harness in `tests/utils/persistence-sync-test.js` (about 160 lines of setup each); not added, given the cost.
