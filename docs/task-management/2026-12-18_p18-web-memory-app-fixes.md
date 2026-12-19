@@ -161,13 +161,15 @@ Changes as built (after a design review and a code review, both adversarial):
    button-set file (button sets go through the proxy only when the direct download fails).
 3. `proxy_answer_json`: the answer written into one exactly sized buffer with one `pack('m0', buffer:)`, the
    content type and the prefix JSON-encoded (the header is remote-controlled). Same bytes as
-   `render json: {content_type:, data:}` (spec with `"`, `<`, `&`, `\`, U+2028). A content type with non-ASCII
+   `render json: {content_type:, data:}` (the spec's content type holds `"`, `<`, `&`, `\`; U+2028, U+2029, control characters and binary-tagged
+   headers were checked byte for byte by the final review's probe, not by a committed spec). A content type with non-ASCII
    bytes is answered the old way, because `pack(buffer:)` marks the string 7-bit and its length and hash would be
    wrong. The body is not dropped before render (the request's callbacks still hold it); no such claim is made.
 
 Measured (GC paused, per body byte): download `+=` 160x, `<<` 1.6x; answer old 5.6x, new 1.33x.
 
-Tests (each written failing first; each change falsified by a mutant that the tests caught): per-chunk copy, the
+Tests (each written failing first, except the builder-wiring test, added after the code review and checked by
+breaking the code; each change falsified by a mutant that the tests caught): per-chunk copy, the
 proxy limit, the answer's bytes, the answer's allocation and exact buffer size, the proxy using the builder, the
 non-ASCII content type. `search_controller_spec`, `safe_http_spec`, `response_compression_spec`: 144 examples,
 0 failures.

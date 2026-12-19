@@ -455,6 +455,17 @@ describe Api::SearchController, :type => :controller do
       expect(json.hash).to eq(expected.hash)
     end
 
+    # The remote header arrives as a binary string (Typhoeus header values are BINARY), so the same check
+    # runs on that shape too.
+    it "should give a correct string for a binary content type with non-ASCII bytes" do
+      content_type = 'image/png; name="é"'.b
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
+    end
+
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
     # The proxy accepted it, so the app saved a broken picture; with no file storage an iPad then keeps
     # reusing that copy (#1221).
