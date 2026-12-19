@@ -14,7 +14,7 @@ module('Unit | Component | modal-dialog Tab after the focused control disables i
   function dialog() {
     var root = document.createElement('div');
     root.innerHTML = '<button id="lost-close">X</button><h2 id="lost-title" tabindex="-1">Title</h2>' +
-      '<button id="lost-cancel">Cancel</button><button id="lost-save">Save</button>';
+      '<p id="lost-text">Text</p><button id="lost-cancel">Cancel</button><button id="lost-save">Save</button>';
     document.querySelector('#ember-testing').appendChild(root);
     return root;
   }
@@ -87,6 +87,81 @@ module('Unit | Component | modal-dialog Tab after the focused control disables i
       assert.false(lostFocusability(byId('lost-title'), root, tabbable), 'a heading focused for reading is not a Tab stop');
       assert.strictEqual(tabbableBeside(tabbable, save, false), byId('lost-close'), 'Tab wraps to the first control');
       assert.strictEqual(tabbableBeside(tabbable, save, true), byId('lost-cancel'), 'Shift+Tab goes to Cancel');
+    } finally {
+      root.remove();
+    }
+  });
+
+  // A failed save turns the saving flag off again (confirm-remove-goal.js confirm), so the button is enabled by the
+  // time the person presses Tab, and focus is still on the page body.
+  test('focus on the page body after a failed save re-enabled the last button: Tab wraps to the first control', function(assert) {
+    assert.expect(2);
+    var root = dialog();
+    try {
+      document.activeElement.blur();
+      var event = tab();
+      ModalDialog.proto()._tabFromBody.call(context(root, byId('lost-save')), event);
+      assert.strictEqual(document.activeElement, byId('lost-close'), 'focus wraps to the first control');
+      assert.true(event.prevented, 'the browser does not move focus out of the dialog');
+    } finally {
+      root.remove();
+    }
+  });
+
+  test('keyDown with focus still on the button that disabled itself (WebKit): Tab wraps to the first control', function(assert) {
+    assert.expect(2);
+    var root = dialog();
+    var save = byId('lost-save');
+    save.disabled = true;
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: function() { return save; } });
+    var event = tab();
+    try {
+      ModalDialog.proto().keyDown.call(context(root, null), event);
+    } finally {
+      delete document.activeElement;
+    }
+    try {
+      assert.strictEqual(document.activeElement, byId('lost-close'), 'focus wraps to the first control');
+      assert.true(event.prevented, 'the browser does not move focus out of the dialog');
+    } finally {
+      root.remove();
+    }
+  });
+
+  // The document listeners themselves: focusin records the control, a mouse press resets it (the browser then Tabs
+  // on from the click), and willDestroyElement removes both listeners.
+  test('the document listeners follow focus and clicks, and are removed with the dialog', function(assert) {
+    assert.expect(4);
+    var root = dialog();
+    var proto = ModalDialog.proto();
+    var component = { element: root, isDestroyed: false, isDestroying: false, _super: function() {}, _tabFromBody: proto._tabFromBody };
+    var pressTab = function() {
+      var event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'keyCode', { get: function() { return 9; } });
+      document.body.dispatchEvent(event);
+      return event;
+    };
+    proto.didInsertElement.call(component);
+    try {
+      var save = byId('lost-save');
+      save.focus();
+      save.disabled = true;
+      document.activeElement.blur();
+      assert.true(pressTab().defaultPrevented, 'a Tab from the page body is caught');
+      assert.strictEqual(document.activeElement, byId('lost-close'), 'focus wraps to the first control');
+      save.disabled = false;
+      save.focus();
+      byId('lost-text').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      document.activeElement.blur();
+      assert.false(pressTab().defaultPrevented, 'after a click on dialog text the browser keeps the Tab');
+    } finally {
+      proto.willDestroyElement.call(component);
+    }
+    try {
+      byId('lost-save').focus();
+      byId('lost-save').disabled = true;
+      document.activeElement.blur();
+      assert.false(pressTab().defaultPrevented, 'no listener is left after the dialog goes');
     } finally {
       root.remove();
     }

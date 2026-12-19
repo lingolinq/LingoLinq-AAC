@@ -101,6 +101,22 @@ test.describe('Keyboard focus in the dialog', () => {
     await page.keyboard.press('Tab');
     expect(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus left the dialog').toBe(true);
   });
+
+  // A failed save turns the button back on, but the browser does not give it focus again.
+  test('Tab after a failed save re-enables the last button stays in the dialog', async ({ page }) => {
+    await signIn(page, 'e2e_copy_premium', SEED);
+    await openBoard(page, SOURCE);
+    await openFromMoreMenu(page, 'Make a Copy');
+    const dialog = copyDialog(page);
+    const last = dialog.locator('.md-modal-footer button').last();
+    await expect(last).toBeEnabled();
+
+    await last.focus();
+    await last.evaluate((el) => { el.disabled = true; }); // the save starts
+    await last.evaluate((el) => new Promise((resolve) => requestAnimationFrame(() => { el.disabled = false; resolve(); }))); // and fails
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus left the dialog').toBe(true);
+  });
 });
 
 test.describe('A supervisor picks who the copy is for', () => {

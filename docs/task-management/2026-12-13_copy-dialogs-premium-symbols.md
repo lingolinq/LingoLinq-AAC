@@ -313,3 +313,36 @@ The Low follow-up from review round 3, checked and fixed on this branch.
   - With the fix it passed in Chromium, WebKit and Firefox.
 - Runs: all 6 e2e tests passed, and the modal, Tab-trap and copy-dialog QUnit tests passed (139 tests, 1 existing
   todo).
+
+## Adversarial review of #1595 (2026-12-18)
+
+Canonical `/adversary-review` (the brain's `adversary` agent and checklist), after the PII preflight passed:
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1595 at 8b567ee41bbc414b8d47bb47eab6483437a3ae85`. Verdict: ship with
+follow-ups; nothing to fix before merge. Both findings were checked and fixed in this PR.
+
+- **Low, confirmed in three engines: a failed save is not covered.**
+  - What happens: a failed save turns the button back on (`confirm-remove-goal.js` `confirm` sets
+    `status = {error: true}`), but focus stays on the page body. `_tabFromBody` only acted while the control was
+    still disabled, so the next Tab left the dialog in Chromium and Firefox. A plain-page check in all three
+    engines showed the same.
+  - Correction: the earlier note "a save that fails keeps the dialog open with that button disabled" was wrong
+    for this dialog. It applies only to dialogs that keep the button disabled.
+  - Fix: `_tabFromBody` now also wraps when the control the dialog last focused is its last control (first, with
+    Shift+Tab). A capturing `mousedown` listener clears that control, because after a click the browser carries
+    on from the click point.
+  - Tests: a unit test and an e2e test ("Tab after a failed save re-enables the last button stays in the
+    dialog"), both red on the previous fix.
+- **Low, confirmed: CI did not cover the WebKit branch or the listener wiring.**
+  - The WebKit unit test called the helpers, not `keyDown`. It now calls `keyDown` with `document.activeElement`
+    stubbed to the disabled button.
+  - A new unit test drives the document listeners with real `focusin`, `mousedown` and `keydown` events, and
+    checks that `willDestroyElement` removes them.
+- **Falsified:** each of four mutations failed its own test: no failed-save wrap, no `mousedown` listener, no
+  `keyDown` branch, no `keydown` listener.
+- **Runs:**
+  - QUnit: the 145 modal, Tab-trap and copy-dialog tests pass. `lint:js:ci` reports no new findings.
+  - e2e: all 7 pass in Chromium. The two keyboard tests pass in WebKit and Firefox (ad hoc).
+- **Found, not from this PR:** the #1552 Try Again test fails in Firefox and WebKit. Cancel is not focused after
+  Enter on Try Again. It fails with develop's `modal-dialog.js` too. Not traced: whether this is real for a person
+  or comes from how the test holds the lookup (`copy-board.js` `onRetryLookup` focuses Cancel right after starting
+  the retry).

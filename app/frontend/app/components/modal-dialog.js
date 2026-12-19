@@ -268,20 +268,25 @@ export default Component.extend({
   },
 
   // Chromium and Firefox move focus to the page body when the focused control disables itself (a button saving),
-  // so keyDown above never sees the next Tab and the browser carries on from where the control was: out of the
-  // dialog when it was the last one. That Tab is caught here, for the dialog that last had focus.
+  // and leave it there when a failed save enables the button again. keyDown above never sees the next Tab, and the
+  // browser carries on from where the control was: out of the dialog when it was the last one. That Tab is caught
+  // here, for the dialog that last had focus. _lastFocused is where the browser would carry on from, so a mouse
+  // press clears it (the browser then carries on from the click) until the next control takes focus.
   didInsertElement() {
     this._super(...arguments);
     this._lastFocused = null;
     this._onDocumentFocusIn = (event) => {
       this._lastFocused = (this.element && this.element.contains(event.target)) ? event.target : null;
     };
+    this._onDocumentMouseDown = () => { this._lastFocused = null; };
     this._onDocumentKeyDown = (event) => this._tabFromBody(event);
     document.addEventListener('focusin', this._onDocumentFocusIn, true);
+    document.addEventListener('mousedown', this._onDocumentMouseDown, true);
     document.addEventListener('keydown', this._onDocumentKeyDown);
   },
   willDestroyElement() {
     document.removeEventListener('focusin', this._onDocumentFocusIn, true);
+    document.removeEventListener('mousedown', this._onDocumentMouseDown, true);
     document.removeEventListener('keydown', this._onDocumentKeyDown);
     this._lastFocused = null;
     this._super(...arguments);
@@ -289,10 +294,21 @@ export default Component.extend({
   _tabFromBody(event) {
     if (event.keyCode !== 9 || this.isDestroyed || this.isDestroying || !this.element) { return; }
     if (document.activeElement && document.activeElement !== document.body) { return; }
+    const from = this._lastFocused;
     const tabbable = $(this.element).find(TABBABLE).filter(':visible').not(':disabled');
-    if (tabbable.length === 0 || !lostFocusability(this._lastFocused, this.element, tabbable)) { return; }
-    tabbableBeside(tabbable, this._lastFocused, event.shiftKey).focus();
-    event.preventDefault();
+    if (!from || !from.isConnected || !this.element.contains(from) || tabbable.length === 0) { return; }
+    const first = tabbable[0];
+    const last = tabbable[tabbable.length - 1];
+    let target = null;
+    if (lostFocusability(from, this.element, tabbable)) {
+      target = tabbableBeside(tabbable, from, event.shiftKey);
+    } else if (from === (event.shiftKey ? first : last)) {
+      target = event.shiftKey ? last : first;
+    }
+    if (target) {
+      target.focus();
+      event.preventDefault();
+    }
   }
 });
 
