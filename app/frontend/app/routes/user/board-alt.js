@@ -143,9 +143,15 @@ export default Route.extend({
       refresh: function(when_quiet) { update_on_screen(_this.appState, when_quiet, _this.store); }
     });
   },
-  deactivate: function() {
+  deactivate: function(transition) {
     this._super(...arguments);
     if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
+    /* A Basic trial ends when its board page is left, however it is left (#1032): folder hops stay on this route, and
+       the trial bar's own buttons clear it before leaving. A record that survived would count a later, unrelated board
+       as still in the trial (utils/board_picker_landing.js#basic_try_for) and hide its "Set as Home". Modern does the
+       same on its page (routes/user/board-detail.js#resetController), and like it keeps the trial through a loading
+       page should Basic ever get one (no user.board-alt_loading exists today), since a slow folder hop would pass it. */
+    if(!(transition && transition.to && transition.to.name === 'user.board-alt_loading')) { clear_basic_try(this.appState); }
   },
   willDestroy: function() {
     if(this._stop_freshness) { this._stop_freshness(); this._stop_freshness = null; }
@@ -196,3 +202,4 @@ import { getOwner } from '@ember/application';
 import { is_set_entry, wait_for_set } from '../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
 import { basic_board, mark_copy, update_on_screen } from '../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines
 import { check_before_serving, watch as watch_freshness } from '../../utils/board_freshness'; // last, like the imports above
+import { clear_basic_try } from '../../utils/board_picker_landing'; // last, like the imports above

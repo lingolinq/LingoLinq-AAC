@@ -1108,7 +1108,7 @@ export default Service.extend({
     }
     var preserve_session_locale = this.sidebar_jump_preserves_session_locale(new_state && new_state.key, new_state && new_state.source);
     if(new_state && (new_state.source == 'sidebar' || new_state.source == 'swipe')) {
-      this.stashes.persist('last_root', new_state);
+      this.stashes.persist('last_root', new_state); clear_basic_try(this); // another root board ends a Basic trial: the board page is not left, so routes/user/board-alt.js#deactivate does not (#1032)
     }
     var history = this.get_history();
     old_state = old_state || this.get('currentBoardState');
@@ -5581,3 +5581,4 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
 import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
 import { resume_home_copy } from '../utils/tours/start_talking'; // last, so the line-anchored lint baseline holds
+import { clear_basic_try } from '../utils/board_picker_landing'; // last, so the line-anchored lint baseline holds

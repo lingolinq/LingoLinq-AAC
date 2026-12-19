@@ -3,12 +3,90 @@
     <button type="button" class="la-modal-close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
-    <h3>{{t "Import Board from Another Platform" key="import_board_from_json_bundle"}}</h3>
+    <h3>{{t "Import boards" key="open_board_import_title"}}</h3>
   </div>
   <div class="modal-body md-modal-body">
+    {{#if this.urlMode}}
+      <div class="form-group">
+        <label for="open-board-file">{{t "Choose a file from your AAC app" key="open_board_choose_file"}}</label>
+        <p id="open-board-help">{{t "Export a single board (.obf) or a linked board set (.obz) from your app. Choose the file here to import a private copy." key="open_board_file_help"}}</p>
+        <input type="file" id="open-board-file" class="form-control" accept=".obf,.obz"
+               aria-describedby="open-board-help" disabled={{this.status.saving}} {{on "change" (this.eventAction "openBoardSelected")}}>
+      </div>
+      <hr class="md-json-bundle-export__divider" aria-hidden="true">
+      <form {{on "submit" (this.eventAction "importBoardLink")}}>
+        <div class="form-group">
+          <label for="coughdrop-board-url">{{t "Or paste a link" key="open_board_link"}}</label>
+          <p id="open-board-link-help">{{t "Use a direct HTTPS link to an .obf or .obz file you have permission to copy." key="open_board_link_help"}}</p>
+          <input type="url" id="coughdrop-board-url" name="boardUrl" class="form-control" required
+                 aria-describedby="open-board-link-help" autocomplete="off" disabled={{this.status.saving}}>
+          <details>
+            <summary>{{t "Can I use a link to a board inside my app?" key="open_board_page_link_question"}}</summary>
+            <p id="coughdrop-link-help">{{t "For a CoughDrop link, the home board and every linked board must be public. We skip boards with protected vocabulary. Choose an unrestricted home board. Symbols and speech depend on your LingoLinq access." key="open_board_page_link_help"}}</p>
+          </details>
+        </div>
+        <button type="submit" id="import-coughdrop-set" class="btn btn-primary" disabled={{this.status.saving}}>
+          {{t "Import from link" key="open_board_import_link"}}
+        </button>
+        <p role="status">
+          {{#if this.status.saving}}
+            {{#if this.status.count}}
+              {{t "Reading linked boards. Boards found so far" key="coughdrop_set_reading"}} {{this.status.count}}
+            {{else}}
+              {{t "Opening link..." key="open_board_link_loading"}}
+            {{/if}}
+          {{/if}}
+        </p>
+      </form>
+      <p>{{t "You can import a file without making your boards public." key="open_board_private_hint"}}</p>
+    {{/if}}
+    {{#if this.appState.feature_flags.coughdrop_url_import}}
+      <button type="button" id="coughdrop-import-method" class="btn btn-link" disabled={{this.status.saving}} {{on "click" (this.ctrlAction "toggleImportMode")}}>
+        {{#if this.urlMode}}
+          {{t "Import private boards or upload a JSON export" key="open_board_more_options"}}
+        {{else}}
+          {{t "Use an Open Board Format file or a link" key="open_board_return"}}
+        {{/if}}
+      </button>
+    {{/if}}
+    <div hidden={{this.urlMode}}>
     <section class="md-json-bundle-export" aria-labelledby="coughdrop-export-heading">
       <h4 id="coughdrop-export-heading" class="md-json-bundle-export__title">{{t "Moving from CoughDrop?" key="coughdrop_export_heading"}}</h4>
-      <p class="md-json-bundle-export__lead">{{t "Use this one-time bookmark to export your boards from CoughDrop." key="coughdrop_export_intro"}}</p>
+      {{#if this.appState.feature_flags.coughdrop_url_import}}
+        <p class="md-json-bundle-export__lead">{{t "Your boards stay private. Send your home board and its linked boards to this LingoLinq account. We skip boards with protected vocabulary. Symbols and speech depend on your LingoLinq access." key="transfer_intro"}}</p>
+        <p><strong>{{this.appState.sessionUser.user_name}}</strong></p>
+        <ol class="md-json-bundle-export__steps">
+          <li>
+            {{t "Drag this button to your bookmarks bar once." key="transfer_setup"}}
+            <p><a href={{this.transferBookmark}} id="transfer-bookmark" class="btn btn-default md-json-bundle-export__bookmarklet" draggable="true"
+                  {{on "click" (this.eventAction "explainTransfer")}} {{on "dragstart" (this.eventAction "dragTransfer")}}>{{t "Send to LingoLinq" key="transfer_bookmark"}}</a></p>
+          </li>
+          <li>
+            {{t "Open CoughDrop with this button. Sign in if needed and go to your home board in the new tab." key="transfer_open"}}
+            <p><button id="start-private-transfer" type="button" class="btn btn-primary" disabled={{this.status.saving}} {{on "click" (this.ctrlAction "startTransfer")}}>{{t "Open CoughDrop" key="transfer_open_button"}}</button></p>
+          </li>
+          <li>{{t "Click the Send to LingoLinq bookmark. Keep both tabs open, then return here to see your boards." key="transfer_click"}}</li>
+        </ol>
+        {{#if this.status.transfer}}
+          <p role="status">
+            {{#if this.status.step}}
+              {{this.status.step}}
+            {{else if this.status.count}}
+              {{t "Boards found so far" key="transfer_count"}} {{this.status.count}}
+            {{else}}
+              {{t "Waiting for the bookmark in the new tab." key="transfer_waiting"}}
+            {{/if}}
+          </p>
+          <button type="button" id="stop-private-transfer" class="btn btn-default" {{on "click" (this.ctrlAction "stopTransfer")}}>{{t "Stop transfer" key="transfer_stop"}}</button>
+        {{/if}}
+      {{/if}}
+      {{#if this.appState.feature_flags.coughdrop_url_import}}
+        <button type="button" class="btn btn-link" aria-controls="download-instructions" aria-expanded={{if this.showDownload "true" "false"}} {{on "click" (this.ctrlAction "toggleDownload")}}>
+          {{t "Download a file instead" key="transfer_file_fallback"}}
+        </button>
+      {{/if}}
+      <div id="download-instructions" hidden={{and this.appState.feature_flags.coughdrop_url_import (not this.showDownload)}}>
+      <p class="md-json-bundle-export__lead">{{t "Use this bookmark while signed in to CoughDrop. Your private boards stay private. Keep the downloaded file on a trusted device." key="coughdrop_export_private_intro"}}</p>
 
       <div class="md-json-bundle-export__drag">
         <p class="md-json-bundle-export__drag-label">{{t "Step 1: Drag this button to your bookmarks bar" key="coughdrop_export_step_drag"}}</p>
@@ -39,6 +117,7 @@
         <li>{{t "Upload that file below." key="coughdrop_export_step_import"}}</li>
       </ol>
       <p class="help-block md-json-bundle-export__help">{{t "If you paste the bookmark link manually, remove any unsafe: prefix some browsers add." key="coughdrop_export_unsafe_prefix_help"}}</p>
+      </div>
     </section>
 
     <hr class="md-json-bundle-export__divider" aria-hidden="true">
@@ -48,18 +127,20 @@
       <p>{{t "Choose the export file you downloaded from CoughDrop or LingoLinq." key="import_json_bundle_instructions"}}</p>
       <div class="form-group">
         <label for="import_json_bundle_file">{{t "Board export file" key="json_bundle_file"}}</label>
-        <input type="file" accept=".json,application/json" class="form-control" id="import_json_bundle_file" {{on "change" (this.ctrlAction "fileSelected")}} />
+        <input type="file" accept=".json,application/json" class="form-control" id="import_json_bundle_file" disabled={{this.status.saving}} {{on "change" (this.ctrlAction "fileSelected")}} />
         {{#if this.fileName}}
           <p class="help-block">{{this.fileName}}</p>
         {{/if}}
       </div>
     </section>
+    </div>
     {{#if this.status.error}}
-      <div class="alert alert-danger">{{this.status.error}}</div>
+      <div class="alert alert-danger" role="alert">{{this.status.error}}</div>
     {{/if}}
   </div>
   <div class="modal-footer md-modal-footer">
     <button {{on "click" (this.ctrlAction "close")}} class="btn btn-default">{{t "Cancel" key="cancel"}}</button>
+    {{#unless (or this.urlMode this.status.transfer)}}
     <button {{on "click" (this.ctrlAction "importFromJsonBundle")}} class="btn btn-primary" disabled={{this.status.saving}}>
       {{#if this.status.saving}}
         {{t "Importing..." key="importing"}}
@@ -67,5 +148,6 @@
         {{t "Import" key="import"}}
       {{/if}}
     </button>
+    {{/unless}}
   </div>
 </ModalDialog>
