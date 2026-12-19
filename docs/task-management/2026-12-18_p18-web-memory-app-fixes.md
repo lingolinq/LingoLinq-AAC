@@ -192,3 +192,13 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
   A picture repeated on many buttons could exceed that in theory; the repair after the next release removes them.
 - Uploaded picture sizes are not in the database and were not measured; the proxy limit applies to them only
   when a direct download fails. Recommendation: keep the 32 MB limit.
+
+## PR #1597 reviews (2026-12-18)
+
+- Senior-dev pass (`/review-pr`, REVIEWED=PR lingolinq/LingoLinq-AAC#1597 at aedb73807): Approve with comments, no
+  Critical or High. Medium (acted on): U+2028, U+2029 and control characters were checked only by a probe, and they
+  take the one-buffer path; added a committed example. Its falsification: `JSON.generate` for the head did not
+  differ (the app's Oj mimic escapes them the same way), so it was not a valid mutant; `String#dump` (`\x01` for
+  `\u0001`) failed the new example and the existing byte test. Lows (watch only): the GC-paused memory specs can
+  only fail falsely, never pass falsely; recheck the largest button set after the production picture repair.
+

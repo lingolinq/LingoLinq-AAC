@@ -455,6 +455,16 @@ describe Api::SearchController, :type => :controller do
       expect(json.hash).to eq(expected.hash)
     end
 
+    # JSON escapes U+2028, U+2029 and control characters to ASCII, so a content type holding them still takes the
+    # one-buffer path; its bytes must stay those of encoding the hash (senior-dev review of #1597).
+    it "should answer the same bytes for a content type with line separators and control characters" do
+      content_type = "image/png; name=\"a\u2028b\u2029c\u0001d\u001fe\""
+      json = controller.send(:proxy_answer_json, content_type, "\x00\xFFabc".b)
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64," + Base64.strict_encode64("\x00\xFFabc".b)}.to_json
+      expect(json).to eq(expected)
+      expect(json.ascii_only?).to eq(true)
+    end
+
     # The remote header arrives as a binary string (Typhoeus header values are BINARY), so the same check
     # runs on that shape too.
     it "should give a correct string for a binary content type with non-ASCII bytes" do
