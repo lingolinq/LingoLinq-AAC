@@ -7656,10 +7656,12 @@ describe("persistence-sync", function() {
             waitsFor(function() { return state.chunks.length === 3; }, 5000);
             runs(function() {
               state.answer(2);
-              // R5: a save that never finishes holds back neither the batch step nor the walk (it reads `lookups`).
-              waitsFor(function() { var progress = (persistenceTarget() || persistence).get('sync_progress'); return !!(progress && progress.progress_for && progress.progress_for['1340']); }, 5000);
+              // R5: a save that never finishes holds back neither the batch step nor the walk (it reads `lookups`): the
+              // walk's lookup of the home board (last chunk) finishes while every save is still held (board_roots is
+              // written after that lookup, services/persistence.js note_board_root).
+              waitsFor(function() { var progress = (persistenceTarget() || persistence).get('sync_progress'); return !!(progress && progress.board_roots && progress.board_roots['1_145']); }, 5000);
               runs(function() {
-                expect(state.held.length > 0).toEqual(true); // the walk started with saves still held
+                expect(state.held.length > 0).toEqual(true); // the walk looked up the home board with saves still held
                 waitsFor(function() { state.release_saves(); return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
                 runs(function() { endWholeSync(); });
               });
@@ -7766,6 +7768,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
         runs(function() {
           expect([state.chunks.length, state.home_requests, homeStatus()].join(' ')).toEqual('3 0 downloaded'); // chunks asked for, home fetched on its own, home status
+          expect([!!LingoLinq.store.peekRecord('board', '1_201'), !!LingoLinq.store.peekRecord('board', '1_200')].join(' ')).toEqual('true false'); // the partial chunk's boards were kept; the left-out one was not invented
           endWholeSync();
         });
       });
