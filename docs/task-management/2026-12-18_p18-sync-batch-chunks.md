@@ -159,4 +159,3 @@ or it stops at boot with `bad decrypt`. Seconds, first sync / repeat sync:
   of the new build showed none of those loads and matched the old time, so that run was a one-off.
 - Not measured: 76 to 99 stale boards (4 chunks); the seed has no such shape. Phone CPU and the installed apps not
   measured.
-
