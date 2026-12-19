@@ -29,17 +29,18 @@ says, and were left unchanged. Arabic is left unchanged until #1392 and #1393.
 
 - Retranslated `no_home_board_set` in de, es, ga, ja, ru, uk, zh, zh_TW from the
   current English. Each value records the current English after ` [[ `.
-- Home-board wording follows each locale's `home_board` / `set_home_board`
-  strings, using the PR #1523 board terms: de Heimtafel (`set_home_board`;
-  `home_board` still says Home-Board), es tablero de inicio, ga Bord Baile,
-  ja ホームボード, ru домашняя доска, uk домашня дошка, zh 主沟通板,
-  zh_TW 主溝通板.
+- Home-board wording follows each locale's `home_board` string, using the
+  PR #1523 board terms: de Home-Board (`home_board`; `set_home_board` still
+  says Heimtafel), es tablero de inicio, ga Bord Baile, ja ホームボード,
+  ru домашняя доска, uk домашня дошка, zh 主沟通板, zh_TW 主溝通板.
 - Spanish uses the formal usted form.
 - Added `spec/lib/no_home_board_set_locale_spec.rb`. The spec pins the recorded
   English, rejects the old nonsense displayed strings, rejects a blank or
   English-copy displayed half, and allows only the markup and placeholders
-  present in current English. It does not pin the new translation wording,
-  because no native speaker has reviewed those strings.
+  present in current English. It also requires German `no_home_board_set` to
+  include the displayed `home_board` word `Home-Board`. It does not pin the
+  other seven translation wordings, because no native speaker has reviewed
+  those strings.
 
 The translations were written by a language model. No native speaker has reviewed
 them.
@@ -58,5 +59,10 @@ them.
   translations: `104 examples, 0 failures`.
 - After the review follow-up added a non-empty / not-English displayed-half
   check, the same command: `112 examples, 0 failures`.
+- After German `no_home_board_set` was changed to Home-Board to match
+  `de home_board`, the German spec failed first on Heimtafel:
+  `42 examples, 1 failure`. After the string change, `python3 -m json.tool`
+  succeeded on `de.json`, and the same locale/i18n spec command:
+  `113 examples, 0 failures`.
 - `npm run lint:js:ci`: `eslint-todo-gate: OK — no new ESLint findings`.
 - No browser check was run.
