@@ -68,6 +68,13 @@ describe 'no_home_board_set locale strings' do
     expect(english['no_home_board_set']).to eq(NoHomeBoardSetLocaleSpec::ENGLISH)
   end
 
+  it 'uses the same German home board word as de home_board' do
+    german = JSON.parse(File.read(File.join(locale_dir, 'de.json')))
+    home_board_word = displayed(german['home_board'])
+    expect(home_board_word).not_to be_empty
+    expect(displayed(german['no_home_board_set'])).to include(home_board_word)
+  end
+
   NoHomeBoardSetLocaleSpec::LOCALES.each do |locale|
     describe locale do
       let(:value) { JSON.parse(File.read(File.join(locale_dir, "#{locale}.json")))['no_home_board_set'] }
