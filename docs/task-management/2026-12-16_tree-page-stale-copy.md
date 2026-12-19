@@ -162,3 +162,11 @@ Mutation that must turn them red: remove the drop check from the shared helper (
   bdc-evict-mut.js, bdc-evict-fix.js) and run them with `--filter "answers that land after a save"`. Expected: pre-evict
   fails only the expired-board test; evict-mut (no eviction counted, and prefetch_linked never stores) fails the
   newer-copy and folder prefetch tests; the fix passes all 13. Then lint new=0, push, update the PR body.
+- 2026-12-18, remaining steps done. The two `&&` assertions now read a local variable (same check: the presence
+  assertion before it is unchanged). Lint gate new=0. Each variant built and run alone with
+  `--filter "answers that land after a save"` (13 tests each, checked by the script):
+  - pushed head b0ea817c4 with the new tests (red first): only the expired-board test fails, on "the expired board
+    pushed out for space is stored again from the page".
+  - mutant (no eviction counted, and prefetch_linked never stores): only the newer-copy test ("the older copy of the
+    board pushed out is not stored") and the folder prefetch test ("cached") fail.
+  - the fix: 13 of 13 pass. Every board-cache module: 113 tests, 113 pass, 0 skip.

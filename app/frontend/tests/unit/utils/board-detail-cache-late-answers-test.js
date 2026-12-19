@@ -286,7 +286,8 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     await warm;
     assert.strictEqual(boardDetailCache.peek('user/new').name, 'New', 'the new board is stored');
     assert.ok(boardDetailCache.peek('user/late'), 'the expired board pushed out for space is stored again from the page');
-    assert.strictEqual(boardDetailCache.peek('user/late') && boardDetailCache.peek('user/late').name, 'Late, renewed', 'with the page\'s copy');
+    var late = boardDetailCache.peek('user/late') || {};
+    assert.strictEqual(late.name, 'Late, renewed', 'with the page\'s copy');
     assert.strictEqual(pushed('user/late').length, 1, 'and pushed');
   });
 
@@ -322,7 +323,8 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     await waitUntil(function() { return !!releases.child; }, { timeout: 2000 });
     releases.child({ board: board('user/child', '1_3', 'Child', 'a') });
     await linked;
-    assert.strictEqual(boardDetailCache.peek('user/child') && boardDetailCache.peek('user/child').name, 'Child', 'cached');
+    var child = boardDetailCache.peek('user/child') || {};
+    assert.strictEqual(child.name, 'Child', 'cached');
     assert.deepEqual(pushed('user/child'), [], 'the cache only, as before');
   });
 });
