@@ -26,6 +26,12 @@ export default Component.extend({
   modal_service: service('modal'),
   tagName: '',
 
+  // Shown while there is a copy to report, except a quiet one (services/copy-progress.js `quiet`) in Speak Mode.
+  shown: computed('copy_progress.{status,quiet}', 'app_state.speak_mode', function() {
+    if(!this.get('copy_progress.status')) { return false; }
+    return !(this.get('copy_progress.quiet') && this.get('app_state.speak_mode'));
+  }),
+
   /* Details opens a window, and opening a window replaces whatever window is open (utils/modal.js open). This drawer
      sits above every window and an open window does not make the page behind it inert, so Details is offered only
      when no window and no board preview (tracked apart from currentTemplate) is open: otherwise a click would throw

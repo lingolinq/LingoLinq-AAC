@@ -4,10 +4,8 @@
   `COMPLIANCE.md`, the audit run log and the private run records are kept in the private
   `lingolinq/compliance-records` repository, checked out at `LL_RECORDS_DIR`
   (`scripts/records_root.rb` checks the value). Its own `AGENTS.md`, `docs/legal/README.md` and
-  `docs/legal/COMPLIANCE_DOCS_GUIDE.md` govern them. The copies under `audit-reports/`,
-  `docs/legal/` and `COMPLIANCE.md` in this repo are frozen until step A6 removes them: never
-  read, cite, edit or fall back to them. The one exception is refreshing an unattested
-  `contentHash` here when a file the frozen register hashes changes (`/pr-preflight` P3).
+  `docs/legal/COMPLIANCE_DOCS_GUIDE.md` govern them. This repo keeps no copy of them (step A6
+  removed the old ones): never recreate `audit-reports/`, `docs/legal/` or `COMPLIANCE.md` here.
 - **Paired PRs.** A change here that alters something a compliance record claims (a control, a
   data flow, a retention period, a subprocessor), or that edits a file a register row hashes,
   needs a matching PR in the records repo. Link it in this PR's body, or list the stale record as

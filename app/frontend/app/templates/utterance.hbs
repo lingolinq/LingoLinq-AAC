@@ -95,7 +95,7 @@
             {{/if}}
           {{/if}}
 
-          <textarea class="form-control la-utterance-reply__input" id="utterance_reply" aria-label={{t "Reply" key="reply"}} {{on "input" (set-field this "message")}}>{{this.message}}</textarea>
+          <textarea class="form-control la-utterance-reply__input" id="utterance_reply" aria-label={{t "Reply" key="reply"}} value={{this.message}} readonly={{this.reply_status.loading}} {{on "input" (set-field this "message")}}></textarea>
 
           <div class="la-utterance-actions">
             <button class='btn btn-lg btn-primary la-utterance-actions__primary' {{on "click" (this.ctrlAction "reply")}} disabled={{this.reply_status.loading}}>

@@ -18,6 +18,11 @@
 //                        the wording, item 0.1), named <project>-<shape>-<rate>-<run>.png
 //   E2E_MEASURE_SAMPLES  set to write <out>-samples.json: the first off-screen picture requests that are not the app's
 //                        direct download, with their type, headers and sending frame (support/sync.js routePictures)
+//   E2E_MEASURE_READS    set to time the device reads in each sync: every storage find_all by table (calls, ms, rows)
+//                        and each sync_boards call (once per synced user), kept as `reads` on each row (F9 on #1371)
+//   E2E_MEASURE_CPU      slow the page's processor by this factor (Chrome's CPU throttling, as in DevTools), to stand in
+//                        for a phone; kept as `cpu_slowdown` on each row. Chromium projects only (not measure-iphone,
+//                        not the emulator project).
 // The link is limited from the moment the board walk starts, as in the 2026-11-19 emulator baseline
 // (2026-11-16_sync-late-copy-current.md, "Android emulator"); sign-in and the start of the sync run at full speed.
 
@@ -52,6 +57,62 @@ async function shot(page, name) {
   return lines;
 }
 
+// E2E_MEASURE_READS: wraps the storage's find_all and the sync's sync_boards in the page, so a row shows how much of a
+// sync went to whole-table reads of the device's storage. The wrappers only time; they pass every call through.
+async function watchReads(page) {
+  if (!process.env.E2E_MEASURE_READS) { return; }
+  await page.evaluate(() => {
+    if (window.__syncReads) { return; }
+    const reads = { find_all: {}, sync_boards: { calls: 0, ms: 0 }, pending: new Set() };
+    window.__syncReads = reads;
+    const storage = window.lingoLinqExtras.storage;
+    const findAll = storage.find_all;
+    storage.find_all = function(store, ...rest) {
+      const started = performance.now();
+      const entry = reads.find_all[store] = reads.find_all[store] || { calls: 0, ms: 0, rows: 0, slowest_ms: 0 };
+      entry.calls += 1;
+      const read = Promise.resolve(findAll.call(this, store, ...rest)).then((list) => {
+        const ms = performance.now() - started;
+        entry.ms += ms;
+        entry.slowest_ms = Math.max(entry.slowest_ms, ms);
+        entry.rows += (list || []).length;
+        return list;
+      });
+      // Kept until it settles, so a snapshot waits for reads still running (the sync's end starts one in the background).
+      reads.pending.add(read);
+      const done = () => { reads.pending.delete(read); };
+      read.then(done, done);
+      return read;
+    };
+    const p = window.persistence;
+    const syncBoards = p.sync_boards;
+    p.sync_boards = function(...args) {
+      const started = performance.now();
+      reads.sync_boards.calls += 1;
+      return syncBoards.apply(this, args).finally(() => { reads.sync_boards.ms += performance.now() - started; });
+    };
+  });
+}
+
+async function takeReads(page) {
+  if (!process.env.E2E_MEASURE_READS) { return undefined; }
+  return page.evaluate(async () => {
+    const reads = window.__syncReads;
+    if (!reads) { return { lost: true }; } // the page reloaded since watchReads, taking the wrappers with it
+    await Promise.allSettled(Array.from(reads.pending));
+    const round = (n) => Math.round(n);
+    const out = { sync_boards: { calls: reads.sync_boards.calls, ms: round(reads.sync_boards.ms) }, find_all: {} };
+    Object.entries(reads.find_all).forEach(([store, e]) => { out.find_all[store] = { calls: e.calls, ms: round(e.ms), rows: e.rows, slowest_ms: round(e.slowest_ms) }; });
+    reads.find_all = {};
+    reads.sync_boards = { calls: 0, ms: 0 };
+    // The board table's size after the sync, read outside the timing above.
+    const rows = await window.lingoLinqExtras.storage.find_all('board');
+    out.board_table = { rows: rows.length, chars: rows.reduce((n, r) => n + JSON.stringify(r).length, 0) };
+    window.__syncReads.find_all = {};
+    return out;
+  });
+}
+
 function record(row) {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.appendFileSync(OUT, JSON.stringify(row) + '\n');
@@ -81,6 +142,7 @@ async function measuredSync(page, link, rate, warnings) {
   link.setRate(null);
   link.setDelay(0);
   link.resetStats();
+  await takeReads(page);
   const started = Date.now();
   await startSync(page);
   await page.waitForFunction(() => !!window.persistence.get('sync_progress') || !window.persistence.get('syncing'), null, { timeout: 120_000 }).catch(() => {});
@@ -91,8 +153,10 @@ async function measuredSync(page, link, rate, warnings) {
   const stats = link.stats();
   link.setRate(null);
   link.setDelay(0);
+  const reads = await takeReads(page);
   return {
     seconds,
+    reads,
     link_bytes: stats.bytes,
     link_requests: stats.requests,
     link_peak_open: stats.peak,
@@ -120,12 +184,19 @@ for (const shape of shapes) {
       if (!who) { throw new Error(`unknown shape ${shape}: one of ${Object.keys(SHAPES).join(', ')}`); }
       const warnings = [];
       page.on('console', (msg) => { const text = msg.text(); if (WARNING.test(text)) { warnings.push(text.slice(0, 200)); } });
+      const cpu = Number(process.env.E2E_MEASURE_CPU || '1');
+      if (!(cpu >= 1)) { throw new Error(`E2E_MEASURE_CPU must be a number of 1 or more, not ${process.env.E2E_MEASURE_CPU}`); }
+      if (cpu > 1) {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+      }
       await signIn(page, who.user, SEED);
       await waitForApp(page);
       await page.waitForLoadState('networkidle').catch(() => {});
+      await watchReads(page);
       const base = {
         at: new Date().toISOString(), project: testInfo.project.name, shape, user: who.user, note: who.note,
-        rate_kbps: rate, latency_ms: latency, build: process.env.E2E_MEASURE_BUILD || null,
+        rate_kbps: rate, latency_ms: latency, cpu_slowdown: cpu, build: process.env.E2E_MEASURE_BUILD || null,
       };
       // Pictures the page fetched before the sync started (its own warm-up of linked boards), then counted per sync.
       const before = { pictures_before_sync: pictures.served, ...repeats(pictures) };

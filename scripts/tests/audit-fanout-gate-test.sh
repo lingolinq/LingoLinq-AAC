@@ -16,7 +16,6 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GATE="$REPO_ROOT/scripts/audit-fanout-gate.rb"
 LOGGER="$REPO_ROOT/.claude/hooks/audit-run-logger.sh"
-MERGE="$REPO_ROOT/scripts/audit-merge.rb"
 SHA='0123456789abcdef0123456789abcdef01234567'
 # Relative to now: the gate compares output-file mtimes against --since.
 SINCE="$(ruby -rtime -e 'puts (Time.now.utc - 3600).iso8601')"
@@ -524,33 +523,6 @@ mkdir -p "$WORK/logger-file-link/audit-reports/run-log"
 ln -s "$LOGROOT/link-target/examined-${LOGSHA:0:8}.jsonl" "$WORK/logger-file-link/audit-reports/run-log/examined-${LOGSHA:0:8}.jsonl"
 logged_not_through 'a log file that is a symlink into the code checkout: the logger writes nothing there' "$WORK/logger-file-link"
 rm -rf "$LOGROOT/link-target"
-
-echo "== audit-merge restamp =="
-printf '{"meta":{"auditedSha":"old"},"findings":[]}\n' > "$WORK/reg.json"
-printf '{"domain":"api","auditedSha":"%s","findings":[]}\n' "$SHA" > "$WORK/match.json"
-printf '{"domain":"api","auditedSha":"ffffffffffffffffffffffffffffffffffffffff","findings":[]}\n' > "$WORK/other.json"
-printf '{"domain":"api","findings":[]}\n' > "$WORK/nosha.json"
-
-rm -f "$WORK/reg-out.json"
-out=$(ruby "$MERGE" --register "$WORK/reg.json" --sha "$SHA" --in "$WORK/match.json" --out "$WORK/reg-out.json" 2>&1); rc=$?
-expect 'a restamping merge of output at --sha passes' 0 'restampedMeta=true'
-
-rm -f "$WORK/reg-out.json"
-out=$(ruby "$MERGE" --register "$WORK/reg.json" --sha "$SHA" --in "$WORK/match.json" --in "$WORK/other.json" --out "$WORK/reg-out.json" 2>&1); rc=$?
-expect 'a restamping merge refuses output from another SHA' 1 'not the SHA being restamped'
-total=$((total + 1))
-if [ ! -e "$WORK/reg-out.json" ]; then
-  printf '  ok   a refused merge writes no register\n'
-else
-  printf '  FAIL a refused merge wrote a register\n'
-  fails=$((fails + 1))
-fi
-
-out=$(ruby "$MERGE" --register "$WORK/reg.json" --sha "$SHA" --in "$WORK/nosha.json" --out "$WORK/reg-out.json" 2>&1); rc=$?
-expect 'a restamping merge refuses output naming no SHA' 1 'not the SHA being restamped'
-
-out=$(ruby "$MERGE" --register "$WORK/reg.json" --sha "$SHA" --no-restamp --in "$WORK/nosha.json" --out "$WORK/reg-out.json" 2>&1); rc=$?
-expect '--no-restamp does not apply the SHA check' 0 'restampedMeta=false'
 
 echo
 if [ "$fails" -eq 0 ]; then

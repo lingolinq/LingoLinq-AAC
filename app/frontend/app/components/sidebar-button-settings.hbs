@@ -98,11 +98,11 @@
               <div class="col-sm-10" style='margin-bottom: 5px;'>
                 <div>
                   <span style='display: inline-block; width: 30%;'>
-                    <input type="time" value={{this.start}} class="form-control" placeholder="HH:MMam/pm" aria-label={{t "Start time" key="start_time"}} {{on "input" (set-field this "start")}} />
+                    <input type="time" value={{this.start}} class="form-control" placeholder={{t "HH:MM" key="time_placeholder_24h"}} aria-label={{t "Start time" key="start_time"}} {{on "input" (set-field this "start")}} />
                   </span>
-                  to
+                  {{t "to" key="to"}}
                   <span style='display: inline-block; width: 30%;'>
-                    <input type="time" value={{this.end}} class="form-control" placeholder="HH:MMam/pm" aria-label={{t "End time" key="end_time"}} {{on "input" (set-field this "end")}} />
+                    <input type="time" value={{this.end}} class="form-control" placeholder={{t "HH:MM" key="time_placeholder_24h"}} aria-label={{t "End time" key="end_time"}} {{on "input" (set-field this "end")}} />
                   </span>
                   <span style='display: inline-block; width: 10%;'>
                     <button type="button" {{on "click" (this.ctrlAction "add_time")}} class='btn btn-default'>{{t "Add" key="add"}}</button>
@@ -110,7 +110,7 @@
                 </div>
               </div>
               <div class="col-sm-7 col-sm-offset-2">
-                <input value={{this.model.button.times}} class="form-control" id="times" placeholder="comma-separated time-blocks" {{on "input" (set-field this "model.button.times")}} />
+                <input value={{this.model.button.times}} class="form-control" id="times" placeholder={{t "24-hour time blocks, such as 08:00-12:00;13:00-15:30" key="time_blocks_placeholder_24h"}} {{on "input" (set-field this "model.button.times")}} />
               </div>
             </div>
           {{/if}}

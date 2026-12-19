@@ -523,12 +523,17 @@ module Flusher
     })
   end
 
+  # Each row is decrypted to read its sender, and a row can carry a screenshot of up to 2.2M base64
+  # characters, so the default 1000-row batch could exhaust the worker's memory and stall every
+  # pending deletion. A small batch bounds what is held at once; every row is still read.
+  CONTACT_MESSAGE_SWEEP_BATCH = 20
+
   # A message names its sender only inside its encrypted settings: 'user_id' for the signed-in
   # sender, 'supervisor_id' (whose name and email replace the user's) when a supervisor wrote it
   # for them (ContactMessage#process_params). Neither can be queried in SQL, so every row is read.
   def self.flush_user_contact_messages(user)
     gid = user.global_id
-    ContactMessage.find_each do |message|
+    ContactMessage.find_each(batch_size: CONTACT_MESSAGE_SWEEP_BATCH) do |message|
       settings = message.settings || {}
       next unless settings['user_id'] == gid || settings['supervisor_id'] == gid
       flush_beta_feedback_recording(message.beta_feedback_recording)
