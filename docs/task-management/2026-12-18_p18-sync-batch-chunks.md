@@ -101,4 +101,3 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   added to Risks above. (3) the newer-sync part of the guard had no test; added one and falsified it by removing
   that clause. A test that cleared `sync_progress` while the sync was still running hung the sync: that state
   happens only after a sync has already failed, so the test was dropped.
-
