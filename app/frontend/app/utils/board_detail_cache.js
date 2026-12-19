@@ -54,8 +54,8 @@ function _index(entry) {
   if (entry.id) { _by_id[entry.id] = entry; }
 }
 
-function _drop(entry) {
-  _note_drop(entry); if (entry.key && _by_key[entry.key] === entry) { delete _by_key[entry.key]; }
+function _drop(entry, quiet) { // quiet: removed for space (_bound_entries), not because the copy changed
+  if (!quiet) { _note_drop(entry); } if (entry.key && _by_key[entry.key] === entry) { delete _by_key[entry.key]; }
   if (entry.id && _by_id[entry.id] === entry) { delete _by_id[entry.id]; }
   _drop_warmed_for(entry);
 }
@@ -1350,7 +1350,10 @@ import capabilities from './capabilities'; // at the end, like the imports above
 /* A BOUND ON WHAT THE CACHE HOLDS (final review of #1268). `get` keeps an expired entry so `peek` can serve it
    offline, and nothing else evicted one, so every board seen in a session stayed in memory; with the paged warm
    that is whole trees on a low-memory tablet. Past MAX_ENTRIES boards, the entries least worth keeping go
-   first: expired before fresh, oldest first; the entry just stored is never dropped. */
+   first: expired before fresh, oldest first; the entry just stored is never dropped. An expired entry goes without
+   counting as a drop, so a page that pushes out a later board of its own still stores that board (adversarial review
+   of #1600, finding 1). An expired copy is more than TTL_MS old, so it is not newer than an answer still on the way. A
+   fresh entry still counts: it may be a newer copy than a page asked for before it was stored. */
 export var MAX_ENTRIES = 400;
 function _bound_entries(keep) {
   var keys = Object.keys(_by_key);
@@ -1362,7 +1365,7 @@ function _bound_entries(keep) {
     return fa !== fb ? fa - fb : a.fetched_at - b.fetched_at;
   });
   var excess = keys.length - MAX_ENTRIES;
-  seen.slice(0, excess).forEach(function(e) { _drop(e); });
+  seen.slice(0, excess).forEach(function(e) { _drop(e, !_is_fresh(e)); });
 }
 
 /* invalidate_board: drops a board's copies under every identity it can be cached by: its address (key), its id (the

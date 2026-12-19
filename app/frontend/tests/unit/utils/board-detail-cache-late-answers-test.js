@@ -17,7 +17,7 @@ import { restoreStubs } from '../../helpers/jasmine';
 module('Unit | Utility | board_detail_cache answers that land after a save', function(hooks) {
   setupTest(hooks);
 
-  var savedStore, savedMobile, savedAppState, pushes, releases;
+  var savedStore, savedMobile, savedAppState, savedNow, pushes, releases;
 
   function board(key, id, name, revision) {
     return { key: key, id: id, name: name, current_revision: revision, buttons: [] };
@@ -44,6 +44,7 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     savedStore = LingoLinq.store;
     savedMobile = capabilities.mobile;
     savedAppState = LingoLinq.appState;
+    savedNow = Date.now;
     capabilities.mobile = false;
     LingoLinq.appState = { get: function() { return null; } };
     pushes = [];
@@ -65,6 +66,7 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     LingoLinq.store = savedStore;
     LingoLinq.appState = savedAppState;
     capabilities.mobile = savedMobile;
+    Date.now = savedNow;
     restoreStubs();
   });
 
@@ -259,5 +261,68 @@ module('Unit | Utility | board_detail_cache answers that land after a save', fun
     store.push({ data: { id: '1_900', type: 'board', attributes: { key: 'user/stored', name: 'After the save' } } });
     store.push({ data: { id: '1_900', type: 'board', attributes: { key: 'user/stored', name: 'Before the save' } } });
     assert.strictEqual(store.peekRecord('board', '1_900').get('name'), 'Before the save', 'the later push wins');
+  });
+
+  // Fill the cache to MAX_ENTRIES (400) with `count` fresh boards, so the next new board a page stores pushes one entry out.
+  function fill_cache(count) {
+    for (var i = 0; i < count; i++) { boardDetailCache.set(board('user/filler' + i, '9_' + i, 'Filler', 'a')); }
+  }
+  function at_minutes(minutes) { Date.now = function() { return savedNow.call(Date) + minutes * 60 * 1000; }; }
+
+  test('a tree page still stores an expired board it pushed out of a full cache itself', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?offset=0/.test(url)) { return held('page0'); }
+      return undefined;
+    });
+    boardDetailCache.set(board('user/late', '1_7', 'Late, expired', 'a')); // stored 10 minutes before the rest: expired
+    at_minutes(10);
+    boardDetailCache.ingest_tree(page(board('user/home', '1_1', 'Home', 'a'), []), null, { root_only: true });
+    fill_cache(398); // 400 entries
+    pushes = [];
+    var warm = boardDetailCache.warm_full_tree_if_root_only('user/home');
+    await waitUntil(function() { return !!releases.page0; }, { timeout: 2000 });
+    // user/new is a board the cache does not hold: storing it pushes out the expired user/late, the next board on the page.
+    releases.page0(page(board('user/home', '1_1', 'Home', 'a'), [board('user/new', '1_8', 'New', 'a'), board('user/late', '1_7', 'Late, renewed', 'b')]));
+    await warm;
+    assert.strictEqual(boardDetailCache.peek('user/new').name, 'New', 'the new board is stored');
+    assert.ok(boardDetailCache.peek('user/late'), 'the expired board pushed out for space is stored again from the page');
+    assert.strictEqual(boardDetailCache.peek('user/late') && boardDetailCache.peek('user/late').name, 'Late, renewed', 'with the page\'s copy');
+    assert.strictEqual(pushed('user/late').length, 1, 'and pushed');
+  });
+
+  test('a newer copy pushed out of a full cache still keeps an older copy on the way from coming back', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/boards\/user\/home\/tree\?offset=0/.test(url)) { return held('page0'); }
+      return undefined;
+    });
+    at_minutes(1);
+    boardDetailCache.ingest_tree(page(board('user/home', '1_1', 'Home', 'a'), []), null, { root_only: true });
+    pushes = [];
+    var warm = boardDetailCache.warm_full_tree_if_root_only('user/home');
+    await waitUntil(function() { return !!releases.page0; }, { timeout: 2000 });
+    // After the page was asked for, a newer copy is stored (a Modern refresh stores with force,
+    // controllers/user/board-detail.js:3029). It is fresh but the oldest entry, so it is the one pushed out next.
+    at_minutes(0);
+    boardDetailCache.set(board('user/x', '1_9', 'X, newer', 'b'), { force: true });
+    at_minutes(1);
+    fill_cache(398); // 400 entries
+    releases.page0(page(board('user/home', '1_1', 'Home', 'a'), [board('user/new', '1_8', 'New', 'a'), board('user/x', '1_9', 'X, older', 'a')]));
+    await warm;
+    assert.strictEqual(boardDetailCache.peek('user/new').name, 'New', 'the new board is stored');
+    assert.strictEqual(boardDetailCache.peek('user/x'), null, 'the older copy of the board pushed out is not stored');
+    assert.deepEqual(pushed('user/x'), [], 'nor pushed into the store');
+  });
+
+  test('the folder prefetch still caches a board nothing dropped', async function(assert) {
+    chainPersistenceAjax(function(url) {
+      if (/\/api\/v1\/boards\/user\/child$/.test(url)) { return held('child'); }
+      return undefined;
+    });
+    var linked = boardDetailCache.prefetch_linked({ id: '1_1', key: 'user/home', buttons: [{ id: 1, label: 'go', load_board: { id: '1_3', key: 'user/child' } }] });
+    await waitUntil(function() { return !!releases.child; }, { timeout: 2000 });
+    releases.child({ board: board('user/child', '1_3', 'Child', 'a') });
+    await linked;
+    assert.strictEqual(boardDetailCache.peek('user/child') && boardDetailCache.peek('user/child').name, 'Child', 'cached');
+    assert.deepEqual(pushed('user/child'), [], 'the cache only, as before');
   });
 });

@@ -45,7 +45,10 @@ Each removal goes through `_drop` (`:57-61`), which numbers it (`_note_drop`, `:
 5. Evicted for space (`_bound_entries`, `:1355-1366`).
 6. Replaced by a newer copy with `force` (Modern's refresh, `controllers/user/board-detail.js:3029`) or by `_fetch_board`.
    `set` keeps it, but the page still pushes its own older copy into the store.
-7. Emptied by sign-out (`clear`): already handled, `generation !== _cache_generation` (`:1308`).
+7. Emptied by sign-out (`clear`): handled for the tree pages only, `generation !== _cache_generation` (`:1308`). Corrected
+   2026-12-18 (PR #1600 red-team, finding 3): the sign-in and caseload prefetch (`:378-383`) and the two prefetches do not
+   recheck it when the answer arrives. Not reachable today: in-app sign-out (`auth_spa_transition`) is not enabled, and
+   sign-out reloads the page, which empties this in-memory cache. Left as a follow-up (PR body, draft 2).
 8. **Never cached, then saved** (found while writing test 4). A Basic open of a board the cache does not hold fetches it
    with `store.findRecord` and writes no cache entry (CONFIRMED `routes/user/board-alt.js:83-96`). Its save calls
    `invalidate_board`, which finds no entry and so records no drop (`_invalidate_board` `:1374-1381`: `if (entry)
@@ -138,3 +141,24 @@ Mutation that must turn them red: remove the drop check from the shared helper (
 - 2026-12-18: merged origin/develop (1a4c136e9) into the branch (d4d8384f2); the one conflict was both sides appending to
   `learnings-archive/2026-12.md`, both entries kept. After the merge: `npm run lint:js:ci` new=0, and
   `ember test --filter "/board.detail.cache|board_detail_cache|boarddetailcache/i"` 110 tests, 110 pass, 0 skip.
+- 2026-12-18, red-team review of PR #1600 (head b0ea817c4; verdict ship, three Low findings; posted to the PR). Each
+  finding re-checked in code:
+  1. CONFIRMED: an eviction counts as a drop (`_bound_entries` → `_drop` → `_note_drop`), so at 400 boards a page that
+     stores a new board can push out an expired board later on the same page and then skip that board's copy. This PR
+     made it reach the tree pages (before, only `_fetch_board` had the check). Cost: refetches, no lost edit. The
+     reviewer's counter-measure (never count an eviction) was rejected: a fresh newer copy stored after a page was asked
+     for could be pushed out, and the page's older copy would then be stored and pushed, the bug this PR fixes. Chosen:
+     an EXPIRED entry is removed without counting as a drop; a fresh one still counts. ASSUMED, not load-bearing for
+     edits: no request stays on the way longer than TTL_MS (5 minutes; a 1 MB page on 2G is about 3).
+  2. CONFIRMED: no test checked that `prefetch_linked` still caches an answer nothing dropped. Added one.
+  3. CONFIRMED and not reachable today: state 7 above, corrected. Follow-up only.
+
+- 2026-12-18, verification of the finding 1 and 2 changes. Done: the fix with the 3 new tests, every board-cache module
+  (`--filter "/board.detail.cache|board_detail_cache|boarddetailcache/i"`): 113 tests, 113 pass, 0 skip. NOT done
+  (stopped under Rule 0.13 after own errors): (a) the red-first and mutant runs used `--filter "/late.answers/i"`, which
+  matches no module name ("answers that land after a save"), so they ran nothing; (b) the lint gate reports new=2,
+  `qunit/no-assert-logical-expression` at late-answers-test.js:289 and :325 (`&&` in an assertion). Remaining, in order:
+  fix the two assertions with a local variable; rebuild the three variants (scratchpad bdc-pre-evict.js,
+  bdc-evict-mut.js, bdc-evict-fix.js) and run them with `--filter "answers that land after a save"`. Expected: pre-evict
+  fails only the expired-board test; evict-mut (no eviction counted, and prefetch_linked never stores) fails the
+  newer-copy and folder prefetch tests; the fix passes all 13. Then lint new=0, push, update the PR body.
