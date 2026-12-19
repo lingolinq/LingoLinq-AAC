@@ -1,13 +1,14 @@
 # F9, part 2: board-table reads on the installed app (SQLite) and the caseload shape
 
-Measured on branch `traci/perf/f9-installed-app-reads` (from develop b26df3eac, #1587 merged), which also holds
-change 1, parked. This log and its lessons ship on `traci/docs/f9-installed-app-findings`.
+Measured on a local branch from develop b26df3eac (#1587 merged), since removed. This log and its lessons ship on
+`traci/docs/f9-installed-app-findings`.
 
-**Outcome (2026-12-18): F9 closed, change 1 parked.** Traci's decision after the re-measure below: change 1 reads less
+**Outcome (2026-12-18): F9 closed, change 1 not kept.** Traci's decision after the re-measure below: change 1 reads less
 but does not shorten the sync on the measured data (the wait is the SQLite bridge's queue), it helps no one-person
 sync, and no tester has a large caseload yet. Its saving on a real caseload table is an estimate (12 to 18 s of queue
 work for 10 supervisees of about 1 MB each). Revisit by measuring a large caseload on the emulator when a real
-supervisor with one is coming; the code (f0144d223) and its tests are on the parked branch. Part 1, with the browser
+supervisor with one is coming. The code was not kept (Traci, 2026-12-18): its design, tests and mutations are in
+"Change 1" below, enough to rebuild it. Part 1, with the browser
 results: [2026-12-17_sync-board-reads.md](./2026-12-17_sync-board-reads.md). Findings: #1371 comment 7280514965.
 
 ## Question
@@ -208,7 +209,7 @@ plus the changed scan. The test's expectation was corrected from 2 to 3 (after t
 
 ## Change 1: emulator re-measure (2026-12-18) and what it changes
 
-Fix f0144d223 built, packaged, installed with `adb install -r` over the same app (data kept: `sync_m_caseload`
+The fix built, packaged, installed with `adb install -r` over the same app (data kept: `sync_m_caseload`
 signed in, the same 44-row table), two repeat syncs.
 
 | Sync | Whole board reads | Supervisee reads (rows) | Each supervisee read | Span of the supervisee reads | Whole sync |
@@ -268,5 +269,6 @@ it through saves, limit concurrent supervisee syncs; a failing test with 12 supe
 - 2026-12-18: worktree and log created.
 - 2026-12-18: browser caseload runs (above); APK built and installed; first emulator sync started as `sync_m_core`.
 - 2026-12-18: emulator core and caseload runs done; conclusion written; decision on change 1 left to Traci.
-- 2026-12-18: change 1 built (f0144d223), tests red then green, four mutants caught; emulator re-measure: reads keyed as intended, no elapsed gain on the small table (wait is the bridge queue); adversarial review of the supervisee cap recorded; stopped for Traci's decision.
+- 2026-12-18: change 1 built, tests red then green, four mutants caught; emulator re-measure: reads keyed as intended, no elapsed gain on the small table (wait is the bridge queue); adversarial review of the supervisee cap recorded; stopped for Traci's decision.
 - 2026-12-18: Traci: park change 1, close F9 with the findings. Log and lessons moved to a docs-only branch.
+- 2026-12-18: Traci: remove the change 1 branch rather than park it; the code was not kept.
