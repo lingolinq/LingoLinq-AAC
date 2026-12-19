@@ -402,7 +402,70 @@ describe Api::SearchController, :type => :controller do
       expect(json['content_type']).to eq('image/png')
       expect(json['data']).to eq('data:image/png;base64,MTIzNDU=')
     end
-    
+
+    # The answer is built in one buffer to avoid extra copies of a large body (P18); its bytes stay those of
+    # encoding the hash. The content type comes from the remote server, so it holds characters JSON escapes.
+    it "should answer the same bytes as encoding the hash, for binary data and an unusual content type" do
+      token_user
+      body = ((0..255).map(&:chr).join.b * 41) + "\xFF\x00".b
+      content_type = %q{image/png; name="a<b>&c\\d"} + " "
+      stub_proxy_request(content_type: content_type, body: body)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+      expect(response.media_type).to eq('application/json')
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64," + Base64.strict_encode64(body)}.to_json
+      expect(response.body).to eq(expected)
+    end
+
+    it "should build its answer with the one-buffer builder" do
+      token_user
+      stub_proxy_request
+      expect(controller).to receive(:proxy_answer_json).with('image/png', '12345').and_call_original
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+    end
+
+    # Building the answer allocated about 5.6 times the body (the base64 string, the data string, the JSON).
+    it "should build the answer without extra copies of the data" do
+      body = Random.new(7).bytes(5 * 1024 * 1024)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        json = controller.send(:proxy_answer_json, 'image/png', body)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(json).to eq({content_type: 'image/png', data: "data:image/png;base64," + Base64.strict_encode64(body)}.to_json)
+      expect(grown).to be < 2.5 * body.bytesize
+      # One buffer of the exact size, not one grown by appending.
+      require 'objspace'
+      expect(ObjectSpace.memsize_of(json)).to be < json.bytesize + 64
+    end
+
+    # pack(buffer:) marks the whole string as 7-bit, so a non-ASCII content type (from the remote header) must
+    # not leave a string whose length and hash disagree with its bytes.
+    it "should give a correct string for a content type with non-ASCII characters" do
+      content_type = 'image/png; name="é"'
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
+    end
+
+    # The remote header arrives as a binary string (Typhoeus header values are BINARY), so the same check
+    # runs on that shape too.
+    it "should give a correct string for a binary content type with non-ASCII bytes" do
+      content_type = 'image/png; name="é"'.b
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
+    end
+
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
     # The proxy accepted it, so the app saved a broken picture; with no file storage an iPad then keeps
     # reusing that copy (#1221).
@@ -703,6 +766,52 @@ describe Api::SearchController, :type => :controller do
       url = "http://www.example.com/pic.png:"
       req = FakeRequest.new(200, "image/png", url * 2, {'Location' => url})
       expect(controller.get_url_in_chunks(req)).to eq(['image/png', url * 2])
+    end
+
+    # A download is added to in place. Copying the whole body for each chunk made a 5 MB picture allocate
+    # about 800 MB, which the web server then kept (P18, web out-of-memory).
+    it "should not copy the whole body for each chunk" do
+      chunked = Class.new do
+        def initialize(chunk, count)
+          @chunk = chunk
+          @count = count
+        end
+        def url; 'whatevs'; end
+        def on_headers(&block); @header_block = block; end
+        def on_body(&block); @body_block = block; end
+        def on_complete(&block); @complete_block = block; end
+        def run
+          res = OpenStruct.new(:success? => true, :code => 200, :headers => {'Content-Type' => 'image/png'})
+          @header_block.call(res)
+          @count.times { @body_block.call(@chunk) }
+          @complete_block.call(res)
+        end
+      end
+      req = chunked.new(('x' * 16_384).b, 320)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        content_type, body = controller.get_url_in_chunks(req)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(content_type).to eq('image/png')
+      expect(body.bytesize).to eq(320 * 16_384)
+      expect(grown).to be < 4 * body.bytesize
+    end
+
+    # Copying per chunk made anything over about 35 MB run past the 14 s download limit, so the proxy never
+    # finished a file near the upload limit (200 MB). It has its own lower limit instead (P18).
+    it "should refuse a download over the proxy's own limit even when the upload limit is higher" do
+      stub_const("Api::SearchController::PROXY_MAX_BYTES", 300)
+      req = FakeRequest.new(true, "image/png", 400)
+      expect { controller.get_url_in_chunks(req) }.to raise_error(Api::SearchController::BadFileError, 'File too big (> 300)')
+    end
+
+    it "should keep the proxy's own limit at 32 MB" do
+      expect(Api::SearchController::PROXY_MAX_BYTES).to eq(32 * 1024 * 1024)
     end
 
     # The callbacks run inside libcurl (Ethon's Curl.easy_perform). A redirect must end the transfer through
