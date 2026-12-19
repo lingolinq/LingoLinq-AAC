@@ -258,3 +258,91 @@ Results:
 - Checked and found sound: the Tab order between controls is unchanged, each state shows the same hint as before, a missing Cancel button is guarded, and the tests are isolated and fail for the right reason.
 - Follow-up (Low), checked against `modal-dialog.js:115-133`: if the last button disables itself while it has focus (a saving state) and the browser keeps focus on it, it is no longer `last`, so Tab can leave the dialog. Before 846cd83c1 that case wrapped. Browsers that move focus to the page body behave the same either way.
 - Suggested fix, not applied: when `activeElement` is not in `tabbable`, focus `first` (or `last` for Shift+Tab). That would also cover the body case recorded earlier. Left for its own change because it touches every dialog.
+
+## Playwright click-tests (2026-12-14)
+
+The click-test steps from #1552 as an e2e spec, `app/frontend/e2e/copy-dialog-premium.spec.js` (project
+`copy-dialog-premium`), with made-up users from `e2e/support/users-copy-premium.rb`. Branch
+`traci/test/copy-dialog-premium-e2e`, after #1552 merged.
+
+- Five tests: Make a Copy lists the premium libraries on open (and leaves them out for a user without them), Set
+  Home Board lists them on open, the waiting state (copy buttons disabled, Cancel enabled, 25 Tabs stay in the
+  dialog), and Try Again (Enter moves focus to Cancel and the check runs again).
+- Each fix was removed in turn on a running local stack and its test failed for the right reason: the load on open,
+  Set Home Board's pre-fix early return, the loading `disabled` bindings, the Tab trap's `.not(':disabled')`, and
+  the Cancel focus. Files were restored and checked with cmp.
+- Run twice in a row: 10 of 10 passed.
+- The waiting and failed states are made by holding `store.findRecord` for the communicator in the page: the
+  lookup never reached the network, even after `unloadRecord()`. That stands in for a slow device or server.
+- Two hangs, neither from the code: `waitForLoadState('networkidle')` after opening a board never settled for the
+  supervisor (now waits for the board's More button), and the Mac's sleep paused the runs (`caffeinate -dis`).
+
+## Tab after a dialog's last button disables itself (2026-12-15)
+
+The Low follow-up from review round 3, checked and fixed on this branch.
+
+- Checked in three engines (Playwright, a plain page with a dialog's buttons). When the focused button disables
+  itself, Chromium and Firefox move focus to the page body and the next Tab goes to the first control after the
+  button, outside the dialog. WebKit keeps focus on the disabled button and Tab also leaves. So the finding is real,
+  and wider than recorded: round 3 suggested a change inside `keyDown`, which would not have helped Chromium or
+  Firefox, because a key pressed with focus on the page body never reaches the dialog's `keyDown`. The Chromium and
+  Firefox case was there before #1552 too.
+- Reachable: about 40 dialogs end on a primary button bound to a saving or loading flag (`confirm-remove-goal`,
+  `confirm-delete-board`, `add-supervisor`, `new-goal`, `copy-board`, `set-as-home` and others). A save that fails
+  keeps the dialog open with that button disabled, and the next Tab took a keyboard user to the page behind it.
+- Fix in `components/modal-dialog.js`, in two places:
+  - `keyDown` (WebKit). When focus sits on a Tab-stop control that can no longer take focus, move to the control
+    beside it, wrapping at the ends.
+  - A page-level `keydown` listener (Chromium, Firefox), added in `didInsertElement` and removed in
+    `willDestroyElement`. A capturing `focusin` listener records the control this dialog last focused (it is cleared
+    when focus moves outside the dialog). A Tab pressed with focus on the page body, when that control can no
+    longer take focus, does the same as above.
+  - Anything else is left to the browser: a heading focused for reading, or focus on the body after a click on
+    dialog text, still Tabs as before.
+- The lint baseline anchors five existing findings in this file by line, so `keyDown` keeps its line count and the
+  new code sits below the last anchored row; `npm run -s lint:js:ci`: no new findings.
+- Tests:
+  - `tests/unit/components/modal-dialog-tab-lost-focus-test.js`. The three defect tests failed on the pre-fix file
+    and the two guard tests passed.
+  - The e2e test "Tab after the last button disables itself while focused stays in the dialog" disables Make a
+    Copy's last button while it has focus, then presses Tab. It failed on the pre-fix file (focus left the dialog).
+- Falsified on the running stack:
+  - Removing the page-level listener failed the e2e test in Chromium.
+  - Removing the `keyDown` branch failed the same test in WebKit (an ad hoc WebKit project; the committed project is
+    Chrome only).
+  - With the fix it passed in Chromium, WebKit and Firefox.
+- Runs: all 6 e2e tests passed, and the modal, Tab-trap and copy-dialog QUnit tests passed (139 tests, 1 existing
+  todo).
+
+## Adversarial review of #1595 (2026-12-18)
+
+Canonical `/adversary-review` (the brain's `adversary` agent and checklist), after the PII preflight passed:
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1595 at 8b567ee41bbc414b8d47bb47eab6483437a3ae85`. Verdict: ship with
+follow-ups; nothing to fix before merge. Both findings were checked and fixed in this PR.
+
+- **Low, confirmed in three engines: a failed save is not covered.**
+  - What happens: a failed save turns the button back on (`confirm-remove-goal.js` `confirm` sets
+    `status = {error: true}`), but focus stays on the page body. `_tabFromBody` only acted while the control was
+    still disabled, so the next Tab left the dialog in Chromium and Firefox. A plain-page check in all three
+    engines showed the same.
+  - Correction: the earlier note "a save that fails keeps the dialog open with that button disabled" was wrong
+    for this dialog. It applies only to dialogs that keep the button disabled.
+  - Fix: `_tabFromBody` now also wraps when the control the dialog last focused is its last control (first, with
+    Shift+Tab). A capturing `mousedown` listener clears that control, because after a click the browser carries
+    on from the click point.
+  - Tests: a unit test and an e2e test ("Tab after a failed save re-enables the last button stays in the
+    dialog"), both red on the previous fix.
+- **Low, confirmed: CI did not cover the WebKit branch or the listener wiring.**
+  - The WebKit unit test called the helpers, not `keyDown`. It now calls `keyDown` with `document.activeElement`
+    stubbed to the disabled button.
+  - A new unit test drives the document listeners with real `focusin`, `mousedown` and `keydown` events, and
+    checks that `willDestroyElement` removes them.
+- **Falsified:** each of four mutations failed its own test: no failed-save wrap, no `mousedown` listener, no
+  `keyDown` branch, no `keydown` listener.
+- **Runs:**
+  - QUnit: the 145 modal, Tab-trap and copy-dialog tests pass. `lint:js:ci` reports no new findings.
+  - e2e: all 7 pass in Chromium. The two keyboard tests pass in WebKit and Firefox (ad hoc).
+- **Found, not from this PR:** the #1552 Try Again test fails in Firefox and WebKit. Cancel is not focused after
+  Enter on Try Again. It fails with develop's `modal-dialog.js` too. Not traced: whether this is real for a person
+  or comes from how the test holds the lookup (`copy-board.js` `onRetryLookup` focuses Cancel right after starting
+  the retry).

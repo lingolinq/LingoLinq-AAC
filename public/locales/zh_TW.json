@@ -3390,7 +3390,7 @@
   "password_reset_prompt": "請輸入您的用戶名或電子郵件地址，我們將通過電子郵件向您發送可用於重置密碼的鏈接。 [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "提交 [[ Submit",
   "approve_board_share": "核准溝通板分享 [[ Approve Board Share",
-  "share_warning": "此板%{board_key} 已與您共享。你願意接受這個分享嗎？請記住，與您具有相同共享級別的任何人都將能夠看到您創建的任何與此板鏈接的板。 [[ This board, %{board_key} has been shared with you. Would you like to accept this share? Keep in mind that anyone with the same share level as you will be able to see any boards you have created that are linked from this board as well.",
+  "share_warning": "有人與您共享了溝通板 <b>%{board_key}</b>。接受後，對方將以相同的共享級別存取您的任何已連結溝通板。 [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "通過共享： [[ Shared by:",
   "includes_downstream_editing": ", 任何作者對此板和下游板的編輯權限 [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "正在更新共享狀態... [[ Updating share status...",

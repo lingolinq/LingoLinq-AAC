@@ -543,7 +543,7 @@
                      hamburger, so the option shows here whenever the phone offers it). Replaces the 2026-10-01
                      rule of showing it only to someone with no home board. A try for someone else still shows
                      only the trial bar (components/trial-bar.js). --}}
-                {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")) (not (basic-try-home "self")))}}
+                {{#if (basic-offers-set-home)}}
                   <a class="btn btn-default" href="#" {{on "click" (this.ctrlAction "setAsHome")}}>
                     <span class="wide">{{t "Set as Home" key="set_as_home"}}</span><span class="skinny real_skinny glyphicon glyphicon-home"></span>
                   </a>
@@ -603,7 +603,7 @@
                   {{t "Edit Board" key="edit_board"}}
                 </button>
               {{/if}}
-              {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")))}}
+              {{#if (basic-offers-set-home)}}
                 <button type="button" class="la-board-mobile-menu__item" {{on "click" (this.ctrlAction "setAsHome")}}>
                   <span class="glyphicon glyphicon-home"></span>
                   {{t "Set as Home" key="set_as_home"}}

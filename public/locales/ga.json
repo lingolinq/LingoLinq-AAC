@@ -4341,7 +4341,7 @@
   "password_reset_prompt": "Cuir isteach d’ainm úsáideora nó do sheoladh ríomhphoist agus seolfaimid nasc chugat ar ríomhphost is féidir leat a úsáid chun do phasfhocal a athshocrú. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Cuir isteach [[ Submit",
   "approve_board_share": "Scair an Bhoird a cheadú [[ Approve Board Share",
-  "share_warning": "Roinneadh an clár seo, %{board_key} leat. Ar mhaith leat glacadh leis an sciar seo? Coinnigh i gcuimhne go mbeidh aon duine a bhfuil an leibhéal sciar céanna agat in ann aon bhoird a chruthaigh tú atá nasctha ón mbord seo a fheiceáil freisin. [[ This board, %{board_key} has been shared with you. Would you like to accept this share? Keep in mind that anyone with the same share level as you will be able to see any boards you have created that are linked from this board as well.",
+  "share_warning": "Tá duine éigin tar éis an bord <b>%{board_key}</b> a roinnt leat. Má ghlacann tú leis, beidh rochtain ag an duine sin ar aon cheann de do bhoird nasctha ag an leibhéal comhroinnte céanna. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Roinnte ag: [[ Shared by:",
   "includes_downstream_editing": ", cead eagarthóireachta ar seo agus cláir iartheachtacha ó aon údar [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Stádas scaireanna á nuashonrú... [[ Updating share status...",
