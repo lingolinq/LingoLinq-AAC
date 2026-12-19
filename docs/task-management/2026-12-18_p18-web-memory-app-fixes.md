@@ -192,4 +192,3 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
   A picture repeated on many buttons could exceed that in theory; the repair after the next release removes them.
 - Uploaded picture sizes are not in the database and were not measured; the proxy limit applies to them only
   when a direct download fails. Recommendation: keep the 32 MB limit.
-
