@@ -1336,7 +1336,7 @@
   "external_aac": "外部AAC [[ External AAC",
   "average_size_colon": "平均サイズ: [[ avg size:",
   "including_board_name": "含む<br/>%{bn} [[ including<br/>%{bn}",
-  "no_home_board_set": "ホームなしボードセット [[ No Home<br/>Board Set",
+  "no_home_board_set": "まだホームボードを選択していません。ユーザー設定で設定できます。 [[ You haven't selected a home board yet. You can set one in your user settings.",
   "latest_profile": "最新の通信プロファイル: [[ Latest Communication Profile:",
   "manual_log_session": "手動ログ<br/>セッション [[ Manual Log<br/>Session",
   "current_home_board_cap": "現在のホームボード [[ Current home board",
