@@ -16,7 +16,9 @@ adversarially review the findings and the fixes.
   "sidebar" board}}` and `{{action "special" board}}`. CONFIRMED (`git show 9aa0007c0^:...`).
 - `controllers/application.js:306` `ctrlAction` binds the given args and drops the trailing event, so `jump(path,
   source, board)` (:978) gets path 'sidebar', and `special(opts)` (:1188) gets nothing and returns (:1193). CONFIRMED.
-- Dev, Basic view: a sidebar board tap in Speak Mode did not navigate; outside Speak Mode it went to /sidebar. CONFIRMED.
+- Dev, Basic view: a sidebar board tap in Speak Mode did not navigate. One tap went to /sidebar; the sidebar renders only in
+  Speak Mode (`app-state.js` `sidebar_visible`), so the "outside Speak Mode" reading was wrong (review): most likely the
+  first tap of the session. CONFIRMED that the path reaching `jump` is 'sidebar' (the /sidebar URL).
 
 ## Finding B: PUT /api/v1/users/<new user> 500 for minutes after sign-up (dev)
 
@@ -28,7 +30,30 @@ adversarially review the findings and the fixes.
   (307712279), which is in develop but not in staging or main. CONFIRMED (merge-base). The lock holder itself:
   ASSUMED from timing and P2, pending review.
 
-## Plan (pending adversarial review)
+## Adversarial review of the findings and plan (2026-12-19)
+
+- High, CONFIRMED in code (the reviewer's browser probe, not reproduced in the app): restoring the arguments is not
+  enough. `{{action}}` prevented the link's default; the application controller's `ctrlAction` does not (it never has
+  since #625; other files' copies do, `register.js:488`). A tap on `href="#"` then follows "#", and the popstate that
+  follows can cancel the board transition. Plan: a preventing variant used only on the restored links.
+- Medium, CONFIRMED (`application.hbs:520`; before #625 `{{action "set_locale" loc.locale}}`): the Basic header's
+  language menu lost its argument the same way; `set_locale(undefined)` writes undefined languages. Same root cause, in
+  scope. The reviewer's scan found exactly these three dropped arguments (jump, special, set_locale).
+- Medium: 92 other `href="#"` links in `application.hbs` lack the preventDefault. Scope question for Traci.
+- Finding B: lock CONFIRMED from Cloud SQL logs (8 lock-wait cancels on one `users` row, `UPDATE "users" SET
+  "settings"`); holder is the worker's `Progress.perform_action` starter copy (01:48:36-01:54:36, 360 s, 94 boards),
+  not `track_boards`. The worker runs `web:d7c121650` (staging), which lacks #1542 and #1544. Both are on develop.
+  No new code; verify on dev after the next develop-to-staging release.
+
+## Tests (red, `c2a73e226`)
+
+- `tests/acceptance/basic-sidebar-links-test.js`, run on develop's code: the sidebar board test fails with the jump
+  going to "sidebar"; the special item test fails with no item. Right reasons.
+- The language menu test fails in setup, not on the defect: the Basic board header does not render in the acceptance
+  harness (board-detail is the only board page that settles under Mirage; visiting `/tester/board/empty` timed out at
+  60 s). Stopped there (Rule 0.13); how to test `set_locale` is a question for Traci.
+
+## Plan
 
 - A: restore the arguments; test through the real application template.
 - B: no new code; verify on dev after #1542 reaches staging.
