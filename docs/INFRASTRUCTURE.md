@@ -199,9 +199,16 @@ head SHA and run URL with the rollout evidence.
 - Buckets: `lingolinq-prod-uploads`, `lingolinq-dev-uploads`,
   `lingolinq-staging-uploads`, `lingolinq-uploads` (legacy), `lingolinq-*-static`,
   `lingolinq-logs-*`. Upload buckets: ACLs disabled (BucketOwnerEnforced; the app's
-  `acl: public-read` is ignored), public read policy on `*`, versioning on. CORS is
+  `acl: public-read` is ignored), a public-read allow on `*`, versioning on. CORS is
   pinned to the app hostnames of the cutover; re-check every bucket whenever a hostname
   changes.
+- `lingolinq-dev-uploads` (dev and staging both use it) also has a deny on anonymous
+  reads of session logs (`extras*/LogSession/*`), `extras-cache*`, and the import,
+  download and feedback-recording prefixes, so those need a signed URL (Scot,
+  2026-12-18). Nonprod has no `UPLOADS_S3_CDN`, so the app hands out raw bucket URLs
+  and loads button lists (`extras*/BoardDownstreamButtonSet/*`) unsigned: a deny over all
+  of `extras*` breaks Find a Button and word prediction on dev and staging. The other
+  buckets' policies are not recorded here.
 - Prefixes: `images/*`, `sounds/*`, `downloads/*`, `extras*/*`, `imports/*`.
 - CloudFront (`UPLOADS_S3_CDN`) fronts production uploads.
 - Other AWS integrations: SES (email), SNS (notifications), MediaConvert (media; Elastic Transcoder was discontinued 2025-11-13),
