@@ -4341,7 +4341,7 @@
   "password_reset_prompt": "Bitte geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein und wir senden Ihnen per E-Mail einen Link, mit dem Sie Ihr Passwort zurücksetzen können. [[ Please enter your username or email address and we'll email you a link you can use to reset your password.",
   "submit": "Einreichen [[ Submit",
   "approve_board_share": "Tafelfreigabe genehmigen [[ Approve Board Share",
-  "share_warning": "Dieses Board, %{board_key}, wurde mit Ihnen geteilt. Möchten Sie diesen Anteil annehmen? Denken Sie daran, dass jeder mit demselben Share-Level wie Sie auch alle von Ihnen erstellten Boards sehen kann, die von diesem Board aus verlinkt sind. [[ This board, %{board_key} has been shared with you. Would you like to accept this share? Keep in mind that anyone with the same share level as you will be able to see any boards you have created that are linked from this board as well.",
+  "share_warning": "Jemand hat die Tafel <b>%{board_key}</b> mit Ihnen geteilt. Wenn Sie annehmen, erhält diese Person mit derselben Freigabestufe Zugriff auf alle Ihre verknüpften Tafeln. [[ Someone has shared the board <b>%{board_key}</b> with you. Accepting will give them access to any of your linked boards at the same share level.",
   "shared_by": "Geteilt von: [[ Shared by:",
   "includes_downstream_editing": ", Bearbeitungserlaubnis für dieses und nachgelagerte Boards durch jeden Autor [[ , editing permission on this and downstream boards by any author",
   "updating_share_status": "Freigabestatus wird aktualisiert... [[ Updating share status...",
