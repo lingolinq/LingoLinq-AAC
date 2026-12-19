@@ -65,4 +65,13 @@ them.
   succeeded on `de.json`, and the same locale/i18n spec command:
   `113 examples, 0 failures`.
 - `npm run lint:js:ci`: `eslint-todo-gate: OK — no new ESLint findings`.
-- No browser check was run.
+- After merging current `origin/develop`, the locale/i18n spec command,
+  including `spec/lib/share_warning_locale_spec.rb`: `158 examples, 0 failures`.
+- Browser check reported for this change: the no-home-board Home toast was
+  checked on a local fake account with no home board in Spanish, Japanese,
+  Russian, Ukrainian and Simplified Chinese; each used the same home board
+  wording as that language's `home_board` value. German, Irish and Traditional
+  Chinese are not offered in the language picker, so they were not
+  browser-checked. The browser check found German `no_home_board_set` used
+  Heimtafel while `de home_board` is Home-Board. German was then changed to
+  Home-Board and was not re-checked in the browser.
