@@ -1466,15 +1466,17 @@ describe Board, :type => :model do
       # which stores last_tracked; each write is stamped in whole seconds. process_action skips the
       # job when last_tracked is a later second than the action, so a second boundary between the two
       # writes would fail this check. Stamp the action with that stored second, the case that must
-      # schedule. Later saves here do not store last_tracked again, so their checks use the real stamps.
+      # schedule. Later saves here do not store last_tracked again: the next check uses the real
+      # stamps, and the last one stamps an earlier second on purpose. The example needs that first
+      # build to store last_tracked; if it ever moves out of the save, this fails here, by design.
       # Before stamping, check the action was queued no earlier than the board was created (the same
-      # save inserts the board first), so an action stamped early still fails here. With no stored
-      # last_tracked there is no race to remove, so the action keeps its own stamp.
+      # save inserts the board first), so an action stamped early still fails here.
       board = Board.find(b.id)
       queued_at = RemoteAction.find_by(path: b.global_id, action: 'track_downstream_with_visited').updated_at.to_i
       expect(queued_at).to be >= board.created_at.to_i
       last_tracked = board.settings['last_tracked']
-      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked)) if last_tracked
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked))
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)

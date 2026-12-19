@@ -140,6 +140,34 @@ the ordering check). New:
   The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
   passed together (377 examples, 0 failures, 3 pending).
 
+## Skip-step review (head `a4a36f4a6`)
+
+Verdict ship. The skip step cannot pass with the guard broken (a guard that always schedules, a `<=`
+guard, wider slack, or comparing against the wrong timestamp all fail it; only an artificial `!=` guard
+survives), and it passed 280 runs under forced boundaries and a slow build. One Low: it needs step 1's
+build to store `last_tracked`, so a skipped build now fails the example, which left step 1's
+`if last_tracked` tolerance dead and made the PR table's "build skipped: pass" row false.
+
+Chose to keep the requirement (Traci, 2026-12-18): step 1 now expects `last_tracked` to be an Integer
+and always stamps; the comment says the example fails by design if the build moves out of the save.
+Verified develop's body against the new body, 2 full runs, identical each run:
+
+| Case | develop body | new body |
+|---|---|---|
+| natural timing | pass | pass |
+| real second boundary before `last_tracked` is stored | FAIL | pass |
+| after-commit build delayed 1.3 s | FAIL | pass |
+| build skipped (`last_tracked` never stored) | pass | FAIL at step 1, by design |
+| first action, or every action, stamped 1 s early | FAIL | FAIL |
+| every action stamped 1 s late | pass | pass |
+| `last_tracked` +1 s or +1 hour | FAIL | FAIL |
+| guard stub copying the real guard (control) | pass | pass |
+| guard always schedules, or loosened to `<=` | pass | FAIL (skip step) |
+| guard never schedules, or stricter | FAIL | FAIL |
+
+The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
+passed together (377 examples, 0 failures, 3 pending).
+
 ## Follow-up
 
 Nothing to re-run for #1592: it merged on 2026-12-19 as `2c71c17f5`. Its old failed job (run
