@@ -139,3 +139,24 @@ answer is not pushed. Mutant: drop the waker.
   claim survives in three older places (listed in the follow-up above, not changed here: not this PR's code), and the
   "may keep running" hedge was checkable: replaced with the checked facts.
 
+## Total sync time, old vs new (2026-12-18, measured)
+
+`e2e/sync-measure.spec.js`, project `measure-desktop-chrome`, fresh device, 100 ms latency each way. Database: a
+migrated copy of the private local `lingolinq-e2e-traci-offline` (`lingolinq-e2e-p18b`; the original unchanged).
+Production build of develop's `services/persistence.js` (old) and of this branch (new), server on 5077. The server
+needs the made-up test keys the database was seeded with (sourced from the local handoff env file, never printed),
+or it stops at boot with `bad decrypt`. Seconds, first sync / repeat sync:
+
+| Shape | Link | Old | New |
+|---|---|---|---|
+| core (61 boards, 2,104 pictures; 3 chunks) | full | 78.2 / 9.5 | 77.8 / 9.5 |
+| core | 800 kbps | 366.2 / 9.6 | 384.1, 365.9, 364.0 / 9.6, 9.5, 9.5 |
+| big (57 boards, pictures inline; 3 chunks) | full | 12.1 / 9.5 | 12.1 / 9.6 |
+| big | 800 kbps | 337.5 / 331.3 | 334.8 / 330.3 |
+
+- No change in total sync time. The first new core-at-800 run was 18 s slower, and in that run the page itself also
+  loaded the home board's 64 pictures (about 2 MB, `other_requests` 64), which at 800 kbps is about 20 s. Two reruns
+  of the new build showed none of those loads and matched the old time, so that run was a one-off.
+- Not measured: 76 to 99 stale boards (4 chunks); the seed has no such shape. Phone CPU and the installed apps not
+  measured.
+
