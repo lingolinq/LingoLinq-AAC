@@ -212,4 +212,3 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
   (1.36x) and the gzip buffer in the per-request peak. Its real-transfer probe: a 31 MB file now succeeds in 0.05 s;
   at the merge base 31 MB already timed out at about 14 s on this machine, so no file that reliably worked before
   is newly refused. Follow-up if out-of-memory crashes continue: a lower proxy limit (for example 20 MB).
-
