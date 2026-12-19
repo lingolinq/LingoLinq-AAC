@@ -24,7 +24,7 @@ module FeatureFlags
               'telemetry_admin_panel',
               'tarheel_reader', 'auth_spa_transition', 'google_sso', 'quick_screen_eval',
               'comprehensive_eval_ai', 'multi_user_board_import', 'customize_menu',
-              'home_tour', 'paste_html_import', 'catalog_board_prefetch',
+              'home_tour', 'paste_html_import', 'coughdrop_url_import', 'catalog_board_prefetch',
               'background_board_prefetch',
               'portrait_orientation_overlay', 'signup_default_library_boards',
               'english_first_board_generation', 'signup_spanish_library_boards',

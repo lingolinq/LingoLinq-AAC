@@ -589,7 +589,8 @@ class Api::BoardsController < ApplicationController
   end
 
   def from_json_bundle
-    unless FeatureFlags.feature_enabled_for?('paste_html_import', @api_user)
+    unless FeatureFlags.feature_enabled_for?('paste_html_import', @api_user) ||
+           FeatureFlags.feature_enabled_for?('coughdrop_url_import', @api_user)
       return api_error(403, { error: 'Feature not available' })
     end
 
