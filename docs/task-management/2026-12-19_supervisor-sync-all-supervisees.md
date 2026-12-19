@@ -197,9 +197,49 @@ true and 13 expected users; with no snapshot, as today. A whole sync of a superv
 Mutations: snapshot ignored in step 4 (10 syncs); snapshot ignored in `fetch_revisions` (`expected` 11); failure
 branch returns `complete: true`; no concurrency limit (max in flight 12).
 
+## Fix: proposal review (2026-12-19, `adversary` agent at 3026122a4) and revised proposal
+
+Verdict: proceed with changes. Account isolation holds (both lists filter each child the same way; every child is
+still reloaded and needs `permissions.supervise` before its `sync()`, `persistence.js:2598-2626`). Findings, each
+checked by me:
+
+1. CONFIRMED: a 200 answer with an HTML or empty body becomes `{text}` or `{}` (`utils/extras.js:294`, `:335`);
+   `Utils.all_pages` then concatenates `undefined` and stops (no `next_url`), so a cut-short list could read as
+   complete and mark every later child as removed. Change: validate every page (`Array.isArray(page.user)`, every row
+   has an id); otherwise the record's list, incomplete.
+2. CONFIRMED: only `settled_decision` (`board_revocation.js:250-268`) reads `expected`, `supervisees` and
+   `supervisees_complete`, and `finish_sync` runs after step 4. Change: step 3 does not wait; `settled_decision`
+   takes the list, completeness and expected users from the snapshot when present. The snapshot is written onto the
+   progress object captured at its start, so a late answer cannot land in a later sync.
+3. CONFIRMED: `spread_out` runs a step when progress is null (`persistence.js:2238`), and a child `sync()` started
+   with null progress makes itself the root (`:2047-2049`). Change: pass the root's sync id; before each child's
+   `sync()` require progress, the same sync id, and not canceled; a child not started resolves quietly (no warning,
+   no failure). Not built on `queue_sync_action` (the nested `find_board` uses the same one-at-a-time mobile queue).
+4. Accepted: a limit of 2/4 would slow every supervisor (ten children start within 1.25 s today, F9). Change: limit
+   10, today's real ceiling; caseloads of 10 or fewer behave as now. Lower only after measuring.
+5. Accepted: added tests (a) malformed or failed page after a complete 12: no marks; (b) progress null mid-way: no
+   more child syncs, no warnings, step resolves; (c) a child without `supervise`: no `sync()`; (d) the list arriving
+   after the root's `fetch_revisions`: expected still 13; (e) at most the limit at once, all 12 start.
+6. CONFIRMED: a third reader, the skin and symbol-set pick (`persistence.js:3172-3178`). Change: leave it on the
+   record (it only adds picture variants; not worth making step 2 wait). Noted as not covered.
+7. Accepted: request `per_page=50`, drop duplicate ids.
+8. CONFIRMED (`utils/sync_counters.js:17`, kind `supervisee`): when the record holds 10 or more and the full list
+   cannot be read, count a `supervisee` failure, so Sync Details does not say "without errors".
+
+Revised A1: `utils/supervisee_snapshot.js` `load_supervisee_snapshot(user, ajax)`: rows with an id, duplicates
+dropped; under 10, the record's list, complete, no request; 10 or more, `GET /users/:id/supervisees?per_page=50`
+following `meta.next_url` (at most 100 pages), every page validated: complete; any failure or invalid page: the
+record's list, incomplete. The root sync (after the progress reset, `!ignore_supervisees`, the record has a list)
+starts it, writes the result onto that sync's progress object, counts a `supervisee` failure on the fallback for 10 or
+more, and step 4 waits for it and walks its list with at most 10 children syncing at once, each start guarded.
+`settled_decision` uses the snapshot when present. Mutations: step 4 ignores the snapshot (10 synced);
+`settled_decision` ignores it (no mark after a complete 12 to 11); page validation removed (false mark); no limit
+(12 at once); start guard removed (child syncs after progress is null).
+
 ## Log
 
 - 2026-12-19: worktree and log created.
 - 2026-12-19: three Explore slices (writers and timing, readers, server); key lines checked; conclusion and options written; waiting on Traci.
 - 2026-12-19: adversarial review of the findings: impact findings held; root cause and the when-10 list corrected (cold-start refetch reaches 'self'; app_added and any-save withdrawn; failed refetch never retries added); revocation snapshot defect and fix A conditions added.
 - 2026-12-19: Traci chose to build fix A (#1606). Fact sheet and proposal written; adversarial proposal review next (another user's data, revocation).
+- 2026-12-19: proposal review: proceed with changes; 8 findings checked, revised proposal written.
