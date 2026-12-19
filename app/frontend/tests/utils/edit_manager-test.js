@@ -1320,6 +1320,17 @@ describe('editManager', function() {
         });
       });
 
+      it("should carry a rule removed by 'No Level Overrides', keeping the person's own Hide from its override", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {hidden: true}, '3': {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.hidden).toEqual(true);
+        });
+      });
+
       it("should not turn Button Settings' empty language slots into words", function() {
         var out = moveIntoFolder(function(a) { // fr as Button Settings opens it; de as closing leaves it (components/button-settings.js _runClosing)
           a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}, de: {inflections: null}}); });
@@ -1983,6 +1994,23 @@ describe('editManager', function() {
           var out = saved(0);
           expect(out.level_modifications || null).toEqual(null);
           expect(out.hidden).toEqual(false);
+        });
+
+        // A tick of Hide or Disable link on a button with a level rule saves an override (Button.set_attribute).
+        it("'No Level Overrides' removes the rule and keeps the person's own Hide from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("'No Level Overrides' removes the rule and keeps the person's own Disable link from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {link_disabled: true}, 3: {link_disabled: false}, override: {link_disabled: true}}, level_style: 'none', link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.link_disabled).toEqual(true);
         });
 
         it("an Advanced rule with no hide rule left shows the button at every level", function() {

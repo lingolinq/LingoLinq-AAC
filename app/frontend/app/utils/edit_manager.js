@@ -3045,7 +3045,9 @@ import { finish_org_home_copy } from './org_home_copy';
 function apply_level_form(currentButton, newButton) {
   if(emberGet(currentButton, 'level_style') && level_form_is_current(currentButton)) { // else the levels changed after Button Settings closed: utils/level_form.js
     var cleared = cleared_basic_rules(currentButton); // a level the Basic form showed, now "[  ]": its rule goes
-    var held = level_rule_keys(emberGet(currentButton, 'level_modifications')), moved_to_button = [];
+    var before = emberGet(currentButton, 'level_modifications');
+    var held = level_rule_keys(before), moved_to_button = [];
+    var before_override = before && before.override ? Object.assign({}, before.override) : null; // None nulls the rule below
     if(emberGet(currentButton, 'level_style') == 'none') {
       emberSet(currentButton, 'level_modifications', null);
     } else if(emberGet(currentButton, 'level_style') == 'basic' && (emberGet(currentButton, 'hidden_level') || emberGet(currentButton, 'link_disabled_level') || cleared.length > 0)) {
@@ -3083,9 +3085,10 @@ function apply_level_form(currentButton, newButton) {
     // person's override still counts. The tile too: a later save copies it (process_for_saving).
     var now = emberGet(currentButton, 'level_modifications');
     var still_held = level_rule_keys(now);
+    var override = now ? now.override : before_override; // a rule left in place says which override still counts
     held.forEach(function(rule) {
       if(still_held.indexOf(rule) !== -1 || moved_to_button.indexOf(rule) !== -1) { return; }
-      var value = !!(now && now.override && Button.coerce_level_value(rule, now.override[rule]));
+      var value = !!(override && Button.coerce_level_value(rule, override[rule]));
       newButton[rule] = value;
       emberSet(currentButton, rule, value);
     });

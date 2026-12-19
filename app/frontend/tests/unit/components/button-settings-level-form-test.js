@@ -5,6 +5,7 @@ import editManager from 'frontend/utils/edit_manager';
 import contentGrabbers from 'frontend/utils/content_grabbers';
 import Utils from 'frontend/utils/misc';
 import EmberObject from '@ember/object';
+import { settled } from '@ember/test-helpers';
 
 /* Button Settings records which levels its level form was made from when it closes, and drops a form that no longer
  * matches when it opens again (utils/level_form.js), so Save does not put back levels changed after the dialog
@@ -83,6 +84,16 @@ module('Unit | Component | button-settings level form', function(hooks) {
     assert.strictEqual(this.tile.get('level_style'), 'basic');
     assert.strictEqual(this.tile.get('hidden_level'), 3);
     assert.strictEqual(this.tile.get('link_disabled_level'), 3);
+  });
+
+  // How a person reaches "No Level Overrides" with an override (utils/edit_manager.js apply_level_form keeps it).
+  test('one tick of Hide on a button with a hide level rule saves an override', async function(assert) {
+    this.tile.setProperties({ hidden: false, level_modifications: { pre: { hidden: true }, 3: { hidden: false } } });
+    this.open();
+    await settled();
+    this.tile.set('hidden', true);
+    await settled();
+    assert.deepEqual(this.tile.get('level_modifications.override'), { hidden: true });
   });
 
   test('a rule the Basic form cannot show opens in the Advanced form', function(assert) {

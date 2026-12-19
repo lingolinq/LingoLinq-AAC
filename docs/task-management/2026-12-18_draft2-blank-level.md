@@ -55,6 +55,25 @@ Adversarial review at `e246d860b` (2026-12-18): no Critical or High. Both earlie
 harness over 19,683 rule shapes. Findings handled: the leftover hide in "No Level Overrides" and Advanced (fixed), the
 wider known limit (above), the Advanced-typed shape (accepted, above), four missing tests (added).
 
+Full-diff adversarial review at `799ebb8b1` (2026-12-18), then two more adversarial passes on its findings (Traci asked
+for each). Outcome:
+- High (rated Medium by the first two passes): "No Level Overrides" dropped the person's override. The reset read the
+  override from the rule after the None branch had set it to null, so it always wrote false. One tick of Hide or
+  Disable link on a button with a level rule stamps an override (`components/button-settings.js` 345-364 records the
+  opening values, then `Button.set_attribute`), so the path is two ordinary clicks. Fixed: the override is read before
+  the branches run, and a rule left in place still decides which override counts (an Advanced edit that deletes the
+  override is kept). Red first: 3 tests failed on `799ebb8b1`; the one-tick test passes on both and pins the path.
+- Follow-up, not fixed: a rule with a value before every level and no level that changes it (only Advanced typing makes
+  it) opens as "No Level Overrides" and an untouched save resets that value to false; develop also deleted the rule and
+  its result depended on the editor view. A fix belongs in the None branch only (the old `pre` value, the override
+  first); a fix in every branch brings back a rule deleted in Advanced.
+- Follow-up, not fixed: on a talk button, clearing only the hide level of a same-level rule leaves a link rule the form
+  cannot show (no Speak Mode effect; an "L3" badge in edit mode). Develop kept the whole rule.
+- CI: `spec/models/board_spec.rb:1460` failed on this PR and on develop (run 49580993568, 2026-12-15). Cause: #1544 moved
+  the button-set build to `after_commit` (`app/models/board.rb` 68), so `last_tracked` is stamped after the tracking
+  `RemoteAction` is created, and `remote_action.rb` 109-110 skips scheduling when a second boundary falls between them.
+  Not touched here (Rule 16); the spec change needs its own approval (Rule 14).
+
 ## Mutants
 
 Build 1 (reset both rules; no tile write; ignore override; remove a level shown blank): each caught by its own test.
@@ -71,4 +90,7 @@ the leftover onto the button; caught after adding the override-false test.
 - [x] adversarial review of the fix
 - [x] lesson in `learnings-archive/2026-12.md`
 - [x] merged develop (`c4658209e`; docs and rules only, no app code), learnings conflict kept both entries
-- [ ] push and PR to develop (Traci's OK 2026-12-18); Codex review
+- [x] push and PR to develop (Traci's OK 2026-12-18): #1592
+- [x] full-diff adversarial review and two passes on its findings; High fixed (override read before the branches)
+- [x] merged develop again (`b26df3eac`), learnings conflict kept both entries
+- [ ] Codex review; board_spec flake decision (Traci)
