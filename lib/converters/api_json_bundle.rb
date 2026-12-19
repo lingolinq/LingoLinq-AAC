@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'import_protection'
+
 # Import a JSON bundle exported from CoughDrop/LingoLinq API responses
 # ({ root, boards: [{ key, data: { board, images, sounds } }] }).
 module Converters::ApiJsonBundle
@@ -128,11 +130,11 @@ module Converters::ApiJsonBundle
     if missing.any?
       Rails.logger.warn("[ApiJsonBundle] bundle missing #{missing.length} linked board(s): #{missing.first(10).join(', ')}")
     end
-    content = build_nested_content(bundle)
+    content = build_nested_content(bundle) { |count| yield count if block_given? }
     boards = Converters::LingoLinq.from_external_nested(content, {
       'user' => user,
       'boards' => {},
-      'json_bundle_import' => true
+      'private_import' => true
     }.merge(opts.stringify_keys))
     finalize_imported_boards(boards, bundle[:root])
     boards
@@ -146,10 +148,28 @@ module Converters::ApiJsonBundle
     seen_images = {}
     seen_sounds = {}
 
-    entries.each do |entry|
+    payloads = entries.map do |entry|
       payload = entry_payload(entry)
-      source_key = entry[:key].presence || payload[:board][:key]
-      obf = api_to_obf(payload, source_key: source_key)
+      board = payload[:board]
+      board[:key] = entry[:key] if entry[:key].present?
+      raw = entry[:data] || entry
+      layers = [entry, raw, raw[:board], board, board[:ext_lingolinq_settings]].compact
+      if layers.any? { |value| Converters::ImportProtection.restricted?(value) }
+        # An inner media flag must never override a restricted wrapper.
+        board[:protected] = true
+        board.delete(:protected_settings)
+      elsif (media = layers.filter_map { |value| Converters::ImportProtection.media_settings(value) }.first)
+        board[:protected_settings] = media.slice('media', 'media_sources')
+      end
+      payload
+    end
+    pages = payloads.map { |payload| payload[:board] }
+    allowed = Converters::ImportProtection.permitted(pages) { |count| yield count if block_given? }
+    allowed_ids = allowed.map { |board| board[:id].to_s }.to_set
+    payloads.each do |payload|
+      next unless allowed_ids.include?(payload[:board][:id].to_s)
+
+      obf = api_to_obf(payload, source_key: payload[:board][:key])
       boards << obf
 
       (payload[:images] || []).each do |img|
@@ -249,10 +269,21 @@ module Converters::ApiJsonBundle
       sounds = merge_media_entries(sounds, synthesize_sounds_from_urls(sound_urls, buttons))
     end
 
-    images = images.map { |img| normalize_image(img.with_indifferent_access) }
-    sounds = sounds.map { |snd| normalize_sound(snd.with_indifferent_access) }
+    # Normalize protection before dropping OBF extension keys or combining
+    # shared assets. An unmarked URL from a mixed board is not a free asset.
+    media = Converters::ImportProtection.media_settings(inner_board) || Converters::ImportProtection.media_settings(wrapper)
+    images = images.map { |img| normalize_asset(img, media) { |item| normalize_image(item) } }
+    sounds = sounds.map { |snd| normalize_asset(snd, media) { |item| normalize_sound(item) } }
 
     [images, sounds]
+  end
+
+  def self.normalize_asset(asset, media)
+    item = asset.with_indifferent_access
+    return yield(item) unless Converters::ImportMedia.gated?(item, media)
+
+    { 'id' => media_entry_id(item), 'protected' => true,
+      'protected_source' => Converters::ImportMedia.source(item) }.compact
   end
 
   # When an export lists media stubs (id, no url), copy urls from board.*_urls.
@@ -351,12 +382,11 @@ module Converters::ApiJsonBundle
         'word_suggestions' => board[:word_suggestions],
         'text_only' => board[:text_only],
         'hide_empty' => board[:hide_empty]
-        # Omit board[:protected] — CoughDrop marks boards that use premium symbols,
-        # but that flag blocks cross-user import. JSON bundle migration creates new
-        # boards for the importer; protected images are handled per-image instead.
+        # Restricted source pages are excluded before any media is merged.
       }.compact
     }
 
+    obj['protected_settings'] = board[:protected_settings] if board[:protected_settings]
     if board[:background].present?
       obj['ext_lingolinq_background'] = normalize_background(board[:background])
     end

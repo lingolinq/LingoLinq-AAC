@@ -683,6 +683,19 @@ class Board < ApplicationRecord
     end
   end
   
+  # Kept in memory for the job result only, never in a board or its exports.
+  attr_accessor :import_media_fallback_buttons
+
+  def self.import_results(boards, primary, skipped_protected)
+    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    if result.first
+      result.first['skipped_protected'] = skipped_protected if skipped_protected.positive?
+      affected = boards.sum { |board| board.import_media_fallback_buttons.to_i }
+      result.first['media_fallback_buttons'] = affected if affected.positive?
+    end
+    result
+  end
+
   # Imports OBF/OBZ from remote +url+. When +extra+ includes +recipient_global_ids+,
   # converts once for the first recipient (same order preserved by the caller), then
   # clones the full bundle to each subsequent user via BoardSetCopier semantics.
@@ -714,15 +727,16 @@ class Board < ApplicationRecord
     dup_targets = recipient_users[1..] || []
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       if dup_targets.any?
         Progress.as_percent(0.05, 0.45) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       else
         Progress.as_percent(0.05, 0.9) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       end
     rescue => e
@@ -755,7 +769,7 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    import_results(boards, primary, skipped_protected)
   end
 
   # Imports a JSON bundle ({ root, boards: [{ key, data }] }) exported from
@@ -789,11 +803,12 @@ class Board < ApplicationRecord
     root_key = bundle['root']
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       end_percent = dup_targets.any? ? 0.45 : 0.9
       Progress.as_percent(0.05, end_percent) do
-        boards = Converters::ApiJsonBundle.import(bundle, primary)
+        boards = Converters::ApiJsonBundle.import(bundle, primary) { |count| skipped_protected = count }
       end
     rescue => e
       if e.message.match(/protected boards/)
@@ -822,7 +837,7 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    import_results(boards, primary, skipped_protected)
   end
   
   def generate_download(user_id, type, opts)
@@ -2639,6 +2654,7 @@ class Board < ApplicationRecord
     pref = user && user.settings['preferences']['preferred_symbols']
     include_other_sources = user && (user.supporter_role? || (user.settings['preferences']['preferred_symbols'] || 'original') != 'original')
     res['images'] = bis.map{|i| JsonApi::Image.as_json(i, :preferred_source => pref, :include_other_sources => include_other_sources, :allowed_sources => protected_sources) }
+    Converters::ImportMedia.for_viewer(res['images'], bis, self, user, protected_sources)
     if (self.buttons || []).detect{|b| b && b['sound_id']}
       res['sounds'] = self.known_button_sounds.map{|s| JsonApi::Sound.as_json(s) }#.slice('id', 'url') }
     else
