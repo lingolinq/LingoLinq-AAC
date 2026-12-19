@@ -1,0 +1,43 @@
+# 2026-12-19: one file per lesson in the learnings archive
+
+## Goal
+
+Stop the learnings archive from causing merge conflicts between open PRs. Every PR
+appended its lesson to the end of `docs/task-management/learnings-archive/YYYY-MM.md`,
+so every merge to develop made that file conflict in every other open PR that had
+added a lesson.
+
+## Evidence (the incident)
+
+On 2026-12-19, seven open PRs conflicted with develop, every one of them in
+`learnings-archive/2026-12.md` only: #1605, #1603, #1597, #1577, #1585, #1501 and
+#1604. Each was resolved by keeping both sides and re-merged. Most of them had to be
+re-merged twice in the same day, because each PR that merged in between (#1598 was the
+second wave) appended to the same end of the file again.
+
+## Options considered
+
+1. **Insert lessons at random points in the monthly file.** Rejected. Git still
+   conflicts when two insertions land next to each other, agents do not pick random
+   spots (they cluster at the top, the end or near the newest date, and same-day PRs
+   share a date), and the file loses its date order.
+2. **`merge=union` in `.gitattributes`.** Not chosen. It would fix local merges, but
+   whether GitHub's mergeability check honours it was not verified.
+3. **One file per lesson** (chosen). Two PRs never touch the same file, so this
+   conflict cannot happen. Keyword search (`grep -r` over `learnings-archive/`) costs
+   the same over many small files as over one large one, and a hit is a whole, short
+   lesson. The cost: reading a whole month linearly means opening many files.
+
+## What changed
+
+- New lessons go in `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md`, one lesson per
+  file. Underscore after the date: `.gitignore:150` ignores the dash form, checked with
+  `git check-ignore -v`.
+- The existing monthly files (`2026-09.md` to `2026-12.md`) and the 2026-01 to 2026-09
+  monolith stay where they are and are no longer appended to. Code comments that cite
+  them keep resolving. An open PR that already appended to `2026-12.md` may keep that
+  entry.
+- Rule text updated in `CLAUDE.md` (Rule #0 item 8), `.github/copilot-instructions.md`,
+  `docs/task-management/README.md`, `docs/task-management/LEARNINGS.md` and
+  `docs/task-management/learnings-archive/README.md`. `AGENTS.md:263` only points to
+  Rule #0 item 8 and needed no change.
