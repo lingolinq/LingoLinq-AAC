@@ -1462,6 +1462,21 @@ describe Board, :type => :model do
       b = Board.new(:user => u)
       b.save
       expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
+      # A new board's first save queues this action and then, after commit, builds its button set,
+      # which stores last_tracked; each write is stamped in whole seconds. process_action skips the
+      # job when last_tracked is a later second than the action, so a second boundary between the two
+      # writes would fail this check. Stamp the action with that stored second, the case that must
+      # schedule. Later saves here do not store last_tracked again: the next check uses the real
+      # stamps, and the last one stamps an earlier second on purpose. The example needs that first
+      # build to store last_tracked; if it ever moves out of the save, this fails here, by design.
+      # Before stamping, check the action was queued no earlier than the board was created (the same
+      # save inserts the board first), so an action stamped early still fails here.
+      board = Board.find(b.id)
+      queued_at = RemoteAction.find_by(path: b.global_id, action: 'track_downstream_with_visited').updated_at.to_i
+      expect(queued_at).to be >= board.created_at.to_i
+      last_tracked = board.settings['last_tracked']
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked))
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
@@ -1485,6 +1500,19 @@ describe Board, :type => :model do
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
+      Worker.flush_queues
+
+      # And the skip: an action queued in an earlier second than the board was last tracked schedules
+      # nothing, since the tracking already ran after it.
+      b.instance_variable_set('@track_downstream_boards', true)
+      b.save
+      expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
+      Worker.flush_queues
+      last_tracked = Board.find(b.id).settings['last_tracked']
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked - 1))
+      RemoteAction.process_all
+      expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(false)
     end
   end
   
