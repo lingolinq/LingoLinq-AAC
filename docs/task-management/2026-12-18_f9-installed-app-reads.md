@@ -4,10 +4,12 @@ Measured on a local branch from develop b26df3eac (#1587 merged), since removed.
 `traci/docs/f9-installed-app-findings`.
 
 **Outcome (2026-12-18): F9 closed, change 1 not kept.** Traci's decision after the re-measure below: change 1 reads less
-but does not shorten the sync on the measured data (the wait is the SQLite bridge's queue), it helps no one-person
-sync, and no tester has a large caseload yet. Its saving on a real caseload table is an estimate (12 to 18 s of queue
-work for 10 supervisees of about 1 MB each). Revisit by measuring a large caseload on the emulator when a real
-supervisor with one is coming. The code was not kept (Traci, 2026-12-18): its design, tests and mutations are in
+but did not shorten the sync on the measured data, it helps no one-person sync, and no tester has a large caseload
+yet. The small test table could not show a saving: a whole read of it and a keyed read are both two statements
+(re-measure section). Where the time goes is inferred, not measured (bridge queue or main thread). Its saving on a
+real caseload table is a one-point linear estimate (12 to 18 s for 10 supervisees of about 1 MB each), which this
+log's own numbers put in doubt (Conclusion). Revisit by measuring a large caseload on the emulator, with a picture host that
+answers, when a real supervisor with one is coming. The code was not kept (Traci, 2026-12-18): its design, tests and mutations are in
 "Change 1" below, enough to rebuild it. Part 1, with the browser
 results: [2026-12-17_sync-board-reads.md](./2026-12-17_sync-board-reads.md). Findings: #1371 comment 7280514965.
 
@@ -83,13 +85,37 @@ scan): store, index, ms, rows per call. A sync is started and awaited as the spe
 true)`). Pictures point at the e2e picture host, which nothing answers here, so their downloads fail; that adds
 sync time but no board reads.
 
+Driver, for a rerun (the scripts were scratch files, not committed). `node cdp.js <port> <file>`: fetch
+`http://127.0.0.1:<port>/json`, take the `page` target, open its `webSocketDebuggerUrl` with Node 22's global
+`WebSocket`, send `Runtime.evaluate` with `{expression, awaitPromise: true, returnByValue: true}`, print the value.
+The wrapper evaluated once per page load:
+
+```js
+const d = window.capabilities.dbman, f9 = window.__f9 = { calls: [], pending: 0 };
+const orig = d.find_all_internal;
+d.find_all_internal = function(store, index, key, success, error) {
+  const t0 = performance.now(), rec = { store, index: index || null, keyed: !!(key && key.length), at: Math.round(t0) };
+  const finish = (x) => { rec.ms = Math.round(performance.now() - t0); Object.assign(rec, x); f9.pending--; f9.calls.push(rec); };
+  f9.pending++;
+  return orig.call(this, store, index, key,
+    function(list) { finish({ rows: (list || []).length }); return success.apply(this, arguments); },
+    function() { finish({ err: true }); return error && error.apply(this, arguments); });
+};
+```
+
+A sync: reset `f9.calls`, call `persistence.sync('self', true)`, poll until `persistence.get('syncing')` is false
+and `sync_status` is not `syncing`, then wait for `f9.pending` to reach 0. "Elapsed time with a full board read
+running" is the union of the `[at, at + ms]` intervals of the whole-table board calls. Table size:
+`capabilities.dbman.db.executeSql('SELECT count(*) AS n, sum(length(data)) AS chars FROM board', [], ok, fail)`.
+A rerun also needs a picture host that answers: failed pictures add retry load and stop the end-of-sync settle read.
+
 Signing in starts a sync on its own on the installed app (seen twice): the first measured "sync" waited behind it,
 so the reads below are from syncs started after the device already held the user's boards.
 
 ### `sync_m_core` (production shape), emulator SQLite
 
 Board table after the first sync: 62 rows, 1,009,017 characters of `data` (MEASURED, `SELECT count(*),
-sum(length(data)) FROM board`).
+sum(length(data)) FROM board`). Rates below take 1 character as 1 byte, so "MB" means millions of characters.
 
 | Sync | Full board-table reads (ms each) | Total | Whole sync | Step timeouts |
 |---|---|---|---|---|
@@ -99,7 +125,8 @@ sum(length(data)) FROM board`).
 - MEASURED: one full read of a 1.0 MB production-shaped board table takes 113 to 162 ms on the emulator's SQLite
   path: 112 to 161 ms per MB (each time divided by 1.009 MB). The changed-record scan is a full read on SQLite too
   (`find_all('board', 'changed', true)` has no WHERE: `dbman.js:335-366` only adds one for `id` or `key`).
-- MEASURED: 3 full reads per sync for one person here (2 through `storage.find_all`, 1 changed scan).
+- MEASURED: 3 full reads per sync for one person here (2 through `storage.find_all`, 1 changed scan). These runs
+  had picture errors; a clean sync adds the end-of-sync `settle` read (Change 1, red run), so 4.
 - The whole sync is long because every picture download fails (61 boards report an error), so its share of the sync
   is not meaningful here; the absolute time is what counts.
 - Comparison with the 2026-10-30 rate: 153.7 MB in 107 s is 696 ms per MB, 4.3 to 6.2 times this rate. That table
@@ -137,16 +164,21 @@ sync was waited out (317 s), then two repeat syncs.
   larger tables that wait could approach its limit.
 - ESTIMATED, not measured: a real caseload's table holds every supervisee's boards. With 10 production-shaped
   supervisees of about 1 MB each, the table is about 11 MB; at 112 to 161 ms per MB one read is about 1.2 to 1.8 s,
-  and 13 full reads would add up to about 16 to 23 s of bridge time per sync if their cost scales with size the way
-  a single read does.
+  and 14 full reads (a clean sync: 3, plus 1 per supervisee, plus the changed scan) would add up to about 17 to 25 s
+  of bridge time per sync if their cost scales with size. A one-point linear estimate, and this log's numbers doubt
+  it: a lone read of the 0.33 MB caseload table took 178 to 216 ms (535 to 650 ms per MB), against 112 to 161 ms per
+  MB for the 1.0 MB core table, so fixed costs dominate at these sizes and the large-table cost could be off either
+  way.
 
 ## Conclusion
 
 - One person, production-shaped boards: 3 full reads of about 150 ms each on the emulator (MEASURED), under half a
-  second per sync. Change 1 would save about 0.3 s there. Not worth building for that case alone.
-- A supervisor: one full read per synced supervisee (up to 10) plus 3, and on the installed app they pile up behind
-  each other on the bridge. With a small 0.33 MB table that is already 4.8 s of the sync (MEASURED), and it grows
-  with the table (ESTIMATED above). This is the case change 1 helps: one shared read per sync instead of up to 13.
+  second per sync. (Written before change 1 was designed; superseded by the Outcome: change 1 keeps the first read
+  whole, so it saves nothing for one person.)
+- A supervisor: one full read per synced supervisee (up to 10) plus 3, and on the installed app they wait on the
+  bridge. With a small 0.33 MB table that is already 4.8 s of the sync (MEASURED), and it grows with the table
+  (ESTIMATED above). (Superseded: the re-measure showed the wait is not the reads' size; change 1 still leaves 4
+  whole reads in a clean sync, not one.)
 - The October estimate (2 to 3 s per read for 4 MB) was about 4 to 6 times too high for production-shaped boards:
   its rate came from inline-picture boards.
 - Limits: an emulator on a 24-core host, not a phone; pictures failing throughout; the caseload supervisees are
@@ -170,10 +202,15 @@ with these numbers.
   map of board ids (`1_2`) and keys (`user/key`); the loop uses ids only (`:2908`).
 - (c) Cross-file claims. CONFIRMED: a keyed `find_all('board', ids)` prefixes each id with `board::`
   (`utils/dbman.js:96-111`), matches `ref_id` (`:347`), which a stored board carries as `board::<id>`
-  (`:146-147`, `:501`), and returns rows with the prefix stripped (`:116-117`). On SQLite it is one
-  `WHERE ref_id IN (...)` (indexed, `:866`); an empty list would produce `IN ()`, invalid SQL. On IndexedDB it still
+  (`:146-147`, `:501`), and returns rows with the prefix stripped (`:116-117`). On SQLite it is a
+  size query plus one batch per 4,000,000 characters or 500 ids, each `WHERE ... IN (...)` (`:388-424`; `ref_id` is
+  indexed, `:866`); a whole read of a small table is the same two statements. An empty list would send `IN ()`,
+  which SQLite accepts (sqlite.org/lang_expr.html, checked 2026-12-18; tried on 3.45.1): the empty-list branch saves
+  two statements, it does not avoid an error (corrected after review). On IndexedDB it still
   walks the whole store (`:296-320`), so the browser saves no reading time. CONFIRMED: `fake_dbman`
-  (`tests/helpers/ember_helper.js:248`) matches a one-id list only (string coercion).
+  (`tests/helpers/ember_helper.js:248`) matches a one-id list only (string coercion). So the whole-sync test lists one board for its
+  supervisee, and the multi-id path rests on the real dbman code above; the helper's unit tests use a fake storage
+  that records calls. A rebuild that needs more ids in a whole-sync test must extend `fake_dbman` first.
 
 ## Change 1: proposal
 
@@ -188,7 +225,7 @@ after the re-measure (below): they wait behind all the bridge's traffic, not onl
 - B (rejected): keep the root's whole list in `sync_progress` and reuse it. Holds every board's content for the
   whole sync (the reason `local_boards` keeps only ids, `board_revocation.js:114-116`), and the list goes stale while
   the root's walk stores boards.
-- C, simplest (rejected): run the supervisee reads one at a time. Removes the pile-up but keeps up to 13 whole reads.
+- C, simplest (rejected): run the supervisee reads one at a time. Removes the pile-up but keeps up to 14 whole reads.
 
 Risks: a supervisee row stored between the root's read and its keyed read is now seen (fresher than before; no
 behaviour depends on missing it). The 500 cap stays under SQLite's oldest variable limit (999). Browser cost is
@@ -219,24 +256,31 @@ signed in, the same 44-row table), two repeat syncs.
 | fix, run 2 | 3 (288 to 308 ms) | 12 keyed (2 rows each) | 3,824 to 4,213 ms | 10.7 s | 407.8 s |
 
 - MEASURED: the fix does what it says: the supervisee syncs read 22 to 24 rows in all instead of 10 whole tables.
-- MEASURED, and it corrects the diagnosis above: a keyed read of 1 or 2 rows waits as long (about 4 s) as a whole-table
-  read did. The wait is the bridge's queue, busy with every other statement the supervisee syncs send at that moment,
-  not the reading itself. "The reads wait on each other" was wrong: they wait behind everything. On this small table
+- MEASURED, and it corrects the diagnosis above: a keyed read of 1 or 2 rows took about as long (1 to 4 s, mostly
+  about 4 s) as a whole-table read did. INFERRED, not separated: that time is waiting, either in the bridge's queue
+  or on the main thread. The wrapper times call to callback; the shell's bridge (`lingolinq_mobile` 90b04fd,
+  `www/sqlite_bridge.js:128-150`) runs each success callback, where dbman parses the rows, inside the queue slot,
+  and dbman adds a `setTimeout(0)` (`dbman.js:368-370`). No count of queued statements and no main-thread lag were
+  taken. Next time wrap `dbman.db.executeSql` (queued, ran, called back) and add a main-thread lag probe.
+- The test could not show a saving: on a 0.33 MB table a whole read and a keyed read are both a size query plus
+  one batch, so change 1 removed no statements, only about 330 KB of transfer and parsing per read. On this table
   the fix shows no gain in elapsed time.
-- NOT like-for-like: after the reinstall the sync covered all 12 supervisees (rows for `sync_m_case_11` and `_12`
+- NOT like-for-like: every run retried pictures that cannot load, and after the reinstall the sync covered all 12
+  supervisees (rows for `sync_m_case_11` and `_12`
   appeared, 44 to 52 rows; errors 43 to 51 are their pictures). This matches the follow-up below: on a device synced
   before, the full-list refetch can land before the sync. Not caused by the fix: no duplicate rows, and the new rows
   are exactly those two users' boards.
-- What the fix still saves (ESTIMATED, not measured): each whole read is real work in that queue, 112 to 161 ms per
-  MB. With a real caseload's table (about 11 MB) ten supervisee reads would add about 12 to 18 s of queue work; keyed
-  reads add almost none. Measuring that needs a large-caseload table on the device.
+- What the fix still saves (ESTIMATED, not measured): with a real caseload's table (about 11 MB, 3 batches) a whole
+  read is several statements and real work; at 112 to 161 ms per MB, ten supervisee reads would add about 12 to 18 s,
+  keyed reads almost none. A one-point linear estimate (see the caseload estimate above). Measuring that needs a large-caseload table on the device.
 - Stopped here (Rule 0.13): two wrong calls in this session (the test's read count, corrected before the fix; the
   cause of the wait). Decision for Traci: ship the fix as a work-saving change with the estimate, measure with a large
   caseload first, or drop it.
 
 ## Follow-up (not F9): supervisees after the tenth, adversarial review (2026-12-18)
 
-Reviewed by the `adversary` agent at 81b7726c4; the main citations checked by me (marked).
+Reviewed by the `adversary` agent at 81b7726c4 (a commit on the removed measurement branch, not on GitHub; its
+app code is develop b26df3eac); the main citations checked by me (marked).
 
 - Verdict: holds with limits. Supervisees 11 and up are synced only when the client's full-list refetch has finished
   and no user save has run since; nothing tells the person when they are skipped.
@@ -247,8 +291,11 @@ Reviewed by the `adversary` agent at 81b7726c4; the main citations checked by me
   (`ever_synced`, `persistence.js:3478-3481`).
 - OBSERVED 2026-12-18 after the fix's reinstall: a cold start on the synced device synced all 12 (rows for
   `sync_m_case_11` and `_12` appeared), as the review predicted; fresh devices synced 10.
-- PLAUSIBLE (review, not run): a save puts `supervisees` back to the server's 10 (ember-data `didCommit`), and the
-  observer does not fire again in that session; both measured runs were on fresh devices, so that save ran first.
+- PLAUSIBLE (review, not run): a save puts `supervisees` back to the server's 10 (ember-data `didCommit`); both
+  measured fresh-device runs had that first-sync save. Other paths can reset or refetch it too: `sync_user` reloads
+  the user when it is not fresh (`persistence.js:3458`), and the refetch guard compares `all_connections.stamp`
+  (`models/user.js:821`) while only `all_connections.sync_stamp` is set (`:822`), so the observer refetches on every
+  `sync_stamp` change (CONFIRMED in code, 2026-12-18; an earlier note here said it did not fire again).
 - CONFIRMED (checked): supervisee boards do not arrive another way: `board_revisions` starts from the supervisor's
   own home, sidebar and (if set) starred boards (`app/controllers/api/users_controller.rb:788-794`).
 - Inherited from upstream (cap in the first public commit; the refetch added upstream for the UI, never for sync).
@@ -260,9 +307,10 @@ Reviewed by the `adversary` agent at 81b7726c4; the main citations checked by me
 Issue draft. Title: Supervisor sync skips communicators after the 10th (no offline boards, no warning). Body: a
 supervisor's sync walks `user.supervisees` (`app/frontend/app/services/persistence.js:2594`); the user JSON caps it
 at 10 by user name (`lib/json_api/user.rb:270`); the full-list refetch (`app/frontend/app/models/user.js:849-853`) is
-not awaited and a user save can reset the list. Seen 2026-12-18: 12 linked, 10 synced (emulator and browser).
-Communicators 11 and up get no offline boards and Sync Details reports success. Fix: sync from the full list, keep
-it through saves, limit concurrent supervisee syncs; a failing test with 12 supervisees first.
+not awaited, and a user save or reload can reset the list (its guard also compares `all_connections.stamp`,
+which nothing sets, `user.js:821-822`). Seen 2026-12-18: 12 linked, 10 synced (emulator and browser).
+Communicators 11 and up get no offline boards and Sync Details reports success. Fix: sync from the full list whatever
+reloads or saves happen, limit concurrent supervisee syncs; a failing test with 12 supervisees first.
 
 ## Log
 
@@ -272,3 +320,4 @@ it through saves, limit concurrent supervisee syncs; a failing test with 12 supe
 - 2026-12-18: change 1 built, tests red then green, four mutants caught; emulator re-measure: reads keyed as intended, no elapsed gain on the small table (wait is the bridge queue); adversarial review of the supervisee cap recorded; stopped for Traci's decision.
 - 2026-12-18: Traci: park change 1, close F9 with the findings. Log and lessons moved to a docs-only branch.
 - 2026-12-18: Traci: remove the change 1 branch rather than park it; the code was not kept.
+- 2026-12-19: #1601 reviews: Codex clean on f62d08a; senior-dev pass approve with fixes (2 Medium, 5 Low); adversarial pass ship with conditions (3 Medium, 3 Low; 38 of 39 citations confirmed, the `IN ()` claim wrong). Every finding checked against the code and fixed here: superseded Conclusion lines marked, the queue diagnosis relabelled INFERRED, the small-table test's blindness stated, the linear estimate doubted, 14 reads not 13, the cap's other reset paths, the driver written down.
