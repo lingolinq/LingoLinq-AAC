@@ -7557,12 +7557,13 @@ describe("persistence-sync", function() {
         if(chunk.answered) { return; }
         chunk.answered = true;
         state.in_flight--;
-        chunk.resolve(chunk.ids.map(board_for));
+        var ids = opts.answer_ids ? opts.answer_ids(state.chunks.indexOf(chunk), chunk.ids) : chunk.ids; // a chunk may leave out boards (opts.answer_ids)
+        chunk.resolve(ids.map(board_for));
       };
       state.answer = function(i) { answer_chunk(state.chunks[i]); }; // called inside runs, which wraps it in a run loop
       stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
       chainPersistenceAjax(function(url, ajax_opts) {
-        if(url == '/api/v1/users/1340/board_revisions') { return RSVP.resolve({revisions: revisions, revoked_ids: []}); }
+        if(url == '/api/v1/users/1340/board_revisions') { state.revisions_asked = (state.revisions_asked || 0) + 1; if(opts.on_revisions) { opts.on_revisions(); } return RSVP.resolve({revisions: revisions, revoked_ids: []}); } // opts.on_revisions: something pressed while the device's boards are read, before any chunk
         if(url.indexOf('/api/v1/users/1340/boards?ids=') === 0) {
           var chunk = { url: url, opts: ajax_opts || {}, ids: url.split('ids=')[1].split(',') };
           state.chunks.push(chunk);
@@ -7648,16 +7649,20 @@ describe("persistence-sync", function() {
         waitsFor(function() { return state.chunks.length === 1; }, 5000);
         runs(function() {
           state.answer(0);
-          var until = Date.now() + 300;
-          waitsFor(function() { return Date.now() >= until; });
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
           runs(function() {
-            expect([state.chunks.length, state.held.length > 0].join(' ')).toEqual('2 true'); // chunks asked for, saves still held
+            expect(state.held.length > 0).toEqual(true); // chunk 2 was asked for while chunk 1's saves were still held
             state.answer(1);
             waitsFor(function() { return state.chunks.length === 3; }, 5000);
             runs(function() {
               state.answer(2);
-              waitsFor(function() { state.release_saves(); return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
-              runs(function() { endWholeSync(); });
+              // R5: a save that never finishes holds back neither the batch step nor the walk (it reads `lookups`).
+              waitsFor(function() { var progress = (persistenceTarget() || persistence).get('sync_progress'); return !!(progress && progress.progress_for && progress.progress_for['1340']); }, 5000);
+              runs(function() {
+                expect(state.held.length > 0).toEqual(true); // the walk started with saves still held
+                waitsFor(function() { state.release_saves(); return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+                runs(function() { endWholeSync(); });
+              });
             });
           });
         });
@@ -7748,6 +7753,72 @@ describe("persistence-sync", function() {
                 endWholeSync();
               });
             });
+          });
+        });
+      });
+    });
+
+    // R5: a chunk answer may leave out boards (the server answers only boards the person can view) or be empty: the
+    // batch step still goes on to the next chunk.
+    it("goes on to the next chunk when a chunk's answer leaves out a board", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return i === 0 ? ids.slice(1) : ids; }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.home_requests, homeStatus()].join(' ')).toEqual('3 0 downloaded'); // chunks asked for, home fetched on its own, home status
+          endWholeSync();
+        });
+      });
+    });
+    it("goes on to the next chunk when a chunk's answer is empty", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return i === 0 ? [] : ids; }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, homeStatus()].join(' ')).toEqual('3 downloaded'); // chunks asked for, home status
+          endWholeSync();
+        });
+      });
+    });
+    // A board the answer leaves out is fetched by the walk when the walk reaches it (here the home board, last chunk).
+    it("leaves a board a chunk's answer left out to the walk", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return ids.filter(function(id) { return id !== '1_145'; }); }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.home_requests, homeStatus()].join(' ')).toEqual('3 1 downloaded'); // chunks asked for, home fetched on its own, home status
+          endWholeSync();
+        });
+      });
+    });
+
+    // Cancel pressed while the device's boards are read, before the first chunk: nothing else checks the sync between
+    // the revisions answer and the first request, so the check at the start of each batch step must stop it.
+    it("asks for no chunk when Cancel is pressed before the batch download starts", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, on_revisions: function() { (persistenceTarget() || persistence).cancel_sync(); }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+        runs(function() {
+          expect([state.revisions_asked, state.chunks.length].join(' ')).toEqual('1 0'); // revisions asked for, chunks asked for
+          endWholeSync();
+        });
+      });
+    });
+
+    // Try now, then Cancel, with a chunk in flight: Try now must leave the Cancel waker in place, so Cancel still ends
+    // the sync at once.
+    it("still ends the sync at once when Cancel follows Try now while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          wake_parked((persistenceTarget() || persistence).get('sync_progress'));
+          (persistenceTarget() || persistence).cancel_sync();
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000);
+          runs(function() {
+            expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync ended, chunks asked for
+            state.answer(0);
+            endWholeSync();
           });
         });
       });
