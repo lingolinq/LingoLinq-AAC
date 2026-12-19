@@ -118,6 +118,9 @@ QUnit.module('Acceptance | Speak Mode sidebar and language links act on their it
     var spanish = Array.prototype.find.call(links, function(a) { return a.textContent.trim() === 'Spanish'; });
     assert.ok(spanish, 'the language menu rendered with Spanish');
     var original = app_state.get('label_locale');
+    var stashes = this.owner.lookup('service:stashes');
+    var stash_keys = ['label_locale', 'vocalization_locale', 'override_label_locale', 'override_vocalization_locale'];
+    var stashed = stash_keys.map(function(k) { return stashes.get(k); });
     try {
       if(spanish) { await click(spanish); }
       assert.strictEqual(app_state.get('label_locale'), 'es', 'the board shows in Spanish');
@@ -126,6 +129,7 @@ QUnit.module('Acceptance | Speak Mode sidebar and language links act on their it
     } finally {
       app_state.set('label_locale', original);
       app_state.set('vocalization_locale', original);
+      stash_keys.forEach(function(k, i) { stashes.persist(k, stashed[i]); });
     }
   });
 });
