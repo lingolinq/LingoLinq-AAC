@@ -53,6 +53,21 @@ adversarially review the findings and the fixes.
   harness (board-detail is the only board page that settles under Mirage; visiting `/tester/board/empty` timed out at
   60 s). Stopped there (Rule 0.13); how to test `set_locale` is a question for Traci.
 
+## Traci's decisions (2026-12-19)
+
+- The language menu: replace the acceptance test with a narrower one (the action with the menu's argument), and say
+  plainly that the template binding itself is not exercised by it.
+- The 92 other `href="#"` links: investigate before changing ("large fixes like this usually break things").
+
+## 92-link investigation: stopped, not concluded (Rule 0.13)
+
+- Goal: first prove or disprove on dev that following "#" cancels a page change (the review's High claim is from source
+  and a scratch page, not the app); only then decide whether any of the 92 need the fix.
+- Four dev probes (~/lingolinq-handoff/2026-12-19-dev-check-1032/step.js, mouse and touch) missed their targets: the
+  logo (`a.nav-header__logo-link`) and Back (`#normal_mode a.btn`) are not shown on the Basic board page, and the
+  Exit Boards selector did not match. No result either way. Next: list which of the 92 links render on which pages,
+  then probe one that does render (with a popstate counter), before any code change.
+
 ## Plan
 
 - A: restore the arguments; test through the real application template.
