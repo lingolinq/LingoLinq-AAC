@@ -57,6 +57,12 @@ does not run after start-up.
 Not in this PR: a per-device gate across supervisee syncs (R6): deferred until measured after this and the
 server-side fixes.
 
+Risks (the second added after the adversarial review): the walk and a Cancel now wait for each chunk in turn. The
+walk starts after the last chunk: worst case 4 x 30 s for 76 to 99 stale boards, where the old code started it after
+chunk 1 and ran it alongside the rest (while also fetching those boards one by one). A Cancel during chunks 2 to 4
+waits for the chunk in flight (up to 30 s). Total sync time before and after is not measured; follow-up: time one sync
+with 76 to 99 stale boards on dev, and if needed end the batch on cancel without waiting for the chunk in flight.
+
 Risks: a slow network that needs more than 30 s for one chunk now falls back to the walk instead of retrying
 (old: up to 48 s across three tries, each rebuilt by the server). Supervisor syncs: unchanged apart from the above.
 
@@ -87,4 +93,12 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   `node_modules` links the main checkout's also runs the main checkout's `eslint-plugin-lingolinq`, which scans the
   main checkout's templates and reports false `no-orphaned-action` findings; linked this worktree's plugin instead.
   Gate: new=0.
+- 2026-12-18: adversarial review of the fix (6bd699fde): ship, three Lows, each re-checked in the code:
+  (1) a throw while pushing a chunk's boards left the batch step, and so the sync, waiting (the single `next_batch`
+  after the loop was skipped; the old code went on from the saves of the boards before it). Fixed: a rejection
+  handler chained on the same line ends the batch step like a failed request; red test first ("finishes the sync
+  when pushing a board from a chunk throws", red as an unhandled `push failed`). (2) the slower walk and Cancel,
+  added to Risks above. (3) the newer-sync part of the guard had no test; added one and falsified it by removing
+  that clause. A test that cleared `sync_progress` while the sync was still running hung the sync: that state
+  happens only after a sync has already failed, so the test was dropped.
 
