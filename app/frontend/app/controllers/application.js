@@ -1275,7 +1275,7 @@ export default Controller.extend({
       }
     },
     editBoardDetails: function() {
-      if(!this.appState.get('edit_mode')) { return; }
+      if(!this.appState.get('edit_mode') || basic_save_pending(this)) { return; }
       modal.open('edit-board-details', {board: this.get('board.model')});
     },
     toggle_sticky_board: function() {
@@ -1411,7 +1411,7 @@ export default Controller.extend({
       this.get('board').saveButtonChanges();
     },
     resetBoard: function() {
-      if(!this || !this.get) { return; }
+      if(!this || !this.get || basic_save_pending(this)) { return; }
       this.toggleMode('edit');
       var board = this.get('board');
       if(!board) { return; }
@@ -1424,10 +1424,10 @@ export default Controller.extend({
       }
     },
     undoEdit: function() {
-      editManager.undo();
+      if(!basic_save_pending(this)) { editManager.undo(); }
     },
     redoEdit: function() {
-      editManager.redo();
+      if(!basic_save_pending(this)) { editManager.redo(); }
     },
     modifyGrid: function(action, type, location) {
       if(location == 'top' || location == 'left') {
@@ -2631,3 +2631,11 @@ import { set_word_prediction } from '../utils/word_prediction_pref';
 
 import { same_person } from '../utils/backend_user_id';
 import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
+
+// A Basic-page Save is with the server (controllers/board/index.js start_basic_save sets board_saving). The toolbar
+// actions that change the board in edit mode wait for it: resetBoard, undoEdit, redoEdit and editBoardDetails. The
+// saving overlay stops only the pointer; the keyboard still reaches these buttons. Defined at the end of the file so
+// the line numbers above, which .eslint-todo anchors, do not move.
+function basic_save_pending(controller) {
+  return !!controller.get('board.board_saving');
+}

@@ -1457,12 +1457,7 @@
            is deferred until save + fetch resolve, so the user never
            sees a half-rendered speak-mode view during the save. --}}
       {{#if this.board_saving}}
-        <div class="md-board-detail-loading md-board-detail-loading--overlay" role="status" aria-live="polite">
-          <div class="md-board-detail-loading__card">
-            <div class="md-board-detail-loading__spinner"></div>
-            <span class="md-board-detail-loading__text">{{t "Saving Changes..." key="board_detail_saving_changes"}}</span>
-          </div>
-        </div>
+        <BoardSavingOverlay />
       {{/if}}
 
       {{!-- Board Title --}}
