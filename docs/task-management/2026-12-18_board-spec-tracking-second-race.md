@@ -123,7 +123,24 @@ mutants above), and that the cause is #1544. Both were checked and fixed: only s
 - The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
   passed together (377 examples, 0 failures, 3 pending).
 
+## Review from the Levels session (head `f3e53a907`)
+
+Five findings; four were already handled by later commits (CI on the new head, the Rule 0.14 approval,
+the ordering check). New:
+
+- #1592 merged on 2026-12-19 as `2c71c17f5`, so there is nothing to re-run (Follow-up below).
+- Pre-existing gap: nothing tested the guard's skip branch (`remote_action.rb:109-110`); a guard that
+  always schedules passed every example. Added a final step: save again, stamp the queued action one
+  second before the stored `last_tracked`, process, and expect `scheduled_for?` to be false. It first
+  checks the save queued exactly one action and that `last_tracked` is stored, so it cannot pass on
+  nothing.
+- Verified, each mutant reverted after: the guard always scheduling and a looser `<=` guard now fail at
+  the new step (both passed before); the guard never scheduling and a stricter guard still fail at step 1.
+  Sanity: stamping the skip step at `last_tracked` itself (which must schedule) fails the new step.
+  The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
+  passed together (377 examples, 0 failures, 3 pending).
+
 ## Follow-up
 
-Do not re-run #1592's old failed job (run 50375644040): a GitHub re-run reuses that run's commit,
-which does not have this fix. #1592 has since been pushed (`32a188621`) and its rspec passed there.
+Nothing to re-run for #1592: it merged on 2026-12-19 as `2c71c17f5`. Its old failed job (run
+50375644040) must not be re-run in any case, since a GitHub re-run reuses that run's commit.

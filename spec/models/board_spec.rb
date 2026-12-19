@@ -1498,6 +1498,19 @@ describe Board, :type => :model do
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
+      Worker.flush_queues
+
+      # And the skip: an action queued in an earlier second than the board was last tracked schedules
+      # nothing, since the tracking already ran after it.
+      b.instance_variable_set('@track_downstream_boards', true)
+      b.save
+      expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
+      Worker.flush_queues
+      last_tracked = Board.find(b.id).settings['last_tracked']
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked - 1))
+      RemoteAction.process_all
+      expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(false)
     end
   end
   
