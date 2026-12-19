@@ -1,0 +1,73 @@
+# P18 PR B: sync batch download, one chunk at a time (2026-12-18)
+
+Part of P18 (web memory). Plan, plan review (R4, R5, R6, R8) and measurements are in
+`2026-12-18_p18-web-memory-app-fixes.md` (PR #1597). Tracking issue for the non-code parts: #1599.
+
+LEARNINGS consulted: grep for `batch`, `next_batch`, `track_eventual_write`, `timeout`, `attempt` in `LEARNINGS.md`
+and `learnings-archive/`; the relevant entry is the #1450 review (M1) where the batch resolved on the first save
+of its last chunk, fixed by `track_eventual_write` (test "does not report the result before a board saved by the
+batch download is on the device").
+
+## Fact sheet
+
+(a) Where is it read
+
+- CONFIRMED `services/persistence.js:2953-2991`: `next_batch` takes 25 ids, GETs `users/<id>/boards?ids=`, pushes
+  each board to the store, sets `lookups[id]`, then starts a tracked save per board whose success AND failure
+  handlers each call `next_batch()`. So one answered chunk of 25 calls `next_batch` 25 times: the 1st starts chunk
+  2, the 2nd starts chunk 3, later calls find `ids_left` empty and call `batch_resolve`. Up to 3 more chunks run at
+  once, and the batch step resolves while they are still in flight.
+- CONFIRMED: the walk reads boards from `lookups` (`board_lookup`, `:2731` onward), which are set when the board is
+  pushed, not when its save ends. The sync's result already waits for the saves (`track_eventual_write`,
+  `utils/sync_write_drain.js`). So the next chunk can start when the answer is pushed (plan review R5).
+- CONFIRMED `utils/extras.js:185-190`: with no `timeout`, a GET gets 8 s on attempt 1 and 20 s after;
+  `:362` retries a timed-out GET while `attempt <= 2`. The options are copied into `original_options` at
+  `:179-182`, before the default timeout is set, so an explicit `timeout` is copied into retries and
+  `attempt: 3` turns retries off. The server keeps building an abandoned answer (Rack::Timeout ends it at 16 s),
+  so an 8-16 s build is built twice or three times.
+
+(b) Shapes
+
+- `need_fresh_ids`: 1 to 99 ids (batching only below 100, `:2945`): 1 to 4 chunks.
+- A chunk answer: a full list, a partial list (boards the person cannot view are left out), an empty list, or an
+  error (any error ends batching and the walk takes over, `:2981-2985`).
+- A save: succeeds, fails, or is slow; never blocks the walk (it reads `lookups`).
+- Sync state between chunks: running, cancelled (`sync_progress.canceled`), or replaced by a newer sync
+  (`sync_progress.sync_id` differs); the same check as `board_lookup` `:2733`.
+
+(c) Cross-file claims
+
+- CONFIRMED `utils/persistence.js:4569-4603`: the module's export forwards every property the service has to
+  `window.persistence`. The older copy of this loop (`utils/persistence.js:2981-3010`) runs only when
+  `window.persistence` has no `sync`, i.e. the early placeholder (`:32`) before the service's `init` sets
+  `window.persistence = this` (`services/persistence.js:124`). Decision (R8): leave that copy unchanged; it is not
+  reached by a sync after the app has started, and changing it adds risk without a path to test.
+
+## Proposal
+
+Candidate 1 (chosen): fix in place in `services/persistence.js`.
+- Advance once per chunk, after the answer is pushed and the saves are started (not per save).
+- At the top of each step, stop (resolve to the walk) if the sync was cancelled or replaced.
+- Call with `{type: 'GET', timeout: 30000, attempt: 3}`: one try of up to 30 s, no client retry; a failure falls
+  back to the walk, which already retries with back-off (plan review R4).
+
+Candidate 2 (rejected): move the loop to a shared helper used by both copies. More moving parts for a copy that
+does not run after start-up.
+
+Not in this PR: a per-device gate across supervisee syncs (R6): deferred until measured after this and the
+server-side fixes.
+
+Risks: a slow network that needs more than 30 s for one chunk now falls back to the walk instead of retrying
+(old: up to 48 s across three tries, each rebuilt by the server). Supervisor syncs: unchanged apart from the above.
+
+Tests (red first, `tests/utils/persistence-sync-test.js`):
+- two chunks are never requested at once; mutant: advance per save.
+- the batch step waits for the last chunk (the home board in the last chunk is not fetched on its own); mutant:
+  resolve when no ids are left.
+- the request asks for one 30 s try; mutant: drop `timeout` or `attempt`.
+- a slow save does not hold back the next chunk; mutant: advance after the saves.
+- a cancel between chunks requests no further chunk; mutant: drop the check.
+
+## Log
+
+- 2026-12-18: fact sheet and proposal.
