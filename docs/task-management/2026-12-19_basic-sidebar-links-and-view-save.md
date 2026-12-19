@@ -68,6 +68,22 @@ adversarially review the findings and the fixes.
   Exit Boards selector did not match. No result either way. Next: list which of the 92 links render on which pages,
   then probe one that does render (with a popstate counter), before any code change.
 
+## Fix (`35ed7a127`)
+
+- `controllers/application.js`: `ctrlActionPrevent`, the controller's `ctrlAction` plus `preventDefault`, on the line
+  that closes `ctrlAction` so the line-anchored lint rows do not move. The global `ctrlAction` is unchanged (152 uses).
+- `templates/application.hbs`: the four links use it, with their arguments back: language menu `set_locale loc.locale`,
+  sidebar alert, sidebar special `board`, sidebar board `jump board.key "sidebar" board`.
+- Tests (`tests/acceptance/basic-sidebar-links-test.js`): red on develop for the right reasons (jump to "sidebar", no
+  item, no handler); green with the fix. The language test calls the handler directly (Traci's OK): it does not check
+  the template line. Lint warnings in the new file fixed by restructuring, no assertion removed.
+- Runs: the new file 3/3, Speak Mode sidebar (Light/Dark) 2/2, `sidebar` 77/77, `Controller | application` 58/58,
+  `locale` 49/49, `jump_to_board` 10/10. `lint:hbs` clean; `lint:js:ci` new=10, all in files this branch does not
+  touch (main-checkout artifacts: copy-board, device-settings, import-from-json-bundle x8).
+- Mutants: (1) the board dropped from jump and special, the language from the menu: tests 1 and 2 failed (home lock,
+  item); test 3 passed, the known gap. (2) `preventDefault` removed from the helper: all three failed on "does not
+  follow #". Tree clean after each.
+
 ## Plan
 
 - A: restore the arguments; test through the real application template.
