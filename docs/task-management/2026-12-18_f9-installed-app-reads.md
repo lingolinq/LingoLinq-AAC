@@ -149,8 +149,8 @@ sync was waited out (317 s), then two repeat syncs.
 
 - MEASURED (repeat 2 timeline): the main user's two reads and the changed scan take about 200 ms each, as one read
   of this table should. Then the 10 supervisee syncs start their reads within 1.25 s of each other (7.6 s to 8.8 s
-  into the sync) and each takes 2.7 to 3.0 s: they wait on each other, since the SQLite bridge runs one statement at
-  a time and the parsing runs on the one main thread. Together the ten span about 4.2 s, more than ten reads one
+  into the sync) and each takes 2.7 to 3.0 s. (Why they wait is INFERRED, not measured: the bridge's one-at-a-time
+  queue or the main thread; see the re-measure.) Together the ten span about 4.2 s, more than ten reads one
   after another would take (about 2 s at 200 ms each). Counting all full board reads, 4.8 s of the sync's elapsed
   time had one running.
 - MEASURED: no step timed out and no warnings; 43 errors are the pictures nothing answers.
@@ -206,7 +206,7 @@ with these numbers.
   size query plus one batch per 4,000,000 characters or 500 ids, each `WHERE ... IN (...)` (`:388-424`; `ref_id` is
   indexed, `:866`); a whole read of a small table is the same two statements. An empty list would send `IN ()`,
   which SQLite accepts (sqlite.org/lang_expr.html, checked 2026-12-18; tried on 3.45.1): the empty-list branch saves
-  two statements, it does not avoid an error (corrected after review). On IndexedDB it still
+  one statement (the size query finds no rows, so no batch runs), it does not avoid an error (corrected after review). On IndexedDB it still
   walks the whole store (`:296-320`), so the browser saves no reading time. CONFIRMED: `fake_dbman`
   (`tests/helpers/ember_helper.js:248`) matches a one-id list only (string coercion). So the whole-sync test lists one board for its
   supervisee, and the multi-id path rests on the real dbman code above; the helper's unit tests use a fake storage
@@ -216,7 +216,8 @@ with these numbers.
 
 Diagnosis: on the installed app, each supervisee's `sync_boards` re-reads the whole board table to compare that
 supervisee's listed boards, and the reads pile up on the one-statement-at-a-time bridge (measured above). Corrected
-after the re-measure (below): they wait behind all the bridge's traffic, not only each other.
+after the re-measure (below): a 1-row read waits as long, so the wait is not the reads' size; whether it is the
+bridge's queue or the main thread is INFERRED, not separated.
 
 - A (chosen): once this sync has read the whole table (`device_boards` set), a later `sync_boards` reads only the
   rows its revisions list names, by id; none listed, no read; over 500 ids, the whole table as now. The first read
@@ -291,11 +292,15 @@ app code is develop b26df3eac); the main citations checked by me (marked).
   (`ever_synced`, `persistence.js:3478-3481`).
 - OBSERVED 2026-12-18 after the fix's reinstall: a cold start on the synced device synced all 12 (rows for
   `sync_m_case_11` and `_12` appeared), as the review predicted; fresh devices synced 10.
-- PLAUSIBLE (review, not run): a save puts `supervisees` back to the server's 10 (ember-data `didCommit`); both
-  measured fresh-device runs had that first-sync save. Other paths can reset or refetch it too: `sync_user` reloads
-  the user when it is not fresh (`persistence.js:3458`), and the refetch guard compares `all_connections.stamp`
-  (`models/user.js:821`) while only `all_connections.sync_stamp` is set (`:822`), so the observer refetches on every
-  `sync_stamp` change (CONFIRMED in code, 2026-12-18; an earlier note here said it did not fire again).
+- CONFIRMED in code, not run: a save puts `supervisees` back to the server's 10 (ember-data 5.3 commits the
+  server's answer over local values, `@ember-data/json-api/dist/index.js:1631-1638`); both measured fresh-device runs
+  had the first-sync `ever_synced` save. A reload does not: it keeps a locally set value unless the server sends the
+  same one (`:3011-3013`, `:2826`; local values are read first, `:1916`). The observer does not fire again until
+  `sync_stamp` changes, and that save does not change it (only `save_with_sync` does, `app/models/user.rb:2435`,
+  e.g. when a supervisee is linked, `app/models/concerns/supervising.rb:553`). Side note, no effect: the refetch guard
+  compares `all_connections.stamp` (`models/user.js:821`) while `:822` sets `all_connections.sync_stamp`, but the
+  observer only runs on a `sync_stamp` change, when a correct guard would refetch too. (A first round of review
+  fixes said a reload resets the list and the guard refetches every time; both were wrong and are withdrawn.)
 - CONFIRMED (checked): supervisee boards do not arrive another way: `board_revisions` starts from the supervisor's
   own home, sidebar and (if set) starred boards (`app/controllers/api/users_controller.rb:788-794`).
 - Inherited from upstream (cap in the first public commit; the refetch added upstream for the UI, never for sync).
@@ -307,10 +312,9 @@ app code is develop b26df3eac); the main citations checked by me (marked).
 Issue draft. Title: Supervisor sync skips communicators after the 10th (no offline boards, no warning). Body: a
 supervisor's sync walks `user.supervisees` (`app/frontend/app/services/persistence.js:2594`); the user JSON caps it
 at 10 by user name (`lib/json_api/user.rb:270`); the full-list refetch (`app/frontend/app/models/user.js:849-853`) is
-not awaited, and a user save or reload can reset the list (its guard also compares `all_connections.stamp`,
-which nothing sets, `user.js:821-822`). Seen 2026-12-18: 12 linked, 10 synced (emulator and browser).
-Communicators 11 and up get no offline boards and Sync Details reports success. Fix: sync from the full list whatever
-reloads or saves happen, limit concurrent supervisee syncs; a failing test with 12 supervisees first.
+not awaited, and a user save puts the list back to 10 until the next `sync_stamp` change. Seen 2026-12-18: 12 linked, 10 synced (emulator and browser).
+Communicators 11 and up get no offline boards and Sync Details reports success. Fix: sync from the full list, also after
+a save, limit concurrent supervisee syncs; a failing test with 12 supervisees first.
 
 ## Log
 
@@ -321,3 +325,4 @@ reloads or saves happen, limit concurrent supervisee syncs; a failing test with 
 - 2026-12-18: Traci: park change 1, close F9 with the findings. Log and lessons moved to a docs-only branch.
 - 2026-12-18: Traci: remove the change 1 branch rather than park it; the code was not kept.
 - 2026-12-19: #1601 reviews: Codex clean on f62d08a; senior-dev pass approve with fixes (2 Medium, 5 Low); adversarial pass ship with conditions (3 Medium, 3 Low; 38 of 39 citations confirmed, the `IN ()` claim wrong). Every finding checked against the code and fixed here: superseded Conclusion lines marked, the queue diagnosis relabelled INFERRED, the small-table test's blindness stated, the linear estimate doubted, 14 reads not 13, the cap's other reset paths, the driver written down.
+- 2026-12-19: adversarial review of the review fixes: the F3 fix was wrong (a reload keeps the list; the guard mismatch has no effect); withdrawn, save-only reset restored. Two Low fixes (queue diagnosis relabelled in the proposal and caseload bullet; an empty list saves one statement).
