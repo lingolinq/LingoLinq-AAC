@@ -151,6 +151,24 @@ The issue's own line numbers (2026-09-20) are stale; the table above is current.
   board-alt 15/15, #1032 23/23, trial-bar 27/27, board_picker_landing 12/12. Mutant (route clear removed, helper ignores
   the trial): exactly the 3 aimed tests failed; tree clean after. Not tested: both template sites calling the helper.
 
+## Sixth adversarial review (`21235bac6`)
+
+- Medium, CONFIRMED: the board sidebar (and swiping between its boards) opens another root board without leaving
+  `user.board-alt`, so the route exit did not run: on the tried board, Speak Mode, a sidebar board, then out of Speak
+  Mode showed the trial bar on that unrelated board. `app-state.js#jump_to_board` now ends the trial on a `sidebar` or
+  `swipe` jump (the same branch that records `last_root`); a folder jump keeps it.
+- Low, CONFIRMED: the route exit would end the trial on every slow folder hop if Basic ever gets a loading page (Modern
+  hit this: loading page 2026-09-13, exception 2026-11-15). `deactivate` now spares `user.board-alt_loading`, as Modern
+  does. Tested by calling `deactivate` with that transition.
+- Low, CONFIRMED: nothing rendered the shared gate. New render test follows the trial, the board and the home answer.
+- Low, CONFIRMED, intended: any trip off the Basic board page (picker, Profile, Back) now ends the trial, as Modern's.
+  Stated in the PR body.
+- Red tests first for the sidebar (`510caadbd`), fix `a3abe04ec`. Runs: trial ends 3/3, sidebar 3/3,
+  basic-offers-set-home 4/4, basic-try-home 3/3, jump_to_board 10/10, freshness wiring 3/3, board-alt 15/15, #1032
+  23/23, trial-bar 27/27, board_picker_landing 12/12. Mutants (sidebar clear removed, loading guard removed, helper
+  ignoring the trial): exactly the 5 aimed tests failed; tree clean after. Still not tested: that both template sites
+  call the helper (the application template is not rendered in tests).
+
 ## Open
 
 - Post `setting_up_your_board_wait` on #1525 with Traci's OK.
