@@ -3054,7 +3054,7 @@
   "welcome_message_not_public": "如果您希望其他人能夠看到您的個人資料並輕鬆找到您的公開溝通板，請點擊左側的“個人資料”並公開您的帳戶。 [[ If you want others to be able to see your profile and easily find your public board then hit 'profile' on the left and make your account public.",
   "some_starting_boards": "您尚未選擇主圖板。這裡有一些您可能喜歡的預製板。或者您可以隨時創建自己的！如果您喜歡，只需打開它並點擊“設為首頁”即可。 [[ You haven't selected a home board yet. Here's a few pre-built boards that you may like. Or you can always create your own! If you like one, just open it and hit 'Set as Home'.",
   "help_me_choose": "幫我選 [[ Help me Choose",
-  "no_home_board_set": "無家板組 [[ No Home<br/>Board Set",
+  "no_home_board_set": "您尚未選擇主溝通板。您可以在使用者設定中進行設定。 [[ You haven't selected a home board yet. You can set one in your user settings.",
   "current_home_board_cap": "目前的主溝通板 [[ Current home board",
   "current_home_board_set": "當前板組 [[ Current board set",
   "starred_boards": "喜歡的圖板 [[ Liked boards",
