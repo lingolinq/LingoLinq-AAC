@@ -57,7 +57,7 @@ does not run after start-up.
 Not in this PR: a per-device gate across supervisee syncs (R6): deferred until measured after this and the
 server-side fixes.
 
-Risks (the second added after the adversarial review): the walk and a Cancel now wait for each chunk in turn. The
+Risks (the second added after the adversarial review; its Cancel part fixed below): the walk and a Cancel now wait for each chunk in turn. The
 walk starts after the last chunk: worst case 4 x 30 s for 76 to 99 stale boards, where the old code started it after
 chunk 1 and ran it alongside the rest (while also fetching those boards one by one). A Cancel during chunks 2 to 4
 waits for the chunk in flight (up to 30 s). Total sync time before and after is not measured; follow-up: time one sync
@@ -118,4 +118,8 @@ Proposal: register `{wake: () => batch_resolve(res)}` with `register_parking` on
 check the same stop condition when a chunk answers. Rejected: a timer polling the flag (a second mechanism for the
 same signal). Test (red first): a Cancel with a chunk in flight ends the sync before the chunk answers, and the late
 answer is not pushed. Mutant: drop the waker.
+- 2026-12-18: built. Red first: the new test hung (the sync stayed open until the chunk in flight answered). With
+  the fix, the eight chunk tests pass; dropping the waker fails only the new test, and dropping the late-answer check
+  fails only the new test (the late chunk's boards were pushed). Sync module: 198 tests, 197 pass, 1 skip, 0 fail.
+  Lint gate: new=0 (the change keeps the service file's line count).
 

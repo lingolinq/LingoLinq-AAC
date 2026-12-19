@@ -2953,15 +2953,15 @@ var persistence = Service.extend({
               // One chunk at a time (P18): the next chunk is asked for once this chunk's boards are pushed, and the batch
               // step ends only after the last chunk. The walk reads these boards from `lookups`, set below, so it need
               // not wait for the saves; the sync's result already waits for them (track_eventual_write).
+              // Cancelled or replaced: the walk stops on the same check (board_lookup), so the batch step ends.
+              var batch_stopped = function() { return !_this_sync_boards.get('sync_progress') || _this_sync_boards.get('sync_progress.canceled') || (sync_id && sync_id !== true && sync_id != _this_sync_boards.get('sync_progress.sync_id')); };
+              register_parking(_this_sync_boards.get('sync_progress'), {wake: function() { batch_resolve(res); }}); // Cancel (cancel_sync calls wake_parked, utils/board_retry.js) ends the batch step at once, not after the chunk in flight
               var next_batch = function() {
-                if(!_this_sync_boards.get('sync_progress') || _this_sync_boards.get('sync_progress.canceled') || (sync_id && sync_id !== true && sync_id != _this_sync_boards.get('sync_progress.sync_id'))) {
-                  batch_resolve(res); // cancelled or replaced: the walk stops on the same check (board_lookup)
-                  return;
-                }
+                if(batch_stopped()) { batch_resolve(res); return; }
                 if(ids_left.length > 0) {
                   var ids = ids_left.slice(0, 25);
                   ids_left = ids_left.slice(25);
-                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) { // one try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries (utils/extras.js:185-190, :362), and the server built each abandoned answer again; a failure falls back to the board walk below, which retries each board
+                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) { if(batch_stopped()) { batch_resolve(res); return; } // an answer after Cancel or a newer sync is dropped, not pushed or saved; one try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries (utils/extras.js:185-190, :362), and the server built each abandoned answer again; a failure falls back to the board walk below, which retries each board
                     if(_this_sync_boards.get('sync_progress')) {
                       _this_sync_boards.set('sync_progress.pre_visited', need_fresh_ids.length - ids_left.length);
                     }
