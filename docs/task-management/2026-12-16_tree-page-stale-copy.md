@@ -135,3 +135,6 @@ Mutation that must turn them red: remove the drop check from the shared helper (
   `_push_board_to_store`, and its `_dropped_since` check runs before both. `_dropped_at` is read only by
   `_dropped_since`. `started` is read before the request is sent on every path (per page in `_warm_tree_pages`; on the
   shared `tree:` request object, so a pass that joins it uses the same start).
+- 2026-12-18: merged origin/develop (1a4c136e9) into the branch (d4d8384f2); the one conflict was both sides appending to
+  `learnings-archive/2026-12.md`, both entries kept. After the merge: `npm run lint:js:ci` new=0, and
+  `ember test --filter "/board.detail.cache|board_detail_cache|boarddetailcache/i"` 110 tests, 110 pass, 0 skip.
