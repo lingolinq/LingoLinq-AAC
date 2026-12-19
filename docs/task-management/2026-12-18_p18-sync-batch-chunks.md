@@ -159,3 +159,20 @@ or it stops at boot with `bad decrypt`. Seconds, first sync / repeat sync:
   of the new build showed none of those loads and matched the old time, so that run was a one-off.
 - Not measured: 76 to 99 stale boards (4 chunks); the seed has no such shape. Phone CPU and the installed apps not
   measured.
+
+## 2026-12-19: senior-dev review and the missing R5 tests
+
+- Senior-dev pass (`/review-pr`, REVIEWED=PR lingolinq/LingoLinq-AAC#1604 at 2a1cf015c): Approve with comments, no
+  Critical/High. Medium 1 (the Cancel waker in the parking registry: phantom parked item, removed by Try now, throw
+  on null progress) rejected; an adversarial check confirmed all three false (`utils/board_retry.js:121-129`: only
+  `wake_parked` reads `retry_wakers`, and removes none; null progress returns early; the drawer counts parked boards
+  per walk). Medium 2 (the check at the start of each batch step untested on its own) taken.
+- Tests added (the R5 gaps plus the reviews' asks): a partial chunk answer goes on and keeps the boards it got; an
+  empty answer goes on; a board left out is fetched by the walk; Cancel before the first chunk (from the
+  board_revisions stub) requests no chunk; Try now then Cancel still ends the sync at once; the slow-save test waits
+  for the second request instead of a fixed 300 ms and checks the walk looks up the home board with saves held.
+- Falsified, each caught only by its own test: an empty answer stalls (empty test); the check at the start of a
+  step removed (Cancel-before-first-chunk test); `wake_parked` clears the wakers (Try-now-then-Cancel test); the
+  batch waits for every save (slow-save test; fails as a hang, which is how any never-true wait ends in this module).
+  The adversarial review of these tests added two more, caught after strengthening: the walk's lookup waiting on a
+  save, and a partial chunk thrown away.
