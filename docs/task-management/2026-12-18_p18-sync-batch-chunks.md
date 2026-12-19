@@ -71,3 +71,20 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
 ## Log
 
 - 2026-12-18: fact sheet and proposal.
+- 2026-12-18: red run on the old code: four of five failed for the right reason (two chunks at once `3 2`; home
+  board fetched alone `1`; no timeout `undefined/undefined`; chunks after cancel `3`). The slow-save test was
+  wrong: in this test helper (`tests/helpers/jasmine.js` `waitsFor` / `runs`) a `waitsFor` only sets the
+  condition of the NEXT `runs`, and every `runs` polls from the start, so flat steps all run at once and my
+  last step released the held saves immediately. Rewritten as nested `runs` (the cancel test too).
+- 2026-12-18: fix applied (`services/persistence.js` `next_batch`); all five pass.
+- 2026-12-18: falsified with four mutants, each caught only by its own test: the old code (all five red), batch
+  step resolving when no ids are left (finishes-first test), no timeout/attempt (30 s test), no cancel check
+  (cancel test). Sync module: 194 pass, 0 fail, 1 skip (old code: the same plus the five new failures).
+- 2026-12-18: lint. The ESLint gate (`lint:js:ci`) is line-anchored: my comments first moved later baselined rows
+  in `services/persistence.js` by +3; folded my own new comment lines to net zero (no existing line touched). The
+  new tests sit after the test file's last baselined row (4890). Three `emberRun` wrappers in the new tests added
+  `ember/no-runloop` findings; removed (the helper's `runs` already wraps each step in a run loop). A worktree whose
+  `node_modules` links the main checkout's also runs the main checkout's `eslint-plugin-lingolinq`, which scans the
+  main checkout's templates and reports false `no-orphaned-action` findings; linked this worktree's plugin instead.
+  Gate: new=0.
+

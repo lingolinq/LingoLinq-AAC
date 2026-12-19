@@ -7559,7 +7559,7 @@ describe("persistence-sync", function() {
         state.in_flight--;
         chunk.resolve(chunk.ids.map(board_for));
       };
-      state.answer = function(i) { emberRun(function() { answer_chunk(state.chunks[i]); }); };
+      state.answer = function(i) { answer_chunk(state.chunks[i]); }; // called inside runs, which wraps it in a run loop
       stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
       chainPersistenceAjax(function(url, ajax_opts) {
         if(url == '/api/v1/users/1340/board_revisions') { return RSVP.resolve({revisions: revisions, revoked_ids: []}); }
@@ -7569,7 +7569,7 @@ describe("persistence-sync", function() {
           state.in_flight++;
           state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
           var promise = new RSVP.Promise(function(resolve) { chunk.resolve = resolve; });
-          if(opts.auto) { setTimeout(function() { emberRun(function() { answer_chunk(chunk); }); }, 50); }
+          if(opts.auto) { setTimeout(function() { answer_chunk(chunk); }, 50); }
           return promise;
         }
       });
@@ -7669,7 +7669,7 @@ describe("persistence-sync", function() {
         var state = syncInChunks({});
         waitsFor(function() { return state.chunks.length === 1; }, 5000);
         runs(function() {
-          emberRun(function() { (persistenceTarget() || persistence).cancel_sync(); });
+          (persistenceTarget() || persistence).cancel_sync();
           state.answer(0);
           var until = Date.now() + 300;
           waitsFor(function() { return Date.now() >= until; });

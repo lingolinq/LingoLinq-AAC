@@ -2961,10 +2961,7 @@ var persistence = Service.extend({
                 if(ids_left.length > 0) {
                   var ids = ids_left.slice(0, 25);
                   ids_left = ids_left.slice(25);
-                  // One try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries
-                  // (utils/extras.js:185-190, :362), and the server built each abandoned answer again. A failure
-                  // falls back to the board walk below, which retries each board.
-                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) {
+                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) { // one try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries (utils/extras.js:185-190, :362), and the server built each abandoned answer again; a failure falls back to the board walk below, which retries each board
                     if(_this_sync_boards.get('sync_progress')) {
                       _this_sync_boards.set('sync_progress.pre_visited', need_fresh_ids.length - ids_left.length);
                     }
