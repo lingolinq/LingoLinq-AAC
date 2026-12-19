@@ -602,7 +602,7 @@ var modal = EmberObject.extend({
         // `setup_user || currentUser` (board-preview.js#pick_for_home_mode →
         // board-preview-overlay#pick_for_home). Used by the eval report's
         // "Preview & choose for <user>" card via utils/recommended_home_board.
-        recommend: !!(opts && opts.recommend)
+        recommend: !!(opts && opts.recommend), assign_for_me: !!(opts && opts.assign_for_me) // assign_for_me: board-preview.js#pick_copies
       });
     }
   },
