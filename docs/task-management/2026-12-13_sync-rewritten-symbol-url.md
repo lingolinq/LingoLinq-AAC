@@ -443,3 +443,9 @@ Critical or High findings. Each finding was checked by me:
 - After the test-leak fix: `--filter "/persistence saved pictures|database_picture/"` 47/47;
   `npm run -s lint:js:ci` OK (`new=0`).
 - The full Ember suite was not run locally; CI runs it.
+
+## 2026-12-19: merged develop before opening the PR
+
+- Develop was 37 commits ahead. The only conflict was `learnings-archive/2026-12.md` (both sides appended); kept both, no develop line dropped.
+- Develop's #1562 (sidebar Alert picture, `app/frontend/app/utils/sidebar_pictures.js:33`) asks `store_url_quick_check` whether a picture is saved, so it now gets the normalized lookup too.
+- On the merged tree: `--filter "/database_picture|persistence saved pictures|sidebar pictures/"` 55/55, a complete run; `npm run -s lint:js:ci` `new=0`.
