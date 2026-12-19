@@ -80,7 +80,7 @@ Would break if iPads simply reported iOS (CONFIRMED, re-read):
   (telemetry, usage logs, device name "App for Mac").
 
 Tests: `platform-detect-test.js` "an iPad or iPhone is an iOS device..." (red before, 8/8 after);
-`support-ios-test.js` (red without the support change, 2/2 with it). `app-state` setup has no test harness, so
+`support-ios-test.js` (red without the support change, 2/2 with it); the Support page twin is below. `app-state` setup has no test harness, so
 the no_linky line is covered by the detection test plus the trace above. Lint gate: no new findings.
 
 ## Readers #1201 lists that the first fact sheet missed (re-read 2026-12-19, all CONFIRMED)
@@ -100,6 +100,22 @@ None needs a change: on the iPad app each is skipped, which matches what works i
 
 Acceptance: the issue's "detected as iOS" is met by `ios_device` and `ios_app` rather than `system` (option B). The
 device QA is tracked on the Mobile App Readiness checklist (iPad round), so the PR closes #1201.
+
+## Local adversary review (2026-12-19, `/adversary-review-local`, two slices; the local substitute, not the canonical pass)
+
+- **Medium, CONFIRMED, fixed:** the Support page (`controllers/support.js` `ios`) kept its own `/ipad|ipod|iphone/`
+  user-agent test. With `no_linky` now on in the iPad app, `templates/support.hbs` (the `no_linky` then `ios` nesting)
+  showed an empty resource card there: no Contact, FAQ or Speak Mode intro links. The same defect the dialog fix
+  addressed; this reader was missed because the first sweep listed readers of `capabilities.*`, not user-agent tests.
+  Now `!!capabilities.ios_device`; `tests/unit/controllers/support-ios-test.js` (red on `null` before, 2/2 after).
+- **Low, CONFIRMED, fixed:** no case kept `no_linky` off for an installed app on a Mac; added to the detection test.
+- **Low, CONFIRMED, not changed:** `app-state.js:245` itself has no test (no harness for `setup()`); the detection
+  test covers what it reads. A fresh iPad app install is named "App for Mac" (cosmetic; existing device keys are
+  kept, so no per-device preferences are orphaned).
+- **Low, CONFIRMED, pre-existing:** "Not Hearing Anything in Speak Mode?" links to the generic contact form on every
+  iOS device (`components/support.hbs:24, 38`).
+- Refuted: `ios_app` true on a real Mac (needs `installed_app`, which no web page sets, plus touch points > 1 or
+  Capacitor reporting `ios`); `ios_app` going stale (`installed_app` is set once before `detect_platform`).
 
 ## Follow-ups (not in this change)
 

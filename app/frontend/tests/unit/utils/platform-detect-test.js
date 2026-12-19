@@ -68,6 +68,9 @@ module('Unit | Utility | platform detect', function() {
     assert.deepEqual([mac.ios_device, mac.ios_app, mac.browser], [false, false, 'Safari'], 'a Mac');
     var android_app = detect({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' }, {}, { installed_app: true });
     assert.deepEqual([android_app.ios_device, android_app.ios_app], [false, false], 'the Android app');
+    // An installed app on a Mac (no touch screen, no Capacitor) is not the iOS app, so no_linky stays off there.
+    var mac_app = detect({ userAgent: MAC, maxTouchPoints: 0 }, {}, { installed_app: true });
+    assert.deepEqual([mac_app.ios_device, mac_app.ios_app], [false, false], 'an installed app on a Mac');
   });
 
   test('a name the device already has is kept', function(assert) {
