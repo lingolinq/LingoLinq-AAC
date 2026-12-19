@@ -103,7 +103,8 @@ Tests (red first, `tests/utils/persistence-sync-test.js`):
   happens only after a sync has already failed, so the test was dropped. A second review said sign-out also clears it
   mid-sync; the third review showed that is false (`services/session.js:926` calls `clear_user_state` on the
   persistence service, which has no such method; the no-reload sign-out is behind `auth_spa_transition`, off by
-  default). With that flag on, the earlier sync keeps running after sign-out: older than this PR, a follow-up.
+  default). With that flag on, the earlier sync may keep running after sign-out (the review's reading, not checked
+  here): older than this PR, a follow-up.
 
 ## Cancel without waiting for the chunk in flight (Traci, 2026-12-18: fix in this PR)
 
