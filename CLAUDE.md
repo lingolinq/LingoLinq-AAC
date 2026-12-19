@@ -46,12 +46,16 @@ everything else in this file.
 8. **Log researched work; distill durable lessons.** A task that needs research gets a
    log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the
    dash form is gitignored and never reaches a PR). Before starting, grep the curated
-   `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
-   keywords and read the matching entries. The log and the lessons ship in the PR where
-   the work happened, never in a follow-up docs PR: the log is the branch's first commit and
-   is updated with each push, and the durable lessons are appended to
-   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
-   file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
+   `docs/task-management/LEARNINGS.md` and, recursively, `learnings-archive/` for your
+   surface's keywords and read the matching entries. The log and the lessons ship in the PR
+   where the work happened, never in a follow-up docs PR: the log is the branch's first
+   commit and is updated with each push, and before the PR is called ready each durable
+   lesson is written as its own new file,
+   `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date, for the same
+   gitignore reason). Never append to a shared file: when every PR appended to one monthly
+   file, each merge to develop made that file conflict in every other open PR (seven PRs on
+   2026-12-19, most of them twice). Promotion into the curated file is a reviewed edit, and
+   it also rides in that PR when the reviewer agrees.
 9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
    independent slices (a wide multi-file investigation, unrelated modules); do work you
    can finish in a handful of tool calls yourself, and do not use a subagent to re-check
