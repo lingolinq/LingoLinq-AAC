@@ -57,7 +57,7 @@ All local, `TZ=UTC`, under the shared rspec lock.
   next second before storing `last_tracked`. The old example body failed with CI's error
   (`got: false` at the first `scheduled_for?`); the new body passed, forced and unforced.
 - Mutants, each reverted after: `last_tracked` stored as `Time.now.to_i + 3600` failed the fixed
-  example at step 3 (`board_spec.rb:1486`); stored in milliseconds failed at step 3; the guard's
+  example at step 3 (the step-3 assertion at `f3e53a907`); stored in milliseconds failed at step 3; the guard's
   `schedule_once_for` replaced by `nil` failed at step 1.
 - The fixed example passed 5/5 alone, and `spec/models/board_spec.rb` passed whole
   (323 examples, 0 failures, 2 pending).
@@ -90,6 +90,38 @@ mutants above), and that the cause is #1544. Both were checked and fixed: only s
   passed together (377 examples, 0 failures, 3 pending).
 - Approval: Traci approved changing this test's input on 2026-12-18 (Rule #0.14); the specification
   it encodes changed with #1544.
+
+## Round 3 review (head `67ac58f74`)
+
+- The `be_between(0, 1)` check compared two clock reads with 1 s of slack: with the after-commit build
+  delayed 1.3 s it failed correct code, and an action stamped 1 s early on the first save passed
+  (a gap of 1 is in range). It also tied the example to #1544's write order, and a missing
+  `last_tracked` raised `NoMethodError`.
+- Replaced with an ordering check, `expect(queued_at).to be >= board.created_at.to_i` (the same save
+  inserts the board before it queues the action), and the stamp runs only when `last_tracked` is
+  stored. No time tolerance and no dependence on when the build runs.
+- Verified develop's body against the new body with each mutant as a stub in a throwaway spec (no app
+  file edited), 3 full runs, identical every run:
+
+  | Case | develop body | new body |
+  |---|---|---|
+  | natural timing | pass | pass |
+  | real second boundary before `last_tracked` is stored | FAIL | pass |
+  | after-commit build delayed 1.3 s | FAIL | pass |
+  | build skipped (`last_tracked` never stored) | pass | pass |
+  | first action stamped 1 s or 2 s early | FAIL | FAIL |
+  | every action stamped 1 s early | FAIL | FAIL |
+  | every action stamped 1 s late | pass | pass |
+  | `last_tracked` +1 s, +1 hour, or in milliseconds | FAIL | FAIL |
+  | guard's `schedule_once_for` returns `nil` | FAIL | FAIL |
+
+  The new body now fails exactly the mutants develop's body fails; it differs only on correct-code
+  timing (a boundary, a slow build). `last_tracked` mutants fail it at step 3, since step 1 is stamped;
+  the reviewer measured `last_tracked` +1 s caught there about 95% of the time (when save 3 lands in
+  the same second as save 1's build). Stopped after this round: no fourth adversarial pass (Traci,
+  2026-12-18).
+- The example passed 20/20 alone; `board_spec`, `remote_action_spec` and `upstream_downstream_spec`
+  passed together (377 examples, 0 failures, 3 pending).
 
 ## Follow-up
 
