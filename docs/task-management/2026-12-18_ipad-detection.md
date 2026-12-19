@@ -1,0 +1,112 @@
+# iPads report a Mac: what is left of #1201 (2026-12-18)
+
+Branch `traci/fix/ipad-detection`, from develop 1ace9766d. Mobile App Readiness, Top 3 item 1
+("iPads sync like desktops and time out; detect them as iOS"), and item 1.0 of the sync plan
+(`2026-11-15_offline-sync-research-proposal.md`, 12.4), which comes before 1.2 (stall timeouts, #1212).
+
+## What is already done (CONFIRMED)
+
+- #1268 (2026-11-14) moved detection into `utils/platform_detect.js` and added `utils/ipad_detect.js`:
+  an iPad with a Mac user agent (touch points > 1, or `Capacitor.getPlatform() === 'ios'`) gets
+  `capabilities.mobile = true`, while `system` deliberately stays `Mac` ("`system` stays: see #1201",
+  `platform_detect.js`, the `macintosh` branch).
+- The sync's parallelism reads only `capabilities.mobile` (`services/persistence.js:2816`, `:3400`; the
+  utils copy `:2822`, `:3427`), so iPads already sync with mobile parallelism. The Top 3 wording
+  "iPads sync like desktops" is out of date.
+
+## What is left
+
+`capabilities.system`, `ios_version` and `system_version` on an iPad are `Mac` / unset / unset. 127 reads in
+27 files (`grep` of `capabilities.(system|ios_version|system_version)`, excluding `platform_detect.js`).
+Each must be checked before `system` changes on iPads, since some may rely on `Mac` on purpose.
+
+## Fact sheet (four read-only reviewers by area; key lines re-read by me)
+
+Contexts: (a) iPad Safari, (b) Home Screen web app, (c) native Capacitor app. The shell sets
+`window.capabilities = {installed_app: true, ...}` before Ember (`lingolinq_mobile` `www/init.js:56-62`,
+loaded before `app.js` in `www/index.html`), and defines no Cordova globals (`window.cordova`, `window.plugins`,
+`window.TTS`, `window.device`, `window.Keyboard` are all absent). CONFIRMED.
+
+Wrong on iPads today, and would be fixed by reporting iOS:
+- `services/app-state.js:245` `no_linky = installed_app && system == 'iOS'` (CONFIRMED, re-read): in (c) it is
+  false, so the iPad app shows the website, store badges, pricing, Register and support-site links that the iPhone
+  app hides (App Store rule on outside links and purchase).
+- `utils/platform_detect.js`: the macintosh branch never sets `browser = "App"`, so (c) reports a web browser.
+- `components/support.js:54` tests the user agent itself, so the iOS support list never shows on an iPad.
+- `utils/raw_events.js:463, 477`: the speech unlock on first touch is iOS-only; PLAUSIBLE that speech not started by
+  a tap (scanning, dwell) is blocked on iPad Safari today. Needs a device check.
+- `components/confirm-external-app.js:48-71`, `app-state.js:4586`: iOS app links fall back to web links.
+- Login device record, telemetry and usage logs say "Mac".
+
+Would break if iPads simply reported iOS (CONFIRMED, re-read):
+- `utils/speecher.js:384-385` `adjusted_rate`: iOS with no `system_version` gets 0.2x speech rate. The iPad's Mac
+  user agent has no iOS version.
+- `utils/speecher.js:159` `device_voices`: iOS + installed app empties the voice list. Written for WebKit's speech
+  engine; the app now speaks through the Capacitor bridge (`speecher` scope `window.polyspeech`), so iPads in (c)
+  would lose their device voices. PLAUSIBLE: the iPhone app already loses them today (separate finding).
+- `services/persistence.js:433, 1336` (and `utils/` copies): iOS encodes `local_url` when the file name has `%`;
+  under Capacitor this may double-encode (PLAUSIBLE). Only (c), only names with `%`.
+- Changes that need a device check: `controllers/board/index.js:517` (board width from the header on iOS),
+  `capabilities.js:2384, 2424` (screen width/height swap in landscape), `controllers/application.js:1200` (app launch
+  reaches an unguarded `window.plugins.launcher`, already a throw on iPhone).
+- No stored data changes shape either way: file names and rows do not depend on `system` (no migration).
+
+## Proposal
+
+- **A. Report iOS on iPads everywhere**, with an iOS version floor of 13 (a Mac user agent on an iPad means
+  iPadOS 13 or later; Safari's `Version/NN` gives the real one where present), `browser = "App"` in (c), and guards
+  for the breakages above. The guards on `speecher.js:159` and the `%` encoding also change the iPhone app's speech
+  voices and file URLs, so this touches speech and storage on iPhones and needs device checks on both.
+- **B. Keep `system` as is; fix the readers that are wrong on iPads.** A small platform helper (`is_ios_device()`
+  for a, b and c; `is_ios_app()` for c, from `Capacitor.getPlatform()`; the same helper sync-plan item 1.2 needs)
+  used by `no_linky`, the native app's `browser`, and the support list. Speech, storage and layout stay as they are
+  on iPads today. Analytics keep saying "Mac".
+- Recommended: **B**. It fixes the store-review exposure with no change to speech or stored files, and builds
+  the helper 1.2 needs. A's extra wins (analytics, the speech unlock, iOS app links) each need a device check and
+  can follow one at a time.
+
+## Decision and change (Traci chose B, 2026-12-18)
+
+- `utils/platform_detect.js`: after the platform branches, `capabilities.ios_device` (system iOS, or an iPad with a Mac
+  user agent via `is_ipad_with_mac_agent`) and `capabilities.ios_app` (`installed_app && ios_device`); in the iOS app
+  `browser` becomes "App". `system` is unchanged ("Mac" on iPads).
+- `services/app-state.js:245`: `no_linky = !!capabilities.ios_app`. For an iPhone this equals the old
+  `installed_app && system == 'iOS'`; for the iPad app it turns on. Trace to the read: `detect_platform` runs when
+  `utils/capabilities.js` loads (`:201`), before any service's `setup()`, so the flag is set before line 245 reads it.
+- `components/support.js` `ios`: `!!capabilities.ios_device`. Required with the no_linky change: in the iOS app the
+  support dialog shows only its iOS list (`support.hbs:22-23`), so without it the iPad app's dialog would be empty.
+- `browser` readers that change behaviour (`speecher.js:385` needs system iOS; `:1071` needs "Safari"): neither
+  applies to the iPad app, whose browser was "Web browser" (#1201's measurement). The change is label-only
+  (telemetry, usage logs, device name "App for Mac").
+
+Tests: `platform-detect-test.js` "an iPad or iPhone is an iOS device..." (red before, 8/8 after);
+`support-ios-test.js` (red without the support change, 2/2 with it). `app-state` setup has no test harness, so
+the no_linky line is covered by the detection test plus the trace above. Lint gate: no new findings.
+
+## Readers #1201 lists that the first fact sheet missed (re-read 2026-12-19, all CONFIRMED)
+
+None needs a change: on the iPad app each is skipped, which matches what works in the Capacitor shell.
+- `components/voice-output.js:85` `audio_target_available`: the output picker. The target is set only through
+  `window.cordova.exec` (`utils/capabilities.js:936`), which the shell does not define, so it does nothing on the
+  iPhone app either.
+- `services/app-state.js:3220` mute warning: `capabilities.silent_mode()` (`utils/capabilities.js:1794`) needs the
+  Cordova SilentMode plugin, so it always resolves false in the shell.
+- `services/app-state.js:4533` native keyboard: also needs `window.Keyboard`, absent in the shell.
+- `services/app-state.js:667` iOS purchase receipt check: the body is a TODO and does nothing.
+- `services/app-state.js:2054` website only (`!installed_app`): the scanning warning about the keyboard popping up is
+  not shown on iPad Safari. Left as is (Traci, 2026-12-19); switching it to `ios_device` is a one-line follow-up.
+- `modifiers/autofocus-select.js:12`, the issue's visible symptom (typing on the sign-in page): fixed by #1268, since
+  iPads have reported `mobile` true from then on.
+
+Acceptance: the issue's "detected as iOS" is met by `ios_device` and `ios_app` rather than `system` (option B). The
+device QA is tracked on the Mobile App Readiness checklist (iPad round), so the PR closes #1201.
+
+## Follow-ups (not in this change)
+
+- **iPhone app voice list (PLAUSIBLE, needs an iPhone check):** `speecher.js:159` empties `device_voices` for
+  `system == 'iOS' && installed_app`, written for WebKit's speech engine. The app now speaks through the Capacitor
+  bridge (`window.polyspeech`), so the iPhone app likely shows no device voices to pick.
+- iPads still report "Mac" in telemetry, usage logs and the login device record (labels only).
+- Device checks for option A's other differences if wanted later: the first-touch speech unlock
+  (`raw_events.js:463, 477`) for scanning and dwell on iPad Safari; iOS app links (`confirm-external-app`).
+- Pre-existing: `capabilities.apps.launch` reads `window.plugins.launcher` unguarded (throws in the Capacitor app).

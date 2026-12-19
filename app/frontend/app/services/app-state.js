@@ -242,7 +242,7 @@ export default Service.extend({
     }, 0);
     this.set('geolocation', geolocation);
     this.set('installed_app', capabilities.installed_app);
-    this.set('no_linky', capabilities.installed_app && capabilities.system == 'iOS');
+    this.set('no_linky', !!capabilities.ios_app);
     this.set('licenseOptions', LingoLinq.licenseOptions);
     this.set('device_name', capabilities.readable_device_name);
     var settings = window.domain_settings || {};
