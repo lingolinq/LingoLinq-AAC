@@ -1295,6 +1295,42 @@ describe('editManager', function() {
         runs(function() { expect(out.moved.level_modifications).toEqual({pre: {hidden: true}, '3': {hidden: false}}); });
       });
 
+      // Draft 2: a level cleared in Button Settings' Basic form removes its rule (see "clearing Button Settings' Basic
+      // levels" for the save).
+      it("should carry a hide rule cleared in Button Settings, showing the button at every level", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {hidden: true}, '3': {hidden: false}}, level_style: 'basic', hidden_level: '', link_disabled_level: '', hidden: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.hidden).toEqual(false);
+        });
+      });
+
+      it("should carry a link rule cleared in Button Settings, keeping the person's own Hide", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {link_disabled: true}, '3': {link_disabled: false}}, level_style: 'basic', hidden_level: '', link_disabled_level: '', hidden: true, link_disabled: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.link_disabled).toEqual(false);
+          expect(out.moved.hidden).toEqual(true);
+        });
+      });
+
+      it("should carry a rule removed by 'No Level Overrides', keeping the person's own Hide from its override", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {hidden: true}, '3': {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.hidden).toEqual(true);
+        });
+      });
+
       it("should not turn Button Settings' empty language slots into words", function() {
         var out = moveIntoFolder(function(a) { // fr as Button Settings opens it; de as closing leaves it (components/button-settings.js _runClosing)
           a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}, de: {inflections: null}}); });
@@ -1847,6 +1883,157 @@ describe('editManager', function() {
           editManager.paint_button(1);
           editManager.clear_paint_mode();
           expect(saved(0).level_modifications).toEqual(null);
+        });
+      });
+
+      // Draft 2 (Traci, 2026-12-17 and 2026-12-18): the Basic form opens showing the button's rule
+      // (utils/level_form.js level_form_for); a level cleared to "[  ]" (id '', app/app.js board_levels) removes that
+      // rule, and the other rule stays. A tile built at a display level below the rule's level carries the level's
+      // hidden: true and link_disabled: true (models/board.js apply_button_level), which Save copies.
+      describe("clearing Button Settings' Basic levels", function() {
+        var form = function(rule, hidden_level, link_disabled_level, tile_values) {
+          tile(0).setProperties(Object.assign({level_modifications: rule, level_style: 'basic', hidden_level: hidden_level, link_disabled_level: link_disabled_level}, tile_values));
+        };
+
+        it("removes a hide rule, and the button shows at every level on this save and the next", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}}, '', '', {hidden: true});
+          var first = editManager.process_for_saving().buttons[0];
+          expect(first.level_modifications || null).toEqual(null);
+          expect(first.hidden).toEqual(false);
+          var second = editManager.process_for_saving().buttons[0];
+          expect(second.level_modifications || null).toEqual(null);
+          expect(second.hidden).toEqual(false);
+        });
+
+        it("removes a link rule and keeps the person's own Hide, which has no override", function() {
+          start();
+          form({pre: {link_disabled: true}, 3: {link_disabled: false}}, '', '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.link_disabled).toEqual(false);
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("removes only the hide rule when both rules are at one level and only the hide level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, '', 3, {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {link_disabled: true}, 3: {link_disabled: false}});
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("removes only the link rule when the two rules are at different levels and only the link level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false}, 6: {link_disabled: false}}, 3, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("removes both rules when both levels are cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, '', '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("keeps the person's own override when the rule goes, and the button follows it", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}, override: {hidden: true}}, '', '', {hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({override: {hidden: true}});
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("removes the rule from before every level too, when the override shows the button", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}, override: {hidden: false}}, '', '', {hidden: false});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({override: {hidden: false}});
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("saves a same-level rule unchanged when both dropdowns are left as they opened", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, 3, {hidden: true, link_disabled: true});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}});
+        });
+
+        it("removes only the link rule when both rules are at one level and only the link level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("moves one rule and removes the other when one level changes and the other is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 5, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 5: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("removes the rule when the form recorded the levels it was made from", function() {
+          start();
+          var rule = {pre: {hidden: true}, 3: {hidden: false}};
+          form(rule, '', '', {hidden: true, level_form_basis: JSON.stringify(rule)});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        // Same cause, other forms: the rule goes and the tile's level-given value must not be saved in its place.
+        it("'No Level Overrides' removes the rule and the button shows at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        // A tick of Hide or Disable link on a button with a level rule saves an override (Button.set_attribute).
+        it("'No Level Overrides' removes the rule and keeps the person's own Hide from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("'No Level Overrides' removes the rule and keeps the person's own Disable link from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {link_disabled: true}, 3: {link_disabled: false}, override: {link_disabled: true}}, level_style: 'none', link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.link_disabled).toEqual(true);
+        });
+
+        it("an Advanced rule with no hide rule left shows the button at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'advanced', level_json: '{}', hidden: true});
+          expect(saved(0).hidden).toEqual(false);
+        });
+
+        it("keeps a rule the form showed as blank", function() {
+          start();
+          // Hidden before every level with no level that shows it: the hide dropdown opens blank.
+          form({pre: {hidden: true, link_disabled: true}, 3: {link_disabled: false}}, '', 3, {hidden: true, link_disabled: true});
+          var out = saved(0);
+          // Save moves a value no level changes onto the button itself (apply_level_form), so it stays hidden there.
+          expect(out.level_modifications).toEqual({pre: {link_disabled: true}, 3: {link_disabled: false}});
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("keeps a rule the Basic form could not show when the style is switched to Basic", function() {
+          start();
+          var rule = {pre: {hidden: true}, 3: {hidden: false, label: 'APPLE'}};
+          form(JSON.parse(JSON.stringify(rule)), '', '', {level_json: JSON.stringify(rule)});
+          expect(saved(0).level_modifications).toEqual(rule);
         });
       });
 
