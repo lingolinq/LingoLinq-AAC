@@ -191,5 +191,5 @@ upload store (`lingolinq-migrate-chz65`) failed before reading anything: the job
   stored with a `data:` URL), so a set holding every one of them once would still be about 29.4 MB, under 32 MB.
   A picture repeated on many buttons could exceed that in theory; the repair after the next release removes them.
 - Uploaded picture sizes are not in the database and were not measured; the proxy limit applies to them only
-  when a direct download fails. Decision: keep the 32 MB limit.
+  when a direct download fails. Recommendation: keep the 32 MB limit.
 
