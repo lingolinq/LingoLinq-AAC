@@ -199,9 +199,20 @@ head SHA and run URL with the rollout evidence.
 - Buckets: `lingolinq-prod-uploads`, `lingolinq-dev-uploads`,
   `lingolinq-staging-uploads`, `lingolinq-uploads` (legacy), `lingolinq-*-static`,
   `lingolinq-logs-*`. Upload buckets: ACLs disabled (BucketOwnerEnforced; the app's
-  `acl: public-read` is ignored), public read policy on `*`, versioning on. CORS is
-  pinned to the app hostnames of the cutover; re-check every bucket whenever a hostname
-  changes.
+  `acl: public-read` is ignored), versioning on. CORS is pinned to the app hostnames of
+  the cutover; re-check every bucket whenever a hostname changes.
+- `lingolinq-prod-uploads` also has Block Public Access: it is read through CloudFront
+  (Origin Access Control) or presigned GETs, never public object URLs (the
+  `UPLOADS_S3_NO_ACL` comment in `.github/workflows/deploy-cloudrun.yml`).
+- `lingolinq-dev-uploads` (dev and staging both use it) allows anonymous reads on `*`
+  except session logs (`extras*/LogSession/*`), `extras-cache*`, and the import,
+  download and feedback-recording prefixes, which it refuses without a signature
+  (Scot, 2026-12-18). Nonprod has no `UPLOADS_S3_CDN`, so the app hands out raw bucket
+  URLs and reads two kinds of button list unsigned: the set's list
+  (`extras*/BoardDownstreamButtonSet/*`) and, for a viewer who cannot see every board in
+  the set, a per-viewer list (`extras-cache*/button_set_cache/*`). A deny over either
+  breaks Find a Button and word prediction there; as of 2026-12-19 the deny still covers
+  `extras-cache*` (open with Scot). The other buckets' policies are not recorded here.
 - Prefixes: `images/*`, `sounds/*`, `downloads/*`, `extras*/*`, `imports/*`.
 - CloudFront (`UPLOADS_S3_CDN`) fronts production uploads.
 - Other AWS integrations: SES (email), SNS (notifications), MediaConvert (media; Elastic Transcoder was discontinued 2025-11-13),
