@@ -2982,7 +2982,7 @@ var persistence = Service.extend({
                     // On error, just stop trying to pre-batch and
                     // fall back to the old way
                     batch_resolve(res);
-                  });  
+                  }).then(null, function() { batch_resolve(res); }); // a throw while pushing this chunk's boards (the handler above) ends the batch step the same way; the walk fetches what is missing
                 } else {
                   batch_resolve(res);
                 }  
