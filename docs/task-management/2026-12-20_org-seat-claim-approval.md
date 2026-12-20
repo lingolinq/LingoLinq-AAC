@@ -13,7 +13,8 @@ before editing, and the PR gets dual review.
 - An account created by an organization counts as approved by that organization with no time limit
   (it used to be the first two weeks).
 - A pending sponsored invitation no longer clears the family's own subscription. It is cleared when
-  the sponsored link becomes active.
+  the sponsored link becomes active, and declining, withdrawing or changing a pending invitation
+  leaves it alone.
 
 ## Fact sheet
 
@@ -90,6 +91,17 @@ eval flag on approval and skipped the cancel.
   with an expiry.
 
 - After the follow-up fix: the 43 affected files plus the new specs, 4076 examples, 0 failures, 22 pending.
+- `/adversary-review` on e828bc8: ship with follow-ups, nothing to fix before merge. Its Medium item
+  had the same cause as the subscription change: the removal path (`was_sponsored`) and the
+  unsponsored re-add counted a pending sponsored invitation as sponsorship
+  (`Organization.sponsored?`), so declining or withdrawing an invitation still cleared the family's
+  subscription. Fixed with `active_org_sponsorship?` (accepted sponsored links only) at those three
+  places; `Organization.sponsored?` itself is unchanged because billing state reads it elsewhere.
+  Three red specs plus one guard that an accepted sponsorship's removal still hands the account back.
+  Falsified: the removal check put back to `org_sponsored?` -> 2 failures.
+- Final run, the 43 affected files plus the new specs: 4080 examples, 0 failures, 22 pending.
+- The two follow-up commits (dcccda511, 13fdab5b7) were made after the review passes and were not put
+  through another full pass.
 
 ## Not checked
 
