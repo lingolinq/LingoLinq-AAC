@@ -1,0 +1,155 @@
+require 'spec_helper'
+
+# An organization claims a student seat only for an account it created or one whose family has
+# accepted its link; anything else goes through the pending invitation. A pending sponsored
+# invitation leaves the family's own subscription alone until the family accepts.
+describe "Organization seat claims and family approval" do
+  def org_with_seat
+    o = Organization.create(:settings => {'total_licenses' => 0})
+    license = License.create!(organization: o, seat_type: 'student', status: 'active')
+    [o, license]
+  end
+
+  def created_by(org, age: 3.weeks)
+    u = User.create
+    u.settings['authored_organization_id'] = org.global_id
+    u.save
+    u.update_column(:created_at, age.ago)
+    u.reload
+  end
+
+  def subscribed_user
+    u = User.create
+    u.update_subscription({
+      'subscribe' => true,
+      'customer_id' => '1234',
+      'subscription_id' => '12345',
+      'plan_id' => 'monthly_6'
+    })
+    expect(u.recurring_subscription?).to eq(true)
+    u.reload
+  end
+
+  describe "Organization#claim_user" do
+    it "refuses an account with no link to the organization, before taking a seat" do
+      o, license = org_with_seat
+      u = User.create
+      expect { o.claim_user(u) }.to raise_error(/accept/)
+      expect(license.reload.user_id).to eq(nil)
+      expect(o.managed_user?(u.reload)).to eq(false)
+      expect(u.managing_organization_id).to eq(nil)
+    end
+
+    it "refuses an account whose invitation is still pending" do
+      o, license = org_with_seat
+      u = User.create
+      u.update_subscription_organization(o, true, true)
+      expect(o.pending_user?(u.reload)).to eq(true)
+      expect { o.claim_user(u) }.to raise_error(/accept/)
+      expect(license.reload.user_id).to eq(nil)
+      expect(o.pending_user?(u.reload)).to eq(true)
+    end
+
+    it "refuses an account another organization created" do
+      o, license = org_with_seat
+      other = Organization.create
+      u = created_by(other, age: 1.day)
+      expect { o.claim_user(u) }.to raise_error(/accept/)
+      expect(license.reload.user_id).to eq(nil)
+    end
+
+    it "claims for an account whose family accepted the organization" do
+      o, license = org_with_seat
+      u = User.create
+      u.update_subscription_organization(o, true, true)
+      expect(u.reload.process_supervisor_key('approve-org')).to eq(true)
+      expect(o.pending_user?(u.reload)).to eq(false)
+      o.claim_user(u)
+      expect(license.reload.user_id).to eq(u.id)
+    end
+
+    it "claims for an account this organization created, however long ago" do
+      o, license = org_with_seat
+      u = created_by(o, age: 3.weeks)
+      o.claim_user(u)
+      expect(license.reload.user_id).to eq(u.id)
+      expect(u.reload.managing_organization_id).to eq(o.id)
+    end
+
+    it "claims when the caller passes the family's approval" do
+      o, license = org_with_seat
+      u = User.create
+      o.claim_user(u, 'student', family_approved: true)
+      expect(license.reload.user_id).to eq(u.id)
+    end
+  end
+
+  describe "Organization#add_user with a free student seat" do
+    it "invites an account with no link instead of claiming a seat" do
+      o, license = org_with_seat
+      u = User.create
+      res = o.add_user(u.user_name, true, true)
+      expect(res).to eq(u)
+      expect(license.reload.user_id).to eq(nil)
+      expect(o.reload.pending_user?(u.reload)).to eq(true)
+      expect(u.managing_organization_id).to eq(nil)
+    end
+
+    it "claims a seat for an account the family accepted" do
+      o, license = org_with_seat
+      u = User.create
+      u.update_subscription_organization(o, true, true)
+      u.reload.process_supervisor_key('approve-org')
+      o.add_user(u.user_name, true, true)
+      expect(license.reload.user_id).to eq(u.id)
+    end
+
+    it "claims a seat for an account this organization created" do
+      o, license = org_with_seat
+      u = created_by(o, age: 3.weeks)
+      o.add_user(u.user_name, true, true)
+      expect(license.reload.user_id).to eq(u.id)
+    end
+
+    it "still claims a seat when the caller attaches without a pending step" do
+      o, license = org_with_seat
+      u = User.create
+      o.add_user(u.user_name, false, true)
+      expect(license.reload.user_id).to eq(u.id)
+    end
+  end
+
+  describe "update_subscription_organization" do
+    it "does not cancel a paid subscription for a pending sponsored invitation" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(false)
+      expect(u.reload.recurring_subscription?).to eq(true)
+    end
+
+    it "cancels it when the family accepts the sponsored invitation" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      expect(u.reload.process_supervisor_key('approve-org')).to eq(true)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(true)
+      expect(u.reload.recurring_subscription?).to eq(false)
+    end
+
+    it "cancels it on a sponsored attach that is not pending" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, false, true)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(true)
+    end
+
+    it "skips the pending step for the organization that created the account, however long ago" do
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u = created_by(o, age: 3.weeks)
+      u.update_subscription_organization(o.global_id, true, true)
+      expect(o.pending_user?(u.reload)).to eq(false)
+      expect(o.sponsored_user?(u)).to eq(true)
+    end
+  end
+end
