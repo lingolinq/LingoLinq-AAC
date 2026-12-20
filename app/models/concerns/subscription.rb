@@ -123,11 +123,11 @@ module Subscription
       # invitation leaves it alone until the family accepts.
       if clear_sponsorship
         self.clear_existing_subscription(:track_seconds_left => true)
-      elsif org_sponsored? && sponsored == false
+      elsif active_org_sponsorship? && sponsored == false
         # If we are being re-added to the sponsored org as
         # unsponsored, then we need to remove the sponsorship
         links = UserLink.links_for(self)
-        sponsor = links.detect{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] }
+        sponsor = links.detect{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] && !l['state']['pending'] }
         sponsor_id = sponsor && sponsor['record_code'].split(/:/)[1]
         if sponsor_id == new_org.global_id
           RemoteAction.create(path: "#{self.global_id}::#{prior_org && prior_org.global_id}", act_at: 12.hours.from_now, action: 'notify_unassigned')
@@ -190,7 +190,7 @@ module Subscription
       res = self.save_with_sync('org_sub')
       return res
     else
-      was_sponsored = self.org_sponsored?
+      was_sponsored = self.active_org_sponsorship?
       removed_links = []
       if org_id
         org_to_remove = Organization.find_by_global_id(org_id.sub(/^r/, ''))
@@ -207,7 +207,7 @@ module Subscription
       end
       self.settings['subscription'] ||= {}
       self.settings['subscription']['org_detach'] = org_id
-      self.clear_existing_subscription(:allow_grace_period => true, removed_org_links: removed_links) if was_sponsored && !self.org_sponsored?
+      self.clear_existing_subscription(:allow_grace_period => true, removed_org_links: removed_links) if was_sponsored && !self.active_org_sponsorship?
       self.save_with_sync('org_sub_cancel')
       # self.schedule(:update_subscription, {'resume' => true})
     end
@@ -812,6 +812,14 @@ module Subscription
   
   def org_sponsored?
     Organization.sponsored?(self)
+  end
+
+  # Sponsored by an organization through an accepted link. Organization.sponsored? also counts a
+  # pending sponsored invitation, which never cleared the family's subscription, so removing or
+  # changing one must not clear it either.
+  def active_org_sponsorship?
+    links = UserLink.links_for(self).select{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] && !l['state']['pending'] }
+    Organization.existing_record_codes(links.map{|l| l['record_code'] }).any?
   end
 
   def org_supporter?(premium=false)

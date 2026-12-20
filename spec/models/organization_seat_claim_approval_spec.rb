@@ -192,6 +192,46 @@ describe "Organization seat claims and family approval" do
       })).to eq(true)
     end
 
+    it "does not cancel a paid subscription when the family declines a pending sponsored invitation" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      expect(u.reload.process_supervisor_key("remove_supervisor-org-#{o.global_id}")).to eq(true)
+      expect(o.reload.managed_user?(u.reload)).to eq(false)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(false)
+      expect(u.recurring_subscription?).to eq(true)
+    end
+
+    it "does not cancel a paid subscription when the organization withdraws a pending sponsored invitation" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      u.reload.update_subscription_organization("r#{o.global_id}")
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(false)
+      expect(u.reload.recurring_subscription?).to eq(true)
+    end
+
+    it "does not cancel a paid subscription when a pending sponsored invitation is changed to unsponsored" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      u.reload.update_subscription_organization(o.global_id, true, false)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(false)
+      expect(u.reload.recurring_subscription?).to eq(true)
+    end
+
+    it "still gives the family back their account when an accepted sponsorship is removed" do
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u = User.create
+      u.update_subscription_organization(o.global_id, false, true)
+      expect(o.reload.sponsored_user?(u.reload)).to eq(true)
+      u.update_subscription_organization("r#{o.global_id}")
+      u.reload
+      expect(u.org_sponsored?).to eq(false)
+      expect(u.settings['subscription']['org_detach']).to eq("r#{o.global_id}")
+      expect(u.expires_at).not_to eq(nil)
+    end
+
     it "skips the pending step for the organization that created the account, however long ago" do
       o = Organization.create(:settings => {'total_licenses' => 2})
       u = created_by(o, age: 3.weeks)
