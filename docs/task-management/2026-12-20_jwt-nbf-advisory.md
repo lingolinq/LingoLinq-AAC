@@ -1,0 +1,64 @@
+# Bump jwt to 3.3.1 for GHSA-gp6v-qjfx-hrxc (2026-12-20)
+
+Branch `fix/scot-jwt-nbf-advisory-e92fd679`, from `develop` at `d6a50e683`.
+
+## What was wrong
+
+`security-scan` is a required check on `develop`. It failed on `develop` itself
+from 2026-12-20 (after `89b669c87` and `d6a50e683`) and on every open PR re-run
+that day (#1585, #1613). It last passed on 2026-12-19 (#1577).
+
+The blocking step is `bundle-audit check --update` in `.github/workflows/ci.yml`
+(`security-scan` job). Its log on #1585 head `034fc015e`:
+
+> Name: jwt / Version: 3.2.0 / GHSA: GHSA-gp6v-qjfx-hrxc / Criticality: Low /
+> Solution: update to '>= 3.3.1'
+
+The ruby-advisory-db entry (`gems/jwt/GHSA-gp6v-qjfx-hrxc.yml`, read 2026-12-20)
+dates the advisory 2026-11-24, CVSS 3.7: a present but non-numeric `nbf` claim
+is coerced to `0` on decode, so the Not Before check passes. Patched in
+`>= 3.3.1`. The CI run pulled an advisory database updated 2026-12-20, which is
+why a November advisory turned the check red today.
+
+The Brakeman step in the same job also prints warnings and exits 3, but it runs
+with `continue-on-error: true`, so it does not fail the job.
+
+## Where jwt comes from
+
+Not in the `Gemfile`. `Gemfile.lock` pulls it in through `googleauth`
+(`jwt (>= 1.4, < 4.0)`) and `signet` (`jwt (>= 1.5, < 4.0)`). No file under
+`app/`, `lib/` or `config/` names `JWT`.
+
+## Why 3.3.1 and not the latest
+
+rubygems.org (read 2026-12-20) lists 3.3.1 (2026-11-24), 3.3.2, 3.4.0 and 3.5.0
+(2026-12-19). 3.3.1 is the smallest version the advisory names as fixed, so it
+is the smallest change that clears the check. Its only runtime dependency is
+`base64`, the same as 3.2.0, so the lockfile change is the version line alone.
+
+jwt 3.3.0 reorganised its error classes (`UPGRADING.md` at `v3.3.1`). The only
+incompatibility is code that rescues `JWT::DecodeError`,
+`JWT::IncorrectAlgorithm`, `JWT::UnsupportedEcdsaCurve` or `ArgumentError`
+around `JWT.encode`. In the installed gems:
+
+- `googleauth-1.16.2/lib/googleauth/service_account_jwt_header.rb` calls
+  `JWT.encode` with no rescue.
+- `googleauth-1.16.2/lib/googleauth/id_tokens/verifier.rb` rescues
+  `JWT::ExpiredSignature` and `JWT::DecodeError` around `JWT.decode`, which the
+  upgrade notes say keep catching everything they caught before.
+- `signet-0.21.0/lib/signet/oauth_2/client.rb` calls `JWT.encode` and
+  `JWT.decode` with no jwt-specific rescue.
+
+So none of them hits the one incompatible case.
+
+## Other branches
+
+`main` and `staging` also lock `jwt (3.2.0)`. No PR to either was open on
+2026-12-20, so nothing is blocked there yet. The bump reaches them with the next
+develop-to-staging freeze and release. If a hotfix to `main` is needed before
+then, it needs the same bump first (lesson of 2026-11-20 in
+`learnings-archive/2026-11.md`).
+
+## Verification
+
+See the PR description for the commands and their output.
