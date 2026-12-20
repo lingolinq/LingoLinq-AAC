@@ -27,6 +27,62 @@ RSpec.describe GoogleOAuth do
     end
   end
 
+  describe '.verify_id_token' do
+    # Google's real key set is fetched over HTTP; specs use a key made here instead.
+    let(:signing_key) { OpenSSL::PKey::RSA.new(2048) }
+    let(:other_key) { OpenSSL::PKey::RSA.new(2048) }
+    let(:now) { Time.now.to_i }
+    let(:claims) do
+      {
+        'iss' => 'https://accounts.google.com',
+        'aud' => 'spec-client-id',
+        'sub' => 'spec-google-sub',
+        'email' => 'test@example.com',
+        'iat' => now,
+        'exp' => now + 3600
+      }
+    end
+
+    before do
+      key_info = Google::Auth::IDTokens::KeyInfo.new(id: 'spec-kid', key: signing_key.public_key, algorithm: 'RS256')
+      allow(Google::Auth::IDTokens).to receive(:oidc_key_source).and_return(Google::Auth::IDTokens::StaticKeySource.new([key_info]))
+    end
+
+    def signed_token(payload, key)
+      JWT.encode(payload, key, 'RS256', {kid: 'spec-kid'})
+    end
+
+    # Signs the raw segments, because JWT.encode refuses a non-numeric nbf.
+    def raw_signed_token(payload, key)
+      encode = lambda { |hash| Base64.urlsafe_encode64(hash.to_json, padding: false) }
+      signing_input = "#{encode.call({'alg' => 'RS256', 'typ' => 'JWT', 'kid' => 'spec-kid'})}.#{encode.call(payload)}"
+      "#{signing_input}.#{Base64.urlsafe_encode64(key.sign('SHA256', signing_input), padding: false)}"
+    end
+
+    env_wrap('GOOGLE_OAUTH_CLIENT_ID' => 'spec-client-id') do
+      it 'returns the payload of a token Google signed for this client' do
+        payload = described_class.verify_id_token(signed_token(claims, signing_key))
+        expect(payload['sub']).to eq('spec-google-sub')
+        expect(payload['email']).to eq('test@example.com')
+      end
+
+      it 'rejects a token issued for another client' do
+        token = signed_token(claims.merge('aud' => 'another-client-id'), signing_key)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+      end
+
+      it 'rejects a token signed by a key that is not in the key set' do
+        token = signed_token(claims, other_key)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+      end
+
+      it 'rejects a token whose nbf is not a number (GHSA-gp6v-qjfx-hrxc)' do
+        token = raw_signed_token(claims.merge('nbf' => 'never'), signing_key)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+      end
+    end
+  end
+
   describe '.fetch_link' do
     it 'returns nil for a nonce that was never stored or has expired' do
       expect(described_class.fetch_link('spec-unknown-nonce')).to eq(nil)
