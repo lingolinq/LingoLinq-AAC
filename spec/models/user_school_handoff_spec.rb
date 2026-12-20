@@ -73,7 +73,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'does not block access, keeps settings[coppa] untouched and ends the authorization once' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'final')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -92,7 +92,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'records the age basis on the hand-back event' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'basis')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -165,7 +165,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'sends no notice for a 13-to-15-year-old' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'teen')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under16_over13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -207,7 +207,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'ignores an offboarding_parent_email equal to the account email' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'same_email')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
       expect(UserMailer).not_to receive(:schedule_parent_consent_delivery)
 
@@ -290,7 +290,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       o = Organization.create(settings: {'total_licenses' => 1, 'jurisdiction' => jurisdiction})
       License.create!(organization: o, seat_type: 'student', status: 'active')
       u = school_authorized_user!(suffix: suffix, ai_on: true)
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
       u.reload
@@ -435,7 +435,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       u.settings.delete('school_authorization')
       u.settings['coppa'] = {'parent_consent_granted_at' => Time.now.utc.iso8601} if consent
       u.save!
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       o.remove_user(u.user_name, birth_month: birth[:month], birth_year: birth[:year])
       [u.reload, o]
     end
@@ -492,7 +492,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
         u.settings.delete('school_authorization')
         u.save!
       end
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
       u.reload
@@ -531,12 +531,12 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       departing = licensed_org
       removed = licensed_org
       u = school_authorized_user!(suffix: 'orphan_seat')
-      removed.claim_user(u)
+      removed.claim_user(u, 'student', family_approved: true)
       orphan = License.where(organization_id: removed.id, user_id: u.id).first
       u.reload.update_subscription_organization("r#{removed.global_id}")
       expect(removed.managed_user?(u.reload)).to eq(false)
       expect(orphan.reload.user_id).to eq(u.id)
-      departing.claim_user(u.reload)
+      departing.claim_user(u.reload, 'student', family_approved: true)
 
       remove_from(departing, u)
 
@@ -549,7 +549,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       u = school_authorized_user!(suffix: 'legacy_only')
       legacy.add_user(u.user_name, false, true)
       expect(legacy.sponsored_user?(u.reload)).to eq(true)
-      departing.claim_user(u.reload)
+      departing.claim_user(u.reload, 'student', family_approved: true)
       authorization_before = u.reload.settings['school_authorization']
 
       remove_from(departing, u)
@@ -564,8 +564,8 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       departing = licensed_org
       other = licensed_org
       u = school_authorized_user!(suffix: 'licensed_other')
-      other.claim_user(u)
-      departing.claim_user(u.reload)
+      other.claim_user(u, 'student', family_approved: true)
+      departing.claim_user(u.reload, 'student', family_approved: true)
       authorization_before = u.reload.settings['school_authorization']
 
       remove_from(departing, u)
@@ -585,7 +585,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
         other = Organization.create(settings: {'total_licenses' => 1, 'total_eval_licenses' => 1})
         u = school_authorized_user!(suffix: "other_#{label.gsub(/\W/, '_')}")
         link_other.call(other, u)
-        departing.claim_user(u.reload)
+        departing.claim_user(u.reload, 'student', family_approved: true)
 
         remove_from(departing, u)
 
@@ -605,7 +605,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       departing = licensed_org
       u = authorized_by!(authorizing, suffix: 'authorizer_stays')
       authorizing.add_user(u.user_name, false, false)
-      departing.claim_user(u.reload)
+      departing.claim_user(u.reload, 'student', family_approved: true)
       authorization_before = u.reload.settings['school_authorization']
 
       remove_from(departing, u)
@@ -621,7 +621,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       departing = licensed_org
       u = authorized_by!(authorizing, suffix: 'authorizer_pending')
       authorizing.add_user(u.user_name, true, false)
-      departing.claim_user(u.reload)
+      departing.claim_user(u.reload, 'student', family_approved: true)
 
       remove_from(departing, u)
 
@@ -631,7 +631,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it "counts the departing organization's own remaining seat when one seat expires" do
       o = licensed_org
       u = school_authorized_user!(suffix: 'same_org')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       first_seat = License.where(organization_id: o.id, user_id: u.id).first
       License.create!(organization: o, seat_type: 'student', status: 'active', user: u.reload, expires_at: 1.year.from_now)
       first_seat.update_columns(expires_at: 1.day.ago)
@@ -656,7 +656,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       allow(u).to receive(:with_lock).and_wrap_original do |orig, *args, &blk|
         unless claimed
           claimed = true
-          claiming.claim_user(User.find(u.id))
+          claiming.claim_user(User.find(u.id), 'student', family_approved: true)
         end
         orig.call(*args, &blk)
       end
@@ -709,7 +709,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       other = licensed_org
       nonsponsor = Organization.create(settings: {'total_licenses' => 1})
       u = school_authorized_user!(suffix: 'bad_birth')
-      other.claim_user(u)
+      other.claim_user(u, 'student', family_approved: true)
       nonsponsor.add_user(u.user_name, false, false)
 
       nonsponsor.remove_user(u.user_name, birth_month: 13, birth_year: Time.now.utc.year - 10)
@@ -773,7 +773,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'records one hand-back when the same removal is sent twice' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'double_remove')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -788,7 +788,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       # retry still finds the sponsor (Organization#remove_user).
       o = licensed_org
       u = school_authorized_user!(suffix: 'retry')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
       calls = 0
       allow(RemoteAction).to receive(:create!).and_wrap_original do |orig, *args, **kwargs|
@@ -817,8 +817,8 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       leaving = licensed_org
       staying = licensed_org
       u = school_authorized_user!(suffix: 'bad_birth_recheck')
-      leaving.claim_user(u)
-      staying.claim_user(u.reload)
+      leaving.claim_user(u, 'student', family_approved: true)
+      staying.claim_user(u.reload, 'student', family_approved: true)
 
       leaving.remove_user(u.user_name, birth_month: 13, birth_year: Time.now.utc.year - 10)
 
@@ -834,7 +834,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(false)
       o = licensed_org
       u = school_authorized_user!(suffix: 'bad_birth_last')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
 
       o.remove_user(u.user_name, birth_month: 13, birth_year: Time.now.utc.year - 10)
 
@@ -848,8 +848,8 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       morning = licensed_org
       afternoon = licensed_org
       u = school_authorized_user!(suffix: 'concurrent')
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       b = under13_birth
       morning_seat = License.where(organization_id: morning.id, user_id: u.id).first
       interleaved = false
@@ -871,7 +871,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
     it 'completes on retry when the seat release fails after the hand-back' do
       o = licensed_org
       u = school_authorized_user!(suffix: 'release_fails')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
       failed = false
       allow_any_instance_of(License).to receive(:release_user!).and_wrap_original do |orig, *args|
@@ -913,10 +913,10 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       departing = licensed_org
       stuck = licensed_org
       u = school_authorized_user!(suffix: 'stuck_link')
-      stuck.claim_user(u)
+      stuck.claim_user(u, 'student', family_approved: true)
       License.where(organization_id: stuck.id, user_id: u.id).update_all(status: 'expired')
       expect(stuck.sponsored_user?(u.reload)).to eq(true)
-      departing.claim_user(u.reload)
+      departing.claim_user(u.reload, 'student', family_approved: true)
 
       b = under13_birth
       departing.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -929,7 +929,7 @@ describe 'School-authorized hand-back to the family (#1063)', type: :model do
       other = Organization.create
       u = school_authorized_user!(suffix: 'other_rows')
       other_row = RemoteAction.create!(action: 'notify_unassigned', path: "#{u.global_id}::#{other.global_id}", act_at: 12.hours.from_now)
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])

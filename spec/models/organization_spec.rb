@@ -5074,8 +5074,8 @@ describe Organization, :type => :model do
       morning_license = License.create!(organization: morning, seat_type: 'student', status: 'active')
       afternoon_license = License.create!(organization: afternoon, seat_type: 'student', status: 'active')
 
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
 
       # Both districts keep their seat.
       expect(morning_license.reload.user_id).to eq(u.id)
@@ -5098,7 +5098,7 @@ describe Organization, :type => :model do
       org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: org, seat_type: 'student', status: 'active', expires_at: 45.days.from_now)
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
 
       expect(u.reload.managing_organization_id).to eq(org.id)
       expect(u.reload.expires_at.to_i).to be_within(5).of(license.reload.expires_at.to_i)
@@ -5112,7 +5112,7 @@ describe Organization, :type => :model do
       org = Organization.create(:settings => {'total_licenses' => 1})
       License.create!(organization: org, seat_type: 'student', status: 'active', expires_at: 5.days.from_now)
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
       u.reload
 
       # clear_existing_subscription(:track_seconds_left => true) is what the established
@@ -5128,7 +5128,7 @@ describe Organization, :type => :model do
       org = Organization.create(:settings => {'total_licenses' => 1})
       License.create!(organization: org, seat_type: 'student', status: 'active')
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
       u.reload
 
       # Only update_subscription_organization writes these, so their presence is the
@@ -5143,8 +5143,8 @@ describe Organization, :type => :model do
       first = License.create!(organization: org, seat_type: 'student', status: 'active')
       License.create!(organization: org, seat_type: 'student', status: 'active')
 
-      claimed = org.claim_user(u)
-      again = org.claim_user(u.reload)
+      claimed = org.claim_user(u, 'student', family_approved: true)
+      again = org.claim_user(u.reload, 'student', family_approved: true)
 
       expect(again.id).to eq(claimed.id)
       expect(again.id).to eq(first.id)
@@ -5168,7 +5168,7 @@ describe Organization, :type => :model do
         orig.call(&blk)
       end
 
-      claimed = org.claim_user(u)
+      claimed = org.claim_user(u, 'student', family_approved: true)
 
       # We must adopt the sibling's seat, not add our own on top of it.
       expect(claimed.id).to eq(second.id)
@@ -5199,7 +5199,7 @@ describe Organization, :type => :model do
         orig.call(*args)
       end
 
-      expect { org.claim_user(u) }.to raise_error(/no longer active/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/no longer active/)
       expect(org.licenses.where(user_id: u.id).count).to eq(0)
     end
 
@@ -5215,7 +5215,7 @@ describe Organization, :type => :model do
       License.create!(organization: morning, seat_type: 'student', status: 'active', expires_at: 200.days.from_now)
       License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
 
-      morning.claim_user(u)
+      morning.claim_user(u, 'student', family_approved: true)
       u.reload
       banked_before_purchase = u.settings['subscription']['seconds_left'] || 0
 
@@ -5226,7 +5226,7 @@ describe Organization, :type => :model do
       u.settings = u.settings.merge('subscription' => sub)
       u.save!
 
-      afternoon.claim_user(u.reload)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       u.reload
 
       # The purchase must be banked, not silently discarded.
@@ -5245,7 +5245,7 @@ describe Organization, :type => :model do
       afternoon = Organization.create(:settings => {'total_licenses' => 1})
       License.create!(organization: morning, seat_type: 'student', status: 'active', expires_at: 200.days.from_now)
       License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
-      morning.claim_user(u)
+      morning.claim_user(u, 'student', family_approved: true)
       u.reload
       expect(u.settings['subscription']['expiration_source']).to eq('org_license')
 
@@ -5257,7 +5257,7 @@ describe Organization, :type => :model do
         orig.call(*args)
       end
 
-      afternoon.claim_user(u)
+      afternoon.claim_user(u, 'student', family_approved: true)
 
       expect(u.reload.settings['subscription']['seconds_left']).to be_within(2.days.to_i).of(5.years.to_i)
     end
@@ -5272,7 +5272,7 @@ describe Organization, :type => :model do
       afternoon = Organization.create(:settings => {'total_licenses' => 1})
       License.create!(organization: morning, seat_type: 'student', status: 'active', expires_at: 200.days.from_now)
       License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
-      morning.claim_user(u)
+      morning.claim_user(u, 'student', family_approved: true)
       u.reload
 
       current = nil
@@ -5294,7 +5294,7 @@ describe Organization, :type => :model do
         orig.call(*args)
       end
 
-      afternoon.claim_user(u)
+      afternoon.claim_user(u, 'student', family_approved: true)
 
       expect(clears.length).to eq(1)
       expect(clears.first).to be_a(Integer)
@@ -5311,12 +5311,12 @@ describe Organization, :type => :model do
       License.create!(organization: morning, seat_type: 'student', status: 'active', expires_at: 200.days.from_now)
       License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
 
-      morning.claim_user(u)
+      morning.claim_user(u, 'student', family_approved: true)
       # The first claim legitimately banks the student's OWN remaining trial.
       banked_after_first = u.reload.settings['subscription']['seconds_left']
       expect(u.reload.expires_at).to_not be_nil
 
-      afternoon.claim_user(u.reload)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
 
       # The second claim must add nothing: the family did not buy the morning district's 200 days.
       expect(u.reload.settings['subscription']['seconds_left']).to eq(banked_after_first)
@@ -5326,7 +5326,7 @@ describe Organization, :type => :model do
       u = User.create
       org = Organization.create(:settings => {'total_licenses' => 0})
 
-      expect { org.claim_user(u) }.to raise_error(/No seats available/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/No seats available/)
     end
 
     it "does not hand a seat that another request already took" do
@@ -5357,7 +5357,7 @@ describe Organization, :type => :model do
         orig.call(*args)
       end
 
-      expect { org.claim_user(second_user) }.to raise_error(/claimed by another request/)
+      expect { org.claim_user(second_user, 'student', family_approved: true) }.to raise_error(/claimed by another request/)
 
       # The losing claim must take nothing. The winner's row is not asserted here: the steal
       # runs inside this claim's own transaction, so the raise rolls it back with everything
@@ -5387,7 +5387,7 @@ describe Organization, :type => :model do
         u.save!
       end
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
 
       expect(depth_during_attach).to eq(baseline)
     end
@@ -5415,7 +5415,7 @@ describe Organization, :type => :model do
         orig.call(*args, **opts, &blk)
       end
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
 
       expect(calls).to eq([])
     end
@@ -5430,7 +5430,7 @@ describe Organization, :type => :model do
       License.create!(organization: org, seat_type: 'student', status: 'active')
       allow(u).to receive(:update_subscription_organization).and_return(true)
 
-      expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
     end
 
     it "does not accept an attach marker left by an earlier attach of the same organization" do
@@ -5446,7 +5446,7 @@ describe Organization, :type => :model do
       License.create!(organization: org, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
       allow(u).to receive(:assert_current_record!).and_raise(ActiveRecord::StaleObjectError)
 
-      expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
 
       u.reload
       expect(u.managing_organization_id).to be_nil
@@ -5461,7 +5461,7 @@ describe Organization, :type => :model do
       License.create!(organization: org, seat_type: 'student', status: 'active')
       allow(u).to receive(:save).and_return(false)
 
-      expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
       expect(u.reload.managing_organization_id).to be_nil
     end
 
@@ -5494,7 +5494,7 @@ describe Organization, :type => :model do
         u, org, board = student_and_org_with_private_home_board
         refresh_during_attach(u, board) { raise "attach failed" }
 
-        expect { org.claim_user(u) }.to raise_error("attach failed")
+        expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error("attach failed")
         Worker.process_queues
 
         expect(User.find(u.id).private_viewable_board_ids).not_to include(board.global_id)
@@ -5505,7 +5505,7 @@ describe Organization, :type => :model do
         allow(u).to receive(:assert_current_record!).and_raise(ActiveRecord::StaleObjectError)
         refresh_during_attach(u, board)
 
-        expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+        expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
 
         expect(RemoteAction.where(path: u.global_id, action: 'update_available_boards').where('act_at <= ?', Time.now).count).to eq(1)
       end
@@ -5517,7 +5517,7 @@ describe Organization, :type => :model do
       License.create!(organization: org, seat_type: 'student', status: 'active')
       allow(u).to receive(:schedule)
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
 
       expect(u).to have_received(:schedule).with(:update_available_boards)
     end
@@ -5560,7 +5560,7 @@ describe Organization, :type => :model do
       end
 
       begin
-        org.claim_user(u)
+        org.claim_user(u, 'student', family_approved: true)
       ensure
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
@@ -5588,7 +5588,7 @@ describe Organization, :type => :model do
         res
       end
 
-      expect { org.claim_user(u) }.to raise_error(/no longer active \(expired\)/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/no longer active \(expired\)/)
 
       expect(u.reload.managing_organization_id).to_not eq(org.id)
       code = Webhook.get_record_code(org)
@@ -5612,7 +5612,7 @@ describe Organization, :type => :model do
         res
       end
 
-      expect { org.claim_user(u) }.to raise_error(/lost a concurrent race/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/lost a concurrent race/)
 
       code = Webhook.get_record_code(org)
       link = UserLink.links_for(u.reload, true).detect{|l| l['type'] == 'org_user' && l['record_code'] == code }
@@ -5633,7 +5633,7 @@ describe Organization, :type => :model do
         res
       end
 
-      expect { org.claim_user(u) }.to raise_error(/no longer active \(expired\)/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/no longer active \(expired\)/)
 
       code = Webhook.get_record_code(org)
       expect(UserLink.links_for(u.reload, true).detect{|l| l['type'] == 'org_user' && l['record_code'] == code }).to_not be_nil
@@ -5651,7 +5651,7 @@ describe Organization, :type => :model do
         res
       end
 
-      expect { org.claim_user(u) }.to raise_error(/lost a concurrent race/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/lost a concurrent race/)
 
       code = Webhook.get_record_code(org)
       expect(UserLink.links_for(u.reload, true).detect{|l| l['type'] == 'org_user' && l['record_code'] == code }).to be_nil
@@ -5721,7 +5721,7 @@ describe Organization, :type => :model do
       end
 
       begin
-        expect { org.claim_user(u) }.to raise_error(/lost a concurrent race/)
+        expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/lost a concurrent race/)
       ensure
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
@@ -5748,7 +5748,7 @@ describe Organization, :type => :model do
         orig.call(*args)
       end
 
-      expect { org.claim_user(u) }.to raise_error(/changed before it could be assigned/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/changed before it could be assigned/)
       expect(License.where(user_id: u.id).count).to eq(0)
     end
 
@@ -5821,12 +5821,12 @@ describe Organization, :type => :model do
         true
       end
 
-      expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
       code = Webhook.get_record_code(org)
       expect(UserLink.links_for(u.reload, true).detect{|l| l['type'] == 'org_user' && l['record_code'] == code }).to be_nil
 
       allow(u).to receive(:update_subscription_organization).and_call_original
-      org.claim_user(u.reload)
+      org.claim_user(u.reload, 'student', family_approved: true)
 
       expect(u.reload.settings['subscription']['added_org_id']).to eq(org.global_id)
     end
@@ -5839,7 +5839,7 @@ describe Organization, :type => :model do
       License.create!(organization: org, seat_type: 'student', status: 'active')
       allow(u).to receive(:save_with_sync).and_raise(ActiveRecord::StatementInvalid.new("boom"))
 
-      expect { org.claim_user(u) }.to raise_error(ActiveRecord::StatementInvalid)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(ActiveRecord::StatementInvalid)
 
       code = Webhook.get_record_code(org)
       expect(UserLink.links_for(u.reload, true).detect{|l| l['type'] == 'org_user' && l['record_code'] == code }).to be_nil
@@ -5861,7 +5861,7 @@ describe Organization, :type => :model do
         true
       end
 
-      expect { org.claim_user(u) }.to raise_error(/did not complete the organization attach/)
+      expect { org.claim_user(u, 'student', family_approved: true) }.to raise_error(/did not complete the organization attach/)
 
       restored = UserLink.find(invite.id)
       expect(restored.data['state']['pending']).to eq(true)

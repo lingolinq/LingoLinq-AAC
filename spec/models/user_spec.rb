@@ -7248,8 +7248,8 @@ describe User, :type => :model do
       License.create!(organization: hospital, seat_type: 'student', status: 'active')
       License.create!(organization: district, seat_type: 'student', status: 'active')
 
-      hospital.claim_user(u)
-      district.claim_user(u.reload)
+      hospital.claim_user(u, 'student', family_approved: true)
+      district.claim_user(u.reload, 'student', family_approved: true)
       u.reload
 
       expect(u.policy_governing_organizations.map(&:id).sort).to eq([hospital.id, district.id].sort)
@@ -7310,7 +7310,7 @@ describe User, :type => :model do
       clinic.reload.update_data_policy({'logging_allowed' => false, 'retention_months' => 6}, clinic_manager)
       clinic.save!
 
-      district.claim_user(u)
+      district.claim_user(u, 'student', family_approved: true)
       # Unsponsored, accepted attachment: pending = false, sponsored = false.
       clinic.add_user(u.reload.user_name, false, false, false)
       u.reload
@@ -7336,7 +7336,7 @@ describe User, :type => :model do
       org.save!
       License.create!(organization: org, seat_type: 'student', status: 'active')
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
       u.reload
 
       expect(u.effective_data_policy['retention_months']).to eq(24)

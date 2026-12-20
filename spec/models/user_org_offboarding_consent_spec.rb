@@ -281,8 +281,8 @@ describe 'User org offboarding parental consent', type: :model do
       License.create!(organization: morning, seat_type: 'student', status: 'active')
       License.create!(organization: afternoon, seat_type: 'student', status: 'active')
       u = school_authorized_user!(suffix: 'recheck')
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       authorization_before = u.reload.settings['school_authorization']
       b = under13_birth
 
@@ -437,8 +437,8 @@ describe 'User org offboarding parental consent', type: :model do
       License.create!(organization: morning, seat_type: 'student', status: 'active')
       afternoon_seat = License.create!(organization: afternoon, seat_type: 'student', status: 'active')
       u = school_authorized_user!(suffix: 'rmsurv')
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       authorization_before = u.reload.settings['school_authorization']
       b = under13_birth
 
@@ -456,7 +456,7 @@ describe 'User org offboarding parental consent', type: :model do
       afternoon = Organization.create(settings: {'total_licenses' => 1})
       License.create!(organization: morning, seat_type: 'student', status: 'active')
       u = school_authorized_user!(suffix: 'rmsup')
-      morning.claim_user(u)
+      morning.claim_user(u, 'student', family_approved: true)
       License.create!(organization: afternoon, seat_type: 'supervisor', status: 'active', user: u.reload)
       b = under13_birth
 
@@ -474,8 +474,8 @@ describe 'User org offboarding parental consent', type: :model do
       License.create!(organization: morning, seat_type: 'student', status: 'active')
       afternoon_seat = License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
       u = school_authorized_user!(suffix: 'rm15')
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       b = under16_over13_birth
 
       morning.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -506,8 +506,8 @@ describe 'User org offboarding parental consent', type: :model do
         'password' => 'abcdefgh',
         'terms_agree' => true
       })
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       b = under13_birth
 
       morning.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -532,7 +532,7 @@ describe 'User org offboarding parental consent', type: :model do
       o = Organization.create(settings: {'total_licenses' => 1})
       License.create!(organization: o, seat_type: 'student', status: 'active')
       u = school_authorized_user!(suffix: 'rmlast')
-      o.claim_user(u)
+      o.claim_user(u, 'student', family_approved: true)
       b = under13_birth
 
       o.remove_user(u.user_name, birth_month: b[:month], birth_year: b[:year])
@@ -572,7 +572,7 @@ describe 'User org offboarding parental consent', type: :model do
       # Claimed, so the surviving seat comes with its sponsoring link (a bare seat no longer
       # counts as support, #1063 D3).
       survivor = License.create!(organization: afternoon, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      afternoon.claim_user(u.reload)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       expect(survivor.reload.user_id).to eq(u.id)
       u.update!(managing_organization_id: morning.id)
       authorization_before = u.reload.settings['school_authorization']
