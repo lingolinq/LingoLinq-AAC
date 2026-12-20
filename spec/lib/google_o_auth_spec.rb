@@ -68,17 +68,29 @@ RSpec.describe GoogleOAuth do
 
       it 'rejects a token issued for another client' do
         token = signed_token(claims.merge('aud' => 'another-client-id'), signing_key)
-        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Google::Auth::IDTokens::AudienceMismatchError)
+        }
       end
 
       it 'rejects a token signed by a key that is not in the key set' do
         token = signed_token(claims, other_key)
-        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Google::Auth::IDTokens::SignatureError)
+        }
+      end
+
+      it 'accepts a token built by the raw signing helper with a numeric nbf' do
+        # Control for the next example: the helper's signature is valid, so a rejection there is the nbf.
+        payload = described_class.verify_id_token(raw_signed_token(claims.merge('nbf' => now - 60), signing_key))
+        expect(payload['sub']).to eq('spec-google-sub')
       end
 
       it 'rejects a token whose nbf is not a number (GHSA-gp6v-qjfx-hrxc)' do
         token = raw_signed_token(claims.merge('nbf' => 'never'), signing_key)
-        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Google::Auth::IDTokens::SignatureError)
+        }
       end
     end
   end

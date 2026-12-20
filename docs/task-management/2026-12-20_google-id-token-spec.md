@@ -8,9 +8,11 @@ Follow-ups from the dual review of #1617 (jwt 3.2.0 to 3.3.1).
 `GoogleOAuth.verify_id_token` (`lib/google_o_auth.rb`) is the only app path that
 reaches the `jwt` gem: it calls `Google::Auth::IDTokens.verify_oidc`, which
 decodes with jwt. No spec reaches it. `spec/lib/google_o_auth_spec.rb` covers
-only `valid_return_origin?`, `enabled?` and `fetch_link`, and no spec names
-`verify_id_token`, `verify_oidc`, `IDTokens` or `exchange_code` (checked on
-`develop` at `351f839d5`). A googleauth or jwt bump that breaks Google sign-in
+only `valid_return_origin?`, `enabled?` and `fetch_link`. The Google callback
+examples in `spec/controllers/session_controller_spec.rb` stub
+`GoogleOAuth.exchange_code`, so they stop before ID-token verification, and no
+spec names `verify_id_token`, `verify_oidc` or `IDTokens` (checked on `develop`
+at `351f839d5`). A googleauth or jwt bump that breaks Google sign-in
 would pass CI.
 
 ## Shape of the code under test
@@ -38,14 +40,22 @@ clock cannot flake them. Cases:
 - a token for another audience raises `GoogleOAuth::Error`;
 - a token signed by another key raises `GoogleOAuth::Error`;
 - a token with a non-numeric `nbf` raises `GoogleOAuth::Error`. This is the
-  GHSA-gp6v-qjfx-hrxc case #1617 fixed: jwt 3.2.0 accepted it.
+  GHSA-gp6v-qjfx-hrxc case #1617 fixed: jwt 3.2.0 accepted it. A control
+  example signs a numeric-`nbf` token with the same raw helper and expects it
+  to be accepted, so a broken helper cannot pass as an `nbf` rejection.
+
+The rejection examples also check the wrapped googleauth error (`cause`):
+`AudienceMismatchError` for the wrong audience, `SignatureError` for the wrong
+key and for the non-numeric `nbf`.
+
+(`AuthorizedPartyMismatchError` cannot arise here: googleauth checks `azp` only
+when one is passed, and `verify_id_token` passes only `aud`.)
 
 ## Found while writing it (not changed here)
 
 `verify_id_token` rescues only `SignatureError` and `AudienceMismatchError`. An
-`ExpiredTokenError`, `IssuerMismatchError` or `AuthorizedPartyMismatchError`
-(all `VerificationError` subclasses), or a `KeySourceError` when Google's certs
-cannot be fetched, passes the `rescue GoogleOAuth::Error` in
+`ExpiredTokenError` or `IssuerMismatchError` (both `VerificationError`
+subclasses), or a `KeySourceError` when Google's certs cannot be fetched, passes the `rescue GoogleOAuth::Error` in
 `SessionController#google_callback`, and no `rescue_from` in
 `app/controllers/` catches it. The sign-in then ends on an error page instead of
 the `auth_failed` redirect. It fails closed (no sign-in happens). It predates
