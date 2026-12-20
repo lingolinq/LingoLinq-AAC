@@ -1017,5 +1017,37 @@ task "extras:translate_ui_locales" => :environment do
       after_star = after.count { |_k, v| v.is_a?(String) && v.match?(/^\*\*\*\s/) }
       puts "  batch: #{leftover - after_star} translated, #{after_star} still ***, #{nopes.length} nopes"
     end
+
+    # Words with more than one meaning (#1614): what is still in English, and anything that looks wrong.
+    english = JSON.parse(File.read(Rails.root.join('public', 'locales', 'en.json')))
+    UiWordChoices.report(JSON.parse(File.read(fn)), english, UiWordChoices.table, locale).each { |line| puts "  #{line}" }
+  end
+end
+
+# Put the chosen words from docs/translations/ui-word-choices.csv into public/locales/*.json (#1614).
+# Only untranslated (***) and machine-translated ( [[ ) values change; a plain value is a person's
+# approved translation and is listed instead. No network or Google key needed.
+#
+#   bundle exec rake extras:apply_ui_word_choices LOCALE=es
+#   bundle exec rake extras:apply_ui_word_choices LOCALE=all
+desc 'Apply chosen words for multi-meaning UI strings to public/locales (LOCALE=es default, or all).'
+task "extras:apply_ui_word_choices" => :environment do
+  requested = (ENV['LOCALE'] || 'es').to_s.strip
+  table = UiWordChoices.table
+  locales = requested == 'all' ? UiWordChoices.locales(table) : [requested]
+  english = JSON.parse(File.read(Rails.root.join('public', 'locales', 'en.json')))
+  locales.each do |locale|
+    fn = Rails.root.join('public', 'locales', "#{locale}.json")
+    raise "No locale file: #{fn}" unless File.file?(fn)
+    original = File.read(fn)
+    json = JSON.parse(original)
+    result = UiWordChoices.apply(json, english, table, locale)
+    if result[:changed].any?
+      File.write(fn, JSON.pretty_generate(json) + (original.end_with?("\n") ? "\n" : ''))
+    end
+    puts "#{locale}: #{result[:changed].length} changed: #{result[:changed].join(', ')}"
+    puts "  approved translation kept, check by hand: #{result[:human].join(', ')}" if result[:human].any?
+    puts "  English changed since the word was chosen: #{result[:stale].join(', ')}" if result[:stale].any?
+    puts "  no chosen word yet: #{result[:missing].join(', ')}" if result[:missing].any?
   end
 end
