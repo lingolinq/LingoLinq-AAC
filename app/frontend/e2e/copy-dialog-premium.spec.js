@@ -27,10 +27,20 @@ async function openBoard(page, key) {
   await expect(page.locator('.ll-board-more-btn')).toBeVisible();
 }
 
-// Basic: the board bar's More menu.
+// Basic: the board bar's More menu. A dialog focuses its first control 100 ms after it opens (modal-dialog.js
+// didRender). A test that starts its keyboard steps sooner has that focus land in the middle of them: Enter then
+// pressed the close button, or a Tab test passed with focus put back in the dialog by the timer, not the fix. So
+// this waits for that focus first, as a person always does.
 async function openFromMoreMenu(page, item) {
   await page.locator('.ll-board-more-btn').click();
   await page.locator('.la-board-mobile-menu__item').filter({ hasText: item }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const dialog = document.querySelector('.modal[role="dialog"]');
+    const first = dialog && Array.prototype.slice.call(
+      dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+    ).find((el) => el.getClientRects().length > 0);
+    return !!first && document.activeElement === first;
+  }), { message: 'the dialog focused its first control' }).toBe(true);
 }
 
 const dialogTitled = (page, title) => page.locator('.modal').filter({ has: page.locator('.md-modal-title', { hasText: title }) });
