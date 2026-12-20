@@ -20,6 +20,16 @@ module JsonApi::User
     viewer.respond_to?(:id) && viewer.id.present? && viewer.id == user.id
   end
 
+  # The account itself, or someone the account is linked to (supervisor, modeling supporter,
+  # editor, organization manager). A public profile gives everyone view_existence and
+  # view_detailed (app/models/user.rb:58) and none of these, so view_detailed alone cannot tell
+  # a linked viewer from someone who sees the profile only because it is public.
+  def self.linked_viewer?(user, json, viewer)
+    return true if own_record?(user, viewer)
+    perms = json['permissions']
+    !!(perms && (perms['model'] || perms['supervise'] || perms['edit']))
+  end
+
   def self.build_json(user, args={})
     json = {}
     
@@ -526,7 +536,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
     elsif user.settings['public'] || (json['permissions'] && json['permissions']['view_detailed'])
       json['avatar_url'] = user.generated_avatar_url
       json['joined'] = user.created_at.iso8601
-      json['email'] = user.settings['email'] 
+      json['email'] = user.settings['email'] if linked_viewer?(user, json, args[:permissions])
       json.merge! user.settings.slice('name', 'public', 'description', 'details_url', 'location')
       json['pending'] = true if user.settings['pending']
 
@@ -556,22 +566,29 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
         end
       end
     end
+    linked = linked_viewer?(user, json, args[:permissions])
     # Exposed for registration (COPPA): lets the client detect pending consent even if response meta is not matched.
-    json['coppa_parental_consent_pending'] = true if user.coppa_parental_consent_pending?
-    json['coppa_parental_consent_revoked'] = true if user.coppa_parental_consent_revoked?
+    if linked
+      json['coppa_parental_consent_pending'] = true if user.coppa_parental_consent_pending?
+      json['coppa_parental_consent_revoked'] = true if user.coppa_parental_consent_revoked?
+    end
     # A school handed this child back and no parent has consented yet (#1063): AI stays off.
     # Sent as true or false, so a client holding an earlier true sees the block lift, and only to
     # someone who can supervise or edit the account, since it reveals age and consent status.
     if json['permissions'] && (json['permissions']['supervise'] || json['permissions']['edit'])
       json['school_handoff_ai_blocked'] = !!user.school_handoff_blocks_ai?
     end
-    # EU registration / AI parental-consent flags (GDPR Art. 8 AI enablement).
-    country = user.registration_country
-    json['country'] = country if country.present?
-    json['under_16'] = true if user.under_16?
-    json['eu_under_16'] = true if user.eu_under_16?
-    json['eu_ai_parental_consent_pending'] = true if user.eu_ai_parental_consent_pending?
-    json['eu_ai_parental_consent_active'] = true if user.eu_ai_parental_consent_active?
+    # EU registration / AI parental-consent flags (GDPR Art. 8 AI enablement). Linked viewers
+    # only: the AI gate reads them from currentUser, which speak mode loads through users#show
+    # with the signed-in supporter's permissions (services/app-state.js:2374).
+    if linked
+      country = user.registration_country
+      json['country'] = country if country.present?
+      json['under_16'] = true if user.under_16?
+      json['eu_under_16'] = true if user.eu_under_16?
+      json['eu_ai_parental_consent_pending'] = true if user.eu_ai_parental_consent_pending?
+      json['eu_ai_parental_consent_active'] = true if user.eu_ai_parental_consent_active?
+    end
     # Compliance Kernel profile (self / detailed view only when flag ON).
     if FeatureFlags.compliance_workflow_kernel_enabled? &&
        json['permissions'] && json['permissions']['model']
