@@ -47,7 +47,7 @@ they replace known-wrong machine translations of the same strings.
 ## Results
 
 - 80 `choose` rows and 6 `skip` rows. Applied to the 12 locales with the same `UiWordChoices.apply` the rake task
-  calls (run with plain Ruby 3.3, since this cloud session has no Ruby 3.4 or database): 446 strings changed, no
+  calls (run with plain Ruby 3.3, since this cloud session has no Ruby 3.4 or database): 444 strings changed, no
   approved (plain) value overwritten, nothing stale or missing. `git diff --check` clean, trailing newlines kept.
 - The RSpec suite couldn't run here (Ruby 3.4.13 isn't installable from this network, and no Postgres or Redis
   is running). A plain-Ruby smoke test of `lib/ui_word_choices.rb` mirroring the new spec's cases passed 18 of 18.
