@@ -93,3 +93,18 @@ If you are interested in adding a new translation file, please contact our team
 and we can create a preliminary file with auto-translations added to save you time (it's
 just Google Translate, but it's a start!).
 
+#### Adding a new language (for the team)
+
+Words like "Back", "Clear" and "Home" have more than one meaning, and machine translation
+often picks the wrong one (the body part, "obvious", a house). To get them right the first time:
+
+1. **Choose the words first.** Add a column for the new locale to
+   [docs/translations/ui-word-choices.csv](translations/ui-word-choices.csv) and fill in a word
+   for every `choose` row, using the `meaning` column. A draft (person or AI) is fine; it stays
+   provisional until a native speaker signs it off.
+2. **Run the translation task**:
+   `op run --env-file=.env.op.local -- bundle exec rake extras:translate_ui_locales LOCALE=<lang>`.
+   Risky strings get the chosen word, and any without one stay in English.
+3. **Read the report** the task prints at the end and fix anything it lists.
+4. **Send the reviewer packet**, with the risky words first.
+
