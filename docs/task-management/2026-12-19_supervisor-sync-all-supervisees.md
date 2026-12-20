@@ -262,6 +262,31 @@ more, and step 4 waits for it and walks its list with at most 10 children syncin
   no failure counted), and the helper's tests could not load. After: 169 of 169 in the supervisee, revocation and
   caseload modules.
 
+## Fix: verification (2026-12-19)
+
+- Wider run: every persistence, sync, revocation and supervisee module (`--filter
+  "/persistence|sync|board_revocation|supervisee/"`): 846 tests, 837 pass, 0 fail, 9 skipped (all existing: filesystem
+  setup, an `xit` at `tests/utils/persistence-sync-test.js:2983`; the diff adds none).
+- Falsified, six mutants in one build, each caught by its own test and nothing else: step 4 ignores the snapshot
+  (the wiring test: the record's 10); `decision_caseload` ignores the snapshot (the decision lists 10, not 12); page
+  validation removed (the HTML, empty and id-less page tests); no concurrency limit (12 at once, not 10); start
+  guard removed (a child starts after the sync ended); fallback not counted (0 supervisee failures, not 1). Files
+  restored from copies, byte for byte.
+- Guards, traced to the read: `still_running` is read at the start of each child's job and again just before its
+  `sync()` call, the only two places a child's work begins; the page check runs before rows are kept and before
+  `complete: true` is returned; `decision_caseload` is read before `settled_decision` builds its entries.
+- Browser, real sync (Playwright `measure-android-chrome`, `E2E_MEASURE_READS=1 E2E_MEASURE_SHAPES=caseload`, full link
+  speed), the `sync_m_caseload` supervisor of 12, database `lingolinq-e2e-1606` (a migrated copy of the seeded
+  e2e database), the same database for both builds; the builds differ in `app/` and `lib/` only by an e2e spec:
+
+  | Build | `sync_boards` calls | Boards on device | Warnings | Supervisee failures | First / repeat sync |
+  |---|---|---|---|---|---|
+  | develop 3417d79c4 | 11 (root + 10) | 44 | none | 0 | 50.7 s / 11.0 s |
+  | fix 52aa5aedf | 13 (root + 12) | 52 | none | 0 | 58.4 s / 14.5 s |
+
+  Both first syncs count 18 `refused` requests (the e2e picture host), so that is not the fix. Not checked live: the
+  installed app, a removal from a caseload of 12 (unit-tested), a failed `/supervisees` (unit-tested).
+
 ## Log
 
 - 2026-12-19: worktree and log created.
@@ -269,3 +294,4 @@ more, and step 4 waits for it and walks its list with at most 10 children syncin
 - 2026-12-19: adversarial review of the findings: impact findings held; root cause and the when-10 list corrected (cold-start refetch reaches 'self'; app_added and any-save withdrawn; failed refetch never retries added); revocation snapshot defect and fix A conditions added.
 - 2026-12-19: Traci chose to build fix A (#1606). Fact sheet and proposal written; adversarial proposal review next (another user's data, revocation).
 - 2026-12-19: proposal review: proceed with changes; 8 findings checked, revised proposal written.
+- 2026-12-19: fix built (52aa5aedf), red then green, wide run clean, six mutants caught, browser check 11 -> 13 supervisee syncs.
