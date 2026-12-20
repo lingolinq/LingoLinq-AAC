@@ -8078,7 +8078,7 @@
   "import_json_bundle_instructions": "上傳從 CoughDrop 或 LingoLinq 匯出的 JSON 檔案包。請使用包含連結溝通板的完整頁面集匯出選項。 [[ Upload a JSON bundle exported from CoughDrop or LingoLinq. Use the full page-set export that includes linked boards.",
   "json_bundle_file": "JSON 捆綁文件 [[ JSON bundle file",
   "goal_status_prompt": "情況如何？ [[ How did it go?",
-  "n_rooms": "房間 [[ room",
+  "n_rooms": "小組 [[ room",
   "board_detail_speak_tour_welcome_title": "您的溝通板已準備就緒 [[ Your board is ready",
   "board_detail_speak_tour_done_title": "你已準備好溝通 [[ You're ready to communicate",
   "board_detail_speak_tour_welcome_b1": "點擊按鈕即可建立訊息 [[ Tap buttons to build a message",

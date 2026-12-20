@@ -7826,7 +7826,7 @@
   "import_json_bundle_instructions": "CoughDropまたはLingoLinqからエクスポートしたJSONバンドルをアップロードしてください。リンクされたボードを含むページセット全体のエクスポートを使用してください。 [[ Upload a JSON bundle exported from CoughDrop or LingoLinq. Use the full page-set export that includes linked boards.",
   "json_bundle_file": "JSONバンドルファイル [[ JSON bundle file",
   "goal_status_prompt": "どうでしたか？ [[ How did it go?",
-  "n_rooms": "部屋 [[ room",
+  "n_rooms": "グループ [[ room",
   "board_detail_speak_tour_welcome_title": "ボードの準備ができました [[ Your board is ready",
   "board_detail_speak_tour_done_title": "コミュニケーションの準備はできていますか？ [[ You're ready to communicate",
   "board_detail_speak_tour_welcome_b1": "ボタンをタップしてメッセージを作成します [[ Tap buttons to build a message",

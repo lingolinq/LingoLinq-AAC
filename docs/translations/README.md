@@ -9,7 +9,7 @@ How to contribute translations in general: [TRANSLATIONS.md](../TRANSLATIONS.md)
 | File | What it is |
 |---|---|
 | `glossary/<lang>.csv` | About 49 core app terms per UI language (board, folder, communicator, Speak Mode, Clear, Back, Home...), with the term the draft proposes and why. One file per language in `public/locales` (ar, de, es, fr, ga, ja, pl, pt, ru, uk, zh, zh_TW). |
-| `ui-word-choices.csv` | The chosen word, per language, for each app string whose English has more than one meaning (78 keys, plus 8 marked `skip` with the reason). The translation task uses these instead of asking Google (see below). |
+| `ui-word-choices.csv` | The chosen word, per language, for each app string whose English has more than one meaning (80 keys, plus 6 marked `skip` with the reason). The translation task uses these instead of asking Google (see below). |
 | `multi-meaning-words.csv` | 86 English words with more than one meaning (back, clear, home, play, light, left, May, am, PIN...). Each has the meaning the app wants and when the other meaning is actually right. |
 | `wrong-meaning-findings-2026-12-17.md` | Where those words are still wrong in the app today, plus draft Spanish and Arabic fix lists. |
 | `../../scripts/i18n_multi_meaning_scan.py` | Read-only scan: for each word in the list, what every locale shows today. |

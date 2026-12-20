@@ -34,10 +34,24 @@ they replace known-wrong machine translations of the same strings.
 
 - Table is keyed by locale key (not by English word), one column per locale, so capitalisation, punctuation and
   grammar are exact and a new language is one new column.
-- Left out of the table (Google still translates them): `background_split_back` (half of "Back-ground"),
-  `save_25_percent` (pricing), `sync_one_board_lower`, `n_rooms` and `board_picker_board_count` (counted strings
-  with `||` plural forms), `key` (board URL key; the word list's "keyboard key" tag is wrong for it),
-  `sentence_bar_action_switch` (meaning unclear), `contact_highlight` (the "Us" half of "Contact Us").
+- Marked `skip` (Google still translates them): `background_split_back` (half of "Back-ground"),
+  `save_25_percent` (pricing), `sync_one_board_lower` (counted "1 board"), `key` (board URL key; the word list's
+  "keyboard key" tag is wrong for it), `sentence_bar_action_switch` (meaning unclear), `contact_highlight` (the "Us"
+  half of "Contact Us").
+- Counted strings `n_rooms` and `board_picker_board_count` are `choose` rows. A cell keeps the shape the locale
+  already uses (a single word, or `0 X || 1 X || %{n} X` forms), so only the meaning changes, not how the
+  number is added.
+- Words that were understandable but not the most usual choice (for example German "Erledigt", Portuguese "Feito")
+  were kept: the table changes meaning errors, not style.
+
+## Results
+
+- 80 `choose` rows and 6 `skip` rows. Applied to the 12 locales with the same `UiWordChoices.apply` the rake task
+  calls (run with plain Ruby 3.3, since this cloud session has no Ruby 3.4 or database): 446 strings changed, no
+  approved (plain) value overwritten, nothing stale or missing. `git diff --check` clean, trailing newlines kept.
+- The RSpec suite couldn't run here (Ruby 3.4.13 isn't installable from this network, and no Postgres or Redis
+  is running). A plain-Ruby smoke test of `lib/ui_word_choices.rb` mirroring the new spec's cases passed 18 of 18.
+  CI runs the real specs.
 - A chosen word applies only while the table's English matches the string's current English; if the English
   changed, the key stays English and is reported, so a stale choice can't ship.
 

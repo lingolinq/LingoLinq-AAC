@@ -7864,7 +7864,7 @@
   "import_json_bundle_instructions": "Uaslódáil pacáiste JSON arna easpórtáil ó CoughDrop nó LingoLinq. Bain úsáid as an easpórtáil tacair leathanaigh iomlán lena n-áirítear boird nasctha. [[ Upload a JSON bundle exported from CoughDrop or LingoLinq. Use the full page-set export that includes linked boards.",
   "json_bundle_file": "Comhad pacáiste JSON [[ JSON bundle file",
   "goal_status_prompt": "Cén chaoi a ndeachaigh sé? [[ How did it go?",
-  "n_rooms": "seomra [[ room",
+  "n_rooms": "grúpa [[ room",
   "board_detail_speak_tour_welcome_title": "Tá do bhord réidh [[ Your board is ready",
   "board_detail_speak_tour_done_title": "Tá tú réidh le cumarsáid a dhéanamh [[ You're ready to communicate",
   "board_detail_speak_tour_welcome_b1": "Tapáil cnaipí chun teachtaireacht a chruthú [[ Tap buttons to build a message",

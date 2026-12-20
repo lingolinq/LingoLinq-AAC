@@ -15,7 +15,7 @@ board_detail_clear,Clear,clear (erase the message),choose,مسح,Löschen,Limpia
 clear_override,Clear,clear (erase the message),choose,مسح,Löschen,Limpiar,Effacer,Glan,クリア,Wyczyść,Limpar,Очистить,Очистити,清除,清除,
 btn_clear,× Clear,clear (erase the message),choose,× مسح,× Löschen,× Borrar,× Effacer,× Glan,× クリア,× Wyczyść,× Limpar,× Очистить,× Очистити,× 清除,× 清除,
 board,Board,"board (AAC communication board, a grid of buttons)",choose,لوحة,Tafel,Tablero,Tableau,Bord,ボード,Tablica,Prancha,Доска,Дошка,沟通板,溝通板,
-board_picker_board_count,board,"board (AAC communication board, a grid of buttons)",skip,,,,,,,,,,,,,Counted string with plural forms (0 || 1 || %{n}); translate the whole string.
+board_picker_board_count,board,"board (AAC communication board, a grid of buttons)",choose,لوحة,0 Tafeln || 1 Tafel || %{n} Tafeln,0 tableros || 1 tablero || %{n} tableros,0 tableaux || 1 tableau || %{n} tableaux,bord,ボード,tablica,0 pranchas || 1 prancha || %{n} pranchas,доска,дошка,沟通板,溝通板,Counted string: the app adds the number. A cell can hold count forms instead: 0 X || 1 X || %{n} X.
 sync_role_board,Board,"board (AAC communication board, a grid of buttons)",choose,لوحة,Tafel,Tablero,Tableau,Bord,ボード,Tablica,Prancha,Доска,Дошка,沟通板,溝通板,
 sync_one_board_lower,1 board,"board (AAC communication board, a grid of buttons)",skip,,,,,,,,,,,,,"Counted string (""1 board""); translate with its plural forms."
 classic_short_board,Board,"board (AAC communication board, a grid of buttons)",choose,لوحة,Tafel,Tablero,Tableau,Bord,ボード,Tablica,Prancha,Доска,Дошка,沟通板,溝通板,
@@ -38,7 +38,7 @@ close,Close,close (shut a window or door),choose,إغلاق,Schließen,Cerrar,Fe
 left,left,"left (remaining, as in ""3 left"")",choose,متبقٍ,übrig,restantes,restants,fágtha,残り,pozostało,restantes,осталось,залишилося,剩余,剩餘,
 month_may,May,May (the month),choose,مايو,Mai,Mayo,Mai,Bealtaine,5月,Maj,Maio,Май,Травень,五月,五月,
 am,am,"am (a.m., morning time)",choose,ص,vorm.,a. m.,du matin,r.n.,午前,rano,da manhã,утра,ранку,上午,上午,
-n_rooms,room,room (a class or group in an organization),skip,,,,,,,,,,,,,Counted string with plural forms (0 || 1 || %{n}); translate the whole string.
+n_rooms,room,room (a class or group in an organization),choose,مجموعة,Gruppe,0 salas || 1 sala || %{n} salas,groupe,grúpa,グループ,grupa,sala,группа,група,小组,小組,Counted string: the app adds the number. A cell can hold count forms instead: 0 X || 1 X || %{n} X.
 room_colon,Room:,room (a class or group in an organization),choose,مجموعة:,Gruppe:,Sala:,Groupe:,Grúpa:,グループ：,Grupa:,Sala:,Группа:,Група:,小组：,小組：,
 room,Room,room (a class or group in an organization),choose,مجموعة,Gruppe,Sala,Groupe,Grúpa,グループ,Grupa,Sala,Группа,Група,小组,小組,
 goal_colon,Goal:,goal (a therapy goal),choose,هدف:,Ziel:,Objetivo:,Objectif:,Sprioc:,目標：,Cel:,Meta:,Цель:,Ціль:,目标：,目標：,

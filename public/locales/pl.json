@@ -8073,7 +8073,7 @@
   "import_json_bundle_instructions": "Prześlij pakiet JSON wyeksportowany z CoughDrop lub LingoLinq. Użyj pełnego eksportu zestawu stron, który zawiera powiązane tablice. [[ Upload a JSON bundle exported from CoughDrop or LingoLinq. Use the full page-set export that includes linked boards.",
   "json_bundle_file": "Plik pakietu JSON [[ JSON bundle file",
   "goal_status_prompt": "Jak poszło? [[ How did it go?",
-  "n_rooms": "pokój [[ room",
+  "n_rooms": "grupa [[ room",
   "board_detail_speak_tour_welcome_title": "Twoja tablica jest gotowa [[ Your board is ready",
   "board_detail_speak_tour_done_title": "Jesteś gotowy do komunikacji [[ You're ready to communicate",
   "board_detail_speak_tour_welcome_b1": "Naciśnij przyciski, aby utworzyć wiadomość [[ Tap buttons to build a message",

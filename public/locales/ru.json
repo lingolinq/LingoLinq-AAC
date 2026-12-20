@@ -7866,7 +7866,7 @@
   "import_json_bundle_instructions": "Загрузите JSON-пакет, экспортированный из CoughDrop или LingoLinq. Используйте экспорт полного набора страниц, включающий связанные доски. [[ Upload a JSON bundle exported from CoughDrop or LingoLinq. Use the full page-set export that includes linked boards.",
   "json_bundle_file": "JSON-пакетный файл [[ JSON bundle file",
   "goal_status_prompt": "Как всё прошло? [[ How did it go?",
-  "n_rooms": "комната [[ room",
+  "n_rooms": "группа [[ room",
   "board_detail_speak_tour_welcome_title": "Ваша доска готова [[ Your board is ready",
   "board_detail_speak_tour_done_title": "Вы готовы к общению. [[ You're ready to communicate",
   "board_detail_speak_tour_welcome_b1": "Нажимайте кнопки, чтобы создать сообщение. [[ Tap buttons to build a message",
