@@ -95,14 +95,24 @@ module Subscription
     link = nil
     if org_id && (!org_id.is_a?(String) || !org_id.match(/^r/))
       new_org = org_id.is_a?(Organization) ? org_id : Organization.find_by_global_id(org_id)
-      if new_org && self.settings['authored_organization_id'] == new_org.global_id && self.created_at > 2.weeks.ago
+      if new_org && self.created_by_org?(new_org)
         pending = false
       end
+      # The link's state once this call is done, worked out before anything is written: an
+      # existing accepted link stays accepted (as UserLink.generate below keeps it), and nil keeps
+      # the stored sponsored or eval flag (the family's approval passes nil, see
+      # SupervisorKeyProcessor#process_approve_org).
+      existing_state = new_org && ((new_org.org_user_link_state(self) || {})['state'] || {})
+      final_pending = !!pending && !(existing_state && existing_state.key?('pending') && !existing_state['pending'])
+      final_sponsored = sponsored.nil? ? !!(existing_state && existing_state['sponsored']) : !!sponsored
+      final_eval = eval_account.nil? ? !!(existing_state && existing_state['eval']) : !!eval_account
       self.settings['subscription'] ||= {}
       if new_org
 #        Organization.detach_user(self, 'user', new_org)
       end
-      if sponsored
+      # Clear the family's own subscription only when the sponsorship is active. A pending
+      # invitation leaves it alone until the family accepts.
+      if final_sponsored && (!final_pending || !new_org)
         self.clear_existing_subscription(:track_seconds_left => true)
       elsif org_sponsored? && sponsored == false
         # If we are being re-added to the sponsored org as
@@ -124,7 +134,9 @@ module Subscription
         # (User#recent_school_handoff_notice_for?, read by UserMailer#organization_unassigned).
         self.settings['school_authorization_ended'] = ended.except('handoff_notice_at')
       end
-      self.settings['subscription']['eval_account'] = true if eval_account
+      # Set after the clear above, which deletes it, and only once the link is accepted: an eval
+      # flag on a still-paying account would stop the clear from cancelling its subscription.
+      self.settings['subscription']['eval_account'] = true if final_eval && (!final_pending || !new_org)
       self.settings['preferences'] ||= {}
       self.settings['preferences']['role'] = 'communicator'
 

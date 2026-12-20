@@ -69,7 +69,19 @@ class Organization < ApplicationRecord
     self.licenses.where(user_id: user.id, status: 'active').exists?
   end
 
-  def claim_user(user, seat_type='student')
+  # An organization seats an account it created, or one whose family has accepted this
+  # organization's link. Anything else goes through the pending invitation (add_user). Read from
+  # the table rather than the links_for cache, like org_user_link_state.
+  def claim_without_approval?(user)
+    return false unless user
+    return true if user.created_by_org?(self)
+    state = org_user_link_state(user)
+    !!(state && !state['state']['pending'])
+  end
+
+  # family_approved: true is for callers that attach the account on the family's own action
+  # (add_user with pending false: gift and start-code activation, seeding). The API passes nothing.
+  def claim_user(user, seat_type='student', family_approved: false)
     # 1. Only student seats are claimed through this method. The attach below is the
     # COMMUNICATOR routine: it cancels the family's subscription and sets the communicator
     # role, so running it for a supervisor seat turned a paying supporter into a communicator.
@@ -80,6 +92,10 @@ class Organization < ApplicationRecord
     # defaulting a missing value to 'student' (api/organizations_controller.rb, claim_user), so
     # the nil case is reachable only from Ruby callers.
     raise "Only student seats can be claimed through this path" unless seat_type.to_s == 'student'
+    # Checked before any seat or user write.
+    unless family_approved || claim_without_approval?(user)
+      raise "The account has to accept this organization before a seat can be assigned"
+    end
 
     license = nil
     existing = nil
@@ -1460,10 +1476,15 @@ class Organization < ApplicationRecord
     raise "invalid user, #{user_key}" unless user
     raise "invalid settings" if eval_account && !sponsored
     
+    license_backed_invite = false
     if sponsored && !eval_account
       # Try to use formal license first
       license = self.licenses.available.where(seat_type: 'student').first
-      if license
+      if license && pending && !claim_without_approval?(user)
+        # Not ours yet: invite through the pending path below. A manager assigns the seat once
+        # the family accepts.
+        license_backed_invite = true
+      elsif license
         # Return the USER, not the License. The two branches of this method used to return
         # different types, and process_params' assignment_action branch calls
         # `new_user.settings['preferences']`. The licenses table has no settings column
@@ -1471,7 +1492,7 @@ class Organization < ApplicationRecord
         # rescue turned into "user management action failed" and a false return AFTER the seat
         # was consumed, the subscription routine had run and the assignment mail had been sent.
         # gift_purchase.rb and lib/seed_organization.rb also consume this return value.
-        self.claim_user(user, 'student')
+        self.claim_user(user, 'student', family_approved: !pending)
         return user
       end
     end
@@ -1482,7 +1503,7 @@ class Organization < ApplicationRecord
       raise "no eval licenses available" if sponsored && ((self.settings || {})['total_eval_licenses'] || 0) <= sponsored_eval_count
     else
       sponsored_user_count = self.sponsored_users(false).count
-      raise "no licenses available" if sponsored && ((self.settings || {})['total_licenses'] || 0) <= sponsored_user_count
+      raise "no licenses available" if sponsored && !license_backed_invite && ((self.settings || {})['total_licenses'] || 0) <= sponsored_user_count
     end
     user.update_subscription_organization(self, pending, sponsored, eval_account)
     user.schedule(:update_available_boards) unless @skip_user_available_boards_check

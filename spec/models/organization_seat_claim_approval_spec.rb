@@ -144,6 +144,27 @@ describe "Organization seat claims and family approval" do
       expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(true)
     end
 
+    it "cancels a paid subscription and keeps the eval flag when the family accepts an eval invitation" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2, 'total_eval_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true, true)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(false)
+      expect(u.reload.process_supervisor_key('approve-org')).to eq(true)
+      expect(Worker.scheduled?(Purchasing, :cancel_subscription, u.global_id, '1234', '12345')).to eq(true)
+      expect(u.reload.settings['subscription']['eval_account']).to eq(true)
+    end
+
+    it "keeps the family's purchased time when this organization seats the account" do
+      o, license = org_with_seat
+      u = created_by(o, age: 3.weeks)
+      u.expires_at = 30.days.from_now
+      u.settings['subscription'] = (u.settings['subscription'] || {}).merge('expiration_source' => 'purchase')
+      u.save
+      o.claim_user(u.reload)
+      expect(license.reload.user_id).to eq(u.id)
+      expect(u.reload.settings['subscription']['seconds_left']).to be > 29.days.to_i
+    end
+
     it "skips the pending step for the organization that created the account, however long ago" do
       o = Organization.create(:settings => {'total_licenses' => 2})
       u = created_by(o, age: 3.weeks)
