@@ -618,6 +618,7 @@ DEPENDENCIES
   http-2
   irb
   json (>= 2.19.2)
+  jwt (>= 3.3.1)
   loofah (>= 2.25.3)
   matrix
   mutex_m

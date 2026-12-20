@@ -36,10 +36,21 @@ rubygems.org (read 2026-12-20) lists 3.3.1 (2026-11-24), 3.3.2, 3.4.0 and 3.5.0
 is the smallest change that clears the check. Its only runtime dependency is
 `base64`, the same as 3.2.0, so the lockfile change is the version line alone.
 
-jwt 3.3.0 reorganised its error classes (`UPGRADING.md` at `v3.3.1`). The only
-incompatibility is code that rescues `JWT::DecodeError`,
+The only live use is Google sign-in: `GoogleOAuth.verify_id_token`
+(`lib/google_o_auth.rb`) calls `Google::Auth::IDTokens.verify_oidc`, which
+decodes with jwt. The app's server-side Google API calls (text-to-speech in
+`app/controllers/api/search_controller.rb`, speech recognition in
+`app/models/button_sound.rb`) pass an API key in the URL, so the googleauth and
+signet signing paths are not reached.
+
+jwt 3.3.0 reorganised its error classes (`UPGRADING.md` at `v3.3.1`). Its one
+incompatible case is code that rescues `JWT::DecodeError`,
 `JWT::IncorrectAlgorithm`, `JWT::UnsupportedEcdsaCurve` or `ArgumentError`
-around `JWT.encode`. In the installed gems:
+around `JWT.encode`. 3.3.1 also rejects more on decode: a non-numeric `exp` or
+`nbf`, a header that is not a JSON object, and a token with too many segments
+(`CHANGELOG.md` at `v3.3.1`). Google issues numeric `exp` and `nbf`, and the
+googleauth verifier turns these rejections into `SignatureError`, which
+`verify_id_token` already maps to `GoogleOAuth::Error`. In the installed gems:
 
 - `googleauth-1.16.2/lib/googleauth/service_account_jwt_header.rb` calls
   `JWT.encode` with no rescue.
@@ -77,5 +88,23 @@ failing CI run used).
   3.2.0 gives the same four results.
 - A signed token with `nbf` "never" is rejected on 3.3.1
   (`JWT::InvalidPayload`).
-- RSpec was not run locally. `spec/lib/google_o_auth_spec.rb` stubs the
-  verification rather than calling `verify_oidc`; CI runs the full suite.
+- RSpec was not run locally. No spec reaches `verify_id_token` or
+  `verify_oidc`: `spec/lib/google_o_auth_spec.rb` covers only
+  `valid_return_origin?`, `enabled?` and `fetch_link`. CI's suite therefore does
+  not test the jwt path; the local verifier check above is the only direct
+  coverage. A spec for it is listed as a follow-up in the PR.
+
+## Gemfile floor (review round 1)
+
+The dual review (Codex `gpt-6.2-sol` high, and the adversary agent) approved
+`fd550578c`. The adversary pass pointed out the repo convention this PR first
+missed: every earlier transitive security bump also adds a Gemfile floor tagged
+`bundler-audit minimum` (ten of them, for example `gem 'addressable',
+'>= 2.10.0'`, "transitive via signet"). This PR adds
+`gem 'jwt', '>= 3.3.1', require: false` with that tag, next to `googleauth`.
+`require: false` keeps boot loading the same gems as before.
+
+Checked on scratch copies: with the floor, re-resolving a lockfile forced back
+to `jwt (3.2.0)` moves it to 3.3.1; without the floor (control) the same
+re-resolve keeps 3.2.0. With the floor, `bundle check` passes and `bundle-audit
+check` prints "No vulnerabilities found".
