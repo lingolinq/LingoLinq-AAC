@@ -30,6 +30,11 @@ describe UiWordChoices do
       expect(table['goal_dash']['es']).to eq('Objetivo - ')
     end
 
+    it 'reads quoted fields with commas, doubled quotes and line breaks, without the csv gem' do
+      rows = UiWordChoices.parse_csv(%Q{a,b\r\n"x, ""y""","two\nlines"\n1,\n})
+      expect(rows).to eq([['a', 'b'], ['x, "y"', "two\nlines"], ['1', '']])
+    end
+
     it 'lists the locale columns' do
       expect(UiWordChoices.locales(table)).to eq(%w[es fr])
     end

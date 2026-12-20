@@ -1,4 +1,3 @@
-require 'csv'
 require 'json'
 
 # Chosen words for UI strings whose English has more than one meaning (#1614).
@@ -28,12 +27,62 @@ module UiWordChoices
   def self.table(path = TABLE_PATH)
     raise "Missing #{path}" unless File.file?(path)
     rows = {}
-    CSV.foreach(path, headers: true, encoding: 'UTF-8') do |row|
+    read_csv(path).each do |row|
       key = row['key'].to_s.strip
       next if key.empty?
-      rows[key] = row.to_h
+      rows[key] = row
     end
     rows
+  end
+
+  # The csv library is no longer a default gem from Ruby 3.4 and isn't in the
+  # Gemfile, so this reads the two small tables itself: comma-separated, a
+  # header row, and double-quoted fields that may hold commas, newlines or "".
+  # Returns one hash per row, keyed by the header.
+  def self.read_csv(path)
+    records = parse_csv(File.read(path, encoding: 'UTF-8'))
+    header = records.shift || []
+    records.reject { |r| r == [''] }.map { |r| header.each_with_index.to_h { |name, i| [name, r[i]] } }
+  end
+
+  def self.parse_csv(text)
+    records = []
+    record = []
+    field = +''
+    quoted = false
+    i = 0
+    while i < text.length
+      ch = text[i]
+      if quoted
+        if ch == '"' && text[i + 1] == '"'
+          field << '"'
+          i += 1
+        elsif ch == '"'
+          quoted = false
+        else
+          field << ch
+        end
+      elsif ch == '"'
+        quoted = true
+      elsif ch == ','
+        record << field
+        field = +''
+      elsif ch == "\n" || ch == "\r"
+        i += 1 if ch == "\r" && text[i + 1] == "\n"
+        record << field
+        records << record
+        record = []
+        field = +''
+      else
+        field << ch
+      end
+      i += 1
+    end
+    unless field.empty? && record.empty?
+      record << field
+      records << record
+    end
+    records
   end
 
   # Locale columns in the table (everything that isn't a fixed column).
@@ -103,7 +152,7 @@ module UiWordChoices
   # that the table doesn't cover yet, so a new string like that can't slip through.
   def self.uncovered_keys(english_json, table, word_list_path = WORD_LIST_PATH)
     words = []
-    CSV.foreach(word_list_path, headers: true, encoding: 'UTF-8') do |row|
+    read_csv(word_list_path).each do |row|
       words << row['word'].to_s.strip.downcase if %w[ui both].include?(row['where'].to_s.strip)
     end
     english_json.each_with_object([]) do |(key, value), list|
