@@ -61,4 +61,21 @@ then, it needs the same bump first (lesson of 2026-11-20 in
 
 ## Verification
 
-See the PR description for the commands and their output.
+All local, on 2026-12-20, ruby-advisory-db commit `f4554ca8` (the same one the
+failing CI run used).
+
+- Before the change, `bundle-audit check --update` exits 1 with the jwt 3.2.0
+  finding as its only finding.
+- After it, `bundle-audit check` prints "No vulnerabilities found", exit 0.
+- `bundle install` fetched jwt 3.3.1 and `bundle lock` kept the one-line diff.
+- `googleauth` and `signet` load. `JWT.encode` and `JWT.decode` round-trip with
+  RS256. Signet builds a three-segment signed assertion.
+- `Google::Auth::IDTokens::Verifier` (the path `lib/google_o_auth.rb` reaches
+  through `verify_oidc`) with a static test key: a valid token is accepted; an
+  expired one raises `ExpiredTokenError`, a wrong audience
+  `AudienceMismatchError`, a wrong key `SignatureError`. The same script on jwt
+  3.2.0 gives the same four results.
+- A signed token with `nbf` "never" is rejected on 3.3.1
+  (`JWT::InvalidPayload`).
+- RSpec was not run locally. `spec/lib/google_o_auth_spec.rb` stubs the
+  verification rather than calling `verify_oidc`; CI runs the full suite.
