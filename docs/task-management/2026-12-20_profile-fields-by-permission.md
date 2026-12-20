@@ -93,6 +93,25 @@ registration block.
   the branch once the worktree had the gitignored built assets (`app/assets/{javascripts,stylesheets}`
   `vendor.*`, `frontend.*`, `auto-import-app.js`) copied in: 196 examples, 0 failures. Not this change.
 
+## Reviews
+
+Dual review, because the change decides what one account can see of another (root `CLAUDE.md`,
+"Before a PR"). Both passes reviewed `REVIEWED=range origin/develop (3417d79c4a2b99b5cd49a0176bdac0b94464a6ea)
+... origin/fix/scot-profile-fields-by-permission-da4e035a (df0619aab58af795a3d5f3510b3f5b2f6c0faa34)`.
+
+- `/review-pr` (senior dev): approve with follow-ups, nothing to fix before merge.
+- `/adversary-review`: no finding to fix before merge.
+- Follow-ups (Low, not changed here):
+  - A modeling-only supporter of a public account still receives `email`. That was already so on
+    develop and this change does not widen it; whether it should is a separate decision.
+  - No spec yet for a narrow-scope or valet self token, an org manager or an admin manager on this
+    gate, and no request spec for `users#show` signed out.
+  - A supervisor on a narrow-scope integration token no longer gets the registration fields; no
+    in-repo reader.
+- One reviewer saw `users_controller_spec.rb:2193` fail once in a full-file run while another spec
+  run shared the test database; it passed alone on develop and on the branch, and passed in the
+  full-file run logged above.
+
 ## Not checked
 
 - No browser run of the profile page as a signed-out viewer or as a supervisor.
