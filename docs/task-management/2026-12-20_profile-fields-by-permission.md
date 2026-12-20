@@ -19,7 +19,7 @@ public fields (name, description, avatar, location, joined) and nothing more.
 
 - CONFIRMED `lib/json_api/user.rb:526-529`: the `elsif user.settings['public'] || view_detailed`
   branch writes `json['email']`.
-- CONFIRMED `lib/json_api/user.rb:557-572`: the registration fields are written after the
+- CONFIRMED `lib/json_api/user.rb:559-574` (at 3417d79): the registration fields are written after the
   `if / elsif` with no check on the viewer.
 - CONFIRMED `app/controllers/api/users_controller.rb:5,20,25`: `show` runs without a token and
   needs only `view_existence`, then builds the record with `permissions: @api_user` (nil when
@@ -82,4 +82,18 @@ registration block.
 
 ## Log
 
-- 2026-12-20: fact sheet written, red spec next.
+- 2026-12-20: fact sheet written; red spec added (`spec/lib/json_api/user_spec.rb`, "contact and
+  registration fields"): 6 examples, 3 failures before the fix, all for the no-link cases.
+- 2026-12-20: fix applied (`linked_viewer?` in `lib/json_api/user.rb`): 6 examples, 0 failures.
+- Falsified: email unconditional -> 1 failure; registration fields unconditional -> 3 failures;
+  gate narrowed to supervise-or-edit -> 1 failure (the modeling-only supporter example).
+- Wider run (json_api user, users controller, EU consent, AI consent grant routes, session,
+  supervisor relationships, school hand-back, EU consent model, converter, exporter): 1012 examples,
+  1 failure, 6 pending. The failure (`session_controller_spec.rb:80`) passed on develop and passed on
+  the branch once the worktree had the gitignored built assets (`app/assets/{javascripts,stylesheets}`
+  `vendor.*`, `frontend.*`, `auto-import-app.js`) copied in: 196 examples, 0 failures. Not this change.
+
+## Not checked
+
+- No browser run of the profile page as a signed-out viewer or as a supervisor.
+- No Ember test run: no frontend file changed.
