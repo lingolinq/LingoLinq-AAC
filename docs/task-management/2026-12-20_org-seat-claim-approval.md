@@ -78,6 +78,19 @@ eval flag on approval and skipped the cancel.
   change: `subscription_spec.rb` "should allow adding a a pending user to an org" expected a pending
   invitation to clear the account's own `expires_at`; it now expects it unchanged.
 
+- `/review-pr` (senior dev) on baf364e: approve with follow-ups, nothing to fix before merge. Its
+  first follow-up was a change this branch introduced: the family's approval passes
+  `sponsored=nil`, which now resolved to the stored flag, so a repeated approval of an accepted,
+  seated link ran the clear again and banked the seat's time as the family's own. Fixed: with
+  `sponsored=nil` the clear runs only when the stored link was pending, and a stale-record retry of
+  that acceptance is scheduled with `sponsored=true` so the clear still runs. A link with no
+  `pending` key now reads as accepted, as `UserLink.generate` reads it. Two specs added; with the
+  previous commit's code both fail. My first version of the repeat spec checked `seconds_left` is
+  nil, which the claim itself sets from the trial; rewritten to compare before and after on a seat
+  with an expiry.
+
+- After the follow-up fix: the 43 affected files plus the new specs, 4076 examples, 0 failures, 22 pending.
+
 ## Not checked
 
 - No browser run (no Ember caller of `claim_user`; the invitation UI is unchanged).
