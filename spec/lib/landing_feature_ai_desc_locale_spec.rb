@@ -22,7 +22,9 @@ require 'json'
 #   Extra HTML or "{{" in a translation would therefore render. Current English
 #   contains no tags or placeholders.
 #
-# Arabic is omitted on purpose: #1392 and #1393 change ar.json.
+# Arabic is omitted on purpose: this change leaves ar.json unchanged.
+# #1392 and #1393 are closed without merging; their Arabic work landed as
+# #1530 and #1531.
 #
 # Constants live in this module, not in the `describe` block: a constant
 # assigned inside a block is defined at the TOP LEVEL, shared by every spec
