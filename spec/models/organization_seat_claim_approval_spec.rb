@@ -165,6 +165,33 @@ describe "Organization seat claims and family approval" do
       expect(u.reload.settings['subscription']['seconds_left']).to be > 29.days.to_i
     end
 
+    it "does not clear again when the family's approval repeats on an accepted, seated account" do
+      o, license = org_with_seat
+      license.update!(expires_at: 200.days.from_now)
+      u = created_by(o, age: 3.weeks)
+      o.claim_user(u)
+      u.reload
+      seated = u.expires_at
+      banked = u.settings['subscription']['seconds_left']
+      expect(seated).not_to eq(nil)
+      expect(u.process_supervisor_key('approve-org')).to eq(true)
+      u.reload
+      expect(u.expires_at).to eq(seated)
+      expect(u.settings['subscription']['seconds_left']).to eq(banked)
+    end
+
+    it "retries an interrupted acceptance as a sponsored attach so the subscription is still cleared" do
+      u = subscribed_user
+      o = Organization.create(:settings => {'total_licenses' => 2})
+      u.update_subscription_organization(o.global_id, true, true)
+      u.reload
+      allow(u).to receive(:save_with_sync).and_raise(ActiveRecord::StaleObjectError.new(u, 'update'))
+      u.update_subscription_organization(o.global_id, false, nil, nil)
+      expect(Worker.scheduled?(User, :perform_action, {
+        'id' => u.id, 'method' => 'update_subscription_organization', 'arguments' => [o.global_id, false, true, nil]
+      })).to eq(true)
+    end
+
     it "skips the pending step for the organization that created the account, however long ago" do
       o = Organization.create(:settings => {'total_licenses' => 2})
       u = created_by(o, age: 3.weeks)

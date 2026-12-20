@@ -102,17 +102,26 @@ module Subscription
       # existing accepted link stays accepted (as UserLink.generate below keeps it), and nil keeps
       # the stored sponsored or eval flag (the family's approval passes nil, see
       # SupervisorKeyProcessor#process_approve_org).
-      existing_state = new_org && ((new_org.org_user_link_state(self) || {})['state'] || {})
-      final_pending = !!pending && !(existing_state && existing_state.key?('pending') && !existing_state['pending'])
+      existing_link = new_org && new_org.org_user_link_state(self)
+      existing_state = existing_link ? (existing_link['state'] || {}) : nil
+      final_pending = !!pending && !(existing_state && !existing_state['pending'])
       final_sponsored = sponsored.nil? ? !!(existing_state && existing_state['sponsored']) : !!sponsored
       final_eval = eval_account.nil? ? !!(existing_state && existing_state['eval']) : !!eval_account
+      # The family's approval (sponsored nil) clears only when it accepts a pending invitation. A
+      # repeated approval of an accepted, possibly seated link must not bank the seat's time as the
+      # family's own.
+      clear_sponsorship = if sponsored.nil?
+        final_sponsored && !final_pending && !!(existing_state && existing_state['pending'])
+      else
+        final_sponsored && (!final_pending || !new_org)
+      end
       self.settings['subscription'] ||= {}
       if new_org
 #        Organization.detach_user(self, 'user', new_org)
       end
       # Clear the family's own subscription only when the sponsorship is active. A pending
       # invitation leaves it alone until the family accepts.
-      if final_sponsored && (!final_pending || !new_org)
+      if clear_sponsorship
         self.clear_existing_subscription(:track_seconds_left => true)
       elsif org_sponsored? && sponsored == false
         # If we are being re-added to the sponsored org as
@@ -210,8 +219,11 @@ module Subscription
       @link_to_save.save
       @link_to_save = nil
     end
-    self.log_subscription_event(:log => 'org stale update', :args => {org_id: org_id, pending: pending, sponsored: sponsored, eval_account: eval_account})
-    self.schedule(:update_subscription_organization, org_id, pending, sponsored, eval_account)
+    # The link is saved above, so on the retry an accepted invitation already reads as accepted:
+    # retry it as a sponsored attach so the family's subscription is still cleared.
+    retry_sponsored = (sponsored.nil? && clear_sponsorship) ? true : sponsored
+    self.log_subscription_event(:log => 'org stale update', :args => {org_id: org_id, pending: pending, sponsored: retry_sponsored, eval_account: eval_account})
+    self.schedule(:update_subscription_organization, org_id, pending, retry_sponsored, eval_account)
   end
   
   def transfer_subscription_to(user, skip_remote_update=false)
