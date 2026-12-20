@@ -34,6 +34,51 @@ before editing, and the PR gets dual review.
   `update_subscription_organization(org, false, nil, nil)`; `sponsored=nil` keeps the link's flag.
 - CONFIRMED no application code creates `License` rows, and no Ember code calls `claim_user`.
 
+## Proposal
+
+1. (chosen) `User#created_by_org?` and `Organization#claim_without_approval?` (created by this
+   organization, or this organization's link accepted, read from the table). `claim_user` raises
+   before any write unless that holds or the caller passes `family_approved: true`. `add_user`
+   claims when the attach is not pending (unchanged for gift and start-code activation and
+   seeding) or the check holds, and otherwise sends the existing pending invitation, without the
+   legacy `total_licenses` count when a free student license backs it.
+2. Check only at the API controller and `add_user`. Rejected: any later Ruby caller of
+   `claim_user` skips it, and it still changes the controller spec.
+3. Turn a claim into an invitation and assign the seat when the family accepts. Not now: it changes
+   the family's approval path and needs a seat-reservation decision. Follow-up.
+
+Subscription: `update_subscription_organization` works out the link's final pending, sponsored and
+eval state before writing anything (an existing accepted link stays accepted; `nil` keeps the
+stored flag), keeps `clear_existing_subscription` where it was, and runs it only when the link
+ends up sponsored and accepted. The eval flag is written after it, once the link is accepted, so
+the clear still cancels a paid subscription first.
+
+Review of the proposal (two rounds, before editing) moved the subscription clear back to its
+original place with the final state worked out up front; the first wording would have cleared the
+eval flag on approval and skipped the cancel.
+
 ## Log
 
-- 2026-12-20: proposal reviewed (two rounds); decisions recorded by Scot; red specs next.
+- 2026-12-20: proposal reviewed (two rounds); decisions recorded by Scot.
+- Red specs (`spec/models/organization_seat_claim_approval_spec.rb`,
+  `spec/controllers/api/organizations_claim_approval_spec.rb`): 16 examples, 8 failures before the
+  fix, each for the behaviour being changed. After the fix: 18 examples, 0 failures (two cases added
+  for an eval invitation on a paying account and for keeping purchased time on a claim).
+- Falsified, each restored from a copy: check off in `claim_user` -> 4 failures; `add_user` always
+  claims -> 1; clear on any sponsored invitation -> 2; eval flag written at invitation -> 1; two-week
+  window put back -> 1.
+- Affected spec files (43, every spec naming `claim_user`, `add_user(`, `update_subscription_organization`,
+  `approve-org` or `License.create`, plus `gift_purchase_spec`): develop 3417d79 4056 examples,
+  0 failures, 22 pending; this branch before updating existing specs 4056 examples, 94 failures.
+- Existing specs updated (Scot approved changing their setup): 103 `claim_user` calls inside the
+  94 failing examples and their setup helpers now pass `'student', family_approved: true`, the
+  precondition those examples assume; no assertion in them changed. The controller example
+  `organizations_controller_spec.rb` "should not expose external_reference" now claims an account
+  the organization created. One assertion changed, because it encodes the behaviour Scot asked to
+  change: `subscription_spec.rb` "should allow adding a a pending user to an org" expected a pending
+  invitation to clear the account's own `expires_at`; it now expects it unchanged.
+
+## Not checked
+
+- No browser run (no Ember caller of `claim_user`; the invitation UI is unchanged).
+- No production data check that no `License` rows exist.
