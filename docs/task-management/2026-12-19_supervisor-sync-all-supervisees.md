@@ -331,3 +331,4 @@ line); no snapshot write; no first-read wrap.
 - 2026-12-19: proposal review: proceed with changes; 8 findings checked, revised proposal written.
 - 2026-12-19: fix built (52aa5aedf), red then green, wide run clean, six mutants caught, browser check 11 -> 13 supervisee syncs.
 - 2026-12-21: dual review (approve; ship with fixes, one High); all findings checked and fixed in d296d5a57; mutants caught.
+- 2026-12-21: final checks on d296d5a57: wide run 851 tests, 0 fail (9 existing skips); browser caseload sync again 13 `sync_boards` calls, 52 boards, no warnings, 0 supervisee failures (first 53.6 s, repeat 14.6 s).
