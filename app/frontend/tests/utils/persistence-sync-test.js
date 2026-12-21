@@ -9363,12 +9363,8 @@ describe("persistence-sync", function() {
         var done = false;
         target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606b').then(function() { done = true; }, function() { done = true; });
         waitsFor(function() { return state.started.length >= 10; });
-        runs(function() {
-          // Release the held children one at a time until every child has started.
-          var release = function() { if(state.held.length) { state.held.shift()(); } };
-          var timer = setInterval(function() { release(); if(done) { clearInterval(timer); } }, 10);
-        });
-        waitsFor(function() { return done; });
+        // Release the held children one at a time, once per poll, until step 4 settles.
+        waitsFor(function() { if(state.held.length) { state.held.shift()(); } return done; });
         runs(function() {
           expect(state.max_in_flight).toEqual(10);
           expect(state.started.length).toEqual(12);
@@ -9420,6 +9416,44 @@ describe("persistence-sync", function() {
       });
     });
 
+    // A child's lookup can run after the sync ended or was canceled (queue_sync_action checks only when it queues). A
+    // child sync() started then never settles (check_first turns every step into a no-op), and step 4 would wait on
+    // it for good, so the check runs again just before sync().
+    function endAfterLookup(target, how) {
+      var real = target.queue_sync_action;
+      stub(target, 'queue_sync_action', function(action, sync_id, method) {
+        return real.apply(this, arguments).then(function(rec) {
+          if(how === 'cancel') { target.set('sync_progress.canceled', true); } else { target.set('sync_progress', null); }
+          return rec;
+        });
+      });
+    }
+    ['cancel', 'clear'].forEach(function(how) {
+      it("calls no child sync() when the sync is " + (how === 'cancel' ? "canceled" : "ended") + " while a child's lookup is queued, and step 4 settles", function() {
+        db_wait(function() {
+          primeSuperviseeSyncHarness();
+          var warnings = [];
+          stubSuperviseeWarnings(warnings);
+          var full = caseload(3);
+          defineSupervisees(full);
+          var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+          holdChildSyncs(state, false);
+          var target = startProgress('s1606e' + how);
+          var progress = target.get('sync_progress');
+          endAfterLookup(target, how);
+          var done = false;
+          target.sync_supervisees(supervisorRecord(full), false, full, 's1606e' + how).then(function() { done = true; }, function() { done = true; });
+          waitsFor(function() { return done; });
+          runs(function() {
+            expect(state.started).toEqual([]);
+            expect(warnings).toEqual([]);
+            if(how === 'cancel') { expect(!!(progress.revocation && progress.revocation.failed)).toEqual(true); } // a canceled sync settles nothing
+            target.set('sync_progress', null);
+          });
+        });
+      });
+    });
+
     // The root sync reads the full list and hands it to step 4; when it cannot be read, step 4 gets the record's
     // list and the sync counts a supervisee failure, so Sync Details does not say "without errors".
     function rootSyncWithCaseload(answerList) {
@@ -9431,6 +9465,12 @@ describe("persistence-sync", function() {
       stubOnPersistence('sync_supervisees', function(user, force, list) {
         state.lists.push((list || user.get('supervisees') || []).map(function(s) { return s.id; }));
         return RSVP.resolve([]);
+      });
+      var finish = boardRevocation.finish_sync;
+      stub(boardRevocation, 'finish_sync', function(persist) {
+        var snap = (persist.get('sync_progress') || {}).supervisee_snapshot;
+        state.decided_with = snap ? {complete: snap.complete, ids: snap.list.map(function(s) { return s.id; })} : null;
+        return finish.apply(this, arguments);
       });
       chainPersistenceAjax(function(url) {
         if(url.match(/^\/api\/v1\/users\/1340\/supervisees/)) {
@@ -9459,6 +9499,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { return state.done; });
         runs(function() {
           expect(state.lists).toEqual([state.full.map(function(s) { return s.id; })]);
+          expect(state.decided_with).toEqual({complete: true, ids: state.full.map(function(s) { return s.id; })}); // the revocation decision's list
           expect(((fredCounters().failures || {}).supervisee) || 0).toEqual(0);
           cancelSyncTailWork();
           persistence.set('sync_progress', null);

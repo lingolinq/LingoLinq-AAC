@@ -2207,7 +2207,7 @@ var persistence = Service.extend({
 
         var sync_log = [];
 
-        var sync_promises = []; var supervisee_snapshot = (user && !ignore_supervisees && user.get('supervisees') && _this_sync.get('sync_progress.root_user') == user_id) ? snapshot_for_sync(_this_sync.get('sync_progress'), user, function(url, opts) { return _this_sync.ajax(url, opts); }, function() { counters_note_failure(counters_token(_this_sync), 'supervisee'); }) : null; // #1606: the whole caseload, read once for step 4 and the revocation decision (utils/supervisee_snapshot.js)
+        var sync_promises = []; var supervisee_snapshot = (user && !ignore_supervisees && user.get('supervisees') && _this_sync.get('sync_progress.root_user') == user_id) ? (function(tok) { return snapshot_for_sync(_this_sync.get('sync_progress'), user, function(url, opts) { return _this_sync.ajax(url, opts); }, function() { counters_note_failure(tok, 'supervisee'); }); })(counters_token(_this_sync)) : null; // #1606: the whole caseload, read once for step 4 and the revocation decision (utils/supervisee_snapshot.js)
 
         // Step 0: If extras isn't ready then there's nothing else to do
         if(!window.lingoLinqExtras || !window.lingoLinqExtras.ready) {
@@ -2588,10 +2588,10 @@ var persistence = Service.extend({
   },
   sync_supervisees: function(user, force, list, root_sync_id) { // #1606: walks `list` (the sync's caseload snapshot) when given, at most SUPERVISEE_SYNC_LIMIT at once (utils/supervisee_snapshot.js)
     var _this = this;
-    var sync_id = root_sync_id || this.get('sync_progress.sync_id'); var supervisees = list || user.get('supervisees') || []; var still_running = function() { var progress = _this.get('sync_progress'); return !!(progress && (!sync_id || progress.sync_id === sync_id)); }; // a child starts only while the sync that asked for it runs: a child sync() with no progress makes itself the root (sync, sync_progress set when there is no root_user). A canceled sync is left as before: its queued lookups resolve empty (queue_sync_action), so no child reaches sync()
+    var sync_id = root_sync_id || this.get('sync_progress.sync_id'); var supervisees = list || user.get('supervisees') || []; var still_running = function() { var progress = _this.get('sync_progress'); return !!(progress && (!sync_id || progress.sync_id === sync_id)); }; var canceled = function() { if(!_this.get('sync_progress.canceled')) { return false; } boardRevocation.note_failure(_this); return true; }; // a child starts only while the sync that asked for it runs: a child sync() with no progress makes itself the root (sync, sync_progress set when there is no root_user). A canceled sync settles nothing (note_failure) and starts no child: a child sync() started on canceled progress never settles (check_first), and a lookup queued before the cancel still runs (next_sync_action)
     return new RSVP.Promise(function(resolve, reject) {
       var supervisee_promises = [];
-      var jobs = supervisees.map(function(supervisee) { return function() { if(!still_running()) { return RSVP.resolve({}); }
+      var jobs = supervisees.map(function(supervisee) { return function() { if(!still_running() || canceled()) { return RSVP.resolve({}); }
         var find_supervisee = _this.queue_sync_action('find_supervisee', sync_id, function() {
           return LingoLinq.store.findRecord('user', supervisee.id);
         });
@@ -2605,7 +2605,7 @@ var persistence = Service.extend({
 
         var sync_supervisee = reload_supervisee.then(function(supervisee_user) {
           var permissions = supervisee_user.get('permissions');
-          if(permissions && permissions.supervise) { if(!still_running()) { return RSVP.resolve({}); }
+          if(permissions && permissions.supervise) { if(!still_running() || canceled()) { return RSVP.resolve({}); }
             var stamp = (_this.get('sync_stamps') || {})[supervisee_user.get('id')];
             if(_this.get('sync_progress')) {
               var stamps = _this.get('sync_progress.sync_stamps') || {};

@@ -45,7 +45,9 @@ export function load_supervisee_snapshot(user, ajax) {
       return read(next, {type: 'GET'}, pages_left - 1);
     });
   };
-  return read('/api/v1/users/' + user.get('id') + '/supervisees', {type: 'GET', data: {per_page: PER_PAGE}}, MAX_PAGES).then(null, function() {
+  return RSVP.resolve().then(function() {
+    return read('/api/v1/users/' + user.get('id') + '/supervisees', {type: 'GET', data: {per_page: PER_PAGE}}, MAX_PAGES);
+  }).then(null, function() {
     return fallback;
   });
 }
