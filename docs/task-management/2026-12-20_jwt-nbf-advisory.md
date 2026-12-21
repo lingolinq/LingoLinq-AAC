@@ -5,8 +5,8 @@ Branch `fix/scot-jwt-nbf-advisory-e92fd679`, from `develop` at `d6a50e683`.
 ## What was wrong
 
 `security-scan` is a required check on `develop`. It failed on `develop` itself
-from 2026-12-20 (after `89b669c87` and `d6a50e683`) and on every open PR re-run
-that day (#1585, #1613). It last passed on 2026-12-19 (#1577).
+from 2026-12-20 (after `89b669c87` and `d6a50e683`) and on the PRs re-run that
+day (#1585, #1613). It last passed on 2026-12-19 (#1577).
 
 The blocking step is `bundle-audit check --update` in `.github/workflows/ci.yml`
 (`security-scan` job). Its log on #1585 head `034fc015e`:
@@ -25,7 +25,8 @@ with `continue-on-error: true`, so it does not fail the job.
 
 ## Where jwt comes from
 
-Not in the `Gemfile`. `Gemfile.lock` pulls it in through `googleauth`
+Before #1617 it was not in the `Gemfile` (#1617 adds a floor; see "Gemfile
+floor" below). `Gemfile.lock` pulls it in through `googleauth`
 (`jwt (>= 1.4, < 4.0)`) and `signet` (`jwt (>= 1.5, < 4.0)`). No file under
 `app/`, `lib/` or `config/` names `JWT`.
 
@@ -34,7 +35,8 @@ Not in the `Gemfile`. `Gemfile.lock` pulls it in through `googleauth`
 rubygems.org (read 2026-12-20) lists 3.3.1 (2026-11-24), 3.3.2, 3.4.0 and 3.5.0
 (2026-12-19). 3.3.1 is the smallest version the advisory names as fixed, so it
 is the smallest change that clears the check. Its only runtime dependency is
-`base64`, the same as 3.2.0, so the lockfile change is the version line alone.
+`base64`, the same as 3.2.0, so the bump itself changes only the version line;
+the floor added later also adds a `jwt (>= 3.3.1)` line under `DEPENDENCIES`.
 
 The only live use is Google sign-in: `GoogleOAuth.verify_id_token`
 (`lib/google_o_auth.rb`) calls `Google::Auth::IDTokens.verify_oidc`, which
@@ -46,11 +48,13 @@ signet signing paths are not reached.
 jwt 3.3.0 reorganised its error classes (`UPGRADING.md` at `v3.3.1`). Its one
 incompatible case is code that rescues `JWT::DecodeError`,
 `JWT::IncorrectAlgorithm`, `JWT::UnsupportedEcdsaCurve` or `ArgumentError`
-around `JWT.encode`. 3.3.1 also rejects more on decode: a non-numeric `exp` or
-`nbf`, a header that is not a JSON object, and a token with too many segments
-(`CHANGELOG.md` at `v3.3.1`). Google issues numeric `exp` and `nbf`, and the
-googleauth verifier turns these rejections into `SignatureError`, which
-`verify_id_token` already maps to `GoogleOAuth::Error`. In the installed gems:
+around `JWT.encode`. 3.3.1 also rejects more in `JWT.decode`: a non-numeric
+`exp` or `nbf` when present, and a header that is not a JSON object
+(`CHANGELOG.md` at `v3.3.1`). Its too-many-segments check is in
+`JWT::EncodedToken`; `JWT.decode` already rejected extra segments in 3.2.0.
+Google ID tokens carry a numeric `exp` and may omit `nbf`. The googleauth
+verifier turns these rejections into `SignatureError`, which `verify_id_token`
+already maps to `GoogleOAuth::Error`. In the installed gems:
 
 - `googleauth-1.16.2/lib/googleauth/service_account_jwt_header.rb` calls
   `JWT.encode` with no rescue.
@@ -78,7 +82,8 @@ failing CI run used).
 - Before the change, `bundle-audit check --update` exits 1 with the jwt 3.2.0
   finding as its only finding.
 - After it, `bundle-audit check` prints "No vulnerabilities found", exit 0.
-- `bundle install` fetched jwt 3.3.1 and `bundle lock` kept the one-line diff.
+- `bundle install` fetched jwt 3.3.1 and `bundle lock` kept the version-line
+  diff (before the floor was added).
 - `googleauth` and `signet` load. `JWT.encode` and `JWT.decode` round-trip with
   RS256. Signet builds a three-segment signed assertion.
 - `Google::Auth::IDTokens::Verifier` (the path `lib/google_o_auth.rb` reaches
