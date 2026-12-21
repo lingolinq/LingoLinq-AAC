@@ -10,6 +10,12 @@ class GoogleOAuth
   LINK_TTL = 15.minutes
   LOCAL_DEV_PORTS = [8184, 5000, 3000, 80, 443].freeze
   DEFAULT_DEV_FRONTEND_ORIGIN = 'http://localhost:8184'.freeze
+  # Failures reaching Google: the token request here, and googleauth's key fetch,
+  # which calls Net::HTTP.get_response without wrapping its errors.
+  NETWORK_ERRORS = [Timeout::Error, IOError, SocketError, SystemCallError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse].freeze
+  # Each phase of the token request stays well under Rack::Timeout's 16 seconds
+  # (config/initializers/rack_timeout.rb), so a slow Google ends in the rescue below.
+  TOKEN_REQUEST_TIMEOUT = 5
 
   def self.default_dev_frontend_origin
     ENV['FRONTEND_ORIGIN'].presence || ENV['EMBER_DEV_ORIGIN'].presence || DEFAULT_DEV_FRONTEND_ORIGIN
@@ -127,21 +133,38 @@ class GoogleOAuth
       redirect_uri: callback_url(request, state_config),
       grant_type: 'authorization_code'
     )
-    res = Net::HTTP.start(uri.hostname, uri.port, use_ssl: true) { |http| http.request(req) }
+    res = Net::HTTP.start(uri.hostname, uri.port, use_ssl: true, open_timeout: TOKEN_REQUEST_TIMEOUT,
+                          read_timeout: TOKEN_REQUEST_TIMEOUT, write_timeout: TOKEN_REQUEST_TIMEOUT) { |http| http.request(req) }
     body = JSON.parse(res.body) rescue {}
     unless res.is_a?(Net::HTTPSuccess) && body['id_token'].present?
       raise Error, body['error_description'] || body['error'] || 'token_exchange_failed'
     end
     verify_id_token(body['id_token'])
+  rescue *NETWORK_ERRORS => e
+    report_unreachable(e)
+    raise Error, 'google_unreachable'
   end
 
+  # Every failure raises GoogleOAuth::Error, the one class
+  # SessionController#google_callback rescues (app/controllers/session_controller.rb:833).
   def self.verify_id_token(id_token)
     payload = Google::Auth::IDTokens.verify_oidc(id_token, aud: client_id)
     raise Error, 'invalid_id_token' unless payload.is_a?(Hash)
     payload
-  rescue Google::Auth::IDTokens::SignatureError, Google::Auth::IDTokens::AudienceMismatchError => e
+  rescue Google::Auth::IDTokens::VerificationError => e
     raise Error, e.message
+  rescue Google::Auth::IDTokens::KeySourceError, *NETWORK_ERRORS => e
+    report_unreachable(e)
+    raise Error, 'google_keys_unavailable'
   end
+
+  # Google being unreachable used to surface as a 500 that Sentry recorded; keep it
+  # visible now that the user gets the normal sign-in failure. Class only in the log.
+  def self.report_unreachable(error)
+    Rails.logger.warn("[google_oauth] Google unreachable during sign-in: #{error.class}")
+    Sentry.capture_exception(error, level: :warning)
+  end
+  private_class_method :report_unreachable
 
   def self.store_state(code, config)
     Permissions.setex(RedisInit.default, "google_oauth_#{code}", STATE_TTL.to_i, config.to_json, true)
