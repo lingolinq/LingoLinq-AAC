@@ -186,16 +186,36 @@ Not adopted here (follow-ups in the PR): logging Google's token-endpoint
   - no network rescue in `exchange_code`: the token-timeout example fails;
   - no timeouts: the timeout-options example fails;
   - no Sentry call: the three infrastructure examples fail.
-- Trace to the read: `GoogleOAuth::Error` is read only at
-  `app/controllers/session_controller.rb:833`, and every new rescue sits inside
-  `exchange_code`, which that line wraps, so it precedes the read on every path.
+- Trace to the read: on the token-exchange path, `GoogleOAuth::Error` is read
+  at `app/controllers/session_controller.rb:833`, and every new rescue sits
+  inside `exchange_code`, which that line wraps, so it precedes the read on
+  every path. (`session_controller.rb:1007` also rescues `GoogleOAuth::Error`,
+  for the signup-complete step; nothing there calls `exchange_code`.)
+
+## Review of the PR (round 1, at `3a1c26d62`)
+
+Both passes (Codex `gpt-6.2-sol` high, and the adversary agent) approved, with
+no Critical or High. Applied after it: one example per network error class on
+the token request (dropping any one class from `NETWORK_ERRORS` now turns its
+example red, checked for all five non-timeout classes); the lib comment narrowed
+to the token request; the two corrections above. Left as follow-ups: the key
+fetch's missing timeouts (folded into the issue below), and a 200 response
+with a wrong-shape JSON body or a malformed `Content-Length` (Codex).
+
+During the class-by-class check, a `git checkout` restore of
+`lib/google_o_auth.rb` also discarded the uncommitted comment edit; it was
+re-applied. Verification restores now run only on committed trees.
 
 ## Follow-up found in review (not changed here)
 
 googleauth's `HttpKeySource#refresh_keys` moves its next-refresh time an hour
 ahead before it fetches, and `Google::Auth::IDTokens.oidc_key_source` is
-memoized per process. One failed key fetch therefore leaves that process with
-no keys, and Google sign-ins there fail (now as `auth_failed`) for up to an
-hour. It predates this PR and fails closed. Suggested fix: an app-owned
+memoized per process. A failed fetch raises before `@current_keys` is replaced,
+so a process that already has keys keeps them. But a process that has never
+fetched (a fresh instance) stays with no keys, and a token signed with a key
+Google rotated in after the last fetch cannot verify, for up to an hour; those
+sign-ins fail (now as `auth_failed`). The key fetch also keeps Net::HTTP's 60 s
+defaults, so a hung certs endpoint still reaches Rack::Timeout (a 500). It
+predates this PR and fails closed. Suggested fix: an app-owned
 `JwkHttpKeySource` with a short `retry_interval`, or
 `Google::Auth::IDTokens.forget_sources!` after a key-fetch failure.

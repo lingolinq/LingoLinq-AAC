@@ -13,8 +13,9 @@ class GoogleOAuth
   # Failures reaching Google: the token request here, and googleauth's key fetch,
   # which calls Net::HTTP.get_response without wrapping its errors.
   NETWORK_ERRORS = [Timeout::Error, IOError, SocketError, SystemCallError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse].freeze
-  # Each phase of the token request stays well under Rack::Timeout's 16 seconds
-  # (config/initializers/rack_timeout.rb), so a slow Google ends in the rescue below.
+  # Per-operation timeouts for the token request, under Rack::Timeout's 16 seconds
+  # (config/initializers/rack_timeout.rb), so a slow token endpoint ends in exchange_code's
+  # rescue. googleauth's key fetch keeps Net::HTTP's 60 second defaults.
   TOKEN_REQUEST_TIMEOUT = 5
 
   def self.default_dev_frontend_origin

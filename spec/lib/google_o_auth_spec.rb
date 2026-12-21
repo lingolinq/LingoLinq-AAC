@@ -152,6 +152,18 @@ RSpec.describe GoogleOAuth do
           expect(error.cause).to be_a(Timeout::Error)
         }
       end
+
+      # One example per kind of network failure, so narrowing NETWORK_ERRORS turns one red.
+      [Net::ReadTimeout, Net::WriteTimeout, EOFError, Errno::ECONNREFUSED, Errno::ECONNRESET, SocketError,
+       OpenSSL::SSL::SSLError, Net::HTTPBadResponse].each do |error_class|
+        it "reports a sign-in failure when the token request raises #{error_class}" do
+          stub_request(:post, token_url).to_raise(error_class)
+          expect(Sentry).to receive(:capture_exception).with(instance_of(error_class), level: :warning)
+          expect { described_class.exchange_code(request, 'spec-code', state_config) }.to raise_error(GoogleOAuth::Error) { |error|
+            expect(error.cause).to be_a(error_class)
+          }
+        end
+      end
     end
   end
 
