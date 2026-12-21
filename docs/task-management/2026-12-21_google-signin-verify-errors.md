@@ -122,3 +122,80 @@ example:
 Mutations that must make them fail: remove `VerificationError` from the rescue
 (expired and issuer examples fail); remove `KeySourceError` (key source example
 fails); remove the network rescue (both timeout examples fail).
+
+## Proposal review (adversary agent, at `83ed803d3`)
+
+Verdict: proceed with changes; nothing fix-before-merge; Candidate A accepts no
+new token (a rescue that re-raises returns no payload). Every fact-sheet line
+held, with one citation corrected: Sentry is set up in
+`config/initializers/sentry.rb` (`enabled_environments` production and
+staging), not `application_controller.rb:105-112` (that is `set_sentry_user`).
+
+Adopted, each checked here first:
+
+1. **The network list was incomplete.** Net::HTTP can also raise
+   `Net::WriteTimeout`, `EOFError`/`IOError` and `Net::HTTPBadResponse`. The
+   list now uses the parent classes: `Timeout::Error` (parent of all three
+   `Net` timeouts, checked with `ancestors`), `IOError`, `SocketError`,
+   `SystemCallError`, `OpenSSL::SSL::SSLError`, `Net::HTTPBadResponse`. Neither
+   existing list fits: `lib/safe_http.rb` guards a DNS lookup, and
+   `INACTIVITY_MAIL_NETWORK_ERRORS` is a mail-sweep list inside
+   `Subscription::ClassMethods`.
+2. **A hung Google still ended in a 500.** Net::HTTP's default timeouts are
+   60 s each (checked); `config/initializers/rack_timeout.rb` stops a request
+   at 16 s with `Rack::Timeout::RequestTimeoutException < Exception`, which no
+   rescue here catches. The token request now sets 5 s open, read and write
+   timeouts (`Net::HTTP.start` applies any option that matches a setter,
+   net-http 0.9.1).
+3. **A log line alone would lose today's Sentry signal.** Key-fetch and
+   network failures now call `Sentry.capture_exception(error, level: :warning)`
+   (sentry-ruby 6.5.0: `capture_exception` returns at once unless Sentry is
+   initialized, and `level:` reaches `Scope#update_from_options`), plus a warn
+   log with the class only.
+4. **Tests that could pass for the wrong reason.** Each rejection example checks
+   `error.cause`; the key-fetch examples use a fresh `JwkHttpKeySource` with
+   `stub_request` on `OAUTH2_V3_CERTS_URL`, so `refresh_keys` really runs and no
+   failed state leaks between examples; the controller example asserts the token
+   POST was made and the exact redirect.
+
+The network rescue also sits in `verify_id_token` (finding 5), so that public
+method keeps the single-error contract on its own.
+
+Not adopted here (follow-ups in the PR): logging Google's token-endpoint
+`error` code, and googleauth's one-hour key cache after a failed fetch (below).
+
+## Result
+
+- Red first (`835d995e7`): all seven new examples failed for the traced reason
+  (raw `ExpiredTokenError`, `IssuerMismatchError`, `KeySourceError` and
+  `Net::OpenTimeout` escaping; no timeouts on the token request; the controller
+  example ended in `ExpiredTokenError`).
+- Fix (`a3fc539d6`): `spec/lib/google_o_auth_spec.rb` 17 examples, 0 failures;
+  `spec/controllers/session_controller_spec.rb` with it, 214 examples, 0
+  failures, 1 pending (already pending on develop). A first run showed one
+  failure at `session_controller_spec.rb:80`, "couldn't find file 'vendor.css'":
+  a fresh worktree has no built assets. After `bundle exec rails
+  extras:assert_js` (no tracked file changed) it passed.
+- Each part of the fix was removed in turn on a committed tree and restored:
+  - no `VerificationError` rescue: expired, issuer, audience, wrong-key and
+    `nbf` examples fail, and the controller example fails with
+    `ExpiredTokenError`;
+  - no `KeySourceError` in the rescue: the key-endpoint error example fails;
+  - no network errors in `verify_id_token`'s rescue: the key-endpoint timeout
+    example fails;
+  - no network rescue in `exchange_code`: the token-timeout example fails;
+  - no timeouts: the timeout-options example fails;
+  - no Sentry call: the three infrastructure examples fail.
+- Trace to the read: `GoogleOAuth::Error` is read only at
+  `app/controllers/session_controller.rb:833`, and every new rescue sits inside
+  `exchange_code`, which that line wraps, so it precedes the read on every path.
+
+## Follow-up found in review (not changed here)
+
+googleauth's `HttpKeySource#refresh_keys` moves its next-refresh time an hour
+ahead before it fetches, and `Google::Auth::IDTokens.oidc_key_source` is
+memoized per process. One failed key fetch therefore leaves that process with
+no keys, and Google sign-ins there fail (now as `auth_failed`) for up to an
+hour. It predates this PR and fails closed. Suggested fix: an app-owned
+`JwkHttpKeySource` with a short `retry_interval`, or
+`Google::Auth::IDTokens.forget_sources!` after a key-fetch failure.
