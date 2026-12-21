@@ -92,6 +92,66 @@ RSpec.describe GoogleOAuth do
           expect(error.cause).to be_a(Google::Auth::IDTokens::SignatureError)
         }
       end
+
+      it 'rejects an expired token as a sign-in failure' do
+        token = signed_token(claims.merge('iat' => now - 7200, 'exp' => now - 3600), signing_key)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Google::Auth::IDTokens::ExpiredTokenError)
+        }
+      end
+
+      it 'rejects a token from another issuer as a sign-in failure' do
+        token = signed_token(claims.merge('iss' => 'https://issuer.example.com'), signing_key)
+        expect { described_class.verify_id_token(token) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Google::Auth::IDTokens::IssuerMismatchError)
+        }
+      end
+
+      context "when Google's keys cannot be fetched" do
+        # A fresh HTTP key source per example: the memoized one would keep a failed fetch.
+        before do
+          key_source = Google::Auth::IDTokens::JwkHttpKeySource.new(Google::Auth::IDTokens::OAUTH2_V3_CERTS_URL)
+          allow(Google::Auth::IDTokens).to receive(:oidc_key_source).and_return(key_source)
+        end
+
+        it 'reports a sign-in failure and tells Sentry when the key endpoint errors' do
+          stub_request(:get, Google::Auth::IDTokens::OAUTH2_V3_CERTS_URL).to_return(status: 500, body: '')
+          expect(Sentry).to receive(:capture_exception).with(instance_of(Google::Auth::IDTokens::KeySourceError), level: :warning)
+          expect { described_class.verify_id_token(signed_token(claims, signing_key)) }.to raise_error(GoogleOAuth::Error) { |error|
+            expect(error.cause).to be_a(Google::Auth::IDTokens::KeySourceError)
+          }
+        end
+
+        it 'reports a sign-in failure and tells Sentry when the key endpoint times out' do
+          stub_request(:get, Google::Auth::IDTokens::OAUTH2_V3_CERTS_URL).to_timeout
+          expect(Sentry).to receive(:capture_exception).with(kind_of(Timeout::Error), level: :warning)
+          expect { described_class.verify_id_token(signed_token(claims, signing_key)) }.to raise_error(GoogleOAuth::Error) { |error|
+            expect(error.cause).to be_a(Timeout::Error)
+          }
+        end
+      end
+    end
+  end
+
+  describe '.exchange_code' do
+    let(:token_url) { 'https://oauth2.googleapis.com/token' }
+    let(:request) { ActionDispatch::TestRequest.create }
+    let(:state_config) { {'return_origin' => 'http://localhost:8184'} }
+
+    env_wrap('GOOGLE_OAUTH_CLIENT_ID' => 'spec-client-id', 'GOOGLE_OAUTH_CLIENT_SECRET' => 'spec-client-secret') do
+      it 'gives the token request timeouts shorter than the 16 second request limit' do
+        stub_request(:post, token_url).to_return(status: 400, body: {error: 'invalid_grant'}.to_json)
+        expect(Net::HTTP).to receive(:start).with('oauth2.googleapis.com', 443, hash_including(open_timeout: 5, read_timeout: 5, write_timeout: 5)).and_call_original
+        expect { described_class.exchange_code(request, 'spec-code', state_config) }.to raise_error(GoogleOAuth::Error, 'invalid_grant')
+      end
+
+      it 'reports a sign-in failure and tells Sentry when the token request times out' do
+        stub_request(:post, token_url).to_timeout
+        expect(Sentry).to receive(:capture_exception).with(kind_of(Timeout::Error), level: :warning)
+        expect { described_class.exchange_code(request, 'spec-code', state_config) }.to raise_error(GoogleOAuth::Error) { |error|
+          expect(error.cause).to be_a(Timeout::Error)
+        }
+      end
     end
   end
 
