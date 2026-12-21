@@ -287,6 +287,41 @@ more, and step 4 waits for it and walks its list with at most 10 children syncin
   Both first syncs count 18 `refused` requests (the e2e picture host), so that is not the fix. Not checked live: the
   installed app, a removal from a caseload of 12 (unit-tested), a failed `/supervisees` (unit-tested).
 
+## Fix: dual review (2026-12-21) and what changed
+
+Both at 47ba8bf4b. Senior-dev pass (`/review-pr`, PII preflight passed, diff file only): approve; no Critical or High.
+Adversarial pass (`adversary`, code as written): ship with fixes; one High. Each finding checked by me.
+
+- High (adversary), CONFIRMED: a child `sync()` started on canceled progress never settles: `check_first`
+  (`services/persistence.js:2062-2070`) makes every step a no-op, and the callbacks that settle the sync are inside
+  them. `queue_sync_action` checks the cancel only when a lookup is queued (`:2804`); a queued lookup still runs
+  after it (`next_sync_action`, `:2836-2842`), so a child could reach `sync()` after Cancel and step 4, then the root
+  sync, would hang (`running_root_sync` would then swallow later syncs). The window existed before for the first
+  few seconds of step 4; the limit widened it for children 11 and up. Fixed: a canceled sync records
+  `note_failure` (it settles nothing anyway) and starts no child, checked at the job's start and again just before
+  its `sync()`. `tests/unit/utils/persistence-revoked-lists-test.js:109-125` still passes unchanged (it expects that
+  failure record). This replaces the earlier departure: canceled syncs now skip quietly, as review finding 3 asked,
+  without breaking that test.
+- Medium (senior) and Low (adversary), CONFIRMED (`utils/sync_counters.js:49-53`: `token()` answers for whichever
+  sync is current): the fallback's failure was counted with a token read when the answer arrived, so it could land
+  in a later sync. Fixed: the token is read when the read starts. Not pinned by a test (a timing race).
+- Medium (adversary): nothing tested that the snapshot reaches the revocation decision through the real path. Added:
+  the root-sync test spies on `boardRevocation.finish_sync` and checks that its progress holds the complete list of
+  12; a unit test checks that `snapshot_for_sync` writes onto the object it was given.
+- Low (adversary): the check just before `sync()` was not pinned. Added: a lookup that ends the sync (cleared
+  progress) or cancels it before the child's `sync()`; no child `sync()`, step 4 settles, no warnings.
+- Low (senior): a synchronous throw from the first page's request escaped the fallback. Fixed (the first read runs
+  inside a promise); tested.
+- Low (senior): the test's `setInterval` cleared only on success. Replaced by a release on each `waitsFor` poll.
+- Not changed, follow-ups: the long single lines in `persistence.js` (kept line-neutral for the lint baseline; split
+  them when the baseline is regenerated with approval); no test drives a removal end to end through a real sync (the
+  unit tests and the finish_sync spy cover the two halves).
+
+Red before these fixes: the cancel test (all three children reached `sync()`) and the throw test failed; the others
+pinned existing behaviour. After: 174 of 174 in the supervisee, revocation and caseload modules. Mutants, each caught
+by its own test: no cancel check before `sync()`; no "still running" check before `sync()` (separate build: same
+line); no snapshot write; no first-read wrap.
+
 ## Log
 
 - 2026-12-19: worktree and log created.
@@ -295,3 +330,4 @@ more, and step 4 waits for it and walks its list with at most 10 children syncin
 - 2026-12-19: Traci chose to build fix A (#1606). Fact sheet and proposal written; adversarial proposal review next (another user's data, revocation).
 - 2026-12-19: proposal review: proceed with changes; 8 findings checked, revised proposal written.
 - 2026-12-19: fix built (52aa5aedf), red then green, wide run clean, six mutants caught, browser check 11 -> 13 supervisee syncs.
+- 2026-12-21: dual review (approve; ship with fixes, one High); all findings checked and fixed in d296d5a57; mutants caught.
