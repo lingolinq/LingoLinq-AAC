@@ -7,3 +7,7 @@ Base: develop at 7fc642dd3eafd56e2f04707876b27ca58b947b35, matched by GitHub com
 - CONFIRMED: The classic sidebar hands the entry directly to the application special action (application.hbs:1692). Switch scanning has no sidebar group (scanner.js:302).
 
 Use an opaque identity for the rendered special object, leaving raw event dispatch and its mouse deduplication in place. An alternative is a synthetic click on the same DOM button. That would depend on fallback routing and pointer deduplication across each source. The regression must resolve a keyless special entry in the presence of another entry with the same label and reject stale identities. Hardware switch and gaze behavior require device validation.
+
+Paused under CLAUDE.md Rule 0 item 13. Both standalone reproduction attempts failed in the scratch harness before the assertion (method extraction, then a duplicate declaration). The draft Ember regression is in tests/unit/controllers/sidebar-special-test.js. The remaining work begins by obtaining an assertion-level red result, then implementing and falsifying the proposed identity fix. The sidebar editor, both flags, scene viewer, persistence changes and browser/device checks remain open.
+
+The in-flight `npm test -- --filter 'sidebar special'` and dependency probe were interrupted (exit 130). Ember printed the command banner only. No Rails or browser test result was produced.
