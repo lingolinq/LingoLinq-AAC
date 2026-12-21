@@ -275,10 +275,16 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
 - **Dual review** (`/review-pr` senior-dev pass plus `/adversary-review` red team) only
   when the PR touches authentication or sessions, consent or account ownership, access to
   another user's or organization's data, billing, AI model routing or the AI client, infra
-  or deploy config, or the `data-bearing-paths` gate.
-- **Rounds.** Up to two review rounds by default. The responsible senior developer may run
-  additional rounds when needed, recording the reason in the PR; an agent never decides this
-  itself and runs an extra round only when that developer asked. Additional reviews
+  or deploy config, the `data-bearing-paths` gate, data handling (migrations included), or
+  sync and offline (Scot, 2026-12-21). A PR that changes only docs, tests, copy or styling
+  gets one review whatever it touches. The red-team pass runs once per PR, when it is ready
+  for review, alongside the senior-dev pass; a later push does not re-run it.
+- **Rounds.** Up to two review rounds by default. A second round runs only to confirm the fix
+  of a Critical or High from the first; when the first found none, apply the accepted fixes
+  and run one `/review-pr` pass on the final head (the Codex connector reviews a PR once, when
+  it is marked ready, and does not re-review later pushes). The responsible senior developer
+  may run additional rounds when needed, recording the reason in the PR; an agent never
+  decides this itself and runs an extra round only when that developer asked. Additional reviews
   do not authorize merging; existing privacy checks, review requirements, Critical/High
   blockers, GitHub checks, and merge approvals still apply.
 - A Critical or High finding from any review blocks the PR.
