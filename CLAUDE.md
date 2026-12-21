@@ -8,10 +8,10 @@ Everything else loads on demand:
 | `app/frontend/CLAUDE.md` | you read files under `app/frontend/` | Ember commands, test-run discipline, 5.12 gotchas, frontend map |
 | `.claude/rules/testing-frontend.md` | touching frontend tests, e2e, `ci.yml` or `app/frontend/app/**` | the frontend testing standards: which test, isolation, deferred-work guards, running, CI |
 | `.claude/rules/compliance-docs.md` | every session (no `paths:`) | where the compliance records live (the private records repo at `LL_RECORDS_DIR`), the paired-PR rule, register governance |
-| `.claude/rules/data-bearing-paths.md` | touching fixtures, seeds, cassettes, migrations, `db/language/` | the Tier 1 data boundary |
-| `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `scripts/gcp/` | Cloud Run facts |
+| `.claude/rules/data-bearing-paths.md` | touching fixtures, factories, seeds, cassettes, migrations, `db/language/`, `lib/tasks/` | the Tier 1 data boundary |
+| `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `config/environments/production.rb`, `config/initializers/resque.rb`, `scripts/gcp/` | Cloud Run facts |
 | `.claude/rules/github-pr.md` | every session (no `paths:`) | PR consent and credential rules for any route; the `gh` and fallback API routes |
-| `.claude/rules/testing.md` | touching `spec/**` or `.rspec` | no network in specs, test credentials, Redis state, clock-dependent examples |
+| `.claude/rules/testing.md` | touching `spec/**`, `.rspec`, `config/application.rb`, `.env.op.template` or `ci.yml` | no network in specs, test credentials, Redis state, clock-dependent examples |
 | `/fix-proposal` skill | before a fix or behaviour change in its required scope (Rule #0 item 12) | fact sheet, red test first, proposal review, falsification |
 | `/pr-preflight` skill | before opening or pushing to a PR | P1 to P6 checks and the PR body block |
 | `AGENTS.md`, `.github/copilot-instructions.md` | Codex and Copilot | the same rules in short form; change them in the same PR |
@@ -114,6 +114,9 @@ everything else in this file.
     people's personal data in code the PR touches, meeting the evidence bar in the
     `## Code Review Rules` section of `AGENTS.md`. A change should do one self-contained
     thing (Google's code review guide), so the fix ships without waiting on unrelated work.
+17. **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
+    shown by evidence. Never build a fix for a hypothetical case or open a low-priority
+    "what if" issue.
 
 ## Branching (mandatory before any code change)
 
@@ -283,8 +286,9 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   section of `AGENTS.md`, which also holds the `Current stage:` line (the one place to
   change it). Only "fix before merge" findings (the app breaks, data is lost or mixed
   between accounts, a real security hole for current users, real personal-data exposure
-  shown by a reachable code path, or a change in the diff that breaks or bypasses one of
-  the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
+  shown by a reachable code path, a save that keeps the users row locked by doing slow work
+  or writing that row inside its transaction, or a change in the diff that breaks or
+  bypasses one of the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
   Cosmetic findings that change no behaviour and that no app user sees are dropped, not
