@@ -8705,7 +8705,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
 
       // Folder navigation — intercept for board-detail routing
       var load_board = _get(_action_src, 'load_board');
-      if(load_board && !_get(_action_src, 'link_disabled')) {
+      if(load_board && !_get(_action_src, 'link_disabled') && !sceneCommand(_get(_action_src, 'vocalization'))) {
         // Board lock: folder navigation is a board-to-board exit.
         if(_this.board_lock_blocks_exit()) { return; }
         // "Also speak & add to the vocalization box" (add_to_vocalization/add_vocalization)
@@ -9495,13 +9495,13 @@ const BoardDetailController = Controller.extend(prefClasses, {
     },
     sidebar_special: function(board) {
       if(typeof board === 'string') {
-        board = this._sidebar_board_by_key(board);
+        board = this._sidebar_special_item(board);
       }
       var appController = this._sidebarAppController();
-      if(appController && typeof appController.send === 'function') {
+      if(board && appController && typeof appController.send === 'function') {
         appController.send('special', board);
       }
-      this._maybeCloseInlineSidebarAfterAction();
+      if(board && board.sidebar_button_type !== 'scene') { this._maybeCloseInlineSidebarAfterAction(); }
     },
     sidebar_alert: function() {
       utterance.alert({button_triggered: true});
@@ -10443,6 +10443,9 @@ const BoardDetailController = Controller.extend(prefClasses, {
       // No-op: board-detail uses CSS grid, not computed height
     },
 
+    resume_activity: function() {
+      this._sidebarAppController().send('resume_activity');
+    },
     redraw: function() {
       // No-op: board-detail doesn't use canvas rendering
     }
@@ -10607,3 +10610,14 @@ import { save_listed_preferences } from '../../utils/preference_save';
 
 import { reload_live_user_if_other_record } from '../../utils/backend_user_id';
 import { mark_copy } from '../../utils/old_copy_gate'; import { drop_level_form } from '../../utils/level_form'; // last, so the lint baseline rows above keep their lines
+
+import { guidFor } from '@ember/object/internals';
+import { sceneCommand } from '../../utils/visual-scenes';
+
+BoardDetailController.reopen({
+  _sidebar_special_item: function(id) {
+    return (this.get('app_state.sidebar_boards') || []).find(function(entry) {
+      return entry.special && guidFor(entry) === id;
+    });
+  }
+});
