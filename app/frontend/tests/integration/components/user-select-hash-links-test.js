@@ -31,7 +31,7 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     this.owner.unregister('service:app-state');
     this.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
     this.set('pick', function() {});
-    await render(hbs`<UserSelect @action={{this.pick}} />`);
+    await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
     var row = Array.from(document.querySelectorAll('.dropdown-menu a[href="#"]')).find(function(a) { return a.textContent.indexOf('Loading Users') !== -1; });
     assert.ok(row, 'the loading row is shown');
     await click(row);

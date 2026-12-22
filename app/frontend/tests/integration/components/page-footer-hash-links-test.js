@@ -1,4 +1,5 @@
 import { module, test } from 'qunit';
+import Service from '@ember/service';
 import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, click } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
@@ -20,6 +21,10 @@ module('Integration | Component | page-footer href="#" links', function(hooks) {
 
   async function render_footer(context) {
     var calls = [];
+    // On the index or landing page the footer also shows its More Resources menu, with the second Support and
+    // Language links.
+    context.owner.unregister('service:app-state');
+    context.owner.register('service:app-state', Service.extend({ index_or_landing_view: true, current_locale_string: 'English' }));
     context.set('support', function() { calls.push('support'); });
     context.set('language', function() { calls.push('language'); });
     await render(hbs`<PageFooter @support={{this.support}} @language={{this.language}} />`);
