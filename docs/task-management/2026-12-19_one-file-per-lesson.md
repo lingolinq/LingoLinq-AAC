@@ -41,3 +41,12 @@ second wave) appended to the same end of the file again.
   `docs/task-management/README.md`, `docs/task-management/LEARNINGS.md` and
   `docs/task-management/learnings-archive/README.md`. `AGENTS.md:263` only points to
   Rule #0 item 8 and needed no change.
+
+## 2026-12-21: merged develop before opening the PR
+
+Develop had moved 12 commits. #1619 rewrote the short-form rules in
+`.github/copilot-instructions.md`, which conflicted with this branch's edit of the
+task-log line. Kept develop's rewritten block and swapped in only the
+one-file-per-lesson line. A fresh grep after the merge found no other file that still
+says to append lessons to `YYYY-MM.md`; `AGENTS.md:303` still only points to the
+archive folder.
