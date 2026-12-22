@@ -214,7 +214,6 @@ module FeatureFlags
     end
     flags
   end
-  
   def self.user_created_after?(user, feature)
     return false unless FEATURE_DATES[feature]
     date = Date.parse(FEATURE_DATES[feature]) rescue Date.today
