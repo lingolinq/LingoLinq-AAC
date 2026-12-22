@@ -176,3 +176,20 @@ or it stops at boot with `bad decrypt`. Seconds, first sync / repeat sync:
   batch waits for every save (slow-save test; fails as a hang, which is how any never-true wait ends in this module).
   The adversarial review of these tests added two more, caught after strengthening: the walk's lookup waiting on a
   save, and a partial chunk thrown away.
+
+## 2026-12-21: full adversarial review of the PR
+
+- Full adversarial review of the pushed PR (67c51f283): ship, no Critical, High or Medium. Checked by reading and by
+  probes against the real batch code: Cancel during a supervisor sync stops every user's batch at once and Try now
+  stops none; going offline ends a chunk at once (offline) or within 30 s (connection lost); a 500 or 503 falls back
+  to the board walk as before; installed apps take the same path; counters and the sync log neither double-count nor
+  miss a board; no closure keeps a chunk's boards alive after the sync.
+- Low 1 (checked, true): the drawer shows "initializing..." until the walk starts (`utils/sync_progress.js:12-13`;
+  the batch's `pre_visited` and `pre_total` have no reader), so on a slow link with many stale boards the first
+  count now appears after the last chunk instead of after the first. Total sync time is unchanged (table above).
+  Follow-up, not changed here: whether the drawer should read the batch's progress is a design call.
+- Low 2 (checked, true): the PR description was out of date; refreshed from this log.
+- `security-scan` was red on 67c51f283 for an advisory fixed on develop by #1617 (jwt); develop merged in again
+  (ee60e2ef7). That merge changed four lines of `services/persistence.js` in the picture paths (#1609), none in the
+  batch code, with a net line count of zero; `npm run lint:js:ci` new=0. The Ember tests were not re-run locally on
+  the merge; CI runs them.
