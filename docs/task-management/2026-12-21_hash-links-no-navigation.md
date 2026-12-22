@@ -62,3 +62,15 @@ Plan review (adversary, 12-21), all taken:
 - Red run (before the fix): 6 of 8 failed for the expected reason; the footer test showed the `this.get` error.
   Two test setups were wrong (footer landing-page links need `index_or_landing_view`, picker rows need
   `@buttons`) and were corrected before the fix (d33ea1f51).
+- Green run (ce5a571e2): all 18 new tests pass; existing filters pass (Controller | application 62, Controller |
+  index 8, landing 109, Speak Mode sidebar 5). The `lint:js:ci` gate shows only the 10 known main-checkout
+  artifacts (copy-board, device-settings, import-from-json-bundle), none in touched files.
+- Test harness corrections on the way (no assertion changed): the footer and picker tests swapped in a stand-in
+  app-state, and `click()`'s mousedown/mouseup reached raw_events, which needs the real one. A first attempt
+  pointing `buttonTracker.appState` at the stand-in was wrong (raw_events then read `board_virtual_dom`) and was
+  reverted (13e083602); the tests now fire only the click (ce5a571e2).
+- Open: timing-strict (`--query timingStrict=1`) fails `Unit | Utility | hash-link: a key press ... keeps its
+  default`: its keydown bubbles to a document listener that reads an earlier test's destroyed app-state
+  (leak check). Proposed fix: the test's `fire` helper stops its events at its own container. Stopped here under
+  Rule #0 item 13 (third test-harness slip) to check in. Still to do after that: mutant runs, fix review
+  findings, the timing-strict re-run of every new test.
