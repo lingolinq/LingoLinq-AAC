@@ -71,7 +71,7 @@ export default Component.extend({
     this.onChooseReaction = function(id) { send('chooseReaction', id); };
     this.onToggleFeedbackTypeDropdown = function() { send('toggleFeedbackTypeDropdown'); };
     this.onSelectFeedbackType = function(id) { send('selectFeedbackType', id); };
-    this.onChooseAttachment = function() { send('chooseAttachment'); };
+    this.onChooseAttachment = function(event) { send('chooseAttachment', event); };
     this.onToggleRecordingPanel = function() { send('toggleRecordingPanel'); };
     this.onAttachmentDragEnter = function(event) { send('attachmentDragEnter', event); };
     this.onAttachmentDragOver = function(event) { send('attachmentDragOver', event); };
@@ -516,9 +516,9 @@ export default Component.extend({
     chooseReaction(id) {
       this.set('reaction', id);
     },
-    chooseAttachment() { // "Add screenshot" opens the hidden file picker (beta-feedback-form.hbs)
-      const input = document.getElementById('beta_feedback_attachments');
-      if (input) { input.click(); }
+    chooseAttachment(event) { // "Add screenshot" opens the hidden file picker (beta-feedback-form.hbs)
+      const form = event && event.currentTarget && event.currentTarget.closest('form'); // this form's own input: the hidden drawer form can share its id (/beta-feedback)
+      const input = form && form.querySelector('input[type=file]'); if (input) { input.click(); }
     },
     toggleRecordingConsent(event) {
       var checked = !!(event && event.target && event.target.checked);

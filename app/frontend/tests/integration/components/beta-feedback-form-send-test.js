@@ -303,6 +303,19 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.true(this.messages[0].request_virtual_meeting);
   });
 
+  // The drawer's form stays in the page (hidden) on every page with a header, including /beta-feedback, so two forms and
+  // two file inputs with the same id can be rendered at once. "Add screenshot" must open its own form's picker.
+  test('Add screenshot opens the picker of its own form when two forms are rendered', async function(assert) {
+    await render(hbs`<div id="first"><BetaFeedbackForm @isDrawer={{true}} /></div><div id="second"><BetaFeedbackForm /></div>`);
+    var opened = [];
+    ['first', 'second'].forEach(function(id) {
+      var input = document.querySelector('#' + id + ' input[type=file]');
+      input.addEventListener('click', function(event) { event.preventDefault(); opened.push(id); });
+    });
+    await click('#second [data-test-add-screenshot]');
+    assert.deepEqual(opened, ['second'], 'the picker of the form whose button was clicked');
+  });
+
   // While a clip or a recording holds the recording panel open, "Record screen" could not close it: a button that did nothing.
   test('Record screen is not offered while a clip holds the recording panel open', async function(assert) {
     var recording = this.owner.lookup('service:beta-feedback-recording');

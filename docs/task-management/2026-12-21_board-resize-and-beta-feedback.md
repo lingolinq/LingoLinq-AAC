@@ -114,3 +114,24 @@ Critical or High. Each finding checked by me:
 
 Runs after the fixes (timing-strict): beta feedback 43/43, beta-feedback 2/2, button listener resize 3/3, modal close
 12/12; `lint:js:ci` new=0; template lint clean; sass compiles.
+
+## Review: canonical dual review on PR #1637
+
+Preflight: `bash ~/ai-company-brain/scripts/review-preflight.sh pr 1637 lingolinq/LingoLinq-AAC`, exit 0 (no
+data-bearing paths). Both passes reviewed only its DIFF_FILE.
+
+`REVIEWED=PR lingolinq/LingoLinq-AAC#1637 at 7fc2e5006cf9eaf8ab98618b9ec1e13361c398b2`
+
+- `/review-pr` (senior-dev): **approve with follow-ups**. No fix-before-merge. Consent move checked: no safeguard
+  bypassed.
+- `/adversary-review` (red team): **block**, one High.
+
+| Finding | Pass | Label (mine) | Action |
+|---|---|---|---|
+| "Add screenshot" found the file input with `document.getElementById`. The hidden drawer form is mounted on every page with a header, before `#content`, so on `/beta-feedback` the page's button opened the drawer's picker and the screenshot went to the hidden form (and out with a later drawer send). New in this PR: the visible input used to be clicked directly | both (adversary: High; senior-dev: Medium, plausible) | CONFIRMED: new test rendering two forms, red with the old lookup (the first form's picker opened) | Fixed: the button's own form's input (`event.currentTarget.closest('form')`), same line count so no lint row moved. Falsified: restoring the page-wide lookup fails the test |
+| Empty-form error not tied to the text box (`aria-invalid`, `aria-describedby`) | senior-dev, Low | CONFIRMED | Follow-up |
+| On `/beta-feedback` the validation focus goes to the drawer's text box (`getElementById('beta_general')`) | adversary, Low | PRE-EXISTING (the old details error used the same lookup) | Follow-up |
+| Resize test 3 does not catch removal of the cancel | senior-dev, Low | CONFIRMED (same as R2 above) | Recorded |
+| Consent bypass, under-13 text, server consent checks, no-required-fields, `workflow_context` removal, resize debounce | both | clean | none |
+
+After the fix (timing-strict): beta feedback 44/44; `lint:js:ci` new=0.
