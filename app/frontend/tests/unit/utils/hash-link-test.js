@@ -12,15 +12,18 @@ module('Unit | Utility | hash-link', function(hooks) {
   });
   hooks.afterEach(function() { el.remove(); });
 
-  // Fires `evt` at `target`, with the helper listening on `node`; returns whether the default was prevented.
+  // Fires `evt` at `target`, with the helper listening on `node`; returns whether the default was prevented. The
+  // observer on the test's own container runs after the helper (bubble phase), records the result, keeps the test
+  // page from following a link, and stops the event there: past it, the app's document listeners (raw_events'
+  // keydown) would read whatever app-state an earlier test left behind.
   function fire(node, target, evt) {
     el.appendChild(node);
     node.addEventListener(evt.type, stopHashLinkNavigation);
     var seen = null;
-    var after = function(e) { seen = e.defaultPrevented; if(e.type === 'click') { e.preventDefault(); } };
-    window.addEventListener(evt.type, after);
+    var observe = function(e) { seen = e.defaultPrevented; if(e.type === 'click') { e.preventDefault(); } e.stopPropagation(); };
+    el.addEventListener(evt.type, observe);
     target.dispatchEvent(evt);
-    window.removeEventListener(evt.type, after);
+    el.removeEventListener(evt.type, observe);
     return seen;
   }
   function link(href) { var a = document.createElement('a'); a.setAttribute('href', href); return a; }
