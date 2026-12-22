@@ -4,7 +4,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import { later as runLater } from '@ember/runloop';
 import $ from 'jquery';
 import modal from '../utils/modal';
-import editManager from '../utils/edit_manager';
+import editManager from '../utils/edit_manager'; import { language_word_handler, remember_word, translations_at_open } from '../utils/button_translations';
 import contentGrabbers from '../utils/content_grabbers';
 import stashes from '../utils/_stashes';
 import i18n from '../utils/i18n';
@@ -96,7 +96,7 @@ export default Component.extend({
         var value = event && event.target ? event.target[targetProp] : undefined;
         self.send(actionName, value);
       };
-    });
+    }); this.set('languageWord', language_word_handler(this)); // the Language tab's inputs (utils/button_translations.js)
   },
 
   didInsertElement() {
@@ -115,7 +115,7 @@ export default Component.extend({
     this.set('last_values', null);
     this.set('safe_search', true);
     this.set('model', button);
-    button.set('translations_hash', this.get('board').translations_for_button(button.id));
+    button.set('translations_hash', translations_at_open(this.get('board').translations_for_button(button.id), button.get('translations_hash'))); // keeps words from earlier visits
     this.set('handle_updates', true); this.set('label_at_open', button.get('label'));
     this.set('fresh_picture_url', null);
     contentGrabbers.setup(button, this);
@@ -150,58 +150,18 @@ export default Component.extend({
     // real target, so treat it as "no target" and land on Quick Actions.
     var state = (button.state && button.state !== 'general') ? button.state : 'help';
     this.set('auto_help', true);
-    if(!button.get('level_style')) {
-      if(!button.get('level_modifications') || Object.keys(button.get('level_modifications')).length == 0) {
-        button.set('level_style', 'none');
-      } else {
-        var mods = button.get('level_modifications');
-        var json = {};
-        var hidden_level = null, link_disabled_level = null;
-        var advanced = false;
-        var strip = function(list) { return (list || []).filter(function(k) { return k != 'hidden' && k != 'link_disabled'; }) };
-        for(var idx in mods) {
-          if(idx == 'pre') {
-            var keys = Object.keys(mods[idx]).sort();
-            var extra_keys = strip(keys);
-            if(extra_keys.length > 0) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] != undefined && mods[idx]['hidden'] != true) {
-              advanced = true;
-            } else if(mods[idx]['link_disabled'] != undefined & mods[idx]['link_disabled'] != true) {
-              advanced = true;
-            }
-            if(advanced) { json[idx] = mods[idx]; }
-          } else if(parseInt(idx, 10) > 0) {
-            var keys = Object.keys(mods[idx]).sort();
-            var extra_keys = strip(keys);
-            if(extra_keys.length > 0) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] != undefined && (hidden_level || mods[idx]['hidden'] !== false)) {
-              advanced = true;
-            } else if(mods[idx]['link_disabled'] != undefined && (link_disabled_level || mods[idx]['link_disabled'] !== false)) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] === false) {
-              hidden_level = parseInt(idx, 10);
-            } else if(mods[idx]['link_disabled'] === false) {
-              link_disabled_level = parseInt(idx, 10);
-            }
-            if(advanced) { json[idx] = mods[idx]; }
-          }
-        }
-        if(advanced) {
-          button.set('level_style', 'advanced');
-          _this.update_level_json();
-        } else if(hidden_level || link_disabled_level) {
-          button.set('level_style', 'basic');
-          button.set('hidden_level', hidden_level);
-          button.set('link_disabled_level', link_disabled_level);
-        } else {
-          button.set('level_style', 'none');
-        }
+    drop_stale_level_form(button); if(!button.get('level_style')) { // utils/level_form.js
+      var level_form = level_form_for(button.get('level_modifications')); // Save asks the same: utils/edit_manager.js apply_level_form
+      button.set('level_style', level_form.style);
+      if(level_form.style == 'advanced') {
+        _this.update_level_json();
+      } else if(level_form.style == 'basic') {
+        button.set('hidden_level', level_form.hidden_level);
+        button.set('link_disabled_level', level_form.link_disabled_level);
       }
     }
 
-    this.set('state', state);
+    this.set('state', state); settle_dialog_edit(editManager, this.get('undo_visit')); // the words and level form as opening left them
     this.set('original_image_license', $.extend({}, button.get('image.license')));
     this.set('original_sound_license', $.extend({}, button.get('sound.license')));
 
@@ -278,7 +238,7 @@ export default Component.extend({
       this.set('model.rules', editManager.parse_rules(this.get('rules_string')));
     }
     if(this.get('model.translations')) {
-      this.get('model.translations').forEach(function(trans) {
+      var button = this.get('model'); this.get('model.translations').forEach(function(trans) { // what is built here goes into the hash too (utils/button_translations.js)
         var hash = emberGet(trans, 'inflections_hash');
         if(hash) {
           var any_set = false;
@@ -290,13 +250,13 @@ export default Component.extend({
             }
           }
           if(any_set) {
-            emberSet(trans, 'inflections', list);
+            emberSet(trans, 'inflections', list); remember_word(button, emberGet(trans, 'code'), 'inflections', list);
           } else {
-            emberSet(trans, 'inflections', null);
+            emberSet(trans, 'inflections', null); remember_word(button, emberGet(trans, 'code'), 'inflections', null);
           }
         }
         if(emberGet(trans, 'rules_string')) {
-          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string')));
+          emberSet(trans, 'rules', editManager.parse_rules(emberGet(trans, 'rules_string'))); remember_word(button, emberGet(trans, 'code'), 'rules', emberGet(trans, 'rules'));
         }
         delete trans['rules_string'];
         delete trans['inflections_hash'];
@@ -310,7 +270,7 @@ export default Component.extend({
     this._super(...arguments);
     this.onClose = null;
     this.onOpening = null;
-    this.onClosing = null; var visit = this.get('undo_visit'); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
+    this.onClosing = null; var visit = this.get('undo_visit'); record_level_form_basis(this.get('model')); Promise.resolve().then(function() { end_dialog_edit(editManager, visit); }); // after this teardown render, which already read the history
     if (this.get('model') && this.get('model.id')) {
       this._symbol_for_new_label(); this._runClosing();
     }
@@ -604,7 +564,7 @@ export default Component.extend({
       }
     } else {
       _this.set('selected_integration', null);
-      _this.set('model.integration', null);
+      if(_this.get('model.integration') != null) { _this.set('model.integration', null); } // undefined -> null re-ran Button.updateAction, which turned a just-chosen tool action back into talk
     }
   }),
   update_integration_id: observer('model.integration.user_integration_id', function() {
@@ -1612,12 +1572,13 @@ export default Component.extend({
       // vocalizationChanged covers live edits; this covers close-time sound_id clears and
       // any path that mutated model.vocalization without firing the observer yet.
       if(this.get('model.id')) {
-        editManager.change_button(this.get('model.id'), {
+        var flush = unsaved_values(editManager, this.get('model.id'), { // only what differs (utils/dialog_edit.js)
           vocalization: this.get('model.vocalization'),
           sound_id: this.get('model.sound_id'),
           background_color: this.get('model.background_color'),
           border_color: this.get('model.border_color')
         });
+        if(Object.keys(flush).length) { editManager.change_button(this.get('model.id'), flush); }
       }
       this.get('contentGrabbers').save_pending().then(function() {
         if(_this && !_this.isDestroyed && !_this.isDestroying) { _this.get('modal').close(); }
@@ -1733,9 +1694,15 @@ export default Component.extend({
       if(person_picture_pending(id, board)) { return; }
       editManager.lucky_symbol(id);
     });
-  }
+  },
+  /* The Tool row's list is the plain array Utils.all_pages resolves (utils/misc.js), or {loading}/{error} while it
+     loads. The template showed the tools only when the list had `.content`, which a plain array never has, so the row
+     stayed empty with tools or without (2026-12-16). Placed last for the ESLint baseline. */
+  user_integrations_loaded: computed('user_integrations', function() {
+    return Array.isArray(this.get('user_integrations'));
+  })
 });
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../utils/dialog_edit';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit, unsaved_values } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis, level_form_for } from '../utils/level_form';

@@ -278,7 +278,7 @@ var modal = EmberObject.extend({
          it for free, but this query does not, and those controls exist precisely so a switch
          or gaze user on a short screen can reach the bottom of that modal. Omitting it would
          leave them scannable-invisible — visible, and useless to the people they are for. */
-      return document.querySelectorAll(".modal-dialog .modal_targets .btn, .modal-dialog .modal_targets a, .modal-dialog .modal_targets .speak_menu_button, .modal-dialog .modal_targets .md-speak-menu__btn, .modal-dialog .modal_targets .md-speak-menu__bottom-btn, .modal-dialog .modal_targets .md-speak-menu__phrase-page-btn, .modal-dialog .modal_targets .md-speak-menu__scroll-btn, .modal-dialog .modal_targets .la-share-text__contacts-more, .modal-dialog .la-modal-close");
+      return visible_scan_targets(document.querySelectorAll(".modal-dialog .modal_targets .btn, .modal-dialog .modal_targets a, .modal-dialog .modal_targets .speak_menu_button, .modal-dialog .modal_targets .md-speak-menu__btn, .modal-dialog .modal_targets .md-speak-menu__bottom-btn, .modal-dialog .modal_targets .md-speak-menu__phrase-page-btn, .modal-dialog .modal_targets .md-speak-menu__scroll-btn, .modal-dialog .modal_targets .la-share-text__contacts-more, .modal-dialog .la-modal-close"));
     } else {
       return document.querySelectorAll('nothing'); // Return empty NodeList equivalent
     }
@@ -602,7 +602,7 @@ var modal = EmberObject.extend({
         // `setup_user || currentUser` (board-preview.js#pick_for_home_mode →
         // board-preview-overlay#pick_for_home). Used by the eval report's
         // "Preview & choose for <user>" card via utils/recommended_home_board.
-        recommend: !!(opts && opts.recommend)
+        recommend: !!(opts && opts.recommend), assign_for_me: !!(opts && opts.assign_for_me) // assign_for_me: board-preview.js#pick_copies
       });
     }
   },
@@ -737,8 +737,8 @@ modal.claim_document_escape = function() {
     this.dialog_ate_escape = false;
     if (service) { service.set('dialog_ate_escape', false); }
     this.skip_clear_for_escape = true;
-    // The service close does not clear _component_based_template. If the
-    // dialog already closed, drop that flag here so is_open() is false and
+    // The service close clears _component_based_template (services/modal.js
+    // _clearOpenedThroughUtils); clearing it here as well keeps is_open() false and
     // scanning can restart. If the action has not closed yet, close once
     // below as a rejection (raw_events.js calls close(false) when this
     // returns true).
@@ -752,3 +752,14 @@ modal.claim_document_escape = function() {
   this.skip_clear_for_escape = false;
   return !!(this.is_open() && this.is_closeable());
 };
+
+// Defined at the end of the module so the line numbers above, which .eslint-todo anchors, do not
+// move. A control inside a `[hidden]` element is never visible, so it is never a scan target: the GIF
+// modal keeps its search row in the DOM with `hidden` (components/gif.hbs), and its Search button
+// made every scan cycle stop on an invisible step that re-ran the search when selected.
+// scannable_targets' callers use only `.length` and `.forEach`, which the array has.
+function visible_scan_targets(node_list) {
+  return Array.from(node_list).filter(function(elem) {
+    return !elem.closest('[hidden]');
+  });
+}

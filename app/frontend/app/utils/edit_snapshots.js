@@ -42,7 +42,7 @@ export function land_in_board_buttons(state, id, changes) {
 // What a button holds that its raw() leaves out but Save still reads (utils/edit_manager.js process_for_saving)
 // or the editor needs. Without these, undoing one edit dropped another button's unsaved level or translation.
 // Kept here, not in Button.attributes, which change_button, clear_button and the stash also act on.
-var UNSAVED_KEYS = ['level_style', 'hidden_level', 'link_disabled_level', 'level_json', '_pending_cascade_level',
+var UNSAVED_KEYS = ['level_style', 'hidden_level', 'link_disabled_level', 'level_json', 'level_form_basis', '_pending_cascade_level',
   'translations', 'translations_hash', 'user_modified', 'suggested_part_of_speech', 'painted_part_of_speech'];
 
 // For clone_state: completes `raw`, the values a copy of `button` is made from, before the copy is made.

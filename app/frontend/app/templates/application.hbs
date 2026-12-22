@@ -517,7 +517,7 @@
                     <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
                       {{#each this.board.model.readable_locales as |loc|}}
                         <li role="presentation">
-                          <a role="menuitem" tabindex="-1" href="#" {{on "click" (this.ctrlAction "set_locale")}}>{{loc.string}}</a>
+                          <a role="menuitem" tabindex="-1" href="#" {{on "click" (this.ctrlActionPrevent "set_locale" loc.locale)}}>{{loc.string}}</a>
                         </li>
                       {{/each}}
                     </ul>
@@ -543,7 +543,7 @@
                      hamburger, so the option shows here whenever the phone offers it). Replaces the 2026-10-01
                      rule of showing it only to someone with no home board. A try for someone else still shows
                      only the trial bar (components/trial-bar.js). --}}
-                {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")) (not (basic-try-home "self")))}}
+                {{#if (basic-offers-set-home)}}
                   <a class="btn btn-default" href="#" {{on "click" (this.ctrlAction "setAsHome")}}>
                     <span class="wide">{{t "Set as Home" key="set_as_home"}}</span><span class="skinny real_skinny glyphicon glyphicon-home"></span>
                   </a>
@@ -603,7 +603,7 @@
                   {{t "Edit Board" key="edit_board"}}
                 </button>
               {{/if}}
-              {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")))}}
+              {{#if (basic-offers-set-home)}}
                 <button type="button" class="la-board-mobile-menu__item" {{on "click" (this.ctrlAction "setAsHome")}}>
                   <span class="glyphicon glyphicon-home"></span>
                   {{t "Set as Home" key="set_as_home"}}
@@ -1578,7 +1578,7 @@
     {{/if}}
     <div id="beta-feedback-top-drawer" class="beta-feedback-drawer {{if (or this.app_state.speak_mode this.app_state.edit_mode this.on_board_detail) "beta-feedback-drawer--speak"}} {{if this.betaFeedbackDrawerOpen "beta-feedback-drawer--open" "beta-feedback-drawer--hidden"}}" role="region" aria-label={{t "Beta feedback" key="beta_feedback_nav"}} aria-hidden={{if this.betaFeedbackDrawerOpen "false" "true"}} inert={{unless this.betaFeedbackDrawerOpen true}}>
       <aside class="beta-feedback-drawer__panel">
-        <BetaFeedbackPanel @isDrawer={{true}} @onSubmitSuccess={{this.onCloseBetaFeedbackDrawer}} @onCancel={{this.onCloseBetaFeedbackDrawer}} @onClose={{this.onCloseBetaFeedbackDrawer}} />
+        <BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.betaFeedbackDrawerOpen}} @onSubmitSuccess={{this.onCloseBetaFeedbackDrawer}} @onCancel={{this.onCloseBetaFeedbackDrawer}} @onClose={{this.onCloseBetaFeedbackDrawer}} />
       </aside>
     </div>
   {{/if}}
@@ -1683,19 +1683,19 @@
     </span>
     {{#each this.app_state.sidebar_boards as |board|}}
       {{#if board.alert}}
-        <a href="#" {{on "click" (this.ctrlAction "alert" "sidebar")}} class='sidebar_item'>
+        <a href="#" {{on "click" (this.ctrlActionPrevent "alert" "sidebar")}} class='sidebar_item'>
           <span class="glyphicon glyphicon-bullhorn"></span>
           <img src={{board.image}} class='pic' alt="" onerror="button_broken_image(this);">
           {{board.name}}
         </a>
       {{else if board.special}}
-        <a href="#" {{on "click" (this.ctrlAction "special")}} class='sidebar_item'>
+        <a href="#" {{on "click" (this.ctrlActionPrevent "special" board)}} class='sidebar_item'>
           <span class="glyphicon glyphicon-flash"></span>
           <img src={{board.image}} class='pic' alt="" onerror="button_broken_image(this);">
           {{board.name}}
         </a>
       {{else}}
-        <a href="#" class='sidebar_item' {{on "click" (this.ctrlAction "jump" "sidebar")}} data-key={{board.key}}>
+        <a href="#" class='sidebar_item' {{on "click" (this.ctrlActionPrevent "jump" board.key "sidebar" board)}} data-key={{board.key}}>
           {{#if board.home_lock}}
             <span class="glyphicon glyphicon-home"></span>
           {{/if}}

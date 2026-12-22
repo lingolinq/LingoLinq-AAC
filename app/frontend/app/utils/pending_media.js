@@ -77,6 +77,9 @@ export function finish_pending_media(token, outcome) {
   token.done = true;
   live.delete(token);
   outcome = outcome || 'landed';
+  // A picture that landed on the button but is still not stored (services/content-grabbers.js
+  // ask_server_to_fetch) did not upload: Save says so instead of saving a board that loses it.
+  if(outcome === 'landed' && token.image && emberGet(token.image, 'picture_not_saved') === true) { outcome = 'failed'; }
   // A lookup the person did not start (the automatic symbol) failing is not a failed upload: its
   // errors are silent by design (utils/edit_manager.js lucky_symbols), so it is not counted.
   var counted = !(outcome === 'failed' && token.kind !== 'user');
@@ -137,6 +140,7 @@ var MEDIA_KEYS = ['image', 'image_id', 'image_url', 'local_image_url', 'sound', 
 export function land_media_in_snapshots(manager, id, options) {
   var token = options && options._media_landing;
   if(!token) { return false; }
+  if(options.image) { token.image = options.image; } // for finish_pending_media
   var changes = {};
   MEDIA_KEYS.forEach(function(key) {
     if(Object.prototype.hasOwnProperty.call(options, key)) { changes[key] = options[key]; }
@@ -179,9 +183,19 @@ export function land_media_in_snapshots(manager, id, options) {
 // loosely (a number and its string). A token on another board's button with the same id does not
 // count; the drop's placeholder `{id}` (services/content-grabbers.js) has no board, so it matches on id.
 export function person_picture_pending(id, board) {
+  return person_pending(id, board, ['pending_image']);
+}
+
+// The same for a picture or a sound the person chose (sounds use 'pending_sound', services/content-grabbers.js
+// record and upload paths). Ending a Button Settings visit counts either as a change (utils/dialog_edit.js).
+export function person_media_pending(id, board) {
+  return person_pending(id, board, ['pending_image', 'pending_sound']);
+}
+
+function person_pending(id, board, fields) {
   var found = false;
   live.forEach(function(token) {
-    if(found || token.kind !== 'user' || token.field !== 'pending_image' || !token.button) { return; }
+    if(found || token.kind !== 'user' || fields.indexOf(token.field) < 0 || !token.button) { return; }
     if(emberGet(token.button, 'id') != id) { return; }
     var token_board = emberGet(token.button, 'board');
     if(!token_board || token_board === board) { found = true; }

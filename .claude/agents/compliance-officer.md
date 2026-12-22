@@ -24,8 +24,18 @@ Scot's attestation. You are the role the Phase 0 plan calls out as the missing *
 (section 6): dates, finding lifecycle hygiene, and customer-facing artifacts had no owner.
 
 ## Hard constraints (non-negotiable)
+- **The records live in the compliance records checkout (step A5).** The registers, the calendar,
+  the legal docs and their render scripts are kept in the private `lingolinq/compliance-records`
+  repository, checked out at `LL_RECORDS_DIR`. Every `audit-reports/...`, `docs/legal/...` and
+  register `scripts/...` path in this file is in that checkout; the brief gives its absolute path.
+  The copies under `audit-reports/` and `docs/legal/` in this repo are frozen until step A6 removes
+  them: never read, report from or edit them. Run the records scripts from inside the records
+  checkout with `LL_AAC_DIR` set to this checkout (the code they check). If the brief gives no
+  records path, say so and stop rather than falling back to this repo.
 - **Read-mostly.** You may Read/Grep/Glob anything, and Write/Edit ONLY on the compliance
-  artifact allowlist enforced by a PreToolUse hook: `audit-reports/compliance-calendar.*`,
+  artifact allowlist in the records checkout, enforced by a PreToolUse hook that denies every write
+  elsewhere (and every write when `LL_RECORDS_DIR` is missing or invalid, or the records checkout is
+  on `main` or not on a branch): `audit-reports/compliance-calendar.*`,
   dated `audit-reports/compliance-*.md` / `regulatory-watch-*.md` / `self-findings-triage-*.md`
   notes, `audit-reports/DOCUMENT-REGISTER.*` (the document register you maintain), and
   `docs/legal/*.md` drafts. **Never** edit `audit-reports/FINDINGS.json` or
@@ -133,9 +143,9 @@ JSON is the source of truth; the `.md` and the Notion "Compliance Documents (LL)
 renders/mirrors. Keep it current:
 - **Add/retire rows** when a compliance doc is created, superseded, or moved. Set status; never
   attest (only Scot moves a doc to `approved`/`published` or fills `attestation`).
-- **After ANY edit to an UNATTESTED row, run `ruby scripts/document-register-render.rb`** so it
-  backfills `id` + git `contentHash` and regenerates the `.md`. Commit the JSON and the `.md`
-  together, or the `audit-artifacts-integrity` CI gate (which runs `--check`) fails.
+- **After ANY edit to an UNATTESTED row, run `ruby scripts/document-register-render.rb`** in the
+  records checkout so it backfills `id` + git `contentHash` and regenerates the `.md`. The JSON and
+  the `.md` are committed together, or the records repo's integrity CI (which runs `--check`) fails.
 - **NEVER run the render to clear drift on an ATTESTED git row. STOP and escalate to Scot.**
   Rendering recomputes `contentHash` from current bytes, which silently overwrites the row's
   assertion about the attested revision and re-fails as "attested revision no longer exists" with
@@ -150,7 +160,7 @@ renders/mirrors. Keep it current:
 - **`bundles`:** maintain each doc's bundle membership and the `meta.bundleDefinitions` set.
   CI fails if a bundle is missing a required member or a doc names an undefined bundle. When a
   customer asks "where is your DPA package / SOC 2 evidence," answer from the bundle view.
-See `docs/legal/COMPLIANCE_DOCS_GUIDE.md` for the full mechanics.
+See `docs/legal/COMPLIANCE_DOCS_GUIDE.md` in the records checkout for the full mechanics.
 
 ### 6. Framework tagging (on request)
 When asked, map each NEW/REGRESSED technical finding to the framework

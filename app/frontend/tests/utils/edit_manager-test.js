@@ -12,7 +12,8 @@ import {
 import { queryLog, persistenceTarget, boardModelStub } from 'frontend/tests/helpers/ember_helper';
 import RSVP from 'rsvp';
 import { cancel_pending_media, when_media_settled, reset_pending_media, begin_pending_media, finish_pending_media } from '../../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit } from '../../utils/dialog_edit';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit } from '../../utils/dialog_edit';
+import { record_level_form_basis } from '../../utils/level_form';
 import editManager from '../../utils/edit_manager';
 import Button from '../../utils/button';
 import app_state from '../../utils/app_state';
@@ -23,7 +24,7 @@ import persistence from '../../utils/persistence';
 import boardDetailCache from '../../utils/board_detail_cache';
 import progress_tracker from '../../utils/progress_tracker';
 import LingoLinq from '../../app';
-import EmberObject, { observer, set as emberSet } from '@ember/object';
+import EmberObject, { observer, set as emberSet, computed, defineProperty } from '@ember/object';
 import { later } from '@ember/runloop';
 import $ from 'jquery';
 
@@ -912,7 +913,65 @@ describe('editManager', function() {
       editManager.stashedButtonToApply = {label: 'hiss'};
       editManager.apply_stashed_button('cat');
       expect(b.get('label')).toEqual('hiss');
-      expect(b.get('vocalization')).toEqual('meow');
+      // Changed 2026-12-11 with Traci's approval (PR #1537): the stash replaces the cell (utils/stash_apply.js), so
+      // the cell's own vocalization does not stay. It used to assert 'meow'.
+      expect(b.get('vocalization')).toEqual(null);
+    });
+    // models/board.js `levels` tracks buttons.@each.level_modifications; change_button copies each change onto
+    // the board's own button list, and a bare assignment there failed Ember's tracking assertion.
+    it("should clear a button whose levels the board is tracking", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}});
+      board.set('ordered_buttons', [[b]]);
+      var model = board.get('model');
+      model.set('buttons', [{id: 'cat', label: 'cat', level_modifications: {pre: {hidden: true}, 3: {hidden: false}}}]);
+      defineProperty(model, 'tracked_levels', computed('buttons.@each.level_modifications', function() {
+        return this.get('buttons').filter(function(button) { return !!button.level_modifications; }).length;
+      }));
+      expect(model.get('tracked_levels')).toEqual(1);
+      expect(function() { editManager.clear_button('cat'); }).not.toThrow();
+      expect(model.get('tracked_levels')).toEqual(0);
+    });
+    it("should not keep the tile's shown picture, sentence setting or other-language words", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', image_id: '9', image_url: 'http://www.example.com/cat.png',
+        local_image_url: 'http://www.example.com/cat-local.png', local_sound_url: 'http://www.example.com/meow.mp3',
+        translations: [{locale: 'es', code: 'es', label: 'gato'}], translations_hash: {es: {label: 'gato'}},
+        painted_part_of_speech: 'noun'});
+      b.setProperties({prevent_adding_to_vocalization: true, force_add_to_vocalization: false});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'dog', image_id: '12'}));
+      editManager.apply_stashed_button('cat');
+      expect([b.get('image_id'), b.get('image_url'), b.get('local_image_url'), b.get('local_sound_url')]).toEqual(['12', null, null, null]);
+      // An observer rebuilds translations from the new label, as an empty list; Save stores none then (process_for_saving).
+      expect([(b.get('translations') || []).length, b.get('translations_hash'), b.get('painted_part_of_speech')]).toEqual([0, null, null]);
+      expect([b.get('prevent_adding_to_vocalization'), b.get('force_add_to_vocalization')]).toEqual([null, null]);
+    });
+    it("should make each applied stash its own undo step", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat'});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'apple'}));
+      editManager.apply_stashed_button('cat');
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'kiwi'}));
+      editManager.apply_stashed_button('cat');
+      expect(editManager.get('history').length).toEqual(2);
+      editManager.undo();
+      expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('apple');
+    });
+    it("should not keep the cell's levels, sound or picture when the stash has none", function() {
+      editManager.setup(board);
+      var b = Button.create({id: 'cat', label: 'cat', image_id: '9', sound_id: '4', hidden: true,
+        level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'basic', hidden_level: 3});
+      board.set('ordered_buttons', [[b]]);
+      editManager.get_ready_to_apply_stashed_button(Button.create({label: 'apple'}));
+      editManager.apply_stashed_button('cat');
+      expect([b.get('label'), b.get('image_id'), b.get('sound_id'), b.get('hidden'), b.get('level_modifications')]).toEqual(['apple', null, null, null, null]);
+      expect(b.get('level_style')).toEqual(undefined);
+      expect(editManager.get('history').length).toEqual(1);
+      editManager.undo();
+      var back = board.get('ordered_buttons')[0][0];
+      expect([back.get('label'), back.get('level_modifications'), back.get('level_style')]).toEqual(['cat', {pre: {hidden: true}, 3: {hidden: false}}, 'basic']);
     });
     it("should not error if trying to apply a stashed button but none set", function() {
       expect(function() { editManager.apply_stashed_button(123); }).not.toThrow();
@@ -1117,7 +1176,9 @@ describe('editManager', function() {
         runs();
       });
 
-      it("should clear the dropped button", function() {
+      // Changed 2026-12-11 with Traci's approval (PR #1537): the dropped button is cleared only once the folder's board
+      // has it, so this failing move (no fixture for a/b) keeps it. It used to assert the button was cleared.
+      it("should keep the dropped button when the move fails", function() {
         var cleared = false;
         stub(editManager, 'clear_button', function() {
           cleared = true;
@@ -1137,7 +1198,197 @@ describe('editManager', function() {
         });
         waitsFor(function() { return errored; });
         runs(function() {
-          expect(cleared).toEqual(true);
+          expect(cleared).toEqual(false);
+        });
+      });
+
+      it("should keep the dropped button when the folder's board fails to save", function() {
+        editManager.setup(board);
+        var cleared = [];
+        stub(editManager, 'clear_button', function(id) { cleared.push(id); });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        stub(LingoLinq.store.peekRecord('board', 'a/b'), 'save', function() { return RSVP.reject({error: 'save failed'}); });
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var failed = null;
+        editManager.move_button(a.get('id'), b.get('id')).then(null, function(err) { failed = err; });
+        waitsFor(function() { return failed; });
+        runs(function() {
+          expect(failed).toEqual({error: 'save failed'});
+          expect(cleared).toEqual([]);
+        });
+      });
+
+      it("should clear the dropped button once the folder's board has it", function() {
+        editManager.setup(board);
+        var cleared = [];
+        stub(editManager, 'clear_button', function(id) { cleared.push(id); });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var success = false;
+        editManager.move_button(a.get('id'), b.get('id')).then(function(res) { success = res; });
+        expect(cleared).toEqual([]);
+        waitsFor(function() { return success; });
+        runs(function() {
+          expect(cleared).toEqual([123]);
+          expect(success.button.get('label')).toEqual('peanut butter');
+        });
+      });
+
+      // Draft 5: the folder's board takes the button through raw(), which has no words in other languages and none
+      // of Button Settings' unsaved level form; those become saved data only when the source board is saved
+      // (process_for_saving), and the moved button has left it by then.
+      function moveIntoFolder(setupSource) {
+        editManager.setup(board);
+        stub(editManager, 'clear_button', function() { });
+        prepareMoveTargetBoard('a/b', {permissions: {edit: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('model.translations', {'123': {es: {label: 'mantequilla de mani'}}});
+        board.set('ordered_buttons', [[a, b]]);
+        if(setupSource) { setupSource(a); }
+        var out = {done: false};
+        editManager.move_button(123, 987).then(function() {
+          out.moved = LingoLinq.store.peekRecord('board', 'a/b').get('buttons')[0];
+          out.done = true;
+        });
+        return out;
+      }
+      function spanishLabel(moved) {
+        var es = ((moved && moved.translations) || []).find(function(t) { return t.locale == 'es'; });
+        return es && es.label;
+      }
+
+      it("should carry the button's saved words in other languages into the folder", function() {
+        var out = moveIntoFolder();
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('mantequilla de mani'); });
+      });
+
+      it("should carry words changed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(spanishLabel(out.moved)).toEqual('crema de cacahuate'); });
+      });
+
+      it("should carry a level rule removed in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+          a.set('level_style', 'none');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications || null).toEqual(null); });
+      });
+
+      it("should carry an advanced level rule set in Button Settings but not yet saved", function() {
+        var out = moveIntoFolder(function(a) {
+          a.set('level_style', 'advanced');
+          a.set('level_json', '{"pre":{"hidden":true},"3":{"hidden":false}}');
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() { expect(out.moved.level_modifications).toEqual({pre: {hidden: true}, '3': {hidden: false}}); });
+      });
+
+      // Draft 2: a level cleared in Button Settings' Basic form removes its rule (see "clearing Button Settings' Basic
+      // levels" for the save).
+      it("should carry a hide rule cleared in Button Settings, showing the button at every level", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {hidden: true}, '3': {hidden: false}}, level_style: 'basic', hidden_level: '', link_disabled_level: '', hidden: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.hidden).toEqual(false);
+        });
+      });
+
+      it("should carry a link rule cleared in Button Settings, keeping the person's own Hide", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {link_disabled: true}, '3': {link_disabled: false}}, level_style: 'basic', hidden_level: '', link_disabled_level: '', hidden: true, link_disabled: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.link_disabled).toEqual(false);
+          expect(out.moved.hidden).toEqual(true);
+        });
+      });
+
+      it("should carry a rule removed by 'No Level Overrides', keeping the person's own Hide from its override", function() {
+        var out = moveIntoFolder(function(a) {
+          a.setProperties({level_modifications: {pre: {hidden: true}, '3': {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+        });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          expect(out.moved.level_modifications || null).toEqual(null);
+          expect(out.moved.hidden).toEqual(true);
+        });
+      });
+
+      it("should not turn Button Settings' empty language slots into words", function() {
+        var out = moveIntoFolder(function(a) { // fr as Button Settings opens it; de as closing leaves it (components/button-settings.js _runClosing)
+          a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {}, de: {inflections: null}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es']);
+        });
+      });
+
+      it("should keep a language slot that has a word but no label", function() {
+        var out = moveIntoFolder(function(a) { a.set('translations_hash', {es: {label: 'crema de cacahuate'}, fr: {vocalization: 'beurre'}, de: {inflections: null}}); });
+        waitsFor(function() { return out.done; });
+        runs(function() {
+          var locales = (out.moved.translations || []).map(function(t) { return t.locale; });
+          expect(locales).toEqual(['es', 'fr']);
+        });
+      });
+
+      it("should leave the source button's levels alone when the move is refused", function() {
+        editManager.setup(board);
+        prepareMoveTargetBoard('a/b', {permissions: {view: true}});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        a.set('level_modifications', {pre: {hidden: true}, '2': {hidden: false}});
+        a.set('level_style', 'none');
+        var refused = null;
+        editManager.move_button(123, 987).then(null, function(err) { refused = err; });
+        waitsFor(function() { return refused; });
+        runs(function() {
+          expect(refused).toEqual({error: 'view only'});
+          expect(a.get('level_modifications')).toEqual({pre: {hidden: true}, '2': {hidden: false}});
+        });
+      });
+
+      // Drop on a folder whose board is view-only, then "Copy the Board" (components/swap-or-drop-button.js move_button).
+      it("should move the dropped button, not an empty one, when the folder's board is copied after a view-only refusal", function() {
+        editManager.setup(board);
+        prepareMoveTargetBoard('a/b', {permissions: {view: true}, cloneId: 'c/d'});
+        var a = Button.create({id: 123, label: 'peanut butter', for_swap: true});
+        var b = Button.create({id: 987, label: 'jelly', for_swap: true, load_board: {key: 'a/b'}});
+        board.set('model.buttons', [a.raw(), b.raw()]);
+        board.set('ordered_buttons', [[a, b]]);
+        var refused = null;
+        var success = null;
+        editManager.move_button(a.get('id'), b.get('id')).then(null, function(err) { refused = err; });
+        waitsFor(function() { return refused; });
+        runs(function() {
+          expect(refused).toEqual({error: 'view only'});
+          expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('peanut butter');
+          editManager.move_button(a.get('id'), b.get('id'), 'copy').then(function(res) { success = res; });
+        });
+        waitsFor(function() { return success; });
+        runs(function() {
+          expect(success.button.get('label')).toEqual('peanut butter');
+          expect(board.get('ordered_buttons')[0][0].get('label')).toEqual('');
         });
       });
 
@@ -1558,6 +1809,234 @@ describe('editManager', function() {
         expect(saved(0).level_modifications).toEqual(null);
       });
 
+      // Button Settings leaves its level form on the button, with the levels the form was made from
+      // (utils/level_form.js). A level painted or removed after the dialog closed is the newer edit.
+      describe("levels changed after Button Settings closed", function() {
+        var LEVEL = {pre: {hidden: true}, 1: {hidden: false}};
+
+        it("saves a level painted on a button that had none", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        it("saves levels removed from a button that had some", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 1, level_form_basis: JSON.stringify(LEVEL)});
+          tile(0).set('level_modifications', null);
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        it("still saves the level chosen in Button Settings when nothing changed the levels since", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+        });
+
+        it("keeps that through undoing another button's edit", function() {
+          start();
+          tile(0).setProperties({level_style: 'none', level_form_basis: 'null'});
+          tile(0).set('level_modifications', JSON.parse(JSON.stringify(LEVEL)));
+          edit_and_undo();
+          expect(saved(0).level_modifications).toEqual(LEVEL);
+        });
+
+        // Clear inside Button Settings: the dialog closes after the clear and records the emptied levels.
+        it("clearing the button clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3});
+          editManager.clear_button(1);
+          record_level_form_basis(tile(0));
+          // Save leaves out an empty button; the cell is filled again before Save.
+          editManager.change_button(1, {label: 'kiwi'});
+          expect(saved(0).label).toEqual('kiwi');
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+
+        // Save builds the levels from the Basic form (utils/edit_manager.js process_for_saving). The level a button
+        // shows from is the lowest with a rule (utils/button.js apply_level; the server's visible_level).
+        it("moves a level changed in Button Settings instead of adding a second one", function() {
+          start();
+          tile(0).set('level_modifications', {pre: {hidden: true}, 3: {hidden: false}});
+          tile(0).setProperties({level_style: 'basic', hidden_level: 5});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true}, 5: {hidden: false}});
+        });
+
+        it("keeps both rules when the hidden and link levels are the same", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 4, link_disabled_level: 4});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 4: {hidden: false, link_disabled: false}});
+        });
+
+        it("keeps the link level when only the hidden level moves", function() {
+          start();
+          tile(0).set('level_modifications', {pre: {hidden: true, link_disabled: true}, 3: {hidden: false}, 6: {link_disabled: false}});
+          tile(0).setProperties({level_style: 'basic', hidden_level: 5, link_disabled_level: 6});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 5: {hidden: false}, 6: {link_disabled: false}});
+        });
+
+        it("the paint tool's Clear All Level Settings clears a level chosen in Button Settings", function() {
+          start();
+          tile(0).setProperties({level_style: 'basic', hidden_level: 3, level_form_basis: 'null'});
+          editManager.set_paint_mode('level', 'clear', NaN); // what the paint-level dialog sends (components/paint-level.js)
+          editManager.paint_button(1);
+          editManager.clear_paint_mode();
+          expect(saved(0).level_modifications).toEqual(null);
+        });
+      });
+
+      // Draft 2 (Traci, 2026-12-17 and 2026-12-18): the Basic form opens showing the button's rule
+      // (utils/level_form.js level_form_for); a level cleared to "[  ]" (id '', app/app.js board_levels) removes that
+      // rule, and the other rule stays. A tile built at a display level below the rule's level carries the level's
+      // hidden: true and link_disabled: true (models/board.js apply_button_level), which Save copies.
+      describe("clearing Button Settings' Basic levels", function() {
+        var form = function(rule, hidden_level, link_disabled_level, tile_values) {
+          tile(0).setProperties(Object.assign({level_modifications: rule, level_style: 'basic', hidden_level: hidden_level, link_disabled_level: link_disabled_level}, tile_values));
+        };
+
+        it("removes a hide rule, and the button shows at every level on this save and the next", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}}, '', '', {hidden: true});
+          var first = editManager.process_for_saving().buttons[0];
+          expect(first.level_modifications || null).toEqual(null);
+          expect(first.hidden).toEqual(false);
+          var second = editManager.process_for_saving().buttons[0];
+          expect(second.level_modifications || null).toEqual(null);
+          expect(second.hidden).toEqual(false);
+        });
+
+        it("removes a link rule and keeps the person's own Hide, which has no override", function() {
+          start();
+          form({pre: {link_disabled: true}, 3: {link_disabled: false}}, '', '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.link_disabled).toEqual(false);
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("removes only the hide rule when both rules are at one level and only the hide level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, '', 3, {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {link_disabled: true}, 3: {link_disabled: false}});
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("removes only the link rule when the two rules are at different levels and only the link level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false}, 6: {link_disabled: false}}, 3, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("removes both rules when both levels are cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, '', '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("keeps the person's own override when the rule goes, and the button follows it", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}, override: {hidden: true}}, '', '', {hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({override: {hidden: true}});
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("removes the rule from before every level too, when the override shows the button", function() {
+          start();
+          form({pre: {hidden: true}, 3: {hidden: false}, override: {hidden: false}}, '', '', {hidden: false});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({override: {hidden: false}});
+          expect(out.hidden).toEqual(false);
+        });
+
+        it("saves a same-level rule unchanged when both dropdowns are left as they opened", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, 3, {hidden: true, link_disabled: true});
+          expect(saved(0).level_modifications).toEqual({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}});
+        });
+
+        it("removes only the link rule when both rules are at one level and only the link level is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 3, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 3: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("moves one rule and removes the other when one level changes and the other is cleared", function() {
+          start();
+          form({pre: {hidden: true, link_disabled: true}, 3: {hidden: false, link_disabled: false}}, 5, '', {hidden: true, link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications).toEqual({pre: {hidden: true}, 5: {hidden: false}});
+          expect(out.link_disabled).toEqual(false);
+        });
+
+        it("removes the rule when the form recorded the levels it was made from", function() {
+          start();
+          var rule = {pre: {hidden: true}, 3: {hidden: false}};
+          form(rule, '', '', {hidden: true, level_form_basis: JSON.stringify(rule)});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        // Same cause, other forms: the rule goes and the tile's level-given value must not be saved in its place.
+        it("'No Level Overrides' removes the rule and the button shows at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(false);
+        });
+
+        // A tick of Hide or Disable link on a button with a level rule saves an override (Button.set_attribute).
+        it("'No Level Overrides' removes the rule and keeps the person's own Hide from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}, override: {hidden: true}}, level_style: 'none', hidden: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("'No Level Overrides' removes the rule and keeps the person's own Disable link from its override", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {link_disabled: true}, 3: {link_disabled: false}, override: {link_disabled: true}}, level_style: 'none', link_disabled: true});
+          var out = saved(0);
+          expect(out.level_modifications || null).toEqual(null);
+          expect(out.link_disabled).toEqual(true);
+        });
+
+        it("an Advanced rule with no hide rule left shows the button at every level", function() {
+          start();
+          tile(0).setProperties({level_modifications: {pre: {hidden: true}, 3: {hidden: false}}, level_style: 'advanced', level_json: '{}', hidden: true});
+          expect(saved(0).hidden).toEqual(false);
+        });
+
+        it("keeps a rule the form showed as blank", function() {
+          start();
+          // Hidden before every level with no level that shows it: the hide dropdown opens blank.
+          form({pre: {hidden: true, link_disabled: true}, 3: {link_disabled: false}}, '', 3, {hidden: true, link_disabled: true});
+          var out = saved(0);
+          // Save moves a value no level changes onto the button itself (apply_level_form), so it stays hidden there.
+          expect(out.level_modifications).toEqual({pre: {link_disabled: true}, 3: {link_disabled: false}});
+          expect(out.hidden).toEqual(true);
+        });
+
+        it("keeps a rule the Basic form could not show when the style is switched to Basic", function() {
+          start();
+          var rule = {pre: {hidden: true}, 3: {hidden: false, label: 'APPLE'}};
+          form(JSON.parse(JSON.stringify(rule)), '', '', {level_json: JSON.stringify(rule)});
+          expect(saved(0).level_modifications).toEqual(rule);
+        });
+      });
+
       it("keeps words typed in another language, and its own copy of them", function() {
         start();
         var words = [{locale: 'es', code: 'es', label: 'manzana'}];
@@ -1674,6 +2153,62 @@ describe('editManager', function() {
         var visit = open({label: 'dog'});
         end_dialog_edit(editManager, visit);
         expect(editManager.get('history').length).toEqual(0);
+      });
+
+      // Fields Save reads that are not Button.attributes (docs/task-management/2026-12-13_button-settings-undo-visit.md).
+      it("is undoable when only the Language tab's words changed", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'lobo'}});
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("is undoable when only the level chosen in its form changed", function() {
+        var visit = open({label: 'dog'});
+        cell().set('level_style', 'basic');
+        cell().set('hidden_level', 2);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      it("makes no step for the words and level form that opening itself wrote", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro'}}});
+        cell().set('translations_hash', {es: {label: 'perro'}, fr: {label: 'chien'}});
+        cell().set('level_style', 'none');
+        cell().set('level_json', '{}');
+        settle_dialog_edit(editManager, visit);
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      // Closing writes an empty inflections list into the words of every language it built a form for
+      // (components/button-settings.js _runClosing), changed or not. Empty is the same as never set.
+      it("makes no step for the empty inflections closing writes", function() {
+        var visit = open({label: 'dog', translations_hash: {en: {}, es: {label: 'perro'}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').en.inflections = null;
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(0);
+      });
+
+      it("is undoable when the inflections a language had were cleared", function() {
+        var visit = open({label: 'dog', translations_hash: {es: {label: 'perro', inflections: ['perros']}}});
+        settle_dialog_edit(editManager, visit);
+        cell().get('translations_hash').es.inflections = null;
+        end_dialog_edit(editManager, visit);
+        expect(editManager.get('history').length).toEqual(1);
+      });
+
+      ['pending_image', 'pending_sound'].forEach(function(field) {
+        it("is undoable while a " + field + " the person chose is still saving", function() {
+          var visit = open({label: 'dog'});
+          var token = begin_pending_media(cell(), field, 'user');
+          end_dialog_edit(editManager, visit);
+          expect(editManager.get('history').length).toEqual(1);
+          finish_pending_media(token, 'landed');
+          reset_pending_media();
+        });
       });
 
       it("keeps the edits before and after it as their own steps", function() {

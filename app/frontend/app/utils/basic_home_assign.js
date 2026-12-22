@@ -1,7 +1,7 @@
 import RSVP from 'rsvp';
 import i18n from './i18n';
 import modal from './modal';
-import { copy_or_reuse_as_home } from './board-copy';
+import { copy_or_reuse_as_home, belongs_to } from './board-copy';
 
 /* BASIC HOME PAGE, Boards view: "Assign Home Board" / "Change Home Board" (requested 2026-10-12).
  *
@@ -42,7 +42,7 @@ export function assign_home_board_basic(board, user, deps) {
     onDone: function(home) { if (deps.onAssigned) { deps.onAssigned(home); } },
     onOpenBoard: function(home) { if (deps.openBoard) { deps.openBoard(home); } }
   };
-  if (key.indexOf(userName + '/') === 0) {
+  if (belongs_to(key, userName)) {
     return copyAsHome(board, user).then(function(home) {
       home = home || board;
       if (deps.onAssigned) { deps.onAssigned(home); }

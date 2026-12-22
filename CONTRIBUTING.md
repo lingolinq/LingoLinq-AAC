@@ -107,6 +107,19 @@ reviewing and understanding all code in it, regardless of who or what wrote it.
 
 ### 5. Promote to Staging
 
+**Check on dev first.** Before cutting the freeze, run these on dev (added after the staging outage of
+2026-12-12, which these checks would have found on dev; see
+`docs/task-management/2026-12-12_dev-check-before-freeze.md`):
+
+- Each merged PR's own manual check, from its description, that has not yet been run on a deployed site.
+- For a change to sync, offline or board caching: two devices signed in to one account; change something on one,
+  wait past the cache window (5 minutes) and confirm the other shows it.
+- One new sign-up that is used at once: sign in and change a setting within a minute of signing up.
+- Use only a few throwaway `example.com` accounts at a time. Dev and staging share one database and one
+  background worker, and each sign-up queues a starter copy of about 9 minutes.
+
+Record the results in the freeze PR's Testing section, and fix or list anything found before promoting.
+
 When a set of changes on `develop` is ready for pre-production validation, freeze that SHA so a later merge into `develop` cannot join the promotion or re-run its CI:
 
 ```bash

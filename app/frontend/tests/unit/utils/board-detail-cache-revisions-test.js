@@ -7,6 +7,7 @@ import { chainPersistenceAjax, persistenceTarget, stubOnPersistence } from '../.
 import { restoreStubs, stub } from '../../helpers/jasmine';
 import LingoLinq from 'frontend/app';
 import { waitUntil } from '@ember/test-helpers';
+import capabilities from 'frontend/utils/capabilities';
 
 /* Stage B of the board cache work (docs/task-management/2026-12-04_basic-save-board-cache.md): a cached board in the
  * home, sidebar or starred sets stays usable until the server reports a new current_revision for it
@@ -130,7 +131,10 @@ module('Unit | Utility | board_detail_cache revisions', function(hooks) {
   });
 
   // Lows from the adversarial review of the review fixes.
+  // On Data Saver or 2G the gap stays 4 minutes (Traci, 2026-12-12: kept for that case when the normal gap became 2
+  // minutes; the 2-minute case is in board-detail-cache-freshness-test.js).
   test('without force, the check runs again after 4 minutes, before confirmations lapse', async function(assert) {
+    stub(capabilities, 'constrained_connection', function() { return true; });
     await boardDetailCache.check_revisions(user, { force: true });
     later(3);
     await boardDetailCache.check_revisions(user);

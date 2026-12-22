@@ -40,6 +40,14 @@ describe SystemEmailPlaceholders do
   end
 
   describe '.validate!' do
+    # The staff alerts no longer look up a location (no IP goes to an outside service), but a saved
+    # admin edit that prints @location must keep validating, so it renders blank instead of being dropped.
+    it 'still accepts @location in the staff registration and subscription alerts' do
+      %w[user_mailer/new_user_registration subscription_mailer/new_subscription].each do |key|
+        expect { described_class.validate!('<%= @user.user_name %> <%= @location %>', key, require_links: false) }.not_to raise_error
+      end
+    end
+
     it 'refuses an output tag that is not on the allowed list' do
       expect {
         described_class.validate!("<%= ENV['SYSTEM_EMAIL_SPEC_CANARY'] %>", 'user_mailer/confirm_registration')

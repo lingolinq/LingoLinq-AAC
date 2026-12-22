@@ -860,7 +860,7 @@ export default Component.extend({
               _this.appState.flip_text();
             } else if (full_event.swipe_direction === 's') {
               click();
-              modalUtil.open('modals/big-button', { text: _this.get('working_vocalization_text'), text_only: _this.appState.get('referenced_user.preferences.device.button_text_position') === 'text_only' });
+              modalUtil.open('modals/big-button', { text: _this.get('working_vocalization_text'), text_only: _this.appState.get('referenced_user.preferences.device.button_text_position') === 'text_only', scannable: true });
             }
           } else {
             _this.set('repeat_menu', !_this.get('repeat_menu'));
@@ -871,13 +871,13 @@ export default Component.extend({
           _this.appState.say_louder(0.3);
         } else if (button === 'menu_repeat_text') {
           click();
-          modalUtil.open('modals/big-button', { text: _this.get('working_vocalization_text'), text_only: _this.appState.get('referenced_user.preferences.device.button_text_position') === 'text_only' });
+          modalUtil.open('modals/big-button', { text: _this.get('working_vocalization_text'), text_only: _this.appState.get('referenced_user.preferences.device.button_text_position') === 'text_only', scannable: true });
         } else if (button === 'menu_repeat_flip') {
           click();
           _this.appState.flip_text();
         } else if (button === 'menu_repeat_gif') {
           click();
-          modalUtil.open('modals/gif');
+          modalUtil.open('modals/gif', { scannable: true });
         } else if (button === 'menu_hold_thought_button') {
           _this.stashes.remember({ stash: true });
           utterance.clear();

@@ -1,4 +1,5 @@
 import { module, test } from 'qunit';
+import { setupTest } from 'frontend/tests/helpers';
 import EmberObject from '@ember/object';
 import { open_picked_board, after_pick_for_other, mark_basic_try, basic_try_for, clear_basic_try } from 'frontend/utils/board_picker_landing';
 
@@ -62,5 +63,49 @@ module('Unit | Utility | board_picker_landing', function() {
     assert.ok(basic_try_for(appState, 'lingolinq/vocal-flair-40-places_2'), 'a folder reached from it');
     history = [{ key: 'lingolinq/quick-core-60', id: '1_61' }];
     assert.notOk(basic_try_for(appState, 'aiden/core'), 'CONTROL: a board the trial never led to');
+  });
+
+  /* Staging P5 (2026-12-13): Speak Mode left by a reload or Back keeps current_mode 'speak' saved on the device, and the
+   * Basic board page then opened a tried board in Speak Mode, where the trial bar hides. Basic Try and Pick land in
+   * normal mode, so they clear it; Modern leaves the mode to its own board page. */
+  function modeState() { return { cleared: 0, clear_mode() { this.cleared++; } }; }
+
+  test('Basic Try and Pick clear a saved Speak Mode before opening the board', function(assert) {
+    var s = modeState();
+    open_picked_board(router(), 'example/core-60', viewer('classic'), s);
+    assert.strictEqual(s.cleared, 1, 'Try or Pick for yourself: normal mode');
+    var other = modeState();
+    after_pick_for_other(router(), 'aiden_parker/core-60', 'aiden_parker', viewer('classic'), other);
+    assert.strictEqual(other.cleared, 1, 'Pick for a communicator: normal mode');
+  });
+
+  test('Modern leaves the mode alone, and a caller without app state still lands', function(assert) {
+    var s = modeState();
+    open_picked_board(router(), 'example/core-60', viewer('modern'), s);
+    after_pick_for_other(router(), 'aiden_parker/core-60', 'aiden_parker', viewer('modern'), s);
+    assert.strictEqual(s.cleared, 0, 'Modern: unchanged');
+    var r = router();
+    open_picked_board(r, 'example/core-60', viewer('classic'));
+    assert.deepEqual(r.calls, [['board', 'example/core-60']], 'no app state: the same landing as before');
+  });
+});
+
+/* The same P5 landing against the real app-state service, so the clear is the service's own (stashes current_mode). */
+module('Unit | Utility | board_picker_landing | real app state', function(hooks) {
+  setupTest(hooks);
+
+  test('a Basic Try clears a saved Speak Mode on the real service', function(assert) {
+    assert.expect(1);
+    var appState = this.owner.lookup('service:app-state');
+    var stashes = this.owner.lookup('service:stashes');
+    var prior = stashes.get('current_mode');
+    stashes.persist('current_mode', 'speak');
+    try {
+      var r = { transitionTo: function() { return Promise.resolve(); } };
+      open_picked_board(r, 'example/core-60', EmberObject.create({ preferences: { board_view_style: 'classic' } }), appState);
+      assert.strictEqual(stashes.get('current_mode'), 'default', 'normal mode, so the trial bar can show');
+    } finally {
+      stashes.persist('current_mode', prior || 'default');
+    }
   });
 });

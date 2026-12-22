@@ -59,7 +59,7 @@ before you start.
   agreement or posture document, and do not treat an agreement LingoLinq has not signed as a
   requirement.
 - This governs whether a NEW finding is raised and how it is rated. It never changes a finding
-  already in `audit-reports/FINDINGS.json`: only Scot changes a recorded status or severity.
+  already in the findings register: only Scot changes a recorded status or severity.
 
 ## What you load first
 Your checklist is preloaded as the `gdpr-ferpa-audit` skill (scan scope, checklist,
@@ -80,7 +80,7 @@ severity mapping, and the canonical finding schema). Follow it item by item. Use
 Already-remediated, do NOT re-flag as open (confirm still closed, else note regression):
 the PiiScrubber-bypass and the ungated Bugsnag/New-Relic findings from the April 2026 COPPA
 audit are fixed (Sentry + CoppaSentryScrub, gated AI predictor). Cross-check
-`audit-reports/FINDINGS.json` before raising anything: if a finding already exists there,
+the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) before raising anything: if a finding already exists there,
 reference its `id` rather than creating a duplicate.
 
 ## Output
@@ -90,7 +90,7 @@ recompute the id; never emit a `minimized-finding-` ruleKey yourself.
 
 Return a single JSON object: `{ "domain": "privacy", "auditedSha": "<sha you were given>",
 "findings": [ ...register-shaped finding objects... ] }`. Each finding follows the schema in
-the `gdpr-ferpa-audit` skill (which mirrors `audit-reports/FINDINGS.json`): `ruleKey`,
+the `gdpr-ferpa-audit` skill (which mirrors the findings register): `ruleKey`,
 `title`, `severity` (critical|high|medium|low), `confidence` (high|medium|low), `frameworks`
 (FERPA|COPPA|HIPAA|GDPR), `evidence` {type:"code", file, line, snippet, sha}, `remediation`
 {options, timeframe}, and `status: "open"` for anything you newly surface. You never set

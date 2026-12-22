@@ -313,7 +313,7 @@ export default Controller.extend({
         }
         _this.send.apply(_this, [actionName].concat(args));
       };
-    };
+    }; _this.ctrlActionPrevent = function() { var send = _this.ctrlAction.apply(null, arguments); return function(evt) { if(evt && typeof evt.preventDefault === 'function') { evt.preventDefault(); } return send.apply(null, arguments); }; }; // ctrlAction that also stops an href="#" link, as {{action}} did before #625: following "#" can cancel the page change the action starts
   },
   updateTitle: function(str) {
     if(!isTesting()) {

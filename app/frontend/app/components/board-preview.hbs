@@ -100,7 +100,11 @@
           {{t "Try this Board" key="try_this_board_picker"}}
         </button>
         <button class='btn btn-lg btn-primary md-modal-btn md-modal-btn--primary md-board-preview__action md-board-preview__action--primary' {{on "click" (this.ctrlAction "pick_for_home")}}>
-          {{t "Set as Home Board" key="set_as_home_board_cta"}}
+          {{#if this.pick_copies}}
+            {{t "Copy as Home Board" key="copy_as_home_board_cta"}}
+          {{else}}
+            {{t "Set as Home Board" key="set_as_home_board_cta"}}
+          {{/if}}
         </button>
       {{else if this.return_only}}
         {{!-- Opened from another modal (e.g. button-settings) that stays open

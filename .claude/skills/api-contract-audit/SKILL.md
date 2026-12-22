@@ -48,7 +48,7 @@ casing, ID format, pagination, and error responses. Read-only: produce findings,
 - **medium**: pagination/meta mismatch; inconsistent error shape.
 - **low**: cosmetic naming drift; missing-but-unused field.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 ```json
 {
   "ruleKey": "stable-kebab-rule-id",

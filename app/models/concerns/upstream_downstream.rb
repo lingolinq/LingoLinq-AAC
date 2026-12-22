@@ -56,6 +56,10 @@ module UpstreamDownstream
       board_edit_stats[id] = board.edit_stats
       boards_with_children[id] = (board.settings['immediately_downstream_board_ids'] || [])
     end; 0
+    # Ids asked for, so the walk below can tell a board that loaded under another id (a replaced shallow-clone id,
+    # global_id.rb find_all_by_global_id) from one that was asked for and is simply not reached.
+    requested_ids = {}
+    ((top_board.settings['downstream_board_ids'] || [])[0, board_limit]).each { |i| requested_ids[i] = true }
     unfound_boards += boards_with_children.map(&:last).flatten - boards_with_children.keys
     Rails.logger.info('getting all non-pre-found')
     
@@ -63,6 +67,7 @@ module UpstreamDownstream
     visited_count = 0
     while !unfound_boards.empty? && visited_count < board_limit * 1.5
       batch = unfound_boards.slice(0, 50)
+      batch.each { |i| requested_ids[i] = true }
       unfound_boards = unfound_boards - batch
       list = []
       ApplicationRecord.using(:master) do
@@ -92,7 +97,9 @@ module UpstreamDownstream
 
     # Now that we have all possible boards loaded, gather only those accessible from the root
     relevant_boards = {}
-    to_visit = [top_board.global_id]
+    # A board that loaded under an id nobody asked for stands for an id that was asked for; walk from it too, so its
+    # subtree is kept as before.
+    to_visit = [top_board.global_id] + (boards_with_children.keys - requested_ids.keys - ['self', top_board.global_id])
     visited = {}
     while to_visit.length > 0
       board_id = to_visit.shift
@@ -112,7 +119,11 @@ module UpstreamDownstream
     two_level_downs = []
     later_downs = []
     im_downs = (top_board.settings || {})['immediately_downstream_board_ids'] || []
-    boards_with_children.each do |id, children|
+    # Only boards the walk above reached: a copy starts with its original's stored list (board_cloner.rb), and
+    # listing every board in it hashed the original's boards into the copy's revision. A reached id that never
+    # loaded (a link to a deleted board) has no children.
+    relevant_boards.each do |id, children|
+      children ||= []
       if id == 'self' || id == top_board.global_id || im_downs.include?(id)
         two_level_downs += children
       else
@@ -210,12 +221,33 @@ module UpstreamDownstream
   # moved meanwhile, later from a stashed job. Deep sharees' cached shared-board lists include
   # downstream_board_ids (sharing.rb all_shared_board_ids_for), so when those changed they are
   # expired here, after the write: expiring before it let a rebuild in between read the old ids
-  # under the new stamp and keep them as current.
+  # under the new stamp and keep them as current. "After" means after the write COMMITS: the expiry
+  # is an UPDATE on users (sharing.rb expire_deep_shared_lists!), which holds that row's lock until
+  # the transaction ends, and a tracked save can run inside a long one (a star save that builds the
+  # button set inline, board.rb post_process, tracked every board of a new user's starter set and
+  # held the user's row for minutes). Outside a transaction this runs at once.
   def save_tracked_downstream
     stored = Board.find_by(id: self.id)
     previous = ((stored && stored.settings) || {})['downstream_board_ids'] || []
     res = self.save_without_post_processing
-    self.expire_deep_shared_lists! if res && previous.sort != (self.settings['downstream_board_ids'] || []).sort
+    if res && previous.sort != (self.settings['downstream_board_ids'] || []).sort
+      board = self
+      ActiveRecord.after_all_transactions_commit do
+        # Runs after the commit, where a raise would fail a request whose write already landed and
+        # skip later after-commit work; retry in a job instead.
+        begin
+          board.expire_deep_shared_lists!
+        rescue => e
+          Rails.logger.warn("expire_deep_shared_lists! failed after commit for board #{board.global_id}: #{e.class}")
+          begin
+            board.schedule(:expire_deep_shared_lists!)
+          rescue => schedule_error
+            # Scheduling needs Redis too; when it is down, the list stays stale until its stamp next moves.
+            Rails.logger.warn("expire_deep_shared_lists! retry not scheduled for board #{board.global_id}: #{schedule_error.class}")
+          end
+        end
+      end
+    end
     res
   end
 

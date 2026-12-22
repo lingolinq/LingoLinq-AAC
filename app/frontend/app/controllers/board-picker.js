@@ -208,7 +208,7 @@ export default Controller.extend({
     if (userName && homeKey) {
       /* By view (2026-09-30), as the overlay's "Pick this Board" does: Modern opens their boards
          list, Basic their new home board (utils/board_picker_landing.js). */
-      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'));
+      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'), _this.appState);
     } else if (userName) {
       _this.get('router').transitionTo('user.boards', userName);
     } else {
@@ -255,7 +255,7 @@ export default Controller.extend({
       if (_this.get('for_self')) {
         _this.set('assigning_home_board', true);
         var done = function() { _this.set('assigning_home_board', false); };
-        openRecommendedHomeBoard().then(done, done);
+        openRecommendedHomeBoard(undefined, undefined, { assign_for_me: true }).then(done, done);
         return;
       }
       _this.set('assigning_home_board', true);

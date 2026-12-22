@@ -724,7 +724,7 @@ export default Component.extend({
         modal.success(i18n.t('beta_feedback_sent', "Thank you! Your beta feedback was sent."));
         const onSuccess = _this.get('onSubmitSuccess');
         if (onSuccess) {
-          onSuccess();
+          _this._confirmSent(onSuccess); // the drawer says "Sent" before it closes (KAN-258)
         }
       }, function(xhr) {
         _this.set('error', true);
@@ -747,5 +747,60 @@ export default Component.extend({
         modal.error(detail);
       });
     }
+  },
+
+  // KAN-258: the drawer used to close in the same step as the "Thank you" toast, so nothing in it showed the
+  // click had worked. The Send button now reads "Sent. Thank you!" for a moment, then the caller closes it.
+  sentConfirmation: false,
+  sentConfirmationMs: 1500,
+  _sentTimer: null,
+
+  _confirmSent(onSuccess) {
+    if (this.get('isOpen') === false) { // closed while sending: nobody sees "Sent", and a later close could shut it once reopened
+      onSuccess();
+      return;
+    }
+    this.set('sentConfirmation', true);
+    const waiting = sentWaiter.beginAsync(); // settled() in tests waits for the close, so it never lands in a later test
+    this._sentTimer = { waiting: waiting, handle: setTimeout(() => {
+      this._sentTimer = null;
+      sentWaiter.endAsync(waiting);
+      if (this.isDestroyed || this.isDestroying) { return; }
+      this.set('sentConfirmation', false); // the drawer is hidden, not destroyed: its next opening starts fresh
+      onSuccess();
+    }, this.get('sentConfirmationMs')) };
+  },
+
+  // Which label the Send button shows (beta-feedback-form.hbs). The labels are all rendered, so this never changes its width.
+  sendState: computed('sentConfirmation', 'recordingUploading', 'disabled', function() {
+    if (this.get('sentConfirmation')) { return 'sent'; }
+    if (this.get('recordingUploading')) { return 'uploading'; }
+    return this.get('disabled') ? 'sending' : 'idle';
+  }),
+
+  // The drawer is hidden, not destroyed, and passes whether it is open (@isOpen, templates/application.hbs). However it
+  // was closed (Hide, the chevron, the drawer tab), a close still pending would shut it again once it is reopened, so
+  // closing it ends the confirmation (_confirmSent starts none while it is closed). The modal and the page pass no @isOpen: closing them destroys the form.
+  didUpdateAttrs() {
+    this._super(...arguments);
+    if (this.get('isOpen') === false && this._stopSentTimer()) {
+      this.set('sentConfirmation', false);
+    }
+  },
+
+  // Cancels a pending close. Returns whether one was pending.
+  _stopSentTimer() {
+    if (!this._sentTimer) { return false; }
+    clearTimeout(this._sentTimer.handle);
+    sentWaiter.endAsync(this._sentTimer.waiting);
+    this._sentTimer = null;
+    return true;
+  },
+
+  willDestroy() {
+    this._super(...arguments);
+    this._stopSentTimer();
   }
 });
+import { buildWaiter } from '@ember/test-waiters'; // at the end so no baselined lint row shifts (.eslint-todo)
+const sentWaiter = buildWaiter('beta-feedback-form:sent-confirmation');

@@ -63,7 +63,7 @@ module('Unit | Component | login-form 2FA code', function(hooks) {
     await settled();
     assert.strictEqual(urls.length, 1);
     var query = new URL(urls[0], 'http://localhost').searchParams;
-    assert.strictEqual(query.get('access_token'), 'pending-token', 'the code check carries the kept token');
+    assert.false(query.has('access_token'), 'the kept token is not in the URL; it is the Authorization header (login-form-2fa-token-header-test.js)');
     assert.strictEqual(query.get('2fa_code'), '123456', 'and the code');
     assert.deepEqual(confirmed.map(function(t) { return t.access_token; }), ['confirmed-token'], 'only the confirmed token is installed');
     assert.strictEqual(confirmed[0].missing_2fa, undefined);

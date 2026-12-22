@@ -1240,9 +1240,10 @@ class Api::UsersController < ApplicationController
       end
       return redirect_to '/images/square.svg'
     else
-      users = [user, api_user].uniq
-      users.each do |user|
-        next if valid_result || !user
+      # Whose LessonPix access may serve this viewer: see protected_image_access_users.
+      # Anyone else gets the free fallback below.
+      protected_image_access_users(api_user, user).each do |user|
+        break if valid_result
         safe_url = ButtonImage.cached_copy_url(request.original_url, user, false)
         if safe_url
           expires_in 12.days, :public => true
@@ -1397,6 +1398,32 @@ class Api::UsersController < ApplicationController
   end
   
   private
+
+  # The users whose LessonPix access may serve a protected_image request, in order, computed lazily
+  # so later checks run only when an earlier user found nothing:
+  # 1. the viewer;
+  # 2. the user in the address (whoever first found the picture), only when the viewer supervises
+  #    that user, not counting admin-organization managers (Organization.manager_for? treats those
+  #    as managing every user). Never the reverse: anyone can name any account as their own
+  #    supervisor without its agreement (SupervisorKeyProcessor#process_add), and the board data
+  #    never grants a viewer their supervisor's libraries;
+  # 3. the viewer's supervisees, whose libraries the board data already grants the viewer
+  #    (User#enabled_protected_sources(true), JsonApi::Image.build_json).
+  def protected_image_access_users(api_user, address_user)
+    Enumerator.new do |list|
+      seen = [api_user]
+      list << api_user
+      if address_user && address_user != api_user && api_user.supervisor_for?(address_user, false)
+        seen << address_user
+        list << address_user
+      end
+      api_user.supervisees.each do |supervisee|
+        next if seen.include?(supervisee)
+        seen << supervisee
+        list << supervisee
+      end
+    end
+  end
 
   def schedule_parental_consent_request_email!(user)
     # Mail goes to settings['coppa']['parent_email'] (see UserMailer#parental_consent_request).

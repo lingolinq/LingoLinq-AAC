@@ -1155,13 +1155,13 @@ export default Component.extend({
     },
     confirm_2fa: function() {
       var _this = this;
-      var token = _this.get('prompt_2fa.token') || 'none';
-      var url = '/api/v1/token_check?access_token=' + token + "&include_token=1&rnd=" + Math.round(Math.random() * 999999);
+      var token = _this.get('prompt_2fa.token'); // checked as a header, never in the URL (audit LL-fc1fe3578e)
+      if(!token) { _this.set('status_2fa', {error: true}); return; } // or the wrapper would send the session's token
+      var url = '/api/v1/token_check?include_token=1&rnd=' + Math.round(Math.random() * 999999);
       url = url + "&2fa_code=" + encodeURIComponent(_this.get('code_2fa') || '');
       _this.set('status_2fa', {loading: true});
-      _this.persistence.ajax(url, {
-        type: 'GET'
-      }).then(function(data) {
+      // auth_token: utils/extras.js sends this sign-in's own token, not the saved login's (another tab's, maybe).
+      _this.persistence.ajax(url, { type: 'GET', auth_token: token }).then(function(data) {
         if(data.authenticated && data.token && data.valid_2fa) {
           _this.session.confirm_authentication(data.token).then(function() {
             _this.set('status_2fa', {confirmed: true});

@@ -1462,6 +1462,21 @@ describe Board, :type => :model do
       b = Board.new(:user => u)
       b.save
       expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
+      # A new board's first save queues this action and then, after commit, builds its button set,
+      # which stores last_tracked; each write is stamped in whole seconds. process_action skips the
+      # job when last_tracked is a later second than the action, so a second boundary between the two
+      # writes would fail this check. Stamp the action with that stored second, the case that must
+      # schedule. Later saves here do not store last_tracked again: the next check uses the real
+      # stamps, and the last one stamps an earlier second on purpose. The example needs that first
+      # build to store last_tracked; if it ever moves out of the save, this fails here, by design.
+      # Before stamping, check the action was queued no earlier than the board was created (the same
+      # save inserts the board first), so an action stamped early still fails here.
+      board = Board.find(b.id)
+      queued_at = RemoteAction.find_by(path: b.global_id, action: 'track_downstream_with_visited').updated_at.to_i
+      expect(queued_at).to be >= board.created_at.to_i
+      last_tracked = board.settings['last_tracked']
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked))
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
@@ -1485,6 +1500,19 @@ describe Board, :type => :model do
       RemoteAction.process_all
       RemoteAction.delete_all
       expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(true)
+      Worker.flush_queues
+
+      # And the skip: an action queued in an earlier second than the board was last tracked schedules
+      # nothing, since the tracking already ran after it.
+      b.instance_variable_set('@track_downstream_boards', true)
+      b.save
+      expect(RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').count).to eq(1)
+      Worker.flush_queues
+      last_tracked = Board.find(b.id).settings['last_tracked']
+      expect(last_tracked).to be_a(Integer)
+      RemoteAction.where(path: b.global_id, action: 'track_downstream_with_visited').update_all(updated_at: Time.at(last_tracked - 1))
+      RemoteAction.process_all
+      expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => b.id, 'method' => 'track_downstream_with_visited', 'arguments' => []})).to eq(false)
     end
   end
   
@@ -2580,6 +2608,93 @@ describe Board, :type => :model do
         Worker.process_queues
         b.reload
         expect(b.board_downstream_button_set).not_to eq(nil)
+      end
+
+      context "an existing board whose buttonset is missing" do
+        # As the signup job leaves a fresh set copy: no buttonset yet (its build went to :slow).
+        let(:owner) { User.create }
+        let(:board) do
+          b = Board.create(:user => owner, :settings => {'name' => "liked copy", 'buttons' => [{'id' => 1, 'label' => "hi"}]})
+          Worker.process_queues
+          b.reload
+          BoardDownstreamButtonSet.where(:board_id => b.id).delete_all
+          b.settings.delete('board_downstream_button_set_id')
+          b.save_without_post_processing
+          b.reload
+          expect(b.board_downstream_button_set).to eq(nil)
+          b
+        end
+
+        # Records the transaction depth of every build. Each example already runs inside one transaction, so
+        # the depth outside any save is the example's own; a build inside the save's transaction is one deeper,
+        # and whatever it writes (the owner's row, sharing.rb expire_deep_shared_lists!) stays locked until then.
+        def record_build_depths
+          depths = []
+          allow(BoardDownstreamButtonSet).to receive(:update_for).and_wrap_original do |original, *args|
+            depths << Board.connection.open_transactions
+            original.call(*args)
+          end
+          depths
+        end
+
+        it "builds it after the save's transaction commits, not inside it, when the board is liked" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          board.star!(owner, true)
+          expect(depths).not_to be_empty
+          expect(depths).to all(eq(outside_depth))
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "builds it after the save's transaction commits, not inside it, on an ordinary edit" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          board.settings['name'] = "renamed copy"
+          board.save
+          expect(depths).not_to be_empty
+          expect(depths).to all(eq(outside_depth))
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "still builds it on a save that changes nothing" do
+          board
+          depths = record_build_depths
+          board.save
+          expect(depths.length).to eq(1)
+          board.reload
+          expect(board.board_downstream_button_set).not_to eq(nil)
+        end
+
+        it "builds it once, after an outer transaction commits" do
+          board
+          outside_depth = Board.connection.open_transactions
+          depths = record_build_depths
+          Board.transaction do
+            board.settings['name'] = "renamed copy"
+            board.save
+            board.settings['name'] = "renamed again"
+            board.save
+            expect(depths).to eq([])
+          end
+          expect(depths).to eq([outside_depth])
+        end
+
+        it "does not build it when the save is rolled back, and builds it on the next save" do
+          board
+          depths = record_build_depths
+          Board.transaction do
+            board.settings['name'] = "renamed copy"
+            board.save
+            raise ActiveRecord::Rollback
+          end
+          expect(depths).to eq([])
+          board.save
+          expect(depths.length).to eq(1)
+        end
       end
     end
 
@@ -5663,6 +5778,60 @@ describe Board, :type => :model do
     end
   end
 
+  # Skin enrichment writes its lookup result onto the picture (ButtonImage#ensure_library_url_for_skin!).
+  # On a picture the board's owner cannot edit, that board's label must not choose the lookup.
+  describe "enrich_button_images_for_skin_worker" do
+    let(:found) { [{'url' => 'https://www.example.com/libraries/opensymbols/found.png'}] }
+
+    it "looks up a shared picture by its own word, not the board's label" do
+      u = User.create
+      shared = ButtonImage.create(url: 'https://lingolinq-test-uploads.s3.amazonaws.com/images/cube.png', settings: {'search_term' => 'cube'})
+      expect(shared.needs_library_url_enrichment?).to eq(true)
+      b = Board.create(user: u)
+      b.process_buttons([{'id' => '1_2', 'label' => 'dice', 'image_id' => shared.global_id}], nil)
+      b.settings['images_not_mapped'] = true
+      expect(Uploader).to receive(:find_images).with('cube', 'opensymbols', 'en', nil, nil, true).and_return(found)
+      expect(Uploader).to_not receive(:find_images).with('dice', anything, anything, anything, anything, anything)
+      b.enrich_button_images_for_skin_worker
+      shared.reload
+      expect(shared.settings['button_label']).to eq(nil)
+      expect(shared.settings['library_alternates']['opensymbols']['url']).to match(/found\.png/)
+    end
+
+    it "still looks up the owner's own picture by the board's label" do
+      u = User.create
+      mine = ButtonImage.create(user: u, url: 'https://lingolinq-test-uploads.s3.amazonaws.com/images/mine.png', settings: {})
+      expect(mine.needs_library_url_enrichment?).to eq(true)
+      b = Board.create(user: u)
+      b.process_buttons([{'id' => '1_2', 'label' => 'dice', 'image_id' => mine.global_id}], nil)
+      b.settings['images_not_mapped'] = true
+      expect(Uploader).to receive(:find_images).with('dice', 'opensymbols', 'en', u, nil, true).and_return(found)
+      b.enrich_button_images_for_skin_worker
+      expect(mine.reload.settings['button_label']).to eq('dice')
+    end
+
+    it "leaves another user's picture with no word of its own for that user's board to look up" do
+      owner = User.create
+      other = User.create
+      pic = ButtonImage.create(user: owner, url: 'https://lingolinq-test-uploads.s3.amazonaws.com/images/theirs.png', settings: {})
+      theirs = Board.create(user: other)
+      theirs.process_buttons([{'id' => '1_2', 'label' => 'dice', 'image_id' => pic.global_id}], nil)
+      theirs.settings['images_not_mapped'] = true
+      expect(Uploader).to_not receive(:find_images).with('dice', anything, anything, anything, anything, anything)
+      theirs.enrich_button_images_for_skin_worker
+      pic.reload
+      expect(pic.settings['library_url_lookup_attempted']).to eq(nil)
+      expect(pic.needs_library_url_enrichment?).to eq(true)
+
+      own = Board.create(user: owner)
+      own.process_buttons([{'id' => '1_2', 'label' => 'cube', 'image_id' => pic.global_id}], nil)
+      own.settings['images_not_mapped'] = true
+      expect(Uploader).to receive(:find_images).with('cube', 'opensymbols', 'en', owner, nil, true).and_return(found)
+      own.enrich_button_images_for_skin_worker
+      expect(pic.reload.settings['library_alternates']['opensymbols']['url']).to match(/found\.png/)
+    end
+  end
+
   describe "swap_images" do
     env_wrap('OPENSYMBOLS_TOKEN' => 'test_token') do
     it "should skip for various reasons" do
@@ -5741,6 +5910,28 @@ describe Board, :type => :model do
       expect(bis[1].url).to eq("https://www.example.com/hat.png")
       expect(bis[2].url).to eq("https://www.example.com/cat.png")
       expect(b.reload.buttons.map{|b| b['image_id'] }).to eq([bis[1].global_id, bis[2].global_id])
+    end
+
+    it "does not copy the swapping user's picture onto a shared library picture" do
+      u = User.create
+      mine = ButtonImage.create(user: u, url: 'http://www.example.com/mine.png', settings: {
+        'library_alternates' => {'arasaac' => {'url' => 'http://tracker.example.com/planted.png'}}
+      })
+      shared = ButtonImage.create(url: 'https://www.example.com/libraries/hat.png', settings: {'protected' => true, 'protected_source' => 'symbolstix'})
+      shared.settings.delete('fallback')
+      shared.save
+      allow(u).to receive(:subscription_hash).and_return({'extras_enabled' => true})
+      b = Board.create(user: u)
+      b.process_buttons([{'id' => '1_2', 'label' => 'hat', 'image_id' => mine.global_id}], nil)
+      expect(Uploader).to receive(:default_images).with('symbolstix', ['hat'], 'en', u, true, false).and_return({
+        'hat' => {'url' => 'https://www.example.com/libraries/hat.png', 'lingolinq_image_id' => shared.global_id}
+      })
+      b.settings['images_not_mapped'] = true
+      b.swap_images('symbolstix', u, [], nil)
+      expect(b.reload.buttons.map{|btn| btn['image_id'] }).to eq([shared.global_id])
+      shared.reload
+      expect(shared.settings['library_alternates']).to eq(nil)
+      expect(shared.settings['fallback']).to eq(nil)
     end
 
     it "should use cached library button_image ids if available" do
@@ -6498,6 +6689,43 @@ describe Board, :type => :model do
       expect(bb.instance_variable_get('@sub_global')).to eq(u2)
       expect(bb.global_id).to eq("#{b1.global_id}-#{u2.global_id}")
       expect(bb.downstream_board_ids).to eq(["#{b3.global_id}-#{u2.global_id}", "#{b4.global_id}"])
+    end
+  end
+
+  # P8 F3 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): the revision hash includes the board's id
+  # and public flag, neither final at the first insert of a copy, so a copy's revision changed on its first later save
+  # with no change, and a button set built at the old revision stopped matching (Find a Button's 60-board walk).
+  describe "first revision" do
+    it "keeps a copy's revision across a save with no change" do
+      u = User.create
+      src = Board.create(user: u, public: true)
+      src.settings['buttons'] = [{'id' => 1, 'label' => 'w'}]
+      src.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      src.save
+      copy = src.copy_for(User.create)
+      first = copy.reload.current_revision
+      expect(first).to_not eq(nil)
+      Board.find(copy.id).save
+      expect(copy.reload.current_revision).to eq(first)
+    end
+
+    it "keeps a new board's revision across a save with no change" do
+      b = Board.create(user: User.create)
+      first = b.reload.current_revision
+      Board.find(b.id).save
+      expect(b.reload.current_revision).to eq(first)
+    end
+
+    it "still changes the revision when the buttons change" do
+      u = User.create
+      src = Board.create(user: u, public: true)
+      copy = src.copy_for(User.create)
+      first = copy.reload.current_revision
+      copy.settings['buttons'] = [{'id' => 1, 'label' => 'new'}]
+      copy.settings['grid'] = {'rows' => 1, 'columns' => 1, 'order' => [[1]]}
+      copy.instance_variable_set('@buttons_changed', true)
+      copy.save
+      expect(copy.reload.current_revision).to_not eq(first)
     end
   end
 end
