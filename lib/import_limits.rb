@@ -16,7 +16,7 @@ module ImportLimits
   MAX_ENTRY_BYTES = 20 * 1024 * 1024
   MAX_ENTRIES = 20_000
   # Total read per import, counting every read: a set reads one file once per item that names it.
-  MAX_READ_BYTES = 200 * 1024 * 1024
+  MAX_READ_BYTES = 300 * 1024 * 1024
   # Each read costs at least this much, so the number of reads is bounded too.
   MIN_READ_CHARGE = 16 * 1024
   # Board JSON (.obf, .json entries, or a plain .obf download).
