@@ -69,4 +69,26 @@ outside-an-import test.
 
 ## Verification
 
-[below]
+- Red first: the two controller refusal specs failed on develop with the own-URL specs passing;
+  `spec/lib/import_limits_spec.rb` could not load (`ImportLimits` did not exist).
+- After the fix: the 9 `ImportLimits` examples and 11 board/sound import controller examples pass.
+- Mutations, each turning `import_limits_spec.rb` red: counting each entry once (3 failures,
+  including the board-import case), the budget applied outside an import (3, including "does not
+  limit reads outside an import"), no import scope in `remote_to_boards` (1) or in
+  `Uploader.remote_zip` (1). Files restored from copies.
+- Real sets under the real caps, measured with plain Ruby (no Rails, no database):
+
+  | Set | File | Entries | Read in one import |
+  |---|---|---|---|
+  | periodic-table.obz | 224 KB | 190 | 1.72 MB |
+  | periodic-table-high-contrast.obz | 223 KB | 190 | 1.72 MB |
+  | crisis-vocabulary.obz | 615 KB | 50 | 0.67 MB |
+  | keyboard.obz | 50 KB | 24 | 0.11 MB |
+
+  The caps are 20 MB per entry, 20,000 entries and 400 MB read per import.
+- Regression: `spec/lib/converters`, `exporter_spec`, `uploader_spec`, the boards and sounds
+  controller specs, `button_sound_spec` and `spec/initializers`: 955 examples, 33 failures with the
+  fix; 944 examples, 33 failures on `develop` (`f437e7750`) in a separate worktree; the failing
+  examples are identical (local-environment failures, as in the 2026-12-21 rubyzip check). The 11
+  extra examples are the new ones.
+- Also trimmed to claim level here: the 2026-12-21 rubyzip task log and its lessons entry.
