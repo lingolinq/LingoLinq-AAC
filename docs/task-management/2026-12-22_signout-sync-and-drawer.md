@@ -133,14 +133,47 @@ Verdict: proceed with changes. Each finding checked at the cited lines:
 
 ## What changed
 
-- `services/persistence.js`: `stop_sync_for_sign_out` and `sync_signed_out` in the last reopen; the id check on the
-  four lines above; the batch count (`pre_visited`) counts boards received and is shared across a sync's batches.
+- `services/persistence.js`: `stop_sync_for_sign_out` and `sync_signed_out` in the last reopen; the stopped sync ends
+  at the step after its user reload, and the step runner and both ends check it (see the correction below); the batch count (`pre_visited`) counts boards received and is shared across a sync's batches.
 - `services/app-state.js` `clear_user_state` calls it, next to the other persistence clears.
 - `utils/sync_progress.js`: "Downloading boards: %{n} so far." while the batch has received boards and the walk has
   not counted; four computeds watch `pre_visited`. Two new keys in `public/locales/en.json` (translations: #1525).
 - Docs corrected: `docs/AUTH_SPA_TRANSITION_PLAN.md` R12, `docs/task-management/2026-11-15_persist-sync-log.md:45`,
   the comment at `services/persistence.js:5036`.
 
+## Correction found while testing
+
+The reworked reload test (the old sync's reload answers while the next sync downloads) hung on the first fix. The
+rebuild guard skipped only the rebuild; the same step (`services/persistence.js` the `prime_image_cache.then` step
+after the user reload) then called `sync_boards`, which reads the CURRENT `sync_progress.sync_id` (:2865), so the old
+sync downloaded under the next sync's id and never ended. Found by logging the waits: the next sync asked a second
+chunk before its first was answered. The step now ends a stopped sync at its start (reject 'canceled'; the failure end
+is guarded, so nothing is recorded), and the rebuild line is back as it was. Lesson: guard the step, not the one write
+inside it you were told about.
+
+## Tests and falsification (2026-12-22)
+
+- New: `tests/utils/persistence-sync-test.js` (#1212 describe) "stops the sync at sign-out while a chunk is
+  downloading, and records nothing" (ends before the chunk answers; no log entry, status, automatic-sync pause or
+  stored last status; no further chunk) and "stops a sync at sign-out while its user reloads, and leaves the next sync
+  alone" (the old reload answers mid-download of the next sync: its progress kept, one log entry, its own).
+  `tests/unit/services/app-state-clear-handoffs-test.js` "the running sync is stopped and its id remembered".
+  `tests/unit/utils/sync-progress-line-test.js`: the downloading line, 0 still "initializing...", the walk's count
+  wins, and each of the four screens updates as the count moves. `syncInChunks` gained an opt-in `hold_user`; no
+  existing test changed.
+- Results: sync module 214 tests, 213 pass, 1 skip, 0 fail; progress line 13/13; app-state cleanup 10/10;
+  `npm run lint:js:ci` new=0.
+- Breaks, each caught by its own test: the code before this branch (all new tests red); no call from app-state; no
+  remembered id; no `wake_parked`; public `cancel_sync` instead; `sync_progress` not cleared; no stop at the step
+  after the reload; no check at the two ends; no write-drain stop; the line reading `pre_total`; the batch count
+  winning over the walk's; one screen not watching the count.
+- Not caught: the step-runner check (the `spread_out` line). It covers a sign-out after the later steps were scheduled
+  and before they run (1.5 s apart outside tests; 0 under `sync_testing`, so no test reaches the window). Kept,
+  untested.
+- A first drain test waited for the drain to start with saves held; another step waits on the held saves first, so it
+  never got there in 15 s. Replaced by the direct unit test above.
+
 ## Log
 
-- 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written.
+- 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written; correction above;
+  falsified. Adversarial review of the code next, then the PR (dual review: sessions).
