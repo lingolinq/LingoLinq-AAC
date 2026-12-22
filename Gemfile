@@ -130,6 +130,8 @@ gem 'rotp'
 gem 'googleauth', '~> 1.11'
 # CVE-2026-54297; bundler-audit minimum (transitive via googleauth, stripe, etc.)
 gem 'faraday', '>= 2.14.3'
+# GHSA-gp6v-qjfx-hrxc; bundler-audit minimum (transitive via googleauth, signet)
+gem 'jwt', '>= 3.3.1', require: false
 
 gem 'clowne', '~> 1.4' # Declarative model cloning DSL for board copy optimization
 
