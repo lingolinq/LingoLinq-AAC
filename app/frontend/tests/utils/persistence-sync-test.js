@@ -9595,6 +9595,241 @@ describe("persistence-sync", function() {
       });
     });
   });
+  // #1606 (docs/task-management/2026-12-19_supervisor-sync-all-supervisees.md): the user JSON carries at most 10
+  // supervisees. The root sync reads the whole caseload once (utils/supervisee_snapshot.js) and step 4 walks it,
+  // with at most 10 children syncing at once, each started only while the sync that asked for it still runs.
+  describe("a supervisor's sync walks the whole caseload", function() {
+    function caseload(n) {
+      var res = [];
+      for(var idx = 1; idx <= n; idx++) { res.push({id: String(2000 + idx), user_name: 'case' + String(idx).padStart(2, '0')}); }
+      return res;
+    }
+    function defineSupervisees(list, opts) {
+      list.forEach(function(s) {
+        queryLog.defineFixture({method: 'GET', type: 'user', id: s.id, response: RSVP.resolve({user: {
+          id: s.id, user_name: s.user_name, avatar_url: 'http://example.com/pic' + s.id + '.png',
+          permissions: {supervise: !(opts && opts.no_supervise === s.id)}, preferences: {home_board: {id: '179'}}
+        }})});
+      });
+    }
+    // Child syncs are recorded and held (or answered at once); the root sync is not stubbed.
+    function holdChildSyncs(state, hold) {
+      var target = persistenceTarget() || persistence;
+      var real = target.sync;
+      var fake = function(id, force, ignore_supervisees, reason) {
+        if(reason && String(reason).match(/supervisee/)) {
+          state.started.push(id);
+          state.in_flight++;
+          state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
+          var defer = RSVP.defer();
+          state.held.push(function() { state.in_flight--; defer.resolve({}); });
+          if(!hold) { state.held.pop()(); }
+          return defer.promise;
+        }
+        return real.apply(this, arguments);
+      };
+      stub(target, 'sync', fake);
+      if(target !== persistence) { stub(persistence, 'sync', fake); }
+    }
+    function supervisorRecord(list) {
+      return EmberObject.create({id: '1340', user_name: 'fred', supervisees: list});
+    }
+    function startProgress(sync_id) {
+      var target = persistenceTarget() || persistence;
+      target.set('sync_progress', {root_user: '1340', sync_id: sync_id});
+      return target;
+    }
+
+    it("syncs every supervisee in the list it is given, not the record's first 10", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(12);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606a');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606a').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started.slice().sort()).toEqual(full.map(function(s) { return s.id; }).sort());
+          expect(warnings).toEqual([]);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("runs at most 10 supervisee syncs at once, and starts all of them", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        stubSuperviseeWarnings([]);
+        var full = caseload(12);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, true);
+        var target = startProgress('s1606b');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606b').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return state.started.length >= 10; });
+        // Release the held children one at a time, once per poll, until step 4 settles.
+        waitsFor(function() { if(state.held.length) { state.held.shift()(); } return done; });
+        runs(function() {
+          expect(state.max_in_flight).toEqual(10);
+          expect(state.started.length).toEqual(12);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("starts no supervisee sync once the sync that asked for them has ended, and warns about none", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(3);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606c');
+        target.set('sync_progress', null); // the sync ended (or was replaced) before step 4 ran
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full), false, full, 's1606c').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started).toEqual([]);
+          expect(warnings).toEqual([]);
+        });
+      });
+    });
+
+    it("does not sync a supervisee whose record lacks the supervise permission", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(12);
+        defineSupervisees(full, {no_supervise: '2011'});
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606d');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606d').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started.indexOf('2011')).toEqual(-1);
+          expect(state.started.length).toEqual(11);
+          expect(warnings.some(function(w) { return w.indexOf('case11') >= 0; })).toEqual(true);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    // A child's lookup can run after the sync ended or was canceled (queue_sync_action checks only when it queues). A
+    // child sync() started then never settles (check_first turns every step into a no-op), and step 4 would wait on
+    // it for good, so the check runs again just before sync().
+    function endAfterLookup(target, how) {
+      var real = target.queue_sync_action;
+      stub(target, 'queue_sync_action', function(action, sync_id, method) {
+        return real.apply(this, arguments).then(function(rec) {
+          if(how === 'cancel') { target.set('sync_progress.canceled', true); } else { target.set('sync_progress', null); }
+          return rec;
+        });
+      });
+    }
+    ['cancel', 'clear'].forEach(function(how) {
+      it("calls no child sync() when the sync is " + (how === 'cancel' ? "canceled" : "ended") + " while a child's lookup is queued, and step 4 settles", function() {
+        db_wait(function() {
+          primeSuperviseeSyncHarness();
+          var warnings = [];
+          stubSuperviseeWarnings(warnings);
+          var full = caseload(3);
+          defineSupervisees(full);
+          var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+          holdChildSyncs(state, false);
+          var target = startProgress('s1606e' + how);
+          var progress = target.get('sync_progress');
+          endAfterLookup(target, how);
+          var done = false;
+          target.sync_supervisees(supervisorRecord(full), false, full, 's1606e' + how).then(function() { done = true; }, function() { done = true; });
+          waitsFor(function() { return done; });
+          runs(function() {
+            expect(state.started).toEqual([]);
+            expect(warnings).toEqual([]);
+            if(how === 'cancel') { expect(!!(progress.revocation && progress.revocation.failed)).toEqual(true); } // a canceled sync settles nothing
+            target.set('sync_progress', null);
+          });
+        });
+      });
+    });
+
+    // The root sync reads the full list and hands it to step 4; when it cannot be read, step 4 gets the record's
+    // list and the sync counts a supervisee failure, so Sync Details does not say "without errors".
+    function rootSyncWithCaseload(answerList) {
+      var state = {done: false, lists: []};
+      primeSuperviseeSyncHarness();
+      stubSuperviseeWarnings([]);
+      stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+      var full = caseload(12);
+      stubOnPersistence('sync_supervisees', function(user, force, list) {
+        state.lists.push((list || user.get('supervisees') || []).map(function(s) { return s.id; }));
+        return RSVP.resolve([]);
+      });
+      var finish = boardRevocation.finish_sync;
+      stub(boardRevocation, 'finish_sync', function(persist) {
+        var snap = (persist.get('sync_progress') || {}).supervisee_snapshot;
+        state.decided_with = snap ? {complete: snap.complete, ids: snap.list.map(function(s) { return s.id; })} : null;
+        return finish.apply(this, arguments);
+      });
+      chainPersistenceAjax(function(url) {
+        if(url.match(/^\/api\/v1\/users\/1340\/supervisees/)) {
+          return answerList ? RSVP.resolve({user: full, meta: {}}) : RSVP.reject({error: 'offline'});
+        }
+      });
+      queryLog.defineFixture({method: 'GET', type: 'user', id: '1340', response: RSVP.resolve({user: {
+        id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '145'}},
+        supervisees: full.slice(0, 10)
+      }})});
+      queryLog.defineFixture({method: 'GET', type: 'board', id: '145', response: RSVP.resolve({board: {
+        id: '145', image_url: 'http://example.com/board.png', permissions: {}, buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}
+      }})});
+      persistence.sync(1340).then(function() { state.done = true; }, function() { state.done = true; });
+      state.full = full;
+      return state;
+    }
+    function fredCounters() {
+      var log = ((persistenceTarget() || persistence).get('sync_log') || []).filter(function(e) { return e.user_id === 'fred'; }).pop() || {};
+      return log.counters || {};
+    }
+
+    it("hands step 4 the full caseload read from the server", function() {
+      db_wait(function() {
+        var state = rootSyncWithCaseload(true);
+        waitsFor(function() { return state.done; });
+        runs(function() {
+          expect(state.lists).toEqual([state.full.map(function(s) { return s.id; })]);
+          expect(state.decided_with).toEqual({complete: true, ids: state.full.map(function(s) { return s.id; })}); // the revocation decision's list
+          expect(((fredCounters().failures || {}).supervisee) || 0).toEqual(0);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("falls back to the record's list and counts a supervisee failure when the caseload cannot be read", function() {
+      db_wait(function() {
+        var state = rootSyncWithCaseload(false);
+        waitsFor(function() { return state.done; });
+        runs(function() {
+          expect(state.lists).toEqual([state.full.slice(0, 10).map(function(s) { return s.id; })]);
+          expect((fredCounters().failures || {}).supervisee).toEqual(1);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+        });
+      });
+    });
+  });
   // test_wrap hands this spec's retry loop its name and the LIVE result buffer (tests/helpers/jasmine.js
   // runWithRetries). A wrong `results` there (one that always returns [], say) would hide a hung attempt's discarded
   // global failure from scripts/ci-retry-gate.sh. This runs on the real retry path, inside this pool module.
