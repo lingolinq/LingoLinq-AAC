@@ -68,6 +68,8 @@ minimum charge put quick-core-112 at 107 MB: about 2.8x headroom over the larges
   sounds controller specs, `button_sound_spec` and `spec/initializers`: 955 examples, 33 failures
   with the fix; 944 examples, 33 failures on `develop` (`f437e7750`) in a separate worktree; the
   failing examples are identical (local-environment failures, as in the 2026-12-21 rubyzip check).
+- Regression (after the review fixes, same files): 961 examples, 33 failures; the failing examples
+  are again identical to `develop`'s.
 - Also trimmed to claim level here: the 2026-12-21 rubyzip task log and its lessons entry.
 
 ## Reviews
