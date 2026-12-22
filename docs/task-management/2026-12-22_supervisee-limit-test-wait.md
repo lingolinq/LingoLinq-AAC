@@ -27,4 +27,9 @@ unchanged; the test now waits for what it says before releasing anything. Traci 
 
 ## Checks
 
-See the PR.
+- Timing mutant (the 10th supervisee's lookup delayed 0.8 s), with a copy of the old flat test: old shape FAILED
+  (`max_in_flight` 8), fixed test passed.
+- Limit mutant (`SUPERVISEE_SYNC_LIMIT = SUPERVISEE_CAP - 1`): fixed test FAILED (only 9 start, the gate is never met,
+  reported as a hang).
+- Real code: `--filter "persistence-sync"` 212 tests, 211 pass, 1 skip, 0 fail. eslint on the file: the same 44 findings as on develop, all baselined in `.eslint-todo` above line 9670 (the edit is below them). `lint:js:ci` here: 9 "new" findings, all `lingolinq/no-orphaned-action` in `copy-board.js` and `import-from-json-bundle.js`, files this PR does not touch (the worktree lint plugin reads the main checkout); none in the test file.
+- Not run: a limit-too-high mutant; the full serial suite (the PR's CI does not run it; the release PR #1635 does).
