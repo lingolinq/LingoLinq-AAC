@@ -288,40 +288,53 @@ module OpenSymbols
       end
     end
     
+    # The token cache lives in the app's shared Redis (RedisInit.default). It is best effort: with no
+    # Redis configured, or Redis failing, the token is requested anew, as it was before this cache
+    # worked. A Redis error must not escape, because search_result and search_many read the token
+    # outside their own error handling. Only the token and its expiry are stored, never the secret.
+    def token_cache
+      RedisInit.default
+    end
+
     def get_cached_token
-      if defined?(RedisAccess) && RedisAccess.redis
-        token_data = RedisAccess.get("#{CACHE_KEY_PREFIX}:token")
-        if token_data
-          data = JSON.parse(token_data) rescue nil
-          if data && data['token'] && data['expires_at']
-            expires_at = Time.parse(data['expires_at']) rescue nil
-            if expires_at && expires_at > (Time.now + TOKEN_EXPIRY_BUFFER)
-              return data['token']
-            end
+      redis = token_cache
+      return nil unless redis
+      token_data = redis.get("#{CACHE_KEY_PREFIX}:token")
+      if token_data
+        data = JSON.parse(token_data) rescue nil
+        if data && data['token'] && data['expires_at']
+          expires_at = Time.parse(data['expires_at']) rescue nil
+          if expires_at && expires_at > (Time.now + TOKEN_EXPIRY_BUFFER)
+            return data['token']
           end
         end
       end
       nil
+    rescue Redis::BaseError => e
+      Rails.logger.warn "OpenSymbols token cache read failed: #{e.class}"
+      nil
     end
-    
+
     def cache_token(token, expires_in_seconds = 3600)
-      if defined?(RedisAccess) && RedisAccess.redis
-        expires_at = Time.now + expires_in_seconds - TOKEN_EXPIRY_BUFFER
-        token_data = {
-          token: token,
-          expires_at: expires_at.iso8601
-        }
-        RedisAccess.set("#{CACHE_KEY_PREFIX}:token", token_data.to_json)
-        RedisAccess.expire("#{CACHE_KEY_PREFIX}:token", expires_in_seconds)
-      end
+      redis = token_cache
+      return unless redis
+      expires_at = Time.now + expires_in_seconds - TOKEN_EXPIRY_BUFFER
+      token_data = {
+        token: token,
+        expires_at: expires_at.iso8601
+      }
+      redis.setex("#{CACHE_KEY_PREFIX}:token", expires_in_seconds, token_data.to_json)
+    rescue Redis::BaseError => e
+      Rails.logger.warn "OpenSymbols token cache write failed: #{e.class}"
     end
-    
+
     def clear_token_cache
-      if defined?(RedisAccess) && RedisAccess.redis
-        RedisAccess.del("#{CACHE_KEY_PREFIX}:token")
-      end
+      redis = token_cache
+      redis.del("#{CACHE_KEY_PREFIX}:token") if redis
+    rescue Redis::BaseError => e
+      Rails.logger.warn "OpenSymbols token cache clear failed: #{e.class}"
     end
-    
+
     def generate_new_token
       secret = ENV['OPENSYMBOLS_SECRET']
       

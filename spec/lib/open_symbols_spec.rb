@@ -42,6 +42,58 @@ describe OpenSymbols do
         expect(Rails.logger).to have_received(:error).with('OpenSymbols token generation exception: connection reset')
       end
     end
+
+    describe "token cache" do
+      let(:token_response) { double(success?: true, body: '{"access_token": "cached_token_1"}', code: 200) }
+
+      env_wrap('OPENSYMBOLS_SECRET' => 'spec-secret') do
+        it "should reuse a cached token instead of requesting a new one" do
+          expect(Typhoeus).to receive(:post).once.and_return(token_response)
+
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+        end
+
+        it "should not store the secret in the cache" do
+          allow(Typhoeus).to receive(:post).and_return(token_response)
+          OpenSymbols.access_token
+
+          stored = RedisInit.default.get("#{OpenSymbols::CACHE_KEY_PREFIX}:token")
+          expect(stored).to be_present
+          expect(stored).not_to include('spec-secret')
+        end
+
+        it "should request a new token after the cache is cleared" do
+          expect(Typhoeus).to receive(:post).twice.and_return(token_response)
+
+          OpenSymbols.access_token
+          OpenSymbols.send(:clear_token_cache)
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+        end
+
+        it "should still return a token when the cache read and write fail" do
+          allow(RedisInit.default).to receive(:get).and_raise(Redis::CannotConnectError.new('down'))
+          allow(RedisInit.default).to receive(:setex).and_raise(Redis::CannotConnectError.new('down'))
+          expect(Typhoeus).to receive(:post).once.and_return(token_response)
+
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+        end
+
+        it "should not raise when clearing the cache fails" do
+          allow(RedisInit.default).to receive(:del).and_raise(Redis::CannotConnectError.new('down'))
+
+          expect { OpenSymbols.send(:clear_token_cache) }.not_to raise_error
+        end
+
+        it "should request a token each time when Redis is not configured" do
+          allow(RedisInit).to receive(:default).and_return(nil)
+          expect(Typhoeus).to receive(:post).twice.and_return(token_response)
+
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+        end
+      end
+    end
   end
   
   describe "search" do
