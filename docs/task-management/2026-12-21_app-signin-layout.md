@@ -50,3 +50,20 @@ Branch `traci/fix/app-signin-layout`. Found on an iPhone 18 Pro Max running the 
 - **Sideways on a phone** the card is taller than the screen and its bottom (the Google button) cannot be reached:
   the overlay does not scroll and `login-form.js:150` sets `overflow: hidden` on html and body. Pre-existing.
 - Not checked on Android, an iPad, or a home-screen web app (the overlay's other user).
+
+## Added: no flash between Sign In and the home page
+
+Traci saw the screen jump and then "flash" after signing in on the iPhone.
+
+- **The jump:** the installed app reloads after sign-in (`components/login-form.js` login_success, `location.reload()`),
+  so the signed-in account's offline database opens (`utils/capabilities.js` setup_database, named from
+  `auth_settings.user_name` in `services/stashes.js` get_db_id). The mobile shell's start-up screen was a plain
+  "Loading LingoLinq..." heading. Fixed in lingolinq_mobile (its packager copies this repo's served start-up screen).
+- **The flash, measured** with a temporary layer logger on the device (every 30 ms, not committed): the pre-reload
+  card (dim, 236 ms), then the start-up skeleton (light, about 80 ms), cross-fading into `templates/index-loading.hbs`
+  (`.ll-premium-progress`, dim, about 500 ms), then the home page. Three backdrop swaps in under a second.
+- **Fix:** both start-up shells (`app/views/boards/index.html.erb`, `app/frontend/app/index.html`) put the same dim,
+  blurred layer under their card (`#loading_box::after`), except when anonymous, where there is no card. After
+  the fix the same log shows the same layers, all on the dim backdrop; Traci confirmed no flash.
+- Not tested: the website's sign-in (it has the same three layers, so it very likely flashed too, but that was
+  not measured).
