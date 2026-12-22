@@ -17,7 +17,7 @@ import contentGrabbers from './content_grabbers';
 import Utils from './misc';
 import modal from './modal';
 import capabilities from './capabilities';
-import rewriteBrokenSymbolUrl from './symbol-url';
+import rewriteBrokenSymbolUrl from './symbol-url'; import { walk_stores_picture } from './database_picture';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 
@@ -1494,10 +1494,10 @@ var persistence = EmberObject.extend({
     return res;
   },
   url_cache: {},
+  has_local_copy: function(url) { url = this.normalize_url(url); return !!(this.url_cache && this.url_cache[url] && (!this.url_uncache || !this.url_uncache[url])); }, // looked up under the key store_url_now saves under (normalize_url): a removed symbol under its live address, a protected picture without its user_token, which changes on every user load
   store_url_quick_check: function(url, type) {
-    var _this = this;
     if(type == 'image' || type == 'sound') {
-      return (_this.url_cache && _this.url_cache[url] && (!_this.url_uncache || !_this.url_uncache[url]));
+      return this.has_local_copy(url);
     }
     return false;
 
@@ -1564,7 +1564,7 @@ var persistence = EmberObject.extend({
       });
     }
 
-    var url_id = persistence.normalize_url(url);
+    url = rewriteBrokenSymbolUrl(url); var url_id = persistence.normalize_url(url); // a removed symbol is fetched from its live address (utils/symbol-url.js); only that rewrite, since the fetch needs any user_token that normalize_url strips
     var _this = persistence;
     return new RSVP.Promise(function(resolve, reject) {
       var lookup = RSVP.reject();
@@ -1602,7 +1602,7 @@ var persistence = EmberObject.extend({
             if(force_reload && !trusted_not_to_change) {
               return RSVP.reject();
             // if we think it's stored locally but it's not in the cache, it needs to be repaired
-            } else if(_this.url_cache && _this.url_cache[url] && (!_this.url_uncache || !_this.url_uncache[url])) {
+            } else if(_this.has_local_copy(url)) {
               return RSVP.resolve(data);
             } else {
               return RSVP.reject();
@@ -3217,7 +3217,7 @@ var persistence = EmberObject.extend({
                     personalized = LingoLinq.Image.personalize_url(image.url, user.get('protected_image_token'), user.get('preferences.skin'));
                   }
 
-                  if(!persistence.store_url_quick_check(personalized, 'image')) {
+                  if(walk_stores_picture(persistence.store_url_quick_check(personalized, 'image'), personalized, force)) { // a saved picture is not queued again, except a protected one on the Sync button (utils/database_picture.js)
                     content_promises++;
                     visited_board_promises.push(//persistence.queue_sync_action('store_button_image', sync_id, function() {
                       /*return*/ persistence.store_url(personalized, 'image', keep_big, force, sync_id).then(null, function() {
@@ -3303,13 +3303,13 @@ var persistence = EmberObject.extend({
                           var valid = false;
                           var mapped_url = local_image_map[button.image_id]; // || all_image_urls[button.image_id];
                           if(mapped_url) {
-                            if((persistence.url_cache && persistence.url_cache[mapped_url]) && (!persistence.url_uncache || !persistence.url_uncache[mapped_url])) {
+                            if(persistence.has_local_copy(mapped_url)) {
                               valid = true;
                             }
                           } else if(all_image_urls[button.image_id]) {
                             // If there is at least a default image, you can use that
                             mapped_url = all_image_urls[button.image_id];
-                            if((persistence.url_cache && persistence.url_cache[mapped_url]) && (!persistence.url_uncache || !persistence.url_uncache[mapped_url])) {
+                            if(persistence.has_local_copy(mapped_url)) {
                               valid = true;
                             }
                           }
@@ -3321,7 +3321,7 @@ var persistence = EmberObject.extend({
                           var valid = false;
                           var mapped_url = all_sound_urls[button.sound_id] || local_sound_map[button.sound_id];
                           if(mapped_url) {
-                            if((persistence.url_cache && persistence.url_cache[mapped_url]) && (!persistence.url_uncache || !persistence.url_uncache[mapped_url])) {
+                            if(persistence.has_local_copy(mapped_url)) {
                               valid = true;
                             }
                           }
