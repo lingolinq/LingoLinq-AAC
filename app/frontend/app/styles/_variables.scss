@@ -564,6 +564,26 @@ $focus-on-dark:          #ffffff;
     background: radial-gradient(ellipse at center in oklab, #{$focus-hero-center} 0%, #{$focus-hero-edge} 100%);
   }
 }
+
+// THE APP'S PAGE WASH: the five-radial mesh over a stone ramp, in ONE place. It was written out twice
+// (the base `.md-shell` and `#content:has(.md-shell--user)`, app.scss) and a third copy was about to be
+// added for the narrow-viewport case, so it is a mixin: every user includes it and renders identically,
+// and a palette change reaches every surface that paints the wash. `!important` by default because both
+// original declarations carried it; the installed app's sign-in overlay (`#login_overlay`) takes it plain.
+@mixin md-page-wash($important: true) {
+  $wash:
+    radial-gradient(1400px 700px at 10% 5%, rgba($brand-stormy-teal, 0.22), transparent 50%),
+    radial-gradient(1200px 600px at 90% 15%, rgba($brand-charcoal-blue, 0.18), transparent 50%),
+    radial-gradient(1100px 700px at 50% 95%, rgba($brand-charcoal-dark, 0.20), transparent 50%),
+    radial-gradient(900px 500px at 80% 55%, rgba($brand-verdigris, 0.14), transparent 45%),
+    radial-gradient(800px 400px at 25% 65%, rgba($brand-dusty-denim, 0.10), transparent 50%),
+    linear-gradient(180deg, #{color.adjust($brand-stone-100, $lightness: 10%)} 0%, #{color.adjust($brand-stone-200, $lightness: 10%)} 50%, #{color.adjust($brand-stone-300, $lightness: 10%)} 100%);
+  @if $important {
+    background: $wash !important;
+  } @else {
+    background: $wash;
+  }
+}
 // Ink color tinting every Focused elevation shadow (hero + cards + trigger).
 $focus-shadow-ink:       $la-navy;
 // Accent glows around the hero (resting verdigris bloom; hover denim bloom).

@@ -2333,19 +2333,36 @@ p.explanation {
 /* Applied in: app/templates/index.hbs (line 17)
    Referenced in: index controller, dashboard/authenticated-view.js */
 #login_overlay {
-  position: fixed; 
-  background: #fafafa; 
+  position: fixed;
+  background: #fafafa;
   width: auto;
   height: auto; 
   left: 0; 
   right: 0; 
   top: -500px; 
   bottom: -500px; 
-  z-index: 9999; 
-  padding: 530px 50px; 
-  display: flex; 
-  flex-direction: column; 
-  justify-content: center;
+  z-index: 9999;
+  padding: calc(530px + var(--safe-top)) 50px 530px;
+  display: flex;
+  flex-direction: column;
+  // The free space splits 1:3 above and below, so the sign-in card sits at eye level, above the middle.
+  // The spacers shrink to nothing first, so a card taller than the screen overflows downward only.
+  &::before, &::after {
+    content: '';
+    flex: 1 1 0;
+  }
+  &::after {
+    flex-grow: 3;
+  }
+}
+/* The page wash the website's sign-in page paints (`#within_ember:has(.login-page-bg)`), for depth. On its own
+   viewport-sized layer: the overlay's box runs 500px past each screen edge, which would stretch the wash off-screen.
+   Fixed, so it is out of the overlay's flex flow; z-index -1 paints it over the overlay's fill, under the card. */
+.login-overlay-wash {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  @include md-page-wash($important: false);
 }
 .modeling_toggle {
   float: right; 
@@ -38598,21 +38615,7 @@ $la-sync-ready-tint: #e3f4f1;
   flex-direction: column;
 }
 
-/* THE APP'S PAGE WASH — the five-radial mesh over a stone ramp, in ONE place.
-   It was written out twice (the base `.md-shell` below and `#content:has(.md-shell--user)`
-   under it) and a third copy was about to be added for the narrow-viewport case, so it is a
-   mixin now: both existing users include it and render identically, and a palette change
-   reaches every surface that paints the wash.
-   Carries its own `!important` because both original declarations did. */
-@mixin md-page-wash {
-  background:
-    radial-gradient(1400px 700px at 10% 5%, rgba($brand-stormy-teal, 0.22), transparent 50%),
-    radial-gradient(1200px 600px at 90% 15%, rgba($brand-charcoal-blue, 0.18), transparent 50%),
-    radial-gradient(1100px 700px at 50% 95%, rgba($brand-charcoal-dark, 0.20), transparent 50%),
-    radial-gradient(900px 500px at 80% 55%, rgba($brand-verdigris, 0.14), transparent 45%),
-    radial-gradient(800px 400px at 25% 65%, rgba($brand-dusty-denim, 0.10), transparent 50%),
-    linear-gradient(180deg, #{color.adjust($brand-stone-100, $lightness: 10%)} 0%, #{color.adjust($brand-stone-200, $lightness: 10%)} 50%, #{color.adjust($brand-stone-300, $lightness: 10%)} 100%) !important;
-}
+/* The app's page wash (`md-page-wash`) lives in _variables.scss, so rules above this point can use it too. */
 
 .md-shell {
   min-height: calc(100vh - var(--safe-top)) !important;
