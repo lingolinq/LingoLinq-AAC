@@ -62,7 +62,7 @@ its main claims at the lines below.
 - **Left out (own cause, recorded as a follow-up in the PR):** the device database is chosen once per page load
   (R11), so after a no-reload sign-in the next person still uses the previous person's database. Bigger change; flag
   off.
-- Risks: a step that does not check `sync_progress` before writing (look for one); the eventual-write drain
+- Risks (see the review below, which found the rebuild step): a step that does not check `sync_progress` before writing (look for one); the eventual-write drain
   (`track_eventual_write`) finishing a write already started (lands in the previous person's own database, which is
   still the open one); a supervisor's supervisee syncs (same `sync_progress`).
 - Unresolved: whether anything reads `sync_progress` being null as "start a new sync now" in a way that races the
@@ -100,6 +100,47 @@ its main claims at the lines below.
 - Tests: `{pre_total: 60, pre_visited: 25}` gives the downloading line; `{visited: 3, pre_visited: 25}` gives the saved
   line; `{}` still "initializing...". Mutants: reader keyed on `pre_total`; `pre_visited` winning over `visited`.
 
+## Proposal review (2026-12-22, adversarial, branch 0f459c6ba)
+
+Verdict: proceed with changes. Each finding checked at the cited lines:
+
+- High, taken: clearing `sync_progress` does not stop a sync whose user reload is still out. The step after it
+  rebuilds `sync_progress` whenever `root_user` is empty (`services/persistence.js:2196-2201`, copying an undefined
+  `sync_id`), `sync_boards` then uses `sync_id || true` (:2865), which turns the id checks off, and the end branch
+  checks only `root_user` (:2376). So the walk runs and the end logs "Finished syncing <previous person>". CONFIRMED.
+  Change: remember the stopped sync's id (`sync_signed_out`) and check it at the rebuild (:2196), the step runner
+  (:2238, which runs a step when `sync_progress` is null), and both ends (:2376, :2438).
+- Medium, taken: the same person signing back in starts a new sync beside the old one (`running_root_sync` is null
+  once `sync_progress` is), and the old sync's end matched the new progress by `root_user`. The id check covers it.
+  Also stop the write drain, as `cancel_sync` does (:5142).
+- Medium, taken (claim corrected): "the walk stops before its records are unloaded" was false; work already running
+  finishes after `unloadAll` (requests in flight, queued sync actions, tag pictures queued with no sync id). The stop
+  bounds that tail; it does not cut it off.
+- Medium, taken: the test plan missed mutants (no `wake_parked`: retry waits are 1 ms under `sync_testing`, so the
+  test asserts the sync ends BEFORE the held chunk answers; `_canceled_sync_id` set: the stored last status is
+  asserted empty). The rebuild and same-person cases get their own test.
+- Medium, taken: the progress line has four readers (drawer, Sync Details, Basic's home card
+  `components/dashboard/authenticated-view.js:1963`, classic rail `components/dashboard/classic-rail.js:37`); all four
+  computeds get `pre_visited`, each tested.
+- Low, taken: supervisee batches reset the shared count (now initialized only when not a number and added to);
+  "0 so far" during chunk 1 (stays "initializing..." at 0); a non-array answer (`Array.isArray`).
+- Low, taken: fact-sheet corrections. The next person's automatic sync is not blocked by the leftover 'syncing'
+  status (a different person is refused by `local_db_is_current_user` :4845 anyway; the same person's old sync set
+  the status at its end). Clearing `follow_up_sync_pending` is already done by `drop_follow_up_syncs`.
+- Answers: no observer starts a sync when `sync_status` is nulled; the order against the drawer dismiss and the log
+  clear does not matter; `_canceled_sync_id` and `root_sync_canceled` must not be set (the wrapper would store the
+  previous person's last status).
+
+## What changed
+
+- `services/persistence.js`: `stop_sync_for_sign_out` and `sync_signed_out` in the last reopen; the id check on the
+  four lines above; the batch count (`pre_visited`) counts boards received and is shared across a sync's batches.
+- `services/app-state.js` `clear_user_state` calls it, next to the other persistence clears.
+- `utils/sync_progress.js`: "Downloading boards: %{n} so far." while the batch has received boards and the walk has
+  not counted; four computeds watch `pre_visited`. Two new keys in `public/locales/en.json` (translations: #1525).
+- Docs corrected: `docs/AUTH_SPA_TRANSITION_PLAN.md` R12, `docs/task-management/2026-11-15_persist-sync-log.md:45`,
+  the comment at `services/persistence.js:5036`.
+
 ## Log
 
-- 2026-12-22: fact sheets and proposal written; proposal review next (Fix 1 touches sessions).
+- 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written.

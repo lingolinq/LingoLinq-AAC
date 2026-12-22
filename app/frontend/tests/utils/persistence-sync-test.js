@@ -7591,7 +7591,11 @@ describe("persistence-sync", function() {
       stub(window.$, 'realAjax', function(options) {
         if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
         if(options.url === '/api/v1/users/1340') {
-          return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+          var user_json = {user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}};
+          if(opts.hold_user && !state.user_held) { // opts.hold_user: the first user reload waits until state.release_user()
+            return new RSVP.Promise(function(resolve) { state.user_held = true; state.release_user = function() { resolve(user_json); }; });
+          }
+          return RSVP.resolve(user_json);
         } else if(options.url == '/api/v1/boards/1_145') {
           state.home_requests++;
           return RSVP.resolve({board: board_for('1_145')});
@@ -7841,6 +7845,67 @@ describe("persistence-sync", function() {
         runs(function() {
           expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync finished, chunks asked for
           endWholeSync();
+        });
+      });
+    });
+
+    // No-reload sign-out (auth_spa_transition): services/app-state.js clear_user_state stops the running sync
+    // (stop_sync_for_sign_out). It used to keep running for the previous person: it fetched boards with the next
+    // person's token and, at its end, logged "Finished syncing <them>" with their boards, which the next person's
+    // Sync Details lists. What the sign-out leaves must not be read as the person's own: no log entry, no status, no
+    // pause of automatic syncing (public cancel_sync pauses it), no stored last status.
+    var sign_out = function() { try { app_state.clear_user_state(); } catch(e) { /* teardown unrelated to the sync, in a bare test owner */ } };
+    var leftovers = function(target) {
+      return [(target.get('sync_log') || []).length, target.get('sync_status') || null, target.get('auto_sync_backoff_until') || null, stashes.get('last_sync_status') || null];
+    };
+    it("stops the sync at sign-out while a chunk is downloading, and records nothing", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          var target = persistenceTarget() || persistence;
+          sign_out();
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null);
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000); // ends before the chunk answers
+          runs(function() {
+            state.answer(0);
+            var until = Date.now() + 300;
+            waitsFor(function() { return Date.now() >= until; });
+            runs(function() {
+              expect(JSON.stringify([state.chunks.length].concat(leftovers(target)))).toEqual('[1,0,null,null,null]'); // chunks asked for, log entries, status, pause of automatic sync, stored last status
+              endWholeSync();
+            });
+          });
+        });
+      });
+    });
+
+    // Clearing sync_progress alone did not stop a sync whose user reload was still out: the step after it rebuilt
+    // sync_progress without the sync's id, and the walk and its end ran as usual. The person who signs in next (here
+    // the same one again) syncs on their own, and the old sync, once its reload answers, touches nothing of theirs.
+    it("stops a sync at sign-out while its user reloads, and leaves the next sync alone", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, hold_user: true});
+        waitsFor(function() { return state.user_held; }, 5000);
+        runs(function() {
+          var target = persistenceTarget() || persistence;
+          sign_out();
+          var next = { done: false }; var next_done = function() { next.done = true; };
+          persistence.sync(1340).then(next_done, next_done);
+          waitsFor(function() { return waitForSyncDoneAndSettled(next.done); }, 15000);
+          runs(function() {
+            var after_next = [state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status')].join(' ');
+            state.release_user();
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() {
+              var until = Date.now() + 300;
+              waitsFor(function() { return Date.now() >= until; });
+              runs(function() {
+                expect([after_next, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status')].join(' ')).toEqual('3 1 succeeded 3 1 succeeded'); // after the next sync: chunks, log entries, status; then the same once the old sync ended
+                endWholeSync();
+              });
+            });
+          });
         });
       });
     });

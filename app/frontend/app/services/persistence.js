@@ -2193,7 +2193,7 @@ var persistence = Service.extend({
         if(user) {
           var old_user_id = user_id;
           user_id = user.get('id');
-          if(!_this_sync.get('sync_progress.root_user') || _this_sync.get('sync_progress.root_user') == old_user_id) {
+          if(!_this_sync.sync_signed_out(sync_id) && (!_this_sync.get('sync_progress.root_user') || _this_sync.get('sync_progress.root_user') == old_user_id)) { // not for a sync stopped at sign-out: it would rebuild sync_progress without its id and walk on (stop_sync_for_sign_out)
             _this_sync.set('sync_progress', {
               root_user: user.get('id'),
               sync_id: _this_sync.get('sync_progress.sync_id'), canceled: _this_sync.get('sync_progress.canceled'), started_at: _this_sync.get('sync_progress.started_at') || (new Date()).getTime(), // a cancel pressed while caches primed must reach the board walk, and the start time stays the sync's own
@@ -2235,8 +2235,8 @@ var persistence = Service.extend({
           spread_out.delay = (spread_out.delay || 0) + step;
           var delay = spread_out.delay;
           var promise = new RSVP.Promise(function(resolve, reject) {
-            runLater(function() {
-              var p = (_this_sync.get('sync_progress.sync_id') && _this_sync.get('sync_progress.sync_id') !== sync_id) ? RSVP.resolve() : callback(); // a step of a sync that already ended (a failure settles at the first failed step) must not run under the next sync
+            runLater(function() { // a step of a sync stopped at sign-out does not run either (stop_sync_for_sign_out)
+              var p = ((_this_sync.get('sync_progress.sync_id') && _this_sync.get('sync_progress.sync_id') !== sync_id) || _this_sync.sync_signed_out(sync_id)) ? RSVP.resolve() : callback(); // a step of a sync that already ended (a failure settles at the first failed step) must not run under the next sync
               var userLabel = (user && typeof user.get === 'function') ? user.get('user_name') : user_id;
               promise.promise_name = (p.promise_name || promise.promise_name || 'unnamed') + " for " + userLabel;
               p.then(function(res) {
@@ -2373,7 +2373,7 @@ var persistence = Service.extend({
 
       var complete_sync = track_buttons.then(function() { return _this_sync.await_sync_writes(user_id); }).then(function() { // the result waits for the boards' queued writes (await_sync_writes, last reopen below; #1341)
         var last_sync = (new Date()).getTime() / 1000;
-        if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force, writes_before)) { // a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
+        if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.sync_signed_out(sync_id) && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force, writes_before)) { // a sync stopped at sign-out records nothing (stop_sync_for_sign_out); a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
           var sync_stamps = _this_sync.get('sync_progress.sync_stamps'); var board_roots = _this_sync.get('sync_progress.board_roots') || {}; var answered = answered_refs(_this_sync.get('sync_progress')); // answered: boards the server really answered for (utils/sync_board_fallback.js note_answered); // which board each one was reached from, for Sync Details (utils/sync_rollup.js)
           var statuses = _this_sync.get('sync_progress.board_statuses') || [];
           if(_this_sync.get('sync_progress.last_sync_stamp')) {
@@ -2435,7 +2435,7 @@ var persistence = Service.extend({
       });
       return complete_sync;
     }, function(err) {
-      if(_this_sync.get('sync_progress.root_user') == user_id) {
+      if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.sync_signed_out(sync_id)) { // a sync stopped at sign-out records nothing (stop_sync_for_sign_out)
         var statuses = confirmed_statuses(_this_sync.get('sync_progress.board_statuses') || [], _this_sync.get('sync_progress')); // a download not finished at the stop is not saved (utils/sync_rollup.js)
         var stamps = _this_sync.get('sync_progress.sync_stamps'); var stopped_roots = _this_sync.get('sync_progress.board_roots') || {}; var stopped_errors = live_board_errors(_this_sync.get('sync_progress')); // kept in its log entry, for Sync Details' cards after a stop
         _this_sync.set('sync_progress', null);
@@ -2946,7 +2946,7 @@ var persistence = Service.extend({
             var _this_sync_boards = _this;
             if(_this_sync_boards.get('sync_progress')) {
               _this_sync_boards.set('sync_progress.pre_total', need_fresh_ids.length);
-              _this_sync_boards.set('sync_progress.pre_visited', 0);
+              if(typeof _this_sync_boards.get('sync_progress.pre_visited') !== 'number') { _this_sync_boards.set('sync_progress.pre_visited', 0); } // one count for the sync: a supervisee's batch adds to it (read by utils/sync_progress.js)
             }
             var ids_left = [].concat(need_fresh_ids);
             return new RSVP.Promise(function(batch_resolve, batch_reject) {
@@ -2963,7 +2963,7 @@ var persistence = Service.extend({
                   ids_left = ids_left.slice(25);
                   _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) { if(batch_stopped()) { batch_resolve(res); return; } // an answer after Cancel or a newer sync is dropped, not pushed or saved; one try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries (utils/extras.js:185-190, :362), and the server built each abandoned answer again; a failure falls back to the board walk below, which retries each board
                     if(_this_sync_boards.get('sync_progress')) {
-                      _this_sync_boards.set('sync_progress.pre_visited', need_fresh_ids.length - ids_left.length);
+                      _this_sync_boards.set('sync_progress.pre_visited', (_this_sync_boards.get('sync_progress.pre_visited') || 0) + (Array.isArray(list) ? list.length : 0)); // boards received, so a short answer does not overcount
                     }
                     list.forEach(function(board_json) {
                       var json_api = { data: {
@@ -5033,7 +5033,7 @@ persistence.reopen({
     }
     return promise;
   },
-  // The tracked root sync, while sync_progress still carries its id (sign-out and cleanup clear sync_progress).
+  // The tracked root sync, while sync_progress still carries its id (stop_sync_for_sign_out and cleanup clear sync_progress).
   running_root_sync: function() {
     var running = this._running_root_sync;
     return (running && running.id === this.get('sync_progress.sync_id')) ? running : null;
@@ -5189,6 +5189,22 @@ persistence.reopen({
     var wait = Math.min(AUTO_SYNC_BACKOFF_MS * Math.pow(2, count - 1), AUTO_SYNC_BACKOFF_MAX_MS);
     this.set('auto_sync_failures', count);
     this.set('auto_sync_backoff_until', (new Date()).getTime() + wait);
+  },
+  // No-reload sign-out (auth_spa_transition; services/app-state.js clear_user_state): the running sync stops and
+  // leaves nothing for the next person. Not cancel_sync: it pauses automatic syncing, which the next person would
+  // inherit, and logs "Sync canceled" under the previous person's name (end_canceled_sync). The sync's id is kept
+  // (sync_signed_out) because clearing sync_progress alone does not stop it: the step after the user reload rebuilds
+  // sync_progress without the id, and then the walk runs and the sync's end logs and sets its status.
+  stop_sync_for_sign_out: function() {
+    var progress = this.get('sync_progress');
+    if(progress && progress.sync_id) { this._signed_out_syncs = this._signed_out_syncs || {}; this._signed_out_syncs[progress.sync_id] = true; }
+    if(progress) { this.set('sync_progress.canceled', true); wake_parked(progress); } // a parked board retry resumes now and stops
+    this.set('sync_progress', null);
+    this.set('sync_status', null);
+    if(this._sync_write_drain) { this._sync_write_drain.stop(); } // a sync waiting for its queued writes stops waiting, as on Cancel
+  },
+  sync_signed_out: function(sync_id) {
+    return !!(sync_id && sync_id !== true && this._signed_out_syncs && this._signed_out_syncs[sync_id]);
   }
 });
 import { is_stale_item, drop_stale_head } from '../utils/url_store_queue';
