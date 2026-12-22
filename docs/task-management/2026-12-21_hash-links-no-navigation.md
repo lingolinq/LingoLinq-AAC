@@ -8,8 +8,8 @@ Since #625 (2026-07-17) replaced `{{action}}` with hand-rolled `ctrlAction` help
 application controller's `ctrlAction` (`app/frontend/app/controllers/application.js`) pops the
 event but never calls `preventDefault()`. On an `<a href="#">` the browser then follows "#".
 After the first popstate of a page load, Ember's HistoryLocation answers each later one with
-`router.handleURL(...)`, which aborts a page change the click started. Touch, dwell, gaze and
-scanning clicks are synthetic and fire that popstate before the transition finishes, so they
+`router.handleURL(...)`, which aborts a page change the click started. Touch and dwell clicks are
+synthetic MouseEvents and fire that popstate before the transition finishes, so they
 hit it every time. Seen on dev: Exit Boards after two earlier `#` clicks stays on the board.
 #1603 fixed four links with `ctrlActionPrevent`; 88 `ctrlAction` links in `application.hbs`
 remain.
@@ -23,7 +23,8 @@ Investigation notes: `~/lingolinq-handoff/2026-12-19-hash-links/FINDINGS.md`.
 | `application.hbs` `ctrlAction` | 88 | no (this PR) |
 | `components/page-footer` Support, Language | 4 | no (this PR) |
 | `templates/index.hbs` `hide_login` | 1 | no (this PR) |
-| `components/user-select` Loading/Error rows (no handler) | 2 | no (this PR) |
+| `components/user-select` Loading row (no handler) | 1 | no (this PR) |
+| `components/user-select` Error row | 1 | never renders: `this.exta_users.errors` typo (follow-up) |
 | `copy-just-this-board` (delegates to `copy-board.js:53`) | 11 | yes (corrected: the 12-19 notes said no) |
 | `recursive-board` (handler from `board-hierarchy.js:13`) | 1 | yes (corrected) |
 | other components' own helpers, navbar, Bootstrap toggles | ~245 | yes |
@@ -35,6 +36,29 @@ Exit Boards after two `#` clicks: without the fix, touch, 3 of 3 aborted; blocki
 
 ## Plan
 
-(filled in after the plan review)
+One helper, `app/frontend/app/utils/hash-link.js` `stopHashLinkNavigation(evt)`: prevents the default only for a
+`click` whose `currentTarget` is an `<a href="#">`. Called from the application controller's `ctrlAction` (same
+line as `args.pop()`, so the `.eslint-todo` line anchors hold), the footer's Support and Language handlers, the
+index `hide_login` handler, and the user picker's Loading row.
+
+Rejected: a document-level capture listener on every `a[href="#"]` (broad and hidden; touches links that already
+handle it); replacing the links with buttons (markup and styling churn across ~95 links).
+
+Plan review (adversary, 12-21), all taken:
+- Act on `click` only, with a test that a key press keeps its default (a future keydown on such a link would
+  otherwise stop Tab and typing, the BoundSelect lesson).
+- The footer's Support and Language links threw on `this.get` under `{{on}}` since #625, so they did nothing. They
+  now work: Support changes page from the app shell (`controllers/application.js:286`) and opens the support
+  dialog on the landing page (`components/landing-alt-page.js:19`); Language opens the locale picker in both.
+- The installed app uses hash URLs, where following "#" sends the user to the index page. The dev proof covered
+  browser URLs only.
+- Scanning sends a CustomEvent click, which does not follow links: not part of this bug.
+- Error row of the user picker never renders (typo), so it gets no handler.
+- Follow-ups: `components/setup/voice.hbs:24` and `components/setup/access.hbs:9-17` call `this.ctrlAction`, but
+  their components are empty; `purchase_board` (application.hbs) has no handler anywhere.
 
 ## Log
+
+- Red run (before the fix): 6 of 8 failed for the expected reason; the footer test showed the `this.get` error.
+  Two test setups were wrong (footer landing-page links need `index_or_landing_view`, picker rows need
+  `@buttons`) and were corrected before the fix (d33ea1f51).
