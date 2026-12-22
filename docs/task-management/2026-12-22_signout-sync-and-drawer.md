@@ -196,4 +196,6 @@ inside it you were told about.
 ## Log
 
 - 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written; correction above;
-  falsified; code review taken (above). Next: push and the PR (dual review: sessions), when Traci says.
+  falsified; code review taken (above).
+- 2026-12-22: develop merged in (e072da93b; only the lessons file overlapped, both entries kept); lint new=0;
+  pushed and the PR opened (Traci: "yes, push it and open the PR"). Next: senior-dev and adversarial reviews.
