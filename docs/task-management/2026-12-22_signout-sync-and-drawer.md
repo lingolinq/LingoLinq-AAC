@@ -173,7 +173,27 @@ inside it you were told about.
 - A first drain test waited for the drain to start with saves held; another step waits on the held saves first, so it
   never got there in 15 s. Replaced by the direct unit test above.
 
+## Code review (2026-12-22, adversarial, 031e5f11e): ship with conditions, all taken
+
+- Medium: the old sync's wait for device writes (`await_sync_writes`, keyed on the CURRENT `sync_progress.root_user`)
+  and its importantIds save ran unguarded; after the same person signs back in they act on the new sync. Both check
+  `sync_signed_out` now. New test: the old sync's later step (its changed-records step) answers while the same
+  person's next sync runs: the new sync's progress is kept and only its own result is logged. CONFIRMED by reading
+  and by the test.
+- Low: test 1 reset the automatic-sync pause after the sign-out, so a pause set by it could not show. Moved before.
+- Low: R12 in `docs/AUTH_SPA_TRANSITION_PLAN.md` claimed more than the code does; it now names the two note sites still
+  open (a board reload answer, `note_answered`; a queued device write, `note_board_written`).
+- Low, not changed (wording, Traci's call): when the walk starts, the line goes from "Downloading boards: 60 so far."
+  to "Saved so far: 0 boards.", because the walk counts from 0.
+- Its answers: a normal sync or a Cancel is never marked signed out (each root sync has a new id; only app-state
+  records one); the reject at the step after the reload records nothing; supervisees stop; the next sync starts and
+  finishes.
+- Breaks after this round: no check at the ends (now caught by two tests); the stop pausing automatic sync (caught).
+  Not caught: the write-wait guard and the importantIds guard (each needs writes pending or the next sync at its very
+  end while the old one is still out). Kept, untested.
+- Sync module 215 tests, 214 pass, 1 skip, 0 fail; lint new=0.
+
 ## Log
 
 - 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written; correction above;
-  falsified. Adversarial review of the code next, then the PR (dual review: sessions).
+  falsified; code review taken (above). Next: push and the PR (dual review: sessions), when Traci says.
