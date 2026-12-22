@@ -1414,6 +1414,15 @@
       {{/unless}}
     </div>
   </div>
+  {{#if this.appState.feature_flags.visual_scenes}}
+    <div class="form-group">
+      <label class="col-sm-2 control-label" for="board-button-visual-scene">{{t "Visual Scene" key="visual_scene"}}</label>
+      <div class="col-sm-10">
+        <input type="checkbox" id="board-button-visual-scene" checked={{this.zoo_scene_selected}} {{on "change" (this.ctrlAction "pick_visual_scene")}}>
+        <label for="board-button-visual-scene">{{t "Open Our Trip to the Zoo" key="board_button_open_zoo"}}</label>
+      </div>
+    </div>
+  {{/if}}
   <div class="form-group">
     <label for="blocking_speech" class="col-sm-2 control-label">{{t "Hold" key="hold"}}</label>
     <div class="col-sm-10">

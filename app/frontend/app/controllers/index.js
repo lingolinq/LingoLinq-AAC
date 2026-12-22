@@ -5,6 +5,7 @@ import { alias } from '@ember/object/computed';
 import { computed } from '@ember/object';
 import { is_classic } from '../utils/view_style';
 import capabilities from '../utils/capabilities';
+import { stopHashLinkNavigation } from '../utils/hash-link';
 
 export default Controller.extend({
   appState: service('app-state'),
@@ -95,7 +96,8 @@ export default Controller.extend({
     }
 
     var appState = this.appState;
-    this.hide_login = () => {
+    this.hide_login = (evt) => {
+      stopHashLinkNavigation(evt);
       appState.set('login_modal', false);
       var html = document.querySelector('html');
       var body = document.querySelector('body');
