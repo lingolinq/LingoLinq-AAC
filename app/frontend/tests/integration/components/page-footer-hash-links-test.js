@@ -3,21 +3,26 @@ import Service from '@ember/service';
 import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, click } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
+import buttonTracker from 'frontend/utils/raw_events';
 
 /* THE FOOTER'S SUPPORT AND LANGUAGE LINKS RUN THEIR ACTION AND DO NOT FOLLOW "#" (2026-12-21). Each is an <a href="#">
  * whose click handler runs the @support or @language action passed in (application.hbs, landing-alt-page.hbs).
  * Following "#" can cancel the page change Support starts (see application-hash-links-test.js). */
 module('Integration | Component | page-footer href="#" links', function(hooks) {
   setupRenderingTest(hooks);
-  var prevented, on_click;
+  var prevented, on_click, saved_app_state;
 
   hooks.beforeEach(function() {
+    saved_app_state = buttonTracker.appState;
     prevented = [];
     // Window bubble phase: runs after the link's own handler, so it sees whether that handler prevented the default.
     on_click = function(e) { prevented.push(e.defaultPrevented); if(!e.defaultPrevented) { e.preventDefault(); } };
     window.addEventListener('click', on_click);
   });
-  hooks.afterEach(function() { window.removeEventListener('click', on_click); });
+  hooks.afterEach(function() {
+    window.removeEventListener('click', on_click);
+    buttonTracker.appState = saved_app_state;
+  });
 
   async function render_footer(context) {
     var calls = [];
@@ -25,6 +30,9 @@ module('Integration | Component | page-footer href="#" links', function(hooks) {
     // Language links.
     context.owner.unregister('service:app-state');
     context.owner.register('service:app-state', Service.extend({ index_or_landing_view: true, current_locale_string: 'English' }));
+    // The real app-state points raw_events at itself when it starts (services/app-state.js:89); this stand-in does
+    // not, so point it here, or the click's mousedown reads an earlier test's destroyed app-state.
+    buttonTracker.appState = context.owner.lookup('service:app-state');
     context.set('support', function() { calls.push('support'); });
     context.set('language', function() { calls.push('language'); });
     await render(hbs`<PageFooter @support={{this.support}} @language={{this.language}} />`);
