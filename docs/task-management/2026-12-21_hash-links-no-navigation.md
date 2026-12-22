@@ -80,3 +80,8 @@ Plan review (adversary, 12-21), all taken:
   timing-strict re-run of all 12 new tests.
 - Fix review (adversary, 12-21, at c18589e87): app code sound; conditions are the timing-strict fix above,
   timing-strict on all 12 tests, and the two log corrections (footer unreachable, test count), now made.
+- Timing-strict fix (8f83c8566): all 12 new tests pass with `--query timingStrict=1` and without it, no
+  `[late-read]` lines.
+- Mutants (one build, undone with `git checkout HEAD -- app/frontend/app`, tree clean after): the four call
+  sites reverted to develop and the util's click-only check removed. Red: application controller 2, index 1,
+  footer 2, picker 1, util key press 1. Green as expected: the 5 tests that check what must NOT be prevented.
