@@ -93,6 +93,17 @@ module('Unit | Service | app-state link_disabled', function(hooks) {
     assert.equal(this._jumped.length, 0, 'treated as disabled');
   });
 
+  test('a folder button keeps its link when Visual Scenes is off', async function(assert) {
+    this.svc.set('last_speak_mode', true);
+    this.svc.set('speak_mode', true);
+    activate(this.svc, {
+      id: '2', label: 'Folder', vocalization: ':visual-scene(demo-zoo)',
+      load_board: { id: 'b2', key: 'example/folder' }
+    });
+    await flush();
+    assert.deepEqual(this._jumped.map(jump => jump.key), ['example/folder']);
+  });
+
   // Activating a button can rebuild the utterance, which schedules a suggestion refresh 100 ms later
   // (tests/helpers/utterance-refresh.js). Each test waits for its own before the owner is torn down.
   // Registered last, so it runs before this module's afterEach (which only restores actionLock) and
