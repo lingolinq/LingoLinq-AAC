@@ -126,3 +126,37 @@ device QA is tracked on the Mobile App Readiness checklist (iPad round), so the 
 - Device checks for option A's other differences if wanted later: the first-touch speech unlock
   (`raw_events.js:463, 477`) for scanning and dwell on iPad Safari; iOS app links (`confirm-external-app`).
 - Pre-existing: `capabilities.apps.launch` reads `window.plugins.launcher` unguarded (throws in the Capacitor app).
+
+## Second local adversary review (2026-12-21, `/adversary-review-local`, two slices; the local substitute, not the canonical pass)
+
+Run because the fix commit 6910839be (Support page) came after both the Codex review (5d7d32e5a) and `/review-pr`
+(e6331d3db). Slices: detection (`platform_detect.js`, `app-state.js`, the detection test); the fix commit plus the
+develop merge 03a2e99e2.
+- No Critical, High or Medium finding. The merge changed none of this branch's code paths. Both new Support tests
+  fail if the fix is reverted (reviewer's mental mutation); every device combination of `no_linky` and `ios` keeps
+  the Support card populated.
+- **Low, CONFIRMED by me, PRE-EXISTING (found by both slices):** `controllers/user/preferences.js:641-643` computes its
+  own `ios_app` as `capabilities.system == 'iOS' && capabilities.installed_app`, false in the iPad app, so Preferences
+  there shows the non-iOS head-tracking and eye-gaze text, no Apple speech note, and when `native_eyegaze_capable` is
+  false a "Windows app" `LinkTo @route="download"` (`templates/user/preferences.hbs:1767-1789`, `:1966`, `:2005`).
+  `:542` has the same `system == 'iOS'` test. Not touched by this branch (no diff in that file). Same class as #1201:
+  a reader missed by the sweep. Decision for Traci: fix in this PR (read `capabilities.ios_app`) or record as a
+  follow-up.
+- **Fixed (Traci, 2026-12-21: option 1, after an adversarial check of the first fix):** a first fix pointed the
+  controller's `ios_app` at `capabilities.ios_app`; a fresh reviewer showed it would show the Face ID gaze and
+  head-tracking notes in the iPad app, which are false there (the app has no native gaze or head tracker: no
+  Cordova plugins, nothing sets `capabilities.eye_gaze.native`; false on the iPhone app today too). Option 1:
+  `ios_app` keeps its `system == 'iOS'` test and gates only those Face ID notes; a new `in_ios_app`
+  (`capabilities.ios_app`, on the same line, line-neutral against `.eslint-todo`) shows the two Apple speech-engine
+  notes (`templates/user/preferences.hbs:1966`, `:2005`) and hides the "Windows app" eye-tracker note in any iOS app
+  (`:1775`, `(or this.native_eyegaze_capable this.in_ios_app)`). Test
+  `tests/unit/controllers/user-preferences-ios-app-test.js` (3); mutations: `in_ios_app` on the old test fails the
+  iPad case; `ios_app` on the new flag fails "Face ID notes stay off" (restored, `cmp` clean). Preferences
+  controller tests 18/18; `lint:js:ci` new=0; template lint clean.
+- **Follow-up (recorded, Low, pre-existing on the iPhone app):** the Face ID notes (`ios_gaze_tracking`,
+  `ios_head_tracking`) claim native tracking the app does not have; reword or gate them on native tracking when
+  native eye gaze lands (Mobile App Readiness, native eye gaze item).
+- **Not changed, recorded:** `preferences.js:542` (`dwellList`) and `:593` (`expressionList`) also test
+  `system == 'iOS'`, but they choose which native tracking modes are offered, not text. Offering them in the iPad app
+  needs a device check that the native gaze and head tracking work there; changing them unchecked would offer
+  options that may not work.

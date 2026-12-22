@@ -639,8 +639,8 @@ export default Controller.extend({
     return "Preferences for " + this.get('model.user_name');
   }),
   ios_app: computed(function() {
-    return capabilities.system == 'iOS' && capabilities.installed_app;
-  }),
+    return capabilities.system == 'iOS' && capabilities.installed_app; // gates the Face ID notes only; on one line below, any iOS app incl. iPad (#1201)
+  }), in_ios_app: computed(function() { return !!capabilities.ios_app; }), // the Apple speech notes and no "Windows app" note; an iPad's system reads Mac (utils/platform_detect.js)
   raw_core_word_list: computed('core_lists.for_user', function() {
     var list = this.get('core_lists.for_user') || [];
     var div = document.createElement('div');
