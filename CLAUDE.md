@@ -118,6 +118,34 @@ everything else in this file.
     shown by evidence. Never build a fix for a hypothetical case or open a low-priority
     "what if" issue.
 
+## Keeping your own error rate down
+
+Working habits that make Rule #0 items 10 and 13 hold in practice. Each one comes from a
+real error in the #1212 sync-stall session (2026-12-21): a design built from a context
+summary missed a 30 s limit the code still had, a reviewer's suggested fix was passed on
+untraced, a claim about two tests was half wrong, and two shell commands failed silently.
+
+1. **Design from the code, not from memory.** Before proposing a change to a flow, trace it
+   in the current code (every time limit, branch, and place state is recorded), write that
+   map in the task log, and design from the map. After a context summary, re-read the code
+   you are designing against: a summary keeps conclusions, not the constraints around
+   them. On a long task, prefer a fresh session started from the task log over continuing
+   on a summarised history.
+2. **A reviewer's suggested fix is a hypothesis.** Trace it through the code yourself
+   before adopting it or passing it on, as you would any finding (item 9).
+3. **Label every claim you make to the user** as checked (`file:line`, or the command that
+   showed it) or unchecked (item 10). Nothing unchecked goes into a plan.
+4. **A plan that was reviewed is reviewed again after it changes.** When a proposal went
+   through review (item 12, or because the user asked), write every later change into the
+   plan in the task log, even a one-line fix, and review it before writing code. When a
+   review finds a gap in a mechanism you already patched, redesign the whole step rather
+   than patching the gap.
+5. **Shell commands: one purpose per command.** Check that a tool exists on the platform
+   before relying on it (macOS has no GNU `timeout`), and treat empty or missing output as
+   a failure until you know why.
+6. **Falsify every test you add or change.** Break the rule it guards, confirm it fails,
+   and restore from your own copy (the `/fix-proposal` skill, step 4).
+
 ## Branching (mandatory before any code change)
 
 - **Never edit on `main`, `staging`, or `develop`.** Branch from `develop` for all

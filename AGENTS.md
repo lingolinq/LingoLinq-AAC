@@ -30,6 +30,11 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **A red test run is not a regression until the run COMPLETED and you have a baseline.**
 - **One coherent change per unit, and stop when the error rate rises.** Two self-inflicted
   errors close together means commit what is verified, write down what remains, and stop.
+- **Keep your own error rate down** (`CLAUDE.md`, "Keeping your own error rate down"). Design
+  from the current code, not from memory or a context summary; trace a reviewer's suggested
+  fix before adopting it; label every claim checked or unchecked; review a reviewed plan
+  again after it changes; one purpose per shell command, and empty output is a failure until
+  explained; falsify every test you add or change.
 - **Stay in scope.** Fix only what the task or issue asks. Fixing the verified root cause is in scope, including shared callers and other defects with that same root cause. Do not add unrelated hardening,
   compliance or privacy changes, refactors or cleanups to the PR, even in files you touch.
   Log anything else you notice as a follow-up issue draft (title and body) in the PR
