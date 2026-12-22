@@ -64,4 +64,18 @@ Changes that reach those calls:
 
 ## Verification
 
-[filled in below]
+- `bundle lock --conservative --update rubyzip`: the lockfile changes only `rubyzip (3.6.0)`
+  to `(3.9.0)` and the `DEPENDENCIES` floor.
+- `bundle-audit check --update` (advisory db `234f83b25`): "No vulnerabilities found".
+- `Zip::VERSION` is 3.9.0 and `Zip::EntrySizeError < Zip::Error`, so the `rescue Zip::Error`
+  in `obf` covers the new size check.
+- `spec/lib/converters`, `spec/lib/exporter_spec.rb`, `spec/lib/uploader_spec.rb` locally:
+  375 examples, 23 failures with 3.9.0, and 375 examples, 23 failures on `develop`
+  (`e1bfca6ee`, rubyzip 3.6.0) in a separate worktree. 22 are the same examples (the
+  `lingo_linq_spec` export/import, `open_board_import_spec:24`,
+  `protected_board_import_spec:117`, `uploader_spec:263`): they fail locally without the
+  bump, so they are local-environment failures, not this change. The 23rd differed
+  (`uploader_spec:2634` with the bump, `:2661` on develop, both `remote_remove`/retry
+  examples that never touch zip). Run alone twice with the bump, `:2661` failed once and
+  passed once: order or Redis state, not rubyzip. `obz_spec` and
+  `rubyzip_path_traversal_spec` passed in every run. CI's rspec is the full check.
