@@ -14,8 +14,8 @@ Established by CLAUDE.md Rule #0 item 8.
 - **Shared learnings.** Before starting a task, read the curated
   [LEARNINGS.md](LEARNINGS.md) (short, grouped by surface) and grep
   `learnings-archive/` for your surface's keywords. Before the PR is called
-  ready, append any durable lesson (a root-cause pattern, a reusable technique,
-  a codebase gotcha) to `learnings-archive/YYYY-MM.md` for the current month.
+  ready, write each durable lesson (a root-cause pattern, a reusable technique,
+  a codebase gotcha) as its own file, `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md`.
   The task log and its lessons ship in the PR where the work happened, never in
   a follow-up docs PR (`CLAUDE.md` Rule #0 item 8). Promotion into the curated file is a deliberate, reviewed edit that must
   meet the admission rule stated at the top of `LEARNINGS.md`.

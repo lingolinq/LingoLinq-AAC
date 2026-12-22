@@ -49,8 +49,9 @@ everything else in this file.
    `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
    keywords and read the matching entries. The log and the lessons ship in the PR where
    the work happened, never in a follow-up docs PR: the log is the branch's first commit and
-   is updated with each push, and the durable lessons are appended to
-   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
+   is updated with each push, and each durable lesson goes in its own file,
+   `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md`, before the PR is called ready (one file
+   per lesson, so two PRs never edit the same file). Promotion into the curated
    file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
 9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
    independent slices (a wide multi-file investigation, unrelated modules); do work you
