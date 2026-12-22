@@ -49,16 +49,27 @@ Changes that reach those calls:
 
 - 3.9.0 checks entry sizes whenever an entry is read, not only on extract. This is the
   fix for GHSA-fmhr and is exactly the `get_input_stream.read` and `File#read` path.
-  A well-formed OBZ has matching sizes and reads as before; a file whose real size
-  exceeds its header now raises (`Zip::EntrySizeError`, a `Zip::Error`).
+  The expected size comes from the central directory (`rubyzip-3.9.0/lib/zip/input_stream.rb:270-276`),
+  so data-descriptor and zip64 archives read as before. A file holding more data than its
+  central directory says now raises `Zip::EntrySizeError` (a `Zip::Error`). The import path
+  `OBF::External.from_obz` has no rescue, so that error reaches the generic `rescue => e` in
+  `app/models/progress.rb:257` and the import fails like any corrupt file. (An earlier draft
+  said `obf` rescues it; it only does in `identify_file` and the validator, which import
+  does not call.)
+- What 3.9.0 does NOT stop: an archive that states its true, huge size. obf's
+  `Zipper#read` never checks `entry.size` before reading, so an honestly declared 50 MB
+  entry in a ~49 KB OBZ still reads in full (adversarial review reproduced it on 3.9.0).
+  Pre-existing; listed as a follow-up in the PR.
 - 3.9.0 skips extracting entries with a NULL byte in their name. We do not call
   `extract`.
 - 3.8.0 raises `Zip::Error` for a truncated or damaged end-of-central-directory record;
   `obf` already rescues `Zip::Error` there.
-- 3.8.0 allows duplicate entry names in `File` and `OutputStream`. Writing through
-  `get_output_stream` with the same path twice now keeps two entries rather than one.
-  rubyzip writes only when `OBF_ZIPKIT_PATCH=0` (`config/initializers/zip_kit_patch.rb`);
-  by default `build_zip` writes through zip_kit, which this bump does not touch.
+- 3.8.0 adds an option to allow duplicate entry names, off by default
+  (`Zip.allow_duplicate_entry_names = false`, `rubyzip-3.9.0/lib/zip.rb:82`), and
+  `File#get_output_stream` still replaces an existing entry (`file.rb:250-254`). So writing is
+  unchanged. (An earlier draft read the changelog as "now keeps two entries"; the code says
+  otherwise.) rubyzip writes only when `OBF_ZIPKIT_PATCH=0`; by default `build_zip` writes
+  through zip_kit.
 - 3.7.0 adds AES encryption; 3.7.1 bounds the central-directory read and Inflater
   memory. No caller change.
 
@@ -79,3 +90,18 @@ Changes that reach those calls:
   examples that never touch zip). Run alone twice with the bump, `:2661` failed once and
   passed once: order or Redis state, not rubyzip. `obz_spec` and
   `rubyzip_path_traversal_spec` passed in every run. CI's rspec is the full check.
+
+## Release
+
+`staging` and `main` both still lock rubyzip 3.6.0 (read 2026-12-21). `main` requires
+`security-scan`, so the release PR (#1624) fails that check on its next run until this bump
+reaches staging through the next freeze branch.
+
+## Adversarial review (2026-12-21, head `cfc0b1e10`)
+
+Ship with conditions; no Critical or High. Five findings, each checked against the code
+before acting: the two wrong claims above (corrected), the honest-size zip bomb and the
+release note (both in the PR body as follow-ups), and a missing lessons entry (added to
+`learnings-archive/2026-12.md`). It built 13 archives (zip_kit, rubyzip 3.6 and 3.9, Python
+with data descriptors, stored and zip64, Info-ZIP) and read every entry under 3.6.0 and
+3.9.0 with identical results.
