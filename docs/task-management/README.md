@@ -20,8 +20,10 @@ Established by CLAUDE.md Rule #0 item 8.
   underscore after the date. Never append to a shared file: when every PR
   appended to one monthly file, each merge to develop made that file conflict in
   every other open PR that had added a lesson. Separate files never conflict.
+  Name, citation and collision details: `learnings-archive/README.md`.
   The task log and its lessons ship in the PR where the work happened, never in
-  a follow-up docs PR (`CLAUDE.md` Rule #0 item 8). Promotion into the curated file is a deliberate, reviewed edit that must
+  a follow-up docs PR (`CLAUDE.md` Rule #0 item 8). Promotion into the curated file is a deliberate, reviewed edit (the one
+  exception to never appending to a shared file) that must
   meet the admission rule stated at the top of `LEARNINGS.md`.
 - **Skip threshold.** A truly trivial change (a typo, a one-line tweak that
   needs no investigation) doesn't need a per-task file. Everything else

@@ -39,8 +39,8 @@ second wave) appended to the same end of the file again.
   entry.
 - Rule text updated in `CLAUDE.md` (Rule #0 item 8), `.github/copilot-instructions.md`,
   `docs/task-management/README.md`, `docs/task-management/LEARNINGS.md` and
-  `docs/task-management/learnings-archive/README.md`. `AGENTS.md:263` only points to
-  Rule #0 item 8 and needed no change.
+  `docs/task-management/learnings-archive/README.md`. (Revised 2026-12-21: `AGENTS.md` does
+  get the rule; see below.)
 
 ## 2026-12-21: merged develop before opening the PR
 
@@ -50,3 +50,18 @@ task-log line. Kept develop's rewritten block and swapped in only the
 one-file-per-lesson line. A fresh grep after the merge found no other file that still
 says to append lessons to `YYYY-MM.md`; `AGENTS.md:303` still only points to the
 archive folder.
+
+## 2026-12-21: adversarial review, approve with conditions
+
+No Critical or High findings. Fixed in this PR, each verified at HEAD first:
+- Open PRs that already appended to `2026-12.md` now move their entry into a lesson file
+  when they next merge develop (the old "may keep" text left `2026-12.md` as the hotspot).
+  `2026-12.md` and `2026-09.md` now say they are closed; `2026-09.md:3` had still called
+  itself the append target. The cut-over is dated December 2026, not 2026-12-19.
+- `AGENTS.md` (which `GEMINI.md` imports) gets the rule itself, not just a pointer.
+- The archive README states the citation form: `2026-12.md` has 75 `](../...)` task-log
+  links that break if copied into a lesson file one folder deeper.
+- `docs/pre-merge-audit-checklist.md` 4.4 and 4.5 used the dash-form log name and sent
+  lessons straight to `LEARNINGS.md`.
+- Name collisions: pick another slug if the path exists. Promotion is named as the one
+  reviewed exception to never appending to a shared file.
