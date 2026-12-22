@@ -84,4 +84,10 @@ Plan review (adversary, 12-21), all taken:
   `[late-read]` lines.
 - Mutants (one build, undone with `git checkout HEAD -- app/frontend/app`, tree clean after): the four call
   sites reverted to develop and the util's click-only check removed. Red: application controller 2, index 1,
-  footer 2, picker 1, util key press 1. Green as expected: the 5 tests that check what must NOT be prevented.
+  footer 2, picker 1, util key press 1. Green as expected: the 4 tests that check what must NOT be prevented, and
+  the util's click test (no mutant touched the util's prevent path; the call-site mutants cover it).
+- Findings-and-fixes review (adversary, 12-21, at f0acd094c): handling of every earlier finding confirmed. Fixed:
+  the stale "scanning" in a test comment, the mutant entry above, the lessons entry. For the PR body: in the
+  installed app an empty hash routes to '/' (ember-source hash-location.js), so before this fix such a click away
+  from the index page sent the app to the index page; not checked on a device. Footer: no visible change today.
+  Follow-up: fixing the `exta_users` typo makes the Error row render, which then needs `this.stopHashLink` too.

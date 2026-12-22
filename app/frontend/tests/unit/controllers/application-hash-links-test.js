@@ -4,7 +4,7 @@ import { setupTest } from '../../helpers';
 /* AN href="#" LINK RUN BY THE APPLICATION CONTROLLER'S ctrlAction DOES NOT FOLLOW "#" (2026-12-21). #625 (2026-07-17)
  * moved templates/application.hbs from {{action}}, which prevented a link's default, to the controller's ctrlAction,
  * which does not. The browser then follows "#", and Ember's HistoryLocation answers that popstate with
- * router.handleURL, which cancels the page change the click started (touch, dwell and scanning clicks every time).
+ * router.handleURL, which cancels the page change the click started (touch and dwell clicks every time).
  * Only an <a href="#"> is stopped: a checkbox, a real link or a non-event argument must keep its default. */
 module('Unit | Controller | application ctrlAction on href="#" links', function(hooks) {
   setupTest(hooks);
