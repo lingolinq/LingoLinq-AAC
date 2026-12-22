@@ -1,7 +1,7 @@
 import { module, test } from 'qunit';
 import Service from '@ember/service';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, click } from '@ember/test-helpers';
+import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 
 /* THE FOOTER'S SUPPORT AND LANGUAGE LINKS RUN THEIR ACTION AND DO NOT FOLLOW "#" (2026-12-21). Each is an <a href="#">
@@ -18,6 +18,13 @@ module('Integration | Component | page-footer href="#" links', function(hooks) {
     window.addEventListener('click', on_click);
   });
   hooks.afterEach(function() { window.removeEventListener('click', on_click); });
+
+  // Only the click itself: @ember/test-helpers' click() also fires mousedown and mouseup, which raw_events handles
+  // with the real app-state's board state, missing from this test's stand-in app-state.
+  async function click(node) {
+    node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settled();
+  }
 
   async function render_footer(context) {
     var calls = [];

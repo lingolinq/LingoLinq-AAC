@@ -3,7 +3,7 @@ import Service from '@ember/service';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, click } from '@ember/test-helpers';
+import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import Utils from 'frontend/utils/misc';
@@ -24,6 +24,13 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     window.removeEventListener('click', on_click);
     restoreStubs();
   });
+
+  // Only the click itself: @ember/test-helpers' click() also fires mousedown and mouseup, which raw_events handles
+  // with the real app-state's board state, missing from this test's stand-in app-state.
+  async function click(node) {
+    node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settled();
+  }
 
   test('clicking "Loading Users..." does not follow "#"', async function(assert) {
     stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
