@@ -90,6 +90,7 @@ function applicationSpeakHeaderAction(dom) {
   if (!btn || !btn.id) { return null; }
   switch (btn.id) {
     case 'back_button': return { controller: 'app', action: 'back', args: [] };
+    case 'resume_activity': return { controller: 'app', action: 'resume_activity', args: [] };
     case 'speak_options': return { controller: 'app', action: 'speakOptions', args: [] };
     case 'backspace_button': return { controller: 'app', action: 'backspace', args: [] };
     case 'clear_button': return { controller: 'app', action: 'clear', args: [] };
@@ -109,7 +110,6 @@ function applicationSpeakHeaderAction(dom) {
       return null;
   }
 }
-
 function resolveBoardDetailChromeAction(dom) {
   if (!dom) { return null; }
 

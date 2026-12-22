@@ -30,14 +30,14 @@
   {{else}}
   {{#if (and this.app_state.speak_mode this.app_state.currentBoardState.id)}}
     <span id="speak" class="{{if this.app_state.eval_mode "md-eval-header"}}">
+      {{#if this.app_state.can_resume_activity}}
+        <button type="button" id="resume_activity" class="btn btn-default" {{on "click" (this.ctrlAction "resume_activity")}}>{{t "Resume scene" key="activity_resume_scene"}}</button>
+      {{/if}}
       <span class="speak-header__home-col">
       <span class="speak-header__home-marker">
         <TripleClickListener @triple_click="meta_home_click">
           {{#if this.app_state.eval_mode}}
-            {{!-- Eval-mode home button — uses the same modern outline-house
-                 icon as the board-detail sentence bar (mirrors that visual
-                 language). Action goes home rather than opening the board
-                 picker since the picker would exit eval anyway. --}}
+            {{! Eval goes Home directly so the board picker cannot exit the evaluation. }}
             <button class="btn btn-default access" id="home_button" type="button" {{on "click" (this.ctrlAction "home")}} style="position: relative;" aria-label={{t "Home" key="home"}}>
               <span class="sr-only">{{t "Home" key="home"}}</span>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="22" height="22" aria-hidden="true" style="pointer-events: none; display: block;">
@@ -517,7 +517,7 @@
                     <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
                       {{#each this.board.model.readable_locales as |loc|}}
                         <li role="presentation">
-                          <a role="menuitem" tabindex="-1" href="#" {{on "click" (this.ctrlAction "set_locale")}}>{{loc.string}}</a>
+                          <a role="menuitem" tabindex="-1" href="#" {{on "click" (this.ctrlActionPrevent "set_locale" loc.locale)}}>{{loc.string}}</a>
                         </li>
                       {{/each}}
                     </ul>
@@ -543,7 +543,7 @@
                      hamburger, so the option shows here whenever the phone offers it). Replaces the 2026-10-01
                      rule of showing it only to someone with no home board. A try for someone else still shows
                      only the trial bar (components/trial-bar.js). --}}
-                {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")) (not (basic-try-home "self")))}}
+                {{#if (basic-offers-set-home)}}
                   <a class="btn btn-default" href="#" {{on "click" (this.ctrlAction "setAsHome")}}>
                     <span class="wide">{{t "Set as Home" key="set_as_home"}}</span><span class="skinny real_skinny glyphicon glyphicon-home"></span>
                   </a>
@@ -603,7 +603,7 @@
                   {{t "Edit Board" key="edit_board"}}
                 </button>
               {{/if}}
-              {{#if (and this.app_state.current_board_not_home_or_supervising (not (basic-try-home "other")))}}
+              {{#if (basic-offers-set-home)}}
                 <button type="button" class="la-board-mobile-menu__item" {{on "click" (this.ctrlAction "setAsHome")}}>
                   <span class="glyphicon glyphicon-home"></span>
                   {{t "Set as Home" key="set_as_home"}}
@@ -1683,19 +1683,19 @@
     </span>
     {{#each this.app_state.sidebar_boards as |board|}}
       {{#if board.alert}}
-        <a href="#" {{on "click" (this.ctrlAction "alert" "sidebar")}} class='sidebar_item'>
+        <a href="#" {{on "click" (this.ctrlActionPrevent "alert" "sidebar")}} class='sidebar_item'>
           <span class="glyphicon glyphicon-bullhorn"></span>
           <img src={{board.image}} class='pic' alt="" onerror="button_broken_image(this);">
           {{board.name}}
         </a>
       {{else if board.special}}
-        <a href="#" {{on "click" (this.ctrlAction "special")}} class='sidebar_item'>
+        <a href="#" {{on "click" (this.ctrlActionPrevent "special" board)}} class='sidebar_item'>
           <span class="glyphicon glyphicon-flash"></span>
           <img src={{board.image}} class='pic' alt="" onerror="button_broken_image(this);">
           {{board.name}}
         </a>
       {{else}}
-        <a href="#" class='sidebar_item' {{on "click" (this.ctrlAction "jump" "sidebar")}} data-key={{board.key}}>
+        <a href="#" class='sidebar_item' {{on "click" (this.ctrlActionPrevent "jump" board.key "sidebar" board)}} data-key={{board.key}}>
           {{#if board.home_lock}}
             <span class="glyphicon glyphicon-home"></span>
           {{/if}}

@@ -151,53 +151,13 @@ export default Component.extend({
     var state = (button.state && button.state !== 'general') ? button.state : 'help';
     this.set('auto_help', true);
     drop_stale_level_form(button); if(!button.get('level_style')) { // utils/level_form.js
-      if(!button.get('level_modifications') || Object.keys(button.get('level_modifications')).length == 0) {
-        button.set('level_style', 'none');
-      } else {
-        var mods = button.get('level_modifications');
-        var json = {};
-        var hidden_level = null, link_disabled_level = null;
-        var advanced = false;
-        var strip = function(list) { return (list || []).filter(function(k) { return k != 'hidden' && k != 'link_disabled'; }) };
-        for(var idx in mods) {
-          if(idx == 'pre') {
-            var keys = Object.keys(mods[idx]).sort();
-            var extra_keys = strip(keys);
-            if(extra_keys.length > 0) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] != undefined && mods[idx]['hidden'] != true) {
-              advanced = true;
-            } else if(mods[idx]['link_disabled'] != undefined & mods[idx]['link_disabled'] != true) {
-              advanced = true;
-            }
-            if(advanced) { json[idx] = mods[idx]; }
-          } else if(parseInt(idx, 10) > 0) {
-            var keys = Object.keys(mods[idx]).sort();
-            var extra_keys = strip(keys);
-            if(extra_keys.length > 0) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] != undefined && (hidden_level || mods[idx]['hidden'] !== false)) {
-              advanced = true;
-            } else if(mods[idx]['link_disabled'] != undefined && (link_disabled_level || mods[idx]['link_disabled'] !== false)) {
-              advanced = true;
-            } else if(mods[idx]['hidden'] === false) {
-              hidden_level = parseInt(idx, 10);
-            } else if(mods[idx]['link_disabled'] === false) {
-              link_disabled_level = parseInt(idx, 10);
-            }
-            if(advanced) { json[idx] = mods[idx]; }
-          }
-        }
-        if(advanced) {
-          button.set('level_style', 'advanced');
-          _this.update_level_json();
-        } else if(hidden_level || link_disabled_level) {
-          button.set('level_style', 'basic');
-          button.set('hidden_level', hidden_level);
-          button.set('link_disabled_level', link_disabled_level);
-        } else {
-          button.set('level_style', 'none');
-        }
+      var level_form = level_form_for(button.get('level_modifications')); // Save asks the same: utils/edit_manager.js apply_level_form
+      button.set('level_style', level_form.style);
+      if(level_form.style == 'advanced') {
+        _this.update_level_json();
+      } else if(level_form.style == 'basic') {
+        button.set('hidden_level', level_form.hidden_level);
+        button.set('link_disabled_level', level_form.link_disabled_level);
       }
     }
 
@@ -1697,6 +1657,9 @@ export default Component.extend({
         user.save();
       }
     },
+    pick_visual_scene() {
+      this.set('model.vocalization', this.get('zoo_scene_selected') ? '' : ':visual-scene(demo-zoo)');
+    },
     disable_auto_help: function() {
       var user = this.get('appState').get('currentUser');
       if(user) {
@@ -1738,6 +1701,9 @@ export default Component.extend({
   /* The Tool row's list is the plain array Utils.all_pages resolves (utils/misc.js), or {loading}/{error} while it
      loads. The template showed the tools only when the list had `.content`, which a plain array never has, so the row
      stayed empty with tools or without (2026-12-16). Placed last for the ESLint baseline. */
+  zoo_scene_selected: computed('model.vocalization', function() {
+    return this.get('model.vocalization') === ':visual-scene(demo-zoo)';
+  }),
   user_integrations_loaded: computed('user_integrations', function() {
     return Array.isArray(this.get('user_integrations'));
   })
@@ -1745,4 +1711,4 @@ export default Component.extend({
 
 import backend_user_id from '../utils/backend_user_id';
 import { person_picture_pending } from '../utils/pending_media';
-import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit, unsaved_values } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis } from '../utils/level_form';
+import { begin_dialog_edit, end_dialog_edit, settle_dialog_edit, unsaved_values } from '../utils/dialog_edit'; import { drop_stale_level_form, record_level_form_basis, level_form_for } from '../utils/level_form';

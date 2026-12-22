@@ -1108,7 +1108,7 @@ export default Service.extend({
     }
     var preserve_session_locale = this.sidebar_jump_preserves_session_locale(new_state && new_state.key, new_state && new_state.source);
     if(new_state && (new_state.source == 'sidebar' || new_state.source == 'swipe')) {
-      this.stashes.persist('last_root', new_state);
+      this.stashes.persist('last_root', new_state); clear_basic_try(this); // another root board ends a Basic trial: the board page is not left, so routes/user/board-alt.js#deactivate does not (#1032)
     }
     var history = this.get_history();
     old_state = old_state || this.get('currentBoardState');
@@ -4013,13 +4013,13 @@ export default Service.extend({
   sidebar_boards: computed(
     'fenced_sidebar_board',
     'currentUser',
-    'current_sidebar_boards',
+    'current_sidebar_boards', 'feature_flags.sidebar_buttons', 'feature_flags.visual_scenes',
     function() {
       var res = this.get('current_sidebar_boards');
       if(!res && window.user_preferences && window.user_preferences.any_user && window.user_preferences.any_user.default_sidebar_boards) {
         res = window.user_preferences.any_user.default_sidebar_boards;
       }
-      res = res || [];
+      res = visible_sidebar_boards(res || [], this.get('feature_flags'));
       var sb = this.get('fenced_sidebar_board');
       if(!sb) { return res; }
       res = res.filter(function(b) { return b.key != sb.key; });
@@ -4203,7 +4203,8 @@ export default Service.extend({
         return false;
       }
     }
-
+    const sceneId = this.scene_activation_id(button, obj);
+    if(sceneId) { return this.activate_scene_button(button, sceneId); }
     if(this.get('speak_mode') && !modal.is_open()) {
       if(!buttonTracker.check('native_keyboard') && !buttonTracker.check('scanning_enabled')) {
         $(":focus").blur();
@@ -4213,7 +4214,6 @@ export default Service.extend({
       sync.model_button(button, obj);
       return;
     }
-
     // track modeling events correctly
     var now = (new Date()).getTime();
     var skip_navigation = false;
@@ -5529,7 +5529,65 @@ export default Service.extend({
     this._home_copy_resumed_for = person;
     var owner = getOwner(this);
     resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
-  })
+  }),
+
+  scene_activation_id: function(button, obj) {
+    const id = sceneCommand(obj.vocalization || button.vocalization);
+    if(!id || !this.get('speak_mode') || (this.get('pairing.partner') && this.get('pairing.model'))) { return null; }
+    if(!this.get('feature_flags.visual_scenes') && (button.load_board || button.url || button.apps || button.integration)) {
+      obj.vocalization = obj.label;
+      return null;
+    }
+    return id;
+  },
+  activate_scene_button: function(button, sceneId) {
+    if(button.empty || Button.coerce_level_value('link_disabled', button.link_disabled)) { return false; }
+    return this.open_visual_scene(sceneId);
+  },
+  suspended_activity: null,
+  can_resume_activity: computed('suspended_activity', 'speak_mode', 'feature_flags.visual_scenes', function() {
+    return !!(this.get('suspended_activity') && this.get('speak_mode') && this.get('feature_flags.visual_scenes'));
+  }),
+  reset_activity: observer('speak_mode', 'referenced_user.id', 'currentUser.id', function() {
+    this.set('suspended_activity', null);
+    this._activityOpener = null;
+    if(modal.is_open('activity-viewer')) { modal.close(); }
+  }),
+  open_visual_scene: function(id, resuming) {
+    if(!this.get('speak_mode') || !this.get('feature_flags.visual_scenes') || modal.is_open()) {
+      return false;
+    }
+    const scene = bundledScene(id);
+    if(!scene) {
+      modal.warning(i18n.t('activity_unavailable', "This visual scene is unavailable."), true);
+      return false;
+    }
+
+    const user = this.get('referenced_user');
+    if(!resuming) { this._activityOpener = document.activeElement; }
+    this.set('suspended_activity', null);
+    modal.open('activity-viewer', { scene, scannable: true }).then(result => {
+      if(this.isDestroying || this.isDestroyed || !this.get('speak_mode') ||
+          this.get('referenced_user') !== user || result?.replaced) { return; }
+
+      const opener = this._activityOpener;
+      if(result?.resumeActivity) {
+        this.set('suspended_activity', id);
+      } else {
+        this._activityOpener = null;
+      }
+      if(resuming && !this.get('currentUser.preferences.device.scanning')) {
+        requestAnimationFrame(() => {
+          if(!this.isDestroying && !this.isDestroyed && !modal.is_open() && document.activeElement === document.body) {
+            const target = opener?.isConnected && opener !== document.body ? opener :
+              document.querySelector('#speak button:not([disabled])');
+            target?.focus();
+          }
+        });
+      }
+    }, function() {});
+    return true;
+  }
 });
 
 // ScrollTopRoute exported separately for backward compatibility
@@ -5581,3 +5639,11 @@ export function resolve_feature_flags(userFlags, windowList, domainList) {
 import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-anchored lint baseline holds
 import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
 import { resume_home_copy } from '../utils/tours/start_talking'; // last, so the line-anchored lint baseline holds
+import { clear_basic_try } from '../utils/board_picker_landing'; // last, so the line-anchored lint baseline holds
+
+import { bundledScene, sceneCommand } from '../utils/visual-scenes';
+
+function visible_sidebar_boards(entries, flags) {
+  return entries.filter(entry => !entry.sidebar_button_type ||
+    (flags?.sidebar_buttons && (entry.sidebar_button_type !== 'scene' || flags.visual_scenes)));
+}

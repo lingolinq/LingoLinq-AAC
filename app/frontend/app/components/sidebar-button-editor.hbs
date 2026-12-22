@@ -1,0 +1,60 @@
+<ModalDialog @action={{this.close}} @labelledBy="sidebar-button-editor-title">
+  <form {{on "submit" this.save}}>
+    <div class="modal-header md-modal-header">
+      <h2 id="sidebar-button-editor-title">
+        {{#if @options.entry}}{{t "Edit Button" key="sidebar_edit_button"}}{{else}}{{t "Add Button" key="sidebar_add_button"}}{{/if}}
+      </h2>
+    </div>
+    <div class="modal-body md-modal-body advanced_selection modal_targets">
+      <div class="form-group">
+        <label for="sidebar-button-label">{{t "Label" key="label"}}</label>
+        <input id="sidebar-button-label" class="form-control" maxlength="100" required value={{this.draft.name}} {{on "input" (fn this.field "name")}}>
+      </div>
+      <div class="form-group">
+        <label for="sidebar-button-kind">{{t "Action" key="action"}}</label>
+        <select id="sidebar-button-kind" class="form-control" {{on "change" (fn this.field "kind")}}>
+          {{#if (is-equal this.draft.kind "legacy")}}
+            <option value="legacy" selected>{{t "Keep existing action" key="sidebar_keep_action"}}</option>
+          {{/if}}
+          <option value="speak" selected={{is-equal this.draft.kind "speak"}}>{{t "Speak a word or phrase" key="sidebar_speak_phrase"}}</option>
+          {{#if @options.visualScenes}}
+            <option value="scene" selected={{is-equal this.draft.kind "scene"}}>{{t "Open a Visual Scene" key="sidebar_open_scene"}}</option>
+          {{/if}}
+          <option value="action" selected={{is-equal this.draft.kind "action"}}>{{t "Communication action" key="sidebar_communication_action"}}</option>
+        </select>
+      </div>
+      {{#if (is-equal this.draft.kind "speak")}}
+        <div class="form-group">
+          <label for="sidebar-button-speech">{{t "What should it say?" key="sidebar_speech_prompt"}}</label>
+          <textarea id="sidebar-button-speech" class="form-control" maxlength="500" required value={{this.draft.speech}} {{on "input" (fn this.field "speech")}}></textarea>
+        </div>
+      {{else if (is-equal this.draft.kind "scene")}}
+        <div class="form-group">
+          <label for="sidebar-button-scene">{{t "Visual Scene" key="visual_scene"}}</label>
+          <select id="sidebar-button-scene" class="form-control" {{on "change" (fn this.field "sceneId")}}>
+            <option value="demo-zoo">{{this.scene.title}}</option>
+          </select>
+        </div>
+      {{else if (is-equal this.draft.kind "action")}}
+        <div class="form-group">
+          <label for="sidebar-button-action">{{t "Communication action" key="sidebar_communication_action"}}</label>
+          <select id="sidebar-button-action" class="form-control" {{on "change" (fn this.field "action")}}>
+            <option value=":speak" selected={{is-equal this.draft.action ":speak"}}>{{t "Speak sentence" key="speak_sentence"}}</option>
+            <option value=":backspace" selected={{is-equal this.draft.action ":backspace"}}>{{t "Backspace" key="backspace"}}</option>
+            <option value=":clear" selected={{is-equal this.draft.action ":clear"}}>{{t "Clear sentence" key="clear_sentence"}}</option>
+            <option value=":beep" selected={{is-equal this.draft.action ":beep"}}>{{t "Beep" key="beep"}}</option>
+          </select>
+        </div>
+      {{/if}}
+      <div class="form-group" {{on "input" this.imageInput}}>
+        <label for="image_url">{{t "Symbol or image" key="sidebar_symbol_or_image"}}</label>
+        <IconSelect @selection={{this.draft.image}} @action={{this.image}} />
+      </div>
+      {{#if this.error}}<p role="alert">{{this.error}}</p>{{/if}}
+    </div>
+    <div class="modal-footer md-modal-footer modal_targets advanced_selection">
+      <button type="button" class="btn btn-default" {{on "click" this.close}}>{{t "Cancel" key="cancel"}}</button>
+      <button type="submit" class="btn btn-primary">{{t "Save" key="save"}}</button>
+    </div>
+  </form>
+</ModalDialog>

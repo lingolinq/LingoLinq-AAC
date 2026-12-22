@@ -1,12 +1,12 @@
 import { isTesting } from '@ember/debug';
-import Service from '@ember/service';
-import { inject as service } from '@ember/service';
+import Service, { inject as service } from '@ember/service';
 import EmberObject from '@ember/object';
 import { later as runLater, cancel, run, schedule } from '@ember/runloop';
 import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
 // import $ from 'jquery';
 import i18n from '../utils/i18n';
+import boardImportNotice from '../utils/board_import_notice';
 import LingoLinq from '../app';
 import editManager from '../utils/edit_manager';
 import lingoLinqExtras from '../utils/extras';
@@ -3186,9 +3186,10 @@ var boardGrabber = EmberObject.extend({
         };
         if(boards[0] && boards[0].key) {
           var importKey = boards[0].key;
+          const partial = boardImportNotice(boards[0]);
           if(dismissBg) {
             modal.flash(
-              i18n.t('board_import_finished_background', "Your board import finished."),
+              partial || i18n.t('board_import_finished_background', "Your board import finished."),
               'success',
               false,
               true,
@@ -3204,8 +3205,9 @@ var boardGrabber = EmberObject.extend({
             );
           } else if(modal.is_open('importing-boards')) {
             navigateToImport(importKey);
+            if(partial) { modal.notice(partial); }
           } else {
-            modal.notice(i18n.t('boards_imported', "Board(s) successfully imported!"));
+            modal.notice(partial || i18n.t('boards_imported', "Board(s) successfully imported!"));
           }
         } else {
           if(modal.is_open('importing-boards')) {

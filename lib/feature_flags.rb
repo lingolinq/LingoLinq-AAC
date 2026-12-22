@@ -24,12 +24,13 @@ module FeatureFlags
               'telemetry_admin_panel',
               'tarheel_reader', 'auth_spa_transition', 'google_sso', 'quick_screen_eval',
               'comprehensive_eval_ai', 'multi_user_board_import', 'customize_menu',
-              'home_tour', 'paste_html_import', 'catalog_board_prefetch',
+              'home_tour', 'paste_html_import', 'coughdrop_url_import', 'catalog_board_prefetch',
               'background_board_prefetch',
               'portrait_orientation_overlay', 'signup_default_library_boards',
               'english_first_board_generation', 'signup_spanish_library_boards',
               'eval_single_library',
               'dashboard_drag_layout', 'boards_page_owner_dedup', 'edit_sidebar',
+              'sidebar_buttons', 'visual_scenes',
               # RETIRED 2026-09-18: 'boards_side_by_side_layout' was registered here. The
               # Boards page offered a selector between SIDE-BY-SIDE and TOP-DOWN so the two
               # arrangements could be compared on the real page. The answer is that each one
@@ -213,7 +214,6 @@ module FeatureFlags
     end
     flags
   end
-  
   def self.user_created_after?(user, feature)
     return false unless FEATURE_DATES[feature]
     date = Date.parse(FEATURE_DATES[feature]) rescue Date.today
