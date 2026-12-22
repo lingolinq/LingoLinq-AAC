@@ -1,0 +1,94 @@
+# 2026-12-21 Board shudder when a recording stops; beta feedback drawer that fits the screen
+
+Branch `traci/fix/board-resize-and-beta-feedback` from `origin/develop` f437e7750.
+
+Learnings consulted first: `learnings-archive/2026-12.md` "A status line added above a button the person just
+clicked pushes it out of view" (measure a layout jump in a test; one-shot timers through `@ember/test-waiters`;
+cancel delayed drawer work by its open state) and "beta feedback clear text"; `LEARNINGS-2026-01_to_2026-09.md`
+on reacting to layout changes (`ember/no-runloop` is enforced) and on compiling SCSS with dart-sass.
+
+## Part 1: the board shudders when a screen recording stops
+
+### Cause (measured)
+
+On staging (2026-12-21, Traci's Chrome), a `resize` listener in the console logged eight resizes when the app's
+Stop recording button was clicked: 849, 852, 856, 879, 883, 895, 903, 905 px. Stopping the recording ends the
+tab share, and Chrome's "Sharing this tab" bar slides away in steps.
+
+- CONFIRMED `app/frontend/app/components/button-listener.js:28-42` (develop): every `resize` scheduled its own
+  `runLater(..., 100)`, with nothing coalescing them, and each called `computeHeight(true)`.
+- CONFIRMED `app/frontend/app/controllers/board/index.js:635-646`: when the new height differs from
+  `model.fast_html.height`, the controller drops `fast_html` and runs `editManager.process_for_displaying()`,
+  a full rebuild. Each of the eight steps has a new height, so the board was rebuilt up to eight times.
+- `ButtonListener` wraps `templates/board/index.hbs` and `templates/user/board-alt/index.hbs`. The board detail
+  view (`components/board-detail-grid.js:525-533, 581-583`) already debounces its refit.
+
+### Fix
+
+Each resize clears and restarts one 100 ms timer, so a burst redraws once, after its last step, at the final
+height. The timer is a plain `setTimeout` held on the component, with an `@ember/test-waiters` token so
+`settled()` waits for it; `willDestroyElement` cancels it. The mobile keyboard guard is unchanged.
+
+Lint: `.eslint-todo` rows for this file are tied to lines 25, 29 and 51. Line 2's `runLater` import became the
+`buildWaiter` import and the handler kept its line count, so lines 25 and 51 did not move; the waiter is built at
+the end of the file (the `beta-feedback-form.js` precedent). The line-29 `no-runloop` row is now unused, which
+the gate treats as harmless. `npm run lint:js:ci`: new=0.
+
+### Tests
+
+`tests/integration/components/button-listener-test.js` (new):
+1. A burst of 8 resizes redraws once. Red on develop (actual 8, expected 1), green with the fix.
+   Falsified: removing the cancel at the top of the handler fails it again.
+2. A single resize still redraws once (passes on both; guards against dropping the redraw).
+3. A resize pending when the listener is removed does not redraw (passes on both: `active_tracking` already
+   guarded it; this keeps that true).
+
+## Part 2: the beta feedback drawer fits the screen, and no field is required
+
+### Decisions (Traci, 2026-12-21)
+- Compact layout, chosen from two mockups: one-line header, faces in one row, one text box, Add screenshot and Record
+  screen as two buttons, short notes.
+- "Any part" means any feedback field: a face, text, an area, a screenshot, a recording or the video-call box. A
+  completely empty form, or one with only a name or email, is not sent.
+- The recording consent text keeps its wording and key; it shows once Record screen is clicked (or while a recording,
+  a clip or a consent error exists). Consent is Scot's area, so it was not reworded.
+
+### Measured (Playwright against `ember serve` on this branch, panel `scrollHeight` vs `clientHeight`)
+| Screen | Before | After |
+|---|---|---|
+| Phone 390x844 | 2511 px content in 766 | 560 in 560, fits |
+| Laptop 1366x657 | 1909 in 565 | 520 in 520, fits |
+| Phone landscape 844x390 | 1902 in 298 | 520 in 298, scrolls (accepted) |
+With the recording panel open the drawer scrolls on a laptop (715 px); that panel holds the consent text.
+
+### Server
+No server change. `ContactMessage` (`app/models/contact_message.rb:91-116`) requires only a subject, which the form
+fills with "Beta feedback" when the text is empty (`_subjectFromFeedback`); the area defaults to `other`, the
+severity to `minor` (`_severityForReaction`), and the reaction is optional. The two required checks were only in the
+browser (`beta-feedback-form.js` `submit_feedback`, develop lines 631-637). `workflow_context` is no longer sent;
+the server stores only keys that are present.
+
+### Build
+A helper agent built the template, JS and SCSS from a written spec; I reviewed the diff and the screenshots, and made
+three changes after it:
+1. The existing test "a successful send says so in the drawer before it closes" failed on "and so is its bottom".
+   Measured with a throwaway probe: Send's bottom edge was 0.17 px past the furthest the box scrolls, before the click
+   as well as after (fractional heights; root font 10px). Fixed with `padding-bottom: 4px` on `.la-beta-feedback__actions`
+   (room for the focus ring too). The test was not edited.
+2. The recording panel, shown because a clip was attached, disappeared when the send cleared the clip, collapsing
+   content above Send during "Sent". It now stays until the drawer closes (`keepPanel` in `submit_feedback`; reset in
+   `_confirmSent` and `didUpdateAttrs`). New test "the recording panel stays while it says Sent, and is closed when the
+   drawer next opens": falsified by setting `recordingPanelOpen: false` at the send (fails on "still shown while it says Sent").
+3. The face labels were `font-size: 1rem` (10px) on the full page, also on develop; the merged rule is now 15px.
+   "Area (optional)" became "Area", since the menu already says "(optional)".
+
+### Tests
+- New (each red on develop's JS first, per the agent's run): an empty form is not sent and says what to add; the
+  message goes once something is added; only a face sends; a few characters of text send (and no `workflow_context`);
+  only the video-call box sends; a clip without consent is still not sent (passed before too: existing behaviour).
+- Changed (spec changed: the second text box was removed by the approved layout): in "the text boxes are empty when the
+  drawer is opened after a send", "the text boxes cannot be typed in while the feedback is sending" and "the text boxes
+  keep the text and can be typed in after a failed send", only the `#beta_workflow_context` / `workflow_context` steps
+  and assertions were removed; every `#beta_general` assertion is kept.
+- Runs (timing-strict): beta feedback 42/42, beta-feedback 2/2, button listener resize 3/3, modal close 12/12.
+  `lint:js:ci` new=0; `ember-template-lint` clean; sass compiles.
