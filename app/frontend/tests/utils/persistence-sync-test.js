@@ -7535,6 +7535,316 @@ describe("persistence-sync", function() {
       });
     });
 
+    // P18 (web memory): the batch download asks for one chunk of up to 25 boards at a time. It used to start the next
+    // chunk on every saved board, so the rest of the chunks ran at once (each a large server answer) and the batch
+    // step ended while they were still in flight. Sixty boards the device does not have: three chunks, with the
+    // home board last, so a walk that starts early fetches it on its own.
+    // opts.auto: answer each chunk after 50 ms; otherwise state.answer(i) answers chunk i.
+    // opts.hold_saves: board saves wait until state.release_saves().
+    function syncInChunks(opts) {
+      var state = { tailDone: false, done: false, chunks: [], in_flight: 0, max_in_flight: 0, home_requests: 0, held: [] };
+      primeBoardRevisionsSyncHarness(function() { state.tailDone = true; });
+      primeLocalSyncStorage([]);
+      var board_for = function(id) {
+        return {id: id, key: id == '1_145' ? 'fred/home' : 'fred/b' + id, full_set_revision: 'current', permissions: {}, current_revision: 'current',
+          image_urls: {}, image_url: 'http://example.com/board.png', buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}};
+      };
+      var revisions = {};
+      for(var i = 200; i < 259; i++) { revisions['1_' + i] = 'current'; }
+      revisions['1_145'] = 'current';
+      revisions['fred/home'] = 'current';
+      var answer_chunk = function(chunk) {
+        if(chunk.answered) { return; }
+        chunk.answered = true;
+        state.in_flight--;
+        var ids = opts.answer_ids ? opts.answer_ids(state.chunks.indexOf(chunk), chunk.ids) : chunk.ids; // a chunk may leave out boards (opts.answer_ids)
+        chunk.resolve(ids.map(board_for));
+      };
+      state.answer = function(i) { answer_chunk(state.chunks[i]); }; // called inside runs, which wraps it in a run loop
+      stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+      chainPersistenceAjax(function(url, ajax_opts) {
+        if(url == '/api/v1/users/1340/board_revisions') { state.revisions_asked = (state.revisions_asked || 0) + 1; if(opts.on_revisions) { opts.on_revisions(); } return RSVP.resolve({revisions: revisions, revoked_ids: []}); } // opts.on_revisions: something pressed while the device's boards are read, before any chunk
+        if(url.indexOf('/api/v1/users/1340/boards?ids=') === 0) {
+          var chunk = { url: url, opts: ajax_opts || {}, ids: url.split('ids=')[1].split(',') };
+          state.chunks.push(chunk);
+          state.in_flight++;
+          state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
+          var promise = new RSVP.Promise(function(resolve) { chunk.resolve = resolve; });
+          if(opts.auto) { setTimeout(function() { answer_chunk(chunk); }, 50); }
+          return promise;
+        }
+      });
+      stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+      var local_store = lingoLinqExtras.storage.store;
+      state.release_saves = function() { var held = state.held; state.held = []; held.forEach(function(go) { go(); }); };
+      stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
+        if(opts.hold_saves && store === 'board') {
+          return new RSVP.Promise(function(resolve, reject) {
+            state.held.push(function() { local_store.call(lingoLinqExtras.storage, store, record, key).then(resolve, reject); });
+          });
+        }
+        return local_store.call(lingoLinqExtras.storage, store, record, key);
+      });
+      persistence.force_reload = null;
+      LingoLinq.all_wait = true;
+      queryLog.real_lookup = true;
+      stub(window.$, 'realAjax', function(options) {
+        if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
+        if(options.url === '/api/v1/users/1340') {
+          return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+        } else if(options.url == '/api/v1/boards/1_145') {
+          state.home_requests++;
+          return RSVP.resolve({board: board_for('1_145')});
+        } else if(options.url && options.url.match(/\/api\/v1\/buttonsets\//)) {
+          return RSVP.resolve({ buttonset: { buttons: [], full_set_revision: 'current' } });
+        }
+        return RSVP.reject({});
+      });
+      var finish = function() { state.done = true; };
+      persistence.sync(1340).then(finish, finish);
+      return state;
+    }
+    it("asks for one chunk of the batch download at a time", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.max_in_flight].join(' ')).toEqual('3 1'); // chunks asked for, most at once
+          endWholeSync();
+        });
+      });
+    });
+
+    it("finishes the batch download before the walk starts, so a board in the last chunk is not fetched again", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.home_requests, homeStatus()].join(' ')).toEqual('0 downloaded'); // the home board's own requests, its status
+          endWholeSync();
+        });
+      });
+    });
+
+    // The call sets no timeout of its own, so it got 8 s and then two retries of 20 s, and the server built each
+    // abandoned answer again. One try of up to 30 s; a failure falls back to the board walk, which retries.
+    it("asks for each chunk once, with a 30 second timeout", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect(state.chunks.map(function(c) { return c.opts.timeout + '/' + c.opts.attempt; })).toEqual(['30000/3', '30000/3', '30000/3']);
+          endWholeSync();
+        });
+      });
+    });
+
+    // The walk reads a downloaded board from the sync's lookups, set when the board is pushed; the result already
+    // waits for the saves (track_eventual_write). So a slow device save must not hold back the next chunk.
+    // This helper's waitsFor only sets the condition of the next runs, and each runs polls from the start, so a
+    // sequence of steps is written as nested runs.
+    it("asks for the next chunk while the last chunk's boards are still being saved", function() {
+      db_wait(function() {
+        var state = syncInChunks({hold_saves: true});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          state.answer(0);
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
+          runs(function() {
+            expect(state.held.length > 0).toEqual(true); // chunk 2 was asked for while chunk 1's saves were still held
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              state.answer(2);
+              // R5: a save that never finishes holds back neither the batch step nor the walk (it reads `lookups`): the
+              // walk's lookup of the home board (last chunk) finishes while every save is still held (board_roots is
+              // written after that lookup, services/persistence.js note_board_root).
+              waitsFor(function() { var progress = (persistenceTarget() || persistence).get('sync_progress'); return !!(progress && progress.board_roots && progress.board_roots['1_145']); }, 5000);
+              runs(function() {
+                expect(state.held.length > 0).toEqual(true); // the walk looked up the home board with saves still held
+                waitsFor(function() { state.release_saves(); return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+                runs(function() { endWholeSync(); });
+              });
+            });
+          });
+        });
+      });
+    });
+
+    it("asks for no further chunk after the sync is cancelled", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          (persistenceTarget() || persistence).cancel_sync();
+          state.answer(0);
+          var until = Date.now() + 300;
+          waitsFor(function() { return Date.now() >= until; });
+          runs(function() {
+            expect(state.chunks.length).toEqual(1);
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() { endWholeSync(); });
+          });
+        });
+      });
+    });
+
+    // The same stop when a newer sync has taken over (a new sync_id).
+    function stopsBetweenChunks(stop) {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          stop(persistenceTarget() || persistence);
+          state.answer(0);
+          var until = Date.now() + 300;
+          waitsFor(function() { return Date.now() >= until; });
+          runs(function() {
+            expect(state.chunks.length).toEqual(1);
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() { endWholeSync(); });
+          });
+        });
+      });
+    }
+    it("asks for no further chunk after a newer sync took over", function() {
+      stopsBetweenChunks(function(target) { target.set('sync_progress.sync_id', 'newer-sync'); });
+    });
+
+    // Cancel ends the batch step at once (the waker cancel_sync calls, utils/board_retry.js wake_parked); it used to
+    // wait for the chunk in flight, up to 30 s. A chunk that answers after the cancel is not pushed or saved.
+    it("ends the sync at once when Cancel is pressed while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          (persistenceTarget() || persistence).cancel_sync();
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000);
+          runs(function() {
+            expect(state.done).toEqual(true);
+            state.answer(0);
+            var until = Date.now() + 300;
+            waitsFor(function() { return Date.now() >= until; });
+            runs(function() {
+              expect([state.chunks.length, !!LingoLinq.store.peekRecord('board', '1_200')].join(' ')).toEqual('1 false'); // chunks asked for, a board of the late answer in the store
+              endWholeSync();
+            });
+          });
+        });
+      });
+    });
+
+    // The drawer's Try now (components/sync-progress-drawer.js onTryNow) also calls wake_parked, to bring back parked
+    // boards early. It must not end a batch download that is still running: only a cancelled or replaced sync does.
+    it("keeps the batch download going when Try now is pressed while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          wake_parked((persistenceTarget() || persistence).get('sync_progress'));
+          state.answer(0);
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
+          runs(function() {
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              state.answer(2);
+              waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect([state.home_requests, homeStatus()].join(' ')).toEqual('0 downloaded'); // the home board (last chunk) was not fetched on its own
+                endWholeSync();
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // R5: a chunk answer may leave out boards (the server answers only boards the person can view) or be empty: the
+    // batch step still goes on to the next chunk.
+    it("goes on to the next chunk when a chunk's answer leaves out a board", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return i === 0 ? ids.slice(1) : ids; }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.home_requests, homeStatus()].join(' ')).toEqual('3 0 downloaded'); // chunks asked for, home fetched on its own, home status
+          expect([!!LingoLinq.store.peekRecord('board', '1_201'), !!LingoLinq.store.peekRecord('board', '1_200')].join(' ')).toEqual('true false'); // the partial chunk's boards were kept; the left-out one was not invented
+          endWholeSync();
+        });
+      });
+    });
+    it("goes on to the next chunk when a chunk's answer is empty", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return i === 0 ? [] : ids; }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, homeStatus()].join(' ')).toEqual('3 downloaded'); // chunks asked for, home status
+          endWholeSync();
+        });
+      });
+    });
+    // A board the answer leaves out is fetched by the walk when the walk reaches it (here the home board, last chunk).
+    it("leaves a board a chunk's answer left out to the walk", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, answer_ids: function(i, ids) { return ids.filter(function(id) { return id !== '1_145'; }); }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.chunks.length, state.home_requests, homeStatus()].join(' ')).toEqual('3 1 downloaded'); // chunks asked for, home fetched on its own, home status
+          endWholeSync();
+        });
+      });
+    });
+
+    // Cancel pressed while the device's boards are read, before the first chunk: nothing else checks the sync between
+    // the revisions answer and the first request, so the check at the start of each batch step must stop it.
+    it("asks for no chunk when Cancel is pressed before the batch download starts", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, on_revisions: function() { (persistenceTarget() || persistence).cancel_sync(); }});
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+        runs(function() {
+          expect([state.revisions_asked, state.chunks.length].join(' ')).toEqual('1 0'); // revisions asked for, chunks asked for
+          endWholeSync();
+        });
+      });
+    });
+
+    // Try now, then Cancel, with a chunk in flight: Try now must leave the Cancel waker in place, so Cancel still ends
+    // the sync at once.
+    it("still ends the sync at once when Cancel follows Try now while a chunk is downloading", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          wake_parked((persistenceTarget() || persistence).get('sync_progress'));
+          (persistenceTarget() || persistence).cancel_sync();
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000);
+          runs(function() {
+            expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync ended, chunks asked for
+            state.answer(0);
+            endWholeSync();
+          });
+        });
+      });
+    });
+
+    // An error while pushing a chunk's boards (a store push that throws) ends the batch step; the board walk then
+    // fetches what is missing. Advancing after the loop must not leave the batch step, and so the sync, waiting.
+    it("finishes the sync when pushing a board from a chunk throws", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true});
+        var push = LingoLinq.store.push;
+        stub(LingoLinq.store, 'push', function(json) {
+          if(json && json.data && json.data.id === '1_203') { throw new Error('push failed'); }
+          return push.apply(LingoLinq.store, arguments);
+        });
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+        runs(function() {
+          expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync finished, chunks asked for
+          endWholeSync();
+        });
+      });
+    });
+
     it("a sync leaves alone a board that is current in memory and already on the device", function() {
       db_wait(function() {
         var state = syncWithHomeInMemory(true);
@@ -9285,6 +9595,241 @@ describe("persistence-sync", function() {
       });
     });
   });
+  // #1606 (docs/task-management/2026-12-19_supervisor-sync-all-supervisees.md): the user JSON carries at most 10
+  // supervisees. The root sync reads the whole caseload once (utils/supervisee_snapshot.js) and step 4 walks it,
+  // with at most 10 children syncing at once, each started only while the sync that asked for it still runs.
+  describe("a supervisor's sync walks the whole caseload", function() {
+    function caseload(n) {
+      var res = [];
+      for(var idx = 1; idx <= n; idx++) { res.push({id: String(2000 + idx), user_name: 'case' + String(idx).padStart(2, '0')}); }
+      return res;
+    }
+    function defineSupervisees(list, opts) {
+      list.forEach(function(s) {
+        queryLog.defineFixture({method: 'GET', type: 'user', id: s.id, response: RSVP.resolve({user: {
+          id: s.id, user_name: s.user_name, avatar_url: 'http://example.com/pic' + s.id + '.png',
+          permissions: {supervise: !(opts && opts.no_supervise === s.id)}, preferences: {home_board: {id: '179'}}
+        }})});
+      });
+    }
+    // Child syncs are recorded and held (or answered at once); the root sync is not stubbed.
+    function holdChildSyncs(state, hold) {
+      var target = persistenceTarget() || persistence;
+      var real = target.sync;
+      var fake = function(id, force, ignore_supervisees, reason) {
+        if(reason && String(reason).match(/supervisee/)) {
+          state.started.push(id);
+          state.in_flight++;
+          state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
+          var defer = RSVP.defer();
+          state.held.push(function() { state.in_flight--; defer.resolve({}); });
+          if(!hold) { state.held.pop()(); }
+          return defer.promise;
+        }
+        return real.apply(this, arguments);
+      };
+      stub(target, 'sync', fake);
+      if(target !== persistence) { stub(persistence, 'sync', fake); }
+    }
+    function supervisorRecord(list) {
+      return EmberObject.create({id: '1340', user_name: 'fred', supervisees: list});
+    }
+    function startProgress(sync_id) {
+      var target = persistenceTarget() || persistence;
+      target.set('sync_progress', {root_user: '1340', sync_id: sync_id});
+      return target;
+    }
+
+    it("syncs every supervisee in the list it is given, not the record's first 10", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(12);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606a');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606a').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started.slice().sort()).toEqual(full.map(function(s) { return s.id; }).sort());
+          expect(warnings).toEqual([]);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("runs at most 10 supervisee syncs at once, and starts all of them", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        stubSuperviseeWarnings([]);
+        var full = caseload(12);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, true);
+        var target = startProgress('s1606b');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606b').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return state.started.length >= 10; });
+        // Release the held children one at a time, once per poll, until step 4 settles.
+        waitsFor(function() { if(state.held.length) { state.held.shift()(); } return done; });
+        runs(function() {
+          expect(state.max_in_flight).toEqual(10);
+          expect(state.started.length).toEqual(12);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("starts no supervisee sync once the sync that asked for them has ended, and warns about none", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(3);
+        defineSupervisees(full);
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606c');
+        target.set('sync_progress', null); // the sync ended (or was replaced) before step 4 ran
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full), false, full, 's1606c').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started).toEqual([]);
+          expect(warnings).toEqual([]);
+        });
+      });
+    });
+
+    it("does not sync a supervisee whose record lacks the supervise permission", function() {
+      db_wait(function() {
+        primeSuperviseeSyncHarness();
+        var warnings = [];
+        stubSuperviseeWarnings(warnings);
+        var full = caseload(12);
+        defineSupervisees(full, {no_supervise: '2011'});
+        var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+        holdChildSyncs(state, false);
+        var target = startProgress('s1606d');
+        var done = false;
+        target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606d').then(function() { done = true; }, function() { done = true; });
+        waitsFor(function() { return done; });
+        runs(function() {
+          expect(state.started.indexOf('2011')).toEqual(-1);
+          expect(state.started.length).toEqual(11);
+          expect(warnings.some(function(w) { return w.indexOf('case11') >= 0; })).toEqual(true);
+          target.set('sync_progress', null);
+        });
+      });
+    });
+
+    // A child's lookup can run after the sync ended or was canceled (queue_sync_action checks only when it queues). A
+    // child sync() started then never settles (check_first turns every step into a no-op), and step 4 would wait on
+    // it for good, so the check runs again just before sync().
+    function endAfterLookup(target, how) {
+      var real = target.queue_sync_action;
+      stub(target, 'queue_sync_action', function(action, sync_id, method) {
+        return real.apply(this, arguments).then(function(rec) {
+          if(how === 'cancel') { target.set('sync_progress.canceled', true); } else { target.set('sync_progress', null); }
+          return rec;
+        });
+      });
+    }
+    ['cancel', 'clear'].forEach(function(how) {
+      it("calls no child sync() when the sync is " + (how === 'cancel' ? "canceled" : "ended") + " while a child's lookup is queued, and step 4 settles", function() {
+        db_wait(function() {
+          primeSuperviseeSyncHarness();
+          var warnings = [];
+          stubSuperviseeWarnings(warnings);
+          var full = caseload(3);
+          defineSupervisees(full);
+          var state = {started: [], held: [], in_flight: 0, max_in_flight: 0};
+          holdChildSyncs(state, false);
+          var target = startProgress('s1606e' + how);
+          var progress = target.get('sync_progress');
+          endAfterLookup(target, how);
+          var done = false;
+          target.sync_supervisees(supervisorRecord(full), false, full, 's1606e' + how).then(function() { done = true; }, function() { done = true; });
+          waitsFor(function() { return done; });
+          runs(function() {
+            expect(state.started).toEqual([]);
+            expect(warnings).toEqual([]);
+            if(how === 'cancel') { expect(!!(progress.revocation && progress.revocation.failed)).toEqual(true); } // a canceled sync settles nothing
+            target.set('sync_progress', null);
+          });
+        });
+      });
+    });
+
+    // The root sync reads the full list and hands it to step 4; when it cannot be read, step 4 gets the record's
+    // list and the sync counts a supervisee failure, so Sync Details does not say "without errors".
+    function rootSyncWithCaseload(answerList) {
+      var state = {done: false, lists: []};
+      primeSuperviseeSyncHarness();
+      stubSuperviseeWarnings([]);
+      stubStoreUrl(function(url) { return RSVP.resolve({url: url}); });
+      var full = caseload(12);
+      stubOnPersistence('sync_supervisees', function(user, force, list) {
+        state.lists.push((list || user.get('supervisees') || []).map(function(s) { return s.id; }));
+        return RSVP.resolve([]);
+      });
+      var finish = boardRevocation.finish_sync;
+      stub(boardRevocation, 'finish_sync', function(persist) {
+        var snap = (persist.get('sync_progress') || {}).supervisee_snapshot;
+        state.decided_with = snap ? {complete: snap.complete, ids: snap.list.map(function(s) { return s.id; })} : null;
+        return finish.apply(this, arguments);
+      });
+      chainPersistenceAjax(function(url) {
+        if(url.match(/^\/api\/v1\/users\/1340\/supervisees/)) {
+          return answerList ? RSVP.resolve({user: full, meta: {}}) : RSVP.reject({error: 'offline'});
+        }
+      });
+      queryLog.defineFixture({method: 'GET', type: 'user', id: '1340', response: RSVP.resolve({user: {
+        id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '145'}},
+        supervisees: full.slice(0, 10)
+      }})});
+      queryLog.defineFixture({method: 'GET', type: 'board', id: '145', response: RSVP.resolve({board: {
+        id: '145', image_url: 'http://example.com/board.png', permissions: {}, buttons: [], grid: {rows: 1, columns: 1, order: [[null]]}
+      }})});
+      persistence.sync(1340).then(function() { state.done = true; }, function() { state.done = true; });
+      state.full = full;
+      return state;
+    }
+    function fredCounters() {
+      var log = ((persistenceTarget() || persistence).get('sync_log') || []).filter(function(e) { return e.user_id === 'fred'; }).pop() || {};
+      return log.counters || {};
+    }
+
+    it("hands step 4 the full caseload read from the server", function() {
+      db_wait(function() {
+        var state = rootSyncWithCaseload(true);
+        waitsFor(function() { return state.done; });
+        runs(function() {
+          expect(state.lists).toEqual([state.full.map(function(s) { return s.id; })]);
+          expect(state.decided_with).toEqual({complete: true, ids: state.full.map(function(s) { return s.id; })}); // the revocation decision's list
+          expect(((fredCounters().failures || {}).supervisee) || 0).toEqual(0);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+        });
+      });
+    });
+
+    it("falls back to the record's list and counts a supervisee failure when the caseload cannot be read", function() {
+      db_wait(function() {
+        var state = rootSyncWithCaseload(false);
+        waitsFor(function() { return state.done; });
+        runs(function() {
+          expect(state.lists).toEqual([state.full.slice(0, 10).map(function(s) { return s.id; })]);
+          expect((fredCounters().failures || {}).supervisee).toEqual(1);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+        });
+      });
+    });
+  });
   // test_wrap hands this spec's retry loop its name and the LIVE result buffer (tests/helpers/jasmine.js
   // runWithRetries). A wrong `results` there (one that always returns [], say) would hide a hung attempt's discarded
   // global failure from scripts/ci-retry-gate.sh. This runs on the real retry path, inside this pool module.
@@ -9343,3 +9888,4 @@ function restoreSyncTestGlobals() {
   persistence.force_reload = null;
 }
 import { begin as begin_counters, finish as counters_finish } from '../../utils/sync_counters'; // item 0.1
+import { wake_parked } from '../../utils/board_retry'; // what the drawer's Try now calls (P18 batch download test)
