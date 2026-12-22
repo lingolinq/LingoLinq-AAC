@@ -7570,11 +7570,14 @@ describe("persistence-sync", function() {
           state.in_flight++;
           state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
           var promise = new RSVP.Promise(function(resolve) { chunk.resolve = resolve; });
-          if(opts.auto) { setTimeout(function() { answer_chunk(chunk); }, 50); }
+          if(opts.auto || (opts.auto_upto && state.chunks.length <= opts.auto_upto)) { setTimeout(function() { answer_chunk(chunk); }, 50); } // opts.auto_upto: only the first n chunks answer by themselves
           return promise;
         }
       });
-      stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+      stubOnPersistence('find_changed', function() {
+        if(opts.hold_changed) { return new RSVP.Promise(function(resolve) { state.changed = state.changed || []; state.changed.push(function() { resolve([]); }); }); } // opts.hold_changed: each sync's changed-records step waits until state.changed[i]() releases it
+        return RSVP.resolve([]);
+      });
       var local_store = lingoLinqExtras.storage.store;
       state.release_saves = function() { var held = state.held; state.held = []; held.forEach(function(go) { go(); }); };
       stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
@@ -7864,8 +7867,8 @@ describe("persistence-sync", function() {
         waitsFor(function() { return state.chunks.length === 1; }, 5000);
         runs(function() {
           var target = persistenceTarget() || persistence;
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the sign-out shows
           sign_out();
-          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null);
           waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000); // ends before the chunk answers
           runs(function() {
             state.answer(0);
@@ -7913,6 +7916,39 @@ describe("persistence-sync", function() {
                     endWholeSync();
                   });
                 });
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // The same person signs out after the walk, while one of the sync's later steps is still out (here its
+    // changed-records step), and signs back in. The old sync ends when that step answers, while the new sync is still
+    // running: it must not end the new sync or log itself (it used to null the new sync's progress and log
+    // "succeeded", moving the stamps).
+    it("stops a sync at sign-out whose later step answers during the same person's next sync", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, hold_changed: true});
+        var target = persistenceTarget() || persistence;
+        waitsFor(function() { var progress = target.get('sync_progress'); return (state.changed || []).length === 1 && !!(progress && progress.board_roots && progress.board_roots['1_145']); }, 15000);
+        runs(function() {
+          var old_sync_id = target.get('sync_progress.sync_id');
+          sign_out();
+          var next = { done: false }; var next_done = function() { next.done = true; };
+          persistence.sync(1340).then(next_done, next_done);
+          waitsFor(function() { return state.changed.length === 2 && target.get('sync_progress.root_user') == '1340' && target.get('sync_progress.sync_id') !== old_sync_id; }, 15000); // the next sync is running
+          runs(function() {
+            var next_sync_id = target.get('sync_progress.sync_id');
+            state.changed[0]();
+            waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one runs
+            runs(function() {
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length].join(' ');
+              state.changed[1]();
+              waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect([during, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null].join(' ')).toEqual('true 0 1 succeeded '); // while the next sync ran: its progress kept, nothing logged; then log entries, status, progress left
+                endWholeSync();
               });
             });
           });

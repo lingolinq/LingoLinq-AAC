@@ -2345,8 +2345,8 @@ var persistence = Service.extend({
           // store the list ids to settings.importantIds so they don't get expired
           // even after being offline for a long time. Also store lastSync somewhere
           // that's easy to get to (localStorage much?) for use in the interface.
-          persistence.important_ids = Utils.uniq(importantIds, function(i) { return i; });
-          _this_sync.store('settings', {ids: persistence.important_ids}, 'importantIds').then(function(r) {
+          if(!_this_sync.sync_signed_out(sync_id)) { persistence.important_ids = Utils.uniq(importantIds, function(i) { return i; }); } // a sync stopped at sign-out keeps nothing (stop_sync_for_sign_out)
+          (_this_sync.sync_signed_out(sync_id) ? RSVP.resolve() : _this_sync.store('settings', {ids: persistence.important_ids}, 'importantIds')).then(function(r) {
             _this_sync.refresh_after_eventual_stores();
             sync_resolve(sync_log);
           }, function() {
@@ -2371,7 +2371,7 @@ var persistence = Service.extend({
       // sequence needed to get from A to B
       var track_buttons = _this_sync.sync_buttons(synced_boards);
 
-      var complete_sync = track_buttons.then(function() { return _this_sync.await_sync_writes(user_id); }).then(function() { // the result waits for the boards' queued writes (await_sync_writes, last reopen below; #1341)
+      var complete_sync = track_buttons.then(function() { return _this_sync.sync_signed_out(sync_id) ? RSVP.resolve() : _this_sync.await_sync_writes(user_id); }).then(function() { // the result waits for the boards' queued writes (await_sync_writes, last reopen below; #1341)
         var last_sync = (new Date()).getTime() / 1000;
         if(_this_sync.get('sync_progress.root_user') == user_id && !_this_sync.sync_signed_out(sync_id) && !_this_sync.end_canceled_sync(sync_id, user_id, user_name, force, writes_before)) { // a sync stopped at sign-out records nothing (stop_sync_for_sign_out); a cancelled sync whose walk resolved ends as cancelled, before anything below moves the stamps or the clock
           var sync_stamps = _this_sync.get('sync_progress.sync_stamps'); var board_roots = _this_sync.get('sync_progress.board_roots') || {}; var answered = answered_refs(_this_sync.get('sync_progress')); // answered: boards the server really answered for (utils/sync_board_fallback.js note_answered); // which board each one was reached from, for Sync Details (utils/sync_rollup.js)
