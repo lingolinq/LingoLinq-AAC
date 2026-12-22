@@ -2950,17 +2950,21 @@ var persistence = Service.extend({
             }
             var ids_left = [].concat(need_fresh_ids);
             return new RSVP.Promise(function(batch_resolve, batch_reject) {
+              // One chunk at a time (P18): the next chunk is asked for once this chunk's boards are pushed, and the batch
+              // step ends only after the last chunk. The walk reads these boards from `lookups`, set below, so it need
+              // not wait for the saves; the sync's result already waits for them (track_eventual_write).
+              // Cancelled or replaced: the walk stops on the same check (board_lookup), so the batch step ends.
+              var batch_stopped = function() { return !_this_sync_boards.get('sync_progress') || _this_sync_boards.get('sync_progress.canceled') || (sync_id && sync_id !== true && sync_id != _this_sync_boards.get('sync_progress.sync_id')); };
+              register_parking(_this_sync_boards.get('sync_progress'), {wake: function() { if(batch_stopped()) { batch_resolve(res); } }}); // Cancel (cancel_sync sets canceled, then calls wake_parked, utils/board_retry.js) ends the batch step at once, not after the chunk in flight; the drawer's Try now also calls wake_parked and leaves a running batch alone
               var next_batch = function() {
+                if(batch_stopped()) { batch_resolve(res); return; }
                 if(ids_left.length > 0) {
                   var ids = ids_left.slice(0, 25);
                   ids_left = ids_left.slice(25);
-                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET'}).then(function(list) {
+                  _this_sync_boards.ajax("/api/v1/users/" + user.get('id') + "/boards?ids=" + ids.join(','), {type: 'GET', timeout: 30000, attempt: 3}).then(function(list) { if(batch_stopped()) { batch_resolve(res); return; } // an answer after Cancel or a newer sync is dropped, not pushed or saved; one try of up to 30 s: with no timeout of its own the call got 8 s and two 20 s retries (utils/extras.js:185-190, :362), and the server built each abandoned answer again; a failure falls back to the board walk below, which retries each board
                     if(_this_sync_boards.get('sync_progress')) {
                       _this_sync_boards.set('sync_progress.pre_visited', need_fresh_ids.length - ids_left.length);
                     }
-                    if(list.length === 0) {
-                      next_batch();
-                    } else {
                     list.forEach(function(board_json) {
                       var json_api = { data: {
                         id: board_json.id,
@@ -2971,18 +2975,14 @@ var persistence = Service.extend({
                       board_statuses.push({id: board_json.id, key: board_json.key, status: 'downloaded'}); if(boardRevocation.view_checked(fresh_revisions)) { note_answered(_this_sync_boards.get('sync_progress'), board_record); } counters_board_fetched(counters_token(_this_sync_boards), board_json.id); // fetched from the server this sync; counted for item 0.1 (utils/sync_counters.js; a reload is counted by the adapter, utils/persistence.js DSExtend)
                       lookups[board_json.id] = RSVP.resolve(board_record);
                       lookups[board_json.key] = lookups[board_json.id]
-                      track_eventual_write(_this_sync_boards, _this_sync_boards.store('board', board_json, board_json.key)).then(function(str) { // tracked: the sync's result waits for this save too (await_sync_writes; utils/sync_write_drain.js)
-                        next_batch(); // a written board is noted by the store's own hook (utils/sync_rollup.js note_board_written); this handler also runs on a failed write
-                      }, function(err) {
-                        next_batch();
-                      });
+                      track_eventual_write(_this_sync_boards, _this_sync_boards.store('board', board_json, board_json.key)); // tracked: the sync's result waits for this save (await_sync_writes; utils/sync_write_drain.js, which also handles a failed write); a written board is noted by the store's own hook (utils/sync_rollup.js note_board_written)
                     });
-                    }
+                    next_batch();
                   }, function(err) {
                     // On error, just stop trying to pre-batch and
                     // fall back to the old way
                     batch_resolve(res);
-                  });  
+                  }).then(null, function() { batch_resolve(res); }); // a throw while pushing this chunk's boards (the handler above) ends the batch step the same way; the walk fetches what is missing
                 } else {
                   batch_resolve(res);
                 }  
