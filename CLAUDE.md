@@ -52,7 +52,7 @@ everything else in this file.
    commit and is updated with each push, and before the PR is called ready each durable
    lesson is written as its own new file,
    `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date, for the same
-   gitignore reason). Never append a lesson to a shared file: when every PR appended to one monthly
+   gitignore reason). Never append a lesson to a shared learnings file: when every PR appended to one monthly
    file, each merge to develop made that file conflict in every other open PR (seven PRs on
    2026-12-19, most of them twice). Promotion into the curated file is the one exception: a
    reviewed edit that also rides in that PR when the reviewer agrees.

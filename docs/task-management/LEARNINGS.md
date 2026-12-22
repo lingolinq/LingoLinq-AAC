@@ -4,8 +4,7 @@ This is the curated set of durable lessons for LingoLinq-AAC, grouped by the sur
 Every historical entry, including the ones condensed here, lives verbatim in
 `learnings-archive/LEARNINGS-2026-01_to_2026-09.md`; grep that file by surface keyword (`scanner`,
 `attest`, `!important`, `i18n_generator`) when you need the full trace. Each new lesson is its own
-file, `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (one file per lesson, so PRs adding lessons
-never conflict), and is promoted here only by a reviewed PR.
+file, `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md`, and is promoted here only by a reviewed PR.
 
 Admission rule for an entry in this file:
 

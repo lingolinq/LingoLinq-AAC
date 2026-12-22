@@ -36,7 +36,7 @@ second wave) appended to the same end of the file again.
 - The existing monthly files (`2026-09.md` to `2026-12.md`) and the 2026-01 to 2026-09
   monolith stay where they are and are no longer appended to. Code comments that cite
   them keep resolving. An open PR that already appended to `2026-12.md` may keep that
-  entry.
+  entry. (Revised 2026-12-21: such a PR moves its entry out; see below.)
 - Rule text updated in `CLAUDE.md` (Rule #0 item 8), `.github/copilot-instructions.md`,
   `docs/task-management/README.md`, `docs/task-management/LEARNINGS.md` and
   `docs/task-management/learnings-archive/README.md`. (Revised 2026-12-21: `AGENTS.md` does
@@ -85,3 +85,21 @@ Round-2 adversarial review of `f81f8931f`: approve with conditions. Fixed:
 - F5: the closed note moved into the `2026-12.md` H1, so no line citation shifts.
 - F6/F7: "never append a lesson to a shared file" everywhere, promotion excepted in
   AGENTS.md and the Copilot file too.
+
+## 2026-12-22: round 3, full-PR adversarial review (requested by Traci)
+
+Traci asked for a third round because no adversarial review had read the whole PR
+after the round-2 fixes. Verdict on `5ead1e7b3`: approve with conditions. Fixed:
+- F1/F2: the move recipe now fetches develop first, reads the branch's own changes
+  from the diff (so in-place corrections, like open #1645's, are kept and reapplied),
+  and ends with a three-dot check that can fail. Tested in a throwaway worktree on a
+  PR that both corrected an existing entry and appended a new one: the final diff held
+  only the correction, all 124 develop headings stayed, both lessons moved, the link
+  resolved.
+- F3: the `LEARNINGS.md` header is back to its original line count, so its line
+  citations do not shift.
+- F4: the "may keep that entry" line above now carries a revision note.
+- F5: "cannot happen" and "never conflict" softened to "rarely": two same-day lessons
+  with the same slug still collide.
+- F6: "shared learnings file" everywhere, so the rule cannot be read as covering
+  other growing docs such as `docs/styling-recurring-problems.md`.
