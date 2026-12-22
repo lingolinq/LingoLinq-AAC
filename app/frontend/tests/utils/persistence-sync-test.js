@@ -7882,29 +7882,59 @@ describe("persistence-sync", function() {
 
     // Clearing sync_progress alone did not stop a sync whose user reload was still out: the step after it rebuilt
     // sync_progress without the sync's id, and the walk and its end ran as usual. The person who signs in next (here
-    // the same one again) syncs on their own, and the old sync, once its reload answers, touches nothing of theirs.
+    // the same one again) syncs on their own; the old sync's reload answers while that sync is downloading, and the
+    // old sync touches nothing of it (it used to take over its sync_progress, or end it and log it as its own).
     it("stops a sync at sign-out while its user reloads, and leaves the next sync alone", function() {
       db_wait(function() {
-        var state = syncInChunks({auto: true, hold_user: true});
+        var state = syncInChunks({hold_user: true});
         waitsFor(function() { return state.user_held; }, 5000);
         runs(function() {
           var target = persistenceTarget() || persistence;
           sign_out();
           var next = { done: false }; var next_done = function() { next.done = true; };
           persistence.sync(1340).then(next_done, next_done);
-          waitsFor(function() { return waitForSyncDoneAndSettled(next.done); }, 15000);
+          waitsFor(function() { return state.chunks.length === 1; }, 5000); // the next sync's first chunk is out
           runs(function() {
-            var after_next = [state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status')].join(' ');
+            var next_sync_id = target.get('sync_progress.sync_id');
             state.release_user();
-            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one downloads
             runs(function() {
-              var until = Date.now() + 300;
-              waitsFor(function() { return Date.now() >= until; });
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length].join(' ');
+              state.answer(0);
+              waitsFor(function() { return state.chunks.length === 2; }, 5000);
               runs(function() {
-                expect([after_next, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status')].join(' ')).toEqual('3 1 succeeded 3 1 succeeded'); // after the next sync: chunks, log entries, status; then the same once the old sync ended
-                endWholeSync();
+                state.answer(1);
+                waitsFor(function() { return state.chunks.length === 3; }, 5000);
+                runs(function() {
+                  state.answer(2);
+                  waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
+                  runs(function() {
+                    expect([during, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null, homeStatus()].join(' ')).toEqual('true 0 3 1 succeeded  downloaded'); // while the next sync ran: its progress kept, nothing logged; then chunks, log entries, status, progress left, home board
+                    endWholeSync();
+                  });
+                });
               });
             });
+          });
+        });
+      });
+    });
+
+    // A sync waiting for its queued device writes (await_sync_writes, up to 30 s) stops waiting at sign-out, as on
+    // Cancel (the drain stop).
+    it("stops a sync at sign-out while it waits for its device writes", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, hold_saves: true});
+        var target = persistenceTarget() || persistence;
+        waitsFor(function() { return !!target._sync_write_drain; }, 15000);
+        runs(function() {
+          sign_out();
+          waitsFor(function() { return state.done; }, 3000); // well inside the 30 s the drain would wait
+          runs(function() {
+            expect([state.done, (target.get('sync_log') || []).length].join(' ')).toEqual('true 0');
+            state.release_saves();
+            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
+            runs(function() { endWholeSync(); });
           });
         });
       });
