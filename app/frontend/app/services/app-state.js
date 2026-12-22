@@ -4203,8 +4203,8 @@ export default Service.extend({
         return false;
       }
     }
-    const sceneId = sceneCommand(obj.vocalization || button.vocalization);
-    if(sceneId && this.is_local_scene_activation()) { return this.activate_scene_button(button, sceneId); }
+    const sceneId = this.scene_activation_id(button, obj);
+    if(sceneId) { return this.activate_scene_button(button, sceneId); }
     if(this.get('speak_mode') && !modal.is_open()) {
       if(!buttonTracker.check('native_keyboard') && !buttonTracker.check('scanning_enabled')) {
         $(":focus").blur();
@@ -5531,8 +5531,14 @@ export default Service.extend({
     resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
   }),
 
-  is_local_scene_activation: function() {
-    return this.get('speak_mode') && (!this.get('pairing.partner') || !this.get('pairing.model'));
+  scene_activation_id: function(button, obj) {
+    const id = sceneCommand(obj.vocalization || button.vocalization);
+    if(!id || !this.get('speak_mode') || (this.get('pairing.partner') && this.get('pairing.model'))) { return null; }
+    if(!this.get('feature_flags.visual_scenes') && (button.load_board || button.url || button.apps || button.integration)) {
+      obj.vocalization = obj.label;
+      return null;
+    }
+    return id;
   },
   activate_scene_button: function(button, sceneId) {
     if(button.empty || Button.coerce_level_value('link_disabled', button.link_disabled)) { return false; }

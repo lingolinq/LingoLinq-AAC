@@ -8705,7 +8705,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
 
       // Folder navigation — intercept for board-detail routing
       var load_board = _get(_action_src, 'load_board');
-      if(load_board && !_get(_action_src, 'link_disabled') && !sceneCommand(_get(_action_src, 'vocalization'))) {
+      if(load_board && !_get(_action_src, 'link_disabled') && !(this.get('app_state.feature_flags.visual_scenes') && sceneCommand(_get(_action_src, 'vocalization')))) {
         // Board lock: folder navigation is a board-to-board exit.
         if(_this.board_lock_blocks_exit()) { return; }
         // "Also speak & add to the vocalization box" (add_to_vocalization/add_vocalization)
