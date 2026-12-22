@@ -923,9 +923,11 @@ module Uploader
     file.binmode
     file.write response.body
     file.close
-    OBF::Utils.load_zip(file.path) do |zipper|
-      Progress.as_percent(0.2, 1.0) do
-        block.call(zipper)
+    ImportLimits.during_import do
+      OBF::Utils.load_zip(file.path) do |zipper|
+        Progress.as_percent(0.2, 1.0) do
+          block.call(zipper)
+        end
       end
     end
     file.unlink
@@ -993,11 +995,9 @@ module Uploader
     !!res
   end
 
-  # Remote path for a JSON bundle the user uploaded via from_json_bundle presign
-  # (imports/boards/{global_id}/bundle-*.json), or nil if the URL is not allowed.
-  def self.import_bundle_remote_path(user_global_id, url)
-    return nil if user_global_id.blank? || url.blank?
-
+  # The key a URL names in the uploads bucket (or its CDN), with the host stripped. A URL on any other
+  # host comes back unchanged, so it cannot match an `imports/...` key pattern.
+  def self.uploads_remote_path(url)
     path = url.to_s
     if ENV['UPLOADS_S3_BUCKET'].present?
       bucket = Regexp.escape(ENV['UPLOADS_S3_BUCKET'].to_s.strip)
@@ -1008,8 +1008,15 @@ module Uploader
       cdn = Regexp.escape(ENV['UPLOADS_S3_CDN'].to_s.sub(%r{/+\z}, ''))
       path = path.sub(%r{\A#{cdn}/}, '')
     end
-    path = path.sub(%r{\A/+}, '')
+    path.sub(%r{\A/+}, '')
+  end
 
+  # Remote path for a JSON bundle the user uploaded via from_json_bundle presign
+  # (imports/boards/{global_id}/bundle-*.json), or nil if the URL is not allowed.
+  def self.import_bundle_remote_path(user_global_id, url)
+    return nil if user_global_id.blank? || url.blank?
+
+    path = uploads_remote_path(url)
     gid = Regexp.escape(user_global_id.to_s)
     return path if path.match?(%r{\Aimports/boards/#{gid}/bundle-[\w-]+\.json\z}i)
 
@@ -1020,6 +1027,19 @@ module Uploader
     return false unless url.to_s.start_with?('https://')
 
     import_bundle_remote_path(user_global_id, url).present?
+  end
+
+  # The upload keys Api::BoardsController#import and Api::SoundsController#import hand out when
+  # called without a url (imports/{boards,sounds}/{global_id}/upload-{nonce}.{ext}).
+  IMPORT_UPLOAD_EXTENSIONS = { boards: 'obf|obz', sounds: 'zip' }.freeze
+
+  # True only for an https URL naming this user's own board or sound import upload.
+  def self.valid_import_upload_url?(url, user_global_id, kind)
+    exts = IMPORT_UPLOAD_EXTENSIONS[kind]
+    return false unless exts && user_global_id.present? && url.to_s.start_with?('https://')
+
+    gid = Regexp.escape(user_global_id.to_s)
+    uploads_remote_path(url).match?(%r{\Aimports/#{kind}/#{gid}/upload-[\w-]+\.(?:#{exts})\z}i)
   end
   
   def self.lessonpix_credentials(opts)

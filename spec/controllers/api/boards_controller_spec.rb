@@ -2763,14 +2763,36 @@ describe Api::BoardsController, :type => :controller do
       assert_missing_token
     end
     
-    it "should schedule processing for url" do
+    # Changed 2026-12-22 with Traci's approval: import now accepts only the importer's own upload
+    # URL (the one the no-url branch below hands out), like from_json_bundle.
+    it "should schedule processing for the importer's own upload url" do
       token_user
+      uploads_bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      url = "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/#{@user.global_id}/upload-abc123.obz"
       p = Progress.create
-      expect(Progress).to receive(:schedule).with(Board, :import, @user.global_id, 'http://www.example.com/file.obf', {}, for_user: @user).and_return(p)
-      post :import, params: {:url => 'http://www.example.com/file.obf'}
+      expect(Progress).to receive(:schedule).with(Board, :import, @user.global_id, url, {}, for_user: @user).and_return(p)
+      post :import, params: {:url => url}
       expect(response).to be_successful
       json = JSON.parse(response.body)
       expect(json['progress']['id']).to eq(p.global_id)
+    end
+
+    it "should refuse a url outside the importer's own uploads" do
+      token_user
+      uploads_bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      expect(Progress).not_to receive(:schedule)
+      [
+        'http://www.example.com/file.obf',
+        'https://www.example.com/file.obz',
+        "https://www.example.com/imports/boards/#{@user.global_id}/upload-abc123.obz",
+        "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/1_999/upload-abc123.obz",
+        "https://#{uploads_bucket}.s3.amazonaws.com/imports/sounds/#{@user.global_id}/upload-abc123.zip",
+        "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/#{@user.global_id}/bundle-abc123.json"
+      ].each do |url|
+        post :import, params: {:url => url}
+        expect(response.status).to eq(400), url
+        expect(JSON.parse(response.body)['error']).to eq('invalid import URL')
+      end
     end
     
     it "should return import upload parameters for no url" do
