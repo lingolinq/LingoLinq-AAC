@@ -20,7 +20,7 @@ export default Component.extend({
   feedback_type: '',
   reaction: '',
   general_feedback: '',
-  workflow_context: '',
+  recordingPanelOpen: false, // "Record screen" opens the recording panel (showRecordingPanel)
   device_context: '',
   name: '',
   email: '',
@@ -71,7 +71,8 @@ export default Component.extend({
     this.onChooseReaction = function(id) { send('chooseReaction', id); };
     this.onToggleFeedbackTypeDropdown = function() { send('toggleFeedbackTypeDropdown'); };
     this.onSelectFeedbackType = function(id) { send('selectFeedbackType', id); };
-    this.onClearFieldErrorDetails = function() { send('clearFieldError', 'details'); };
+    this.onChooseAttachment = function() { send('chooseAttachment'); };
+    this.onToggleRecordingPanel = function() { send('toggleRecordingPanel'); };
     this.onAttachmentDragEnter = function(event) { send('attachmentDragEnter', event); };
     this.onAttachmentDragOver = function(event) { send('attachmentDragOver', event); };
     this.onAttachmentDragLeave = function(event) { send('attachmentDragLeave', event); };
@@ -86,8 +87,7 @@ export default Component.extend({
 
   clearAllErrors() {
     this.set('errors', {
-      reaction: false,
-      details: false,
+      empty: false,
       recording: false
     });
   },
@@ -100,12 +100,12 @@ export default Component.extend({
     this.set('errors', Object.assign({}, this.get('errors') || {}, { [field]: false }));
   },
 
-  hasAnyError: computed('errors', function() {
+  hasAnyError: computed('errors', 'showEmptyError', function() {
     const e = this.get('errors');
     if (!e) {
       return false;
     }
-    return !!(e.reaction || e.details || e.recording);
+    return !!(this.get('showEmptyError') || e.recording);
   }),
 
   prompt_user: computed('appState.sessionUser', function() {
@@ -499,10 +499,10 @@ export default Component.extend({
     return u.substring(0, userBudget - ellipsis.length) + ellipsis + sep + auto;
   },
 
+  showEmptyError: computed('errors', 'hasAnyFeedback', function() { // the empty-form message goes once anything is added
+    return !!((this.get('errors') || {}).empty && !this.get('hasAnyFeedback'));
+  }),
   actions: {
-    clearFieldError(field) {
-      this.clearError(field);
-    },
     updateFeedbackType(id) {
       this.set('feedback_type', id);
     },
@@ -515,7 +515,10 @@ export default Component.extend({
     },
     chooseReaction(id) {
       this.set('reaction', id);
-      this.clearError('reaction');
+    },
+    chooseAttachment() { // "Add screenshot" opens the hidden file picker (beta-feedback-form.hbs)
+      const input = document.getElementById('beta_feedback_attachments');
+      if (input) { input.click(); }
     },
     toggleRecordingConsent(event) {
       var checked = !!(event && event.target && event.target.checked);
@@ -628,19 +631,16 @@ export default Component.extend({
         }
       };
 
-      if (!this.get('reaction')) {
-        mark('reaction', 'beta_reaction');
-      }
-      const detail = (this.get('general_feedback') || '').trim();
-      if (detail.length < 10) {
-        mark('details', 'beta_general');
+      // No field is required, but a form with no feedback at all is not sent (a name and email alone are not feedback).
+      if (!this.get('hasAnyFeedback')) {
+        mark('empty', 'beta_general');
       }
       if ((this.get('recordingBlob') || this.get('isRecording')) && !this.get('recordingConsent')) {
         mark('recording', 'beta_recording_consent');
       }
 
       if (this.get('hasAnyError')) {
-        modal.error(i18n.t('beta_feedback_validation_banner', "Please review the highlighted fields below and fix any issues before sending."));
+        modal.error(this.get('showEmptyError') ? i18n.t('beta_feedback_validation_empty', "Add a few words, a face or a screenshot before sending.") : i18n.t('beta_feedback_validation_banner', "Please review the highlighted fields below and fix any issues before sending."));
         scheduleOnce('afterRender', this, function() {
           const el = firstFieldId && document.getElementById(firstFieldId);
           if (el) {
@@ -670,7 +670,6 @@ export default Component.extend({
         feedback_type: this.get('feedback_type') || 'other',
         severity: this._severityForReaction(reaction),
         reaction: reaction,
-        workflow_context: this.get('workflow_context'),
         general_feedback: feedbackText,
         request_virtual_meeting: this.get('requestVirtualMeeting'),
         device_context: deviceContext,
@@ -698,10 +697,11 @@ export default Component.extend({
       }).then(function() {
         _this.set('disabled', false);
         _this.clearAllErrors();
+        var keepPanel = _this.get('showRecordingPanel'); // read before the reset below clears the clip
         _this.get('recording').reset();
         _this.setProperties({
           general_feedback: '',
-          workflow_context: '',
+          recordingPanelOpen: keepPanel, // kept through "Sent", so nothing above Send collapses as it is clicked (KAN-258)
           feedback_type: '',
           reaction: '',
           requestVirtualMeeting: false,
@@ -725,6 +725,8 @@ export default Component.extend({
         const onSuccess = _this.get('onSubmitSuccess');
         if (onSuccess) {
           _this._confirmSent(onSuccess); // the drawer says "Sent" before it closes (KAN-258)
+        } else {
+          _this.set('recordingPanelOpen', false);
         }
       }, function(xhr) {
         _this.set('error', true);
@@ -746,6 +748,9 @@ export default Component.extend({
         }
         modal.error(detail);
       });
+    },
+    toggleRecordingPanel() {
+      this.toggleProperty('recordingPanelOpen');
     }
   },
 
@@ -757,6 +762,7 @@ export default Component.extend({
 
   _confirmSent(onSuccess) {
     if (this.get('isOpen') === false) { // closed while sending: nobody sees "Sent", and a later close could shut it once reopened
+      this.set('recordingPanelOpen', false);
       onSuccess();
       return;
     }
@@ -766,7 +772,7 @@ export default Component.extend({
       this._sentTimer = null;
       sentWaiter.endAsync(waiting);
       if (this.isDestroyed || this.isDestroying) { return; }
-      this.set('sentConfirmation', false); // the drawer is hidden, not destroyed: its next opening starts fresh
+      this.setProperties({ sentConfirmation: false, recordingPanelOpen: false }); // the drawer is hidden, not destroyed: its next opening starts fresh
       onSuccess();
     }, this.get('sentConfirmationMs')) };
   },
@@ -778,13 +784,25 @@ export default Component.extend({
     return this.get('disabled') ? 'sending' : 'idle';
   }),
 
+  // Any one of these is feedback worth sending; a name and email alone are not (submit_feedback refuses with errors.empty).
+  hasAnyFeedback: computed('reaction', 'general_feedback', 'feedback_type', 'screenshotData', 'recordingBlob', 'recordingUrl', 'isRecording', 'requestVirtualMeeting', function() {
+    return !!(this.get('reaction') || (this.get('general_feedback') || '').trim() || this.get('feedback_type') || this.get('screenshotData') ||
+      this.get('recordingBlob') || this.get('recordingUrl') || this.get('isRecording') || this.get('requestVirtualMeeting'));
+  }),
+
+  // The recording panel opens with "Record screen", and stays shown while there is a recording, a clip or a recording error.
+  showRecordingPanel: computed('recordingPanelOpen', 'isRecording', 'recordingBlob', 'recordingUrl', 'errors', 'recordingError', function() {
+    return !!(this.get('recordingPanelOpen') || this.get('isRecording') || this.get('recordingBlob') || this.get('recordingUrl') ||
+      (this.get('errors') || {}).recording || this.get('recordingError'));
+  }),
+
   // The drawer is hidden, not destroyed, and passes whether it is open (@isOpen, templates/application.hbs). However it
   // was closed (Hide, the chevron, the drawer tab), a close still pending would shut it again once it is reopened, so
   // closing it ends the confirmation (_confirmSent starts none while it is closed). The modal and the page pass no @isOpen: closing them destroys the form.
   didUpdateAttrs() {
     this._super(...arguments);
     if (this.get('isOpen') === false && this._stopSentTimer()) {
-      this.set('sentConfirmation', false);
+      this.setProperties({ sentConfirmation: false, recordingPanelOpen: false });
     }
   },
 

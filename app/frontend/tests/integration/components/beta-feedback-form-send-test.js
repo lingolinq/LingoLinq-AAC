@@ -129,6 +129,29 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.false(sendButton(this.element).disabled);
   });
 
+  // The recording panel shows while a clip is attached. Sending clears the clip; if the panel went with it, everything
+  // above Send would collapse in the moment it says "Sent" (KAN-258: nothing moves as Send is clicked).
+  test('the recording panel stays while it says Sent, and is closed when the drawer next opens', async function(assert) {
+    var context = this;
+    this.set('open', true);
+    this.set('onSubmitSuccess', function() { context.set('open', false); }); // as the drawer's caller does
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    var clip = new Blob(['clip'], { type: 'video/webm' });
+    recording.setProperties({ recordingBlob: clip, recordingUrl: window.URL.createObjectURL(clip), recordingUploadId: '9', recordingUploadToken: 'tok', recordingConsent: true });
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} @isOpen={{this.open}} @reaction="great" @sentConfirmationMs={{300}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
+    var element = this.element;
+    assert.dom('[data-test-recording-panel]').exists('shown while the clip is attached');
+
+    var clicking = click(sendButton(element));
+    await waitUntil(function() { return sendLabel(element) === labels.sent(); }, { timeout: 2000 });
+    assert.dom('[data-test-recording-panel]').exists('still shown while it says Sent');
+    await clicking;
+
+    this.set('open', true);
+    await settled();
+    assert.dom('[data-test-recording-panel]').doesNotExist('closed when the drawer opens again');
+  });
+
   // The drawer is hidden, not destroyed, so a close still pending when it was closed some other way (Hide, the
   // chevron, the drawer tab: each just clears the open flag) shut it again once it was reopened.
   test('closing the drawer while it says Sent ends the confirmation', async function(assert) {
@@ -183,20 +206,15 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     this.set('onSubmitSuccess', function() { context.set('open', false); }); // as the drawer's caller does
     await render(hbs`<BetaFeedbackPanel @isDrawer={{true}} @isOpen={{this.open}} @onSubmitSuccess={{this.onSubmitSuccess}} />`);
     await click('.la-beta-feedback__reaction-btn--green'); // "Great"
-    // The second box first: a second box bound to the main box's text would then show the main text (adversarial review).
-    await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
     await fillIn('#beta_general', 'This is long enough to send.');
-    assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, 'Trying Speak Mode.', 'each box shows its own text');
     await click(sendButton(this.element));
     assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
     assert.strictEqual(this.messages[0].general_feedback, 'This is long enough to send.', 'with the main box text');
-    assert.strictEqual(this.messages[0].workflow_context, 'Trying Speak Mode.', 'and the "What were you trying to do?" text');
     assert.false(context.get('open'), 'the drawer closed');
 
     context.set('open', true);
     await settled();
     assert.strictEqual(this.element.querySelector('#beta_general').value, '', 'the main box is empty');
-    assert.strictEqual(this.element.querySelector('#beta_workflow_context').value, '', 'the "What were you trying to do?" box is empty');
   });
 
   // Clearing the boxes after a send now reaches the screen, so text typed while the send was running would be erased
@@ -211,11 +229,9 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     var clicking = click(sendButton(element));
     await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
     assert.true(element.querySelector('#beta_general').readOnly, 'the main box is read-only');
-    assert.true(element.querySelector('#beta_workflow_context').readOnly, 'so is the "What were you trying to do?" box');
     answer.resolve({});
     await clicking;
     assert.false(element.querySelector('#beta_general').readOnly, 'they can be typed in again after the send');
-    assert.false(element.querySelector('#beta_workflow_context').readOnly);
   });
 
   // A failed send keeps the text and unlocks the boxes, so the person can change it and send again (review of #1566).
@@ -226,15 +242,78 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     var element = this.element;
     await click('.la-beta-feedback__reaction-btn--green'); // "Great"
     await fillIn('#beta_general', 'This is long enough to send.');
-    await fillIn('#beta_workflow_context', 'Trying Speak Mode.');
     var clicking = click(sendButton(element));
     await waitUntil(function() { return sendLabel(element) === labels.sending(); }, { timeout: 2000 });
     answer.reject({ error: 'test failure' });
     await clicking;
     await waitUntil(function() { return sendLabel(element) === labels.send(); }, { timeout: 2000 });
     assert.false(element.querySelector('#beta_general').readOnly, 'the main box can be typed in again');
-    assert.false(element.querySelector('#beta_workflow_context').readOnly, 'so can the "What were you trying to do?" box');
     assert.strictEqual(element.querySelector('#beta_general').value, 'This is long enough to send.', 'the main box keeps its text');
-    assert.strictEqual(element.querySelector('#beta_workflow_context').value, 'Trying Speak Mode.', 'the second box keeps its text');
+  });
+
+  // Redesign (2026-12-21): no field is required. Any one piece of feedback is enough to send; a form with none is not sent.
+  var emptyMessage = function() { return i18n.t('beta_feedback_validation_empty', "Add a few words, a face or a screenshot before sending."); };
+
+  test('an empty form is not sent and says what to add', async function(assert) {
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await click(sendButton(this.element));
+
+    assert.deepEqual(this.sent, [], 'nothing was sent');
+    assert.dom('[data-test-validation-banner]').hasText(emptyMessage());
+    assert.strictEqual(document.activeElement, this.element.querySelector('#beta_general'), 'the text box has focus');
+  });
+
+  test('the empty-form message goes away once something is added', async function(assert) {
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await click(sendButton(this.element));
+    assert.dom('[data-test-validation-banner]').exists();
+
+    await click('.la-beta-feedback__reaction-btn--yellow'); // "Okay"
+    assert.dom('[data-test-validation-banner]').doesNotExist();
+  });
+
+  test('only a face is enough to send', async function(assert) {
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await click(sendButton(this.element));
+
+    assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.strictEqual(this.messages[0].reaction, 'great');
+    assert.strictEqual(this.messages[0].subject, i18n.t('beta_feedback_default_subject', "Beta feedback"), 'with the default subject');
+    assert.strictEqual(this.messages[0].feedback_type, 'other', 'and the "other" area the server accepts');
+  });
+
+  test('a few characters of text are enough to send', async function(assert) {
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await fillIn('#beta_general', 'ok');
+    await click(sendButton(this.element));
+
+    assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.strictEqual(this.messages[0].general_feedback, 'ok');
+    assert.strictEqual(this.messages[0].reaction, '', 'no face was needed');
+    assert.false('workflow_context' in this.messages[0], 'the removed second box is not sent');
+  });
+
+  test('only the video-call checkbox is enough to send', async function(assert) {
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await click('#beta_request_meeting');
+    await click(sendButton(this.element));
+
+    assert.deepEqual(this.sent, ['/api/v1/messages'], 'the feedback was sent');
+    assert.true(this.messages[0].request_virtual_meeting);
+  });
+
+  test('a clip attached without consent is still not sent', async function(assert) {
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    var clip = new Blob(['clip'], { type: 'video/webm' });
+    recording.setProperties({ recordingBlob: clip, recordingUrl: window.URL.createObjectURL(clip), recordingSize: 4, recordingConsent: false });
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    await click('.la-beta-feedback__reaction-btn--green'); // "Great"
+    await fillIn('#beta_general', 'This is long enough to send.');
+    await click(sendButton(this.element));
+
+    assert.deepEqual(this.sent, [], 'nothing was sent or uploaded');
+    assert.dom('[data-test-validation-banner]').hasText(i18n.t('beta_feedback_validation_banner', "Please review the highlighted fields below and fix any issues before sending."));
+    assert.dom('#beta_recording_consent').exists('the consent checkbox is shown');
   });
 });

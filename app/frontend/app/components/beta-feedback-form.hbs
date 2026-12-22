@@ -1,27 +1,27 @@
 <form class="la-contact-form la-support-form md-support-form" {{on "submit" this.onSubmitFeedback}} {{on "paste" this.onScreenshotPaste}} novalidate>
   {{#if this.hasAnyError}}
-    <div class="la-beta-feedback__validation-banner" role="alert">
-      {{t "Please review the highlighted fields below and fix any issues before sending." key="beta_feedback_validation_banner"}}
+    <div class="la-beta-feedback__validation-banner" role="alert" data-test-validation-banner>
+      {{#if this.showEmptyError}}
+        {{t "Add a few words, a face or a screenshot before sending." key="beta_feedback_validation_empty"}}
+      {{else}}
+        {{t "Please review the highlighted fields below and fix any issues before sending." key="beta_feedback_validation_banner"}}
+      {{/if}}
     </div>
   {{/if}}
   {{#if this.prompt_user}}
-    <div class="la-contact-form__row">
-      <label for="beta_name" class="la-contact-form__label">{{t "Name" key="name"}}</label>
-      <input value={{this.name}} class="la-contact-input" id="beta_name" placeholder={{t "Your Name" key="your_name"}} maxlength="255" {{on "input" (set-field this "name")}} />
-    </div>
-    <div class="la-contact-form__row">
-      <label for="beta_email" class="la-contact-form__label">{{t "Email" key="email"}}</label>
-      <input value={{this.email}} class="la-contact-input" id="beta_email" type="email" placeholder="you@example.com" maxlength="254" {{on "input" (set-field this "email")}} />
+    <div class="la-beta-feedback__contact-rows">
+      <div class="la-contact-form__row">
+        <label for="beta_name" class="la-contact-form__label">{{t "Name" key="name"}}</label>
+        <input value={{this.name}} class="la-contact-input" id="beta_name" placeholder={{t "Your Name" key="your_name"}} maxlength="255" {{on "input" (set-field this "name")}} />
+      </div>
+      <div class="la-contact-form__row">
+        <label for="beta_email" class="la-contact-form__label">{{t "Email" key="email"}}</label>
+        <input value={{this.email}} class="la-contact-input" id="beta_email" type="email" placeholder="you@example.com" maxlength="254" {{on "input" (set-field this "email")}} />
+      </div>
     </div>
   {{/if}}
-  <div class="la-contact-form__row la-beta-feedback__meeting-row">
-    <label class="la-beta-feedback__meeting-label">
-      <input type="checkbox" checked={{this.requestVirtualMeeting}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
-      <span>{{t "I'd like to request a virtual meeting with the team to discuss my feedback." key="beta_feedback_virtual_meeting_label"}}</span>
-    </label>
-  </div>
-  <fieldset class="la-contact-form__row la-beta-feedback__reaction-row {{if this.errors.reaction "la-contact-form__row--error"}}" id="beta_reaction">
-    <legend class="la-contact-form__label">{{t "How did this beta session feel?" key="beta_feedback_reaction_label"}}</legend>
+  <fieldset class="la-contact-form__row la-beta-feedback__reaction-row" id="beta_reaction">
+    <legend class="la-contact-form__label">{{t "How did it go?" key="beta_feedback_reaction_label_short"}}</legend>
     <div class="la-beta-feedback__reaction-options">
       {{#each this.reactionOptions as |opt|}}
         <button type="button" class="la-beta-feedback__reaction-btn la-beta-feedback__reaction-btn--{{opt.tone}} {{if (is-equal this.reaction opt.id) "la-beta-feedback__reaction-btn--selected"}}" {{on "click" (fn this.onChooseReaction opt.id)}} aria-pressed={{if (is-equal this.reaction opt.id) "true" "false"}}>
@@ -53,12 +53,13 @@
         </button>
       {{/each}}
     </div>
-    {{#if this.errors.reaction}}
-      <p class="la-contact-form__field-error" id="beta_reaction_error">{{t "Please choose how this beta session felt." key="beta_feedback_validation_reaction"}}</p>
-    {{/if}}
   </fieldset>
   <div class="la-contact-form__row">
-    <label for="beta_feedback_type" class="la-contact-form__label">{{t "What area is this about? (optional)" key="beta_feedback_area_label"}}</label>
+    <label for="beta_general" class="la-contact-form__label">{{t "What happened?" key="beta_feedback_main_label_short"}}</label>
+    <textarea class="la-contact-input la-contact-input--textarea" id="beta_general" placeholder={{t "What you were trying to do, and what went wrong or worked well." key="beta_feedback_main_placeholder_short"}} rows={{3}} maxlength="20000" value={{this.general_feedback}} readonly={{this.disabled}} {{on "input" (set-field this "general_feedback")}}></textarea>
+  </div>
+  <div class="la-contact-form__row la-beta-feedback__area-row">
+    <label for="beta_feedback_type" class="la-contact-form__label">{{t "Area" key="beta_feedback_area_label_short"}}</label>
     <div class="md-dropdown {{if this.feedbackTypeOpen 'md-dropdown--open'}}">
       <button type="button"
         id="beta_feedback_type"
@@ -89,34 +90,26 @@
       {{/if}}
     </div>
   </div>
-  <div class="la-contact-form__row {{if this.errors.details "la-contact-form__row--error"}}">
-    <label for="beta_general" class="la-contact-form__label">{{t "What happened, or what would you like us to know?" key="beta_feedback_main_prompt_label"}}</label>
-    <textarea class={{if this.errors.details "la-contact-input la-contact-input--textarea la-contact-input--invalid" "la-contact-input la-contact-input--textarea"}} id="beta_general" placeholder={{t "Tell us what you tried, what felt confusing, or what worked well." key="beta_feedback_main_prompt_placeholder"}} rows={{5}} maxlength="20000" aria-invalid={{if this.errors.details "true" "false"}} value={{this.general_feedback}} readonly={{this.disabled}} {{on "input" (set-field this "general_feedback")}} {{on "input" this.onClearFieldErrorDetails}}></textarea>
-    {{#if this.errors.details}}
-      <p class="la-contact-form__field-error" id="beta_details_error">{{t "Please add at least a few words about what happened." key="beta_feedback_validation_details_simple"}}</p>
-    {{/if}}
-  </div>
-  <div class="la-contact-form__row">
-    <label for="beta_workflow_context" class="la-contact-form__label">{{t "What were you trying to do? (optional)" key="beta_feedback_workflow_label"}}</label>
-    <textarea class="la-contact-input la-contact-input--textarea" id="beta_workflow_context" placeholder={{t "For example, building a board, trying Speak Mode, or reviewing a report." key="beta_feedback_workflow_placeholder"}} rows={{3}} maxlength="10000" value={{this.workflow_context}} readonly={{this.disabled}} {{on "input" (set-field this "workflow_context")}}></textarea>
-  </div>
-  <div class="la-contact-form__row">
-    <label for="beta_feedback_attachments" class="la-contact-form__label">{{t "Attachments (optional)" key="beta_feedback_attachments_label"}}</label>
-    <div
-      class="la-beta-feedback__dropzone {{if this.screenshotDragActive "la-beta-feedback__dropzone--active"}}"
-      tabindex="0"
-      role="region"
-      aria-label={{t "Drop an image or video file here or paste an image from the clipboard" key="beta_feedback_attachments_dropzone_aria"}}
-      {{on "dragenter" this.onAttachmentDragEnter}}
-      {{on "dragover" this.onAttachmentDragOver}}
-      {{on "dragleave" this.onAttachmentDragLeave}}
-      {{on "drop" this.onAttachmentDrop}}
-    >
-      <p class="la-beta-feedback__dropzone-hint">{{t "Drop a screenshot or video here, paste an image from the clipboard (when not typing in a field), or choose files." key="beta_feedback_attachments_dropzone_hint"}}</p>
-      <input type="file" multiple class="la-contact-input la-contact-input--file la-beta-feedback__file-input" id="beta_feedback_attachments" accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
+  {{!-- Files can also be dropped on this row, or an image pasted anywhere in the form (outside a text box). --}}
+  <div
+    class="la-contact-form__row la-beta-feedback__attachments {{if this.screenshotDragActive "la-beta-feedback__attachments--active"}}"
+    {{on "dragenter" this.onAttachmentDragEnter}}
+    {{on "dragover" this.onAttachmentDragOver}}
+    {{on "dragleave" this.onAttachmentDragLeave}}
+    {{on "drop" this.onAttachmentDrop}}
+  >
+    {{!-- The picker the "Add screenshot" button opens: hidden, and out of the tab order, because the button stands in for it. --}}
+    <input type="file" multiple class="sr-only" id="beta_feedback_attachments" tabindex="-1" aria-hidden="true" aria-label={{t "Add screenshot" key="beta_feedback_add_screenshot"}} accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
+    <div class="la-beta-feedback__attach-buttons">
+      <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-add-screenshot disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "click" this.onChooseAttachment}}>{{t "Add screenshot" key="beta_feedback_add_screenshot"}}</button>
+      {{#if this.recordingSupported}}
+        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>{{t "Record screen" key="beta_feedback_record_screen"}}</button>
+      {{/if}}
     </div>
-    <p class="la-contact-form__hint">{{t "Images should be PNG, JPG, GIF, or WebP, about 1.5 MB or smaller. Videos should be WebM, MP4, or MOV, up to 100 MB." key="beta_feedback_attachments_hint"}}</p>
-    <p class="la-contact-form__hint">{{t "Attachments may show personal or sensitive information—only attach what you are comfortable sharing." key="beta_feedback_attachments_sensitive_hint"}}</p>
+    <p class="la-contact-form__hint">{{t "Images up to 1.5 MB, videos up to 100 MB." key="beta_feedback_attachments_limits_hint"}}</p>
+    {{#unless this.recordingSupported}}
+      <p class="la-contact-form__hint">{{t "Screen recording is not supported in this browser. You can still submit text feedback or a screenshot." key="beta_feedback_recording_unsupported"}}</p>
+    {{/unless}}
     {{#if this.screenshotData}}
       <div class="la-beta-feedback__screenshot-preview">
         <img src={{this.screenshotData}} alt="" class="la-beta-feedback__screenshot-img" aria-hidden="true">
@@ -127,46 +120,55 @@
       <div class="la-beta-feedback__recording-preview">
         <video src={{this.recordingUrl}} controls class="la-beta-feedback__recording-video" aria-label={{t "Recorded feedback video" key="recorded_feedback_video"}}></video>
         <p class="la-contact-form__hint">{{t "Recording size: %{size}" key="beta_feedback_recording_size_label" size=this.recordingSizeLabel}}</p>
-        <p class="la-contact-form__hint">{{t "The recording is attached and will upload when you send beta feedback." key="beta_feedback_recording_upload_hint"}}</p>
         <button type="button" class="la-btn la-btn--ghost" disabled={{this.recordingUploading}} {{on "click" this.onClearRecording}}>{{t "Remove recording" key="beta_feedback_recording_remove"}}</button>
       </div>
     {{/if}}
   </div>
-  <div class="la-contact-form__row {{if this.errors.recording "la-contact-form__row--error"}}">
-    <label class="la-contact-form__label">{{t "Screen recording (optional)" key="beta_feedback_recording_label"}}</label>
-    <p class="la-contact-form__hint">{{t "Recordings can help us understand beta issues, but they may include personal or sensitive information. If your browser offers audio, choose a browser tab and share tab audio so Speak Mode sound can be heard. You can also allow microphone audio." key="beta_feedback_recording_sensitive_hint_audio"}}</p>
-    <label class="la-beta-feedback__consent" id="beta_recording_consent">
-      <input type="checkbox" checked={{this.recordingConsent}} {{on "change" this.onToggleRecordingConsent}} {{on "change" (set-field this "recordingConsent" "checkbox")}} />
-      <span>{{t "I am 13 or older, or I am a parent/guardian/authorized adult, and I consent to upload this recording with my beta feedback. I understand it may include personal or sensitive information, including browser audio or microphone audio if I allow it." key="beta_feedback_recording_consent_upload"}}</span>
-    </label>
-    {{#if this.errors.recording}}
-      <p class="la-contact-form__field-error">{{t "Please confirm consent before recording or submitting a recording." key="beta_feedback_recording_consent_error"}}</p>
-    {{/if}}
-    {{#if this.recordingSupported}}
-      <div class="la-beta-feedback__recording-actions">
-        {{#if this.isRecording}}
-          <button type="button" class="la-btn la-btn--ghost" {{on "click" this.onStopRecording}}>{{t "Stop recording" key="beta_feedback_recording_stop"}}</button>
-          <span class="la-beta-feedback__recording-status" aria-live="polite">{{t "Recording..." key="beta_feedback_recording_in_progress"}}</span>
-        {{else}}
-          <button type="button" class="la-btn la-btn--ghost" disabled={{this.recordingStartDisabled}} {{on "click" this.onStartRecording}}>{{t "Start screen recording" key="beta_feedback_recording_start"}}</button>
+  {{!-- Shown once "Record screen" is clicked, and whenever there is a recording, a clip or a recording error to show. --}}
+  {{#if this.showRecordingPanel}}
+    <div class="la-contact-form__row la-beta-feedback__recording-panel {{if this.errors.recording "la-contact-form__row--error"}}" data-test-recording-panel>
+      <p class="la-contact-form__hint">{{t "Recordings can help us understand beta issues, but they may include personal or sensitive information. If your browser offers audio, choose a browser tab and share tab audio so Speak Mode sound can be heard. You can also allow microphone audio." key="beta_feedback_recording_sensitive_hint_audio"}}</p>
+      <label class="la-beta-feedback__consent" id="beta_recording_consent">
+        <input type="checkbox" checked={{this.recordingConsent}} {{on "change" this.onToggleRecordingConsent}} {{on "change" (set-field this "recordingConsent" "checkbox")}} />
+        <span>{{t "I am 13 or older, or I am a parent/guardian/authorized adult, and I consent to upload this recording with my beta feedback. I understand it may include personal or sensitive information, including browser audio or microphone audio if I allow it." key="beta_feedback_recording_consent_upload"}}</span>
+      </label>
+      {{#if this.errors.recording}}
+        <p class="la-contact-form__field-error">{{t "Please confirm consent before recording or submitting a recording." key="beta_feedback_recording_consent_error"}}</p>
+      {{/if}}
+      {{#if this.recordingSupported}}
+        <div class="la-beta-feedback__recording-actions">
+          {{#if this.isRecording}}
+            <button type="button" class="la-btn la-btn--ghost" {{on "click" this.onStopRecording}}>{{t "Stop recording" key="beta_feedback_recording_stop"}}</button>
+            <span class="la-beta-feedback__recording-status" aria-live="polite">{{t "Recording..." key="beta_feedback_recording_in_progress"}}</span>
+          {{else}}
+            <button type="button" class="la-btn la-btn--ghost" disabled={{this.recordingStartDisabled}} {{on "click" this.onStartRecording}}>{{t "Start screen recording" key="beta_feedback_recording_start"}}</button>
+          {{/if}}
+        </div>
+        {{#if this.recordingBrowserSoundHint}}
+          <p class="la-contact-form__hint" role="status">{{this.recordingBrowserSoundHint}}</p>
         {{/if}}
-      </div>
-      {{#if this.recordingBrowserSoundHint}}
-        <p class="la-contact-form__hint" role="status">{{this.recordingBrowserSoundHint}}</p>
+        {{!-- Announced here and shown on the Send button: a visible line here pushed Send down as it was clicked (KAN-258). --}}
+        <p class="sr-only" aria-live="polite">{{#if this.recordingUploading}}{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}{{/if}}</p>
+        {{#if this.recordingError}}
+          <p class="la-contact-form__field-error" role="alert">{{this.recordingError}}</p>
+        {{/if}}
       {{/if}}
-      {{!-- Announced here and shown on the Send button: a visible line here pushed Send down as it was clicked (KAN-258). --}}
-      <p class="sr-only" aria-live="polite">{{#if this.recordingUploading}}{{t "Uploading recording..." key="beta_feedback_recording_uploading"}}{{/if}}</p>
-      {{#if this.recordingError}}
-        <p class="la-contact-form__field-error" role="alert">{{this.recordingError}}</p>
-      {{/if}}
-    {{else}}
-      <p class="la-contact-form__hint">{{t "Screen recording is not supported in this browser. You can still submit text feedback or a screenshot." key="beta_feedback_recording_unsupported"}}</p>
-    {{/if}}
+    </div>
+  {{/if}}
+  <div class="la-contact-form__row la-beta-feedback__meeting-row">
+    <label class="la-beta-feedback__meeting-label">
+      <input type="checkbox" id="beta_request_meeting" checked={{this.requestVirtualMeeting}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
+      <span>{{t "I'd like a video call about this" key="beta_feedback_video_call_label"}}</span>
+    </label>
   </div>
   {{#if this.error}}
     <p class="la-support-form-error">{{t "Submission failed, please try again" key="ticket_failed"}}</p>
   {{/if}}
-  <p class="la-contact-form__hint la-beta-feedback__submit-context-note">{{t "When you send your feedback, we'll add a few details about your device and the page you were on (viewport, time zone, app route, path, and online status). This helps us figure out what was happening on your end." key="beta_feedback_device_auto_hint"}}</p>
+  <div class="la-beta-feedback__notes">
+    <p class="la-contact-form__hint">{{t "Please leave out private details. Screenshots and recordings may show them." key="beta_feedback_privacy_note_short"}}</p>
+    {{!-- What _buildAutoDeviceContextSummary adds: viewport size, time zone, route and path, online status. --}}
+    <p class="la-contact-form__hint">{{t "We also send your screen size, time zone, current page and whether you're online." key="beta_feedback_device_auto_hint_short"}}</p>
+  </div>
   <div class="la-contact-form__actions la-support-form__actions md-support-form__actions la-beta-feedback__actions">
     {{#if this.onCancel}}
       <button type="button" class="la-btn la-btn--ghost" data-test-hide-button {{on "click" this.onCancel}}>

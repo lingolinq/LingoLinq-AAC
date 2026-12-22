@@ -28518,6 +28518,9 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 /* Beta feedback form, on its page and in its drawer: Hide/Cancel first, Send last, right-aligned */
 .la-beta-feedback__actions {
   justify-content: flex-end;
+  /* Send is the last thing in a scroll box (the drawer): room below it for its focus ring, and so a fractional
+     form height cannot leave its bottom edge just past the furthest the box scrolls. */
+  padding-bottom: 4px;
 }
 /* Send's labels share one grid cell, so the button is as wide as the longest in every state and never wraps
    differently when its label changes (beta-feedback-form.hbs). Hidden labels have no accessible name. */
@@ -28566,52 +28569,6 @@ body.md-ds-active .app-navbar__beta-feedback-link {
     transform: translateY(0);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   }
-}
-
-/* Beta feedback form (same wrapper as support) */
-.la-wrapper--support .la-support-form.md-support-form {
-  position: relative;
-}
-.la-wrapper--support .la-beta-feedback__screenshot-preview {
-  margin-top: 0.75rem;
-}
-.la-wrapper--support .la-beta-feedback__screenshot-img {
-  max-width: 100%;
-  max-height: 220px;
-  border-radius: 8px;
-  border: 1px solid rgba($brand-charcoal-dark, 0.15);
-  display: block;
-}
-.la-wrapper--support .la-beta-feedback__clear-shot {
-  margin-top: 0.5rem;
-}
-
-.la-wrapper--support .la-beta-feedback__dropzone {
-  border: 2px dashed rgba($brand-charcoal-dark, 0.28);
-  border-radius: 12px;
-  padding: 1rem 1.25rem;
-  margin-bottom: 0.5rem;
-  min-height: 5.5rem;
-  background: rgba(255, 255, 255, 0.45);
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-.la-wrapper--support .la-beta-feedback__dropzone:focus-visible {
-  @include focus-ring;
-}
-.la-wrapper--support .la-beta-feedback__dropzone--active {
-  border-color: rgba($brand-charcoal-blue, 0.55);
-  background: rgba(70, 95, 120, 0.08);
-  box-shadow: inset 0 0 0 1px rgba($brand-charcoal-blue, 0.12);
-}
-.la-wrapper--support .la-beta-feedback__dropzone-hint {
-  font-size: 14px;
-  line-height: 1.45;
-  color: $brand-charcoal-dark;
-  margin: 0 0 0.75rem 0;
-}
-.la-wrapper--support .la-beta-feedback__file-input {
-  width: 100%;
-  max-width: 100%;
 }
 
 /* Honeypot row: off-screen, not keyboard-focusable in normal tab order.
@@ -87308,13 +87265,6 @@ blockquote small {
   text-align: center;
   padding: 0 0 1.5rem;
 }
-.beta-feedback-panel__privacy-note {
-  max-width: 720px;
-  margin: 0.75rem auto 0;
-  font-size: 1rem;
-  line-height: 1.5;
-  color: $brand-charcoal-dark;
-}
 .beta-feedback-panel__close {
   position: absolute;
   top: 0;
@@ -87537,7 +87487,7 @@ blockquote small {
      tab pill that now sits at the bottom edge. */
   border-radius: 20px 20px 0 0;
   border-top: 0;
-  padding: 1.5rem 1.5rem 5.5rem;
+  padding: 1rem 1.5rem 5.5rem;
 }
 .beta-feedback-drawer--speak.beta-feedback-drawer--hidden {
   /* Tuck below the viewport instead of above. */
@@ -87579,7 +87529,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   border-top: var(--safe-top) solid #fff; /* the status bar; a border, so content scrolls away below it */
   background: #fff;
   box-shadow: 0 24px 70px rgba($brand-blue-black, 0.22), 0 8px 28px rgba($brand-blue-black, 0.12);
-  padding: 5.5rem 1.5rem 1.5rem;
+  padding: 1rem 1.5rem;
 }
 .beta-feedback-drawer--hidden {
   transform: translateY(calc(-100% - 18px));
@@ -87603,12 +87553,9 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   line-height: 1.08;
   letter-spacing: -0.025em;
   margin: 0;
-  text-align: center;
-  font-size: 35px;
-  @media (max-width: 1366px) { font-size: 27px; }
-  @media (max-width: 1200px) { font-size: 24px; }
-  @media (max-width: 1024px) { font-size: 20px; }
-  @media (max-width: 480px)  { font-size: 17px; }
+  text-align: left;
+  font-size: 22px;
+  @media (max-width: 480px)  { font-size: 20px; }
 }
 .beta-feedback-panel--drawer .beta-feedback-panel__title .hero-gradient {
   font-size: 1em;
@@ -87622,32 +87569,39 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 .la-wrapper--support .la-support-form.md-support-form {
   position: relative;
 }
+/* One row of three at every width: the face beside its label, 48px tall. */
 .la-wrapper--support .la-beta-feedback__reaction-options,
 .beta-feedback-drawer .la-beta-feedback__reaction-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 .la-wrapper--support .la-beta-feedback__reaction-btn,
 .beta-feedback-drawer .la-beta-feedback__reaction-btn {
-  min-height: 5.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.375rem 0.5rem;
   border: 2px solid rgba($brand-blue-black, 0.12);
-  border-radius: 16px;
+  border-radius: 14px;
   background: #fff;
   color: $brand-charcoal-dark;
-  font-size: 1rem;
+  font-size: 15px; /* not 1rem: the app's root font size is 10px */
   font-weight: 700;
 }
-.la-wrapper--support .la-beta-feedback__reaction-btn--selected,
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--selected {
+.la-wrapper--support .la-beta-feedback__reaction-btn--selected {
   border-color: $brand-charcoal-blue;
   box-shadow: 0 0 0 3px rgba($brand-charcoal-blue, 0.14);
 }
 .la-beta-feedback__reaction-face {
   display: block;
-  width: 34px;
-  height: 34px;
-  margin: 0 auto 0.4rem;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
 }
 .la-beta-feedback__reaction-face--neutral {
   color: #a16207;
@@ -87672,80 +87626,97 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   fill: currentColor;
   stroke: none;
 }
-.la-wrapper--support .la-contact-input--file {
-  padding: 0.5rem 0.75rem;
+/* Signed-out Name and Email: side by side where there is room. */
+.la-beta-feedback__contact-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem 0.75rem;
+}
+.la-beta-feedback__area-row {
+  flex-direction: row;
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.la-beta-feedback__area-row > .la-contact-form__label {
+  flex: none;
+}
+.la-beta-feedback__area-row > .md-dropdown {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* Add screenshot / Record screen. The row is also where files are dropped. */
+.la-beta-feedback__attachments {
+  border-radius: 12px;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.la-beta-feedback__attachments--active {
+  background: rgba($brand-teal, 0.10);
+  box-shadow: 0 0 0 2px rgba($brand-teal, 0.55);
+}
+.la-beta-feedback__attach-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.la-beta-feedback__attach-btn {
+  min-height: 44px;
+  padding: 0.5rem 1.125rem;
+  border: 1px solid rgba($brand-charcoal-blue, 0.18);
+  border-radius: 999px;
+  background: #fff;
+  color: $indigo;
   font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba($brand-blue-black, 0.06);
+}
+.la-beta-feedback__attach-btn:hover:not(:disabled) {
+  background: rgba($brand-teal, 0.08);
+  border-color: rgba($brand-teal, 0.45);
 }
 .la-wrapper--support .la-beta-feedback__screenshot-preview,
 .beta-feedback-drawer .la-beta-feedback__screenshot-preview {
-  margin-top: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 .la-wrapper--support .la-beta-feedback__screenshot-img,
 .beta-feedback-drawer .la-beta-feedback__screenshot-img {
-  max-width: 100%;
-  max-height: 220px;
+  max-width: 120px;
+  max-height: 64px;
   border-radius: 8px;
   border: 1px solid rgba($brand-charcoal-dark, 0.15);
   display: block;
 }
 .la-wrapper--support .la-beta-feedback__clear-shot,
 .beta-feedback-drawer .la-beta-feedback__clear-shot {
-  margin-top: 0.5rem;
+  margin: 0;
 }
-
-.la-wrapper--support .la-beta-feedback__dropzone,
-.beta-feedback-drawer .la-beta-feedback__dropzone {
-  border: 2px dashed rgba($brand-charcoal-dark, 0.28);
+/* Opened by Record screen (showRecordingPanel in beta-feedback-form.js). */
+.la-beta-feedback__recording-panel {
+  padding: 0.75rem;
+  border: 1px solid rgba($brand-blue-black, 0.08);
   border-radius: 12px;
-  padding: 1rem 1.25rem;
-  margin-bottom: 0.5rem;
-  min-height: 5.5rem;
-  background: rgba(255, 255, 255, 0.45);
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
-.la-wrapper--support .la-beta-feedback__dropzone:focus-visible,
-.beta-feedback-drawer .la-beta-feedback__dropzone:focus-visible {
-  @include focus-ring;
-}
-.la-wrapper--support .la-beta-feedback__dropzone--active,
-.beta-feedback-drawer .la-beta-feedback__dropzone--active {
-  border-color: rgba($brand-charcoal-blue, 0.55);
-  background: rgba(70, 95, 120, 0.08);
-  box-shadow: inset 0 0 0 1px rgba($brand-charcoal-blue, 0.12);
-}
-.la-wrapper--support .la-beta-feedback__dropzone-hint,
-.beta-feedback-drawer .la-beta-feedback__dropzone-hint {
-  font-size: 14px;
-  line-height: 1.45;
-  color: $brand-charcoal-dark;
-  margin: 0 0 0.75rem 0;
-}
-.la-wrapper--support .la-beta-feedback__file-input,
-.beta-feedback-drawer .la-beta-feedback__file-input {
-  width: 100%;
-  max-width: 100%;
+.la-beta-feedback__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
 }
 
-/* ─── Beta-feedback drawer: modern form polish ───────────────────────────
-   Brings the drawer's form chrome in line with the rest of the redesigned
-   surface — generous spacing, refined inputs, custom-arrow dropdown,
-   readable label hierarchy, and a 14px floor on every text size. */
+/* ─── Beta-feedback drawer: form ──────────────────────────────────────────
+   Compact so the whole form fits on one screen from about 600px tall: plain
+   rows (no cards), tight spacing, and a 14px floor on every text size. */
 .beta-feedback-drawer .la-contact-form {
-  gap: 1.25rem;
+  gap: 0.5rem;
 }
-/* Each form row becomes a soft, sectioned card — gives every labeled
-   group its own visual lane and prevents the hints below dropzones /
-   consent blocks from feeling like loose floating copy. */
+/* Rows are spaced by the form's gap alone (.md-support-form adds 14px below each). */
 .beta-feedback-drawer .la-contact-form__row {
-  gap: 0.625rem;
-  padding: 1.25rem 1.25rem 1.25rem;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba($brand-blue-black, 0.07);
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgba($brand-blue-black, 0.03);
+  margin-bottom: 0;
 }
 .beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row {
-  border: 1px solid rgba($brand-blue-black, 0.07);
+  margin: 0;
+  padding: 0;
+  border: 0;
   min-width: 0;
 }
 /* Float the legend so it flows as a normal block inside the card instead of
@@ -87755,7 +87726,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   float: left;
   width: 100%;
   padding: 0;
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.25rem;
   border: none;
   border-bottom: none;
   background: transparent;
@@ -87767,16 +87738,20 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   border-color: rgba(220, 38, 38, 0.4);
   background: rgba(254, 242, 242, 0.6);
 }
-.beta-feedback-drawer .la-contact-form__label {
+.beta-feedback-drawer .la-contact-form__label,
+.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row .la-contact-form__label {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   color: $indigo;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
+  margin-bottom: 0.125rem;
+  padding: 0;
 }
 .beta-feedback-drawer .la-contact-form__hint {
+  margin: 0;
   font-size: 14px;
-  line-height: 1.5;
-  color: $brand-charcoal-dark;
+  line-height: 1.4;
+  color: rgba($brand-charcoal-dark, 0.78);
 }
 .beta-feedback-drawer .la-contact-input {
   padding: 10px 14px;
@@ -87794,7 +87769,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   background: #fff;
 }
 .beta-feedback-drawer .la-contact-input--textarea {
-  min-height: 110px;
+  min-height: 0; /* rows="3" sets the height */
   line-height: 1.5;
   resize: vertical;
 }
@@ -87810,7 +87785,8 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 10px 14px;
+  min-height: 44px;
+  padding: 8px 14px;
   font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
   font-size: 15px;
   font-weight: 500;
@@ -87933,23 +87909,23 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   font-weight: 600;
 }
 
-/* Action row — modernize spacing and primary CTA prominence. */
+/* Action row: Hide/Cancel and Send, under a hairline. */
 .beta-feedback-drawer .la-contact-form__actions {
-  margin-top: 0.75rem;
+  margin-top: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba($brand-blue-black, 0.06);
   gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
 }
 .beta-feedback-drawer .la-contact-form__actions .la-btn {
   min-height: 44px;
   padding: 10px 22px;
   font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   border-radius: 999px;
-}
-
-/* Submit-context note: nudge spacing so the device-summary line breathes. */
-.beta-feedback-drawer .la-beta-feedback__submit-context-note {
-  margin-top: 0.25rem;
-  margin-bottom: 0.25rem;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
 }
 
 /* Validation banner inside the drawer — match the modern card chrome. */
@@ -87960,8 +87936,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   background: rgba(254, 243, 199, 0.95);
   border: 1px solid rgba(217, 119, 6, 0.35);
   border-radius: 12px;
-  padding: 0.75rem 1rem;
-  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
 }
 .beta-feedback-drawer .la-contact-form__field-error {
   font-size: 14px;
@@ -87970,34 +87945,14 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   margin: 0.375rem 0 0;
 }
 
-/* ─── Beta-feedback drawer: hero polish ────────────────────────────────
-   The shared landing styles ship a 24px intro + 16px privacy note. In the
-   compact drawer surface that pairing reads as "huge + tiny." Right-size
-   both and tighten the spacing so the title, divider, intro, and privacy
-   note read as a coherent header block. */
-.beta-feedback-drawer .beta-feedback-panel__header {
-  padding-bottom: 1.75rem;
-}
-.beta-feedback-drawer .beta-feedback-panel__hero .la-section-eyebrow-badge,
-.beta-feedback-drawer .beta-feedback-panel__hero .la-hero-title-wrap {
-  transform: translateX(0.5rem);
-}
-.beta-feedback-drawer .la-pricing-hero-subtitle.beta-feedback-panel__intro {
-  font-size: 16px;
-  line-height: 1.55;
-  margin-top: 1rem;
-  max-width: 600px;
-  letter-spacing: 0;
-}
-.beta-feedback-drawer .beta-feedback-panel__privacy-note {
-  font-size: 14px;
-  line-height: 1.5;
-  margin: 0;
+/* ─── Drawer and modal header: one line, the title left and the close
+   button (absolute, top right) beside it. ─── */
+.beta-feedback-panel--drawer .beta-feedback-panel__header {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 3.5rem 0.5rem 0;
   text-align: left;
-  color: rgba($brand-charcoal-dark, 0.85);
-}
-.beta-feedback-drawer .la-about-hero-separator {
-  margin: 1.25rem auto;
 }
 
 /* Checklist intro — replaces the long-form intro paragraph with a scannable
@@ -88016,28 +87971,6 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
     0 12px 28px rgba($brand-blue-black, 0.10),
     0 4px 10px rgba($brand-blue-black, 0.06);
   text-align: left;
-}
-/* Privacy note nested at the bottom of the checklist — tighter spacing,
-   no card-on-card stacking, matches the checklist's internal width. */
-.beta-feedback-panel__checklist .beta-feedback-panel__info-pill {
-  margin: 1rem 0 0;
-  padding: 0.625rem 0.875rem;
-  background: rgba($brand-blue-black, 0.04);
-  border: 1px solid rgba($brand-blue-black, 0.06);
-  border-radius: 12px;
-  box-shadow: none;
-  max-width: 100%;
-}
-.beta-feedback-panel__checklist .beta-feedback-panel__info-pill-icon {
-  width: 26px;
-  height: 26px;
-  background: rgba($brand-blue-black, 0.08);
-  color: rgba($brand-charcoal-dark, 0.85);
-}
-.beta-feedback-panel__checklist .beta-feedback-panel__privacy-note {
-  font-size: 14px;
-  line-height: 1.45;
-  color: rgba($brand-charcoal-dark, 0.78);
 }
 .beta-feedback-panel__checklist-items {
   list-style: none;
@@ -88077,58 +88010,14 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: block;
 }
 
-/* Info pill — wraps the privacy note with a soft tinted card and lock icon
-   so the warning reads as a discrete section rather than loose body text. */
-.beta-feedback-panel__info-pill {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  max-width: 600px;
-  margin: 1.25rem auto 0;
-  padding: 0.75rem 1rem;
-  background: linear-gradient(180deg, rgba($brand-teal, 0.06), rgba($brand-teal, 0.10));
-  border: 1px solid rgba($brand-teal, 0.22);
-  border-radius: 14px;
-  text-align: left;
-  box-shadow: 0 1px 3px rgba($brand-blue-black, 0.04);
-}
-.beta-feedback-panel__info-pill-icon {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba($brand-teal, 0.18);
-  color: #0d5c5f;
-  margin-top: 1px;
-}
-.beta-feedback-panel__info-pill-icon svg {
-  display: block;
-}
-
 /* ─── Beta-feedback drawer: reaction tiles ─────────────────────────────
    Polished pill-cards with smooth hover lift, tone-specific tinted
    borders, and a clear selected state. */
-.beta-feedback-drawer .la-beta-feedback__reaction-options {
-  gap: 0.85rem;
-  margin-top: 0.25rem;
-}
 .beta-feedback-drawer .la-beta-feedback__reaction-btn {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-height: 6rem;
-  padding: 1rem 0.75rem;
   border: 1.5px solid rgba($brand-blue-black, 0.10);
-  border-radius: 18px;
   background: rgba(255, 255, 255, 0.92);
   color: $indigo;
-  font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
@@ -88194,184 +88083,13 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   background: linear-gradient(180deg, rgba(185, 28, 28, 0.12), rgba(185, 28, 28, 0.18));
   box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.18), 0 8px 22px rgba($brand-blue-black, 0.10);
 }
-/* Reaction face icons — keep crisp at the larger button size. */
-.beta-feedback-drawer .la-beta-feedback__reaction-face {
-  width: 38px;
-  height: 38px;
-  margin: 0 0 0.15rem;
-}
-
-/* ─── Beta-feedback drawer: dropzone & recording polish ──────────────── */
-.beta-feedback-drawer .la-beta-feedback__dropzone {
-  border-radius: 14px;
-  padding: 1.25rem;
-  background: rgba(255, 255, 255, 0.6);
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-.beta-feedback-drawer .la-beta-feedback__dropzone:hover {
-  background: rgba(255, 255, 255, 0.85);
-  border-color: rgba($brand-charcoal-blue, 0.4);
-}
-.beta-feedback-drawer .la-beta-feedback__dropzone-hint {
-  font-size: 14px;
-  margin-bottom: 0.875rem;
-}
-.beta-feedback-drawer .la-beta-feedback__consent {
-  font-size: 14px;
-  line-height: 1.5;
-  padding: 0.75rem 1rem;
-  background: rgba($brand-teal, 0.05);
-  border: 1px solid rgba($brand-teal, 0.14);
-  border-radius: 12px;
-}
-.beta-feedback-drawer .la-beta-feedback__recording-actions {
-  margin-top: 0.875rem;
-  gap: 0.875rem;
-}
+/* ─── Beta-feedback drawer: recording ──────────────────────────────────── */
 .beta-feedback-drawer .la-beta-feedback__recording-status {
   font-size: 14px;
   font-weight: 600;
   color: $brand-charcoal-dark;
 }
 
-/* ─── Modern file input — replaces the bare native "Choose Files" chrome ─ */
-.beta-feedback-drawer .la-beta-feedback__file-input {
-  font-size: 14px;
-  color: $brand-charcoal-dark;
-  cursor: pointer;
-  padding: 0;
-  background: transparent;
-  border: none;
-}
-.beta-feedback-drawer .la-beta-feedback__file-input::file-selector-button {
-  appearance: none;
-  -webkit-appearance: none;
-  margin-right: 12px;
-  padding: 10px 18px;
-  border: 1px solid rgba($brand-charcoal-blue, 0.18);
-  border-radius: 999px;
-  background: #fff;
-  color: $indigo;
-  font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
-  box-shadow: 0 1px 3px rgba($brand-blue-black, 0.06);
-}
-.beta-feedback-drawer .la-beta-feedback__file-input::file-selector-button:hover {
-  background: rgba($brand-teal, 0.08);
-  border-color: rgba($brand-teal, 0.45);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba($brand-blue-black, 0.08);
-}
-
-/* ─── Dropzone: roomier, friendlier, with the file picker tucked inside ─ */
-.beta-feedback-drawer .la-beta-feedback__dropzone {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-height: 7rem;
-  padding: 1.5rem;
-  border-radius: 16px;
-  border-width: 2px;
-  border-color: rgba($brand-charcoal-blue, 0.22);
-  background: rgba($brand-teal, 0.03);
-}
-.beta-feedback-drawer .la-beta-feedback__dropzone-hint {
-  font-size: 14px;
-  line-height: 1.55;
-  color: rgba($brand-charcoal-dark, 0.85);
-  margin: 0;
-}
-.beta-feedback-drawer .la-beta-feedback__dropzone--active {
-  background: rgba($brand-teal, 0.10);
-  border-color: rgba($brand-teal, 0.55);
-  box-shadow: 0 0 0 4px rgba($brand-teal, 0.10);
-}
-
-/* ─── Hints inside section cards: subtle muted chips, not loose prose ── */
-.beta-feedback-drawer .la-contact-form__row .la-contact-form__hint {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin: 0;
-  padding: 0.75rem 1rem;
-  font-size: 14px;
-  line-height: 1.5;
-  color: rgba($brand-charcoal-dark, 0.78);
-  background: rgba($brand-blue-black, 0.035);
-  border-radius: 10px;
-}
-.beta-feedback-drawer .la-contact-form__row .la-contact-form__hint::before {
-  content: "";
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='8' x2='12' y2='12'/%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'/%3E%3C/svg%3E");
-  background-size: 16px;
-  background-repeat: no-repeat;
-}
-.beta-feedback-drawer .la-contact-form__row .la-contact-form__hint + .la-contact-form__hint {
-  margin-top: 0.5rem;
-}
-/* Section label: clearer hierarchy, sits above hints/inputs as a header. */
-.beta-feedback-drawer .la-contact-form__label,
-.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row .la-contact-form__label {
-  font-size: 15px;
-  font-weight: 700;
-  color: $indigo;
-  letter-spacing: 0.005em;
-  margin-bottom: 0.25rem;
-  padding: 0;
-}
-
-/* ─── Submit-context note: information card with an info badge ─────── */
-.beta-feedback-drawer .la-beta-feedback__submit-context-note {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin: 0.5rem 0 0;
-  padding: 0.875rem 1rem;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba($brand-teal, 0.05), rgba($brand-teal, 0.09));
-  border: 1px solid rgba($brand-teal, 0.22);
-  box-shadow: 0 1px 3px rgba($brand-blue-black, 0.04);
-  font-size: 14px;
-  line-height: 1.5;
-  color: rgba($brand-charcoal-dark, 0.92);
-}
-.beta-feedback-drawer .la-beta-feedback__submit-context-note::before {
-  content: "";
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background-color: rgba($brand-teal, 0.20);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230d5c5f' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='16' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12.01' y2='8'/%3E%3C/svg%3E");
-  background-size: 16px;
-  background-repeat: no-repeat;
-  background-position: center;
-}
-
-/* ─── Submit/Cancel actions: full-width primary, generous spacing ────── */
-.beta-feedback-drawer .la-contact-form__actions {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid rgba($brand-blue-black, 0.06);
-  gap: 14px;
-  align-items: center;
-}
-.beta-feedback-drawer .la-contact-form__actions .la-btn {
-  min-height: 48px;
-  padding: 12px 28px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  border-radius: 999px;
-  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
-}
 .beta-feedback-drawer .la-contact-form__actions .la-btn--primary {
   box-shadow: 0 6px 16px rgba($brand-charcoal-blue, 0.22);
 }
@@ -88380,12 +88098,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   box-shadow: 0 10px 22px rgba($brand-charcoal-blue, 0.28);
 }
 
-/* ─── Recording controls: pull primary action out of the consent block ─ */
-.beta-feedback-drawer .la-beta-feedback__recording-actions {
-  margin-top: 1rem;
-  gap: 1rem;
-  align-items: center;
-}
+/* ─── Recording controls ─────────────────────────────────────────────── */
 .beta-feedback-drawer .la-beta-feedback__recording-actions .la-btn {
   min-height: 44px;
   padding: 10px 20px;
@@ -88426,20 +88139,29 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: flex;
   align-items: flex-start;
   gap: 0.65rem;
-  font-size: 1rem;
+  font-size: 14px;
   line-height: 1.45;
 }
 .la-beta-feedback__recording-actions {
-  margin-top: 0.75rem;
   display: flex;
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
 }
 .la-beta-feedback__recording-preview {
-  margin-top: 0.9rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
 }
-.la-beta-feedback__recording-video,
+/* The form's preview is small, so the form still fits on one screen; the admin page shows it full width. */
+.la-beta-feedback__recording-video {
+  max-width: 100%;
+  max-height: 120px;
+  border-radius: 12px;
+  border: 1px solid rgba($brand-charcoal-dark, 0.15);
+  background: #000;
+}
 .la-beta-feedback-detail__recording {
   width: 100%;
   max-height: 360px;
@@ -88541,10 +88263,6 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
      the generic <=720 panel rule above resets padding to 1rem. */
   .beta-feedback-drawer--speak .beta-feedback-drawer__panel {
     padding: 1rem 1rem 5rem;
-  }
-  .la-wrapper--support .la-beta-feedback__reaction-options,
-  .beta-feedback-drawer .la-beta-feedback__reaction-options {
-    grid-template-columns: 1fr;
   }
 }
 
