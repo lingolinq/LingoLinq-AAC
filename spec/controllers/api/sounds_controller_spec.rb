@@ -366,7 +366,7 @@ describe Api::SoundsController, :type => :controller do
       [
         'http://www.example.com/sound.zip',
         'https://www.example.com/sound.zip',
-        "https://#{uploads_bucket}.s3.amazonaws.com/imports/sounds/1_999/upload-abc123.zip",
+        "https://#{uploads_bucket}.s3.amazonaws.com/imports/sounds/#{@user.global_id}0/upload-abc123.zip",
         "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/#{@user.global_id}/upload-abc123.obz"
       ].each do |url|
         post :import, params: {:url => url}

@@ -2785,7 +2785,7 @@ describe Api::BoardsController, :type => :controller do
         'http://www.example.com/file.obf',
         'https://www.example.com/file.obz',
         "https://www.example.com/imports/boards/#{@user.global_id}/upload-abc123.obz",
-        "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/1_999/upload-abc123.obz",
+        "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/#{@user.global_id}0/upload-abc123.obz",
         "https://#{uploads_bucket}.s3.amazonaws.com/imports/sounds/#{@user.global_id}/upload-abc123.zip",
         "https://#{uploads_bucket}.s3.amazonaws.com/imports/boards/#{@user.global_id}/bundle-abc123.json"
       ].each do |url|

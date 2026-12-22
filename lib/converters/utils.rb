@@ -130,6 +130,7 @@ module Converters::Utils
           end
           result = boards
         elsif url.match(/\.obf$/) || response.headers['Content-Type'] == 'application/obf'
+          ImportLimits.check_json_file!(file.path)
           board = Converters::LingoLinq.from_obf(file.path, {'user' => user, 'private_import' => true})
           result = [board]
         else

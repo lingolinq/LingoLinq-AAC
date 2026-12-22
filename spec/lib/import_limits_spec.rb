@@ -57,6 +57,7 @@ describe ImportLimits do
 
   it "counts every read, so reading the same entry again uses the budget again" do
     stub_const('ImportLimits::MAX_READ_BYTES', 1000)
+    stub_const('ImportLimits::MIN_READ_CHARGE', 1)
     path = write_zip(@dir, 'a.zip', [['part.txt', 'y' * 600]])
     reads = 0
     expect {
@@ -72,6 +73,7 @@ describe ImportLimits do
 
   it "charges read_as_data too" do
     stub_const('ImportLimits::MAX_READ_BYTES', 1000)
+    stub_const('ImportLimits::MIN_READ_CHARGE', 1)
     path = write_zip(@dir, 'a.zip', [['part.png', 'y' * 600]])
     expect {
       ImportLimits.during_import do
@@ -111,9 +113,66 @@ describe ImportLimits do
     expect(result['boards'].length).to be > 0
   end
 
+  it "charges at least MIN_READ_CHARGE per read, so many empty reads use up the budget" do
+    stub_const('ImportLimits::MAX_READ_BYTES', 100_000)
+    stub_const('ImportLimits::MIN_READ_CHARGE', 10_000)
+    path = write_zip(@dir, 'a.zip', [['empty.txt', '']])
+    reads = 0
+    expect {
+      ImportLimits.during_import do
+        OBF::Utils.load_zip(path) { |zipper| 20.times { zipper.read('empty.txt'); reads += 1 } }
+      end
+    }.to raise_error(Progress::ProgressError)
+    expect(reads).to eq(10)
+  end
+
+  it "refuses a board JSON entry over its own cap" do
+    stub_const('ImportLimits::MAX_JSON_ENTRY_BYTES', 500)
+    path = write_zip(@dir, 'a.obz', [['boards/1.obf', 'y' * 1000], ['images/a.png', 'y' * 1000]])
+    ImportLimits.during_import do
+      OBF::Utils.load_zip(path) { |zipper| expect(zipper.read('images/a.png').bytesize).to eq(1000) }
+    end
+    expect {
+      ImportLimits.during_import { OBF::Utils.load_zip(path) { |zipper| zipper.read('boards/1.obf') } }
+    }.to raise_error(Progress::ProgressError)
+  end
+
+  it "refuses board JSON over its total across the import" do
+    stub_const('ImportLimits::MAX_JSON_BYTES', 1500)
+    path = write_zip(@dir, 'a.obz', [['boards/1.obf', 'y' * 1000], ['boards/2.json', 'y' * 1000]])
+    expect {
+      ImportLimits.during_import do
+        OBF::Utils.load_zip(path) { |zipper| zipper.read('boards/1.obf'); zipper.read('boards/2.json') }
+      end
+    }.to raise_error(Progress::ProgressError)
+  end
+
+  it "refuses a board listing more buttons than the cap, and parses one at the cap" do
+    stub_const('ImportLimits::MAX_BOARD_ITEMS', 3)
+    board = OBF::Utils.obf_shell
+    board['buttons'] = (1..3).map { |i| { 'id' => i.to_s, 'label' => "b#{i}" } }
+    ImportLimits.during_import { expect(OBF::Utils.parse_obf(board.to_json)['buttons'].length).to eq(3) }
+    board['buttons'] << { 'id' => '4', 'label' => 'b4' }
+    expect { ImportLimits.during_import { OBF::Utils.parse_obf(board.to_json) } }.to raise_error(Progress::ProgressError)
+    expect(OBF::Utils.parse_obf(board.to_json)['buttons'].length).to eq(4)
+  end
+
   describe "board import" do
+    it "refuses a plain .obf download over the board cap before reading it" do
+      stub_const('ImportLimits::MAX_JSON_ENTRY_BYTES', 100)
+      board = OBF::Utils.obf_shell
+      board['id'] = '1'
+      board['name'] = 'Test Board ' + ('x' * 200)
+      res = OpenStruct.new(body: board.to_json, headers: { 'Content-Type' => 'application/obf' }, success?: true, code: 200)
+      expect(SafeHttp).to receive(:get).and_return(res)
+      expect(OBF::External).not_to receive(:from_obf)
+      expect {
+        Converters::Utils.remote_to_boards(User.create, 'https://example.com/board.obf')
+      }.to raise_error(Progress::ProgressError)
+    end
     it "stops an OBZ whose repeated image references exceed the read budget, before any board is made" do
       stub_const('ImportLimits::MAX_READ_BYTES', 10_000)
+      stub_const('ImportLimits::MIN_READ_CHARGE', 1)
       user = User.create
       path = obz_with_repeated_image(@dir, 2_000, 6)
       expect(SafeHttp).to receive(:get).and_return(obz_response(path))
