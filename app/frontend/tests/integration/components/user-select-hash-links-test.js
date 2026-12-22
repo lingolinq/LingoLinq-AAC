@@ -44,4 +44,32 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     await click(row);
     assert.deepEqual(prevented, [true], 'the row did not follow "#"');
   });
+
+  /* "ERROR LOADING USERS" (2026-12-22). The template tested `this.exta_users.errors` while the component sets
+   * `extra_users` to `{ error: true }`, so a failed load showed "No users available" instead. */
+  async function render_failed_load(context) {
+    stub(Utils, 'all_pages', function() { return RSVP.reject({ error: 'failed' }); });
+    var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
+    context.owner.unregister('service:app-state');
+    context.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
+    context.set('pick', function() {});
+    await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
+    await settled();
+    return Array.from(document.querySelectorAll('.dropdown-menu a[href="#"]')).find(function(a) { return a.textContent.indexOf('Error Loading Users') !== -1; });
+  }
+
+  test('a failed load shows "Error Loading Users", not "No users available"', async function(assert) {
+    var row = await render_failed_load(this);
+    var menu = document.querySelector('.dropdown-menu');
+    assert.ok(menu, 'the Other User menu is shown');
+    assert.ok(row, 'the error row is shown');
+    assert.notOk(menu && menu.textContent.indexOf('No users available') !== -1, 'the empty-list row is not shown');
+  });
+
+  test('clicking "Error Loading Users" does not follow "#"', async function(assert) {
+    var row = await render_failed_load(this);
+    assert.ok(row, 'the error row is shown');
+    if(row) { await click(row); }
+    assert.deepEqual(prevented, [true], 'the row did not follow "#"');
+  });
 });
