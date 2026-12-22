@@ -7,11 +7,11 @@ Everything else loads on demand:
 |---|---|---|
 | `app/frontend/CLAUDE.md` | you read files under `app/frontend/` | Ember commands, test-run discipline, 5.12 gotchas, frontend map |
 | `.claude/rules/testing-frontend.md` | touching frontend tests, e2e, `ci.yml` or `app/frontend/app/**` | the frontend testing standards: which test, isolation, deferred-work guards, running, CI |
-| `.claude/rules/compliance-docs.md` | touching `docs/legal/**` or `audit-reports/**` | register governance, attested-doc rules |
-| `.claude/rules/data-bearing-paths.md` | touching fixtures, seeds, cassettes, migrations, `db/language/` | the Tier 1 data boundary |
-| `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `scripts/gcp/` | Cloud Run facts |
+| `.claude/rules/compliance-docs.md` | every session (no `paths:`) | where the compliance records live (the private records repo at `LL_RECORDS_DIR`), the paired-PR rule, register governance |
+| `.claude/rules/data-bearing-paths.md` | touching fixtures, factories, seeds, cassettes, migrations, `db/language/`, `lib/tasks/` | the Tier 1 data boundary |
+| `.claude/rules/deploy.md` | touching the deploy workflow, Dockerfile, `config/environments/production.rb`, `config/initializers/resque.rb`, `scripts/gcp/` | Cloud Run facts |
 | `.claude/rules/github-pr.md` | every session (no `paths:`) | PR consent and credential rules for any route; the `gh` and fallback API routes |
-| `.claude/rules/testing.md` | touching `spec/**` or `.rspec` | no network in specs, test credentials, Redis state, clock-dependent examples |
+| `.claude/rules/testing.md` | touching `spec/**`, `.rspec`, `config/application.rb`, `.env.op.template` or `ci.yml` | no network in specs, test credentials, Redis state, clock-dependent examples |
 | `/fix-proposal` skill | before a fix or behaviour change in its required scope (Rule #0 item 12) | fact sheet, red test first, proposal review, falsification |
 | `/pr-preflight` skill | before opening or pushing to a PR | P1 to P6 checks and the PR body block |
 | `AGENTS.md`, `.github/copilot-instructions.md` | Codex and Copilot | the same rules in short form; change them in the same PR |
@@ -27,7 +27,7 @@ everything else in this file.
 1. **Diagnose before fixing; never guess.** Identify the root cause and verify it with
    evidence (read the real code paths end to end, inspect the real data, reproduce the
    behaviour). If you cannot verify the cause, say so and keep investigating.
-2. **Be thorough.** Trace the full path the bug travels, including shared code, the
+2. **Trace the whole path.** Follow the bug through shared code, the
    working and broken variants, and the data. A fix that addresses a symptom without
    explaining the verified cause is not acceptable.
 3. **Never break working functionality.** If a fix risks regressing anything, stop and
@@ -47,12 +47,17 @@ everything else in this file.
    log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the
    dash form is gitignored and never reaches a PR). Before starting, grep the curated
    `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
-   keywords and read the matching entries. On completion, append durable lessons to
-   `learnings-archive/YYYY-MM.md`; promotion into the curated file is a reviewed edit.
-9. **Spawn subagents when it makes the task more efficient; do not ask first.** Fan out
-   independent slices in one message with explicit file lists and the CONFIRMED versus
-   PLAUSIBLE labelling rule. A subagent's report is evidence to verify, not a verified
-   finding.
+   keywords and read the matching entries. The log and the lessons ship in the PR where
+   the work happened, never in a follow-up docs PR: the log is the branch's first commit and
+   is updated with each push, and the durable lessons are appended to
+   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
+   file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
+9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
+   independent slices (a wide multi-file investigation, unrelated modules); do work you
+   can finish in a handful of tool calls yourself, and do not use a subagent to re-check
+   your own work, unless a review is required or the user asks for one. Brief each one
+   once, in one message, with explicit file lists and the CONFIRMED versus PLAUSIBLE
+   labelling rule. A subagent's report is evidence to verify, not a verified finding.
 10. **Do not assert anything about a system you have not just checked.** "CI hits this
     too", "this is covered by specs", "that path is unused" are each cheap to verify;
     verify or say the claim is unverified. When a claim you made turns out wrong,
@@ -109,6 +114,9 @@ everything else in this file.
     people's personal data in code the PR touches, meeting the evidence bar in the
     `## Code Review Rules` section of `AGENTS.md`. A change should do one self-contained
     thing (Google's code review guide), so the fix ships without waiting on unrelated work.
+17. **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
+    shown by evidence. Never build a fix for a hypothetical case or open a low-priority
+    "what if" issue.
 
 ## Branching (mandatory before any code change)
 
@@ -163,6 +171,13 @@ data isolation between district accounts is mandatory.
   a shipped feature, or a bug fix restoring intended behaviour, needs no flag; do not
   raise the question for those.
 - **Deprecations:** never suppress or hide one; migrate to the recommended API.
+- **Freshness:** When an answer or change depends on how a library, framework, API, GitHub
+  Action, cloud service or AI model works now, search its official docs or changelog first,
+  without being asked, and say the URL and date checked. If you can't search, say it's
+  unverified.
+- **Docs vs code:** When these docs and the existing code disagree on a coding convention,
+  follow the existing code and list each mismatch in your final reply. When a legal,
+  compliance or security rule disagrees with the code, stop and ask.
 - **Refactors** never remove or change functionality. Preserve styling class names unless
   there is a clear need, and ask first.
 - **Security:** avoid the OWASP Top 10; use the `secure_serialize` concern for sensitive
@@ -177,9 +192,9 @@ data isolation between district accounts is mandatory.
   a local database). Test data is generated or obviously fake: `example.com` addresses,
   phone numbers from 555-0100 to 555-0199, names like "Test Student". The content scan in
   the `data-bearing-paths` check is the automated check; it sees shapes (emails, phone
-  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. This
-  rule is about what goes in, not a statement about what is there: Tier 1 handling of dev
-  and staging is unchanged.
+  numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
+  and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
+  was copied into them from prod. If you find real user data there, stop and tell Scot.
 - No em dashes in user-facing prose.
 
 ## Backend architecture
@@ -213,7 +228,7 @@ The frontend map, hotspots, and Ember gotchas are in `app/frontend/CLAUDE.md`.
 Setup, `foreman start`, scheduled rake tasks, and troubleshooting recipes are in `README.md`
 and `docs/CODE_INVESTIGATION.md`. `bin/fresh_start` (kill everything, reset, start) and
 `bin/kill_all` are documented only in their own headers.
-Required: PostgreSQL, Redis, Ruby 3.4.4 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
+Required: PostgreSQL, Redis, Ruby 3.4.13 (`.ruby-version`), Node 22 (`.nvmrc`, via nvm),
 ImageMagick, Ghostscript. Copy `.env.example` to `.env`; dev DB `lingolinq-development`,
 test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 `rake extras:desktop`.
@@ -232,6 +247,23 @@ test DB `lingolinq-test`. Deploy prep: `bin/deploy_prep`, `rake extras:mobile`,
 - Reconcile totals against a known-good baseline before claiming a delta.
 - **Standards** (which kind of test, isolation enforced by the leak check, e2e, CI gates):
   `.claude/rules/testing-frontend.md`; RSpec: `.claude/rules/testing.md`.
+
+## Optimization requests
+
+Use this process when the task explicitly asks for optimization or redesign.
+Keep routine fixes scoped to the verified cause.
+
+1. Define the user outcome, baseline workload, metric and quality floor. Treat
+   any stretch target (even 10x) as a hypothesis. Identify the limiting step.
+2. Compare a small fix with eliminating repeated work or changing the approach.
+   Check an established technique from another field when relevant. Explain
+   the tradeoffs and stay within the authorized scope.
+3. Test comparable inputs before and after. Preserve communication access,
+   motor patterns, offline recovery, privacy, security and required checks.
+   Reject gains that shift costs to users or skip safeguards.
+4. Report measurements with units, test conditions, regressions and limits.
+   Distinguish predictions from results. If blocked, give a reproducible test
+   and identify what remains unverified. Stop when evidence settles the choice.
 
 ## Before a PR
 
@@ -254,10 +286,13 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   section of `AGENTS.md`, which also holds the `Current stage:` line (the one place to
   change it). Only "fix before merge" findings (the app breaks, data is lost or mixed
   between accounts, a real security hole for current users, real personal-data exposure
-  shown by a reachable code path, or a change in the diff that breaks or bypasses one of
-  the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
+  shown by a reachable code path, a save that keeps the users row locked by doing slow work
+  or writing that row inside its transaction, or a change in the diff that breaks or
+  bypasses one of the safeguards `AGENTS.md` lists, at any stage) may be Critical or High. Other compliance,
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
+  Cosmetic findings that change no behaviour and that no app user sees are dropped, not
+  listed (`AGENTS.md`, "Drop, don't list").
 
 The `/review-pr` pass ships the diff to an external model on an account with no BAA, so run
 the PII pre-flight first and match the form to the argument: for a PR number,
@@ -297,13 +332,18 @@ since a pushed branch is published whether or not it merges.
 agents in parallel as unnamed subagents (`.claude/agents/*-auditor.md`, each preloading its
 `.claude/skills/<domain>-audit` checklist and guarded by
 `.claude/hooks/audit-readonly-guard.sh`), stops before merging unless
-`scripts/audit-fanout-gate.rb` passes, reconciles into `audit-reports/FINDINGS.json`
-via `scripts/audit-merge.rb`, runs the `adversary` agent as verifier, and validates with
-`scripts/citation-check.rb`. `/ember-audit-run` does the same for upgrade regressions
-into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. Headline is the
-count of open Critical/High findings. Only Scot closes, downgrades, or accepts risk;
-restamping `meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md`
-and `audit-reports/README.md`). Findings never contain student or patient data.
+`scripts/audit-fanout-gate.rb` passes, reconciles into the findings register
+(`audit-reports/FINDINGS.json`) via `scripts/audit-merge.rb`, runs the `adversary` agent as
+verifier, and validates with `scripts/citation-check.rb`. `/ember-audit-run` does the same for
+upgrade regressions into the separate `audit-reports/ember-upgrade/FINDINGS-EMBER.json`. The
+registers, the merge and citation scripts, the run log and the private run records live in the private
+`lingolinq/compliance-records` repo, checked out at `LL_RECORDS_DIR` and checked by
+`scripts/records_root.rb`; the audit skills, agents and hooks that use the records refuse when it
+is missing or wrong. This repo keeps no copy of the records (step A6 removed them). A change here
+that alters a compliance claim needs a paired records PR. Headline is the count of open
+Critical/High findings. Only Scot closes, downgrades, or accepts risk; restamping
+`meta.auditedSha` is a governance act (see `.claude/rules/compliance-docs.md` and the records
+repo's `audit-reports/README.md`). Findings never contain student or patient data.
 
 An `/audit-run` may write "full" in `meta.auditedRef` only if, at one commit, every finder examined
 every item in its own checklist and every read on the named live-read list in its skill succeeded.

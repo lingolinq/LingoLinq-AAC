@@ -447,6 +447,57 @@ describe AiApiLog, :type => :model do
     end
   end
 
+  # One 12-month window for every account (business need: a record of what was sent and
+  # when, checking that identifying details were filtered out, finding and fixing errors,
+  # and tracking usage and cost). Runs at a fixed instant away from any month boundary, because
+  # the purge computes its cutoff from the clock.
+  describe "purge_old_logs!" do
+    include ActiveSupport::Testing::TimeHelpers
+    let(:base) { Time.utc(2026, 6, 17, 12, 0, 0) }
+
+    def log_at(time, attrs = {})
+      log = AiApiLog.create!({ ai_provider: 'claude', request_type: 'word_prediction' }.merge(attrs))
+      log.update_column(:created_at, time)
+      log
+    end
+
+    it "deletes a row just outside 12 months and keeps one just inside" do
+      travel_to(base) do
+        outside = log_at(base - 12.months - 1.day)
+        inside = log_at(base - 12.months + 1.day)
+
+        expect(AiApiLog.purge_old_logs!).to eq(1)
+        expect(AiApiLog.where(id: outside.id)).to be_empty
+        expect(inside.reload).to be_present
+      end
+    end
+
+    it "applies to every account, whatever jurisdiction a row carries" do
+      travel_to(base) do
+        rows = [log_at(base - 13.months), log_at(base - 13.months, jurisdiction: 'EU'),
+                log_at(base - 13.months, jurisdiction: 'US')]
+
+        expect(AiApiLog.purge_old_logs!).to eq(3)
+        expect(AiApiLog.where(id: rows.map(&:id))).to be_empty
+      end
+    end
+
+    it "deletes every eligible row when they span several batches" do
+      travel_to(base) do
+        old = 3.times.map { log_at(base - 2.years) }
+        recent = log_at(base - 1.month)
+
+        expect(AiApiLog.purge_old_logs!(batch_size: 1)).to eq(3)
+        expect(AiApiLog.where(id: old.map(&:id))).to be_empty
+        expect(recent.reload).to be_present
+      end
+    end
+
+    it "no longer offers the EU-only five-year purge" do
+      expect(AiApiLog).not_to respond_to(:purge_old_eu_logs!)
+    end
+  end
+
   describe "redact_old_ip_addresses!" do
     it "should replace ip_address on records older than 90 days with [REDACTED]" do
       old_log = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', ip_address: '10.0.0.1')
@@ -502,110 +553,17 @@ describe AiApiLog, :type => :model do
     end
   end
 
-  describe "purge_old_eu_logs!" do
-    it "should delete EU-jurisdiction records older than 5 years" do
-      old_eu = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: 'EU')
-      old_eu.update_column(:created_at, 6.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!
-      expect(count).to eq(1)
-      expect(AiApiLog.where(id: old_eu.id)).to be_empty
-    end
-
-    it "should keep EU records newer than 5 years" do
-      recent_eu = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: 'EU')
-      recent_eu.update_column(:created_at, 4.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!
-      expect(count).to eq(0)
-      expect(recent_eu.reload).to be_present
-    end
-
-    it "should NOT delete non-EU records even when older than 5 years (EU-only scope)" do
-      old_us = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: 'US')
-      old_unknown = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: nil)
-      old_us.update_column(:created_at, 7.years.ago)
-      old_unknown.update_column(:created_at, 7.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!
-      expect(count).to eq(0)
-      expect(old_us.reload).to be_present
-      expect(old_unknown.reload).to be_present
-    end
-
-    it "should accept a custom years argument" do
-      eu_log = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: 'EU')
-      eu_log.update_column(:created_at, 3.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!(years: 2)
-      expect(count).to eq(1)
-      expect(AiApiLog.where(id: eu_log.id)).to be_empty
-    end
-
-    it "should purge multiple eligible EU records in one call" do
-      log1 = AiApiLog.create!(ai_provider: 'claude', request_type: 'board_generation', jurisdiction: 'EU')
-      log2 = AiApiLog.create!(ai_provider: 'gemini', request_type: 'word_suggestion', jurisdiction: 'EU')
-      log1.update_column(:created_at, 6.years.ago)
-      log2.update_column(:created_at, 8.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!
-      expect(count).to eq(2)
-      expect(AiApiLog.where(jurisdiction: 'EU')).to be_empty
-    end
-
-    it "un-inert: purges a HELPER-stamped EU row but keeps a nil-jurisdiction :unknown row (A50-STAMP-01, D-01)" do
-      # Build the data subjects the way EuJurisdiction resolves them (preferences.jurisdiction).
-      eu_user = User.create
-      eu_user.settings ||= {}
-      eu_user.settings['preferences'] = { 'jurisdiction' => 'FR' }
-      eu_user.save
-      unknown_user = User.create
-      unknown_user.settings ||= {}
-      unknown_user.settings['preferences'] = { 'locale' => 'en' }
-      unknown_user.save
-
-      # Drive both rows through the RESOLVER path (EuJurisdiction.retention_stamp) into the
-      # sink -- NOT a bare jurisdiction: 'EU' literal. This is the "un-inert" proof: before
-      # Phase 4 no real call ever wrote this column, so purge_old_eu_logs! matched zero rows.
-      eu_row = AiApiLog.log_ai_call(
-        provider: 'claude', model: 'claude-haiku-4-5-20251001', type: 'word_prediction',
-        user: eu_user, jurisdiction: EuJurisdiction.retention_stamp(eu_user)
-      )
-      unknown_row = AiApiLog.log_ai_call(
-        provider: 'claude', model: 'claude-haiku-4-5-20251001', type: 'word_prediction',
-        user: unknown_user, jurisdiction: EuJurisdiction.retention_stamp(unknown_user)
-      )
-
-      # The resolver wrote the values -- confirm the persisted rows before purging.
-      expect(eu_row.reload.jurisdiction).to eq('EU')
-      expect(unknown_row.reload.jurisdiction).to be_nil
-
-      # Backdate both past the 5-year window.
-      eu_row.update_column(:created_at, 6.years.ago)
-      unknown_row.update_column(:created_at, 6.years.ago)
-
-      count = AiApiLog.purge_old_eu_logs!
-
-      # The helper-stamped EU row IS matched (previously inert); the :unknown row survives --
-      # D-01 retention fail-safe: the EU purge cannot be undone, so a row with no EU signal
-      # is not stamped for it (not the retracted 164.316(b)(2) statutory floor; 2026-08-30,
-      # #888).
-      expect(count).to eq(1)
-      expect(AiApiLog.where(id: eu_row.id)).to be_empty
-      expect(unknown_row.reload).to be_present
-      expect(unknown_row.jurisdiction).to be_nil
-    end
-  end
-
   describe "Article 50 fields via log_ai_call" do
-    it "persists jurisdiction, disclosure, marking, and content id when provided" do
+    it "persists disclosure, marking, and content id, and ignores a passed jurisdiction" do
       log = AiApiLog.log_ai_call(
         provider: 'claude', model: 'claude-haiku-4-5-20251001', type: 'board_generation',
         jurisdiction: 'EU', article_50_disclosure_shown: true,
         ai_content_marked: true, ai_generated_content_id: '1_99'
       )
       expect(log).to be_persisted
-      expect(log.jurisdiction).to eq('EU')
+      # The jurisdiction stamp was removed with the EU five-year purge: a caller that
+      # still passes it gets no row value.
+      expect(log.jurisdiction).to be_nil
       expect(log.article_50_disclosure_shown).to eq(true)
       expect(log.ai_content_marked).to eq(true)
       expect(log.ai_generated_content_id).to eq('1_99')

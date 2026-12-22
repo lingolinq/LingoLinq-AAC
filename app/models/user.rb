@@ -26,7 +26,7 @@ class User < ApplicationRecord
   # Keep in sync with the "Last Updated" date in the Privacy Policy
   # (app/frontend/app/templates/privacy.hbs). Bump when a material change
   # requires users to re-consent.
-  PRIVACY_POLICY_VERSION = '2026-11-23'
+  PRIVACY_POLICY_VERSION = '2026-12-01'
 
   def current_sponsor
     Organization.find_by(id: self.managing_organization_id)
@@ -36,7 +36,7 @@ class User < ApplicationRecord
     managing_organization_id.nil? && expires_at && expires_at > Time.now
   end
 
-  before_save :generate_defaults
+  before_save :generate_defaults, :force_blocked_ai_prefs_off
   after_save :track_boards
   after_save :notify_of_changes
 #  replicated_model
@@ -442,6 +442,18 @@ class User < ApplicationRecord
       coppa_parental_consent_declined?
   end
 
+  # A school handed this account back to the family (#1063). begin_family_offboarding_consents!
+  # writes school_authorization_ended only for an attested or assumed under-13, so the school's
+  # authorization is gone and nothing has replaced it until a parent consents. It also writes it,
+  # with basis 'none_on_file', for an attested under-13 released with no school_authorization. It never blocks
+  # access; FeatureFlags.coppa_blocks_ai_for? and CoppaSentryScrub.child_user? read it. The EU AI
+  # consent counts, because it is the only consent an EU family can give for this account.
+  def school_handoff_blocks_ai?
+    ended = self.settings && self.settings['school_authorization_ended']
+    return false unless ended.is_a?(Hash) && ended.present?
+    !coppa_parental_consent_active? && !eu_ai_parental_consent_active?
+  end
+
   # Compliance Kernel profile for this user (nil when flag OFF).
   def compliance_profile(request: nil)
     return nil unless FeatureFlags.compliance_workflow_kernel_enabled?
@@ -550,6 +562,8 @@ class User < ApplicationRecord
   # Under-13 needs family COPPA when leaving an org. Prefer manager-attested
   # birth month/year from the remove dialog; also repair pending/revoked COPPA.
   # School-authorization alone is NOT enough (org New User has no age).
+  # No longer called by begin_family_offboarding_consents!, which since #1063
+  # never writes settings['coppa'].
   def requires_coppa_offboarding?(attested_under_13: nil)
     return false unless JsonApi::Json.coppa_parental_consent_enabled?
     return false if coppa_parental_consent_active?
@@ -568,34 +582,46 @@ class User < ApplicationRecord
     parent
   end
 
-  # Org seat reclaim → family account. Uses manager-attested birth month/year
-  # from the remove dialog + releasing org jurisdiction (US/EU):
-  # under-13 → COPPA pending (optional parent email);
-  # under-16 → AI prefs off; EU org also sets eu_under_16 for parental re-consent
+  # How long after a hand-back the legacy "sponsorship removed" mail for the same organization is
+  # skipped (UserMailer#organization_unassigned): the school_handoff_notice already told the family.
+  SCHOOL_HANDOFF_NOTICE_SUPERSEDES = 7.days
+
+  # Org seat reclaim → family account (#1063). Uses manager-attested birth month/year from the
+  # remove dialog + releasing org jurisdiction (US/EU):
+  # under-13 with school_authorization on file → the school authorization ends and the account
+  # is sent an informational notice (RemoteAction notify_school_handoff). Nothing gates access:
+  # settings['coppa'] is never written here, so a signup or revoked consent record stays as it was.
+  # under-16 (and under-13) → AI prefs off; EU org also sets eu_under_16 for parental re-consent
   # when they re-enable AI in preferences.
   # force_under_13: automated license expiry (no manager attestation) when
-  # school_authorization is still on file.
-  # skip_if_supported_elsewhere: re-check, under this method's user lock, that no other
-  # organization still supports the student (License.active_seat_elsewhere?). The callers check
-  # before calling, but a claim can seat the student between that check and this lock;
-  # Organization#claim_user takes the same user lock to seat them, so the answer here is
-  # current. When another organization does support them, only the age attestation is recorded
-  # and nothing else changes; the method returns false.
-  def begin_family_offboarding_consents!(org: nil, parent_email: nil, actor: nil, birth_month: nil, birth_year: nil, force_under_13: false, skip_if_supported_elsewhere: false)
+  # school_authorization is still on file; recorded as age_basis 'unknown_assumed_under_13'.
+  # skip_if_supported_elsewhere: re-check, under this method's user lock, that no organization
+  # still sponsors the student (License.sponsored_elsewhere?, with departing_had_link passed
+  # through). The callers check before calling, and this re-check sees any claim that finished
+  # before the lock. It does not close the window while a claim is in flight:
+  # Organization#claim_user writes the seat under the same user lock but the link after it, and
+  # a seat without its link does not count (accepted, #1063 Q2). When an organization does
+  # sponsor them, only the age attestation is recorded and nothing else changes; the method
+  # returns false.
+  def begin_family_offboarding_consents!(org: nil, actor: nil, birth_month: nil, birth_year: nil, force_under_13: false, skip_if_supported_elsewhere: false, departing_had_link: false)
     attested_under_13 = self.class.age_under_threshold?(
       birth_month: birth_month, birth_year: birth_year, age: 13
     )
-    attested_under_13 = true if force_under_13 && attested_under_13.nil?
+    age_basis = attested_under_13.nil? ? nil : 'attested'
+    if force_under_13 && attested_under_13.nil?
+      attested_under_13 = true
+      age_basis = 'unknown_assumed_under_13'
+    end
     attested_under_16 = self.class.age_under_threshold?(
       birth_month: birth_month, birth_year: birth_year, age: 16
     )
     org_jurisdiction = org.respond_to?(:jurisdiction) ? org.jurisdiction : nil
-    did_coppa = false
+    did_handoff = false
     did_ai = false
-    send_coppa_email = false
+    did_block = false
     self.with_lock(requires_new: true) do
       self.settings ||= {}
-      if skip_if_supported_elsewhere && License.active_seat_elsewhere?(self, org)
+      if skip_if_supported_elsewhere && License.sponsored_elsewhere?(self, org, departing_had_link: departing_had_link)
         if birth_month.present? && birth_year.present?
           stamp_offboarding_age_attestation(birth_month, birth_year, org_jurisdiction)
           self.save!
@@ -620,69 +646,86 @@ class User < ApplicationRecord
             )
           end
         end
-      end
-
-      if requires_coppa_offboarding?(attested_under_13: attested_under_13)
-        school = self.settings['school_authorization']
-        if school.is_a?(Hash) && school.present?
-          ended = school.dup
-          ended['ended_at'] = Time.now.utc.iso8601
-          ended['ended_org_id'] = org && org.global_id
-          self.settings['school_authorization_ended'] = ended
-          self.settings.delete('school_authorization')
-        end
-        parent = parent_email.to_s.strip
-        started_at = Time.now.utc.iso8601
-        deadline_at = 14.days.from_now.utc.iso8601
-        blob = {
-          'pending_parent_consent' => true,
-          'offboarding' => true,
-          'offboarding_started_at' => started_at,
-          'offboarding_deadline_at' => deadline_at
-        }
-        if parent.present?
-          parent = self.class.validate_parent_consent_email!(
-            parent,
-            child_email: (self.settings['email'] || '')
-          )
-          blob['parent_email'] = process_string(parent)
-          blob['parent_consent_token'] = GoSecure.nonce('parent_consent')
-          blob['ai_disclosures_version'] = LingoLinq::AiConsentDisclosures::CURRENT_VERSION # the AI notice this request's email carries (#1136)
-          blob['parent_consent_expires_at'] = deadline_at
-          blob['needs_parent_email'] = false
-          send_coppa_email = true
+      elsif age_basis == 'unknown_assumed_under_13'
+        # An assumed under-13 is also under 16: set eu_under_16 the way the branch above does for a
+        # known age, so turning AI back on goes through EU parental consent (#1063 finding 4).
+        # Nothing else in registration is written for an age that was never attested.
+        eu = if org && org.respond_to?(:eu_jurisdiction?) && org.eu_jurisdiction?
+          true
+        elsif org && org.respond_to?(:us_jurisdiction?) && org.us_jurisdiction?
+          false
         else
-          blob['needs_parent_email'] = true
+          country = registration_country
+          !!(country && LingoLinq::Jurisdiction.eu?(country))
         end
-        self.settings['coppa'] = blob
-        did_coppa = true
+        if eu
+          self.settings['registration'] ||= {}
+          self.settings['registration']['eu_under_16'] = true
+        end
       end
 
-      # Under-16: turn AI prefs off now. No parent email at remove — for EU
-      # orgs, parental consent runs when they try to turn AI back on.
-      if attested_under_16 || eu_under_16?
+      # The transition fires only while school_authorization is on file and removes it in the same
+      # locked write, so a repeat finds nothing to end and sends no second notice.
+      school = self.settings['school_authorization']
+      if attested_under_13 && school.is_a?(Hash) && school.present? &&
+         JsonApi::Json.coppa_parental_consent_enabled? && !coppa_parental_consent_active?
+        now = Time.now.utc.iso8601
+        ended = school.dup
+        ended['ended_at'] = now
+        ended['ended_org_id'] = org && org.global_id
+        ended['age_basis'] = age_basis
+        ended['handoff_notice_at'] = now if org
+        self.settings['school_authorization_ended'] = ended
+        self.settings.delete('school_authorization')
+        did_handoff = true
+      elsif attested_under_13 && !(school.is_a?(Hash) && school.present?) &&
+            JsonApi::Json.coppa_parental_consent_enabled? && !coppa_parental_consent_active? &&
+            self.settings['school_authorization_ended'].blank?
+        # An attested under-13 with no school_authorization on file (an organization account from
+        # before the stamping, or a signup that claimed 13 or older). There is no school
+        # authorization to end and no hand-back notice, but the release leaves the account with no
+        # consent for AI, so record the same block school_handoff_blocks_ai? reads. No
+        # handoff_notice_at: recent_school_handoff_notice_for? stays false and the legacy
+        # organization_unassigned mail still goes. Review of eb136f283, finding 1.
+        self.settings['school_authorization_ended'] = {
+          'basis' => 'none_on_file',
+          'ended_at' => Time.now.utc.iso8601,
+          'ended_org_id' => org && org.global_id,
+          'age_basis' => age_basis
+        }
+        did_block = true
+      end
+
+      # Under-16, and an under-13 whose age is only assumed: turn AI prefs off now. An EU under-16 needs
+      # parental consent to turn them back on; a handed-back child stays off until a parent consents.
+      if attested_under_16 || attested_under_13 || eu_under_16?
         apply_eu_ai_offboarding_reset!
         did_ai = true
       end
 
-      if did_coppa || did_ai || (birth_month.present? && birth_year.present?)
+      if did_handoff || did_ai || did_block || (birth_month.present? && birth_year.present?)
         self.save!
-        if did_coppa
+        if did_handoff
           record_id = SecureRandom.uuid
           AuditEvent.create!(
             user_key: self.global_id,
             data: {
-              'type' => 'parental_consent_offboarding_started',
+              'type' => 'school_authorization_handoff',
               'organization_id' => org && org.global_id,
               'actor_id' => actor && (actor.respond_to?(:global_id) ? actor.global_id : actor),
-              'parent_email_provided' => send_coppa_email,
-              'attested_under_13' => !!attested_under_13,
+              'age_basis' => age_basis,
               'org_jurisdiction' => org_jurisdiction,
               'record_id' => record_id
             },
-            event_type: 'parental_consent_offboarding_started',
+            event_type: 'school_authorization_handoff',
             record_id: record_id
           )
+          # Written in the same lock as the transition, so the notice is recorded exactly when the
+          # hand-back is. The hourly scheduler:dispatch turns it into one mail job
+          # (RemoteAction#process_action); delivery is not retried.
+          if org
+            RemoteAction.create!(path: "#{self.global_id}::#{org.global_id}", act_at: Time.now, action: 'notify_school_handoff')
+          end
         end
         if did_ai
           record_id = SecureRandom.uuid
@@ -702,13 +745,16 @@ class User < ApplicationRecord
         end
       end
     end
-    if did_coppa
-      devices.each(&:invalidate_cached_keys)
-      if send_coppa_email
-        UserMailer.schedule_parent_consent_delivery(:parental_consent_request, self.global_id)
-      end
-    end
-    did_coppa || did_ai
+    did_handoff || did_ai
+  end
+
+  # Was the school_handoff_notice for this organization queued recently enough that the legacy
+  # organization_unassigned mail for the same removal would repeat it?
+  def recent_school_handoff_notice_for?(org)
+    ended = self.settings && self.settings['school_authorization_ended']
+    return false unless org && ended.is_a?(Hash) && ended['ended_org_id'] == org.global_id
+    at = Time.iso8601(ended['handoff_notice_at'].to_s) rescue nil
+    !!(at && at > SCHOOL_HANDOFF_NOTICE_SUPERSEDES.ago)
   end
 
   # Record a manager's birth month/year attestation WITHOUT starting offboarding. Used by
@@ -718,6 +764,10 @@ class User < ApplicationRecord
   # birth date on file as under 13. Writes nothing else (no COPPA, no AI reset, no under_16).
   def record_offboarding_age_attestation!(birth_month: nil, birth_year: nil, org: nil)
     return false unless birth_month.present? && birth_year.present?
+    # A non-sponsoring removal reaches here without Organization#remove_user's date check. A date
+    # age_under_threshold? cannot classify would otherwise count as an age on file for
+    # License.expire_stale_licenses! and stop the assumed-under-13 hand-back.
+    return false if self.class.age_under_threshold?(birth_month: birth_month, birth_year: birth_year, age: 13).nil?
     org_jurisdiction = org.respond_to?(:jurisdiction) ? org.jurisdiction : nil
     self.with_lock(requires_new: true) do
       self.settings ||= {}
@@ -728,6 +778,10 @@ class User < ApplicationRecord
   end
 
   def stamp_offboarding_age_attestation(birth_month, birth_year, org_jurisdiction)
+    # Every caller reaches here, including begin_family_offboarding_consents! with parental consent
+    # off, when Organization#remove_user does not check the date. A date age_under_threshold?
+    # cannot classify would otherwise count as an age on file for License.expire_stale_licenses!.
+    return if self.class.age_under_threshold?(birth_month: birth_month, birth_year: birth_year, age: 13).nil?
     self.settings['registration'] ||= {}
     self.settings['registration']['offboarding_birth_month'] = birth_month.to_i
     self.settings['registration']['offboarding_birth_year'] = birth_year.to_i
@@ -784,18 +838,12 @@ class User < ApplicationRecord
     true
   end
 
-  # True when an offboarded minor's pending COPPA window has ended (token /
-  # deadline expiry) or the guardian explicitly declined — ready for
-  # export-then-delete. Already-scheduled rows are skipped. An in-flight
+  # True when the guardian declined a legacy offboarding consent request (blobs
+  # written before #1063) — ready for export-then-delete. Already-scheduled rows
+  # are skipped. An in-flight
   # claim (offboarding_export_started_at) also blocks until it goes stale so
   # concurrent callers cannot each run Exporter.export_user.
   OFFBOARDING_EXPORT_CLAIM_STALE = 6.hours
-  # How far back the offboarding sweep looks for candidates. Discovery runs over
-  # AuditEvent (user.settings is encrypted), so this is a bound on the audit
-  # scan, NOT on how long an account stays due: an offboarding that ages past
-  # this window drops out of the sweep permanently. Widen it, or move discovery
-  # onto user state, before relying on the sweep as the sole retention control.
-  OFFBOARDING_SWEEP_LOOKBACK = 90.days
 
   def coppa_offboarding_export_due?
     c = self.settings && self.settings['coppa']
@@ -809,13 +857,9 @@ class User < ApplicationRecord
         # Bad stamp should not permanently block; fall through to due checks.
       end
     end
-    return true if c['parent_consent_declined_at'].present?
-    return false unless c['pending_parent_consent']
-    deadline = c['parent_consent_expires_at'].presence || c['offboarding_deadline_at']
-    return false if deadline.blank?
-    Time.iso8601(deadline) < Time.now.utc
-  rescue ArgumentError
-    false
+    # Only a parent's decline makes an offboarding account due (#1063 D1, D6). A pending request
+    # past its deadline no longer does: consent expiry never deletes an account.
+    c['parent_consent_declined_at'].present?
   end
 
   # Parent declines the pending consent link (same token as grant). Offboarding
@@ -863,6 +907,7 @@ class User < ApplicationRecord
           'offboarding' => offboarding,
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'declined_at' => declined_at,
           'record_id' => record_id
         },
@@ -1066,6 +1111,11 @@ class User < ApplicationRecord
   # deleted. Discovery goes through AuditEvent because user.settings is encrypted
   # and cannot be queried.
   #
+  # Discovery has no time bound. Nothing writes parental_consent_offboarding_started
+  # any more (#1180 removed the last writer), so the set is closed, and a declined
+  # account whose export failed stays due however old its started event is. A
+  # 90-day bound used to drop such an account out of the sweep for good.
+  #
   # STREAMS deliberately: it yields one User at a time rather than returning an
   # Array. The premise of the whole feature is a large accumulated backlog, and
   # every User here carries a decrypted settings blob, so materialising N of them
@@ -1075,7 +1125,6 @@ class User < ApplicationRecord
     return to_enum(:each_expired_offboarding_consent_candidate) unless block_given?
     return unless JsonApi::Json.coppa_parental_consent_enabled?
     AuditEvent.where(event_type: 'parental_consent_offboarding_started')
-      .where('created_at > ?', OFFBOARDING_SWEEP_LOOKBACK.ago)
       .distinct
       .pluck(:user_key)
       .each do |key|
@@ -1192,6 +1241,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'privacy_policy_version' => PRIVACY_POLICY_VERSION,
           'granted_at' => granted_at,
           'record_id' => record_id
@@ -1235,6 +1285,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id
@@ -1482,6 +1533,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'record_id' => record_id,
           'requested_features' => (requested.is_a?(Hash) ? requested : {})
@@ -1524,6 +1576,7 @@ class User < ApplicationRecord
           'method' => 'email_token_link',
           'ip' => ip,
           'user_agent' => user_agent,
+          'scanner_like_user_agent' => ConsentLinkScanner.scanner_like?(user_agent),
           'granted_at' => granted_at,
           'revoked_at' => revoked_at,
           'record_id' => record_id
@@ -1539,6 +1592,21 @@ class User < ApplicationRecord
   # Org offboarding: force AI prefs off and invalidate any EU AI parental
   # consent so family re-enable requires a new parent grant. Caller is
   # responsible for save! / audit when used inside begin_family_offboarding.
+  # The EU under-16 and school hand-back AI rules (#1063) on every save, not only through
+  # process_params, which applies them first and logs them: a save that writes preferences another
+  # way (Subscription#transfer_eval_to through save_with_sync) must not store AI on while the block
+  # holds. Only values that read as on are turned off; an unset key stays unset, since an explicit
+  # off also stops voice transcription (User.ai_features_opted_out?).
+  def force_blocked_ai_prefs_off
+    prefs = self.settings && self.settings['preferences']
+    return true unless prefs.is_a?(Hash)
+    return true unless (eu_under_16? && !eu_ai_parental_consent_active?) || school_handoff_blocks_ai?
+    EU_AI_PREF_KEYS.each do |k|
+      prefs[k] = false if FeatureFlags::AI_PREF_TRUE_VALUES.include?(prefs[k])
+    end
+    true
+  end
+
   def apply_eu_ai_offboarding_reset!
     self.settings ||= {}
     self.settings['preferences'] ||= {}
@@ -1611,14 +1679,20 @@ class User < ApplicationRecord
 
   # True when this account's AI data-sharing consent has to come from a parent or
   # guardian, never from the account itself: any COPPA record at all (pending,
-  # approved, declined or revoked), an EU under-16 registration, or an account a
-  # school created with no age on file showing 13 or over. That last rule is the one
+  # approved, declined or revoked), an EU under-16 registration, an ended school
+  # authorization (#1063), or an account a school created with no age on file
+  # showing 13 or over. That last rule is the one
   # License uses when a seat ends (school authorization and no birth month means
   # treat as under 13): a school-created account that has left its district must not
   # be able to agree for itself.
   def ai_consent_parent_route?
     coppa = self.settings && self.settings['coppa']
     return true if coppa.is_a?(Hash) && coppa.present?
+    # A child the school handed back (#1063), or an attested under-13 released with no school
+    # authorization: the release writes school_authorization_ended and no COPPA record, so it
+    # counts here as the COPPA record did before.
+    ended = self.settings && self.settings['school_authorization_ended']
+    return true if ended.is_a?(Hash) && ended.present?
     school = self.settings && self.settings['school_authorization']
     if school.is_a?(Hash) && school.present?
       reg = self.settings['registration'].is_a?(Hash) ? self.settings['registration'] : {}
@@ -2050,9 +2124,9 @@ class User < ApplicationRecord
         'preferred_symbols' => 'opensymbols',
         'word_suggestion_images' => true,
         # NOTE: word_suggestions / word_suggestion_position are intentionally NOT
-        # in this unconditional bucket — they default ON only for NEW users (set
-        # in generate_defaults under `new_record?`), so existing users who never
-        # set word prediction are never silently enabled.
+        # in this unconditional bucket. word_suggestions stays unset (off) until the
+        # person turns it on; generate_defaults seeds only word_suggestion_position,
+        # for NEW users (`new_record?`), so no one is silently enabled.
         'hidden_buttons' => 'grid',
         # Folder display style for sub-folder buttons: 'default' (plain folder
         # face), 'tab_labels', or 'colored_corner'. Assigned at registration so
@@ -2194,11 +2268,12 @@ class User < ApplicationRecord
     if !FeatureFlags.user_created_after?(self, 'symbol_background')
       self.settings['preferences']['symbol_background'] = 'white' if self.settings['preferences']['symbol_background'] == nil
     end
-    # Word prediction defaults ON for NEW users only (set once at registration,
-    # never backfilled) so existing users who never set it stay OFF. The client
-    # gates display on `word_suggestions === true`, so a nil value reads as off.
+    # Word prediction defaults OFF for every account, new ones included: nothing
+    # here seeds `word_suggestions`, and the client gates display on
+    # `word_suggestions === true`, so a nil value reads as off. A user turns it on
+    # in Preferences or with the Speak Mode "Predict" toggle. Accounts created
+    # while new users were seeded ON keep their stored `true`; this is not a backfill.
     if self.new_record?
-      self.settings['preferences']['word_suggestions'] = true if self.settings['preferences']['word_suggestions'] == nil
       self.settings['preferences']['word_suggestion_position'] = 'side_rail' if self.settings['preferences']['word_suggestion_position'] == nil
       # Focused is the home style NEW accounts land on — the stronger-contrast, bolder-cue
       # arrangement, which is what the View menu now presents first and badges "Default".
@@ -3147,7 +3222,16 @@ class User < ApplicationRecord
       EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
       product_improvement_keys.each { |k| self.settings['preferences'][k] = false }
     end
-    if eu_under_16? && !eu_ai_parental_consent_active?
+    eu_ai_forced = eu_under_16? && !eu_ai_parental_consent_active?
+    if eu_ai_forced
+      EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
+    end
+    # A child a school handed back (#1063) gets the same treatment until a parent consents: the
+    # server gate (FeatureFlags.coppa_blocks_ai_for?) is read for the signed-in person, so a
+    # stored "on" would still reach AI when a supervisor speaks as the child. The preferences
+    # page shows why the switch stays off (json 'school_handoff_ai_blocked').
+    handoff_ai_forced = !eu_ai_forced && school_handoff_blocks_ai?
+    if handoff_ai_forced
       EU_AI_PREF_KEYS.each { |k| self.settings['preferences'][k] = false }
     end
     if eu_under_16?
@@ -3157,7 +3241,8 @@ class User < ApplicationRecord
     # when, and the old and new value. Compared after normalization and the EU
     # override above, so a save that omits the keys, repeats a value, or sends a
     # dropped blank records nothing. A value the EU rule set, rather than the
-    # one this save asked for, is marked 'source' => 'eu_forced'.
+    # one this save asked for, is marked 'source' => 'eu_forced' ('handoff_forced'
+    # for the hand-back rule).
     EU_AI_PREF_KEYS.each do |key|
       before = ai_prefs_before[key]
       after = self.settings['preferences'][key]
@@ -3167,7 +3252,7 @@ class User < ApplicationRecord
       # request with no signed-in user (a sign-up) to a fixed system actor.
       whodunnit = PaperTrail.request.whodunnit
       updater_id = if non_user_params['updater'] then non_user_params['updater'].global_id
-                   elsif forced then 'system:eu_rule'
+                   elsif forced then (handoff_ai_forced ? 'system:handoff_rule' : 'system:eu_rule')
                    elsif whodunnit.to_s.start_with?('unauthenticated') then 'system:unauthenticated'
                    else whodunnit end
       entry = {
@@ -3177,7 +3262,7 @@ class User < ApplicationRecord
         'to' => after,
         'timestamp' => Time.now.utc.iso8601
       }
-      entry['source'] = 'eu_forced' if forced
+      entry['source'] = (handoff_ai_forced ? 'handoff_forced' : 'eu_forced') if forced
       entry['operator'] = non_user_params['operator'].global_id if non_user_params['operator']
       self.settings['confirmation_log'] ||= []
       self.settings['confirmation_log'] << entry
@@ -3775,6 +3860,20 @@ class User < ApplicationRecord
     !!(self.settings && self.settings['preferences'] && self.settings['preferences']['private_logging'])
   end
 
+  # Whether reader may read this user's logs, before any per-log time cutoff: the user themselves
+  # (with detailed-view or model access) or anyone with 'supervise', and only the user when
+  # private logging is on. true_reader is the person behind an act-as session (logs_controller
+  # passes @true_user). LogSession#readable_by? adds the cutoff; both logs#show and reply quotes
+  # (LogSession.find_reply) use it.
+  def logs_readable_by?(reader, true_reader: reader, scopes: nil)
+    return false unless reader
+    perm = lambda { |name| scopes ? self.allows?(reader, name, scopes) : self.allows?(reader, name) }
+    self_access = self == reader && (perm.call('view_detailed') || perm.call('model'))
+    return false unless self_access || perm.call('supervise')
+    return false if self.private_logging? && true_reader != self
+    true
+  end
+
   def logging_cutoff_for(user, code)
     if self.settings['preferences']['logging_cutoff']
       if self.settings['preferences']['logging_code'] && code == self.settings['preferences']['logging_code']
@@ -4143,65 +4242,192 @@ class User < ApplicationRecord
     true
   end
 
+  # Libraries a home-board pick keeps as the LINKED shallow clone (later edits to the original keep
+  # reaching the person). 'opensymbols' is every account's default preferred_symbols (preference
+  # defaults above), so it is not a deliberate choice (Traci, 2026-12-07, decision H1).
+  DEFAULT_HOME_LIBRARIES = ['', 'original', 'default', 'opensymbols'].freeze
+  # A home-board copy job older than this is treated as dead when the same pick comes again
+  # (Progress.schedule stale_after:); the client gives up after 15 minutes (utils/org_home_copy.js).
+  HOME_COPY_JOB_STALE_AFTER = 30.minutes
+
+  # The library a shallow home-board request should be FULLY copied into (a copy whose symbols are
+  # swapped), or nil for the shallow clone. nil for the default libraries, and for a premium library
+  # this account may not keep: Board#swap_images needs extras for pcs and symbolstix, and extras or own
+  # LessonPix credentials for lessonpix (board.rb swap_images). LessonPix: purchased extras or the
+  # account's own LessonPix account (Traci, 2026-12-07). Otherwise only PURCHASED extras count: trial
+  # extras (subscription.rb subscription_hash) end with the trial, while a full copy is permanent; the
+  # shallow clone's symbols follow the account's current entitlement at render time instead.
+  def home_copy_library(library)
+    library = library.to_s
+    return nil if DEFAULT_HOME_LIBRARIES.include?(library)
+    purchased = !!((((self.settings || {})['subscription'] || {})['extras'] || {})['enabled'])
+    if library == 'pcs' || library == 'symbolstix'
+      return nil unless purchased
+    elsif library == 'lessonpix'
+      return nil unless purchased || own_lessonpix_account?
+    end
+    library
+  end
+
+  # This account's own LessonPix integration (the one Uploader.lessonpix_credentials reads when the
+  # account has no extras). Read directly: with extras enabled, including a trial's,
+  # lessonpix_credentials answers with the platform's account instead.
+  def own_lessonpix_account?
+    template = UserIntegration.find_by(template: true, integration_key: 'lessonpix')
+    ui = template && UserIntegration.find_by(user: self, template_integration: template)
+    username = ui && ui.settings && ((ui.settings['user_settings'] || {})['username'] || {})['value']
+    username.present?
+  end
+
+  # home_board: {'id', 'locale', 'level', 'shallow', 'background', 'only_if_unset', 'only_if_home',
+  # 'requested_by'}.
+  # - 'shallow' with a default library (home_copy_library nil): the linked shallow clone, as always.
+  # - 'shallow' with a library to keep: a full copy made AS THIS USER (copy_home_board_as_self).
+  # - not 'shallow': a full copy authorized by updater (org assignment_action, eval reset; unchanged,
+  #   see finding F1 in docs/task-management/2026-12-07_org-home-board-library.md).
+  # 'background' (set only by the jobs User#process_home_board and Organization.parse_activation_code
+  # schedule) writes this account's settings on a locked fresh row, since the job loaded this copy
+  # before a copy that can take minutes. 'only_if_unset' leaves a home board set meanwhile in place;
+  # 'only_if_home' (the member-PUT job) writes only while the home board is still the one it replaces.
   def copy_to_home_board(home_board, updater_id, symbol_library)
     original = home_board && Board.find_by_path(home_board['id'])
     updater = User.find_by_path(updater_id)
     return unless original
+    full_library = home_board['shallow'] ? home_copy_library(symbol_library) : nil
     # First, if the user already has a copy as their home board, then stop
     current_home = self.settings['preferences']['home_board'] && Board.find_by_path(self.settings['preferences']['home_board']['id'])
     if current_home && current_home.parent_board == original && ((current_home.settings['swapped_library'] || 'original') == (symbol_library || 'original'))
       retry_incomplete_library_swap(current_home, symbol_library)
       return true
-    elsif current_home && current_home.global_id(true) == original.global_id
+    elsif current_home && current_home.global_id(true) == original.global_id && !(full_library && current_home.instance_variable_get('@sub_id'))
+      # (a shallow clone of the original does not count when a library is to be kept: replace it)
       return true
     end
     # Second, if the user already has a copy not as their home bord, then set that
     home = self.boards.where(parent_board: original).order('id DESC').first
     if home && ((home.settings['swapped_library'] || 'original') == (symbol_library || 'original'))
       retry_incomplete_library_swap(home, symbol_library)
-      self.settings['preferences']['home_board'] = {
-        'id' => home.global_id,
-        'key' => home.key
-      }
-      self.settings['preferences']['home_board']['locale'] = home_board['locale'] || home.settings['locale']
-      self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
-      self.save
+      return false unless store_home_board_pref(home, home_board)
       self.schedule_audit_protected_sources
       return true
     end
     # Finally, create a brand new copy (or shallow clone)
     if home_board['shallow'] && (original.public? || original.allows?(updater, 'edit'))
-      if !original.public?
-        # TODO: seems like if any sub-boards aren't public then it should be shared as well
-        original.share_with(self, true)
-        if self.settings['available_private_board_ids']
-          self.settings['available_private_board_ids']['generated'] = 0
-          self.save
-        end
-        self.update_available_boards
+      if full_library
+        new_home = copy_home_board_as_self(original, full_library, !!home_board['background'], home_board['requested_by'])
+      else
+        new_home = shallow_home_clone(original, !!home_board['background'])
       end
-      # Shallow clone home boards should be remembered even if no longer set as home
-      ue = UserExtra.find_or_create_by(user: self)
-      ue.settings['replaced_roots'] ||= {}
-      ue.settings['replaced_roots'][original.global_id(true)] = {
-        'id' => "#{original.global_id(true)}-#{self.global_id}",
-        'key' => "#{self.user_name}/my:#{original.key.sub(/\//, ':')}"
-      }
-      ue.save
-      new_home = Board.find_by_global_id("#{original.global_id}-#{self.global_id}")
     else
       new_home = original.copy_for(self)
       self.copy_board_links(old_board_id: original.global_id, new_board_id: new_home.global_id, ids_to_copy: [], auth_user: updater, user_for_paper_trail: "user:#{updater.global_id}", copier_id: updater.global_id, swap_library: symbol_library)
     end
-    self.settings['preferences']['home_board'] = {
-      'id' => new_home.global_id,
-      'key' => new_home.key
-    }
-    self.settings['preferences']['home_board']['locale'] = home_board['locale'] || new_home.settings['locale']
-    self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
-    self.save
+    return false unless store_home_board_pref(new_home, home_board)
     self.schedule_audit_protected_sources
     return true
+  end
+
+  # Sets preferences.home_board to `board`. In a background job ('background'), on a locked fresh row
+  # (update_settings_locked) so settings saved while the copy ran are kept, and, with 'only_if_unset',
+  # not over a home board set meanwhile. Otherwise as before: on this copy, saved whole (synchronous
+  # callers such as users#update and reset_eval hold unsaved edits that must be saved with it).
+  # Returns false when it left the preference alone.
+  def store_home_board_pref(board, home_board)
+    pref = {'id' => board.global_id, 'key' => board.key}
+    pref['locale'] = home_board['locale'] || board.settings['locale']
+    pref['level'] = home_board['level'] if home_board['level']
+    if home_board['background']
+      res = self.update_settings_locked do |fresh|
+        fresh.settings['preferences'] ||= {}
+        next false if home_board['only_if_unset'] && fresh.settings['preferences']['home_board']
+        next false if home_board.key?('only_if_home') && (fresh.settings['preferences']['home_board'] || {})['id'] != home_board['only_if_home']
+        fresh.settings['preferences']['home_board'] = pref
+        true
+      end
+      return !!res
+    end
+    self.settings['preferences']['home_board'] = pref
+    self.save
+    true
+  end
+
+  # A private original is shared with this user (view, including downstream boards by its authors,
+  # concerns/sharing.rb all_shared_board_ids_for) before a shallow clone or a copy as this user: the
+  # same share the shallow clone has always made.
+  # fresh_links: before rebuilding the available boards, take this row's current updated_at. The share
+  # just wrote a link and touched the row (user_link.rb touch_connections), but UserLink.links_for and
+  # the permission cache are keyed on updated_at (user_link.rb links_for), so a copy loaded earlier
+  # (a job's) would rebuild from the cached list without the new share. Only the copy-as-this-user path
+  # passes it; the shallow clone keeps its behaviour.
+  def share_home_original(original, background, fresh_links: false)
+    return if original.public?
+    # TODO: seems like if any sub-boards aren't public then it should be shared as well
+    original.share_with(self, true)
+    if fresh_links
+      stamp = User.where(id: self.id).pick(:updated_at)
+      if stamp && stamp != self.updated_at
+        self.updated_at = stamp
+        clear_attribute_changes([:updated_at])
+      end
+    end
+    if self.settings['available_private_board_ids']
+      if background
+        self.update_settings_locked do |fresh|
+          next false unless fresh.settings['available_private_board_ids']
+          fresh.settings['available_private_board_ids']['generated'] = 0
+          true
+        end
+      else
+        self.settings['available_private_board_ids']['generated'] = 0
+        self.save
+      end
+    end
+    self.update_available_boards
+  end
+
+  def shallow_home_clone(original, background, shared: false)
+    share_home_original(original, background) unless shared
+    # Shallow clone home boards should be remembered even if no longer set as home
+    ue = UserExtra.find_or_create_by(user: self)
+    ue.settings['replaced_roots'] ||= {}
+    ue.settings['replaced_roots'][original.global_id(true)] = {
+      'id' => "#{original.global_id(true)}-#{self.global_id}",
+      'key' => "#{self.user_name}/my:#{original.key.sub(/\//, ':')}"
+    }
+    ue.save
+    Board.find_by_global_id("#{original.global_id}-#{self.global_id}")
+  end
+
+  # A full copy of `original` and its linked boards, swapped to `library`, authorized as THIS user:
+  # BoardSetCopier copies only boards this user can view (board_set_copier.rb copy_and_relink), which
+  # after share_home_original are the boards the shallow clone already shows them. Protected
+  # vocabulary that may not be copied (BoardCloner::CopyRefused) gets the shallow clone instead
+  # (decision 4): checked before anything is copied, with the refusal itself as a backstop.
+  # `requested_by`: who asked for the copy (the member-PUT job records its updater), for PaperTrail only;
+  # the copy is still authorized as this user. Defaults to this user (start codes).
+  def copy_home_board_as_self(original, library, background, requested_by = nil)
+    prior_whodunnit = PaperTrail.request.whodunnit
+    share_home_original(original, background, fresh_links: true)
+    planned = BoardSetCopier.new(user: self, starting_old_board: original, starting_new_board: original, opts: {authorized_user: self}).planned_boards
+    if ([original] + planned).any?{|b| protected_copy_refused?(b) }
+      return shallow_home_clone(original, background, shared: true)
+    end
+    new_home = original.copy_for(self)
+    requester = (requested_by && User.find_by_path(requested_by)) || self
+    self.copy_board_links(old_board_id: original.global_id, new_board_id: new_home.global_id, ids_to_copy: [], auth_user: self, user_for_paper_trail: "user:#{requester.global_id}", copier_id: self.global_id, swap_library: library)
+    new_home
+  rescue BoardCloner::CopyRefused => e
+    # Boards copied before the refusal stay (the check above makes this rare). Clear what the refusal
+    # left for Progress (progress.rb error!) and PaperTrail (copy_board_links restores it only on success).
+    Rails.logger.warn("[copy_home_board_as_self] #{e.message}; falling back to the shallow clone")
+    Progress.set_error(nil)
+    PaperTrail.request.whodunnit = prior_whodunnit
+    shallow_home_clone(original, background, shared: true)
+  end
+
+  # The test BoardCloner raises CopyRefused on (board_cloner.rb finalize).
+  def protected_copy_refused?(board)
+    !!(board.settings && board.settings.dig('protected', 'vocabulary') && !board.copyable_if_authorized?(board.user(true)))
   end
 
   # swapped_library matching is "do not copy_for again". swap_incomplete is
@@ -4258,10 +4484,32 @@ class User < ApplicationRecord
       self.settings['preferences']['home_board']['level'] = home_board['level'] if home_board['level']
     elsif board && non_user_params['updater'] && (org_allowed_board || board.allows?(non_user_params['updater'], 'share'))
       if home_board['copy']
-        if non_user_params['async']
-          Progress.schedule(self, :copy_to_home_board, home_board, board_updater.global_id, home_board['symbol_library'])
+        # `swap_library`: the name the org branch of edit_manager.js#copy_board sent before 2026-12-07;
+        # packaged apps and offline-queued saves can still send it.
+        library = home_board['symbol_library'] || home_board['swap_library']
+        full_library = (home_board['shallow'] && self.id) ? self.home_copy_library(library) : nil
+        if full_library
+          # A full copy can take minutes (Rack::Timeout is 16 s), so it runs as a job; users#update
+          # answers with it as `home_board_progress`. Normalized arguments, so the same pick again
+          # gets the running job (Progress.schedule), and stale_after so a dead one is not reused.
+          args = {'id' => board.global_id, 'shallow' => true, 'background' => true}
+          args['locale'] = home_board['locale'] if home_board['locale']
+          args['level'] = home_board['level'] if home_board['level']
+          # The home board this pick replaces: the job leaves a home board chosen while it ran alone
+          # (store_home_board_pref). Part of the arguments, so a repeat pick still matches the running job.
+          args['only_if_home'] = (self.settings['preferences']['home_board'] || {})['id']
+          args['requested_by'] = non_user_params['updater'].global_id
+          @home_board_progress = Progress.schedule(self, :copy_to_home_board, args, board_updater.global_id, full_library, for_user: non_user_params['updater'], stale_after: HOME_COPY_JOB_STALE_AFTER)
         else
-          self.copy_to_home_board(home_board, board_updater.global_id, home_board['symbol_library'])
+          # A shallow pick with a default library is the linked shallow clone and passes no library, as
+          # before 2026-12-07 (the org branch's library never arrived): the reuse checks in
+          # copy_to_home_board compare it with an unswapped copy's 'original'. Non-shallow: unchanged.
+          copy_library = home_board['shallow'] ? nil : library
+          if non_user_params['async']
+            Progress.schedule(self, :copy_to_home_board, home_board, board_updater.global_id, copy_library)
+          else
+            self.copy_to_home_board(home_board, board_updater.global_id, copy_library)
+          end
         end
         return
       elsif non_user_params['async']
@@ -4284,6 +4532,30 @@ class User < ApplicationRecord
       self.schedule(:update_home_board_inflections)
     end
     true
+  end
+
+  # A sidebar "highlight at certain times" time -> 24-hour "HH:MM", or nil when it cannot be read.
+  # Accepts 24-hour time (seconds ignored) and 1-12 with am/pm written as "pm", "PM", "p.m", "p. m."
+  # and the like, so a translated am/pm from an older app still stores the hour that was meant.
+  # Any other trailing word (older apps added the locale's am/pm, e.g. es "soy", de "Bin") is ignored,
+  # as before, rather than dropping the block. The Ember dialog reads the same forms
+  # (app/frontend/app/utils/sidebar_times.js).
+  SIDEBAR_TIME = /\A(\d{1,2})(?:[:.](\d{2}))?(?::[\d.]+)?\s*(?:([ap])\.?\s*m\.?|[^\d\s:.].*)?\z/i
+  def self.sidebar_time(text)
+    match = text.to_s.strip.match(SIDEBAR_TIME)
+    return nil unless match
+    hour = match[1].to_i
+    minute = (match[2] || 0).to_i
+    half = match[3] && match[3].downcase
+    return nil if minute > 59
+    if half
+      return nil if hour < 1 || hour > 12
+      hour = 0 if half == 'a' && hour == 12
+      hour += 12 if half == 'p' && hour < 12
+    elsif hour > 23
+      return nil
+    end
+    format('%02d:%02d', hour, minute)
   end
 
   def process_sidebar_boards(sidebar, non_user_params)
@@ -4364,24 +4636,14 @@ class User < ApplicationRecord
             brd['geos'] = geos if geos.length > 0
           end
           if board['times'] && valid_types.include?('times')
-            board['times'] = board['times'].split(/;/).map{|t| t.split(/-/) } if board['times'].is_a?(String)
+            blocks = board['times']
+            blocks = blocks.split(/;/).map{|t| t.split(/-/) } if blocks.is_a?(String)
             times = []
-            board['times'].each do |start_time, end_time|
-              parts = [start_time, end_time].map do |time|
-                time_pieces = time.sub(/[ap]m$/, '').split(/:/).map{|p| p.to_i }
-                if time.match(/[ap]m$/)
-                  if time_pieces[0] == 12 && time.match(/am$/)
-                    time_pieces[0] = 0
-                  elsif time_pieces[0] < 12 && time.match(/pm$/)
-                    time_pieces[0] += 12
-                  end
-                end
-                res = time_pieces[0] < 10 ? "0" : ""
-                res += time_pieces[0].to_s
-                res += time_pieces[1] < 10 ? ":0" : ":"
-                res += time_pieces[1].to_s
-              end              
-              times.push([parts[0], parts[1]]) if parts[0] && parts[1]
+            # A block that cannot be read is left out rather than failing the whole save.
+            (blocks.is_a?(Array) ? blocks : []).each do |block|
+              next unless block.is_a?(Array) && block.length == 2
+              parts = block.map{|time| User.sidebar_time(time) }
+              times.push(parts) if parts[0] && parts[1]
             end
             brd['times'] = times if times.length > 0
           end

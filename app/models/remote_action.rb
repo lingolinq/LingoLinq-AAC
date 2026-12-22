@@ -35,6 +35,10 @@ class RemoteAction < ApplicationRecord
     elsif ra.action == 'notify_unassigned'
       user_id, org_id = ra.path.split(/::/, 2)
       UserMailer.schedule_delivery(:organization_unassigned, user_id, org_id)
+    elsif ra.action == 'notify_school_handoff'
+      # Written by User#begin_family_offboarding_consents! in the same lock as the hand-back.
+      user_id, org_id = ra.path.split(/::/, 2)
+      UserMailer.schedule_delivery(:school_handoff_notice, user_id, org_id)
     elsif ra.action == 'upload_button_set'
       board_id, user_id = ra.path.split(/::/, 2)
       BoardDownstreamButtonSet.schedule_for(:slow, :update_for, board_id, true)
@@ -43,6 +47,9 @@ class RemoteAction < ApplicationRecord
       if session
         session.schedule_for(:slow, :detach_extra_data, true)
       end
+    elsif ra.action == 'retry_log_follow_on'
+      stash = JobStash.find_by_global_id(ra.path)
+      LogSession.schedule(:process_delayed_follow_on, ra.path, stash.data['non_user_params']) if stash
     elsif ra.action == 'upload_extra_data'
       board_id, user_id = ra.path.split(/::/, 2)
       BoardDownstreamButtonSet.schedule_for(:slow, :generate_for, board_id, user_id)

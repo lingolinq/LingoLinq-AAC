@@ -70,12 +70,15 @@ export default modal.ModalController.extend({
     },
     batch_recording: function() {
       var _this = this;
-      modal.open('batch-recording', {user: app_state.get('currentUser'), board: this.get('model')}).then(function() {
+      // Batch Recording can change the board's sounds (in board mode once #1427 lands), so the board
+      // refreshes however the dialog closes: saved, closed or Escape (which rejects since #1384).
+      var reloadBoard = function() {
         _this.get('model').reload().then(function() {
           _this.get('model').load_button_set(true);
           editManager.process_for_displaying();
         });
-      });
+      };
+      modal.open('batch-recording', {user: app_state.get('currentUser'), board: this.get('model')}).then(reloadBoard, reloadBoard);
     }
   }
 });

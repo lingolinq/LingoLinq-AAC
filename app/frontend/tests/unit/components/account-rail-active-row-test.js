@@ -23,6 +23,14 @@ import { setupTest } from '../../helpers';
  */
 module('Unit | Component | account-rail activeRow', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   /* `currentURL` is the fourth argument because ONE row's answer depends on more than the
      route name: `user.logs` is the Logs row when it was reached from the rail and the HOME
@@ -49,7 +57,9 @@ module('Unit | Component | account-rail activeRow', function(hooks) {
       currentUser: state.currentUser,
       feature_flags: state.feature_flags
     }));
-    return context.owner.factoryFor('component:account-rail').create();
+    var c = context.owner.factoryFor('component:account-rail').create();
+    created.push(c);
+    return c;
   }
 
   // A user who can see every pill the nav has.
@@ -219,8 +229,8 @@ module('Unit | Component | account-rail activeRow', function(hooks) {
       'no nav=home means the rail is where the user came from');
   });
 
-  /* THE GATE, NOT JUST THE PARAM. `updates_pill` is documented as temporary and due off before
-     production (lib/feature_flags.rb:140). With it off there is no Updates pill to have
+  /* THE GATE, NOT JUST THE PARAM. `updates_pill` is ON by default but can be turned off in
+     System Settings (lib/feature_flags.rb). With it off there is no Updates pill to have
      arrived from, so a stale `?nav=home` link must fall back to the Logs row rather than
      lighting Home for a nav that renders nothing. Sharing one rule with the pill is what makes
      this true without a second check. */

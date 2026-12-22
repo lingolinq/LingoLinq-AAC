@@ -704,6 +704,20 @@ module Uploader
     url
   end
   
+  # The bucket-to-CDN prefixes fronted_url applies, as [from, to] pairs, for clients that
+  # must rewrite addresses fronted_url never saw (stored button-set files). Same ENV pairs and
+  # both address forms as fronted_url; a bucket without a CDN is left out.
+  def self.fronted_url_map
+    maps = [[ENV['UPLOADS_S3_BUCKET'], ENV['UPLOADS_S3_CDN']], [ENV['OPENSYMBOLS_S3_BUCKET'], ENV['OPENSYMBOLS_S3_CDN']]]
+    res = []
+    maps.each do |bucket, cdn|
+      next unless bucket.present? && cdn.present?
+      res << ["https://#{bucket}.s3.amazonaws.com/", cdn + "/"]
+      res << ["https://s3.amazonaws.com/#{bucket}/", cdn + "/"]
+    end
+    res
+  end
+
   def self.signed_download_url(url)
     remote_path = url.sub(/^https:\/\/#{ENV['STATIC_S3_BUCKET']}\.s3\.amazonaws\.com\//, '')
     remote_path = remote_path.sub(/^https:\/\/s3\.amazonaws\.com\/#{ENV['STATIC_S3_BUCKET']}\//, '')
@@ -773,7 +787,12 @@ module Uploader
   # SigV2 policy (AWSAccessKeyId + HMAC-SHA1) can't satisfy buckets that require
   # SSE-KMS ("Requests specifying Server Side Encryption with AWS KMS managed
   # keys require AWS Signature Version 4") -- see LL-705b10bcd7.
-  def self.remote_upload_params(remote_path, content_type, max_bytes: CONTENT_LENGTH_RANGE, private_upload: false)
+  # Stored on a write that is its key's final copy (a picture's, see Uploadable#remote_upload_params),
+  # so browsers and the CDN keep it for a year without asking again. S3 keeps it with the object: an
+  # object written with it must never be rewritten in place, or devices keep the old bytes for a year.
+  IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+  def self.remote_upload_params(remote_path, content_type, max_bytes: CONTENT_LENGTH_RANGE, private_upload: false, immutable: false)
     config = remote_upload_config
     use_acl = !private_upload && !ENV['UPLOADS_S3_NO_ACL'].to_s.match(/\A(1|true|yes)\z/i)
 
@@ -785,6 +804,7 @@ module Uploader
       signature_expiration: S3_EXPIRATION_TIME.seconds.from_now
     }
     post_options[:acl] = 'public-read' if use_acl
+    post_options[:cache_control] = IMMUTABLE_CACHE_CONTROL if immutable
     # TODO: for pdfs, post_options[:content_disposition] = 'inline'
 
     post = Aws::S3::PresignedPost.new(
@@ -928,8 +948,13 @@ module Uploader
       OBF::Utils.build_zip(path) do |zipper|
         urls.each_with_index do |ref, idx|
           if ref['url']
-            # download the file
-            fetch = OBF::Utils.get_url(ref['url'])
+            # download the file; uploads-bucket URLs must be signed (the bucket
+            # blocks public reads). The cache key above stays on the raw URLs.
+            fetch = OBF::Utils.get_url(signed_internal_url(ref['url']))
+            # get_url returns data: nil when the GET fails; failing the export
+            # beats a zip holding an empty recording. No name or URL in the
+            # message: Progress stores it where the user can read it.
+            raise "A recording file could not be downloaded" if fetch.nil? || fetch['data'].nil?
             url_filename = ref['name']
             # add it to the zip
             zipper.add(url_filename, fetch['data'])
@@ -1145,7 +1170,20 @@ module Uploader
     {}
   end
   
+  # Why the last find_images call on this thread came back empty: :throttled, :timeout, :http or
+  # :auth when the symbol service failed, nil otherwise. find_images still returns a plain list, so
+  # its many callers are unchanged; Api::SearchController#symbols reads this to tell an outage from
+  # a word with no symbol (#1399 section 2C).
+  def self.last_find_images_error
+    Thread.current[:uploader_find_images_error]
+  end
+
+  def self.clear_find_images_error
+    Thread.current[:uploader_find_images_error] = nil
+  end
+
   def self.find_images(keyword, library, locale, user, alt_user=nil, batch=false, cache_forever=false)
+    clear_find_images_error
     return false if (keyword || '').strip.blank? || (library || '').strip.blank?
     list = nil
     transport_error = nil
@@ -1360,6 +1398,7 @@ module Uploader
         end
       end
     end
+    Thread.current[:uploader_find_images_error] = transport_error if transport_error && !(list && list[0])
     cache = library.instance_variable_get('@library_cache')
     # puts " GETTING NEW CACHE find" if !cache
     cache ||= LibraryCache.find_or_create_by(library: library, locale: locale)

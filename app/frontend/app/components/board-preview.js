@@ -15,7 +15,6 @@ export default Component.extend({
   app_state: alias('appState'),
   router: service('router'),
   willInsertElement: function() {
-    this.set('include_canvas', window.outerWidth > 800);
     this.set('app_state', this.appState);
     this.set('model', {loading: true});
     /* Two-phase loading: the modal overlay only hides once both the
@@ -23,11 +22,12 @@ export default Component.extend({
        every button-image promise has settled. We track each phase
        independently and emit the combined state to the parent. */
     this.set('_model_loaded', false);
-    /* When the canvas isn't rendered (narrow viewports), there are no
-       button-image promises to wait for; the canvas phase is trivially
-       complete from the start. Otherwise we wait for board-preview-canvas
-       to emit `onCanvasReady`. */
-    this.set('_canvas_ready', !this.get('include_canvas'));
+    /* The canvas renders at every width (2026-12-04, requested: the board
+       preview did not show on small screens). It used to be skipped when
+       window.outerWidth was 800 or less, from before the canvas sized itself to
+       its column. So the canvas phase always waits for board-preview-canvas to
+       emit `onCanvasReady`. */
+    this.set('_canvas_ready', false);
     var _this = this;
     var emitLoading = function(value) {
       var cb = _this.get('onLoadingChange');
@@ -162,6 +162,14 @@ export default Component.extend({
   // case in full; only this flag was missing.
   pick_for_home_mode: computed('appState.tour_board_picker_active', 'recommend', function() {
     return !!(this.get('appState.tour_board_picker_active') || this.get('recommend'));
+  }),
+  // pick_for_home copies anyone else's board for the person it is picked for (`setup_user || currentUser`, as
+  // board-preview-overlay#pick_for_home resolves it), so its label says so (#1032). Not when the board picker's
+  // "Assign a Home Board For Me" opened it (`assignForMe`): that person asked to have it assigned, not how.
+  pick_copies: computed('assignForMe', 'model.key', 'appState.setup_user.user_name', 'appState.currentUser.user_name', function() {
+    if (this.get('assignForMe')) { return false; }
+    var user = this.get('appState.setup_user') || this.get('appState.currentUser');
+    return !belongs_to(this.get('model.key'), user && user.get && user.get('user_name'));
   }),
 
   // "Back to Picker" only makes sense when the board-picker tour opened this
@@ -319,3 +327,6 @@ export default Component.extend({
     }
   }
 });
+
+// Below the component so the legacy lint fingerprints above keep their lines (app/frontend/CLAUDE.md, ESLint gate).
+import { belongs_to } from '../utils/board-copy';

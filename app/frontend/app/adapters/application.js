@@ -44,6 +44,17 @@ var res = RESTAdapter.extend({
   // answered 200, the background job then died, and nothing said so.
   ajax: function(url, type, options) {
     return $.ajax(this.ajaxOptions(url, type, options || {}));
+  },
+
+  // A board loaded by its address keeps that address as its id, saves included
+  // (serializers/application.js, #1399). Send its save to the numeric id instead, as the Modern
+  // page does, so a save after the board's key is renamed still reaches it.
+  urlForUpdateRecord(id, modelName, snapshot) {
+    if (modelName === 'board' && /\//.test(String(id)) && snapshot && typeof snapshot.attr === 'function') {
+      var actual = snapshot.attr('_actual_id');
+      if (actual) { return this._super(actual, modelName, snapshot); }
+    }
+    return this._super(id, modelName, snapshot);
   }
 }, persistence.DSExtend);
 

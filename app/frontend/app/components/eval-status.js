@@ -1,7 +1,7 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
-import { get as emberGet } from '@ember/object';
+import { symbol_library_options } from '../utils/symbol-access';
 import { later as runLater } from '@ember/runloop';
 import i18n from '../utils/i18n';
 import persistence from '../utils/persistence';
@@ -77,23 +77,23 @@ export default Component.extend({
     return this.get('home_board_key') && this.get('home_board_key') !== 'none';
   }),
 
-  symbol_libraries: computed('user', function() {
-    const u = this.get('user');
-    const list = [
-      { name: i18n.t('original_symbols', "Default symbols"), id: 'original' },
-      { name: i18n.t('use_opensymbols', "Opensymbols.org"), id: 'opensymbols' }
-    ];
-    if (u && (emberGet(u, 'extras_enabled') || emberGet(u, 'subscription.extras_enabled'))) {
-      list.push({ name: i18n.t('use_lessonpix', "LessonPix symbol library"), id: 'lessonpix' });
-      list.push({ name: i18n.t('use_symbolstix', "SymbolStix Symbols"), id: 'symbolstix' });
-      list.push({ name: i18n.t('use_pcs', "PCS Symbols by Tobii Dynavox"), id: 'pcs' });
+  /* The libraries offered for the eval user's new home board. Resetting the eval copies it with
+     copy_to_home_board, which swaps the images as that user (User#copy_board_links), so the list
+     is theirs: LessonPix with their own LessonPix account or extras, PCS and SymbolStix only with
+     extras (User#enabled_protected_sources). The user is a full record: the session user
+     (dashboard, app state) or the user page's model (controllers/user/index.js).
+     The list is shared with set-as-home and copy-board
+     (utils/symbol-access.js#symbol_library_options) so the three cannot drift apart. The keys
+     cover a record refreshed after LessonPix is connected or removed (controllers/user/edit.js),
+     and the extras flag a record cached before the server sent the list falls back to. */
+  symbol_libraries: computed(
+    'user',
+    'user.enabled_protected_sources.[]',
+    'user.subscription.extras_enabled',
+    function() {
+      return symbol_library_options(this.get('user'));
     }
-    list.push({ name: i18n.t('use_twemoji', "Emoji icons (authored by Twitter)"), id: 'twemoji' });
-    list.push({ name: i18n.t('use_noun-project', "Noun Project black outlines"), id: 'noun-project' });
-    list.push({ name: i18n.t('use_arasaac', "ARASAAC free symbols"), id: 'arasaac' });
-    list.push({ name: i18n.t('use_tawasol', "Tawasol"), id: 'tawasol' });
-    return list;
-  }),
+  ),
 
   actions: {
     close() {

@@ -404,10 +404,12 @@ describe FeatureFlags do
       'portrait_orientation_overlay',
       'sentence_bar_editing',
       'session_resume',
-      'supervising_context_banner',
-      'supervisor_consent_flow',
-      'updates_pill'
+      'supervisor_consent_flow'
     ].freeze
+
+    # Kept ON in production by decision (Traci, 2026-11-29, review of release #1395), so they are
+    # no longer TEMPORARY. See the "production-ON" describe below for their inverted tripwire.
+    PRODUCTION_ON = ['supervising_context_banner', 'updates_pill'].freeze
 
     # Parsed from the source rather than hand-listed a second time: a hand-copied mirror is
     # exactly what drifted in User::BOARD_CATEGORY_KEYS.
@@ -447,6 +449,29 @@ describe FeatureFlags do
       expect(TEMPORARY_FORCED_ON).not_to include('home_tour')
       expect(temporary_entries).not_to include('home_tour'),
         "home_tour was re-annotated TEMPORARY — it is the onboarding path now; see the home_tour specs"
+    end
+
+    it "does not list the production-ON flags, which are permanent rather than temporary" do
+      expect(TEMPORARY_FORCED_ON & PRODUCTION_ON).to eq([])
+      expect(temporary_entries & PRODUCTION_ON).to eq([]),
+        "#{(temporary_entries & PRODUCTION_ON).inspect} re-annotated TEMPORARY. They stay ON in production " \
+        "(Traci, 2026-11-29); see the production-ON specs"
+    end
+  end
+
+  describe "production-ON flags" do
+    # INVERTED TRIPWIRE, like home_tour below. updates_pill (the Card-view Updates pill) and
+    # supervising_context_banner (the supporter "Viewing X's account" pill) were forced ON for
+    # browser validation and are now kept ON in production by decision (Traci, 2026-11-29, review
+    # of release #1395). Removing either from ENABLED is the breaking change.
+    it "are registered as available" do
+      expect(FeatureFlags::AVAILABLE_FRONTEND_FEATURES).to include('updates_pill', 'supervising_context_banner')
+    end
+
+    it "must stay ON for everyone" do
+      expect(FeatureFlags::ENABLED_FRONTEND_FEATURES).to include('updates_pill', 'supervising_context_banner'),
+        "updates_pill or supervising_context_banner was removed from ENABLED_FRONTEND_FEATURES. Both " \
+        "stay ON in production by product decision (2026-11-29); this is not a rollout gate."
     end
   end
 

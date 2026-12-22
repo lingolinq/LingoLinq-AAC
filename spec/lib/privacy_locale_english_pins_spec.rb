@@ -60,16 +60,26 @@ describe 'privacy locale English pins' do
   # restoring the retracted sentence in the template, en.json and every fallback
   # together would otherwise pass.
   PRIVACY_LOCALE_CONTENT_PINS = {
+    'privacy_security_retention_active' =>
+      'Active account data: retained until the account is deleted. An account can be deleted at your request, when a parent declines consent, after a verified parental deletion request, or through the inactivity process below. An organization that manages an account can also set a shorter retention period for its communication logs.',
+    'privacy_security_retention_inactive' =>
+      'Inactive accounts: when an account record has not been updated for 12 months, the account enters automatic deletion. If the account has a working email address, we try to send up to two warnings at least 3 weeks apart and then a final notice. The account is permanently deleted no sooner than 36 hours after that step unless it is used online first. An account on an expired trial or expired plan can enter the same process after about 4 weeks without an update. Some account settings exempt an account or delay this process.',
     'privacy_security_retention_children' =>
       'Children\'s data (users under 13): parent-controllable at any time; accounts and content are not automatically deleted solely because a user turns 18. Verified parental deletion requests are processed within 30 days.',
     'privacy_security_retention_ai_logs' =>
-      'AI request logs: the audit record (AiApiLog) tied to a user account is deleted when that account is deleted; IP addresses on those records are redacted at 90 days.',
+      'AI request logs: LingoLinq\'s own record of each AI request (a scrubbed summary, kept to show what was sent and when, to check that identifying details were filtered out, to find and fix errors, and to track usage and cost) is kept for 12 months and then deleted, for every account. IP addresses on those records are removed after 90 days, and an account\'s AI request records are deleted when the account is deleted.',
     'privacy_special_coppa_v2' =>
-      'For a family-managed account belonging to a child under 13, LingoLinq obtains verifiable parental consent where COPPA requires it. When a school district provides and manages the account, the district may authorize LingoLinq, including its approved AI supports, for a school-authorized educational purpose and no other commercial purpose. That authorization is limited to the district-sponsored use and ends when the district releases the account or its license seat; continued family use then follows the applicable parent or guardian authorization process. We do not use student information for advertising or to train general-purpose AI models. If we learn we collected a child\'s personal information without the authorization required for that deployment, we will delete it promptly.',
+      'For a family-managed account belonging to a child under 13, LingoLinq obtains verifiable parental consent where COPPA requires it. When a school district provides and manages the account, the district may authorize LingoLinq, including its approved AI supports, for a school-authorized educational purpose and no other commercial purpose. That authorization is limited to the district-sponsored use and ends when the district releases the account or its license seat. The account then passes to the parent or guardian, with a notice sent to the account\'s email address if it has one, and AI features stay off until a parent or guardian gives consent. We do not use student information for advertising or to train general-purpose AI models. If we learn we collected a child\'s personal information without the authorization required for that deployment, we will delete it promptly.',
     'privacy_special_ai_consent_intro' =>
       'Because AI word prediction sends some information outside LingoLinq for processing, it requires an applicable authorization for that feature: the adult account holder\'s choice, a parent or guardian\'s consent for a family-managed child account, or valid district authorization for a school-sponsored educational use. AI-drafted evaluation summaries are currently inactive and send nothing to any AI company; that feature produces a draft on our own systems instead, and turning on live AI evaluation summaries would require an updated disclosure and fresh applicable authorization before anything is sent. You do not have to enable these AI features to use the rest of LingoLinq. See our',
     'privacy_special_ai_consent_outro' =>
       'for the full details and how to authorize, decline, or turn off these features.',
+    'privacy_guarantee_thoughts' =>
+      'By default LingoLinq does not keep transcripts of a communicator\'s conversations. There are two exceptions, which we would rather state plainly than bury. First, usage logging: this is off unless you turn it on, and turning it on takes a separate confirmation step, but while it is on we store the text of each utterance and the label of each button pressed, encrypted, and we produce reports and statistics from them. Second, AI word prediction: while it is on, each prediction request we send or try to send to the AI vendor is recorded, and that record includes up to 200 characters of the sentence being composed, with identifying details we can detect filtered out first; it is kept to show what was sent and when, to check that identifying details were filtered out, to find and fix errors, and to track usage and cost; requests we answer from our own cache are not recorded. Each of these can be switched off in your preferences. Apart from them, your thoughts and words are yours alone.',
+    'privacy_use_ai_logs' =>
+      'Keep a record of each AI request we send or try to send, for 12 months, as described in Section 7;',
+    'privacy_summary_changes' =>
+      '<strong>Summary of Changes:</strong> Section 7 now states when accounts are deleted, that an organization can set a shorter period for communication logs, and how long and why AI request logs are kept; Section 3 now lists that record; Section 1 now says a prediction request is recorded even if sending it fails, and that the record is also used to check that identifying details were filtered out, to find and fix errors, and to track usage and cost. Section 5 now states that when a school district releases a child\'s account, it passes to the parent or guardian, with a notice to the account\'s email address if it has one, and AI features stay off until a parent or guardian consents.',
   }.freeze
 
   english = JSON.parse(File.read(File.join(locale_dir, 'en.json')))
@@ -117,6 +127,26 @@ describe 'privacy locale English pins' do
   end
 
   keys_to_check = (PRIVACY_LOCALE_CONTENT_PINS.keys | WordData::ENGLISH_PINNED_LOCALE_KEYS).freeze
+
+  # GitHub #1050: the Terms repeated the withdrawn 10-day grace period. These keys
+  # live in terms.hbs, so the privacy.hbs checks below cannot reach them.
+  describe 'terms_termination_grace' do
+    terms_template = File.read(File.join(repo_root, 'app/frontend/app/templates/terms.hbs'))
+    reviewed = %q{You may terminate your account at any time via your account settings. If you terminate your account, it will be scheduled for permanent deletion no sooner than 36 hours later, unless the deletion is cancelled first. See our <a href="/privacy">Privacy Policy</a>.}
+
+    it 'reads exactly the reviewed English in en.json and in terms.hbs' do
+      expect(english.fetch('terms_termination_grace')).to eq(reviewed)
+      default = terms_template[/\{\{t\s+"((?:[^"\\]|\\.)*)"\s+key=['"]terms_termination_grace['"]/, 1]
+      expect(default.to_s.gsub('\\"', '"')).to eq(reviewed)
+    end
+
+    it 'stays the `*** ` English fallback in every non-English locale' do
+      offenders = other_locale_paths.reject do |path|
+        JSON.parse(File.read(path))['terms_termination_grace'] == "*** #{reviewed}"
+      end
+      expect(offenders.map { |path| File.basename(path) }).to be_empty
+    end
+  end
 
   keys_to_check.each do |key|
     describe key do

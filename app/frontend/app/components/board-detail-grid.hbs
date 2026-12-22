@@ -128,6 +128,7 @@
         {{on "click" (this.invokeAttr "selectButton" btn)}}
         {{on "keydown" (this.invokeAttr "selectButtonKey" btn)}}>
         {{#if this.editMode}}
+          <AutoSymbolStatus @button={{btn}} />
           {{!-- Per-button edit affordances (inline Edit/Color/Stash/Word Data/Clear
                icons + the short-card triple-dot menu) were REMOVED: in edit mode,
                clicking the button itself opens the Button Settings modal (see
@@ -221,18 +222,10 @@
         {{/if}}
         {{#if this.editMode}}
           {{#if this.labelsEditable}}
-            {{!-- Suppress the inline label input on empty buttons.
-                 The "enter label" placeholder field competed with
-                 the redesigned subtle empty-cell treatment. Users
-                 add content to empty buttons via the edit modal
-                 (Edit-actions → opens the full button editor), so
-                 the inline shim is redundant for empty cells. Once
-                 the button has any data (label / image / vocalization),
-                 the input field reappears so the label can be edited
-                 in place like other buttons. --}}
-            {{#if (or btn.label btn.image_id btn.image_url btn.vocalization)}}
-              <LabelField @value={{btn.label}} class="md-board-detail-symbol-card__label-input" placeholder="enter label" aria-label={{concat (t "Button label" key="board_detail_button_label_aria") " " btn.id}} />
-            {{/if}}
+            {{!-- Every tile, empty ones included, gets the inline label field, as on the Basic page
+                 (#1399 section 5; #625 had hidden it on empty tiles). Typing a word and pressing Enter
+                 starts the automatic symbol and moves to the next empty tile (components/label-field.js). --}}
+            <LabelField @value={{btn.label}} class="md-board-detail-symbol-card__label-input" placeholder="enter label" aria-label={{concat (t "Button label" key="board_detail_button_label_aria") " " btn.id}} />
           {{else}}
             <span class="md-board-detail-symbol-card__label {{if (and btn.hide_label (not btn.suggestion_slot)) 'hide-label'}}" style={{if btn.text_color (safe-style (concat "color:" btn.text_color))}}>{{btn.label}}</span>
           {{/if}}

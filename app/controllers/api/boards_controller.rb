@@ -443,7 +443,7 @@ class Api::BoardsController < ApplicationController
     root_only = params['root_only'].to_s =~ /^(1|true|yes)$/i
     paged = params.key?('offset')
     offset = paged ? [[params['offset'].to_s.to_i, 0].max, MAX_TREE].min : 0
-    ids = root_only ? [] : ((root.settings || {})['downstream_board_ids'] || []).first(MAX_TREE)
+    ids = root_only ? [] : root.downstream_board_ids_nearest_first.first(MAX_TREE) # nearest folders first (UpstreamDownstream)
     slice = paged ? (ids[offset, TREE_PAGE_IDS] || []) : ids
     budget = paged ? TREE_PAGE_BYTES : TREE_LEGACY_BYTES
 
@@ -589,7 +589,8 @@ class Api::BoardsController < ApplicationController
   end
 
   def from_json_bundle
-    unless FeatureFlags.feature_enabled_for?('paste_html_import', @api_user)
+    unless FeatureFlags.feature_enabled_for?('paste_html_import', @api_user) ||
+           FeatureFlags.feature_enabled_for?('coughdrop_url_import', @api_user)
       return api_error(403, { error: 'Feature not available' })
     end
 

@@ -123,7 +123,25 @@ var capabilities;
     }
     return String(host || capabilities.fallback_host).replace(/\/$/, '');
   };
+  /**
+   * True when the browser reports Data Saver or a 2G-like connection (navigator.connection, Chromium only), the
+   * rule GoogleChromeLabs Quicklink uses before prefetching. Unknown (Safari, Firefox, iOS) is false, so speculative
+   * preloads there stay as they were. 3g is not counted: a slow server answer can read as 3g on a fast link.
+   * Read by utils/board_detail_cache.js before preloading pictures nobody is looking at yet (plan item 1.8).
+   */
+  capabilities.constrained_connection = function() {
+    try {
+      var conn = navigator.connection;
+      if(!conn) { return false; }
+      return conn.saveData === true || /2g/.test(conn.effectiveType || '');
+    } catch(e) {
+      return false;
+    }
+  };
   capabilities.queued_db_actions = [];
+  // Timers of capabilities.fullscreen's pending 500 ms checks; set here, not in `functions` below, because
+  // function_maker treats a non-function entry there as a nested object of functions.
+  capabilities.pending_fullscreen_checks = new Set();
   capabilities.setup = function(stashes, tts_voices) {
     this.stashes = stashes;
     this.tts_voices = tts_voices;
@@ -1463,7 +1481,7 @@ var capabilities;
         fix_url: function(url, allow_data_uri) {
           // uses native calls
           if(!window.resolveLocalFileSystemURL) {
-            return url;
+            return capacitor_container.current_url(url); // Capacitor: after an app update the iOS container has moved
           }
           var prefix = window.cordova.file.dataDirectory;
           var suffix = null;
@@ -2066,6 +2084,7 @@ var capabilities;
       fullscreen: function(enable) {
         var res = capabilities.mini_promise();
         var full_screened = null;
+        var check = null; // the pending 500 ms check below (cancel_pending_fullscreen_checks)
         if(enable) {
           if(window.AndroidFullScreen && window.AndroidFullScreen.isSupported()) {
             window.AndroidFullScreen.immersiveMode(function() { }, function() { });
@@ -2080,7 +2099,8 @@ var capabilities;
           } else if (document.body.webkitRequestFullscreen) {
             document.body.webkitRequestFullscreen();
           }
-          setTimeout(function() {
+          check = setTimeout(function() {
+            capabilities.pending_fullscreen_checks.delete(check);
             if(full_screened || document.fullScreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
               res.resolve();
             } else {
@@ -2106,7 +2126,8 @@ var capabilities;
               }
             } catch(e) { }
           }
-          setTimeout(function() {
+          check = setTimeout(function() {
+            capabilities.pending_fullscreen_checks.delete(check);
             if(full_screened || document.fullScreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
               res.reject();
             } else {
@@ -2114,7 +2135,17 @@ var capabilities;
             }
           }, 500);
         }
+        capabilities.pending_fullscreen_checks.add(check);
         return res;
+      },
+      // Stops every pending fullscreen check; its promise then never settles. Production never calls it: the test
+      // harness runs it before and after each test (tests/test-helper.js), so a check pending when a test ends (leaving
+      // speak mode then re-processes the buttons of the controller it captured) does not settle in a later test.
+      cancel_pending_fullscreen_checks: function() { // returns how many checks it stopped
+        var stopped = capabilities.pending_fullscreen_checks.size;
+        capabilities.pending_fullscreen_checks.forEach(function(check) { clearTimeout(check); });
+        capabilities.pending_fullscreen_checks.clear();
+        return stopped;
       },
       window_open: function(url, target) {
         // TODO: find a way to style the in-app browser better
@@ -2482,7 +2513,7 @@ var capabilities;
   capabilities.setup_database = function() {
     delete capabilities['db'];
     var promise = capabilities.mini_promise();
-    stashes.db_settings(capabilities).then(function(res) {
+    capacitor_container.before(function() { stashes.db_settings(capabilities).then(function(res) { // stored locations are read once the database opens
       var db_id = res.db_id;
       var db_key = res.db_key;
       // keep using legacy db ids, but for new dbs don't worry about the key anymore
@@ -2519,7 +2550,7 @@ var capabilities;
 
     }, function(err) {
       capabilities.database_unavailable({error: err}, promise);
-    });
+    }); });
 
     return promise;
   };
@@ -2536,3 +2567,4 @@ var capabilities;
 })();
 
 export default capabilities;
+import capacitor_container from './capacitor_container';

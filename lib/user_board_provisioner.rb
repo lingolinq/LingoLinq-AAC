@@ -54,9 +54,11 @@ class UserBoardProvisioner
   # The starter's copy job also likes the copy (`like_copy`, User#copy_board_to_library), so the offline sync
   # keeps one core board from the first sync (Traci, 2026-11-11; PR #1268). The same job for both: two jobs on
   # parallel workers can run in either order, and a worker still on older code during a deploy ignores the flag
-  # and copies as before.
+  # and copies as before. Each copy is recorded by its source board's key (SignupCopies), so the app waits for it
+  # rather than copying the same board alongside it (#1143).
   def self.schedule_slugs(user, source_user, slugs, starter_slug = nil)
     progresses = []
+    copies = {}
     slugs.each do |slug|
       board = public_system_board(slug)
       next unless board
@@ -72,7 +74,9 @@ class UserBoardProvisioner
         for_user: user
       )
       progresses << progress if progress
+      copies[board.key] = progress
     end
+    SignupCopies.record(user, copies)
     progresses
   end
 

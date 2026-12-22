@@ -1103,7 +1103,7 @@ var evaluation = {
       level.libraries_used['pcs_hc'] = true;
       level.libraries_used['symbolstix'] = true;
     }
-    if(evaluation.checks_for[user_id].lessonpix) { // not a lessonpix account
+    if(!evaluation.checks_for[user_id].lessonpix) { // not a lessonpix account
       level.libraries_used['lessonpix'] = true;
     }
     if(assessment.events) {
@@ -1341,7 +1341,24 @@ evaluation.libraries = libraries;
 var shuffled_libraries = shuffle(libraries.filter(function(w) { return w != 'words_only'; }));
 shuffled_libraries.push('words_only');
 var core_prompts = {};
+/* The account's protected symbol libraries, for the symbols section's rotation (intro_board marks the ones it
+   cannot use as already used): LessonPix with their own LessonPix account or extras, PCS (and high-contrast PCS)
+   and SymbolStix with extras, from the list the server reports (utils/symbol-access.js). */
+evaluation.library_checks_for = function(user) {
+  var res = {};
+  if(can_use_symbol_library(user, 'lessonpix')) { res.lessonpix = true; }
+  if(can_use_symbol_library(user, 'pcs')) { res.pcs = true; res.pcs_hc = true; }
+  if(can_use_symbol_library(user, 'symbolstix')) { res.symbolstix = true; }
+  return res;
+};
 evaluation.callback = function(key) {
+  // Read on every callback, before the paid-account check, from the cached record: no request, works offline,
+  // and a LessonPix account connected mid-session counts at once (docs/task-management/2026-12-07_lessonpix-own-account.md).
+  // It replaces a check filled once per page from subscription.lessonpix (never on the user's own record) and an
+  // online-only find_integration. Keyed by the session user's id, as intro_board reads it; the access is the
+  // current user's, as before.
+  evaluation.checks_for = evaluation.checks_for || {};
+  evaluation.checks_for[evaluation.appState.get('sessionUser.id')] = evaluation.library_checks_for(evaluation.appState.get('currentUser'));
   if(!evaluation.appState.get('currentUser.currently_premium_or_premium_supporter')) { 
     board = evaluation.obf.shell(1, 1);
       var bg_word = words.find(function(w) { return w.label == 'backgrounds'; });
@@ -1397,25 +1414,8 @@ evaluation.callback = function(key) {
     }
     words.prefetched = true;
   }
-  evaluation.checks_for = evaluation.checks_for || {};
   var user_id = evaluation.appState.get('sessionUser.id');
   assessment.uid = assessment.uid || (user_id + "x" + Math.random() + (new Date()).getTime());
-  if(!evaluation.checks_for[user_id]) {
-    evaluation.checks_for[user_id] = {};
-    if(evaluation.appState.get('currentUser')) {
-      evaluation.appState.get('currentUser').find_integration('lessonpix').then(function(res) {
-        evaluation.checks_for[user_id].lessonpix = true;
-      }, function(err) { });
-    }
-    if(evaluation.appState.get('currentUser.subscription.lessonpix')) {
-      evaluation.checks_for[user_id].lessonpix = true;
-    }
-    if(evaluation.appState.get('currentUser.subscription.extras_enabled')) {
-      evaluation.checks_for[user_id].pcs = true;
-      evaluation.checks_for[user_id].pcs_hc = true;
-      evaluation.checks_for[user_id].symbolstix = true;
-    }
-  }
   // https://www.youtube.com/watch?v=I71jXvIysSA&feature=youtu.be
   // https://www.youtube.com/watch?v=82XZ2cKV-VQ
   // https://www.youtube.com/watch?v=7ylVk9n5ne0
@@ -3359,3 +3359,4 @@ export default evaluation;
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { live_service } from './live_service';
 import backend_user_id, { backend_id_of } from './backend_user_id';
+import { can_use_symbol_library } from './symbol-access';

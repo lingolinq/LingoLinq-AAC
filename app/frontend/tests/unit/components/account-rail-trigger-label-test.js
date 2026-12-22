@@ -9,6 +9,14 @@ import { setupTest } from '../../helpers';
  * words first (WCAG 2.5.3, label in name) and says what the button opens. */
 module('Unit | Component | account-rail menu trigger name', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   function rail(context, routeName) {
     context.owner.unregister('service:stashes');
@@ -17,7 +25,9 @@ module('Unit | Component | account-rail menu trigger name', function(hooks) {
     context.owner.register('service:router', Service.extend({ currentRouteName: routeName }));
     context.owner.unregister('service:app-state');
     context.owner.register('service:app-state', Service.extend({}));
-    return context.owner.factoryFor('component:account-rail').create();
+    var c = context.owner.factoryFor('component:account-rail').create();
+    created.push(c);
+    return c;
   }
 
   test('the trigger names the current row, then the account menu', function(assert) {

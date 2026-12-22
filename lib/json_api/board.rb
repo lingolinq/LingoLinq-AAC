@@ -280,7 +280,9 @@ module JsonApi::Board
             if skin_url && skin_url != i['url'] && !prefer_original_images
               i['skin_url'] = skin_url
             end
-            schedule_skin_enrichment = true if bi.needs_library_url_enrichment?
+            # Only for a picture this board can search (ButtonImage#skin_lookup_source_for), or every
+            # load of the board would queue a lookup the worker then skips.
+            schedule_skin_enrichment = true if bi.needs_library_url_enrichment? && bi.skin_lookup_source_for(board.user)
           end
         end
         # JsonApi::Image.as_json already stamps skin_url whenever skin_capable_url

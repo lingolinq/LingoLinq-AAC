@@ -70,7 +70,13 @@
     {{else if this.status.updating}}
       <p class="md-modal-status md-modal-status--info">{{t "Updating user settings..." key="updating_user_settings"}}</p>
     {{else if this.status.copying}}
-      <p class="md-modal-status md-modal-status--info">{{t "Copying boards..." key="copying_boards"}}</p>
+      <p class="md-modal-status md-modal-status--info" role="status">
+        {{#if this.copy_percent}}
+          {{t "Copying boards... %{percent}%" percent=this.copy_percent key="copying_boards_percent"}}
+        {{else}}
+          {{t "Copying boards..." key="copying_boards"}}
+        {{/if}}
+      </p>
     {{/if}}
   </div>
 </ModalDialog>

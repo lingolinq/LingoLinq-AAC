@@ -217,7 +217,7 @@ export default Service.extend({
       remove: options.remove,
       // When true, the preview is a "recommended home board" suggestion (opened by
       // "Assign a Home Board For Me") — the overlay swaps its header copy.
-      recommend: options.recommend
+      recommend: options.recommend, assign_for_me: options.assign_for_me // assign_for_me: board-preview.js#pick_copies
     });
 
     return RSVP.resolve();
@@ -229,7 +229,7 @@ export default Service.extend({
    * @param {string} outlet - Outlet name (for backward compatibility)
    */
   close(success, outlet) {
-    outlet = outlet || 'modal';
+    outlet = outlet || 'modal'; if (success === undefined && this.get('dialog_ate_escape') && outlet !== 'highlight' && outlet !== 'highlight-secondary' && outlet !== 'flash-message' && outlet !== 'board-preview') { success = false; }
     
     // Handle different outlet types
     if (outlet === 'highlight' || outlet === 'highlight-secondary') {
@@ -274,7 +274,7 @@ export default Service.extend({
     this.set('currentOptions', null);
     this.set('currentComponent', null);
     this.set('currentController', null);
-    this.set('currentPromise', null);
+    this.set('currentPromise', null); this._clearOpenedThroughUtils(); // (see _clearOpenedThroughUtils, end of file)
 
     this._syncBodyModalOpen();
 
@@ -527,5 +527,21 @@ export default Service.extend({
    */
   setController(controller) {
     this.set('currentController', controller);
+  },
+
+  /* A dialog opened through utils/modal.open is shown by this service and also flagged in utils/modal
+     (`_component_based_template`, read by utils/modal.is_open). Most dialogs close through this service
+     (`this.get('modal').close()`: X, Cancel, "Got It"), which left that flag set, so is_open() stayed true with
+     nothing on screen: switch scanning and typing stayed off, and the quiet-moment rule (utils/quiet_moment.js:
+     "Start talking now" and board freshness) never ran again that session (dev check, 2026-12-15). This service
+     shows one dialog at a time and that flag only ever names one it shows, so once it has closed its dialog the
+     flag is stale. Outlet-rendered templates (`last_template`) are not this service's and stay as they are.
+     Defined here, at the end, so the baselined lint rows above keep their line numbers (.eslint-todo). */
+  _clearOpenedThroughUtils() {
+    if (utilsModal._component_based_template) { utilsModal._component_based_template = null; }
   }
 });
+
+// Last, like the method above, so the baselined lint rows keep their lines. utils/modal finds this service through the
+// app's owner (utils/modal.js _getService), never by import, so there is no import cycle.
+import utilsModal from '../utils/modal';

@@ -24,7 +24,8 @@ compliance agents, on purpose (and named for what you do — check a diff):
   broad feature/data-flow reviews across any repo and logs to Notion. Use it for "is this new
   feature compliant" questions, not for reviewing a diff.
 - **`privacy-auditor`** (`.claude/agents/privacy-auditor.md`) is the `/audit-run` pipeline
-  finder — it produces register-JSON findings for `audit-reports/FINDINGS.json` on a full
+  finder — it produces register-JSON findings for the findings register (kept in the private
+  compliance records repo) on a full
   periodic sweep.
 - **You** are for the fast, in-the-moment check during active compliance-fix work: "does this
   specific change introduce or close a gap." Human-readable output, no register JSON, no

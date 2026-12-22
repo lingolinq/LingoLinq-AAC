@@ -133,11 +133,11 @@ export default Route.extend({
       LingoLinq.log.track('considering reload');
       _this.set('load_state', { not_local: true });
       var reload = RSVP.resolve(model);
-      if (_this.persistence && _this.persistence.get('online') && !model.get('local_only')) {
+      if (_this.persistence && _this.persistence.get('online') && !model.get('local_only') && server_reload_needed(boardDetailCache, model, _this.appState.get('speak_mode'), insufficient_data)) { // utils/board_set_entry.js
         var force_fetch = !_this.appState.get('speak_mode');
         if (_this.persistence && _this.persistence.get('syncing') && !insufficient_data) { force_fetch = false; }
         _this.set('load_state', { remote_reload: true });
-        reload = _this.remote_reload(model, force_fetch).then(null, function(err) {
+        var reload_started = Date.now(); reload = _this.remote_reload(model, force_fetch).then(null, function(err) {
           _this.set('load_state', { remote_reload_local_reload: true });
           if (!force_fetch && controller.get('has_rendered_material')) {
             return RSVP.resolve(model);
@@ -153,7 +153,7 @@ export default Route.extend({
         });
       }
 
-      reload.then(function(updated) {
+      reload.then(function(updated) { clear_if_server_answered(updated, reload_started); // only the server reload above, when the server itself answered
         if (!controller.get('has_rendered_material') || updated.get('current_revision') != prior_revision || insufficient_data) {
           LingoLinq.log.track('processing buttons again');
           controller.processButtons(true);
@@ -241,6 +241,11 @@ export default Route.extend({
     if (isExiting && editManager.controller === controller) {
       editManager.controller = null;
     }
+    // The toolbar-wrap measurement is on :root and the controller outlives this route (#1480). In Speak
+    // Mode the measurement is the speak bar's, which the next board still needs; ending it clears that.
+    if (isExiting && !this.appState.get('speak_mode')) {
+      controller.reset_header_measurement();
+    }
   },
   // The online reload clears an offline mark when the server answered, and a real
   // "Not authorized" no longer falls back to the local copy: the same helpers
@@ -254,3 +259,6 @@ export default Route.extend({
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../../../utils/board_revocation';
+import { server_reload_needed } from '../../../utils/board_set_entry'; // last, so the lint baseline rows above keep their lines
+import boardDetailCache from '../../../utils/board_detail_cache'; // last, so the lint baseline rows above keep their lines
+import { clear_if_server_answered } from '../../../utils/old_copy_gate'; // last, so the lint baseline rows above keep their lines

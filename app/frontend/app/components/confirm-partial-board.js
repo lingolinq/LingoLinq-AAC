@@ -2,29 +2,18 @@ import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { computed } from '@ember/object';
 import modal from '../utils/modal';
-import i18n from '../utils/i18n';
 
 /* Shown when Save Board is pressed on a board that has SOME words but not enough to fill the
- * grid that was chosen.
+ * grid it has.
  *
- * Two separate things are going on, and the dialog says both:
+ * Saving is fine either way -- leftover spaces become blank buttons the board editor can fill in
+ * later -- but typing never changes the grid size (#1399 section 4), so this is where the person
+ * decides it. When a smaller near-square grid holds their words, the dialog offers two choices,
+ * each with a small picture of the board it would make: keep the grid with its empty spaces, or
+ * shrink it to fit. Otherwise it offers a plain save.
  *
- *  1. The board is incomplete for its grid size. Saving is fine -- the leftover cells become
- *     blank buttons the board editor can fill in later -- but people routinely pick a grid
- *     before they know how many words they want, and a 6x8 board with 11 words on it is
- *     usually a mistake rather than a plan.
- *
- *  2. Some ROWS or COLUMNS are empty end to end. That is the case worth acting on, because
- *     it is fixable without losing anything: dropping them shrinks the board to the size the
- *     words actually need, and every word keeps its position relative to its neighbours. The
- *     third button only appears when there is something to drop.
- *
- * Resolves with 'save_trimmed' or 'save_as_is'. Cancel closes with no value, which the caller
+ * Resolves with 'save_fit' or 'save_as_is'. Cancel closes with no value, which the caller
  * reads as "do not save".
- *
- * Counts are pluralised by picking between two keys rather than through `i18n.t`'s `count`
- * option: that option's pipe-form branch calls `str.sub(...)`, which is Ruby's method name
- * and does not exist on a JS string, so it would throw the moment a locale had a pipe form.
  */
 export default Component.extend({
   modal: service('modal'),
@@ -60,32 +49,10 @@ export default Component.extend({
     return (this.get('model.rows') || 0) + ' × ' + (this.get('model.columns') || 0);
   }),
 
-  /** The size the board would become if the empty rows and columns were dropped. */
-  trim_label: computed('model.trim_rows', 'model.trim_columns', function() {
-    return (this.get('model.trim_rows') || 0) + ' × ' + (this.get('model.trim_columns') || 0);
+  /** The near-square size that holds the words (`fit_grid`, utils/board_grid.js). */
+  fit_label: computed('model.fit_rows', 'model.fit_columns', function() {
+    return (this.get('model.fit_rows') || 0) + ' × ' + (this.get('model.fit_columns') || 0);
   }),
-
-  /** "2 empty rows and 1 empty column", or just one half when only one kind is empty. */
-  empty_summary: computed('model.empty_rows_count', 'model.empty_columns_count', function() {
-    var rows = this.get('model.empty_rows_count') || 0;
-    var cols = this.get('model.empty_columns_count') || 0;
-    var parts = [];
-    if(rows === 1) {
-      parts.push(i18n.t('partial_board_one_empty_row', "1 empty row"));
-    } else if(rows > 1) {
-      parts.push(i18n.t('partial_board_many_empty_rows', "%{n} empty rows", { n: rows }));
-    }
-    if(cols === 1) {
-      parts.push(i18n.t('partial_board_one_empty_column', "1 empty column"));
-    } else if(cols > 1) {
-      parts.push(i18n.t('partial_board_many_empty_columns', "%{n} empty columns", { n: cols }));
-    }
-    if(parts.length === 2) {
-      return i18n.t('partial_board_empty_pair', "%{a} and %{b}", { a: parts[0], b: parts[1] });
-    }
-    return parts[0] || '';
-  }),
-
 
   actions: {
     close() {
@@ -93,8 +60,8 @@ export default Component.extend({
     },
     opening() {},
     closing() {},
-    save_trimmed() {
-      modal.close('save_trimmed');
+    save_fit() {
+      modal.close('save_fit');
     },
     save_as_is() {
       modal.close('save_as_is');

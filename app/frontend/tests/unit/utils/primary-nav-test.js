@@ -11,8 +11,8 @@ import { pillForRoute, hasHomeNavParam } from 'frontend/utils/primary_nav';
  * THE GATES ARE THE POINT of pinning it. Two pills do not always render, and a rule that names
  * a pill the nav will not draw produces a nav with nothing active and — through the rail — a
  * lit row for a section the user cannot see. Both are reachable: routes/organizations.js has
- * no permission guard, and lib/feature_flags.rb:140 says `updates_pill` is temporary and comes
- * off before go-live.
+ * no permission guard, and `updates_pill`, though ON by default (lib/feature_flags.rb), can be
+ * turned off for any scope in System Settings.
  */
 module('Unit | Utility | primary_nav', function() {
   var ALL = { canManageOrgs: true, updatesEnabled: true };
@@ -70,8 +70,8 @@ module('Unit | Utility | primary_nav', function() {
       'a filter alone is not an origin');
   });
 
-  /* lib/feature_flags.rb:140 documents this flag as forced on temporarily and due off before
-     go-live. When it goes, a stale `?nav=home` link must not name a pill that is not drawn. */
+  /* This flag is ON by default but can be turned off in System Settings (lib/feature_flags.rb).
+     When it is off, a stale `?nav=home` link must not name a pill that is not drawn. */
   test('Updates is a pill only while its feature flag is on', function(assert) {
     assert.expect(1);
     assert.strictEqual(

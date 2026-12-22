@@ -1,4 +1,5 @@
 import Route from '@ember/routing/route';
+import { getOwner } from '@ember/application';
 import { inject as service } from '@ember/service';
 import RSVP from 'rsvp';
 
@@ -15,6 +16,9 @@ export default Route.extend({
     var _this = this;
     return this.store.findRecord('user', 'self').then(function(user) {
       _this._loadedUser = user;
+      // Before the child routes run: app-defaults' beforeModel reads canEditSiteWide, and on a
+      // direct load app_state.sessionUser may not be set yet.
+      getOwner(_this).lookup('controller:system-settings').set('loadedUser', user);
       var permissions = user.get('permissions') || {};
       var isAdmin = !!user.get('admin') || !!permissions.admin_support_actions;
       if (!isAdmin) {

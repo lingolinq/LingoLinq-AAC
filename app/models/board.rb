@@ -64,7 +64,11 @@ class Board < ApplicationRecord
   before_save :process_client_supplied_images
   before_save :process_suggested_symbols
   before_save :process_suggested_sounds
+  # First of the commit callbacks, so the build still precedes the others as it did when it ran in post_process.
+  after_commit :build_missing_buttonset, on: %i[create update]
+  after_rollback :forget_missing_buttonset_build
   after_commit :enqueue_suggested_sounds_if_deferred, on: %i[create update]
+  after_create :finalize_first_revision
   after_save :post_process
   after_save :assert_shallow_mapping
   after_commit :schedule_pending_privacy_update, on: :create
@@ -234,17 +238,32 @@ class Board < ApplicationRecord
     full_id = id + "_" + GoSecure.sha512(id, 'button_set_id')[0, 10]
   end
   
+  # Runs the block with Board#post_process's per-board set builds sent to :slow (the bulk-copy flag), as during a copy,
+  # and puts the flag back as it was. Used where tracking saves many boards that need no inline build.
+  def self.with_set_builds_deferred
+    previous = Thread.current[:bulk_copy_in_progress]
+    Thread.current[:bulk_copy_in_progress] = true
+    yield
+  ensure
+    Thread.current[:bulk_copy_in_progress] = previous
+  end
+
   def board_downstream_button_set
-    bs = nil
-    if @sub_id
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
-    elsif self.settings && self.settings['board_downstream_button_set_id']
-      bs = BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
-    else
-      bs = BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
-    end
+    bs = board_downstream_button_set_record
     bs.assert_extra_data if bs
     bs
+  end
+
+  # The board's button set record without its buttons: on production a set's buttons are in S3, and
+  # board_downstream_button_set downloads them. Use this when only the record (or whether it exists) is needed.
+  def board_downstream_button_set_record
+    if @sub_id
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, :user_id => User.local_ids([@sub_id])[0])
+    elsif self.settings && self.settings['board_downstream_button_set_id']
+      BoardDownstreamButtonSet.find_by_global_id(self.settings['board_downstream_button_set_id'])
+    else
+      BoardDownstreamButtonSet.find_by(:board_id => self.id, user_id: nil)
+    end
   end
 
   def source_board
@@ -664,6 +683,19 @@ class Board < ApplicationRecord
     end
   end
   
+  # Kept in memory for the job result only, never in a board or its exports.
+  attr_accessor :import_media_fallback_buttons
+
+  def self.import_results(boards, primary, skipped_protected)
+    result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    if result.first
+      result.first['skipped_protected'] = skipped_protected if skipped_protected.positive?
+      affected = boards.sum { |board| board.import_media_fallback_buttons.to_i }
+      result.first['media_fallback_buttons'] = affected if affected.positive?
+    end
+    result
+  end
+
   # Imports OBF/OBZ from remote +url+. When +extra+ includes +recipient_global_ids+,
   # converts once for the first recipient (same order preserved by the caller), then
   # clones the full bundle to each subsequent user via BoardSetCopier semantics.
@@ -695,15 +727,16 @@ class Board < ApplicationRecord
     dup_targets = recipient_users[1..] || []
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       if dup_targets.any?
         Progress.as_percent(0.05, 0.45) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       else
         Progress.as_percent(0.05, 0.9) do
-          boards = Converters::Utils.remote_to_boards(primary, url)
+          boards = Converters::Utils.remote_to_boards(primary, url) { |count| skipped_protected = count }
         end
       end
     rescue => e
@@ -736,7 +769,7 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    import_results(boards, primary, skipped_protected)
   end
 
   # Imports a JSON bundle ({ root, boards: [{ key, data }] }) exported from
@@ -770,11 +803,12 @@ class Board < ApplicationRecord
     root_key = bundle['root']
 
     boards = []
+    skipped_protected = 0
     Progress.update_current_progress(0.05, :generating_boards)
     begin
       end_percent = dup_targets.any? ? 0.45 : 0.9
       Progress.as_percent(0.05, end_percent) do
-        boards = Converters::ApiJsonBundle.import(bundle, primary)
+        boards = Converters::ApiJsonBundle.import(bundle, primary) { |count| skipped_protected = count }
       end
     rescue => e
       if e.message.match(/protected boards/)
@@ -803,7 +837,7 @@ class Board < ApplicationRecord
       end
     end
 
-    boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
+    import_results(boards, primary, skipped_protected)
   end
   
   def generate_download(user_id, type, opts)
@@ -966,7 +1000,8 @@ class Board < ApplicationRecord
     self.settings['downstream_board_ids'] = self.settings['downstream_board_ids'][0, 500] if self.settings['downstream_board_ids']
     
     translations = (BoardContent.load_content(self, 'translations') || {})
-    data_hash = Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+    data_hash = revision_data_hash(grid, translations)
+    @revision_inputs = [grid, translations] # for finalize_first_revision, after the first insert
     self.settings['revision_hashes'] ||= []
     if !self.settings['revision_hashes'].last || self.settings['revision_hashes'].last[0] != data_hash
       @track_revision = [data_hash, Time.now.to_i]
@@ -1091,6 +1126,31 @@ class Board < ApplicationRecord
   
   def current_revision
     self.attributes['current_revision'] || (self.settings && self.settings['revision_hashes'] && self.settings['revision_hashes'][-1] && self.settings['revision_hashes'][-1][0])
+  end
+
+  # The board's content revision: what the board shows (grid, buttons, translations), who it is (global_id) and who may
+  # see it (public, unlisted). generate_defaults computes it before every save.
+  def revision_data_hash(grid, translations)
+    Digest::MD5.hexdigest(self.global_id.to_s + "_" + grid.to_json + "_" + self.buttons.to_json + "_" + self.public.to_s + "_" + self.settings['unlisted'].to_s + "_" + translations.to_json)
+  end
+
+  # P8 F3 (docs/task-management/2026-12-15_starter-like-no-inline-build.md): on the first insert two inputs are not
+  # final when generate_defaults hashes them: global_id (no id yet) and public (defaulted after the hash). A board saved
+  # again in its create path got a final revision then; a copy saved once (copy_for, the set copier's leaves) kept the
+  # provisional one, and its next save with no change gave it a new revision, so a button set built at the old one
+  # stopped matching (Find a Button's 60-board walk) and devices re-downloaded the board. Recompute once the row exists,
+  # from the same grid and translations generate_defaults used (a copy's grid comes from BoardContent), and store only
+  # the current_revision column: the create's transaction is still open, so no client saw the provisional value. The
+  # stored revision_hashes keep the provisional entry; the next save appends the final hash with the same value, so the
+  # revision does not change.
+  def finalize_first_revision
+    grid, translations = @revision_inputs
+    return unless grid
+    final = revision_data_hash(grid, translations)
+    return if final == self.attributes['current_revision']
+    self.update_columns(current_revision: final)
+    last = self.settings['revision_hashes'] && self.settings['revision_hashes'][-1]
+    last[0] = final if last
   end
   
   def full_set_revision
@@ -1286,7 +1346,7 @@ class Board < ApplicationRecord
     # Create/update buttonset when board is saved (especially for new boards)
     # Check if buttonset exists to determine if this is a new board (more reliable than @brand_new)
     # Use was_brand_new in case @brand_new was cleared
-    existing_buttonset = self.board_downstream_button_set
+    existing_buttonset = self.board_downstream_button_set_record
     is_new_board = was_brand_new || @brand_new || (!existing_buttonset && content_changed)
     
     Rails.logger.debug("[Board#post_process] Checking buttonset creation - content_changed: #{content_changed}, id: #{self.id}, @brand_new: #{@brand_new.inspect}, existing_buttonset: #{existing_buttonset ? existing_buttonset.global_id : 'none'}, is_new_board: #{is_new_board}")
@@ -1317,29 +1377,9 @@ class Board < ApplicationRecord
           Rails.logger.debug("[Board#post_process] Deferring buttonset creation to :slow queue for board #{self.global_id} (#{defer_reason})")
           BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
         else
-          # No buttonset exists - create it immediately (whether new board or not)
-          Rails.logger.debug("[Board#post_process] Creating buttonset for board #{self.global_id} (no buttonset exists)")
-          begin
-            BoardDownstreamButtonSet.update_for(self.global_id, true)
-            # Reload to get the newly created buttonset
-            self.reload
-            buttonset = self.board_downstream_button_set
-            if buttonset
-              Rails.logger.debug("[Board#post_process] Buttonset created successfully: #{buttonset.global_id}, persisted: #{buttonset.persisted?}, saved?: #{buttonset.persisted? && buttonset.id.present?}")
-              # Ensure it's actually saved
-              if buttonset.persisted? && buttonset.changed?
-                buttonset.save!
-                Rails.logger.info("[Board#post_process] Buttonset saved after creation")
-              end
-            else
-              Rails.logger.warn("[Board#post_process] Buttonset update_for returned but buttonset not found for board #{self.global_id}")
-            end
-          rescue => e
-            # If immediate update fails, schedule it instead
-            Rails.logger.warn("[Board#post_process] Failed to create buttonset immediately for board #{self.global_id}: #{e.class}: #{e.message}")
-            Rails.logger.warn("[Board#post_process] Backtrace: #{e.backtrace.first(5).join("\n")}")
-            BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
-          end
+          # No buttonset exists - create it in this request or job, once the save has committed
+          # (build_missing_buttonset).
+          @build_buttonset_after_commit = true
         end
       elsif content_changed && (@buttons_changed || @button_links_changed || is_new_board)
         # Buttonset exists but content changed - update it
@@ -1353,6 +1393,42 @@ class Board < ApplicationRecord
     end
 
     schedule_downstream_checks(Board.last_scheduled_stamp)
+  end
+
+  # The missing-buttonset build post_process asks for, run after the save commits. Inside the save's
+  # transaction it held every row it wrote until the build ended, minutes on a large set: the owner's
+  # account row among them (BoardDownstreamButtonSet.update_for -> track_downstream_boards! ->
+  # Sharing#expire_deep_shared_lists!), so the person's own saves timed out meanwhile.
+  def build_missing_buttonset
+    return unless @build_buttonset_after_commit
+    @build_buttonset_after_commit = false
+    Rails.logger.debug("[Board#build_missing_buttonset] Creating buttonset for board #{self.global_id} (no buttonset exists)")
+    begin
+      BoardDownstreamButtonSet.update_for(self.global_id, true)
+      # Reload to get the newly created buttonset
+      self.reload
+      buttonset = self.board_downstream_button_set
+      if buttonset
+        Rails.logger.debug("[Board#build_missing_buttonset] Buttonset created successfully: #{buttonset.global_id}, persisted: #{buttonset.persisted?}, saved?: #{buttonset.persisted? && buttonset.id.present?}")
+        # Ensure it's actually saved
+        if buttonset.persisted? && buttonset.changed?
+          buttonset.save!
+          Rails.logger.info("[Board#build_missing_buttonset] Buttonset saved after creation")
+        end
+      else
+        Rails.logger.warn("[Board#build_missing_buttonset] Buttonset update_for returned but buttonset not found for board #{self.global_id}")
+      end
+    rescue => e
+      # If immediate update fails, schedule it instead
+      Rails.logger.warn("[Board#build_missing_buttonset] Failed to create buttonset immediately for board #{self.global_id}: #{e.class}: #{e.message}")
+      Rails.logger.warn("[Board#build_missing_buttonset] Backtrace: #{e.backtrace.first(5).join("\n")}")
+      BoardDownstreamButtonSet.schedule_for(:slow, :update_for, self.global_id, true)
+    end
+  end
+
+  # A rolled-back save saved nothing to build for.
+  def forget_missing_buttonset_build
+    @build_buttonset_after_commit = false
   end
 
   def assert_shallow_mapping
@@ -1425,22 +1501,39 @@ class Board < ApplicationRecord
       # processing fails.
     ensure
       @client_supplied_image_urls = nil
+      # For process_suggested_symbols (same save, next before_save): this save baked
+      # client pictures, and these buttons' pictures could not be saved.
+      @client_images_supplied = true
+      @client_image_failed_ids = pending.select { |b| b['image_id'].blank? }.map { |b| b['id'].to_s }
     end
   end
 
   def process_suggested_symbols
     # Process buttons with suggest_symbol flag by fetching default symbols from OpenSymbols.
     # Primary path: labels-only create (populate_buttons_from_labels).
-    # Fallback: only for brand-new boards whose changed buttons still have no
-    # assigned images at all. If some client-supplied images were already
-    # processed, skip the fallback to avoid partial OpenSymbols lookups.
+    # Fallback: brand-new boards whose changed buttons still have no assigned
+    # images at all.
+    # Partial fallback (#1399): a brand-new board where this save turned client
+    # image_urls into pictures (the create-board-new wizard). It fills only the
+    # buttons the client marked suggest_symbol (words it could not picture) and
+    # buttons whose client picture could not be saved. Copies and imports send
+    # image_id, not image_url, so their deliberately blank buttons stay blank.
     buttons = self.settings['buttons'] || []
     from_labels = @buttons_changed == 'populated_from_labels'
     has_existing_button_images = buttons.any? { |b| b['image_id'].present? }
     from_new_baked = @brand_new && !!@buttons_changed && !from_labels && !has_existing_button_images
-    return unless from_labels || from_new_baked
+    wanted_ids = (@client_suggest_symbol_ids || {}).keys + (@client_image_failed_ids || [])
+    from_partial_bake = @brand_new && !!@client_images_supplied && !from_labels && has_existing_button_images
+    # Per-save state: clear it before any return so a later save on this object starts clean.
+    @client_suggest_symbol_ids = nil
+    @client_image_failed_ids = nil
+    @client_images_supplied = nil
+    return unless from_labels || from_new_baked || from_partial_bake
 
     suggested_buttons = buttons.select { |b| b['label'].present? && b['image_id'].blank? }
+    if from_partial_bake && !from_new_baked
+      suggested_buttons = suggested_buttons.select { |b| wanted_ids.include?(b['id'].to_s) }
+    end
     return if suggested_buttons.empty?
 
     # Get user's preferred library. 'original' means "keep the board's
@@ -1860,6 +1953,13 @@ class Board < ApplicationRecord
           end
         end
         self.settings['source_board_id'] = parent_board.source_board.global_id
+        # EU AI Act Article 50(2): carry the parent's AI provenance marker onto this copy,
+        # as BoardCloner does for copy_for (app/cloners/board_cloner.rb). The client copy
+        # flow (models/board.js create_copy) lands here instead and cannot send the marker
+        # itself: it only holds the unsigned public view. normalized re-verifies and drops
+        # unsigned keys, so a marker that no longer verifies is not carried.
+        parent_marker = Art50Marker.normalized(parent_board.settings['ai_generated'])
+        self.settings['ai_generated'] = parent_marker if parent_marker
         BoardContent.apply_clone(parent_board, self)
       end
     end
@@ -2177,8 +2277,14 @@ class Board < ApplicationRecord
     raise "can't update button for a shallow clone" if @sub_id
     buttons = self.buttons
     found_button = buttons.detect{|b| b['id'].to_s == button['id'].to_s }
-    if button['sound_id']
-      found_button['sound_id'] = button['sound_id']
+    # A blank sound_id removes the button's sound (Batch Recording's Clear Sound outside edit mode,
+    # components/batch-recording.js clear_button_sound); a request without sound_id leaves it alone.
+    if button.key?('sound_id')
+      if button['sound_id'].present?
+        found_button['sound_id'] = button['sound_id']
+      else
+        found_button.delete('sound_id')
+      end
       @buttons_changed = 'button updated in-place'
     end
     self.settings['buttons'] = buttons
@@ -2264,6 +2370,12 @@ class Board < ApplicationRecord
       if button['image_url'].present? && button['image_id'].blank?
         @client_supplied_image_urls ||= {}
         @client_supplied_image_urls[button['id'].to_s] = button['image_url']
+      end
+      # suggest_symbol is not in the whitelist below either; process_suggested_symbols
+      # reads these ids for the partial fallback on a brand-new wizard board (#1399).
+      if button['suggest_symbol'].to_s == 'true' && button['image_id'].blank?
+        @client_suggest_symbol_ids ||= {}
+        @client_suggest_symbol_ids[button['id'].to_s] = true
       end
       trans = button['translations'] || translations[button['id']] || translations[button['id'].to_s] || (BoardContent.load_content(self, 'translations') || {})[button['id'].to_s]
       button = button.slice('id', 'hidden', 'link_disabled', 'image_id', 'sound_id', 'label', 'vocalization',
@@ -2542,6 +2654,7 @@ class Board < ApplicationRecord
     pref = user && user.settings['preferences']['preferred_symbols']
     include_other_sources = user && (user.supporter_role? || (user.settings['preferences']['preferred_symbols'] || 'original') != 'original')
     res['images'] = bis.map{|i| JsonApi::Image.as_json(i, :preferred_source => pref, :include_other_sources => include_other_sources, :allowed_sources => protected_sources) }
+    Converters::ImportMedia.for_viewer(res['images'], bis, self, user, protected_sources)
     if (self.buttons || []).detect{|b| b && b['sound_id']}
       res['sounds'] = self.known_button_sounds.map{|s| JsonApi::Sound.as_json(s) }#.slice('id', 'url') }
     else
@@ -3260,7 +3373,12 @@ class Board < ApplicationRecord
     changed = false
     known_button_images.each do |bi|
       next unless force || bi.needs_library_url_enrichment?
-      if bi.ensure_library_url_for_skin!(label: labels[bi.global_id], force: force)
+      # This board's label may choose the stored result only for a picture its owner can edit;
+      # a picture this board cannot search is left alone (ButtonImage#skin_lookup_source_for).
+      source = bi.skin_lookup_source_for(self.user)
+      next unless source
+      label = source == :board_label ? labels[bi.global_id] : nil
+      if bi.ensure_library_url_for_skin!(label: label, force: force)
         changed = true
       end
     end

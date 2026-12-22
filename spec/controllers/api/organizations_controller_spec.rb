@@ -654,6 +654,44 @@ describe Api::OrganizationsController, :type => :controller do
       expect(json['meta']['per_page']).to eq(3)
       expect(json['meta']['next_offset']).to eq(5)
     end
+
+    # The roster rows carry each user's own protected symbol libraries for the set-as-home dialog
+    # (docs/task-management/2026-12-07_lessonpix-own-account.md), and only for a viewer the
+    # action already admits: org edit.
+    describe "enabled_protected_sources on roster rows" do
+      def roster_org
+        o = Organization.create(:settings => {'total_licenses' => 100})
+        lpx = User.create
+        lpx.settings['extras_disabled'] = true
+        lpx.save
+        o.add_user(lpx.user_name, false)
+        none = User.create
+        none.settings['extras_disabled'] = true
+        none.save
+        o.add_user(none.user_name, false)
+        allow(Uploader).to receive(:lessonpix_credentials) { |u| (u.is_a?(User) && u.id == lpx.id) ? {'username' => 'spec'} : nil }
+        [o, lpx, none]
+      end
+
+      it "reports each roster user's own libraries to an org editor" do
+        o, lpx, none = roster_org
+        token_user
+        o.add_manager(@user.user_name)
+        get :users, params: {:organization_id => o.global_id}
+        expect(response).to be_successful
+        rows = JSON.parse(response.body)['user']
+        expect(rows.detect{|r| r['id'] == lpx.global_id }['enabled_protected_sources']).to eq(['lessonpix'])
+        expect(rows.detect{|r| r['id'] == none.global_id }['enabled_protected_sources']).to eq([])
+      end
+
+      it "sends nothing to a viewer without org edit" do
+        o, lpx, none = roster_org
+        token_user
+        get :users, params: {:organization_id => o.global_id}
+        assert_unauthorized
+        expect(response.body).not_to include('enabled_protected_sources')
+      end
+    end
   end
   
   describe "managers" do

@@ -246,6 +246,10 @@ class Api::UsersController < ApplicationController
       if start_code_progress
         json['user']['start_progress'] = JsonApi::Progress.as_json(start_code_progress)
       end
+      # The full copy of an org home board picked with a library to keep (User#process_home_board);
+      # utils/org_home_copy.js follows it.
+      home_board_progress = user.instance_variable_get('@home_board_progress')
+      json['user']['home_board_progress'] = JsonApi::Progress.as_json(home_board_progress) if home_board_progress
       render json: json
     else
       return api_error 400, {error: 'update failed', errors: user.processing_errors}
@@ -507,12 +511,24 @@ class Api::UsersController < ApplicationController
     if device && device.user_id == user.id
       device.settings['hidden'] = true
       device.save
+      device.revoke_all_tokens!
       render json: JsonApi::Device.as_json(device, :current_device => Device.find_by_global_id(@api_device_id))
     else
       api_error 400, {error: 'matching device not found'}
     end
   end
   
+  # Offered after a password change (components/sign-out-devices.js). Only for your own account, in
+  # your own full sign-in: never masquerading, modeling-only, or from a connected app.
+  def sign_out_other_devices
+    user = User.find_by_path(params['user_id'])
+    return unless allowed?(user, 'delete')
+    unless user == @api_user && !@true_user && full_sign_in?
+      return api_error 400, {error: 'not allowed'}
+    end
+    render json: user.sign_out_other_devices!(Device.find_by_global_id(@api_device_id), @token)
+  end
+
   def rename_device
     user = User.find_by_path(params['user_id'])
     return unless allowed?(user, 'edit')
@@ -1207,7 +1223,7 @@ class Api::UsersController < ApplicationController
     return unless exists?(user, params['user_id'])
     return unless allowed?(user, 'supervise')
     alerts = LogSession.where(user: user, log_type: 'note').order('id DESC').select{|s| s.data['notify_user'] && !s.alert_cleared? }
-    render json: JsonApi::Alert.paginate(params, alerts)
+    render json: JsonApi::Alert.paginate(params, alerts, permissions: @api_user, true_user: @true_user)
   end
 
   def protected_image
@@ -1224,9 +1240,10 @@ class Api::UsersController < ApplicationController
       end
       return redirect_to '/images/square.svg'
     else
-      users = [user, api_user].uniq
-      users.each do |user|
-        next if valid_result || !user
+      # Whose LessonPix access may serve this viewer: see protected_image_access_users.
+      # Anyone else gets the free fallback below.
+      protected_image_access_users(api_user, user).each do |user|
+        break if valid_result
         safe_url = ButtonImage.cached_copy_url(request.original_url, user, false)
         if safe_url
           expires_in 12.days, :public => true
@@ -1381,6 +1398,32 @@ class Api::UsersController < ApplicationController
   end
   
   private
+
+  # The users whose LessonPix access may serve a protected_image request, in order, computed lazily
+  # so later checks run only when an earlier user found nothing:
+  # 1. the viewer;
+  # 2. the user in the address (whoever first found the picture), only when the viewer supervises
+  #    that user, not counting admin-organization managers (Organization.manager_for? treats those
+  #    as managing every user). Never the reverse: anyone can name any account as their own
+  #    supervisor without its agreement (SupervisorKeyProcessor#process_add), and the board data
+  #    never grants a viewer their supervisor's libraries;
+  # 3. the viewer's supervisees, whose libraries the board data already grants the viewer
+  #    (User#enabled_protected_sources(true), JsonApi::Image.build_json).
+  def protected_image_access_users(api_user, address_user)
+    Enumerator.new do |list|
+      seen = [api_user]
+      list << api_user
+      if address_user && address_user != api_user && api_user.supervisor_for?(address_user, false)
+        seen << address_user
+        list << address_user
+      end
+      api_user.supervisees.each do |supervisee|
+        next if seen.include?(supervisee)
+        seen << supervisee
+        list << supervisee
+      end
+    end
+  end
 
   def schedule_parental_consent_request_email!(user)
     # Mail goes to settings['coppa']['parent_email'] (see UserMailer#parental_consent_request).

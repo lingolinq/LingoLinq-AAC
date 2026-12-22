@@ -41,7 +41,11 @@ LingoLinq::Application.routes.draw do
   get '/privacy' => 'boards#privacy'
   get '/privacy_practices' => redirect('/privacy')
   get '/terms' => 'boards#terms'
+  # GET renders a confirmation page and writes nothing. The POST is the approval.
+  # Unnamed POST: the GET already claims parental_consent_complete_path, and the
+  # form posts to that same URL. Old email links keep this path (#1338).
   get '/parental_consent/complete' => 'parental_consents#complete'
+  post '/parental_consent/complete' => 'parental_consents#complete_submit'
   # GET renders a confirmation page and MUTATES NOTHING. It is reached from a
   # link in the parent's inbox, and mail-security link scanners, link previews
   # and browser prefetch all follow those links unprompted -- a GET that declined
@@ -52,8 +56,11 @@ LingoLinq::Application.routes.draw do
   # helper for this same path, and the form posts to that same URL.
   post '/parental_consent/decline' => 'parental_consents#decline_submit'
   get '/parental_consent/revoke' => 'parental_consents#revoke'
+  post '/parental_consent/revoke' => 'parental_consents#revoke_submit'
   get '/eu_ai_parental_consent/complete' => 'eu_ai_parental_consents#complete'
+  post '/eu_ai_parental_consent/complete' => 'eu_ai_parental_consents#complete_submit'
   get '/eu_ai_parental_consent/revoke' => 'eu_ai_parental_consents#revoke'
+  post '/eu_ai_parental_consent/revoke' => 'eu_ai_parental_consents#revoke_submit'
   get '/sms_consent/:token' => 'sms_consents#show', as: 'sms_consent'
   post '/sms_consent/:token' => 'sms_consents#submit'
   get '/ai_consent/disclosures/:version' => 'ai_consent/disclosures#show'
@@ -102,12 +109,17 @@ LingoLinq::Application.routes.draw do
 
   get 'profile' => ember_handler
   get 'profile/:user_id/:profile_id' => ember_handler
-  get 'search/:query' => ember_handler
-  get 'search/:locale/:query' => ember_handler
+  # A typed word can contain a dot ("Dr."). The default segment pattern stops at a dot (it starts an
+  # optional format), so without this constraint the URL matched no route and 404ed.
+  get 'search/:query' => ember_handler, :constraints => {:query => /[^\/]+/}
+  get 'search/:locale/:query' => ember_handler, :constraints => {:query => /[^\/]+/}
   get 'setup' => ember_handler
   get 'database' => ember_handler
   get 'system-settings' => ember_handler
   get 'system-settings/*path' => ember_handler
+  # The Quick Screen page (Ember route eval.quick, app/frontend/app/router.js:120-122), so a reload or
+  # shared link of /eval/quick/:user_id loads the app instead of a 404: no other route has its shape.
+  get 'eval/quick/:user_id' => ember_handler, :constraints => {:user_id => user_id_regex}
   get 'beta-feedback/admin' => ember_handler
   get 'beta-feedback/admin/:feedback_id' => ember_handler, :constraints => {:feedback_id => /[\w\-]+/}
   get 'u/:reply_code' => 'boards#utterance_redirect'
@@ -237,6 +249,7 @@ LingoLinq::Application.routes.draw do
       post 'flush/user' => 'users#flush_user'
       delete 'devices/:device_id' => 'users#hide_device'
       put 'devices/:device_id' => 'users#rename_device'
+      post 'sign_out_other_devices' => 'users#sign_out_other_devices'
       get 'supervisors' => 'users#supervisors'
       get 'supervisees' => 'users#supervisees'
       post 'claim_voice' => 'users#claim_voice'
@@ -334,7 +347,7 @@ LingoLinq::Application.routes.draw do
     end
     resources :snapshots
 
-    resources :lessons do
+    resources :lessons, except: [:destroy] do
       get 'recent'
       post 'assign'
       post 'unassign'
@@ -383,6 +396,8 @@ LingoLinq::Application.routes.draw do
     resources :logs do
       get 'lam'
       get 'eval_pdf'
+      # The app posts the token in the body so it never sits in a request URL (audit LL-fc1fe3578e).
+      post 'eval_pdf'
       get 'obl', on: :collection
       post 'import' => 'logs#import', on: :collection
       post 'code_check' => 'logs#code_check', on: :collection

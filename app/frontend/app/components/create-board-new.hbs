@@ -80,9 +80,15 @@
                    file picker, import modals — they don't navigate), so they reuse
                    the .md-link-btn link-semantics primitive. --}}
               <div class="nb-create-chooser__alt" style="animation-delay: 0.75s">
-                <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_import")}}>{{t "Import Board(s)" key="import_boards"}}</button>
+                {{#if this.appState.feature_flags.coughdrop_url_import}}
+                  <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_json_bundle")}}>{{t "Import boards" key="open_board_import_title"}}</button>
+                {{else}}
+                  <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_import")}}>{{t "Import Board(s)" key="import_boards"}}</button>
+                {{/if}}
                 {{#if this.paste_html_import_enabled}}
                   <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_paste_html")}}>{{t "Paste HTML" key="paste_html"}}</button>
+                {{/if}}
+                {{#if (and this.paste_html_import_enabled (not this.appState.feature_flags.coughdrop_url_import))}}
                   <button type="button" class="md-link-btn nb-create-chooser__alt-link" {{on "click" (this.ctrlAction "choose_json_bundle")}}>{{t "Import Board from Another Platform" key="import_json_bundle"}}</button>
                 {{/if}}
               </div>
@@ -199,23 +205,29 @@
             </button>
           </div>
         {{else}}
-          <span class="file_select_holder">
-            <button type="button" class="la-btn la-btn--ghost">
-              {{t "Import Board(s)" key="import_boards"}}
-            </button>
-            {{!-- Verified false positive: this #board_upload and the chooser-branch one
-                 are mutually-exclusive template branches, so only one renders (live DOM
-                 count=1, zero duplicate ids on the page). #board_upload is JS-targeted
-                 (getElementById + content-grabbers event.target.id), so renaming breaks
-                 board import. --}}
-            {{! template-lint-disable no-duplicate-id }}
-            <input type="file" name="board_upload" id="board_upload" tabindex="-1" aria-label={{t "Import Board(s)" key="import_boards"}}>
-            {{! template-lint-enable no-duplicate-id }}
-          </span>
+          {{#if this.appState.feature_flags.coughdrop_url_import}}
+            <button type="button" class="la-btn la-btn--ghost" {{on "click" (this.ctrlAction "importFromJsonBundle")}}>{{t "Import boards" key="open_board_import_title"}}</button>
+          {{else}}
+            <span class="file_select_holder">
+              <button type="button" class="la-btn la-btn--ghost">
+                {{t "Import Board(s)" key="import_boards"}}
+              </button>
+              {{!-- Verified false positive: this #board_upload and the chooser-branch one
+                   are mutually-exclusive template branches, so only one renders (live DOM
+                   count=1, zero duplicate ids on the page). #board_upload is JS-targeted
+                   (getElementById + content-grabbers event.target.id), so renaming breaks
+                   board import. --}}
+              {{! template-lint-disable no-duplicate-id }}
+              <input type="file" name="board_upload" id="board_upload" tabindex="-1" aria-label={{t "Import Board(s)" key="import_boards"}}>
+              {{! template-lint-enable no-duplicate-id }}
+            </span>
+          {{/if}}
           {{#if this.paste_html_import_enabled}}
             <button type="button" class="la-btn la-btn--ghost" {{on "click" (this.ctrlAction "importFromHtml")}}>
               {{t "Paste HTML" key="paste_html"}}
             </button>
+          {{/if}}
+          {{#if (and this.paste_html_import_enabled (not this.appState.feature_flags.coughdrop_url_import))}}
             <button type="button" class="la-btn la-btn--ghost" {{on "click" (this.ctrlAction "importFromJsonBundle")}}>
               {{t "Import Board from Another Platform" key="import_json_bundle"}}
             </button>
@@ -856,6 +868,15 @@
                                  uses the symbol the user previewed. --}}
                             <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--symbol">
                               <img class="symbol" src={{cell.image_url}} alt="" draggable="false" style="max-width: 70%; max-height: 70%; object-fit: contain;">
+                            </div>
+                          {{else if cell.finding}}
+                            {{!-- The symbol search for this label is still running (create-board-new.js
+                                 preview_grid `finding`), so say so rather than show an empty square. Plain text,
+                                 not role="status": every tile is rebuilt on each preview_grid recompute, and a
+                                 live region per tile would repeat the line for each word. --}}
+                            <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--placeholder md-board-detail-symbol-card__image--finding">
+                              <span class="md-board-detail-symbol-card__finding-spinner" aria-hidden="true"></span>
+                              <span class="md-board-detail-symbol-card__finding-text">{{t "Finding image..." key="finding_image"}}</span>
                             </div>
                           {{else}}
                             <div class="md-board-detail-symbol-card__image md-board-detail-symbol-card__image--placeholder">

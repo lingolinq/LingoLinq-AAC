@@ -5,10 +5,27 @@ import modal from '../utils/modal';
 import BoardHierarchy from '../utils/board_hierarchy';
 import i18n from '../utils/i18n';
 import app_state from '../utils/app_state';
+import editManager from '../utils/edit_manager';
 import persistence from '../utils/persistence';
 import progress_tracker from '../utils/progress_tracker';
 import stashes from '../utils/_stashes';
 import speecher from '../utils/speecher';
+
+// Unsaved changes to the board's grid (the undo history, or a pending recolor or border match, which skip it). The
+// refresh after a translation would drop them, and saving them after it would put the old language back.
+// Not edit_session_has_changes (controllers/user/board-detail.js): it compares the record with how the edit
+// session began, so it counts an earlier translation as the user's own edit.
+function has_unsaved_edits() {
+  const controller = editManager.controller;
+  if (!app_state.get('edit_mode') || !controller || !controller.get) { return false; }
+  return controller.get('noUndo') === false || !!controller.get('board_recolored') || !!controller.get('borders_matched');
+}
+
+function blocked_by_unsaved_edits() {
+  if (!has_unsaved_edits()) { return false; }
+  modal.flash(i18n.t('save_or_cancel_before_translating', "Save or cancel your changes to this board before translating it."), 'error');
+  return true;
+}
 
 /**
  * Translation Select modal (Phase 2).
@@ -191,10 +208,11 @@ export default Component.extend({
     app_state.set('board_translate_in_progress', true);
     modal.flash(i18n.t(flashKey || 'applying_translations', flashDefault || "Applying Translations..."), 'notice', false, true);
     var track_id = null;
+    var modalService = this.get('modal');
     track_id = progress_tracker.track(progress, function(event) {
       if (progress_tracker.is_terminal(event)) {
         app_state.set('board_translate_in_progress', false);
-        modal.close('flash');
+        modalService.close(null, 'flash-message'); // not utils/modal.close(): it would close this dialog
         progress_tracker.untrack(track_id);
       }
       if (typeof onEvent === 'function') {
@@ -203,11 +221,13 @@ export default Component.extend({
     });
   },
 
-  done_translating(new_default) {
-    const _this = this;
-    return _this.get('model.board').reload(true).then(function() {
+  // `board` is passed in because this dialog may already be gone: a path read through a destroyed component
+  // (this.get('model.board')) is undefined.
+  done_translating(board, new_default) {
+    return board.reload(true).then(function() {
+      if (has_unsaved_edits()) { return; }
       if (new_default) {
-        const new_locale = _this.get('model.board.locale');
+        const new_locale = board.get('locale');
         /* Update the session locale whenever the user explicitly set
            this language as the board's default. The prior gate on
            `currentBoardState.id === model.board.id` only matched in
@@ -218,7 +238,7 @@ export default Component.extend({
         app_state.set('vocalization_locale', new_locale);
         stashes.persist('label_locale', new_locale);
         stashes.persist('vocalization_locale', new_locale);
-        if (app_state.get('currentBoardState.id') === _this.get('model.board.id')) {
+        if (app_state.get('currentBoardState.id') === board.get('id')) {
           app_state.set('currentBoardState.default_locale', new_locale);
         }
       }
@@ -269,9 +289,17 @@ export default Component.extend({
         translate_locale: this.get('translate_locale'),
         default_locale: this.get('source_locale')
       }, false, null, null, board, true).then(function() {
+        // The copy dialog has replaced this one. This resolves {replaced: true} when it hands over to the
+        // translate dialog, so closing here would close that one before anything is translated.
+        if (_this.isDestroyed || _this.isDestroying) { return; }
         _this.set('copy_status', null);
-        _this.get('modal').close({ copied: true, translated: true });
       }, function(err) {
+        // Escape on the copy dialog rejects its no-value close (#1384). Nothing failed: a copy not yet started
+        // is cancelled, and one already running carries on and reports itself (copying-board), so show nothing.
+        if (err && err.reason === 'force close') {
+          _this.set('copy_status', null);
+          return;
+        }
         _this.set('copy_status', { error: true });
         if (err) {
           modal.error(err);
@@ -284,6 +312,8 @@ export default Component.extend({
         modal.flash(i18n.t('board_translate_edit_permission_required', "You need editing permission for this board before you can translate it."), 'error');
         return;
       }
+      if (blocked_by_unsaved_edits()) { return; }
+      const board = this.get('model.board');
       _this.set('switch_status', { pending: true });
       let board_ids_to_include = null;
       if (this.get('hierarchy') && this.get('hierarchy').selected_board_ids) {
@@ -307,12 +337,15 @@ export default Component.extend({
         })
       }).then(function(res) {
         _this._track_translation_progress(res.progress, function(event) {
+          const gone = _this.isDestroyed || _this.isDestroying;
           if (progress_tracker.is_errored(event) || (progress_tracker.is_finished(event) && event.result && event.result.translated === false)) {
-            _this.set('switch_status', { error: true });
+            if (!gone) { _this.set('switch_status', { error: true }); }
           } else if (progress_tracker.is_finished(event)) {
-            _this.set('switch_status', null);
-            _this.done_translating(true);
-            _this.get('modal').close({ switched: true });
+            _this.done_translating(board, true);
+            if (!gone) {
+              _this.set('switch_status', null);
+              modal.close({ switched: true });
+            }
           }
         }, 'switching_language', "Switching Language...");
       }, function() {
@@ -325,6 +358,7 @@ export default Component.extend({
         modal.flash(i18n.t('board_translate_edit_permission_required', "You need editing permission for this board before you can translate it."), 'error');
         return;
       }
+      if (blocked_by_unsaved_edits()) { return; }
       let board_ids_to_include = null;
       if (this.get('hierarchy') && this.get('hierarchy').selected_board_ids) {
         board_ids_to_include = this.get('hierarchy').selected_board_ids();
@@ -332,8 +366,9 @@ export default Component.extend({
       /* Re-Translate intentionally overwrites visible labels for an
          existing locale. Normal translation keeps the historical default. */
       const force_update = force_update_default === true;
+      const board = _this.get('model.board');
       const translate_opts = {
-        board: _this.get('model.board'),
+        board: board,
         copy: _this.get('model.board'),
         button_set: (_this.get('hierarchy') && _this.get('hierarchy.button_set')) || _this.get('model.board.button_set'),
         locale: _this.get('translate_locale'),
@@ -345,8 +380,7 @@ export default Component.extend({
       };
       return modal.open('button-set', translate_opts).then(function(res) {
         if (res && res.translated) {
-          return _this.done_translating(translate_opts.default_language).then(function() {
-            _this.get('modal').close({ translated: true });
+          return _this.done_translating(board, translate_opts.default_language).then(function() {
             modal.flash(i18n.t('translations_applied', "Translations applied."), 'notice');
           });
         }

@@ -1045,12 +1045,16 @@ describe('session', function() {
       stub(capabilities, 'access_token', 'earlier-token');
       var done = false;
       session.confirm_authentication({access_token: 'pending-token', user_name: 'bob', user_id: '1_1', missing_2fa: true}).then(function() { done = true; });
+      // Checked as the call returns: the pending-2FA path returns before the token is touched
+      // (services/session.js confirm_authentication). Waiting first let this app instance's own startup
+      // restore(), which ends in invalidate() and clears the shared token when nobody is signed in,
+      // land on a loaded CI runner and fail the check for a reason unrelated to this test.
+      expect(capabilities.access_token).toEqual('earlier-token');
       waitsFor(function() { return done; });
       runs(function() {
         expect(persisted).toEqual(null);
         expect(stored).toEqual(null);
         expect(stashed).toEqual([]); // no auth_settings, prior_login or just_logged_in write
-        expect(capabilities.access_token).toEqual('earlier-token');
       });
     });
   });
@@ -1102,6 +1106,52 @@ describe('session', function() {
         expect(stashed).toEqual(null);
         expect(stored).toEqual(null);
       });
+    });
+  });
+
+  /* A SESSION'S MASQUERADE ENDS WITH IT (services/session.js _end_masquerade). The masquerade banner
+     shows while either field is set (controllers/application.js), so both are cleared. */
+  describe("masquerade ends with the session", function() {
+    it("invalidate clears who was masquerading as well as who was being viewed", function() {
+      stub(stashesTarget(), 'get_object', function(key, extra) {
+        if (extra && key === 'auth_settings') {
+          return null;
+        }
+      });
+      stub(stashesTarget(), 'flush', function() { return RSVP.resolve(); });
+      var setup = false;
+      stub(stashesTarget(), 'setup', function() { setup = true; });
+      stub(sessionTarget(), 'reload', function() { });
+      session.set('isAuthenticated', true);
+      session.set('access_token', 'asdf');
+      session.set('as_user_id', 'target-user');
+      session.set('original_user_name', 'admin-user');
+      app_state.set('sessionUser', null);
+      session.invalidate();
+      waitsFor(function() { return setup && !session.get('isAuthenticated'); });
+      runs(function() {
+        expect(session.get('as_user_id')).toEqual(null);
+        expect(session.get('original_user_name')).toEqual(null);
+      });
+    });
+
+    /* The teardown keeps another tab's saved login, and must still end THIS tab's masquerade:
+       clearing it only when it clears the saved login would leave it set exactly here. */
+    it("the teardown ends this tab's masquerade even when it keeps another tab's saved login", function() {
+      stub(stashesTarget(), 'get_object', function(key, extra) {
+        if (extra && key === 'auth_settings') {
+          return {access_token: 'other-tab-token', user_name: 'someone'};
+        }
+      });
+      var persisted = false;
+      stub(sessionTarget(), 'persist', function() { persisted = true; return RSVP.resolve(); });
+      session.set('access_token', 'this-tab-token');
+      session.set('as_user_id', 'target-user');
+      session.set('original_user_name', 'admin-user');
+      session._tear_down_dead_session();
+      expect(persisted).toEqual(false);
+      expect(session.get('as_user_id')).toEqual(null);
+      expect(session.get('original_user_name')).toEqual(null);
     });
   });
 });

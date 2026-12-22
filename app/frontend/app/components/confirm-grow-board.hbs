@@ -1,0 +1,22 @@
+<ModalDialog @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}}>
+  <div class="modal-header md-modal-header">
+    <button type="button" class="la-modal-close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>&times;</button>
+    <h3 class="md-modal-title">{{t "Some words do not fit yet" key="confirm_grow_board_title"}}</h3>
+  </div>
+  <div class="modal-body md-modal-body">
+    <p class="md-modal-message">
+      {{t "You have %{w} words, but your %{g} grid has %{t} spaces. Words that do not fit are left off the board." w=this.model.words g=this.grid_label t=this.model.total key="confirm_grow_board_message"}}
+    </p>
+    {{!-- #1399 section 4: typing never grows the grid, so the person decides here. --}}
+    <div class="grid-size-choice">
+      <button type="button" class="grid-size-choice__option" {{on "click" (this.ctrlAction "save_grown")}}>
+        <GridSizePreview @cells={{this.model.grow_cells}} />
+        <span class="grid-size-choice__title">{{t "Grow to %{s}" s=this.grow_label key="grid_choice_grow"}}</span>
+        <span class="grid-size-choice__detail">{{t "Every word gets a space" key="grid_choice_grow_detail"}}</span>
+      </button>
+    </div>
+  </div>
+  <div class="modal-footer md-modal-footer">
+    <button type="button" class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Go back and edit" key="confirm_partial_board_cancel"}}</button>
+  </div>
+</ModalDialog>

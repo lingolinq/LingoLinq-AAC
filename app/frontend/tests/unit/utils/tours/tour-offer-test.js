@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import utterance from 'frontend/utils/utterance';
@@ -12,6 +13,7 @@ import { start_talking_now } from 'frontend/utils/tours/start_talking';
    Not now. Start runs the communicator board tour on the board they are on. */
 module('Unit | Utility | tours | tour offer', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
 
   function user(opts) {
     opts = opts || {};

@@ -188,6 +188,15 @@ class BoardSetCopier
     end
   end
 
+  # The downstream boards copy_and_relink would clone, in the order it would clone them, filtered
+  # by the same view rule as its loop (the user or the authorized user can view it). Read-only;
+  # User#copy_to_home_board uses it to decide before copying anything.
+  def planned_boards
+    Board.find_all_by_global_id(selected_board_ids).select do |orig|
+      orig.allows?(@user, +'view') || orig.allows?(@auth_user, +'view')
+    end
+  end
+
   private
 
   def collect_user_board_ids

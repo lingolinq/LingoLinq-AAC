@@ -1461,10 +1461,185 @@ describe Api::LogsController, :type => :controller do
 
   end
   
+  describe "quoted earlier message on the log page" do
+    def cutoff_reply_for(supervisor)
+      communicator = User.create
+      communicator.settings['preferences']['logging_cutoff'] = 24
+      communicator.save
+      User.link_supervisor_to_user(supervisor, communicator)
+      d = Device.create(user: communicator)
+      quoted = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'old words'}})
+      quoted.update_columns(started_at: 3.days.ago)
+      reply = LogSession.create(user: communicator, author: communicator, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'old words', 'prior_contact' => {'id' => communicator.global_id, 'name' => 'Test Student'}, 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      [communicator, reply]
+    end
+
+    it "does not show a supervisor a quote of a note older than the logging cutoff in the logs list" do
+      token_user
+      communicator, reply = cutoff_reply_for(@user)
+      get :index, params: {:user_id => communicator.global_id}
+      json = assert_success_json
+      listed = json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed).to_not eq(nil)
+      expect(listed['note']['text']).to eq('my reply')
+      expect(listed['note']['prior']).to eq(nil)
+      expect(listed['note']['prior_contact']).to eq(nil)
+    end
+
+    it "does not show a supervisor a quote of a note older than the logging cutoff on the single log" do
+      token_user
+      communicator, reply = cutoff_reply_for(@user)
+      get :show, params: {:id => reply.global_id}
+      json = assert_success_json
+      expect(json['log']['note']['text']).to eq('my reply')
+      expect(json['log']['note']['prior']).to eq(nil)
+    end
+
+    it "keeps the quote on the log page for someone who may read the quoted note" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      reply = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get :show, params: {:id => reply.global_id}
+      expect(assert_success_json['log']['note']['prior']).to eq('earlier words')
+      get :index, params: {:user_id => @user.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed['note']['prior']).to eq('earlier words')
+    end
+
+    it "echoes the quote back to the person who saved a reply" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      post :create, params: {:log => {'note' => {'text' => 'my reply', 'timestamp' => Time.now.to_i, 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}}}
+      json = assert_success_json
+      expect(json['log']['note']['prior']).to eq('earlier words')
+    end
+
+    it "drops the quoted record's code with the quote, and keeps it for a viewer who may read it" do
+      token_user
+      communicator, reply = cutoff_reply_for(@user)
+      get :index, params: {:user_id => communicator.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed['note']['text']).to eq('my reply')
+      expect(listed['note']['prior_record_code']).to eq(nil)
+
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      own = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      get :show, params: {:id => own.global_id}
+      expect(assert_success_json['log']['note']['prior_record_code']).to eq(Webhook.get_record_code(quoted))
+    end
+
+    it "drops the record code of a reply that saved only the code, its quote refused at save time" do
+      token_user
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(@user, communicator)
+      Device.create(user: supervisor)
+      sentence = Utterance.create(user: supervisor, data: {'sentence' => 'supervisor words', 'share_user_ids' => []})
+      reply = LogSession.message(recipient: communicator.reload, sender: supervisor.reload, reply_id: Webhook.get_record_code(sentence), message: 'reply text')
+      expect(reply).to be_truthy
+      reply.reload
+      expect(reply.data['note']['prior']).to eq(nil)
+      expect(reply.data['note']['prior_record_code']).to eq(Webhook.get_record_code(sentence))
+      get :index, params: {:user_id => communicator.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed).to_not eq(nil)
+      expect(listed['note']['text']).to eq('reply text')
+      expect(listed['note']['prior_record_code']).to eq(nil)
+    end
+
+    it "echoes the quote back after an update" do
+      token_user
+      d = @user.devices[0]
+      quoted = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'earlier words'}})
+      reply = LogSession.create(user: @user, author: @user, device: d, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'earlier words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      put :update, params: {:id => reply.global_id, 'log' => {}}
+      expect(assert_success_json['log']['note']['prior']).to eq('earlier words')
+    end
+
+    it "judges the quote by the supervisor an admin acts as, not by the admin, in the logs list" do
+      token_user
+      admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+      admin_org.add_manager(@user.user_name, true)
+      communicator = User.create
+      supervisor = User.create
+      co_supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      User.link_supervisor_to_user(co_supervisor, communicator)
+      cd = Device.create(user: communicator)
+      td = Device.create(user: co_supervisor)
+      quoted = LogSession.create(user: co_supervisor, author: co_supervisor, device: td, log_type: 'note', data: {'note' => {'text' => 'co-supervisor words'}})
+      reply = LogSession.create(user: communicator, author: communicator, device: cd, log_type: 'note', data: {'note' => {'text' => 'my reply', 'prior' => 'co-supervisor words', 'prior_record_code' => Webhook.get_record_code(quoted)}})
+      expect(LogSession.saved_quote_readable?(reply, @user.reload)).to eq(true)
+      request.headers['X-As-User-Id'] = supervisor.global_id
+      get :index, params: {:user_id => communicator.global_id}
+      listed = assert_success_json['log'].detect { |l| l['id'] == reply.global_id }
+      expect(listed).to_not eq(nil)
+      expect(listed['note']['prior']).to eq(nil)
+    end
+  end
+
   describe "show" do
     it 'should require an api token' do
       get 'show', params: {id: 'asdf'}
       assert_missing_token
+    end
+
+    describe "on a privately logged user" do
+      def private_log_for(u)
+        u.settings['preferences']['private_logging'] = true
+        u.save
+        LogSession.process_new({
+          :events => [
+            {'timestamp' => 4.seconds.ago.to_i, 'type' => 'button', 'button' => {'label' => 'ok', 'board' => {'id' => '1_1'}}}
+          ]
+        }, {:user => u, :device => Device.create(user: u), :author => u})
+      end
+
+      it 'refuses a supervisor' do
+        token_user
+        u = User.create
+        User.link_supervisor_to_user(@user, u, nil, true)
+        log = private_log_for(u)
+        get :show, params: {:id => log.global_id}
+        assert_unauthorized
+      end
+
+      it 'refuses an admin acting as the user' do
+        token_user
+        admin_org = Organization.create(admin: true, settings: { 'total_licenses' => 1 })
+        admin_org.add_manager(@user.user_name, true)
+        u = User.create
+        log = private_log_for(u)
+        request.headers['X-As-User-Id'] = u.global_id
+        get :show, params: {:id => log.global_id}
+        assert_unauthorized
+      end
+
+      it 'shows the log to its owner' do
+        token_user
+        log = private_log_for(@user)
+        get :show, params: {:id => log.global_id}
+        json = assert_success_json
+        expect(json['log']['id']).to eq(log.global_id)
+      end
+    end
+
+    it 'refuses a log with no start time when a logging cutoff applies (it used to raise)' do
+      token_user
+      @user.settings['preferences']['logging_cutoff'] = 6
+      @user.save
+      log = LogSession.process_new({
+        :events => [
+          {'timestamp' => 4.seconds.ago.to_i, 'type' => 'button', 'button' => {'label' => 'ok', 'board' => {'id' => '1_1'}}}
+        ]
+      }, {:user => @user, :device => @device, :author => @user})
+      log.update_columns(started_at: nil)
+      get :show, params: {:id => log.global_id}
+      assert_unauthorized
     end
 
     it 'should require a valid record' do

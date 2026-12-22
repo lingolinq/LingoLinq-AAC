@@ -81,6 +81,47 @@ describe CuratedVocabularySources do
     end
   end
 
+  describe 'bundled entries' do
+    let(:bundled) { described_class::CATALOG.select { |e| e[:bundled_path] } }
+
+    it 'lists both periodic table sets, each with a committed package' do
+      expect(bundled.map { |e| e[:id] }).to eq(['periodic-table', 'periodic-table-hc'])
+      bundled.each do |entry|
+        expect(File.exist?(entry[:bundled_path])).to eq(true), "missing #{entry[:bundled_path]}"
+        expect(described_class.importable_entries).to include(entry)
+      end
+    end
+
+    it 'leaves bundled entries out of the S3 upload' do
+      expect(described_class).to_not receive(:upload_entry!)
+
+      expect(described_class.upload_all!(dry_run: true, only: 'periodic-table')).to eq([])
+    end
+
+    it 'imports from the committed package without fetching from S3' do
+      owner = User.create(user_name: 'lingolinq')
+      entry = bundled.detect { |e| e[:id] == 'periodic-table-hc' }
+      root = Board.process_new({name: "Spec Bundled", public: false}, {user: owner, key: 'spec-bundled-root'})
+      expect(described_class).to_not receive(:fetch_bytes)
+      expect(Converters::LingoLinq).to receive(:from_obz).with(entry[:bundled_path].to_s, hash_including('user' => owner)).and_return([root])
+
+      result = described_class.import_entry!(entry, owner)
+
+      expect(result[:status]).to eq(:imported)
+      expect(result[:source]).to eq(:bundled)
+      expect(result[:board].reload.key).to eq(SystemBoardSources.board_key('periodic-table-hc'))
+      expect(result[:board].public).to eq(true)
+    end
+
+    it 'returns missing when the committed package is absent' do
+      owner = User.create(user_name: 'lingolinq')
+      entry = {id: 'spec-bundled-missing', bundled_path: Rails.root.join('public/system-boards/definitely-missing.obz'), root_slug: 'spec-bundled-missing'}
+      expect(described_class).to_not receive(:fetch_bytes)
+
+      expect(described_class.import_entry!(entry, owner)[:status]).to eq(:missing)
+    end
+  end
+
   describe 'OpenAAC skip wiring' do
     it 'removes curated overlaps from the default OpenAAC file list' do
       skips = described_class.openaac_skip_files

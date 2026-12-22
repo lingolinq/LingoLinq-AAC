@@ -11,14 +11,20 @@
       {{else}}
         <Dashboard::AuthenticatedView @model={{this.model}} @user={{this.user}} />
       {{/if}}
-    {{else if this.hasFullDomain}}
+    {{else if this.showLandingPage}}
       <LandingAltPage />
     {{else}}
-      {{! Show login form as fallback when no user and not full_domain }}
-      <div style="text-align: center; margin-bottom: 30px;">
-        <AppLogo />
-      </div>
-      <LoginForm />
+      {{! Show login form as fallback when no user and no landing page (not full_domain, or the installed app).
+          Not under #login_overlay below, which has its own form (one set of field ids). Its own logo only
+          where the navbar shows none (showOwnLogo). }}
+      {{#unless this.app_state.login_modal}}
+        {{#if this.showOwnLogo}}
+          <div style="text-align: center; margin-bottom: 30px;">
+            <AppLogo />
+          </div>
+        {{/if}}
+        <LoginForm />
+      {{/unless}}
     {{/if}}
   </div>
   {{#if this.app_state.login_modal}}
@@ -27,7 +33,7 @@
         <AppLogo />
       </div>
       {{#unless this.app_state.no_linky}}
-        {{#if this.app_state.domain_settings.full_domain}}
+        {{#if this.showLandingPage}}
           <div class="row" style="margin-bottom: 10px;">
             <div class="col-md-offset-4 col-md-4 col-sm-offset-3 col-sm-6">
               <a href="#" {{on "click" this.hide_login}} class='btn btn-default' style="width: 100%; margin-top: -10px; margin-bottom: 15px;">{{t "New to %app_name%? Find out more." key="find_out_more"}}</a>

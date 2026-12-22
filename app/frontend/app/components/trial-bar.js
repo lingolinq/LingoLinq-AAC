@@ -4,11 +4,13 @@ import { computed, action } from '@ember/object';
 import RSVP from 'rsvp';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
-import { copy_or_reuse_as_home, discard_cancelled_copy } from '../utils/board-copy';
+import { copy_or_reuse_as_home, discard_cancelled_copy, belongs_to } from '../utils/board-copy';
 import { saveHomeBoard } from '../utils/home_board';
 import { basic_try_for, clear_basic_try, after_pick_for_other } from '../utils/board_picker_landing';
 import { preload_board_images } from '../utils/board_preview_warmer';
 import { same_person } from '../utils/backend_user_id';
+import { picker_return_args, return_to_picker } from '../utils/board_picker_trials';
+import { home_copy_superseded, adopt_landed_copy, mark_temporary_home } from '../utils/home_copy_follow';
 
 /**
  * THE TRIAL BAR (2026-10-12). Requested: "Trying a board shows a trial bar, and 'Use this board' opens
@@ -69,6 +71,15 @@ export default Component.extend({
     // 'self'-keyed or the real-id-keyed record of the same person (utils/backend_user_id.js).
     if(same_person(trial.user_id, this.get('appState.currentUser'), this.get('appState.sessionUser'))) { return null; }
     return trial.user_name;
+  }),
+  // "Use" copies anyone else's board before it becomes the home board, so the label says so (#1032). The owner is
+  // the person the board was tried for; an older mark without a name was tried for the signed-in user. Not when it
+  // was tried from "Assign a Home Board For Me" (`assign_for_me`, board-preview-overlay.js#try_board): that person
+  // asked to have it assigned, not how.
+  copies: computed('trial', 'appState.currentUser.user_name', function() {
+    var trial = this.get('trial');
+    if(!trial || trial.assign_for_me) { return false; }
+    return !belongs_to(trial.key, trial.user_name || this.get('appState.currentUser.user_name'));
   }),
 
   _endTrial: function() {
@@ -136,6 +147,8 @@ export default Component.extend({
         return _this.copyAsHome(b, target, locale).then(finishPick).then(function(home) {
           _this._endTrial();
           modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
+          // No app state: the bar shows only outside Speak and edit mode, so there is no stale mode to clear,
+          // and clearing after the copy could drop edits made while it ran (board-alt's leave guard reads edit_mode).
           after_pick_for_other(_this.get('router'), home.get('key'), target.get('user_name'), appState.get('effective_view_user'));
         });
       }
@@ -155,15 +168,13 @@ export default Component.extend({
       return RSVP.resolve(_this.saveHome(me, b, locale)).then(function() {
         _this._endTrial();
         appState.set('home_copy_pending', spot);
+        mark_temporary_home(_this.get('stashes'), me, spot); // temporary until the copy lands (utils/home_copy_follow.js)
         modal.success(i18n.t('trial_bar_now_home', "%{board} is now your home board.", { board: name }));
         appState.home_in_speak_mode({ user: me, force_board_state: spot });
         var startedAt = new Date();
-        var superseded = function() { var p = appState.get('home_copy_pending'); return !p || p.key !== spot.key; };
+        var superseded = function() { return home_copy_superseded(appState, spot); };
         return _this.copyAsHome(b, me, locale, { isCancelled: superseded }).then(finishPick).then(function(home) {
-          if(!superseded()) { appState.set('home_copy_pending', null); }
-          var stashes = _this.get('stashes');
-          var root = stashes && stashes.get('root_board_state');
-          if(home && root && root.key === spot.key) { stashes.persist('root_board_state', { id: home.get('id'), key: home.get('key') }); }
+          adopt_landed_copy(appState, _this.get('stashes'), spot, home, me);
         }, function(err) {
           if(err && err.cancelled) {
             var ids = err.new_board_ids || [];
@@ -192,8 +203,8 @@ export default Component.extend({
 
   exit: action(function() {
     if(typeof this.get('onExit') === 'function') { return this.get('onExit')(); }
+    var back = picker_return_args(this.get('trial'), this.get('appState')); // read before the trial ends: for whom it was
     this._endTrial();
-    this.get('appState').set('board_picker_restore', true); // the picker returns to its place (components/board-picker.js)
-    this.get('router').transitionTo('board-picker');
+    return_to_picker(this.get('router'), this.get('appState'), back);
   })
 });

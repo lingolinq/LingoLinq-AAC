@@ -1,0 +1,78 @@
+// =============================================================================
+// GRID SIZE CHOICE: the option cards on the new-board wizard's Create dialogs (#1399 section 4;
+// components/confirm-partial-board.hbs, components/confirm-grow-board.hbs) and the small grid
+// picture inside each (components/grid-size-preview). Text sizes follow the AAC rule (about 30%
+// above web defaults).
+// =============================================================================
+
+@use "variables" as *;
+
+.grid-size-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.grid-size-choice__option {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border: 2px solid rgba($brand-charcoal-blue, 0.25);
+  border-radius: 12px;
+  background: #fff;
+  color: $brand-charcoal-blue;
+  text-align: center;
+  cursor: pointer;
+}
+
+.grid-size-choice__option:hover {
+  border-color: $brand-slate-blue;
+  background: rgba($brand-slate-blue, 0.06);
+}
+
+.grid-size-choice__option:focus-visible {
+  outline: 3px solid $brand-slate-blue;
+  outline-offset: 2px;
+}
+
+.grid-size-choice__title {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.grid-size-choice__detail {
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+// The picture keeps every grid inside the same box, so a 20 x 20 grid draws small cells
+// rather than a huge card.
+.grid-size-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 120px;
+}
+
+.grid-size-preview__row {
+  display: flex;
+  gap: 2px;
+}
+
+.grid-size-preview__cell {
+  flex: 1 1 0;
+  aspect-ratio: 1;
+  border: 1px solid rgba($brand-charcoal-blue, 0.35);
+  border-radius: 2px;
+  background: #fff;
+}
+
+.grid-size-preview__cell--filled {
+  border-color: $brand-slate-blue;
+  background: $brand-slate-blue;
+}

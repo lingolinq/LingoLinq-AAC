@@ -1156,7 +1156,7 @@ LingoLinq.Board = BaseModel.extend({
     if(affected_board_ids.indexOf(this.get('id')) == -1) {
       affected_board_ids.push(this.get('id'));
     }
-    var found_board_ids = [];
+    var found_board_ids = []; affected_board_ids.forEach(function(id) { boardDetailCache.invalidate_board({id: id}); }); // relinked on the server (this board's id is in the list, pushed above): drop cached copies, see routes/user/board-alt.js:43-46
     // when a board is copied, we need to reload all the original versions,
     // so if any of them are in-memory or in indexeddb, then we need to
     // reload or fetch them remotely to get the latest, updated version,
@@ -1877,16 +1877,16 @@ LingoLinq.Board = BaseModel.extend({
           text_style = "style='font-size: " + fit.size + "px;'";
         }
       }
-      /* NO SHRINK-TO-FIT FOR LABELLED BUTTONS IN SPEAK MODE EITHER (2026-10-02, requested). The
-         browsing renderer lost its estimate-and-scale block on 2026-09-15 (utils/button.js
-         #button_html: the same word is the same size on every button; long labels keep their
-         size and clip at one line, `.button span.button-label` in app.scss). This, the Basic
-         board's speak-mode renderer (edit_manager.process_for_displaying: speak mode, not
-         board-detail), still scaled long labels down to 8px, so one board showed up to eight
-         label sizes and broke the 14px AAC floor (scripts/speak-label-size-qa.mjs). The
-         text-only branch above stays: those buttons carry no symbol and are fitted to the tile
-         by design, as in utils/button.js. Kept to this many lines so the line-anchored lint
-         entries below do not move.
+      /* LABELLED BUTTONS ARE NOT SIZED HERE EITHER. This, the Basic board's speak-mode renderer
+         (edit_manager.process_for_displaying: speak mode, not board-detail), once scaled long labels
+         down to 8px by estimate (removed 2026-10-02). Since 2026-12-06 (Traci's decision) a label
+         wider than its button is shrunk after render by MEASURING it, only that label and to a 9px
+         floor, while labels that fit keep the board's size: utils/label_fit.js#applyClassic, run by
+         modifiers/fit-classic-labels.js on the board in templates/board/index.hbs, for this renderer
+         and utils/button.js#button_html alike. The text-only branch above stays: those buttons carry
+         no symbol and are fitted to the tile by design, as in utils/button.js. Kept to this many
+         lines so the line-anchored lint entries below do not move.
+
       */
 
       res = res + "<div class='" + button_class + "' " + holder_style + ">";
@@ -2226,3 +2226,4 @@ export default LingoLinq.Board;
 
 // Imported last so the .eslint-todo rows above keep their lines.
 import { like_message } from '../utils/like_limit';
+import boardDetailCache from '../utils/board_detail_cache'; // last, so the .eslint-todo rows above keep their lines

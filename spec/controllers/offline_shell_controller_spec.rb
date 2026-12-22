@@ -206,7 +206,7 @@ describe OfflineShellController, :type => :controller do
         it "uses the existing icons, each a real file of the stated size" do
           get :manifest
           icons = JSON.parse(response.body)['icons']
-          expect(icons.length).to eq(5)
+          expect(icons.length).to eq(7)
           icons.each do |icon|
             path = Rails.root.join('public', icon['src'].delete_prefix('/'))
             expect(File.file?(path)).to eq(true), "missing #{icon['src']}"
@@ -214,6 +214,52 @@ describe OfflineShellController, :type => :controller do
             expect(icon['sizes']).to eq("#{width}x#{height}")
             expect(icon['type']).to eq('image/png')
           end
+        end
+
+        {'dev.lingolinq.com' => ['DEV', 'dev'], 'staging.lingolinq.com' => ['STAGING', 'staging']}.each do |host, (label, slug)|
+          it "labels the installed app's name and badges its icons on #{host}" do
+            request.host = host
+            get :manifest
+            expect(response.status).to eq(200)
+            json = JSON.parse(response.body)
+            name = controller.instance_variable_get(:@domain_overrides)['settings']['app_name'] || 'LingoLinq'
+            expect(json['name']).to eq("#{name} [#{label}]")
+            expect(json['short_name']).to eq("#{name} [#{label}]")
+            expect(json['icons'].length).to eq(7)
+            json['icons'].each do |icon|
+              expect(icon['src']).to match(/\A\/icons\/logo-\d+-#{slug}\.png\z/)
+              path = Rails.root.join('public', icon['src'].delete_prefix('/'))
+              expect(File.file?(path)).to eq(true), "missing #{icon['src']}"
+              width, height = File.open(path, 'rb') { |f| f.read(16); f.read(8).unpack('NN') }
+              expect(icon['sizes']).to eq("#{width}x#{height}")
+            end
+          end
+        end
+
+        # Chromium's install criteria ask for both sizes; without them an installed copy can show a
+        # blank page icon (the Windows taskbar, 2026-12-17).
+        {'app.lingolinq.com' => '', 'dev.lingolinq.com' => '-dev', 'staging.lingolinq.com' => '-staging'}.each do |host, suffix|
+          it "lists a 192 and a 512 icon on #{host}" do
+            request.host = host
+            get :manifest
+            icons = JSON.parse(response.body)['icons']
+            [192, 512].each do |size|
+              icon = icons.detect { |i| i['sizes'] == "#{size}x#{size}" }
+              expect(icon).not_to eq(nil), "no #{size}x#{size} icon on #{host}"
+              expect(icon['src']).to eq("/icons/logo-#{size}#{suffix}.png")
+              expect(icon['type']).to eq('image/png')
+              expect(icon).not_to have_key('purpose')
+            end
+          end
+        end
+
+        it "keeps the production name and icons on a lookalike host" do
+          request.host = 'dev.lingolinq.com.example.com'
+          get :manifest
+          json = JSON.parse(response.body)
+          expect(json['name']).not_to include('[')
+          expect(json['icons'].map { |icon| icon['src'] }).to eq(OfflineShell.manifest_icons.map { |icon| icon['src'] })
+          expect(json['icons'].map { |icon| icon['src'] }).to all(match(/\A\/icons\/logo-\d+\.png\z/))
         end
 
         it "takes the name from the domain's settings" do

@@ -3,6 +3,7 @@ import EmberObject from '@ember/object';
 import Service from '@ember/service';
 import RSVP from 'rsvp';
 import { setupTest } from '../../helpers';
+import { settled } from '@ember/test-helpers';
 import modal from 'frontend/utils/modal';
 
 /* "Set as Home" on a board page (Basic header, More and phone menus) -> controllers/application.js
@@ -79,5 +80,35 @@ module('Unit | Controller | application setAsHome', function(hooks) {
     t2.controller.send('setAsHome');
     await settle(); await settle();
     assert.deepEqual(t2.opened, ['set-as-home'], 'symbols');
+  });
+
+  /* The dialog now starts the home-board sync itself when it sets your own home board (#1312,
+     components/set-as-home.js) and says so with `synced`. setAsHome's own delayed sync would then
+     run a second full sync after a fast first one, so it skips it; it still says the board is set. */
+  function dialogResult(context, res) {
+    var t = setup(context, 'lingolinq/quick-core-24');
+    var syncs = [];
+    t.controller.set('persistence', EmberObject.create({ online: true, auto_sync: true,
+      sync: function() { syncs.push(Array.prototype.slice.call(arguments)); return RSVP.resolve(); } }));
+    modal.open = function(template) { t.opened.push(template); return RSVP.resolve(res); };
+    t.syncs = syncs;
+    return t;
+  }
+
+  test('the dialog already started the sync: no second one, and it still says so', async function(assert) {
+    var t = dialogResult(this, { updated: true, synced: true });
+    t.controller.send('setAsHome');
+    await settled();
+    assert.deepEqual(t.opened, ['set-as-home']);
+    assert.deepEqual(t.syncs, [], 'no second sync');
+    assert.deepEqual(t.flashes, ["Great! This is now the user's home board!"], 'still says so');
+  });
+
+  test("the dialog did not sync (someone else's home board): setAsHome syncs, as before", async function(assert) {
+    var t = dialogResult(this, { updated: true, synced: false });
+    t.controller.send('setAsHome');
+    await settled();
+    assert.deepEqual(t.syncs, [['self', null, null, 'home_board_changed']]);
+    assert.deepEqual(t.flashes, ["Great! This is now the user's home board!"]);
   });
 });

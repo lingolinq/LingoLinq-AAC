@@ -14,26 +14,34 @@
 import { is_classic } from './view_style';
 import backend_user_id, { same_person } from './backend_user_id';
 
-export function open_picked_board(router, key, viewUser) {
-  if(is_classic(viewUser)) { return router.transitionTo('board', key); }
+/* Basic lands in normal mode: a Speak Mode left by a reload or Back keeps current_mode 'speak' saved on the
+   device, and the Basic board page would open the board in it, where the trial bar hides (staging P5,
+   2026-12-13). `appState` is optional so a caller without it lands as before. */
+function basic_normal_mode(appState) {
+  if(appState && typeof appState.clear_mode === 'function') { appState.clear_mode(); }
+}
+
+export function open_picked_board(router, key, viewUser, appState) {
+  if(is_classic(viewUser)) { basic_normal_mode(appState); return router.transitionTo('board', key); }
   var parts = key.split('/');
   // Speak (use) mode = the board-detail INDEX route.
   return router.transitionTo('user.board-detail', parts[0], parts.slice(1).join('/'));
 }
 
-export function after_pick_for_other(router, key, userName, viewUser) {
-  if(is_classic(viewUser)) { return router.transitionTo('board', key); }
+export function after_pick_for_other(router, key, userName, viewUser, appState) {
+  if(is_classic(viewUser)) { basic_normal_mode(appState); return router.transitionTo('board', key); }
   return router.transitionTo('user.boards', userName);
 }
 
 /* A "Try" in Basic: the board tried and the user it would become home for (the communicator when
    the picker was opened for one). Read by components/trial-bar.js on the Basic board
    page; kept in app state because the picker forgets its user when it is left. */
-export function mark_basic_try(appState, key, user, name) {
+export function mark_basic_try(appState, key, user, name, opts) {
   // The BACKEND id, never 'self': the session user can be held by a 'self'-keyed record and a real-id one
   // (utils/backend_user_id.js), and components/trial-bar.js fetches this id for "Use this board".
   var mark = { key: key, user_id: backend_user_id(user), user_name: user && user.get('user_name') };
   if(name) { mark.name = name; } // so the bar names the tried board inside its folders (2026-10-13)
+  if(opts && opts.assign_for_me) { mark.assign_for_me = true; } // tried from "Assign a Home Board For Me": components/trial-bar.js#copies
   appState.set('basic_try_home', mark);
 }
 
@@ -54,9 +62,8 @@ export function clear_basic_try(appState) {
 
 /* WHOSE TRY IS ON SCREEN (2026-10-01): 'other' when the board was tried for someone else (an SLP
    choosing for a communicator), 'self' when for the signed-in user (or no user was recorded), null
-   when the board on screen was not tried. The board header shows ONE home button from this: the
-   trial bar's "Use this board for X" (components/trial-bar.js) for 'other', the grey "Set
-   as Home" (templates/application.hbs, via helpers/basic-try-home.js) for 'self'. */
+   when the board on screen was not tried. During a trial either way the trial bar's "Use" (components/trial-bar.js)
+   is the one home button: "Set as Home" is hidden (helpers/basic-offers-set-home.js, since 2026-10-14). */
 export function basic_try_target(appState) {
   var mark = basic_try_for(appState, appState.get('currentBoardState.key'));
   if(!mark) { return null; }

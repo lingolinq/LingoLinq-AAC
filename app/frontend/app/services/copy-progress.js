@@ -38,6 +38,14 @@ export default Service.extend({
   // The surfaces render an indeterminate bar for null rather than inventing a figure.
   percent: null,
 
+  // What the copy is doing, as the server reported it ({sub_status, minutes_estimate}; utils/copy_status_text.js turns
+  // it into words). Null when nothing has been reported. Kept for the drawer's details window (KAN-31).
+  detail: null,
+
+  // True for a copy the person did not start from a copy window: "Start talking now"'s own copy of the starter board
+  // (utils/tours/start_talking.js). The drawer keeps it out of Speak Mode, where nothing may cover the board.
+  quiet: false,
+
   // Identifies the current copy job. A job only gets to write its result if it
   // still owns the drawer, so a second copy started while the first one is
   // minimized can't be reported under the wrong board.
@@ -54,7 +62,7 @@ export default Service.extend({
 
   /**
    * Send a running copy to the background drawer.
-   * @param {object} opts - {board_key}
+   * @param {object} opts - {board_key, percent, detail, quiet}
    * @returns {number} token to pass back to complete()/fail()
    */
   minimize(opts) {
@@ -66,6 +74,8 @@ export default Service.extend({
     this.set('copy', null);
     this.set('board_key', opts.board_key || null);
     this.set('percent', opts.percent == null ? null : opts.percent);
+    this.set('detail', opts.detail || null);
+    this.set('quiet', !!opts.quiet);
     this.set('status', 'copying');
     return token;
   },
@@ -75,12 +85,13 @@ export default Service.extend({
    * @param {number} token - from minimize()
    * @param {number} percent - 0-100, or null to fall back to the indeterminate bar
    */
-  progress(token, percent) {
+  progress(token, percent, detail) {
     if (!this._owns(token)) { return; }
     /* Only while copying: a late poll landing after complete()/fail() must not drag the
        result card back to a progress bar. */
     if (this.get('status') !== 'copying') { return; }
     this.set('percent', percent == null ? null : percent);
+    this.set('detail', detail || null);
   },
 
   /**
@@ -94,7 +105,9 @@ export default Service.extend({
     if (!this._owns(token)) { return; }
     this.set('message', message);
     this.set('percent', null);
+    this.set('detail', null);
     this.set('copy', copy || null);
+    this.set('quiet', false);
     this.set('status', 'done');
   },
 
@@ -105,7 +118,9 @@ export default Service.extend({
     if (!this._owns(token)) { return; }
     this.set('message', message);
     this.set('percent', null);
+    this.set('detail', null);
     this.set('copy', null);
+    this.set('quiet', false);
     this.set('status', 'error');
   },
 
@@ -119,7 +134,9 @@ export default Service.extend({
     this.set('message', null);
     this.set('board_key', null);
     this.set('percent', null);
+    this.set('detail', null);
     this.set('copy', null);
+    this.set('quiet', false);
     this.set('token', null);
   },
 

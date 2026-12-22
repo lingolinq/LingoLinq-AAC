@@ -74,8 +74,12 @@ describe Api::ImagesController, :type => :controller do
       s = ButtonImage.create(:user => @user, :settings => {'content_type' => 'image/png'})
       config = Uploader.remote_upload_config
       expect(Uploader).to receive(:remote_upload_exists?).with(config[:upload_url] + s.full_filename).and_return(true)
+      # The uploads bucket blocks public reads, so the stored object is read signed.
+      raw = config[:upload_url] + s.full_filename
+      signed = raw + '?X-Amz-Signature=test'
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
       expect(Typhoeus).to receive(:get).with(
-        config[:upload_url] + s.full_filename,
+        signed,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: "\x89PNG\r\n\x1a\n"))
       get :upload_success, params: {:image_id => s.global_id, :confirmation => s.confirmation_key}
@@ -95,8 +99,12 @@ describe Api::ImagesController, :type => :controller do
       expect(s.settings['pending_url']).to eq('http://www.example.com/pic.png')
       config = Uploader.remote_upload_config
       expect(Uploader).to receive(:remote_upload_exists?).with(config[:upload_url] + s.full_filename).and_return(true)
+      # The uploads bucket blocks public reads, so the stored object is read signed.
+      raw = config[:upload_url] + s.full_filename
+      signed = raw + '?X-Amz-Signature=test'
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
       expect(Typhoeus).to receive(:get).with(
-        config[:upload_url] + s.full_filename,
+        signed,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(OpenStruct.new(code: 206, body: "\x89PNG\r\n\x1a\n"))
       get :upload_success, params: {:image_id => s.global_id, :confirmation => s.confirmation_key}
@@ -179,7 +187,29 @@ describe Api::ImagesController, :type => :controller do
       expect(json['image']['id']).to eq(s.global_id)
       expect(json['image']['license']).to eq({'type' => 'CC-By'})
     end
-    
+
+    # The app's fallback when the upload of a picture picked by web address fails
+    # (services/content-grabbers.js ask_server_to_fetch): an empty update makes the server fetch it.
+    it "should have the server fetch a picture picked by web address that is still pending" do
+      token_user
+      s = ButtonImage.process_new({'url' => 'http://www.example.com/pic.png', 'content_type' => 'image/png'}, {:user => @user, :remote_upload_possible => true})
+      expect(s.reload.url).to eq(nil)
+      expect(s.settings['pending']).to eq(true)
+      put :update, params: {:id => s.global_id}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['image']['url']).to eq('http://www.example.com/pic.png')
+      expect(json['image']['pending']).to eq(false)
+      expect(Worker.scheduled?(ButtonImage, 'perform_action', {'id' => s.id, 'method' => 'upload_to_remote', 'arguments' => ['http://www.example.com/pic.png']})).to eq(true)
+
+      # A repeat before that job runs answers the same address. It schedules the same fetch again
+      # (pending_url is cleared only when upload_to_remote runs), which stores the same file.
+      put :update, params: {:id => s.global_id}
+      expect(response).to be_successful
+      expect(JSON.parse(response.body)['image']['url']).to eq('http://www.example.com/pic.png')
+      expect(s.reload.url).to eq('http://www.example.com/pic.png')
+    end
+
     # Every user has view (button_image.rb:21); updating another user's picture needs edit, as
     # it does for sounds and videos.
     # It answers with the image as it is rather than an error: app builds already installed queue

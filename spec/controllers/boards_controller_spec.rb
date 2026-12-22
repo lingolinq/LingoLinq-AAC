@@ -54,6 +54,45 @@ describe BoardsController, :type => :controller do
     end
   end
 
+  # Dev and Staging label the tab and the Home Screen icons by the exact request host
+  # (ApplicationHelper#environment_tab_label); every other host keeps the production markup.
+  describe "Dev and Staging environment badge" do
+    render_views
+
+    {'dev.lingolinq.com' => ['DEV', 'dev'], 'staging.lingolinq.com' => ['STAGING', 'staging']}.each do |host, (label, slug)|
+      it "labels the tab and badges the Home Screen icons on #{host}" do
+        request.host = host
+        get "index"
+        expect(response).to be_successful
+        body = response.body
+        expect(body).to include(%(data-tab-environment="#{label}"))
+        expect(body).to match(/<title>[^<]* \[#{label}\]<\/title>/)
+        expect(body).to include(%(href="/images/favicon-#{slug}.svg"))
+        [180, 152, 120, 76].each do |size|
+          expect(body).to include(%(href="/icons/logo-#{size}-#{slug}.png"))
+        end
+        expect(body).not_to include('/icons/logo-180.png?v=7')
+        expect(body).not_to include('LL_Logo_Light_Muted_favicon.png')
+      end
+    end
+
+    ['www.lingolinq.com', 'app.lingolinq.com', 'dev.lingolinq.com.example.com', 'test.host'].each do |host|
+      it "keeps the production tab and Home Screen icons on #{host}" do
+        request.host = host
+        get "index"
+        expect(response).to be_successful
+        body = response.body
+        expect(body).not_to include('data-tab-environment')
+        expect(body).not_to match(/\[(DEV|STAGING)\]/)
+        expect(body).to include('/images/LL_Logo_Light_Muted_favicon.png?v=6')
+        expect(body).to include('/icons/logo-180.png?v=7')
+        expect(body).not_to match(/logo-\d+-(dev|staging)\.png/)
+        expect(body).not_to include('favicon-dev.svg')
+        expect(body).not_to include('favicon-staging.svg')
+      end
+    end
+  end
+
   # weblinger loads only from the copy in public/weblinger/. If that load fails,
   # the page reports the failure (weblingerScriptFailed) instead of trying an
   # outside host.

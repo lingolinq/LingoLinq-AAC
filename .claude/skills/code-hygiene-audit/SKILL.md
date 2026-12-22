@@ -123,7 +123,7 @@ code is dead. Each needs a concrete `file:line` anchor, not a vibe — cite the 
 2. Check `config/routes.rb`, `router.js`, and `feature_flags.rb` for string-based/dynamic wiring
    that a plain identifier grep would miss.
 3. Confirm the file is not under an out-of-scope path (spec/test/fixture/migration/vendor).
-4. Cross-check `audit-reports/FINDINGS.json` for an existing `(ruleKey, file)` before creating a
+4. Cross-check the register at the absolute path your brief gives (the compliance records checkout's `audit-reports/FINDINGS.json`; never this repo's frozen copy, and if your brief gives no path, say so in `note` instead of guessing) for an existing `(ruleKey, file)` before creating a
    new finding.
 5. If any step leaves genuine doubt, either omit the finding or emit it with `confidence: "low"`
    and say what would resolve the doubt in `notes`. Do not guess.
@@ -142,7 +142,7 @@ code is dead. Each needs a concrete `file:line` anchor, not a vibe — cite the 
 - **low**: restated comments, dead debug artifacts, minor defensive-scaffolding-around-nothing.
   Prefer `confidence:"low"` or no finding over a heuristic guess anywhere in this domain.
 
-## Finding schema (canonical: mirrors audit-reports/FINDINGS.json)
+## Finding schema (canonical: mirrors the findings register, `audit-reports/FINDINGS.json` in the compliance records checkout)
 ```json
 {
   "ruleKey": "dead-code-orphaned-file | dead-code-stale-flag-branch | slop-restated-comment | ...",

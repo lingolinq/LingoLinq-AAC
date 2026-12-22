@@ -15,7 +15,11 @@ export default Route.extend({
     // Every entry re-offers the supervisor options overlay. Without this reset a
     // supporter who dismissed it once would never see it again this session —
     // the controller is a singleton, so `_options_dismissed` outlives the route.
-    controller.set('_options_dismissed', false);
+    // Except coming back from a trial for this same person ("Try another"), where
+    // it was already answered: utils/board_picker_trials.js#return_to_picker. Once.
+    var seenFor = this.appState.get('board_picker_options_seen_for');
+    this.appState.set('board_picker_options_seen_for', null);
+    controller.set('_options_dismissed', !!seenFor && seenFor === controller.get('user_id'));
     // Resolve setup_user on entry. The controller's observer fires only when
     // `user_id` or `appState.currentUser` CHANGES, which never happens for the self
     // flow (no user_id, currentUser already set) — so without this call setup_user

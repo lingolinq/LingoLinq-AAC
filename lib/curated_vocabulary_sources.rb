@@ -11,6 +11,8 @@ module CuratedVocabularySources
   # root_slug: idempotent Board key under the content user (lingolinq/<slug>)
   # openaac_file: OpenAAC examples filename to skip when this curated set is preferred
   # import: false for sets handled elsewhere (e.g. Senner via SystemBoardSources)
+  # bundled_path: a small set committed under public/system-boards/ instead of S3; it has no
+  # local_filename or s3_key and is never uploaded
   CATALOG = [
     {
       id: 'senner-baud',
@@ -100,6 +102,17 @@ module CuratedVocabularySources
       local_filename: 'sound_effects.obf',
       s3_key: 'system-boards/sound_effects.obf',
       root_slug: 'sound-effects'
+    },
+    # Built by scripts/periodic_table/generate_periodic_table.py (docs/periodic_table_design.md).
+    {
+      id: 'periodic-table',
+      bundled_path: Rails.root.join('public/system-boards/periodic-table.obz'),
+      root_slug: 'periodic-table'
+    },
+    {
+      id: 'periodic-table-hc',
+      bundled_path: Rails.root.join('public/system-boards/periodic-table-high-contrast.obz'),
+      root_slug: 'periodic-table-hc'
     }
   ].map(&:freeze).freeze
 
@@ -190,7 +203,7 @@ module CuratedVocabularySources
   end
 
   def self.upload_all!(dry_run: false, only: nil)
-    entries = CATALOG
+    entries = CATALOG.reject { |e| e[:bundled_path] }
     entries = entries.select { |e| e[:id] == only || e[:local_filename] == only } if only.present?
     entries.map { |e| upload_entry!(e, dry_run: dry_run).merge(id: e[:id]) }
   end
@@ -221,6 +234,14 @@ module CuratedVocabularySources
     if existing
       finalize_root!(existing, name: existing.settings['name'])
       return {id: entry[:id], status: :skipped, key: key, board: existing}
+    end
+
+    if entry[:bundled_path]
+      unless File.exist?(entry[:bundled_path])
+        Rails.logger.warn("[CuratedVocabularySources] missing bundled #{entry[:bundled_path]}")
+        return {id: entry[:id], status: :missing, key: key}
+      end
+      return import_from_path!(entry, owner, entry[:bundled_path].to_s).merge(source: :bundled)
     end
 
     fetched = fetch_bytes(entry[:s3_key])

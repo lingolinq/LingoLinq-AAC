@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
 import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
@@ -10,6 +11,7 @@ import { buildClassicHomeSteps } from 'frontend/utils/tours/classic-home';
    (`supporter_role`). */
 module('Unit | Utility | tours | SLP home tour', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
   var added = [];
   function put(html) {
     var d = document.createElement('div'); d.innerHTML = html; var el = d.firstElementChild;

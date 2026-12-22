@@ -144,8 +144,8 @@ export default Component.extend({
       this.toggleProperty('menu_open');
     },
 
-    // Opens the page the old button opened, through the same opener as the phone drawer
-    // (app-navbar-authenticated-inner.js#openDisplayStyle).
+    // Opens the page the old button opened, through the opener its component registers
+    // (components/display-style.js).
     // DORMANT (2026-10-13): the Display Design item is a disabled "Coming Soon" placeholder in
     // view-switcher.hbs, so this action and `canDisplayStyle` are intentionally not wired to a
     // control right now. They are retained (with coverage in view-switcher-display-style-test.js) as

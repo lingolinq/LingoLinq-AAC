@@ -32,8 +32,8 @@ implementer-specific conventions on top of it, it does not replace it.
   Payload data is the minimum necessary to reconstruct what happened — not a full record dump.
 - **Never let an audit failure block the user action it's auditing — but never let it fail
   silently either, and never let `e.message` reach a log or Sentry unscrubbed.** Follow this
-  repo's own existing pattern exactly (`app/models/audit_event.rb:44`,
-  `app/models/ai_api_log.rb:124`), which does three things a naive rescue misses: scrubs the
+  repo's own existing pattern exactly (the rescues in `AuditEvent.log_command` and
+  `AiApiLog.log_ai_call`), which does three things a naive rescue misses: scrubs the
   exception text through `PiiScrubber` before it touches any sink (a persistence error can
   legitimately embed the record's own data, e.g. a uniqueness-violation message quoting the
   offending value), truncates it, and guards the Sentry call itself so a Sentry outage or an

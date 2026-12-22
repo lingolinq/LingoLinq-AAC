@@ -299,9 +299,9 @@ export default Controller.extend({
     },
     eval_pdf_export: function() {
       var token = capabilities.access_token || (LingoLinq.session && LingoLinq.session.get('access_token'));
-      var url = '/api/v1/logs/' + this.get('model.id') + '/eval_pdf';
-      if(token) { url += '?access_token=' + encodeURIComponent(token); }
-      capabilities.window_open(url, '_system');
+      // POSTed in the form body, so the token never sits in a request URL (audit LL-fc1fe3578e).
+      // The server accepts POST beside GET for this path (config/routes.rb, logs eval_pdf).
+      post_in_new_window('/api/v1/logs/' + this.get('model.id') + '/eval_pdf', token ? {access_token: token} : {});
     },
     obl_export: function() {
       modal.open('download-log', {log: this.get('model')});
@@ -354,3 +354,4 @@ import backend_user_id, { backend_id_of } from '../../utils/backend_user_id';
 function user_backend_id(user) {
   return backend_id_of(backend_user_id(user), app_state.get('sessionUser')) || (user && user.get && user.get('id'));
 }
+import post_in_new_window from '../../utils/post_in_new_window'; // at the end so the lint baseline rows keep their lines

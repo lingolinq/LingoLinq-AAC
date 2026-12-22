@@ -362,7 +362,7 @@ describe EvalNarrator do
     end
   end
 
-  describe '.draft_narrative Article 50 jurisdiction + disclosure stamping' do
+  describe '.draft_narrative Article 50 disclosure stamping (no jurisdiction stamp)' do
     around(:each) do |example|
       # Runtime AI routes via AWS Bedrock (AiClient); enable it with the dedicated
       # Bedrock AWS creds rather than a direct ANTHROPIC_API_KEY.
@@ -404,30 +404,49 @@ describe EvalNarrator do
       u
     end
 
-    it "stamps jurisdiction 'EU' + article_50_disclosure_shown false for a confirmed EU student" do
-      described_class.draft_narrative(payload, user: eu_student)
-
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: 'EU', article_50_disclosure_shown: false
-      ))
+    def mark_disclosure_shown(u)
+      u.settings['ai_transparency'] = {
+        'shown_at' => Time.now.utc.iso8601,
+        'disclosures_version' => LingoLinq::Article50Disclosures::CURRENT_VERSION
+      }
+      u.save
+      u
     end
 
-    it "leaves jurisdiction nil for a non-EU/unknown student (D-01 retention fail-safe)" do
+    # The jurisdiction stamp was removed with the EU five-year purge (2026-11-08): no call
+    # passes a `jurisdiction` key, whatever the student's jurisdiction resolves to.
+    it "stamps article_50_disclosure_shown false and no jurisdiction for a confirmed EU student" do
+      described_class.draft_narrative(payload, user: eu_student)
+
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
+    end
+
+    it "stamps article_50_disclosure_shown false and no jurisdiction for a non-EU student" do
       described_class.draft_narrative(payload, user: non_eu_student)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: nil, article_50_disclosure_shown: false
-      ))
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
 
     # PN-01 (MODULE level): proves the WRAPPER threads the `user` it is GIVEN into the sink.
-    # A non-EU clinician is never passed into EvalNarrator, so it cannot influence this layer.
-    # The controller-level regression (spec/controllers/api/eval_sessions_controller_spec.rb)
-    # is the layer that proves the CONTROLLER selects the student subject, not the caller.
-    it "threads the given student user into the stamp (the wrapper follows its `user` argument)" do
-      described_class.draft_narrative(payload, user: eu_student)
+    # The student and the clinician are in OPPOSITE disclosure states, so a wrapper that
+    # logged nil (disclosure false) or any other user would fail. The clinician is never
+    # passed into EvalNarrator; the controller-level regression
+    # (spec/controllers/api/eval_sessions_controller_spec.rb) is the layer that proves the
+    # CONTROLLER selects the student subject, not the caller.
+    it "threads the given student user and the student's disclosure state into the log" do
+      student = mark_disclosure_shown(eu_student)
+      clinician = non_eu_student
+      expect(student.article_50_disclosure_shown?).to eq(true)
+      expect(clinician.article_50_disclosure_shown?).to eq(false)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(jurisdiction: 'EU'))
+      described_class.draft_narrative(payload, user: student)
+
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
+        user: student, article_50_disclosure_shown: true
+      )).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
   end
 end

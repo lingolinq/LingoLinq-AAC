@@ -197,6 +197,9 @@ board; the browser answers only the S3 POST (held until the test opens its gate,
   already been used previously in the same computation" (`editManager.update_color_key_id`,
   `utils/edit_manager.js:1248`). Same on develop, so pre-existing and outside this change; the
   assertion is stripped in production builds, where close may work. Separate follow-up.
+  Fixed 2026-11-23 on `traci/fix/basic-button-settings-close` (the write came from the settings
+  component's teardown, not from edit_manager itself), and the Basic recording test runs again: see
+  `2026-11-23_basic-button-settings-close.md`.
 - Seen on the drop path: a failed drop's own "Upload failed" error shares the single flash slot with
   this change's "did not upload, so the board was not saved" message, which replaces it.
 
@@ -229,3 +232,14 @@ Merged as c85094b49 on 2026-11-23, after two merges of develop into the branch.
     picture, in memory or on the server. A no-hop control in the same run did apply the picture.
   - "Restore the forbidden ESLint baseline edits": the 91-row re-anchor was approved by Traci on
     2026-11-21 under Rule #0 item 14 and is in the PR body; the reviewer could not see the approval.
+
+## Follow-ups assessed (2026-11-29)
+
+- **License saves do not hold Save: harmless, no fix.** The picture and sound license branches of `save_pending`
+  (`services/content-grabbers.js:1770-1806`, `:2879-2895`) PUT the image or sound record only. The board stores just
+  its id, which the PUT cannot change, and attribution and export read the record live. A failure alerts there.
+  Taking a `pending_media` token would be worse: `save_after_media` cancels a Save when a user-started upload
+  fails, so an attribution failure would then block the board save.
+- **Batch recording:** moot as stated; the real defect was that a board recording never reached its button. Fixed
+  in `2026-11-29_batch-recording-attach.md`.
+- **Undo/redo loading state:** fixed with the redo-list loss in `2026-11-29_undo-during-upload.md`.

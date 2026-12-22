@@ -1,5 +1,6 @@
 import { module, test } from 'qunit';
 import { setupTest } from 'ember-qunit';
+import { setupBootTimersEarly } from 'frontend/tests/helpers/boot-timers';
 import EmberObject from '@ember/object';
 import { tourBuilderFor, tourKeyFor } from 'frontend/utils/tours/registry';
 import { buildHomeSteps } from 'frontend/utils/tours/home';
@@ -11,6 +12,7 @@ import { buildHomeSteps } from 'frontend/utils/tours/home';
    An SLP is a supporter (`supporter_role`). */
 module('Unit | Utility | tours | supporter home tour', function(hooks) {
   setupTest(hooks);
+  setupBootTimersEarly(hooks);
 
   test('the caseload page has no tour', function(assert) {
     assert.strictEqual(tourBuilderFor('caseload', 'gentle'), null, 'no builder (Gentle)');

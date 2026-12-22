@@ -21,7 +21,7 @@ RUN npm install
 RUN npx ember build --environment production
 
 # Stage 2: Final Rails Image
-FROM ruby:3.4.4-slim
+FROM ruby:3.4.13-slim-bookworm
 WORKDIR /app
 
 # Install system dependencies

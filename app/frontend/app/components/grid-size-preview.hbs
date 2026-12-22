@@ -1,0 +1,10 @@
+{{! Decoration for the choice text beside it, so screen readers skip it. }}
+<div class="grid-size-preview" aria-hidden="true">
+  {{#each this.rows as |row|}}
+    <div class="grid-size-preview__row">
+      {{#each row as |filled|}}
+        <span class="grid-size-preview__cell {{if filled "grid-size-preview__cell--filled"}}"></span>
+      {{/each}}
+    </div>
+  {{/each}}
+</div>

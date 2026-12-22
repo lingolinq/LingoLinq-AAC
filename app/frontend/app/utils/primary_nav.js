@@ -23,8 +23,8 @@
  * harmless overshoot -- it would show a nav with nothing active AND, through the rail, assert
  * a current row for a section the user cannot see. Both cases are reachable today:
  * routes/organizations.js has NO permission guard (unlike routes/caseload.js:23-35, which
- * redirects), so a stale link reaches it with the pill hidden; and lib/feature_flags.rb's ENABLED list
- * says `updates_pill` is forced on temporarily and is to be turned off before go-live.
+ * redirects), so a stale link reaches it with the pill hidden; and `updates_pill`, though ON by
+ * default, can be turned off for any scope in System Settings.
  */
 
 /* `nav=home` records WHICH MENU the user arrived through, in the URL rather than in transient

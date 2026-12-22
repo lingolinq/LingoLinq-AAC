@@ -16,8 +16,20 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Adding process.** Add a gate, review round, attestation or consent step only when a
   law, a signed contract or a real incident calls for it, and name which.
 - **Diagnose before fixing; never guess.** Trace the real code path, verify the root
-  cause with evidence, and never break working behaviour. Label facts CONFIRMED
-  (`file:line`) or ASSUMED; nothing ASSUMED may carry a fix.
+  cause with evidence, and never break working behaviour. For a fix or behaviour change in
+  data handling, auth, sync and offline, or a dual-review area, label every fact CONFIRMED
+  (`file:line`) or ASSUMED and let nothing ASSUMED carry a fix (`CLAUDE.md` Rule #0 item 12).
+- **If diagnosis is incomplete, do not apply a change.** Report what was verified, what was
+  not, and the next step.
+- **If a correction did not fix the problem, suspect the attempt first.** Revert it before
+  trying again; never stack a second guess on an unreverted first guess.
+- **Keep the code modular.** Smallest sensible unit, one responsibility, reuse existing
+  primitives.
+- **Do not assert anything about a system you have not just checked.** Verify the claim or
+  say it is unverified.
+- **A red test run is not a regression until the run COMPLETED and you have a baseline.**
+- **One coherent change per unit, and stop when the error rate rises.** Two self-inflicted
+  errors close together means commit what is verified, write down what remains, and stop.
 - **Stay in scope.** Fix only what the task or issue asks. Fixing the verified root cause is in scope, including shared callers and other defects with that same root cause. Do not add unrelated hardening,
   compliance or privacy changes, refactors or cleanups to the PR, even in files you touch.
   Log anything else you notice as a follow-up issue draft (title and body) in the PR
@@ -25,6 +37,9 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   data in code the PR touches, meeting the evidence bar in "Code Review Rules" below.
   A change should do one self-contained thing (Google's code review guide), so the fix
   ships without waiting on unrelated work.
+- **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
+  shown by evidence. Never build a fix for a hypothetical case or open a low-priority
+  "what if" issue.
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
@@ -50,11 +65,20 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   `data-bearing-paths` check scans the lines a PR adds under data-bearing paths (emails,
   phone numbers, SSN-shaped numbers, base64 image, audio or video `data:` URIs, binary
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
-  This rule is about what goes in, not a statement about what is there: Tier 1 handling
-  of dev and staging is unchanged.
-- **Node 22** (`.nvmrc`), **Ruby 3.4.4** (`.ruby-version`). No TypeScript conversion.
+  Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
+  unless data was copied into them from prod. If you find real user data there, stop
+  and tell Scot. This repo is public: never push real user data, since a pushed branch is
+  published whether or not it merges.
+- **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
+- **Freshness.** When an answer or change depends on how a library, framework, API, GitHub
+  Action, cloud service or AI model works now, search its official docs or changelog first,
+  without being asked, and say the URL and date checked. If you can't search, say it's
+  unverified.
+- **Docs vs code.** When these docs and the existing code disagree on a coding convention,
+  follow the existing code and list each mismatch in your final reply. When a legal,
+  compliance or security rule disagrees with the code, stop and ask.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP
   Secret Manager.
 - **Console access** in any deployed environment goes through `bin/audit_console`.
@@ -88,11 +112,28 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   Stop, name the test and the verified reason it fails, and wait. Rewriting a test is legitimate only when the specification
   it encodes actually changed and the approval you were given says so.
 
+## Optimization requests
+
+Use this process when the task explicitly asks for optimization or redesign.
+Keep routine fixes scoped to the verified cause.
+
+1. Define the user outcome, baseline workload, metric and quality floor. Treat
+   any stretch target (even 10x) as a hypothesis. Identify the limiting step.
+2. Compare a small fix with eliminating repeated work or changing the approach.
+   Check an established technique from another field when relevant. Explain
+   the tradeoffs and stay within the authorized scope.
+3. Test comparable inputs before and after. Preserve communication access,
+   motor patterns, offline recovery, privacy, security and required checks.
+   Reject gains that shift costs to users or skip safeguards.
+4. Report measurements with units, test conditions, regressions and limits.
+   Distinguish predictions from results. If blocked, give a reproducible test
+   and identify what remains unverified. Stop when evidence settles the choice.
+
 ## Before a PR
 
 Work through the checklist in `.claude/skills/pr-preflight/SKILL.md` (claim
 verification against HEAD, entry-point enumeration for access changes,
-`scripts/regenerate-register.sh --check` for compliance paths, the status block the PR
+the paired records PR when a change alters a compliance claim, the status block the PR
 template expects). Tests: `bundle exec rspec` and `cd app/frontend && ember test`. Testing
 standards (which kind of test, red-then-falsify, test isolation enforced by the frontend leak
 check, Playwright e2e is not in CI, the CI gates) are in `.claude/rules/testing-frontend.md`.
@@ -164,7 +205,8 @@ clinic brings real student or patient accounts). Anyone on the team may propose 
 changes nothing else, and it merges only with approval from a senior dev (Scot, Traci or
 Melissa) who did not write it. An agent may draft that PR but never approves or merges it. Reviewers judge against the copy on the PR's base branch, and a
 dated condition ("until about 2027-01-01") ends on its date. These rules sort PR review
-findings only; they do not change `/audit-run` or the findings register.
+findings and set how `/audit-run` finders rate NEW findings. They never change a finding already
+in the register: only Scot changes a recorded status or severity.
 
 Judge what this diff changes. The stage line rates issues that were already there. A
 defect the diff itself introduces is fix-before-merge at every stage when it breaks or
@@ -172,6 +214,10 @@ bypasses an existing safeguard: `lib/pii_scrubber.rb` use, `secure_serialize`,
 `allowed?` or organization scoping, the under-13 or EU consent gates, `AuditEvent` or
 PaperTrail writes, a retention purge, a feature flag on a new user-facing feature, or a
 promise in the public privacy notice.
+
+An issue that was already there in code the PR touches, and that this diff does not make
+worse, never blocks the PR, even if it would be fix-before-merge on its own: list it as a
+follow-up (claim level for a security weakness) so it gets its own fix.
 
 ### Fix before merge (the only findings that block)
 
@@ -190,6 +236,11 @@ Only these may be Critical or High (P0 or P1 on the Codex connector):
   been false alarms, so show the path or do not use this.
 - A defect this diff introduces that breaks or bypasses one of the safeguards listed under
   "Judge what this diff changes" above, at any stage.
+- A save path this diff adds or changes that does slow work (building a button set, copying
+  boards, a network or S3 call) or writes to the users row inside the save's transaction,
+  including `before_save` and `after_save` callbacks, instead of after commit
+  (`after_commit`, `after_all_transactions_commit` or a background job). It holds the
+  account row locked, so the person's own saves time out (#1542, #1544).
 
 ### Follow-up (never blocks; rate Medium or Low, never P0 or P1)
 
@@ -200,7 +251,15 @@ under "Judge what this diff changes" above, whichever item below it would otherw
   audit-trail gaps, disclosures) that do not meet the exposure test above.
 - Shared-device and multi-user-device issues while the stage says no shared devices.
 - Under-13 and school-account issues while the stage says adults only.
-- Polish: naming, style, a missing i18n key, extra tests for a low-risk path, refactors.
+- Polish: a missing i18n key, extra tests for a low-risk path, refactors.
+
+Drop, don't list: a finding that changes no behaviour and that no app user will see is
+not reported at all, not even as a Low follow-up. This covers wording, grammar and
+pluralization in internal text (code comments, docs, workflow and CI messages, team
+notifications such as Chat cards), naming and style preferences, and doc phrasing.
+User-facing app text, accessibility labels and i18n gaps are still follow-ups, and
+compliance or legal documents keep the compliance rules above. A review that drops any
+may say "N cosmetic nits dropped" in one line.
 
 List follow-ups as one line each. Write a full ready-to-file GitHub issue draft (a title,
 then what is wrong, where (`path:line`), why it can wait at the current stage, and the
@@ -214,9 +273,12 @@ only when the untested path could break the app or lose data.
 
 ## Where things are
 
-Path-scoped rules that Claude loads by file path and Codex does not: before editing
-under `docs/legal/` or `audit-reports/` read `.claude/rules/compliance-docs.md`
-(registers are the source of truth; attested bytes are frozen); before touching
+Path-scoped rules that Claude loads by file path and Codex does not. Compliance records
+(`.claude/rules/compliance-docs.md`, which Claude loads in every session): the registers and
+legal docs live in the private `lingolinq/compliance-records` repo at `LL_RECORDS_DIR`, and this
+repo keeps no copy of them; a
+change here that alters a compliance claim, or edits a file a register row hashes, needs a
+paired records PR. Before touching
 fixtures, factories, cassettes, seeds, migrations, `db/language/` or `lib/tasks/` read
 `.claude/rules/data-bearing-paths.md` (the Tier 1 data boundary); before touching the
 deploy workflow, `Dockerfile`, `config/environments/production.rb`,
@@ -224,6 +286,8 @@ deploy workflow, `Dockerfile`, `config/environments/production.rb`,
 before touching `spec/**`, `.rspec`, `config/application.rb`, `.env.op.template` or
 `.github/workflows/ci.yml` read `.claude/rules/testing.md` (specs never reach the network; outside services start unconfigured, and a spec that tests one sets fake
 values itself);
+before touching frontend tests, e2e, `app/frontend/app/**` or `.github/workflows/ci.yml` read
+`.claude/rules/testing-frontend.md`;
 before opening or updating a pull request read `.claude/rules/github-pr.md` (ask the user
 first; use `gh` when it is installed and logged in, otherwise the git credential helper's
 OAuth token; never print the credential or write it to a tracked file).
@@ -236,4 +300,5 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`.
+`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
+never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).

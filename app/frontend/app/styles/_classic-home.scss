@@ -134,20 +134,52 @@
    too, which nobody asked for. */
 body.ll-view-basic .md-shell--org-directory,
 body.ll-view-basic .md-shell--board-picker,
-body.ll-view-basic .md-shell--system-settings {
+body.ll-view-basic .md-shell--system-settings,
+body.ll-view-basic .md-shell--basic-rail {
   flex-direction: row !important;
   align-items: flex-start;
   gap: 24px;
-  padding: 80px 28px 24px !important;
+  /* The sides also clear a sideways phone's notch, as on `.ch-page` (0 in a browser and upright). */
+  padding: 80px calc(28px + var(--safe-right)) 24px calc(28px + var(--safe-left)) !important;
 }
 body.ll-view-basic .md-shell--org-directory > .md-workspace,
 body.ll-view-basic .md-shell--board-picker > .md-workspace,
-body.ll-view-basic .md-shell--system-settings > .md-workspace {
+body.ll-view-basic .md-shell--system-settings > .md-workspace,
+body.ll-view-basic .md-shell--basic-rail > .ll-basic-rail__page {
   flex: 1 1 auto !important;
   min-width: 0;
   margin-top: 0 !important;
   padding-top: 0 !important;
 }
+/* PAGES THE APP SHELL GIVES THE RAIL (2026-12-11, KAN-47; utils/basic_rail_pages.js). They were
+   built to fill the window, so beside the rail their own outer layer stops doing that: Trends'
+   inner `.md-shell` drops its page insets, and Support and Beta feedback's `.la-wrapper` (a
+   fixed, full-window layer that covered the rail) joins the page's flow. `!important` only where
+   the declaration it replaces carries one. */
+body.ll-view-basic .md-shell--basic-rail > .ll-basic-rail__page {
+  width: 100%;
+}
+body.ll-view-basic .ll-basic-rail__page .md-shell {
+  padding: 0 !important;
+  min-height: 0 !important;
+  background: none;
+}
+body.ll-view-basic .ll-basic-rail__page .la-wrapper {
+  position: static;
+  z-index: auto;
+  overflow: visible;
+  background: none;
+  animation: none;
+
+  .la-main {
+    padding: 0;
+    background: none;
+  }
+  .md-workspace--support {
+    margin-top: 0;
+  }
+}
+
 /* NO TOP PADDING ON THE DIRECTORY'S HERO (2026-09-24, requested: "basic view: organizations -
    remove the top padding from the hero"). The header is `.md-hero.md-hero--dashboard` and takes
    `padding: 28px 2px 10px` from the base `.md-hero`; with the workspace's own padding now gone
@@ -226,17 +258,23 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
    should sit level with the top of the side menu -- "the alignment option"). This took `.ch-page`'s
    44px at <=1024 and 48px at <=900, which lifted the rail and the page 36px at 1024 (measured
    126 -> 90). The 80px above now holds at every width, as `.ch-page`'s own does. */
-/* Stacks at the same width `.ch-page` stacks. */
+/* Stacks at the same width `.ch-page` stacks. The board picker was missing from both lists below
+   (it joined the row rule above on 2026-10-09 but not these), so at 900px and below its rail took
+   the whole row and the page shrank to 0px wide: the card did not show at all (2026-12-04). */
 @media (max-width: 900px) {
   body.ll-view-basic .md-shell--org-directory,
-  body.ll-view-basic .md-shell--system-settings {
+  body.ll-view-basic .md-shell--board-picker,
+  body.ll-view-basic .md-shell--system-settings,
+  body.ll-view-basic .md-shell--basic-rail {
     flex-direction: column !important;
   }
 }
 /* Sides narrow with `.ch-page`'s, top left alone. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell--org-directory,
-  body.ll-view-basic .md-shell--system-settings {
+  body.ll-view-basic .md-shell--board-picker,
+  body.ll-view-basic .md-shell--system-settings,
+  body.ll-view-basic .md-shell--basic-rail {
     padding-right: 22px !important;
     padding-left: 22px !important;
     padding-bottom: 28px !important;
@@ -261,8 +299,9 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
      (app.scss ~44344). Classic has no equivalent inner wrapper, so the inset lives here.
      Bottom stays tight at 24 (requested 2026-09-02): the last card carries its own
      margin, so a large bottom pad just adds dead space above the footer.
-     Sides are overridden below 767px (see the max-width: 767px block). */
-  padding: 80px 28px 24px;
+     Sides are overridden below 767px (see the max-width: 767px block). Each side also clears a
+     sideways phone's notch or Dynamic Island (--safe-left/right, app.scss; 0 in a browser and upright). */
+  padding: 80px calc(28px + var(--safe-right)) 24px calc(28px + var(--safe-left));
   box-sizing: border-box;
 }
 
@@ -622,23 +661,26 @@ $ch-gentle-identity-verdigris: #388F84;
   // `z-index` lifts the whole rail: its backdrop-filter makes it a stacking context, so the open
   // panel's own z-index only counts inside it, and the page section after it (the home page's tab
   // strip, measured) was drawn over the panel and took its clicks.
+  // ONE SURFACE (2026-11-23, requested): no padding or border of its own, so the trigger fills it.
+  // Its glass stays, as the ground the trigger's wash is measured on.
   .ch-rail {
     z-index: 30;
-    padding: 8px;
+    padding: 0;
+    border: 0;
   }
 
   // Styled as the identity block it stands for (same wash; Focused takes its identity colours
-  // through _focused-view.scss). 56px tall: the trigger is the only way into the menu here, and
+  // through _focused-view.scss). 72px tall: the trigger is the only way into the menu here, and
   // the Basic home page keeps its controls at or above the 44px WCAG 2.5.5 target.
   .ch-rail__menu-trigger {
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 56px;
-    padding: 8px 14px 8px 8px;
+    min-height: 72px;
+    padding: 12px 18px 12px 16px;
     border: 1px solid rgba(255, 255, 255, 0.55);
-    border-radius: 16px;
+    border-radius: 22px;
     background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-gentle-identity-verdigris, 0.44) 100%);
     color: $la-navy;
     font: inherit;
@@ -4336,8 +4378,8 @@ button.ch-tile--silver:focus-visible {
   // below 900 (requested 2026-09-02, after content was seen jumping); using the
   // shorthand would silently reset the top to 0 and reintroduce exactly that.
   .ch-page {
-    padding-right: 22px;
-    padding-left: 22px;
+    padding-right: calc(22px + var(--safe-right));
+    padding-left: calc(22px + var(--safe-left));
     padding-bottom: 28px;
     gap: 16px;
   }
@@ -4601,9 +4643,10 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) {
      has no horizontal padding of its own, where `.ch-page` (the Basic home page) carries 28px.
      28 is that same figure, so the rail starts on the same line as the home page's does.
      The VERTICAL padding is deliberately left alone: the account page's top spacing in Basic
-     was not part of this request, and the shorthand would have silently reset it. */
-  padding-left: 28px !important;
-  padding-right: 28px !important;
+     was not part of this request, and the shorthand would have silently reset it.
+     Plus a sideways phone's notch, as on `.ch-page` (0 in a browser and upright). */
+  padding-left: calc(28px + var(--safe-left)) !important;
+  padding-right: calc(28px + var(--safe-right)) !important;
   /* AND DOWN FROM THE TOP OF THE PAGE (2026-09-25, requested). This shell had only the 30px
      `--ll-nav-clearance`, which put the rail at y=76 with the fixed header's bottom edge at 70
      -- six pixels of daylight under the navbar at 1280, and at 1024, where that clearance is 0,
@@ -4664,8 +4707,8 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main
 /* Sides narrow with `.ch-page`'s at the same width, for the same reason. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell:has(> .ch-rail--account) {
-    padding-left: 22px !important;
-    padding-right: 22px !important;
+    padding-left: calc(22px + var(--safe-left)) !important;
+    padding-right: calc(22px + var(--safe-right)) !important;
   }
 }
 
@@ -5070,14 +5113,45 @@ body.ll-view-basic .md-shell--org:not(.md-shell--org-directory) > .md-workspace 
   .ch-grid--extras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-// ONE PER ROW at 500px and below (requested 2026-10-12), both the main Actions tiles and the
-// Extras (silver) tiles: two tracks left each tile about 167px wide on a 390px phone. Same
-// selectors as the two bands above, written after them, so the narrowest band wins on source
-// order at equal specificity.
+// AT 500px AND BELOW the Extras (silver) tiles go one per row (requested 2026-10-12). Same selector as
+// the two bands above, written after them, so the narrowest band wins on source order at equal
+// specificity. The main Actions tiles keep their two tracks (2 x 2; requested 2026-11-24).
 @media (max-width: 500px) {
-  .ch-grid:not(.ch-grid--extras),
-  .ch-grid--extras {
-    grid-template-columns: minmax(0, 1fr);
+  .ch-grid--extras { grid-template-columns: minmax(0, 1fr); }
+
+  .ch-grid:not(.ch-grid--extras) .ch-tile.ch-tile--big {
+    position: relative;
+
+    align-items: flex-start;
+
+    // Icon then name in one row (2026-11-24, requested), clear of the arrow below. `min-width: 0` lets a
+    // long name wrap beside the icon.
+    .ch-tile__info {
+      gap: 10px;
+      padding: 8px 0 34px;
+    }
+    .ch-tile__text { min-width: 0; }
+    .ch-tile__label { overflow-wrap: anywhere; }
+
+    // The arrow in the bottom right corner.
+    .ch-tile__cta {
+      position: absolute;
+      right: 14px;
+      bottom: 12px;
+      margin: 0;
+      padding: 0;
+    }
+
+    // ~132-160px tracks: a smaller icon, so the longest word fits beside it.
+    @media (max-width: 389px) {
+      padding: 8px;
+      .ch-tile__info { gap: 8px; }
+      .ch-tile__chip { width: 36px; height: 36px; border-radius: 11px; }
+      .ch-tile__icon { width: 20px; height: 20px; }
+    }
+
+    // An odd tile out (Modeling Ideas is conditional) takes the row.
+    &:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
 }
 

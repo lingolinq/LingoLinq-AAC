@@ -18,6 +18,9 @@ module JsonApi::ButtonSet
     json['encryption_settings'] = button_set.instance_variable_get('@linked_encryption_settings') || button_set.data['extra_data_encryption']
     
     json['remote_enabled'] = !!ENV['REMOTE_EXTRA_DATA']
+    # Stored button files written before their picture addresses were fronted still hold
+    # bucket addresses; the client rewrites them with this map (models/buttonset.js).
+    json['image_url_map'] = Uploader.fronted_url_map
 
     if !args[:remote_support] || !ENV['REMOTE_EXTRA_DATA'] #|| !json['root_url']
       bs_buttons = button_set.buttons

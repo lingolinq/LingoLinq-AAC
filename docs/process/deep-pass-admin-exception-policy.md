@@ -23,7 +23,8 @@ merge into LingoLinq-AAC.
 
 Resolves Fork 2 of the codex-review gate plan (ai-company-brain
 `outputs/plans/2026-07-28-codex-review-gate-plan.md`).
-Audit log: `audit-reports/deep-pass-admin-overrides.md`.
+Audit log: `audit-reports/deep-pass-admin-overrides.md` in the private `lingolinq/compliance-records`
+repo (moved there with the other compliance records; this repo keeps no copy).
 
 ---
 
@@ -50,7 +51,7 @@ required check.
 
 `gh pr merge <N> --merge --admin` **bypasses branch protections broadly**, not just
 `deep-pass`. In one command it can also override `rspec`, `build-and-test`,
-`audit-artifacts-integrity`, `secret-detection`, and `codex-review-tests`.
+`secret-detection`, and `codex-review-tests`.
 
 **An `--admin` merge is not equivalent to a passing reviewer gate.** It records that
 a human chose to proceed without one. Nothing in this policy should be read as
@@ -91,8 +92,7 @@ All five must hold. If any fails, the merge waits.
    because a reviewer produced findings. Confirm the run failed at the
    authentication step, not at the review step.
 2. **Every other required check is green on its own.** `rspec`,
-   `build-and-test`, `audit-artifacts-integrity`, `secret-detection`,
-   `codex-review-tests`.
+   `build-and-test`, `secret-detection`, `codex-review-tests`.
 3. The PR is **not on a data-bearing path** as classified by
    `scripts/codex-review-path-classifier.sh` (fixtures, seeds, factories, data
    migrations, cassettes, SQL/CSV dumps, every path under `db/language/`). A Tier 1 data-bearing PR does not merge
@@ -125,7 +125,6 @@ Approver:             Scot Wahlquist (swahlquist)
 Required-check results (condition 2, ALL must be green on their own):
   rspec:                      <result>
   build-and-test:             <result>
-  audit-artifacts-integrity:  <result>
   secret-detection:           <result>
   codex-review-tests:         <result>
   codex-review/deep-pass:     failure (the check this exception covers)
@@ -157,8 +156,8 @@ prevent.
 
 ## Audit location
 
-**`audit-reports/deep-pass-admin-overrides.md`**, one entry per override, in the
-repo so it versions alongside the code it governs.
+**`audit-reports/deep-pass-admin-overrides.md` in the `lingolinq/compliance-records` repo**, one
+entry per override, versioned with the other compliance records.
 
 Single location. Do not also mirror into `FINDINGS.json`; two sources of truth for
 the same exception is worse than one.

@@ -41,7 +41,15 @@ class Api::SearchController < ApplicationController
     end
 
     # Use Uploader to get results (handles v2 API with OPENSYMBOLS_SECRET fallback to v1)
+    Uploader.clear_find_images_error
     results = Uploader.find_images(query, library, locale, @api_user, nil, false, false)
+
+    # The symbol service failed (lib/uploader.rb last_find_images_error): say so, rather than
+    # answering 200 [] which the browser shows as "No results found" (#1399 section 2C). Not
+    # tallied as a missing symbol.
+    if (results.blank?) && Uploader.last_find_images_error
+      return api_error 503, {error: 'symbol search failed'}
+    end
 
     # Track missing symbols
     if results.empty? && query && RedisInit.default
@@ -225,6 +233,7 @@ class Api::SearchController < ApplicationController
     end
     
     error = nil
+    error_status = 400
     s3_cache_miss = false
     fetched_content_type = nil
     fetched_body = nil
@@ -242,6 +251,8 @@ class Api::SearchController < ApplicationController
       end
     rescue BadFileError => e
       error = e.message
+      # A sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+      error_status = 504 if e.is_a?(DownloadTimeoutError)
       s3_cache_miss = e.message.match?(/(?:status |, )(403|404)\b/)
       Rails.logger.error("Proxy error for #{url}: #{error}")
     rescue => e
@@ -265,16 +276,32 @@ class Api::SearchController < ApplicationController
     end
 
     if !error
-      str = "data:" + fetched_content_type
-      str += ";base64," + Base64.strict_encode64(fetched_body)
-      # Rails 7: render json: expects a hash, not a pre-encoded string
-      render json: {content_type: fetched_content_type, data: str}
+      render json: proxy_answer_json(fetched_content_type, fetched_body)
     else
-      api_error 400, {error: error}
+      api_error error_status, {error: error}
     end
   end
 
   private
+
+  # The proxy's answer, {"content_type":...,"data":"data:<type>;base64,<data>"}, written into one buffer of
+  # the exact size: the same bytes as `render json: {content_type:, data:}`, without the separate base64,
+  # data and JSON copies of the data (about 5.6 times the body before, 1.33 now; P18). The content type comes
+  # from the remote server, so it is JSON-encoded, never interpolated.
+  def proxy_answer_json(content_type, body)
+    head = +'{"content_type":'
+    head << content_type.to_json << ',"data":'
+    # The encoded prefix ends with its closing quote; drop it so the base64 data continues the string.
+    head << ('data:' + content_type + ';base64,').to_json.chomp('"')
+    # pack(buffer:) marks the whole string 7-bit, which is wrong once the head holds non-ASCII bytes (its length
+    # and hash would disagree with its bytes). A content type like that is rare; build that answer the old way.
+    return {content_type: content_type, data: 'data:' + content_type + ';base64,' + Base64.strict_encode64(body)}.to_json unless head.ascii_only?
+    out = String.new(capacity: head.bytesize + ((body.bytesize + 2) / 3) * 4 + 2)
+    out << head
+    [body].pack('m0', buffer: out)
+    out << '"}'
+    out.force_encoding(Encoding::UTF_8)
+  end
 
   def safe_proxy_request(url)
     request = SafeHttp.build_typhoeus_request(url)
@@ -414,24 +441,42 @@ class Api::SearchController < ApplicationController
   end
   
 
+  # The proxy's own download limit, below Uploader::CONTENT_LENGTH_RANGE (200 MB). The answer holds the body
+  # and its base64 copy, so a file near 200 MB would take about 0.6 GB of a 2 GiB web instance. Until P18 the
+  # per-chunk copying made files over roughly 35 to 40 MB run past the 14 s download limit, so the 200 MB limit
+  # was never reached in practice. A picture the server downloads is kept up to 20 MB
+  # (Uploadable::LARGE_IMAGE_MAX_BYTES); a direct upload may be larger. The largest production proxy answer
+  # from 2026-11-01 to 2026-12-18 was 5.1 MB.
+  PROXY_MAX_BYTES = 32.megabytes.to_i
+
   def get_url_in_chunks(request)
     content_type = nil
-    body = ""
+    # Added to in place: `body += chunk` copied the whole body for each chunk (about 800 MB allocated for a
+    # 5 MB picture in 16 KB chunks), which the web server then kept (P18).
+    body = String.new(encoding: Encoding::BINARY)
+    limit = [Uploader::CONTENT_LENGTH_RANGE, PROXY_MAX_BYTES].min
     so_far = 0
     done = false
     url_response = nil
+    redirect_url = nil
     request.on_headers do |response|
       # For some reason, headers aren't populated until first body chunk
      url_response = response
     end
+    # This block runs inside libcurl (Ethon's Curl.easy_perform). Never leave it with `return`: that jumps
+    # out through libcurl's C frames mid-transfer, which ffi does not guard (it rescues only exceptions)
+    # and which abandons the handle. Answering :abort ends the transfer through libcurl instead.
     request.on_body do |chunk|
+      next :abort if redirect_url
       if url_response
         response = url_response
         # Some services (ahem, flickr) are returning a Location header, along with the response body
         if response.headers['Location'] && (response.code >= 300 || (response.headers['Content-Length'] && response.headers['Content-Length'].to_i <= response.headers['Location'].length))
-          return ['redirect', URI.escape(response.headers['Location'])]
+          redirect_url = URI.escape(response.headers['Location'])
+          next :abort
         elsif response.code == 302 && response.headers['Link']
-          return ['redirect', URI.escape(response.headers['Link'].split(/<|>/)[1])]
+          redirect_url = URI.escape(response.headers['Link'].split(/<|>/)[1])
+          next :abort
         end
         if response.success? || response.code == 200
           content_type = response.headers['Content-Type']
@@ -444,27 +489,35 @@ class Api::SearchController < ApplicationController
         url_response = nil
       end
       so_far += chunk.size
-      if so_far < Uploader::CONTENT_LENGTH_RANGE
-        body += chunk
+      if so_far < limit
+        body << chunk
       else
-        raise BadFileError, "File too big (> #{Uploader::CONTENT_LENGTH_RANGE})"
+        raise BadFileError, "File too big (> #{limit})"
       end
     end
     request.on_complete do |response|
+      # An aborted redirect ends with curl's write_error; it is not a failed download.
+      next if redirect_url
       if !response.success? && response.code != 200
+        raise DownloadTimeoutError, 'Download timed out' if response.try(:timed_out?)
         raise BadFileError, "Bad file, #{response.code}"
       end
       # A transfer cut off part way still reports HTTP 200; curl's return code says it did not finish
       # (e.g. :partial_file). Refuse it, or the app saves a broken picture (#1221).
       return_code = response.respond_to?(:return_code) ? response.return_code : nil
+      raise DownloadTimeoutError, 'Download timed out' if return_code == :operation_timedout
       raise BadFileError, "Download did not finish (#{return_code})" if return_code && return_code != :ok
       done = true
     end
     request.run
+    return ['redirect', redirect_url] if redirect_url
     content_type ||= request.headers['Content-Type']
     return [content_type, body]
   end
   
   class BadFileError < StandardError
+  end
+
+  class DownloadTimeoutError < BadFileError
   end
 end

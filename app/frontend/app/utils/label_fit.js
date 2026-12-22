@@ -1,5 +1,5 @@
 // label_fit — per-label, content-aware "shrink to fit" for the
-// board-detail grid.
+// board-detail grid, and (applyClassic, at the end) the Basic board's labels.
 //
 // Runs unconditionally for every label in the grid. Each label is
 // independently checked: if its text would overflow its box at the
@@ -745,5 +745,167 @@ export default {
     if(!el) { return; }
     var basePx = gridEl ? readBaseSizePx(gridEl) : 15;
     applyOne(el, basePx);
+  },
+
+  // The Basic (classic) board: `.button span.button-label` is one line at the board's text size,
+  // clipped (app.scss), so a single word wider than its button read as another word ("downsta").
+  // Shrink only the labels that do not fit, to MIN_FONT_PX at the least; the rest keep the board's
+  // size. Labels in a `.no_image` holder are left alone: a text-only button is fitted to its tile
+  // when it is built (utils/button.js, models/board.js); on a text-only board or with symbols hidden
+  // the label is not clipped (`overflow: visible` in app.scss) and keeps its existing behaviour.
+  // The edit-mode label inputs are left alone too (span-only selector).
+  // A folder, link, app, integration or webhook button carries a corner marker (`.action_container`,
+  // absolutely positioned at the top corner), which covers the label when the label is on top. The
+  // label is padded on that side so the word centres in the free space, and it is fitted to the free
+  // width, so the whole word shows clear of the marker. A word too long for that space even at the
+  // floor (a dense board on a phone) may run under the marker (Traci, 2026-12-06): it stays at the floor
+  // with the room kept, so it starts at the label's left edge and only what will not fit runs under the
+  // marker. Giving it the full width back was measured to be worse: it grew, and its last letters went
+  // under the marker.
+  // Called by modifiers/fit-classic-labels.js whenever the buttons are redrawn.
+  applyClassic: function(boardEl) {
+    if(!boardEl) { return; }
+    var spans = boardEl.querySelectorAll('.button span.button-label');
+    var labels = [];
+    // Writes, then reads, then writes, so layout runs once per pass rather than once per label.
+    for(var i = 0; i < spans.length; i++) {
+      // Clear only what this fit wrote (marked), before the text-only check: a button can become
+      // text-only in place, and a text-only label's own build-time size must survive.
+      clearClassicSize(spans[i]);
+      clearCornerRoom(spans[i]);
+      if(spans[i].closest('.no_image')) { continue; }
+      labels.push(spans[i]);
+    }
+    var items = [];
+    for(var j = 0; j < labels.length; j++) {
+      if(labels[j].clientWidth === 0) { continue; }
+      var corner = cornerInsets(labels[j]);
+      if(corner) {
+        // The label's own (CSS) padding, read here with the other reads rather than between writes.
+        var own = window.getComputedStyle(labels[j]);
+        corner.own_right = parseFloat(own.paddingRight) || 0;
+      }
+      items.push({ el: labels[j], corner: corner });
+    }
+    for(var c = 0; c < items.length; c++) {
+      if(items[c].corner) { reserveCornerRoom(items[c].el, items[c].corner); }
+    }
+    fitClassicLabels(items.map(function(item) { return item.el; }));
   }
 };
+
+// Shrink each label whose text is wider than its room, to MIN_FONT_PX at the least: one estimate from the
+// width ratio, then step down what still overflows. Text width is close to proportional to size, not exact
+// (kerning, rounding). Each pass lowers every remaining size, so it ends. Reads, then writes, per pass.
+function fitClassicLabels(els) {
+  var work = [];
+  for(var k = 0; k < els.length; k++) {
+    var room = classicRoom(els[k]), text = classicTextWidth(els[k]);
+    // Room can be 0 or less (a corner marker reaching across the whole label); the estimate is then 0 or
+    // less and the floor applies, where more of the word shows from the left edge than at full size.
+    if(text > 0 && text > room + FIT_TOLERANCE_PX) {
+      work.push({ el: els[k], size: Math.max(MIN_FONT_PX, Math.floor(parseFloat(window.getComputedStyle(els[k]).fontSize) * room / text)) });
+    }
+  }
+  for(var w = 0; w < work.length; w++) { setClassicSize(work[w].el, work[w].size); }
+  while(work.length) {
+    work = work.filter(function(item) { return item.size > MIN_FONT_PX && classicTextWidth(item.el) > classicRoom(item.el) + FIT_TOLERANCE_PX; });
+    for(var m = 0; m < work.length; m++) { work[m].size = work[m].size - 1; setClassicSize(work[m].el, work[m].size); }
+  }
+}
+
+// The rendered width of a classic label's text. Measured on the text itself rather than as the box's
+// scrollWidth, which browsers disagree on once the box has padding (as dense grids and the corner
+// room give it).
+function classicTextWidth(el) {
+  var range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect().width / layoutScale(el);
+}
+
+// getBoundingClientRect is in screen pixels, clientWidth and padding in layout pixels; they differ under a
+// transform or zoom on an ancestor (the test container is scaled, for one). Rect measures are divided by this.
+function layoutScale(el) {
+  var rect = el.getBoundingClientRect().width;
+  return (el.offsetWidth > 0 && rect > 0) ? rect / el.offsetWidth : 1;
+}
+
+// The width a classic label's text may use: its box less its padding.
+function classicRoom(el) {
+  var cs = window.getComputedStyle(el);
+  return el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+}
+
+// How far a visible corner marker in the label's button reaches into the label, or null when none
+// overlaps it (a marker that sits below a label at the bottom, or a hidden one). Markers are always on the
+// right: `.action_container { right: 2px }` (app.scss), no rule places one on the left, and there is no
+// right-to-left board layout. Working the side out from position failed on narrow buttons, where a 30px
+// marker's centre falls left of the label's and of the button's own centre.
+function cornerInsets(el) {
+  var button = el.closest('.button');
+  if(!button) { return null; }
+  var label = el.getBoundingClientRect(), scale = layoutScale(el);
+  var insets = { right: 0 };
+  var markers = button.querySelectorAll('.action_container');
+  for(var i = 0; i < markers.length; i++) {
+    var cs = window.getComputedStyle(markers[i]);
+    if(cs.visibility !== 'visible' || cs.display === 'none') { continue; }
+    var r = markerArea(markers[i]);
+    if(r.width < 1 || r.height < 1 || r.bottom <= label.top || r.top >= label.bottom) { continue; }
+    insets.right = Math.max(insets.right, Math.ceil((label.right - r.left) / scale));
+  }
+  return insets.right > 0 ? insets : null;
+}
+
+// What a marker covers: its own box plus its visible children's. In edit mode the icon (`.action`, with
+// padding and a border) paints below `.action_container`'s fixed height, and it is the icon that covers
+// the label.
+function markerArea(marker) {
+  var r = marker.getBoundingClientRect();
+  var area = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  var parts = marker.querySelectorAll('*');
+  for(var i = 0; i < parts.length; i++) {
+    var cs = window.getComputedStyle(parts[i]);
+    if(cs.visibility !== 'visible' || cs.display === 'none') { continue; }
+    var p = parts[i].getBoundingClientRect();
+    if(p.width < 1 || p.height < 1) { continue; }
+    area.left = Math.min(area.left, p.left);
+    area.right = Math.max(area.right, p.right);
+    area.top = Math.min(area.top, p.top);
+    area.bottom = Math.max(area.bottom, p.bottom);
+  }
+  area.width = area.right - area.left;
+  area.height = area.bottom - area.top;
+  return area;
+}
+
+// Pad the label so its text centres in the free space. The marker's reach is measured from the label's
+// edge, so the padding needed is the larger of the label's own padding and that reach, not their sum.
+function reserveCornerRoom(el, insets) {
+  if(insets.right > insets.own_right) {
+    el.style.setProperty('padding-right', insets.right + 'px', 'important');
+    el.setAttribute('data-lf-corner', '1');
+  }
+}
+
+// The classic fit's own font-size writes are marked, so clearing never removes a size it did not set
+// (a text-only label's build-time size from capabilities.fit_text, for one).
+function setClassicSize(el, px) {
+  setFontPx(el, px);
+  el.setAttribute('data-lf-size', '1');
+}
+
+function clearClassicSize(el) {
+  if(!el.hasAttribute('data-lf-size')) { return; }
+  clearFont(el);
+  el.removeAttribute('data-lf-size');
+}
+
+// Marked with an attribute, not a JS property: a cloned button (the highlighted-button copy,
+// services/app-state.js highlight_selected_button) carries the attribute with the copied padding, so a
+// re-fit clears that padding too instead of reading it as the label's own.
+function clearCornerRoom(el) {
+  if(!el.hasAttribute('data-lf-corner')) { return; }
+  el.style.removeProperty('padding-right');
+  el.removeAttribute('data-lf-corner');
+}

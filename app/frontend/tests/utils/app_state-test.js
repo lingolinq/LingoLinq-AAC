@@ -3202,6 +3202,85 @@ describe('app_state', function() {
     });
   });
 
+  // A first board visit by a link straight to the editor passes through speak mode, because
+  // routes/user/board-detail.js turns it on for every entry and the edit child turns on edit
+  // only after its purchase check. The Speak Mode tip must wait for real speak mode, or it
+  // opens over the editor and marks itself seen (reproduced on dev 2026-12-14).
+  describe('speak_mode_handlers: the Speak Mode tip', function() {
+    beforeEach(function() {
+      app_state.set('last_speak_mode', null);
+      stashesForTests().persist('current_mode', 'default');
+      stubSpeakModeEntry({ skipModalSafe: true });
+    });
+    afterEach(function() {
+      app_state.set('last_speak_mode', null);
+      app_state.set('currentBoardState', null);
+      stashesForTests().persist('current_mode', 'default');
+      if (LingoLinq.persistenceService && typeof LingoLinq.persistenceService.set === 'function') {
+        LingoLinq.persistenceService.set('online', true);
+      }
+    });
+
+    // What speak_mode_handlers opens when Speak Mode turns on while `route` is being entered. The modal is stubbed,
+    // so these check whether an intro is OPENED; it marks itself seen only once mounted (components/*-intro.js).
+    function introsOpenedOn(route, progress, logging) {
+      var opened = [];
+      primeSpeakModeUser({ joined: new Date(), preferences: { progress: progress, logging: !!logging } });
+      stub(app_state, 'current_route', route);
+      app_state.set('speak-mode-intro', false);
+      app_state.set('modeling-intro', false);
+      app_state.set('board_detail_tour_pending_speak', false);
+      app_state.set('board_alt_tour_pending', false);
+      stub(modal, 'route', {});
+      stub(modal, 'is_open', function() { return false; });
+      stub(modal, 'open', function(template) { opened.push(template); });
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
+      app_state.speak_mode_handlers();
+      return opened;
+    }
+    var tipNotSeen = { modeling_intro_done: true };
+    // Tip seen five days ago, logging on, modeling intro not seen: the modeling intro is due (more than 4 days).
+    var modelingDue = function() { return { speak_mode_intro_done: (new Date()).getTime() - (5 * 24 * 60 * 60 * 1000), modeling_intro_done: false }; };
+
+    it('should not open the Speak Mode tip while the route being entered is the editor', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
+    });
+
+    it('should open the Speak Mode tip on the board page itself', function() {
+      var opened = introsOpenedOn('user.board-detail.index', tipNotSeen);
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+
+    it('should not open the modeling intro while the route being entered is the editor', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', modelingDue(), true);
+      expect(opened).toEqual([]);
+    });
+
+    it('should open the modeling intro on the board page itself', function() {
+      var opened = introsOpenedOn('user.board-detail.index', modelingDue(), true);
+      expect(opened.indexOf('modeling-intro')).not.toEqual(-1);
+    });
+
+    // A link straight to the editor: Speak Mode briefly on (tip held back), then edit. Leaving the editor goes through
+    // toggle_mode('edit'), which saves 'default' (app-state.js toggle_mode), and then the edit route's resetController
+    // saves 'speak' again. The 'default' step resets last_speak_mode, so the return to Speak Mode counts as an entry
+    // and the tip shows then; without it the edit round-trip is transparent and the tip waits for the next entry.
+    it('should open the Speak Mode tip when the person leaves an editor they reached by a direct link', function() {
+      var opened = introsOpenedOn('user.board-detail.edit', tipNotSeen);
+      expect(opened).toEqual([]);
+      stashesForTests().persist('current_mode', 'edit');
+      app_state.speak_mode_handlers();
+      stashesForTests().persist('current_mode', 'default');
+      app_state.speak_mode_handlers();
+      stub(app_state, 'current_route', 'user.board-detail.index');
+      stashesForTests().persist('current_mode', 'speak');
+      app_state.speak_mode_handlers();
+      expect(opened.indexOf('speak-mode-intro')).not.toEqual(-1);
+    });
+  });
+
   describe("teardown", function() {
     // jump_to_board polls for the new board (runLater, every 200 ms) and holds the module-level
     // buttonTracker.transitioning flag; neither may outlive the app-state that started them.
@@ -3335,6 +3414,134 @@ describe('app_state', function() {
       });
     });
   });
+
+  // Offline Speak with no home board (docs/task-management/2026-12-01_offline-speak-no-home-board.md): Basic's Speak
+  // tile passes `when_no_board`. It is asked only where the person's own "no home board" message would show, and an
+  // answer of true means it took the tap, so no message. Kept at the end so the baselined lint rows do not shift.
+  describe('home_in_speak_mode when_no_board', function() {
+    var warned;
+    beforeEach(function() {
+      warned = 0;
+      stub(app_state, 'toggle_mode', function() { });
+      stub(modal, 'warning', function() { warned++; });
+      stubBoardTransition();
+      stashes.set('root_board_state', null);
+    });
+
+    it("lets the option take the tap instead of the message when there is no board to open", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      var asked = [];
+      app_state.home_in_speak_mode({ when_no_board: function(u) { asked.push(u); return true; } });
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("keeps the message when the option does not take the tap", function() {
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.home_in_speak_mode({ when_no_board: function() { return false; } });
+      expect(warned).toEqual(1);
+    });
+
+    it("never asks the option when there is a board to open", function() {
+      primeSpeakModeUser({ user_name: 'withhome', preferences: { home_board: { key: 'lingolinq/yesno' } } });
+      var asked = 0;
+      app_state.home_in_speak_mode({ when_no_board: function() { asked++; return true; } });
+      expect(asked).toEqual(0);
+      expect(app_state._testBoardTransitionKey).toEqual('lingolinq/yesno');
+    });
+
+    it("never asks the option for another person's missing home board (that message names them)", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var other = LingoLinq.store.createRecord('user', { id: 'other-user', user_name: 'communicator', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(other, 'reload', function() { return RSVP.resolve(other); });
+      var asked = 0;
+      app_state.home_in_speak_mode({ user: other, when_no_board: function() { asked++; return true; } });
+      expect(asked).toEqual(0);
+      expect(warned).toEqual(1);
+    });
+  });
+
+  // Every Speak Mode entry point, offline, with nothing to open (Traci, 2026-12-01: "if this is offline, it should
+  // always go to the boards available"; task log unit 2). They all end in home_in_speak_mode's no-board branch, which
+  // now asks the offline landing (utils/offline_speak_landing.js) for the person Speak was for, and shows its message
+  // only when the landing declines (online). The landing's own choices are tested in tests/unit/utils.
+  describe('home_in_speak_mode offline landing (every entry point)', function() {
+    var warned, asked, took;
+    beforeEach(function() {
+      warned = 0;
+      asked = [];
+      took = true;
+      stub(app_state, 'toggle_mode', function() { });
+      stub(modal, 'warning', function() { warned++; });
+      stub(offlineSpeak, 'landing', function(appState, user) { asked.push(user); return took; });
+      stubBoardTransition();
+      stashes.set('root_board_state', null);
+      app_state.set('currentBoardState', null);
+      app_state.set('referenced_speak_mode_user', null);
+    });
+
+    it("the top bar's Speak Mode and the Speak menu row (toggle_speak_mode): the landing takes it for the person", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as me (set_speak_mode_user 'self'): the landing takes it for the person", function() {
+      var user = primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.set_speak_mode_user('self', false, false);
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(user);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as a student from the top bar (the student is referenced, the supporter is current): asked for the student", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var student = LingoLinq.store.createRecord('user', { id: 'student-user', user_name: 'student', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(student, 'reload', function() { return RSVP.resolve(student); });
+      // What set_speak_mode_user leaves before its toggle_speak_mode() when the student has no home board.
+      app_state.set('referenced_speak_mode_user', student);
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(student);
+      expect(warned).toEqual(0);
+    });
+
+    it("speak as a student from a picker or tile (jump_home), neither has a home board: asked for the student, no message naming them", function() {
+      primeSpeakModeUser({ user_name: 'supporter' });
+      var student = LingoLinq.store.createRecord('user', { id: 'student-user2', user_name: 'student2', preferences: { progress: { speak_mode_intro_done: true } } });
+      stub(student, 'reload', function() { return RSVP.resolve(student); });
+      app_state.home_in_speak_mode({ user: student, fallback_board_state: null });
+      expect(asked.length).toEqual(1);
+      expect(asked[0]).toEqual(student);
+      expect(warned).toEqual(0);
+    });
+
+    it("the landing declines (online): the message as before", function() {
+      took = false;
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(1);
+      expect(warned).toEqual(1);
+    });
+
+    it("a board to open: the landing is never asked", function() {
+      primeSpeakModeUser({ user_name: 'withhome', preferences: { home_board: { key: 'lingolinq/yesno' } } });
+      app_state.toggle_speak_mode();
+      expect(asked.length).toEqual(0);
+      expect(app_state._testBoardTransitionKey).toEqual('lingolinq/yesno');
+    });
+
+    it("the dashboard's own when_no_board took the tap: the landing is not asked again", function() {
+      primeSpeakModeUser({ user_name: 'nohome' });
+      app_state.home_in_speak_mode({ when_no_board: function() { return true; } });
+      expect(asked.length).toEqual(0);
+      expect(warned).toEqual(0);
+    });
+  });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).
 import teardownButtonTracker from '../../utils/raw_events';
+import offlineSpeak from '../../utils/offline_speak_landing';

@@ -1,10 +1,10 @@
 # Sweeps offboarding COPPA consents that were declined or that ran past their
 # deadline, exporting the account and then scheduling its deletion.
 #
-# WHY THIS IS OFF BY DEFAULT. The sweep is retroactive: it scans
-# User::OFFBOARDING_SWEEP_LOOKBACK of `parental_consent_offboarding_started`
-# AuditEvents, and production has been WRITING those events since well before
-# the sweeper shipped. So the first real run in an environment does not process
+# WHY THIS IS OFF BY DEFAULT. The sweep is retroactive: it scans every
+# `parental_consent_offboarding_started` AuditEvent (no time bound; see
+# User.each_expired_offboarding_consent_candidate), and production wrote those
+# events from well before the sweeper shipped. So the first real run in an environment does not process
 # "today's expiries" -- it processes an accumulated backlog, and every match gets
 # schedule_deletion_at 36 hours out. That is irreversible after the fact and
 # there is no un-delete, so the first run has to be a deliberate act by an
@@ -94,7 +94,8 @@ module OffboardingCoppaExpirationWorker
       )
     end
     Rails.logger.info(
-      "#{LOG_TAG} mode=report set #{ENABLED_ENV}=true to perform the sweep above. 0 accounts processed."
+      "#{LOG_TAG} mode=report; to perform the sweep above, set the GitHub variable " \
+      'APP_COPPA_OFFBOARDING_SWEEP_ENABLED=<env>:true and deploy (docs/INFRASTRUCTURE.md). 0 accounts processed.'
     )
     0
   end

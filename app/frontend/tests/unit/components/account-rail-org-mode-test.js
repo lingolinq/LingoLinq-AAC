@@ -9,6 +9,14 @@ import { setupTest } from '../../helpers';
  * account rail exactly as before. */
 module('Unit | Component | account-rail org mode', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   function rail(context, routeName, org) {
     context.owner.unregister('service:stashes');
@@ -17,7 +25,9 @@ module('Unit | Component | account-rail org mode', function(hooks) {
     context.owner.register('service:router', Service.extend({ currentRouteName: routeName }));
     context.owner.unregister('service:app-state');
     context.owner.register('service:app-state', Service.extend({}));
-    return context.owner.factoryFor('component:account-rail').create({ org: org });
+    var c = context.owner.factoryFor('component:account-rail').create({ org: org });
+    created.push(c);
+    return c;
   }
   var EDITOR = { id: '1_1', permissions: { view: true, edit: true } };
   var VIEWER = { id: '1_1', permissions: { view: true } };

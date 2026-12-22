@@ -44,6 +44,35 @@ describe Api::SearchController, :type => :controller do
       expect(hash['hats']).to eq(nil)
     end
 
+    # #1399 section 2C: an upstream symbol-service failure used to reach the browser as 200 [],
+    # which Button Settings shows as "No results found" and the automatic symbol treats as no symbol.
+    def stub_opensymbols_v1(code, body)
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('OPENSYMBOLS_SECRET').and_return(nil)
+      allow(ENV).to receive(:[]).with('OPENSYMBOLS_TOKEN').and_return('test_token')
+      res = OpenStruct.new(code: code, body: body, timed_out?: false, success?: code < 400)
+      expect(Typhoeus).to receive(:get).and_return(res)
+    end
+
+    it "should answer with an error when the symbol service fails, not an empty list" do
+      token_user
+      RedisInit.default.hdel('missing_symbols', 'kite')
+      stub_opensymbols_v1(503, 'busy')
+      get :symbols, params: {:q => 'kite'}
+      expect(response.status).to eq(503)
+      expect(JSON.parse(response.body)['error']).to eq('symbol search failed')
+      # An outage is not a missing symbol.
+      expect(RedisInit.default.hget('missing_symbols', 'kite')).to eq(nil)
+    end
+
+    it "should still answer 200 with an empty list when the symbol service finds nothing" do
+      token_user
+      stub_opensymbols_v1(200, '[]')
+      get :symbols, params: {:q => 'zzqx'}
+      expect(response).to be_successful
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
     it 'should not allow searching for pcs symbols if not allowed' do
       token_user
       @user.settings['extras_disabled'] = true
@@ -373,7 +402,80 @@ describe Api::SearchController, :type => :controller do
       expect(json['content_type']).to eq('image/png')
       expect(json['data']).to eq('data:image/png;base64,MTIzNDU=')
     end
-    
+
+    # The answer is built in one buffer to avoid extra copies of a large body (P18); its bytes stay those of
+    # encoding the hash. The content type comes from the remote server, so it holds characters JSON escapes.
+    it "should answer the same bytes as encoding the hash, for binary data and an unusual content type" do
+      token_user
+      body = ((0..255).map(&:chr).join.b * 41) + "\xFF\x00".b
+      content_type = %q{image/png; name="a<b>&c\\d"} + " "
+      stub_proxy_request(content_type: content_type, body: body)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+      expect(response.media_type).to eq('application/json')
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64," + Base64.strict_encode64(body)}.to_json
+      expect(response.body).to eq(expected)
+    end
+
+    it "should build its answer with the one-buffer builder" do
+      token_user
+      stub_proxy_request
+      expect(controller).to receive(:proxy_answer_json).with('image/png', '12345').and_call_original
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to be_successful
+    end
+
+    # Building the answer allocated about 5.6 times the body (the base64 string, the data string, the JSON).
+    it "should build the answer without extra copies of the data" do
+      body = Random.new(7).bytes(5 * 1024 * 1024)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        json = controller.send(:proxy_answer_json, 'image/png', body)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(json).to eq({content_type: 'image/png', data: "data:image/png;base64," + Base64.strict_encode64(body)}.to_json)
+      expect(grown).to be < 2.5 * body.bytesize
+      # One buffer of the exact size, not one grown by appending.
+      require 'objspace'
+      expect(ObjectSpace.memsize_of(json)).to be < json.bytesize + 64
+    end
+
+    # pack(buffer:) marks the whole string as 7-bit, so a non-ASCII content type (from the remote header) must
+    # not leave a string whose length and hash disagree with its bytes.
+    it "should give a correct string for a content type with non-ASCII characters" do
+      content_type = 'image/png; name="é"'
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
+    end
+
+    # JSON escapes U+2028, U+2029 and control characters to ASCII, so a content type holding them still takes the
+    # one-buffer path; its bytes must stay those of encoding the hash (senior-dev review of #1597).
+    it "should answer the same bytes for a content type with line separators and control characters" do
+      content_type = "image/png; name=\"a\u2028b\u2029c\u0001d\u001fe\""
+      json = controller.send(:proxy_answer_json, content_type, "\x00\xFFabc".b)
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64," + Base64.strict_encode64("\x00\xFFabc".b)}.to_json
+      expect(json).to eq(expected)
+      expect(json.ascii_only?).to eq(true)
+    end
+
+    # The remote header arrives as a binary string (Typhoeus header values are BINARY), so the same check
+    # runs on that shape too.
+    it "should give a correct string for a binary content type with non-ASCII bytes" do
+      content_type = 'image/png; name="é"'.b
+      json = controller.send(:proxy_answer_json, content_type, "abc")
+      expected = {content_type: content_type, data: "data:" + content_type + ";base64,YWJj"}.to_json
+      expect(json).to eq(expected)
+      expect(json.length).to eq(expected.length)
+      expect(json.hash).to eq(expected.hash)
+    end
+
     # A download cut off part way still reports HTTP 200, with return_code :partial_file (or :recv_error).
     # The proxy accepted it, so the app saved a broken picture; with no file storage an iPad then keeps
     # reusing that copy (#1221).
@@ -392,6 +494,37 @@ describe Api::SearchController, :type => :controller do
       get :proxy, params: {:url => 'http://www.example.com/pic.png'}
       expect(response).not_to be_successful
       expect(JSON.parse(response.body)['error']).to eq('Download did not finish (recv_error)')
+    end
+
+    # 504, not 400: a sync tries a picture again after a 5xx and gives up on a 4xx (passing_failure, sync_board_fallback.js).
+    it "should report a download that ran out of time part way as a timeout" do
+      token_user
+      stub_proxy_request(body: '0123456789', return_code: :operation_timedout)
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should report a server that never answered as a timeout" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :operation_timedout))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(504)
+      expect(JSON.parse(response.body)['error']).to eq('Download timed out')
+    end
+
+    it "should still answer 400 when the server could not be reached" do
+      token_user
+      req = stub_proxy_request
+      def req.run
+        @complete_block.call(Typhoeus::Response.new(code: 0, return_code: :couldnt_connect))
+      end
+      get :proxy, params: {:url => 'http://www.example.com/pic.png'}
+      expect(response).to have_http_status(400)
+      expect(JSON.parse(response.body)['error']).to eq('Bad file, 0')
     end
 
     it "should accept a download that finished" do
@@ -643,6 +776,132 @@ describe Api::SearchController, :type => :controller do
       url = "http://www.example.com/pic.png:"
       req = FakeRequest.new(200, "image/png", url * 2, {'Location' => url})
       expect(controller.get_url_in_chunks(req)).to eq(['image/png', url * 2])
+    end
+
+    # A download is added to in place. Copying the whole body for each chunk made a 5 MB picture allocate
+    # about 800 MB, which the web server then kept (P18, web out-of-memory).
+    it "should not copy the whole body for each chunk" do
+      chunked = Class.new do
+        def initialize(chunk, count)
+          @chunk = chunk
+          @count = count
+        end
+        def url; 'whatevs'; end
+        def on_headers(&block); @header_block = block; end
+        def on_body(&block); @body_block = block; end
+        def on_complete(&block); @complete_block = block; end
+        def run
+          res = OpenStruct.new(:success? => true, :code => 200, :headers => {'Content-Type' => 'image/png'})
+          @header_block.call(res)
+          @count.times { @body_block.call(@chunk) }
+          @complete_block.call(res)
+        end
+      end
+      req = chunked.new(('x' * 16_384).b, 320)
+      GC.start
+      GC.disable
+      begin
+        before = GC.stat(:malloc_increase_bytes)
+        content_type, body = controller.get_url_in_chunks(req)
+        grown = GC.stat(:malloc_increase_bytes) - before
+      ensure
+        GC.enable
+      end
+      expect(content_type).to eq('image/png')
+      expect(body.bytesize).to eq(320 * 16_384)
+      expect(grown).to be < 4 * body.bytesize
+    end
+
+    # Copying per chunk made anything over about 35 MB run past the 14 s download limit, so the proxy never
+    # finished a file near the upload limit (200 MB). It has its own lower limit instead (P18).
+    it "should refuse a download over the proxy's own limit even when the upload limit is higher" do
+      stub_const("Api::SearchController::PROXY_MAX_BYTES", 300)
+      req = FakeRequest.new(true, "image/png", 400)
+      expect { controller.get_url_in_chunks(req) }.to raise_error(Api::SearchController::BadFileError, 'File too big (> 300)')
+    end
+
+    it "should keep the proxy's own limit at 32 MB" do
+      expect(Api::SearchController::PROXY_MAX_BYTES).to eq(32 * 1024 * 1024)
+    end
+
+    # The callbacks run inside libcurl (Ethon's Curl.easy_perform). A redirect must end the transfer through
+    # libcurl (an :abort from on_body), not by leaving the block, so the transfer finishes and Typhoeus gets the
+    # handle back (typhoeus easy_factory.rb, on_complete -> Typhoeus::Pool.release).
+    describe "with a real request to a local server" do
+      def serve_once(response)
+        server = TCPServer.new('127.0.0.1', 0)
+        thread = Thread.new do
+          sock = server.accept
+          while (line = sock.gets) && line != "\r\n"; end
+          sock.write(response)
+          sock.close
+        end
+        [server, thread]
+      end
+
+      def pooled_handles
+        Typhoeus::Pool.send(:easies).length
+      end
+
+      it "returns the redirect and hands the curl handle back for a Location header with a body" do
+        body = '<html>moved</html>' * 50
+        server, thread = serve_once("HTTP/1.1 301 Moved\r\nLocation: http://www.example.com/pic.png\r\nContent-Type: text/html\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
+
+      it "returns the redirect and hands the curl handle back for a 302 with a Link header" do
+        body = 'moved'
+        server, thread = serve_once("HTTP/1.1 302 Found\r\nLink: <http://www.example.com/pic.png>; rel=\"alternate\"\r\nContent-Type: text/html\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
+
+      it "stops downloading a redirect's body" do
+        total = 64.megabytes
+        chunk = 'x' * 64.kilobytes
+        sent = 0
+        server = TCPServer.new('127.0.0.1', 0)
+        thread = Thread.new do
+          sock = server.accept
+          while (line = sock.gets) && line != "\r\n"; end
+          sock.write("HTTP/1.1 301 Moved\r\nLocation: http://www.example.com/pic.png\r\nContent-Type: text/html\r\nContent-Length: #{total}\r\nConnection: close\r\n\r\n")
+          sent += sock.write(chunk) while sent < total
+        rescue Errno::EPIPE, Errno::ECONNRESET
+          # expected: the client hung up
+        ensure
+          sock&.close
+        end
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/r", timeout: 20)
+        expect(controller.get_url_in_chunks(req)).to eq(['redirect', 'http://www.example.com/pic.png'])
+        expect(thread.join(20)).to eq(thread)
+        expect(sent).to be < total
+      ensure
+        thread&.kill
+        server&.close
+      end
+
+      it "still returns an image and hands the curl handle back" do
+        body = "\x89PNG".b + ('x' * 500)
+        server, thread = serve_once("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n".b + body)
+        Typhoeus::Pool.clear
+        req = Typhoeus::Request.new("http://127.0.0.1:#{server.addr[1]}/ok", timeout: 5)
+        expect(controller.get_url_in_chunks(req)).to eq(['image/png', body])
+        expect(pooled_handles).to eq(1)
+      ensure
+        thread&.join(5)
+        server&.close
+      end
     end
   end
   

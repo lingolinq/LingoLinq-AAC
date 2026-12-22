@@ -48,6 +48,14 @@ module('Unit | Service | app-state clear_user_state handoffs', function(hooks) {
     });
   });
 
+  test('the return to a communicator\'s picker and the boards a trial reached are cleared', function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    appState.setProperties({ board_picker_options_seen_for: '1_40', board_detail_trial_boards: { key: 'x/y', boards: ['x/y'] } });
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.strictEqual(appState.get('board_picker_options_seen_for'), null);
+    assert.strictEqual(appState.get('board_detail_trial_boards'), null);
+  });
+
   /* FINAL REVIEW (2026-11-11): load_images (utils/board_device_copy.js) keeps device-copy pictures, data URIs
      included, in persistence.url_cache and copy_image_urls; on a shared device the previous person's pictures stayed
      in memory after an SPA sign-out. */
@@ -115,5 +123,35 @@ module('Unit | Service | app-state clear_user_state handoffs', function(hooks) {
       assert.strictEqual((rejected || {}).error, 'signed out');
       persistence.set('sync_status', saved.sync_status);
     });
+  });
+
+  // docs/task-management/2026-11-23_offline-liked-board-verdicts.md: the previous person's board verdicts (board keys
+  // that carry usernames) are not left in memory either.
+  test("the previous person's board verdicts are cleared", function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    var persistence = this.owner.lookup('service:persistence');
+    var saved = persistence.get('board_verdicts');
+    persistence._board_verdicts_unsaved = true;
+    persistence.set('board_verdicts', { someone: { top: 1, t: { 'other/board': { v: true, n: 1 } } } });
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.strictEqual(persistence.get('board_verdicts'), null);
+    assert.false(persistence._board_verdicts_unsaved);
+    persistence.set('board_verdicts', saved);
+  });
+
+  // #1479: the beta feedback recording lives in a service so it survives opening a board. It must not survive sign-out:
+  // the next person would see the clip, and could send it under the consent the previous person gave.
+  test("the previous person's beta feedback recording and consent are cleared", function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    recording.setProperties({
+      recordingBlob: new Blob(['clip'], { type: 'video/webm' }),
+      recordingConsent: true,
+      recordingConsentAcceptedAt: '2026-12-07T00:00:00.000Z'
+    });
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.strictEqual(recording.get('recordingBlob'), null, 'the clip');
+    assert.false(recording.get('recordingConsent'), 'the consent tick');
+    assert.strictEqual(recording.get('recordingConsentAcceptedAt'), null, 'when consent was given');
   });
 });

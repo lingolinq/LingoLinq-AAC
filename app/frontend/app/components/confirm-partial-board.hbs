@@ -19,32 +19,38 @@
         </svg>
       </div>
     </div>
-    <p class="md-modal-message md-modal-message--warn">
-      {{t "You have filled %{f} of the %{t} buttons on your %{g} grid. The rest will be saved as blank buttons you can fill in later." f=this.model.filled t=this.model.total g=this.grid_label key="confirm_partial_board_message"}}
-    </p>
-    {{#if this.model.can_trim}}
-      <p class="md-modal-hint">
-        {{t "Your board also has %{e} with nothing on them at all. You can drop them and save a %{s} board instead, which keeps every word exactly where it is." e=this.empty_summary s=this.trim_label key="confirm_partial_board_trim_hint"}}
+    {{#if this.model.can_fit}}
+      <p class="md-modal-message">
+        {{t "You have filled %{f} of the %{t} spaces on your %{g} grid. How would you like to save it?" f=this.model.filled t=this.model.total g=this.grid_label key="confirm_partial_board_choose"}}
       </p>
+      {{!-- #1399 section 4: typing never changes the grid size, so the person picks it here. --}}
+      <div class="grid-size-choice">
+        <button type="button" class="grid-size-choice__option" {{on "click" (this.ctrlAction "save_as_is")}}>
+          <GridSizePreview @cells={{this.model.keep_cells}} />
+          <span class="grid-size-choice__title">{{t "Keep %{g}" g=this.grid_label key="grid_choice_keep"}}</span>
+          <span class="grid-size-choice__detail">{{t "Empty spaces stay, ready to fill in later" key="grid_choice_keep_detail"}}</span>
+        </button>
+        <button type="button" class="grid-size-choice__option" {{on "click" (this.ctrlAction "save_fit")}}>
+          <GridSizePreview @cells={{this.model.fit_cells}} />
+          <span class="grid-size-choice__title">{{t "Shrink to %{s}" s=this.fit_label key="grid_choice_fit"}}</span>
+          <span class="grid-size-choice__detail">{{t "The grid fits your words" key="grid_choice_fit_detail"}}</span>
+        </button>
+      </div>
     {{else}}
+      <p class="md-modal-message md-modal-message--warn">
+        {{t "You have filled %{f} of the %{t} buttons on your %{g} grid. The rest will be saved as blank buttons you can fill in later." f=this.model.filled t=this.model.total g=this.grid_label key="confirm_partial_board_message"}}
+      </p>
       <p class="md-modal-hint">
         {{t "If you meant to add more words, cancel and press Enter after typing each one so it lands on the grid." key="confirm_partial_board_hint"}}
       </p>
     {{/if}}
   </div>
   <div class="modal-footer md-modal-footer">
-    {{#if this.model.can_trim}}
-      <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "save_trimmed")}}>
-        {{t "Save as %{s}" s=this.trim_label key="confirm_partial_board_trim_confirm"}}
-      </button>
-      <button type="button" class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "save_as_is")}}>
-        {{t "Keep %{g} and save" g=this.grid_label key="confirm_partial_board_keep_confirm"}}
-      </button>
-    {{else}}
+    {{#unless this.model.can_fit}}
       <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "save_as_is")}}>
         {{t "Save board" key="save_board"}}
       </button>
-    {{/if}}
+    {{/unless}}
     <button type="button" class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}}>{{t "Go back and edit" key="confirm_partial_board_cancel"}}</button>
   </div>
 </ModalDialog>

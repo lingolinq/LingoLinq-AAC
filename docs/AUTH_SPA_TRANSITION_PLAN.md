@@ -422,6 +422,8 @@ Listed exhaustively so reviewers can verify scope.
 | R8 | Browser back-button after sign-out goes to dashboard URL with no auth | Low | Low | Use `replaceWith('index')` instead of `transitionTo('index')` on sign-out so the dashboard URL is removed from history |
 | R9 | Race between `wait` promise and 6-second timeout causes double-transition | Low | Low | Existing `reloadDone` guard prevents double-reload; same pattern protects double-transition (the `reloadDone` flag is set by both paths) |
 | R10 | Mid-rollout flag flip causes a user mid-login to switch paths | Low | Low | Cache flag value at session start, don't re-check during a single auth transaction |
+| R11 | The device database stays the first person's after a sign-in as someone else. It is opened only at boot (`utils/capabilities.js:221`, `db_name` at :2509), and `clear_user_state` leaves it open (`utils/persistence.js`). The second person's offline boards list and saved liked-board verdicts then do nothing, because both check who owns the open database (`utils/offline_board_list.js` `current_device_db_user`, `utils/board_verdicts.js` `owner_of`). | High (whenever the person changes) | Medium | Before rollout, open the signed-in person's database on sign-in, or keep the reload when the person changes. If the database is reopened, add an owner check right before each device write that started under the earlier person (for example `record_board_verdicts`: read, merge, then `store`). Found in PRs #1365 and #1390 |
+| R12 | A sync answer that arrives after sign-out is recorded in the next person's sync. `clear_user_state` cancels and clears `sync_progress`, but a late batch answer notes into whatever `sync_progress` is current when it lands, which can be a new sync for the next person. | Low | Medium | Before rollout, check each note site (`note_answered` and the older ones) against the sync it started in. Found by review in PR #1365, not tested |
 
 ---
 
@@ -469,6 +471,7 @@ Run all of the following in a fresh browser session with the flag forced ON:
 14. Repeat 1–4 in Chrome, Firefox, Safari, Edge
 15. Repeat 1–4 in installed app — confirm reload path is still used (flag OFF override for installed app)
 16. Repeat 1–4 in browserless / OAuth path — confirm whichever path is used per the implementation
+17. Offline boards (R11, R12): as A, sync with a liked board from another owner, then sign out and sign in as B without a reload, start a sync, go offline. B's boards page and Basic's Boards tab list B's boards, none of A's, and A's saved verdicts are unchanged
 
 ### Soak
 

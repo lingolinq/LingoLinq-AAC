@@ -415,21 +415,6 @@
             <button class="md-user-summary__action-btn" {{on "click" (this.ctrlAction "quick_assessment")}}>{{t "Quick Assessment" key="quick_assessment"}}</button>
           </div>
           <div class="ub-boards-page__stat-card">
-            <div class="ub-boards-page__stat-label">{{t "My device" key="my_device"}}</div>
-            <div class="ub-boards-page__stat-value">
-              {{#if this.model.devices}}
-                {{this.model.current_device_name}}
-                {{#if this.model.multiple_devices}}
-                  <div class="md-user-summary__sub-link">
-                    <a href="#" {{on "click" (this.ctrlAction "view_devices")}} class="ub-boards-page__stat-link">{{t "see all %{tally} devices" tally=this.model.device_count key="see_all_devices"}}</a>
-                  </div>
-                {{/if}}
-              {{else}}
-                <span class="ub-boards-page__stat-none">{{t "none linked" key="none_linked"}}</span>
-              {{/if}}
-            </div>
-          </div>
-          <div class="ub-boards-page__stat-card">
             <div class="ub-boards-page__stat-label">{{t "My supervisors" key="linked_supervisors"}}</div>
             <div class="ub-boards-page__stat-value">
               <span {{on "click" (this.ctrlAction "supervision_settings")}} style="cursor: pointer;">
@@ -455,6 +440,16 @@
             </div>
           {{/if}}
         </div>
+        {{!-- The device list is a link, not a card (requested 2026-12-03: most people do not care
+             about their devices). It opens the same list as Extras > My Devices. --}}
+        {{#if this.model.devices}}
+          <div class="md-user-summary__device-link">
+            <button type="button" class="md-user-summary__device-link-btn" {{on "click" (this.ctrlAction "view_devices")}}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.5"/><rect x="15.5" y="8" width="6" height="12" rx="1.5" stroke="currentColor" stroke-width="1.5"/><line x1="6" y1="17" x2="11" y2="17" stroke="currentColor" stroke-width="1.5"/></svg>
+              {{t "View Device List" key="view_device_list"}}
+            </button>
+          </div>
+        {{/if}}
       {{/if}}
       {{! Launch wizard moved into user hero card }}
     {{/if}}

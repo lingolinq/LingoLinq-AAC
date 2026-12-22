@@ -166,6 +166,45 @@ describe Uploadable, :type => :model do
       expect(res[:upload_params]).not_to eq(nil)
       expect(res[:success_url]).to eq("#{JsonApi::Json.current_host}/api/v1/#{s.file_type}/#{s.global_id}/upload_success?confirmation=#{s.confirmation_key}")
     end
+
+    describe "Cache-Control" do
+      # spec_helper stubs Uploader.remote_upload_params whenever AWS_SECRET is blank (as in CI); these
+      # examples check the real form
+      before(:each) do
+        allow(Uploader).to receive(:remote_upload_config).and_return({upload_url: 'https://test-bucket.s3.amazonaws.com/',
+          access_key: 'test_key', secret: 'test_secret', bucket_name: 'test-bucket'})
+        allow(Uploader).to receive(:remote_upload_params).and_call_original
+      end
+
+      it "asks for a one-year immutable cache on a picture's form and its raster copy" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        expect(bi.remote_upload_params[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
+        expect(bi.remote_upload_params(true)[:upload_params]['Cache-Control']).to eq('public, max-age=31536000, immutable')
+      end
+
+      # A picture picked by web address is posted twice to one key: the browser's copy first, then the server's own
+      # download (upload_success keeps the web address as pending_url, and check_for_pending queues the fetch), which
+      # can be shrunk or newer. Only the server's copy is final, so only it is cached for a year.
+      it "leaves it off the browser's form while a web address is still to be fetched, and puts it on the server's post" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'pending_url' => 'http://www.example.com/pic.png'})
+        expect(bi.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+
+        allow(Uploader).to receive(:client_uploads_configured?).and_return(true)
+        body = nil
+        expect(Typhoeus).to receive(:post) { |url, opts| body = opts[:body]; OpenStruct.new(success?: true) }
+        bi.upload_to_remote("data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACyAgCdASoCAAEALmk0mk0iIiIiIgBoSygABc6zbAAA/v56QAAAAA==")
+        expect(body && body['Cache-Control']).to eq('public, max-age=31536000, immutable')
+      end
+
+      # Pictures only: a replaced video with the same extension is stored again at its old key
+      # (MediaObject#release_stored_file), and sounds are played from their converted files
+      it "leaves sounds and videos without it" do
+        s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+        expect(s.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+        v = UserVideo.create(user: u, settings: {'content_type' => 'video/mp4'})
+        expect(v.remote_upload_params[:upload_params]['Cache-Control']).to eq(nil)
+      end
+    end
   end
 
   describe "upload_to_remote" do
@@ -481,12 +520,59 @@ describe Uploadable, :type => :model do
       expect(s.url).to eq(cdn_url)
     end
 
-    it "does not read large downloaded images when no CDN fallback is available" do
-      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
-      file = instance_double(File, size: Uploadable::DATA_URI_STORE_MAX_BYTES + 1)
-      expect(file).to receive(:rewind).once
-      expect(file).not_to receive(:read)
-      expect(s.store_downloaded_file_fallback!(file, 'http://example.com/huge.png')).to eq(false)
+    # F6 (Traci 2026-12-12, replacing "does not read large downloaded images when no CDN fallback is available",
+    # whose specification changed): a large downloaded still picture keeps a copy shrunk to fit
+    # DATA_URI_STORE_MAX_BYTES, within the decode budgets; a GIF or a picture past them keeps none.
+    describe "a stand-in for a large downloaded picture" do
+      before(:each) do
+        skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+        @dir = Dir.mktmpdir('f6-stand-in')
+      end
+      after(:each) { FileUtils.rm_rf(@dir) if @dir }
+
+      def picture_file(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        expect(File.size(path)).to be > Uploadable::DATA_URI_STORE_MAX_BYTES
+        File.open(path, 'rb')
+      end
+
+      it "keeps a copy shrunk to fit when no CDN fallback is available" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/jpeg', 'width' => 2400, 'height' => 1800 })
+        file = picture_file('photo.jpg', '-size', '2400x1800', 'plasma:fractal', '-quality', '95')
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/huge.jpg')).to eq(true)
+        expect(s.data).to start_with('data:image/jpeg;base64,')
+        bytes = Base64.strict_decode64(s.data.sub(/\Adata:[^,]*,/, ''))
+        expect(bytes.bytesize).to be <= Uploadable::DATA_URI_STORE_MAX_BYTES
+        expect([s.settings['width'], s.settings['height']].max).to be <= 1024
+        expect(s.settings['pending']).to eq(false)
+      end
+
+      it "tries smaller sizes until the copy fits" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+        # measured: palette copies of this are 1.3 MB at 1024, 0.7 MB at 768 and 0.35 MB at 512
+        file = picture_file('noisy.png', '-size', '1400x1400', 'plasma:fractal')
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/noisy.png')).to eq(true)
+        bytes = Base64.strict_decode64(s.data.sub(/\Adata:[^,]*,/, ''))
+        expect(bytes.bytesize).to be <= Uploadable::DATA_URI_STORE_MAX_BYTES
+        expect([s.settings['width'], s.settings['height']]).to eq([512, 512])
+      end
+
+      it "keeps no copy of a picture past the decode budget, without decoding it" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+        file = picture_file('poster.png', '-size', '5500x5000', 'gradient:red-blue', '-attenuate', '0.03', '+noise', 'Impulse')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/poster.png')).to eq(false)
+        expect(s.data).to eq(nil)
+      end
+
+      it "keeps no copy of a GIF, which keeps its outside address" do
+        s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/gif' })
+        file = picture_file('anim.gif', '-size', '400x400', 'plasma:fractal', '-duplicate', '9', '-delay', '5')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(s.store_downloaded_file_fallback!(file, 'http://example.com/anim.gif')).to eq(false)
+        expect(s.data).to eq(nil)
+      end
     end
   end
 
@@ -513,7 +599,7 @@ describe Uploadable, :type => :model do
         s3_url,
         headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
       ).and_return(range_res)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
       expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
@@ -524,19 +610,92 @@ describe Uploadable, :type => :model do
       svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/></svg>'
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       full_res = OpenStruct.new(success?: true, body: svg)
-      expect(Typhoeus).to receive(:get).once.with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).once.with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
+    end
+
+    it "should read the stored upload through a signed URL, since the uploads bucket blocks public reads" do
+      bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
+      raw = "https://#{bucket}.s3.amazonaws.com/images/test.png"
+      signed = "#{raw}?X-Amz-Signature=test"
+      evil_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>'
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      allow(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(Typhoeus).to receive(:get).with(
+        signed,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: evil_svg.byteslice(0, 200)))
+      expect(Typhoeus).to receive(:get).with(signed, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, body: evil_svg))
+      expect(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+
+      expect(s.verify_stored_s3_upload!(raw)).to eq(true)
+      expect(s.settings['content_type']).to eq('image/svg+xml')
     end
 
     it "should persist rejection state when stored SVG fails verification" do
       s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
       invalid_svg = '<svg xmlns="http://www.w3.org/2000/svg"><unclosed'
       full_res = OpenStruct.new(success?: true, body: invalid_svg)
-      expect(Typhoeus).to receive(:get).with(s3_url).and_return(full_res)
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(full_res)
 
       expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
       expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject a declared SVG too large to sanitize, as the link and data-URI path does" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+      expect(Typhoeus).not_to receive(:post)
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject an upload whose first bytes look like SVG when the whole file is too large to sanitize" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      big_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES) + '</svg>'
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 206, body: big_svg.byteslice(0, SvgSanitizer::SNIFF_BYTES)))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: true, code: 200, body: big_svg))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should reject a declared SVG that cannot be read back, rather than pass it unchecked" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(s.reload.settings['errored_pending_url']).to eq(s3_url)
+    end
+
+    it "should still accept a non-SVG upload when the stored object cannot be read back" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/png' })
+      expect(Typhoeus).to receive(:get).with(
+        s3_url,
+        headers: { 'Range' => "bytes=0-#{SvgSanitizer::SNIFF_BYTES - 1}" }
+      ).and_return(OpenStruct.new(code: 503, body: ''))
+      expect(Typhoeus).to receive(:get).with(s3_url, headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }).and_return(OpenStruct.new(success?: false, code: 503, body: ''))
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(true)
+      expect(s.reload.settings['errored_pending_url']).to eq(nil)
+    end
+
+    it "should read at most MAX_BYTES + 1 bytes of a stored SVG, since uploads may be up to 200 MB" do
+      s = ButtonImage.create(user: u, settings: { 'content_type' => 'image/svg+xml' })
+      requested = []
+      allow(Typhoeus).to receive(:get) do |url, opts = {}|
+        requested << opts[:headers]
+        OpenStruct.new(success?: true, code: 206, body: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + (' ' * SvgSanitizer::MAX_BYTES))
+      end
+
+      expect(s.verify_stored_s3_upload!(s3_url)).to eq(false)
+      expect(requested).to eq([{ 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" }])
     end
 
     it "should reject blank upload sources without fetching" do
@@ -1319,6 +1478,370 @@ describe Uploadable, :type => :model do
       expect(upload_jobs(bi).length).to eq(1)
     end
 
+    # F6: a failed upload that kept no stored copy (an outside picture over 512 KB, any outside sound, or a download
+    # that got no answer) is retried from its address. The upload_retry_at column is how the hourly job finds it:
+    # settings, which hold the failure marker, are encrypted.
+    def big_png_body
+      "\x89PNG".b + ('x' * (Uploadable::DATA_URI_STORE_MAX_BYTES + 10))
+    end
+
+    def answer_get(res)
+      allow(Typhoeus).to receive(:get).and_return(res)
+    end
+
+    def outside_failed_image(address)
+      bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'width' => 10, 'height' => 10})
+      answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'image/png'}, body: big_png_body))
+      fail_post
+      bi.upload_to_remote(address)
+      Worker.flush_queues
+      bi.reload
+    end
+
+    it "retries an outside picture too large to keep a copy of, from its address" do
+      bi = outside_failed_image('https://pics.example.com/big.png')
+      expect(bi.data).to eq(nil)
+      expect(bi.settings['upload_failed_at']).to be_present
+      expect(bi.upload_retry_at).to be_present
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi).length).to eq(1)
+      expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq(['https://pics.example.com/big.png'])
+    end
+
+    it "retries an outside sound whose upload failed, from its address" do
+      bs = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+      answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'audio/mpeg'}, body: 'ID3fake'))
+      fail_post
+      bs.upload_to_remote('https://sounds.example.com/moo.mp3')
+      Worker.flush_queues
+      bs.reload
+      expect(bs.url).to eq('https://sounds.example.com/moo.mp3')
+      expect(bs.upload_retry_at).to be_present
+      bs = age(bs, 2)
+      ButtonSound.retry_failed_uploads
+      expect(upload_jobs(bs).length).to eq(1)
+      expect(upload_jobs(bs)[0]['args'][2]['arguments']).to eq(['https://sounds.example.com/moo.mp3'])
+    end
+
+    [[0, :couldnt_connect], [0, :operation_timedout], [503, :ok], [429, :ok]].each do |code, curl|
+      it "marks and retries an outside picture whose download got #{code == 0 ? curl : code}" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        answer_get(OpenStruct.new(success?: false, code: code, return_code: curl, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/down.png')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.settings['upload_failed_at']).to be_present
+        expect(bi.upload_retry_at).to be_present
+        bi = age(bi, 2)
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi).length).to eq(1)
+      end
+    end
+
+    [
+      ['a 404', OpenStruct.new(success?: false, code: 404, headers: {}, body: '')],
+      ['a refusal by SafeHttp', SafeHttp.send(:failed_response, 'blocked or invalid URL')],
+      ['a web page', OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'text/html'}, body: '<html></html>')]
+    ].each do |name, res|
+      it "does not retry an outside picture whose download got #{name}" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        answer_get(res)
+        bi.upload_to_remote('https://pics.example.com/gone.png')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.upload_retry_at).to eq(nil)
+        bi.settings['upload_failed_at'] = 2.hours.ago.to_i
+        bi.save
+        Worker.flush_queues
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi)).to eq([])
+      end
+    end
+
+    it "keeps a shrunk stand-in when the upload of a large outside photo fails, and retries from it" do
+      skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+      dir = Dir.mktmpdir('f6-e2e')
+      begin
+        path = File.join(dir, 'photo.jpg')
+        system('convert', '-size', '2400x1800', 'plasma:fractal', '-quality', '95', path, :out => File::NULL, :err => File::NULL)
+        expect(File.size(path)).to be > Uploadable::DATA_URI_STORE_MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        answer_get(OpenStruct.new(success?: true, code: 200, headers: {'Content-Type' => 'image/jpeg'}, body: File.binread(path)))
+        fail_post
+        bi.upload_to_remote('https://pics.example.com/photo.jpg')
+        Worker.flush_queues
+        bi.reload
+        expect(bi.data).to start_with('data:image/jpeg;base64,')
+        expect(bi.settings['stand_in']).to eq(true)
+        expect(bi.upload_retry_at).to be_present
+        # the original first (a stand-in is shrunk), then the stand-in
+        expect(bi.retry_upload_source).to eq('https://pics.example.com/photo.jpg')
+        bi = age(bi, 2)
+        ButtonImage.retry_failed_uploads
+        expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq(['https://pics.example.com/photo.jpg'])
+        bi.settings['upload_failures'] = Uploadable::STAND_IN_ADDRESS_RETRIES
+        bi.save
+        expect(bi.retry_upload_source).to eq(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+
+        # the original gone for good: straight to the stand-in, still retrying
+        bi.settings['upload_failures'] = 0
+        bi.save
+        answer_get(OpenStruct.new(success?: false, code: 404, return_code: :ok, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/photo.jpg')
+        bi.reload
+        expect(bi.settings['stand_in']).to eq(nil)
+        expect(bi.upload_retry_at).to be_present
+        expect(bi.retry_upload_source).to eq(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+      ensure
+        FileUtils.rm_rf(dir)
+      end
+    end
+
+    it "stops retrying at the cap and leaves the retry index" do
+      bi = outside_failed_image('https://pics.example.com/capped.png')
+      bi.settings['upload_failures'] = Uploadable::UPLOAD_RETRY_LIMIT
+      bi = age(bi, 1000)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.upload_retry_at).to eq(nil)
+    end
+
+    it "leaves the retry index once a retry from the address succeeds" do
+      bi = outside_failed_image('https://pics.example.com/later.png')
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      allow(Uploader).to receive(:remote_upload_exists?).and_return(true)
+      bi.upload_to_remote('https://pics.example.com/later.png')
+      bi.reload
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+      expect(bi.upload_retry_at).to eq(nil)
+    end
+
+    describe "large outside pictures (F6)" do
+      before(:each) do
+        skip('ImageMagick not installed') unless system('convert', '-version', :out => File::NULL, :err => File::NULL)
+        @dir = Dir.mktmpdir('f6-pictures')
+      end
+      after(:each) { FileUtils.rm_rf(@dir) if @dir }
+
+      # Made-up pictures, tuned to the limits: noise compresses like a photo.
+      def make_picture(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        File.binread(path)
+      end
+
+      def download(body, content_type)
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, code: 200, return_code: :ok, headers: {'Content-Type' => content_type}, body: body))
+      end
+
+      def capture_upload
+        uploaded = {}
+        allow(Typhoeus).to receive(:post) { |_url, args|
+          f = args[:body][:file]
+          f.rewind
+          uploaded[:bytes] = f.read
+        }.and_return(OpenStruct.new(success?: true))
+        uploaded
+      end
+
+      def picture_size(bytes)
+        path = File.join(@dir, 'check')
+        File.binwrite(path, bytes)
+        `identify -ping -format '%m %w %h %n\n' #{path}`.lines.first.split
+      end
+
+      it "shrinks a photo over 5 MB to 1024 pixels and stores it" do
+        body = make_picture('big.jpg', '-size', '3000x2400', 'plasma:fractal', '-quality', '97')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        download(body, 'image/jpeg')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://pics.example.com/big.jpg')
+        expect(bi.url).to match(/\Ahttps?:/)
+        expect(bi.url).not_to eq('https://pics.example.com/big.jpg')
+        expect(uploaded[:bytes].bytesize).to be < SvgSanitizer::MAX_BYTES
+        expect(picture_size(uploaded[:bytes])[0..2]).to eq(['JPEG', '1024', '819'])
+        expect([bi.settings['width'], bi.settings['height']]).to eq([1024, 819])
+        expect(bi.settings['upload_rejection_reason']).to eq(nil)
+      end
+
+      it "leaves a picture at or under 5 MB as it was" do
+        body = make_picture('small.png', '-size', '800x600', 'plasma:fractal')
+        expect(body.bytesize).to be <= SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        download(body, 'image/png')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://pics.example.com/small.png')
+        expect(uploaded[:bytes]).to eq(body)
+      end
+
+      it "shrinks a GIF over 5 MB within its budget and keeps every frame" do
+        body = make_picture('anim.gif', '-size', '700x700', 'plasma:fractal', '-duplicate', '23', '-delay', '5')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        download(body, 'image/gif')
+        uploaded = capture_upload
+        bi.upload_to_remote('https://gifs.example.com/anim.gif')
+        expect(bi.url).not_to eq('https://gifs.example.com/anim.gif')
+        out = picture_size(uploaded[:bytes])
+        expect(out[0]).to eq('GIF')
+        expect(out[3]).to eq('24')
+      end
+
+      it "keeps a GIF over its budget loading from its address, with no message and no retry" do
+        # 2 frames of 2600x2600: 13.5 MP, over the budget, yet it would shrink to about 0.5 MB
+        body = make_picture('long.gif', '-size', '2600x2600', 'plasma:fractal', '-duplicate', '1', '-delay', '5')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        download(body, 'image/gif')
+        expect(Typhoeus).not_to receive(:post)
+        bi.upload_to_remote('https://gifs.example.com/long.gif')
+        bi.reload
+        expect(bi.url).to eq('https://gifs.example.com/long.gif')
+        expect(bi.settings['pending']).to eq(false)
+        expect(bi.settings['upload_rejection_reason']).to eq(nil)
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "rejects a still picture over its pixel budget as too large, without decoding it" do
+        body = make_picture('huge.png', '-size', '5500x5000', 'gradient:red-blue', '-attenuate', '0.4', '+noise', 'Impulse')
+        expect(body.bytesize).to be > SvgSanitizer::MAX_BYTES
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        download(body, 'image/png')
+        expect(Typhoeus).not_to receive(:post)
+        expect(ImageMagickRunner).not_to receive(:run)
+        bi.upload_to_remote('https://pics.example.com/huge.png')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large_no_size') # no size can be promised
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "rejects a download over 20 MB as too large" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        download("\xFF\xD8".b + ('x' * (Uploadable::LARGE_IMAGE_MAX_BYTES + 1)), 'image/jpeg')
+        expect(Typhoeus).not_to receive(:post)
+        expect(ImageMagickRunner).not_to receive(:capture) # refused before anything reads it
+        expect(ImageMagickRunner).not_to receive(:run)
+        bi.upload_to_remote('https://pics.example.com/enormous.jpg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+      end
+
+      it "asks curl to stop a picture download past 20 MB, and a sound past 5 MB" do
+        expect(SafeHttp).to receive(:get).with(anything, maxfilesize: Uploadable::LARGE_IMAGE_MAX_BYTES).and_return(SafeHttp.send(:failed_response))
+        ButtonImage.create(user: u, settings: {'content_type' => 'image/png'}).upload_to_remote('https://pics.example.com/a.png')
+        expect(SafeHttp).to receive(:get).with(anything, maxfilesize: SvgSanitizer::MAX_BYTES).and_return(SafeHttp.send(:failed_response))
+        ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'}).upload_to_remote('https://sounds.example.com/a.mp3')
+      end
+
+      it "treats curl stopping the download as too large" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 0, return_code: :filesize_exceeded, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/stopped.jpg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.upload_retry_at).to eq(nil)
+      end
+
+      it "still rejects a sound or an SVG over 5 MB" do
+        bs = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+        download('ID3'.b + ('x' * (SvgSanitizer::MAX_BYTES + 1)), 'audio/mpeg')
+        expect(Typhoeus).not_to receive(:post)
+        bs.upload_to_remote('https://sounds.example.com/long.mp3')
+        expect(bs.reload.url).not_to match(/amazonaws/)
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/svg+xml'})
+        download('<svg xmlns="http://www.w3.org/2000/svg">' + ('<!-- x -->' * 600_000) + '</svg>', 'image/svg+xml')
+        bi.upload_to_remote('https://pics.example.com/huge.svg')
+        expect(bi.reload.settings['upload_rejection_reason']).to eq('too_large_no_size') # 5 MB, not 10
+      end
+
+      # Second adversarial review of F6: the decode guard itself must stay bounded, and only a run that
+      # succeeded may replace the picture.
+      def shrink_file(name, *args)
+        path = File.join(@dir, name)
+        system('convert', *args, path, :out => File::NULL, :err => File::NULL) || raise("could not make #{name}")
+        File.open(path, 'r+b')
+      end
+
+      it "reads the header of at most a bounded number of frames, and treats more as over budget" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        file = shrink_file('many.gif', '-size', '4x4', 'xc:red', '-duplicate', (Uploadable::MAX_HEADER_FRAMES + 9).to_s, '-delay', '5')
+        expect(ImageMagickRunner).to receive(:capture).with('identify', '-ping', '-format', anything, "#{file.path}[0-#{Uploadable::MAX_HEADER_FRAMES}]").and_call_original
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+      end
+
+      it "budgets a GIF on its full canvas, which every frame is drawn at" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        # two 1x1 frames on a 4000x4000 canvas: 32 MP once coalesced
+        file = shrink_file('canvas.gif', '-page', '4000x4000+0+0', '-size', '1x1', 'xc:red', 'xc:blue')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+      end
+
+      it "holds a progressive JPEG to the still-picture budget, and lets a baseline one through" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        progressive = shrink_file('prog.jpg', '-size', '5000x5000', 'gradient:red-blue', '-interlace', 'JPEG', '-quality', '85')
+        expect(ImageMagickRunner).not_to receive(:run)
+        expect(bi.send(:shrink_large_picture!, progressive)).to eq(:too_large_no_size)
+        RSpec::Mocks.space.proxy_for(ImageMagickRunner).reset
+        baseline = shrink_file('base.jpg', '-size', '5000x5000', 'gradient:red-blue', '-quality', '85')
+        expect(bi.send(:shrink_large_picture!, baseline)).to eq(:shrunk)
+      end
+
+      it "does not keep a partial file from a run that failed" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        file = shrink_file('anim.gif', '-size', '40x40', 'xc:red', 'xc:blue', '-delay', '5')
+        original = File.binread(file.path)
+        allow(ImageMagickRunner).to receive(:run) { |*args| File.binwrite(args.last, 'GIF89a-cut'); false }
+        expect(bi.send(:shrink_large_picture!, file)).to eq(:keep_outside)
+        expect(File.binread(file.path)).to eq(original)
+        still = shrink_file('photo.png', '-size', '40x40', 'xc:red')
+        expect(bi.send(:shrink_large_picture!, still)).to eq(:too_large_no_size)
+        expect(bi.send(:shrunk_stand_in, still)).to eq(nil)
+      end
+
+      # Third adversarial review: a permanent rejection or keep-outside ends the retries.
+      it "stops retrying an address that turned out too large or a GIF kept outside" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 503, return_code: :ok, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/later-big.jpg')
+        expect(bi.reload.upload_retry_at).to be_present
+        download("\xFF\xD8".b + ('x' * (Uploadable::LARGE_IMAGE_MAX_BYTES + 1)), 'image/jpeg')
+        bi.upload_to_remote('https://pics.example.com/later-big.jpg')
+        bi.reload
+        expect(bi.settings['upload_rejection_reason']).to eq('too_large')
+        expect(bi.settings['upload_failed_at']).to eq(nil)
+        expect(bi.upload_retry_at).to eq(nil)
+
+        gif = ButtonImage.create(user: u, settings: {'content_type' => 'image/gif'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 503, return_code: :ok, headers: {}, body: ''))
+        gif.upload_to_remote('https://gifs.example.com/later.gif')
+        body = make_picture('later.gif', '-size', '2600x2600', 'plasma:fractal', '-duplicate', '1', '-delay', '5')
+        download(body, 'image/gif')
+        gif.upload_to_remote('https://gifs.example.com/later.gif')
+        gif.reload
+        expect(gif.url).to eq('https://gifs.example.com/later.gif')
+        expect(gif.settings['upload_failed_at']).to eq(nil)
+        expect(gif.upload_retry_at).to eq(nil)
+      end
+
+      it "keeps retrying when the download got no answer again" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png'})
+        allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, code: 0, return_code: :couldnt_connect, headers: {}, body: ''))
+        bi.upload_to_remote('https://pics.example.com/flaky.png')
+        bi.upload_to_remote('https://pics.example.com/flaky.png')
+        expect(bi.reload.upload_retry_at).to be_present
+        expect(bi.settings['upload_failed_at']).to be_present
+      end
+
+      it "starts over when the picture gets a new address" do
+        bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/jpeg', 'upload_rejection_reason' => 'too_large'})
+        bi.process({'url' => 'https://pics.example.com/other.jpg'}, {user: u})
+        expect(bi.reload.settings['upload_rejection_reason']).to eq(nil)
+      end
+    end
+
     # Every writer of an image's data_uri also stores data (button_image.rb:226-227,
     # uploadable.rb:447-448), so an SVG too large to embed is still a sweep candidate.
     it "retries a failed SVG too large to embed, created the way the app creates it" do
@@ -1331,6 +1854,141 @@ describe Uploadable, :type => :model do
       expect(bi.settings['errored_pending_url']).to be_present
       ButtonImage.retry_failed_uploads
       expect(upload_jobs(bi).length).to eq(1)
+    end
+
+    # An outside picture keeps its address in url (check_for_pending, uploadable.rb:110-114); when the
+    # S3 post fails, the downloaded copy is kept in data (store_downloaded_file_fallback!).
+    def failed_outside_image(outside_url)
+      bi = ButtonImage.create(user: u, settings: {'content_type' => 'image/png', 'pending_url' => outside_url})
+      Worker.flush_queues
+      bytes = Base64.decode64(png.split(',', 2)[1])
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, headers: {'Content-Type' => 'image/png'}, body: bytes))
+      allow(ImageMagickRunner).to receive(:capture).and_return('1 1')
+      fail_post
+      bi.reload.upload_to_remote(bi.url)
+      Worker.flush_queues
+      bi.reload
+    end
+
+    it "retries a failed outside picture from its stored copy" do
+      bi = failed_outside_image('https://pic.example.com/outside-1.png')
+      expect(bi.url).to eq('https://pic.example.com/outside-1.png')
+      expect(bi.data).to be_present
+      expect(bi.settings['upload_failed_at']).to be_present
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi).length).to eq(1)
+      expect(upload_jobs(bi)[0]['args'][2]['arguments']).to eq([Uploadable::UPLOAD_FROM_STORED_DATA_URI])
+      expect(bi.reload.settings['upload_failures']).to eq(1)
+    end
+
+    it "uploads a retried outside picture to S3 and clears the stored copy" do
+      bi = age(failed_outside_image('https://pic.example.com/outside-2.png'), 2)
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      expect(Typhoeus).not_to receive(:get)
+      ButtonImage.retry_failed_uploads
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).not_to eq('https://pic.example.com/outside-2.png')
+      expect(bi.data).to eq(nil)
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+    end
+
+    it "never schedules a library link, which was never uploaded" do
+      bi = ButtonImage.create(user: u, url: 'https://pic.example.com/library-1.png', data: png, settings: {'content_type' => 'image/png'})
+      Worker.flush_queues
+      bi.update_column(:updated_at, 1.hour.ago)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+    end
+
+    # retry_upload! uploads the stored copy and then sets url (uploadable.rb upload_to_remote success branch), so it
+    # must act only while url is still nil or the address the copy came from (settings['source_url']).
+    # An embedded picture whose post failed has no url, so an update may still give it one (button_image.rb
+    # process_params handles url only while url is nil); the update drops its failure marker and stored copy
+    # (Uploadable#drop_replaced_failed_copy), so the retry has nothing to upload over the new link.
+    it "never retries the old copy of a failed embedded picture that was then given a library link" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      expect(bi.data).to be_present
+      bi.process({'url' => 'https://pic.example.com/library-2.png'}, {user: u, download: false})
+      expect(bi.url).to eq('https://pic.example.com/library-2.png')
+      expect(bi.settings['upload_failed_at']).to eq(nil)
+      expect(bi.data).to eq(nil)
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('https://pic.example.com/library-2.png')
+    end
+
+    # The image and sound update endpoints pass only the user (images_controller#update), so a new web address
+    # goes through pending_url and a server-side upload; if that upload fails before replacing the copy, url and
+    # source_url both name the new address while data still holds the picture or sound it replaced.
+    it "never retries the replaced copy when a failed embedded picture is given a web address that then fails" do
+      bi = failed_image(png)
+      expect(bi.url).to eq(nil)
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      bi.process({'url' => 'https://pic.example.com/new-1.png'}, {user: u})
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).to eq('https://pic.example.com/new-1.png')
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('https://pic.example.com/new-1.png')
+    end
+
+    it "never retries the replaced copy when a failed embedded sound is given a web address that then fails" do
+      s = ButtonSound.create(user: u, settings: {'content_type' => 'audio/mpeg'})
+      fail_post
+      s.upload_to_remote(mp3)
+      Worker.flush_queues
+      s.reload
+      expect(s.url).to eq(nil)
+      expect(s.data).to be_present
+      expect(s.settings['upload_failed_at']).to be_present
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: false, headers: {}, body: ''))
+      s.process({'url' => 'https://pic.example.com/new-1.mp3'}, {user: u})
+      Worker.process_queues
+      s.reload
+      expect(s.url).to eq('https://pic.example.com/new-1.mp3')
+      s = age(s, 2)
+      ButtonSound.retry_failed_uploads
+      expect(upload_jobs(s)).to eq([])
+      expect(s.reload.url).to eq('https://pic.example.com/new-1.mp3')
+    end
+
+    # A protected-library cache row keeps its lingolinq:// address as the lookup key (assert_cached_copy).
+    it "never retries a failed protected-library cache row, whose address is its lookup key" do
+      bi = ButtonImage.create(user: u, url: 'lingolinq://protected_image/lessonpix/1', settings: {'content_type' => 'image/png'})
+      Worker.flush_queues
+      bytes = Base64.decode64(png.split(',', 2)[1])
+      allow(Typhoeus).to receive(:get).and_return(OpenStruct.new(success?: true, headers: {'Content-Type' => 'image/png'}, body: bytes))
+      allow(ImageMagickRunner).to receive(:capture).and_return('1 1')
+      fail_post
+      bi.upload_to_remote('https://lessonpix.example.com/drawings/1.png')
+      Worker.flush_queues
+      bi.reload
+      expect(bi.data).to be_present
+      expect(bi.settings['upload_failed_at']).to be_present
+      bi = age(bi, 2)
+      ButtonImage.retry_failed_uploads
+      expect(upload_jobs(bi)).to eq([])
+      expect(bi.reload.url).to eq('lingolinq://protected_image/lessonpix/1')
+    end
+
+    # A failed post of a stored copy over 512 KB keeps it in errored_pending_url (upload_to_remote failure branch);
+    # a later successful upload must not leave it there.
+    it "clears errored_pending_url when a retried upload succeeds" do
+      bi = failed_outside_image('https://pic.example.com/outside-4.png')
+      bi.settings['errored_pending_url'] = bi.data
+      bi = age(bi, 2)
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      ButtonImage.retry_failed_uploads
+      Worker.process_queues
+      bi.reload
+      expect(bi.url).not_to eq('https://pic.example.com/outside-4.png')
+      expect(bi.settings['errored_pending_url']).to eq(nil)
     end
 
     it "retries a failed SVG through the sweep" do
@@ -1397,19 +2055,36 @@ describe Uploadable, :type => :model do
       expect(bi.reload.settings['upload_failures']).to eq(1)
     end
 
-    # The first save during an upload (full_filename) already schedules transcoding of a file not
-    # yet in S3 (media_object.rb:83-94, :194), so a sound retried successfully must transcode again.
+    # Transcoding waits until the file is at its own S3 key (MediaObject#schedule_transcoding), so a
+    # failed post queues nothing, and the retried upload that succeeds queues it.
     it "transcodes a sound once a retried upload succeeds" do
       bs = ButtonSound.create(user: u, settings: {})
       fail_post
       bs.upload_to_remote(mp3)
       bs.reload
-      expect(bs.settings['transcoding_attempted']).to eq(true)
+      expect(bs.settings['transcoding_attempted']).to eq(nil)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0] == 'Transcoder' && a['args'][2] == bs.global_id }).to eq([])
       Worker.flush_queues
       allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
       bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
       expect(bs.reload.url).to be_present
       expect(Worker.scheduled?(Transcoder, :convert_audio, bs.global_id, anything, anything) || Resque.peek('default', 0, 100).to_a.any? { |j| j['args'][0] == 'Transcoder' && j['args'][2] == bs.global_id }).to eq(true)
+    end
+
+    # Rows that failed before transcoding waited for S3 still carry transcoding_attempted; a retried
+    # upload that succeeds clears it (uploadable.rb, the upload_failed_at branch) so they convert.
+    it "transcodes a sound left marked as attempted by an earlier failed upload once its retry succeeds" do
+      bs = ButtonSound.create(user: u, settings: {})
+      fail_post
+      bs.upload_to_remote(mp3)
+      bs.reload
+      bs.settings['transcoding_attempted'] = true
+      bs.save
+      expect(bs.reload.settings['upload_failed_at']).to be_present
+      Worker.flush_queues
+      allow(Typhoeus).to receive(:post).and_return(OpenStruct.new(success?: true))
+      bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
+      expect(Worker.scheduled_actions.select { |a| a['args'][0..2] == ['Transcoder', 'convert_audio', bs.global_id] }.length).to eq(1)
     end
 
     it "retries a failed sound" do

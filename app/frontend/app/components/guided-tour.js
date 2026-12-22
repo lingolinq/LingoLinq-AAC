@@ -1421,7 +1421,7 @@ GuidedTour.reopen({
       appState.set('board_picker_tour_pending', true);
       return this.get('router').transitionTo('board-picker');
     }
-    return start_talking_now({ appState: appState, router: _this.get('router'), withTour: spec === 'speak_tour' });
+    return start_talking_now({ appState: appState, router: _this.get('router'), persistence: _this.get('persistence'), withTour: spec === 'speak_tour' });
   }
 });
 

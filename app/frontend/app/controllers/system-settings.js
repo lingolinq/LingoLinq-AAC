@@ -69,11 +69,15 @@ export default Controller.extend({
     // a direct visit or a refresh, and the list stayed empty).
   },
 
-  /** Site-wide settings (default org, feature groups, app defaults) require settings.admin on the server. */
-  canEditSiteWide: computed('app_state.sessionUser', 'app_state.sessionUser.settings', 'app_state.currentUser', 'app_state.currentUser.settings', function() {
-    var u = this.get('app_state.sessionUser') || this.get('app_state.currentUser');
-    var settings = u && u.get('settings');
-    return !!(settings && settings.admin === true);
+  /** Site-wide settings (default org, feature groups, app defaults) require settings.admin on the
+      server. The user JSON never carries `settings`, so this reads `site_admin`, which the server
+      sends on the user's own record (true only for a site admin; lib/json_api/user.rb). It prefers
+      `loadedUser`, the record routes/system-settings.js beforeModel loaded, because on a direct load
+      app_state.sessionUser may still be unset when the child routes ask. */
+  loadedUser: null,
+  canEditSiteWide: computed('loadedUser.site_admin', 'app_state.sessionUser.site_admin', 'app_state.currentUser.site_admin', function() {
+    var u = this.get('loadedUser') || this.get('app_state.sessionUser') || this.get('app_state.currentUser');
+    return !!(u && u.get('site_admin') === true);
   }),
 
   loadOrganizations: function(loadedUser) {

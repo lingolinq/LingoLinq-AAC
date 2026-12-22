@@ -708,13 +708,23 @@ export default AuthenticatedView.extend({
     if(same_person && prior.spell === spell && prior.shared === shared) { return; }
     var _this = this;
     if(!same_person) { this.set('deviceBoards', { loading: true }); }
-    device_board_list(this.get('store'), user, { storage: this.get('device_storage'), sync_log: p.get('sync_log'), shared: shared, me: me }).then(function(records) {
+    device_board_list(this.get('store'), user, { storage: this.get('device_storage'), sync_log: p.get('sync_log'), verdicts: function() { return p.get('board_verdicts'); }, shared: shared, me: me }).then(function(records) {
       if(_this.isDestroyed || _this.isDestroying || _this.get('appState.currentUser.user_name') !== user_name) { return; }
       if(records.read_failed && same_person) { return; }
       records.user_name = user_name;
       if(!records.read_failed) { records.spell = spell; records.shared = shared; } // a failed read is not kept: the next call reads again
       _this.set('deviceBoards', records);
     }, function() { /* device_board_list resolves an empty list on a failed read */ });
+  }),
+  // Offline Speak with no board to open (authenticated-view.js, utils/offline_speak_landing.js): Basic's Boards on
+  // This Device is the Boards tab of this page, opened as a tab click opens it.
+  _openDeviceBoards() { this.send('set_index_nav', 'boards'); },
+  // The same, asked by a Speak Mode control outside this page (top bar, Speak menu) while this page is already open:
+  // utils/offline_speak_landing.js hands off the Boards tab and bumps this counter; the handoff is taken here, as init
+  // takes it when the page is opened fresh.
+  take_device_boards_tab_request: observer('appState.device_boards_tab_request', function() {
+    var nav = take_pending_index_nav(this.appState);
+    if(nav && !this.isDestroyed && !this.isDestroying) { this.send('set_index_nav', nav); }
   }),
 });
 import { device_board_list, current_device_db_user } from '../../utils/offline_board_list'; // last, as in the controllers

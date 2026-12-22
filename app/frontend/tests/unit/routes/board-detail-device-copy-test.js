@@ -368,6 +368,22 @@ module('Unit | Route | user/board-detail device copy', function(hooks) {
     assert.strictEqual(this.route.get('_raw_board_data.name'), 'Session copy', 'not on the device at all');
   });
 
+  // Review of #1470, M2 (2026-12-07): boards open from memory at any age online, but offline a memory copy past 5 minutes
+  // goes through the comparison with the device row (as on develop), so a newer synced copy wins and the write gate is set.
+  test('offline, an old memory copy loses to a newer device row, which is marked as a device copy', async function(assert) {
+    this.persistenceService.set('online', false);
+    this.answers = [offline];
+    var store = this.owner.lookup('service:store');
+    store.push(store.normalize('board', row({name: 'Old memory', updated: '2026-11-01T00:00:00Z'})));
+    boardDetailCache.set(row({name: 'Old memory', updated: '2026-11-01T00:00:00Z'}));
+    this.device = {'me/board': row({name: 'Newer row', updated: '2026-11-05T00:00:00Z'})};
+    var real_now = Date.now;
+    stub(Date, 'now', function() { return real_now() + 31 * 60 * 1000; });
+    await open(this);
+    assert.strictEqual(this.route.get('_raw_board_data.name'), 'Newer row', 'the newer copy');
+    assert.true(this.controller.get('served_from_device'), 'marked as a device copy, so writes wait for the server');
+  });
+
   test('a row the store cannot take gives the error state, not a hang', async function(assert) {
     var store = this.owner.lookup('service:store');
     stub(store, 'push', function() { throw new Error('bad row'); });

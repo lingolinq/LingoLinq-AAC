@@ -4,6 +4,7 @@ import { inject as controller } from '@ember/controller';
 import { alias } from '@ember/object/computed';
 import { computed } from '@ember/object';
 import { is_classic } from '../utils/view_style';
+import capabilities from '../utils/capabilities';
 
 export default Controller.extend({
   appState: service('app-state'),
@@ -36,14 +37,24 @@ export default Controller.extend({
     return is_classic(appState.get('effective_view_user'));
   }),
 
-  hasFullDomain: computed('appState.domain_settings.full_domain', 'appState.domain_settings', 'appState', function() {
+  // The marketing landing page, shown with no loaded user on the full website. Never in the installed
+  // app, which opens on sign-in: its domain_settings carry full_domain for sign-up and pricing, and a
+  // saved sign-in whose account cannot load (offline) also has no user here.
+  showLandingPage: computed('appState.domain_settings.full_domain', 'appState.domain_settings', 'appState', function() {
     var appState = this.get('appState');
-    if (!appState) { return false; }
+    if (!appState || capabilities.installed_app) { return false; }
     var domainSettings = appState.get('domain_settings');
     // domain_settings is a plain object, not an Ember object, so access properties directly
     return domainSettings && domainSettings.full_domain;
   }),
-  
+
+  // The sign-in fallback shows its own logo only where the navbar shows none: signed out in the installed
+  // app, embedded, or no_linky (components/app-navbar.hbs, which reads the same isSessionAuthenticated).
+  showOwnLogo: computed('applicationController.isSessionAuthenticated', 'appState.{installed_app,embedded,no_linky}', function() {
+    if (this.get('applicationController.isSessionAuthenticated')) { return false; }
+    return !!(this.get('appState.installed_app') || this.get('appState.embedded') || this.get('appState.no_linky'));
+  }),
+
   logoUrl: computed('appState.domain_settings.logo_url', 'appState.domain_settings', 'appState', function() {
     var appState = this.get('appState');
     if (!appState) { return null; }

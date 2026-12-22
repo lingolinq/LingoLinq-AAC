@@ -12,12 +12,21 @@ import { setupTest } from '../../helpers';
  * trial, returns to the tried board's main page. */
 module('Unit | Controller | user/board-detail trial through folders', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document and window listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   var TRIED = { key: 'lingolinq/vocal-flair-40', name: 'Vocal Flair 40', from: 'board_picker' };
 
   function page(owner, opts) {
     var calls = [];
     var c = owner.factoryFor('controller:user/board-detail').create();
+    created.push(c);
     c.set('app_state', EmberObject.create({
       board_detail_try_origin: opts.origin === undefined ? TRIED : opts.origin,
       board_detail_nav_history: opts.history || [],

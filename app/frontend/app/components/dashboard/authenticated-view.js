@@ -1402,7 +1402,7 @@ const AuthenticatedView = Component.extend({
             this.get('router').transitionTo('board', target.key);
             this.appState.toggle_mode('speak', {force: true, override_state: target});
           }
-        } else if (user && user.get('user_name')) {
+        } else if (user && user.get('user_name') && !this._offlineSpeakLanding(user)) { // offline: utils/offline_speak_landing.js
           this.get('router').transitionTo('user.boards', user.get('user_name')).then(function() {
             var content = document.getElementById('content');
             if (content) { content.scrollTop = 0; }
@@ -1837,7 +1837,7 @@ const AuthenticatedView = Component.extend({
         this.appState.set('referenced_speak_mode_user', null);
         this.appState.get('controller').send('switch_communicators', {stay: true, modeling: 'ask', skip_me: false, header: prompt});
       } else {
-        this.appState.home_in_speak_mode();
+        this.appState.home_in_speak_mode({ when_no_board: (u) => this._offlineSpeakLanding(u) }); // offline, nothing to open: utils/offline_speak_landing.js
       }
     },
     manual_session: function() {
@@ -1977,3 +1977,19 @@ AuthenticatedView.reopen({
     return /\/images\/lingolinq-board-icon\.png(\?|$)/.test(this.get('speakBoardImage') || '');
   })
 });
+
+/* OFFLINE SPEAK WITH NO BOARD TO OPEN (Traci, 2026-12-01; docs/task-management/2026-12-01_offline-speak-no-home-board.md):
+   Boards on This Device when a board is saved on the device for the person, else the Always-Available Boards
+   (utils/offline_speak_landing.js). Modern's Speak card asks from `go('speak')` when it has no board to open; Basic's
+   Speak tile from `homeInSpeakMode` through home_in_speak_mode's `when_no_board`. Modern's Boards on This Device is its
+   boards page (controllers/user/index.js show_device_boards); classic-view.js switches to its Boards tab instead. The
+   device seams are the ones classic-view.js already has, so tests stub them the same way. Kept last so the
+   line-anchored lint baseline holds. */
+AuthenticatedView.reopen({
+  device_db_user() { return current_device_db_user(); },
+  device_storage: null,
+  _offlineSpeakLanding(user) { return offline_speak_landing(this, user); },
+  _openDeviceBoards(user) { this.get('router').transitionTo('user.boards', user.get('user_name')); }
+});
+import { offline_speak_landing } from '../../utils/offline_speak_landing';
+import { current_device_db_user } from '../../utils/offline_board_list';

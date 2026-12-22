@@ -2,7 +2,7 @@ import EmberObject from '@ember/object';
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
 import { observer } from '@ember/object';
-import { computed, get as emberGet } from '@ember/object';
+import { computed } from '@ember/object';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
 import LingoLinq from '../app';
@@ -35,6 +35,15 @@ export default Component.extend({
     this.onClose = function() { self.send('close'); };
     this.onOpening = function() { self.send('opening'); };
     this.onClosing = function() { self.send('closing'); };
+    // Try Again disappears once the lookup starts, which would drop keyboard focus to the page behind the dialog:
+    // hand it to the dialog's Cancel button, which is always there and enabled (copy-board.hbs footer). The live
+    // status region announces "Checking user..." and the result.
+    this.onRetryLookup = function(evt) {
+      const dialog = evt && evt.currentTarget && evt.currentTarget.closest && evt.currentTarget.closest('.modal-content');
+      const cancel = dialog && dialog.querySelector('.md-modal-footer .md-modal-btn--cancel');
+      self.send('retry_user_lookup');
+      if (cancel) { cancel.focus(); }
+    };
     this.ctrlAction = function(actionName) {
       var bound = Array.prototype.slice.call(arguments, 1);
       return function() {
@@ -63,6 +72,12 @@ export default Component.extend({
                     this.get('model') || {};
     this.set('model', options);
     this.runOpening();
+    // runOpening picks the person while the dialog is being created, and Ember runs no observer for a value set during
+    // init, so user_board never loaded that pick: load it here. Opened without a board, runOpening runs later
+    // (runOpeningWhenBoardReady) and the observer loads it. Preselecting their preferred library stays a pick's job.
+    if (this.get('_copyBoardInitialized') && this.get('currently_selected_id')) {
+      this.load_selected_user(false);
+    }
   },
 
   runOpening() {
@@ -94,6 +109,7 @@ export default Component.extend({
     this.set('model.known_supervisees', supervisees);
     if (this.get('appState').get('sessionUser.supervisees.length')) {
       let selected_user_id = null;
+      let speaking_id = null;
       this.get('appState').get('sessionUser.known_supervisees').forEach(function(supervisee) {
         const res = EmberObject.create(supervisee);
         res.set('currently_speaking', this.get('appState').get('currentUser.id') === supervisee.id);
@@ -101,12 +117,18 @@ export default Component.extend({
         if (user_name && supervisee.user_name === user_name && supervisee.edit_permission) {
           selected_user_id = supervisee.id;
         }
+        if (res.get('currently_speaking') && supervisee.edit_permission) {
+          speaking_id = supervisee.id;
+        }
         supervisees.push(res);
       }.bind(this));
       this.set('model.known_supervisees', supervisees);
-      // Default to "me" (self) when no specific supervisee was pre-selected, so
-      // the modal opens with a valid selection instead of a required-pick prompt.
-      this.set('currently_selected_id', selected_user_id != null ? selected_user_id : 'self');
+      // Default to the supervisee being spoken as, else "me" (self), so the modal opens with a valid selection
+      // instead of a required-pick prompt. A copy made while speaking as a supervisee you can edit went to them (the
+      // openers sent a copy with no user to appState.currentUser), so the dialog now shows them as its person. One you
+      // can only supervise stays unselectable ("me"): their set and sidebar copies need edit rights
+      // (users_controller.rb#replace_board), so offering those would fail after the copy was made.
+      this.set('currently_selected_id', selected_user_id != null ? selected_user_id : (speaking_id || 'self'));
     } else {
       this.set('currently_selected_id', 'self');
     }
@@ -134,15 +156,24 @@ export default Component.extend({
   // Only block a full-set copy after the user opens the picker and deselects
   // the root board. A collapsed picker means "copy all", so the primary button
   // stays enabled even if hierarchy.root.selected is briefly unset.
-  copy_full_set_disabled: computed('show_board_picker', 'hierarchy.root_deselected', function() {
-    return !!this.get('show_board_picker') && !!this.get('hierarchy.root_deselected');
+  copy_full_set_disabled: computed('show_board_picker', 'hierarchy.root_deselected', 'home_copy', function() {
+    return !this.get('home_copy') && !!this.get('show_board_picker') && !!this.get('hierarchy.root_deselected');
+  }),
+
+  // A home-board copy copies the whole set (#1102, Traci 2026-10-01). With "Set as My Home Board" ticked the home copy is
+  // the only full-set copy offered (copy-board.hbs), so the board choice is hidden, and a selection made before it was
+  // ticked neither applies nor disables it. On the current home board (`home_board`) the choice stays, because More
+  // Options also offers a plain "Copy Board & All Linked Boards" it applies to (copy-just-this-board.hbs); there the
+  // home button ignores it (tweakBoard) and is never disabled by it (copy-board.hbs).
+  home_copy: computed('set_as_home', function() {
+    return !!this.get('set_as_home');
   }),
 
   // Show the linked-board picker under the copy-set hint. Hidden while the
   // destination-user lookup is in flight so it appears with that hint rather
-  // than jumping in above "Checking user...".
-  show_copy_hierarchy: computed('linked', 'loading', 'error', 'hierarchy', 'hierarchy_loading', function() {
-    if (!this.get('linked') || this.get('loading') || this.get('error')) {
+  // than jumping in above "Checking user...". Not for a home copy (home_copy).
+  show_copy_hierarchy: computed('linked', 'loading', 'error', 'hierarchy', 'hierarchy_loading', 'home_copy', function() {
+    if (!this.get('linked') || this.get('loading') || this.get('error') || this.get('home_copy')) {
       return false;
     }
     return !!(this.get('hierarchy') || this.get('hierarchy_loading'));
@@ -191,24 +222,20 @@ export default Component.extend({
         (this.get('appState').get('sessionUser.user_name') && this.get('appState').get('sessionUser.user_name') === this.get('model.board.user_name'));
   }),
 
-  symbol_libraries: computed('current_user', function() {
-    const u = this.get('current_user');
-    const list = [];
-    list.push({ name: i18n.t('original_symbols', "Default symbols"), id: 'original' });
-    list.push({ name: i18n.t('use_opensymbols', "Opensymbols.org"), id: 'opensymbols' });
-    if (u && (emberGet(u, 'extras_enabled') || emberGet(u, 'subscription.extras_enabled'))) {
-      list.push({ name: i18n.t('use_lessonpix', "LessonPix symbol library"), id: 'lessonpix' });
-      list.push({ name: i18n.t('use_symbolstix', "SymbolStix Symbols"), id: 'symbolstix' });
-      list.push({ name: i18n.t('use_pcs', "PCS Symbols by Tobii Dynavox"), id: 'pcs' });
-    }
-    list.push({ name: i18n.t('use_twemoji', "Emoji icons (authored by Twitter)"), id: 'twemoji' });
-    list.push({ name: i18n.t('use_noun-project', "Noun Project black outlines"), id: 'noun-project' });
-    list.push({ name: i18n.t('use_arasaac', "ARASAAC free symbols"), id: 'arasaac' });
-    list.push({ name: i18n.t('use_tawasol', "Tawasol"), id: 'tawasol' });
-    return list;
+  // The libraries the selected user can use: what the full-copy buttons apply (the copy is swapped as them,
+  // User#copy_board_links). The single-board copies are checked against the caller in tweakBoard.
+  symbol_libraries: computed('current_user', 'current_user.enabled_protected_sources.[]', 'current_user.subscription.extras_enabled', function() {
+    return symbol_library_options(this.get('current_user'));
   }),
 
   user_board: observer('currently_selected_id', 'model.known_supervisees', function() {
+    this.load_selected_user(true);
+  }),
+
+  // Load the picked person: who the copy is for, the libraries they can use, and where the board sits in their set.
+  // `preselect`: also select their preferred library, as a pick does.
+  load_selected_user(preselect) {
+    this._lookup_preselect = preselect;
     const for_user_id = this.get('currently_selected_id');
     this.set('self_currently_selected', for_user_id === 'self');
     const known = this.get('model.known_supervisees');
@@ -234,12 +261,18 @@ export default Component.extend({
       find_user.then(function(user) {
         const in_board_set = (user.get('stats.board_set_ids') || []).indexOf(_this.get('model.board.id')) >= 0;
         if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        // Someone else was picked while this lookup ran: that pick's own lookup sets the person.
+        if (_this.get('currently_selected_id') !== for_user_id) { return; }
         _this.set('current_user', user);
-        _this.set('symbol_library', user.get('preferences.preferred_symbols'));
-        setTimeout(function() {
-          if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
-          _this.set('symbol_library', user.get('preferences.preferred_symbols'));
-        }, 100);
+        if (preselect) {
+          // Preselect the preference only when the user can use it; a library missing from the list was
+          // submitted anyway and refused by the server without a word.
+          _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
+          setTimeout(function() {
+            if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+            _this.set('symbol_library', usable_symbol_library(user, user.get('preferences.preferred_symbols')));
+          }, 100);
+        }
         _this.set('loading', false);
         _this.set('in_board_set', !!in_board_set);
         const sidebar_keys = (user.get('preferences.sidebar_boards') || []).map(function(b) { return b.key; });
@@ -270,6 +303,7 @@ export default Component.extend({
         _this.set('home_board', user.get('preferences.home_board.id') === _this.get('model.board.id'));
       }, function() {
         if (_this.get('isDestroyed') || _this.get('isDestroying')) { return; }
+        if (_this.get('currently_selected_id') !== for_user_id) { return; }
         _this.set('loading', false);
         _this.set('error', true);
       });
@@ -280,7 +314,7 @@ export default Component.extend({
       this.set('in_sidebar_set', false);
       this.set('home_board', false);
     }
-  }),
+  },
 
   actions: {
     close() {
@@ -309,6 +343,10 @@ export default Component.extend({
     updateCurrentlySelectedId(id) {
       this.set('currently_selected_id', id);
     },
+    // "Try Again" after a failed lookup: picking the same person again changes nothing, so the observer would not run.
+    retry_user_lookup() {
+      this.load_selected_user(!!this._lookup_preselect);
+    },
     toggle_board_picker() {
       var now = (window.performance && performance.now) ? performance.now() : Date.now();
       if (this._lastToggleAt != null && (now - this._lastToggleAt) < 250) { return; }
@@ -316,6 +354,8 @@ export default Component.extend({
       this.toggleProperty('show_board_picker');
     },
     tweakBoard(decision) {
+      // The person is still loading ("Checking user..."): a copy now would go to appState.currentUser, not them.
+      if (this.get('loading')) { return; }
       if (this.get('model.known_supervisees').length > 0) {
         if (!this.get('currently_selected_id')) {
           return;
@@ -337,7 +377,9 @@ export default Component.extend({
       if (this.get('board_prefix') && name.indexOf(this.get('board_prefix')) !== 0) {
         name = this.get('board_prefix') + ' ' + name;
       }
-      const lib = this.get('symbol_library') || 'original';
+      // The library the server will really apply for this decision: a single-board copy is swapped as the
+      // caller (POST /boards/:id/swap_images), every other copy as the selected user (utils/symbol-access.js).
+      const lib = library_for_copy(decision, this.get('symbol_library') || 'original', this.get('current_user'), this.get('appState').get('sessionUser'));
       const payload = {
         action: decision,
         copy_board_source: this.get('model.board'),
@@ -355,9 +397,12 @@ export default Component.extend({
       // When the hierarchy loaded on this modal, the second screen can skip
       // its picker and copy the already-selected ids. keep_links / remove_links
       // never use the picker. If load is still in flight or failed, omit the
-      // skip flag so copying-board keeps its existing fallback UI.
+      // skip flag so copying-board keeps its existing fallback UI. A home copy is the whole set with no picker on
+      // either screen, loaded tree or not (#1102).
       const hierarchy = this.get('hierarchy');
-      if (copies_linked_boards(decision) && hierarchy && typeof hierarchy.selected_board_ids === 'function') {
+      if (decision === 'links_copy_as_home') {
+        payload.skip_hierarchy_picker = true;
+      } else if (copies_linked_boards(decision) && hierarchy && typeof hierarchy.selected_board_ids === 'function') {
         payload.skip_hierarchy_picker = true;
         payload.board_ids_to_copy = hierarchy.selected_board_ids();
         payload.expand_selected_board_ids_to_copy = !!hierarchy.get('live_links_incomplete');
@@ -366,3 +411,4 @@ export default Component.extend({
     }
   }
 });
+import { usable_symbol_library, symbol_library_options, library_for_copy } from '../utils/symbol-access';

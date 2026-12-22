@@ -1,6 +1,7 @@
 import RSVP from 'rsvp';
 import modal from './modal';
 import { get as emberGet } from '@ember/object';
+export { has_basic_rail, basic_rail_label } from './basic_rail_pages';
 // The app-wide Classic/Modern view style.
 //
 // ONE preference governs the whole app — every page and the board — so a user

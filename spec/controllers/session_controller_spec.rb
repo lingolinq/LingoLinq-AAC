@@ -74,6 +74,19 @@ describe SessionController, :type => :controller do
       expect(json['user_id']).to eq(nil)
     end
 
+    describe "rendered token_check request" do
+      render_views
+
+      it "sends a stored token on the Authorization header, not in the token_check URL" do
+        k = DeveloperKey.create(:redirect_uri => DeveloperKey.oob_uri)
+        post :oauth, params: {:client_id => k.key, :redirect_uri => DeveloperKey.oob_uri}
+        expect(response).to be_successful
+        expect(response.body).to include("id='oauth_login'")
+        expect(response.body).not_to include('token_check?access_token=')
+        expect(response.body).to include("setRequestHeader('Authorization', 'Bearer ' + auth.access_token)")
+      end
+    end
+
     it "should restore params from a SAML redirect" do
       k = DeveloperKey.create(:redirect_uri => DeveloperKey.oob_uri)
       RedisInit.default.setex("token_tmp_abcdef", 1.hour.to_i, '229yaot8t24ty9')
@@ -597,7 +610,7 @@ describe SessionController, :type => :controller do
         'authorized_at' => Time.now.utc.iso8601
       }
       u.save!
-      u.begin_family_offboarding_consents!(org: nil, birth_month: Time.now.utc.month, birth_year: Time.now.utc.year - 10)
+      seed_legacy_offboarding_consent!(u)
       expect(u.reload.coppa_needs_parent_email?).to eq(true)
 
       post :token, params: {:grant_type => 'password', :client_id => 'browser', :client_secret => token, :username => 'coppa_need_email_kid', :password => 'seashell'}
@@ -2782,6 +2795,32 @@ describe SessionController, :type => :controller do
       allow(GoogleOAuth).to receive(:enabled?).and_return(true)
       allow(GoogleOAuth).to receive(:client_id).and_return('test-client-id')
       allow(GoogleOAuth).to receive(:client_secret).and_return('test-secret')
+    end
+
+    it "sends a sign-in whose Google ID token has expired back to login with auth_failed" do
+      key = OpenSSL::PKey::RSA.new(2048)
+      key_info = Google::Auth::IDTokens::KeyInfo.new(id: 'spec-kid', key: key.public_key, algorithm: 'RS256')
+      allow(Google::Auth::IDTokens).to receive(:oidc_key_source).and_return(Google::Auth::IDTokens::StaticKeySource.new([key_info]))
+      allow(GoogleOAuth).to receive(:fetch_state).and_return({
+        'flow' => 'login',
+        'device_id' => 'dev1',
+        'return_origin' => 'http://localhost:8184'
+      })
+      allow(GoogleOAuth).to receive(:clear_state)
+      now = Time.now.to_i
+      id_token = JWT.encode({
+        'iss' => 'https://accounts.google.com',
+        'aud' => 'test-client-id',
+        'sub' => google_profile[:sub],
+        'email' => google_profile[:email],
+        'iat' => now - 7200,
+        'exp' => now - 3600
+      }, key, 'RS256', {kid: 'spec-kid'})
+      token_request = stub_request(:post, 'https://oauth2.googleapis.com/token')
+        .to_return(status: 200, body: {id_token: id_token}.to_json, headers: {'Content-Type' => 'application/json'})
+      get :google_callback, params: { state: 'abc', code: 'xyz' }
+      expect(token_request).to have_been_made.once
+      expect(response).to redirect_to('http://localhost:8184/login?google_error=auth_failed')
     end
 
     it "stores return_origin and redirects to Google on start" do

@@ -82,23 +82,20 @@ export default Component.extend({
     return this.get('model.action') === 'results';
   }),
 
-  symbol_libraries: computed('appState.currentUser.subscription.extras_enabled', 'appState.currentUser.subscription.lessonpix', function() {
+  // The eval's own library choices, by the account's access (utils/symbol-access.js): LessonPix with their own
+  // LessonPix account or extras, PCS and SymbolStix with extras. subscription.lessonpix, read here before, is
+  // never on the user's own record; the order is the one this list had for an account with extras.
+  symbol_libraries: computed('appState.currentUser', 'appState.currentUser.enabled_protected_sources.[]', 'appState.currentUser.subscription.extras_enabled', function() {
+    const user = this.get('appState.currentUser');
     const res = [
       { name: i18n.t('open_symbols', "OpenSymbols (default)"), id: 'default' },
-      { name: i18n.t('photos', "Photos"), id: 'photos' }
+      { name: i18n.t('photos', "Photos"), id: 'photos' },
+      { name: i18n.t('pcs_boardmaker', "PCS (BoardMaker) symbols from Tobii-Dynavox"), id: 'pcs' },
+      { name: i18n.t('pcs_hc', "High-Contrast PCS (BoardMaker) symbols from Tobii-Dynavox"), id: 'pcs_hc' },
+      { name: i18n.t('symbolstix_images', "SymbolStix Symbols"), id: 'symbolstix' },
+      { name: i18n.t('lessonpix_symbols', "LessonPix Symbols"), id: 'lessonpix' }
     ];
-    if (this.get('appState.currentUser.subscription.lessonpix')) {
-      res.push({ name: i18n.t('lessonpix_symbols', "LessonPix Symbols"), id: 'lessonpix' });
-    }
-    if (this.get('appState.currentUser.subscription.extras_enabled')) {
-      res.push({ name: i18n.t('pcs_boardmaker', "PCS (BoardMaker) symbols from Tobii-Dynavox"), id: 'pcs' });
-      res.push({ name: i18n.t('pcs_hc', "High-Contrast PCS (BoardMaker) symbols from Tobii-Dynavox"), id: 'pcs_hc' });
-      res.push({ name: i18n.t('symbolstix_images', "SymbolStix Symbols"), id: 'symbolstix' });
-      if (!res.find(r => r.id === 'lessonpix')) {
-        res.push({ name: i18n.t('lessonpix_symbols', "LessonPix Symbols"), id: 'lessonpix' });
-      }
-    }
-    return res;
+    return res.filter(function(lib) { return can_use_symbol_library(user, lib.id); });
   }),
 
   // Named to avoid computed-property.override when `symbol_options` is set on the instance
@@ -191,7 +188,7 @@ export default Component.extend({
       }
       this.set('settings', settings);
       const pref = this.get('appState.currentUser.preferences.preferred_symbols');
-      if (pref && (evaluation.libraries || []).indexOf(pref) !== -1) {
+      if (pref && (evaluation.libraries || []).indexOf(pref) !== -1 && can_use_symbol_library(this.get('appState.currentUser'), pref)) {
         this.set('settings.default_library', pref);
       }
     },
@@ -241,3 +238,4 @@ export default Component.extend({
 
 });
 import { same_person } from '../utils/backend_user_id';
+import { can_use_symbol_library } from '../utils/symbol-access';

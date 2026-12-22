@@ -364,7 +364,31 @@ describe UserIntegration, :type => :model do
       device.reload
       expect(device.settings['disabled']).to eq(true)
     end
-  end 
+
+    # A token already checked is cached in Redis (Device.check_token), and a cache hit never
+    # re-reads the device, so disabling the device alone left a removed integration signed in.
+    it "should stop the integration's token working once the integration is removed, even if it was cached" do
+      u = User.create
+      ui = UserIntegration.create(:user => u)
+      device = ui.device
+      device.generate_token!
+      token = device.reload.tokens[0]
+      first = Device.check_token(token, '1.0')
+      expect(first[:user]).to eq(u)
+      expect(first[:error]).to eq(nil)
+      expect(RedisInit.permissions.get("user_token/#{token}")).not_to eq(nil)
+
+      ui.destroy
+      after = Device.check_token(token, '1.0')
+      expect(after[:user]).to eq(nil)
+      expect(after[:error]).not_to eq(nil)
+      expect(RedisInit.permissions.get("user_token/#{token}")).to eq(nil)
+      # Access is withdrawn, not refreshed: the keys go too, and a revoked marker that check_token
+      # reads first stops a request already in flight from caching the token again.
+      expect(device.reload.settings['keys']).to eq([])
+      expect(RedisInit.permissions.exists?("revoked_token/#{token}")).to eq(true)
+    end
+  end
 
   describe "placement_code" do
     it "should generate correct values" do
@@ -552,6 +576,92 @@ describe UserIntegration, :type => :model do
           focus_id: 'focus_id'
       }, timeout: 10).and_return(OpenStruct.new(body: {accepted: true}.to_json))
       expect(UserIntegration.track_focus(u.global_id, 'focus_id')).to eq(true)
+    end
+  end
+
+  # Disconnecting LessonPix does not touch the user, so User#enabled_protected_sources kept
+  # answering ['lessonpix'] from its 30-minute cache (keyed on the user's updated_at) after the
+  # credentials were gone. The user JSON reports that list to the symbol-library dialogs
+  # (docs/task-management/2026-12-07_lessonpix-own-account.md), so removal must end it at once.
+  describe "removing a LessonPix integration" do
+    env_wrap('LESSONPIX_PID' => 'spec-lessonpix-pid', 'LESSONPIX_SECRET' => 'spec-lessonpix-secret') do
+      it "ends the user's protected-source access at once" do
+        u = User.create
+        u.settings['extras_disabled'] = true
+        u.save
+        template = UserIntegration.create(template: true, integration_key: 'lessonpix')
+        secret, salt = GoSecure.encrypt(Digest::MD5.hexdigest('spec-password'), 'integration_password')
+        ui = UserIntegration.create(user: u, template_integration: template, settings: {
+          'user_settings' => {
+            'username' => {'value' => 'spec-lessonpix-user'},
+            'password' => {'value_crypt' => secret, 'salt' => salt}
+          }
+        })
+        u = User.find(u.id)
+        expect(u.subscription_hash['extras_enabled']).to eq(nil)
+        # Warm both caches, as the user JSON and the image JSON do.
+        expect(u.enabled_protected_sources).to eq(['lessonpix'])
+        expect(u.enabled_protected_sources(true)).to eq(['lessonpix'])
+
+        UserIntegration.find(ui.id).destroy
+
+        u = User.find(u.id)
+        expect(Uploader.lessonpix_credentials(u)).to eq(nil)
+        expect(u.enabled_protected_sources).to eq([])
+        expect(u.enabled_protected_sources(true)).to eq([])
+      end
+
+      # The clear runs after the commit and swallows a cache failure: Redis being down must never
+      # roll back or fail a disconnect. Passes today (nothing is cleared yet); the fix keeps it passing.
+      it "still removes the integration when the cache cannot be cleared" do
+        u = User.create
+        template = UserIntegration.create(template: true, integration_key: 'lessonpix')
+        secret, salt = GoSecure.encrypt(Digest::MD5.hexdigest('spec-password'), 'integration_password')
+        ui = UserIntegration.create(user: u, template_integration: template, settings: {
+          'user_settings' => {
+            'username' => {'value' => 'spec-lessonpix-user'},
+            'password' => {'value_crypt' => secret, 'salt' => salt}
+          }
+        })
+        allow_any_instance_of(User).to receive(:clear_cached).and_raise(Redis::CannotConnectError.new('spec: redis down'))
+        expect(UserIntegration.find(ui.id).destroy).to be_truthy
+        expect(UserIntegration.find_by(id: ui.id)).to eq(nil)
+      end
+
+      it "does not clear anything when another kind of integration is removed" do
+        u = User.create
+        ui = UserIntegration.create(user: u, settings: {'name' => 'spec custom integration'})
+        expect_any_instance_of(User).not_to receive(:clear_cached)
+        UserIntegration.find(ui.id).destroy
+      end
+
+      # Reconnecting (or connecting with has_user_integrations already set) saves the user through
+      # update_setting with an unchanged value, which need not move updated_at, so the cache key the
+      # empty list was stored under stays live for up to 30 minutes. Connecting must end that at once.
+      it "gives the user LessonPix at once when they connect it with has_user_integrations already set" do
+        u = User.create
+        u.settings['extras_disabled'] = true
+        u.settings['has_user_integrations'] = true
+        u.save
+        u = User.find(u.id)
+        # Warm both caches with no access, as after an earlier disconnect.
+        expect(u.enabled_protected_sources).to eq([])
+        expect(u.enabled_protected_sources(true)).to eq([])
+
+        template = UserIntegration.create(template: true, integration_key: 'lessonpix')
+        secret, salt = GoSecure.encrypt(Digest::MD5.hexdigest('spec-password'), 'integration_password')
+        UserIntegration.create(user: User.find(u.id), template_integration: template, settings: {
+          'user_settings' => {
+            'username' => {'value' => 'spec-lessonpix-user'},
+            'password' => {'value_crypt' => secret, 'salt' => salt}
+          }
+        })
+
+        u = User.find(u.id)
+        expect(Uploader.lessonpix_credentials(u)).not_to eq(nil)
+        expect(u.enabled_protected_sources).to eq(['lessonpix'])
+        expect(u.enabled_protected_sources(true)).to eq(['lessonpix'])
+      end
     end
   end
 end

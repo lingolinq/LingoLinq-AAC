@@ -373,39 +373,39 @@ describe AiWordPredictor do
     end
   end
 
-  describe "Article 50 jurisdiction + disclosure stamping" do
+  describe "Article 50 disclosure stamping (no jurisdiction stamp)" do
     before do
       allow(described_class).to receive(:call_anthropic).and_return(anthropic_response('play, go, eat, help'))
       allow(FeatureFlags).to receive(:coppa_blocks_ai_for?).and_return(false)
       allow(FeatureFlags).to receive(:eu_under16_blocks_ai_for?).and_return(false)
     end
 
-    it "stamps jurisdiction 'EU' + article_50_disclosure_shown false for a confirmed EU user" do
+    # The jurisdiction stamp was removed with the EU five-year purge (2026-11-08): no call
+    # passes a `jurisdiction` key, whatever the user's jurisdiction resolves to.
+    it "stamps article_50_disclosure_shown false and no jurisdiction for a confirmed EU user" do
       eu_user = User.new(settings: { 'preferences' => { 'jurisdiction' => 'FR' } })
 
       described_class.predict(sentence: 'I want to', user: eu_user)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: 'EU', article_50_disclosure_shown: false
-      ))
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
 
-    it "leaves jurisdiction nil for a non-EU user (D-01 retention fail-safe)" do
+    it "stamps article_50_disclosure_shown false and no jurisdiction for a non-EU user" do
       non_eu_user = User.new(settings: { 'preferences' => { 'jurisdiction' => 'US' } })
 
       described_class.predict(sentence: 'I want to', user: non_eu_user)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(
-        jurisdiction: nil, article_50_disclosure_shown: false
-      ))
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(article_50_disclosure_shown: false)).once
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
 
-    it "leaves jurisdiction nil for an :unknown user (NOT 'EU' -- the load-bearing D-01 case)" do
+    it "passes no jurisdiction for an :unknown user" do
       unknown_user = User.new(settings: { 'preferences' => { 'locale' => 'en' } })
 
       described_class.predict(sentence: 'I want to', user: unknown_user)
 
-      expect(AiApiLog).to have_received(:log_ai_call).with(hash_including(jurisdiction: nil))
+      expect(AiApiLog).to have_received(:log_ai_call).with(hash_excluding(:jurisdiction)).once
     end
   end
 

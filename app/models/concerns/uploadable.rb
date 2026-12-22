@@ -16,7 +16,24 @@ module Uploadable
   # A failed server-side post is retried by retry_failed_uploads (hourly, through
   # scheduler:dispatch), never by check_for_pending, with back-off and a cap (lingolinq_mobile#3).
   UPLOAD_RETRY_LIMIT = 6
-  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at'].freeze
+  UPLOAD_FAILURE_KEYS = ['upload_failed_at', 'upload_failures', 'upload_retry_at', 'upload_rejection_reason', 'stand_in'].freeze
+  # A stand-in copy is a shrunk one: the first retries download the original again (F6).
+  STAND_IN_ADDRESS_RETRIES = 2
+
+  # F6 large pictures. A raster image may be downloaded up to LARGE_IMAGE_MAX_BYTES; one over
+  # SvgSanitizer::MAX_BYTES (5 MB, still the limit for sounds, SVGs and what is stored) is shrunk to fit
+  # SHRINK_MAX_SIDE first. Its header is read before any decode, and the decode is refused past these
+  # budgets: measured 2026-12-12 under Debian bookworm's ImageMagick limits, a shrink costs about 15-30
+  # bytes a pixel (temp files included, which are memory on Cloud Run), and the worker has 2 GiB.
+  LARGE_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+  SHRINK_MAX_SIDE = 1024
+  JPEG_MAX_SIDE = 16_384 # decoded with a jpeg:size hint, so the cost stays small
+  STILL_PIXEL_BUDGET = 24_000_000
+  GIF_PIXEL_BUDGET = 12_000_000 # frames x the full canvas, which -coalesce draws every frame at
+  # identify -ping still builds a structure per frame (measured 2026-12-12: 3 GB for a 1.5 MB GIF of 100,000
+  # 1x1 frames), so the header read stops after this many; a picture with more is over budget.
+  MAX_HEADER_FRAMES = 300
+  TOO_LARGE_REASONS = ['too_large', 'too_large_no_size'].freeze
 
   PROTECTED_IMAGE_URL_MATCHER = /\/api\/v1\/users\/.+\/protected_image/
 
@@ -95,6 +112,7 @@ module Uploadable
     else
       self.settings['pending_url'] = url
     end
+    self.settings.delete('upload_rejection_reason') # a new address starts over
     @remote_upload_possible = non_user_params[:remote_upload_possible]
     url
   end
@@ -242,7 +260,15 @@ module Uploadable
   
   def remote_upload_params(rasterize=false)
     fn = rasterize ? "#{self.full_filename}.raster.png" : self.full_filename
-    res = Uploader.remote_upload_params(fn, rasterize ? 'image/png' : self.content_type)
+    # Cached for a year only when this write is the key's final copy, so pictures only: a replaced video
+    # with the same extension is stored at its old key again (MediaObject#release_stored_file), and
+    # sounds and videos are played from their converted files, not this upload. A picture picked by web
+    # address is posted twice: the browser's copy, then the server's own download of the address
+    # (upload_success keeps it as pending_url, check_for_pending queues the fetch), which may be shrunk
+    # or newer; upload_to_remote clears pending_url before it posts, so its copy is the one cached.
+    final = self.file_type == 'images' && !(self.settings || {})['pending_url'].to_s.match?(/\Ahttps?:/i)
+    cache = final ? {immutable: true} : {}
+    res = Uploader.remote_upload_params(fn, rasterize ? 'image/png' : self.content_type, **cache)
     res[:success_url] = "#{JsonApi::Json.current_host}/api/v1/#{self.file_type}/#{self.global_id}/upload_success?confirmation=#{self.confirmation_key}"
     res
   end
@@ -253,6 +279,7 @@ module Uploadable
     # The saves made during an upload (full_filename's first save, the result) must not schedule
     # another upload of the same record from check_for_pending.
     @uploading_to_remote = true
+    @retriable_failure_noted = false
     self.settings['pending_url'] = nil
     url = resolve_upload_source(source)
     unless url
@@ -269,19 +296,29 @@ module Uploadable
         return
       end
       if payload.bytesize > SvgSanitizer::MAX_BYTES
-        record_upload_rejection(url, 'too_large')
+        record_upload_rejection(url, 'too_large_no_size') # a 5 MB limit: "under 10 MB" would be wrong
         return
       end
       file.write(payload)
     else
       self.settings['source_url'] = url if !rasterize
       fetch_url = Uploader.sanitize_url(url) || url.to_s
-      res = SafeHttp.get(fetch_url)
+      max_download = file_type == 'images' ? LARGE_IMAGE_MAX_BYTES : SvgSanitizer::MAX_BYTES
+      res = SafeHttp.get(fetch_url, maxfilesize: max_download)
       response_content_type = res.headers && res.headers['Content-Type']
+      if !res.success? && res.respond_to?(:return_code) && res.return_code == :filesize_exceeded
+        record_upload_rejection(url, 'too_large')
+        return
+      end
       if res.success? && acceptable_remote_content_type?(response_content_type, url)
         body = res.body.to_s
-        if body.bytesize > SvgSanitizer::MAX_BYTES
+        over_store_limit = body.bytesize > SvgSanitizer::MAX_BYTES
+        if body.bytesize > max_download
           record_upload_rejection(url, 'too_large')
+          return
+        elsif over_store_limit && (file_type != 'images' || SvgSanitizer.looks_like_svg?(body))
+          # Only 5 MB is allowed here, so "under 10 MB" would be wrong advice (an SVG; a sound never shows it).
+          record_upload_rejection(url, 'too_large_no_size')
           return
         end
         if file_type == 'images' && SvgSanitizer.looks_like_svg?(body)
@@ -290,6 +327,17 @@ module Uploadable
           self.settings['content_type'] = stored_content_type_for_download(response_content_type, url)
         end
         file.write(body)
+        if over_store_limit
+          file.flush
+          case shrink_large_picture!(file)
+          when :too_large_no_size
+            record_upload_rejection(url, 'too_large_no_size')
+            return
+          when :keep_outside
+            keep_outside_address!(url)
+            return
+          end
+        end
 
         if file_type == 'images' && !self.settings['width'] && !SvgSanitizer.svg_content_type?(self.settings['content_type'])
           file.flush
@@ -300,6 +348,15 @@ module Uploadable
           end
         end
       else
+        # No answer, a 5xx, 408 or 429 can pass: mark it so retry_failed_uploads tries the address again.
+        # A wrong content type, another 4xx, or an address SafeHttp refused will not change: a plain rejection.
+        if !res.success? && retriable_download_failure?(res)
+          note_retriable_upload_failure
+        elsif self.settings['stand_in'] && resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI)
+          # The original is gone for good: retry from the stand-in instead of giving up.
+          self.settings.delete('stand_in')
+          note_retriable_upload_failure
+        end
         record_upload_rejection(url, 'fetch_failed')
         return
       end
@@ -340,9 +397,10 @@ module Uploadable
         self.settings['pending'] = false
         self.settings['data_uri'] = nil
         self.settings['pending_url'] = nil
+        self.settings['errored_pending_url'] = nil
         self.data = nil if self.respond_to?(:data=)
-        # A failed attempt already ran transcoding against a file that was not in S3 (MediaObject
-        # schedules it on full_filename's first save); let this save schedule it again.
+        # Records whose upload failed before transcoding waited for S3 (MediaObject#schedule_transcoding,
+        # #1242) can still carry transcoding_attempted from that attempt; let this save schedule it again.
         self.settings.delete('transcoding_attempted') if self.settings['upload_failed_at'] && self.respond_to?(:schedule_transcoding)
         clear_upload_failure
         self.save
@@ -366,7 +424,7 @@ module Uploadable
         end
         # Every failed post is marked, embedded or not, so check_for_pending stops re-scheduling
         # it (an SVG used to reschedule itself on each save) and retry_failed_uploads owns it.
-        self.settings['upload_failed_at'] = Time.now.to_i
+        note_retriable_upload_failure
         self.save
       end
     end
@@ -374,9 +432,199 @@ module Uploadable
     @uploading_to_remote = false
   end
 
+  # One retry of a failed server-side upload, for retry_failed_uploads and repair:embedded_images
+  # (lib/embedded_image_repair.rb). Only a record marked failed that still holds a stored copy, and whose url
+  # is still nil or the last outside address upload_to_remote fetched (settings['source_url']), under the cap
+  # and past its back-off, is scheduled; the attempt is counted before the job is queued. A successful upload
+  # replaces url, so a protected-library cache row keyed by its lingolinq:// url (assert_cached_copy) is never
+  # retried. source_url is the last address tried, not where the copy came from: a record given a new web
+  # address drops its old copy first (drop_replaced_failed_copy), so the copy is never the one it replaced.
+  # Returns true when it scheduled the upload.
+  def retry_upload!
+    return false unless self.settings && self.settings['upload_failed_at'] && (self.url.nil? || self.url == self.settings['source_url'])
+    source = retry_upload_source
+    return false unless source
+    failures = self.settings['upload_failures'].to_i
+    if failures >= UPLOAD_RETRY_LIMIT
+      # No more tries: leave the retry index so the hourly job stops loading this record.
+      if has_attribute?(:upload_retry_at) && self.upload_retry_at
+        self.upload_retry_at = nil
+        self.save
+      end
+      return false
+    end
+    last = [self.settings['upload_failed_at'].to_i, self.settings['upload_retry_at'].to_i].max
+    return false if last > ((2 ** failures).hours - 5.minutes).ago.to_i
+    self.settings['upload_failures'] = failures + 1
+    self.settings['upload_retry_at'] = Time.now.to_i
+    self.save
+    self.schedule_for(:slow, :upload_to_remote, source)
+    true
+  end
+
+  # The stored copy when there is one, else the outside address the failed upload came from (F6: an outside
+  # picture over DATA_URI_STORE_MAX_BYTES, an outside sound, or a download that got no answer keep no copy).
+  def retry_upload_source
+    address = self.settings['source_url'].to_s
+    address = nil unless address.match?(%r{\Ahttps?://}i)
+    copy = resolve_upload_source(UPLOAD_FROM_STORED_DATA_URI) ? UPLOAD_FROM_STORED_DATA_URI : nil
+    # A stand-in is shrunk (shrunk_stand_in): the original, while it may still be there, is better.
+    return address if copy && address && self.settings['stand_in'] && self.settings['upload_failures'].to_i < STAND_IN_ADDRESS_RETRIES
+    copy || address
+  end
+
+  # A failure retry_failed_uploads owns: the marker in settings (encrypted, so not searchable) and the
+  # upload_retry_at column the hourly job selects on (button_images and button_sounds only).
+  def note_retriable_upload_failure
+    @retriable_failure_noted = true
+    self.settings['upload_failed_at'] = Time.now.to_i
+    self.upload_retry_at = Time.now if has_attribute?(:upload_retry_at)
+  end
+
+  # A raster picture downloaded over the 5 MB store limit: shrink it in place to fit SHRINK_MAX_SIDE
+  # (every GIF frame kept), within the budgets above. Returns :shrunk, :too_large (a still picture that
+  # cannot be made to fit) or :keep_outside (a GIF that cannot: it keeps loading from its address,
+  # Traci 2026-12-12). The header is read with identify -ping, which decodes nothing.
+  def shrink_large_picture!(file)
+    header = picture_header(file.path)
+    return :too_large_no_size unless header
+    gif = header[:format] == 'GIF'
+    return(gif ? :keep_outside : :too_large_no_size) unless decode_affordable?(header)
+    out = "#{file.path}-shrunk.#{gif ? 'gif' : header[:format].downcase}"
+    # A run that fails can still leave a partial file (a GIF cut short past ImageMagick's limits): only a
+    # run that succeeded counts.
+    ran = ImageMagickRunner.run(*shrink_args(file.path, header, out, SHRINK_MAX_SIDE))
+    unless ran && File.exist?(out) && File.size(out) > 0 && File.size(out) <= SvgSanitizer::MAX_BYTES
+      return gif ? :keep_outside : :too_large_no_size
+    end
+    replace_file_contents!(file, out)
+    :shrunk
+  ensure
+    FileUtils.rm_f(out) if out
+  end
+
+  # When the upload of a downloaded still picture over DATA_URI_STORE_MAX_BYTES fails, a copy shrunk to fit
+  # that limit is kept instead (store_downloaded_file_fallback!), so the picture shows from our own copy and
+  # the retry uploads it (F6, Traci 2026-12-12). Smaller sizes are tried until one fits; nil when none does,
+  # for a GIF (which keeps its outside address), or past the decode budgets.
+  STAND_IN_SIDES = [1024, 768, 512].freeze
+
+  def shrunk_stand_in(file)
+    path = file.respond_to?(:path) ? file.path : nil
+    return nil unless path
+    header = picture_header(path)
+    return nil unless header && header[:format] != 'GIF' && decode_affordable?(header)
+    STAND_IN_SIDES.each do |side|
+      out = "#{path}-stand-in-#{side}.#{header[:format].downcase}"
+      begin
+        ran = ImageMagickRunner.run(*shrink_args(path, header, out, side, stand_in: true))
+        if ran && File.exist?(out) && File.size(out) > 0 && File.size(out) <= DATA_URI_STORE_MAX_BYTES
+          size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{out}[0]").to_s.match(/\A(\d+) (\d+)/)
+          return [File.binread(out), size && size[1].to_i, size && size[2].to_i]
+        end
+      ensure
+        FileUtils.rm_f(out)
+      end
+    end
+    nil
+  end
+
+  # identify -ping reads headers and decodes nothing, for at most MAX_HEADER_FRAMES + 1 frames: format,
+  # first-frame size, canvas size, frame count, and whether a JPEG is progressive. nil when it is not a
+  # picture ImageMagick knows.
+  def picture_header(path)
+    frames = ImageMagickRunner.capture('identify', '-ping', '-format', "%m %w %h %W %H %[interlace]\n", "#{path}[0-#{MAX_HEADER_FRAMES}]").to_s.lines.map(&:split).select { |f| f.length == 6 }
+    return nil if frames.empty?
+    first = frames[0]
+    {format: first[0].upcase, width: first[1].to_i, height: first[2].to_i,
+     canvas: [first[1].to_i, first[3].to_i].max * [first[2].to_i, first[4].to_i].max,
+     frames: frames.length, progressive: first[0].upcase == 'JPEG' && first[5].to_s.upcase != 'NONE'}
+  end
+
+  # Whether decoding it stays within the measured memory budgets above. A progressive JPEG gets the still
+  # budget: libjpeg keeps full-size buffers for it whatever the size hint.
+  def decode_affordable?(header)
+    case header[:format]
+    when 'GIF'
+      header[:frames] <= MAX_HEADER_FRAMES && header[:frames] * header[:canvas] <= GIF_PIXEL_BUDGET
+    when 'JPEG'
+      if header[:progressive]
+        header[:width] * header[:height] <= STILL_PIXEL_BUDGET
+      else
+        header[:width] <= JPEG_MAX_SIDE && header[:height] <= JPEG_MAX_SIDE
+      end
+    else
+      header[:width] * header[:height] <= STILL_PIXEL_BUDGET
+    end
+  end
+
+  # Fit side x side, every GIF frame kept; a JPEG decoded with a size hint. A stand-in is squeezed further:
+  # JPEG and WebP at quality 75, other stills to a 256-colour palette.
+  def shrink_args(path, header, out, side, stand_in: false)
+    fit = "#{side}x#{side}>"
+    case header[:format]
+    when 'GIF'
+      ['convert', path, '-coalesce', '-resize', fit, '-layers', 'optimize', out]
+    when 'JPEG'
+      ['convert', '-define', "jpeg:size=#{side * 2}x#{side * 2}", path, '-resize', fit, '-strip', '-quality', stand_in ? '75' : '85', out]
+    when 'WEBP'
+      ['convert', "#{path}[0]", '-resize', fit, '-strip', '-quality', stand_in ? '75' : '85', out]
+    else
+      ['convert', "#{path}[0]", '-resize', fit, '-strip'] + (stand_in ? ['-colors', '256'] : []) + [out]
+    end
+  end
+
+  def replace_file_contents!(file, path)
+    file.rewind
+    file.truncate(0)
+    file.write(File.binread(path))
+    file.flush
+    file.rewind
+    size = ImageMagickRunner.capture('identify', '-ping', '-format', '%w %h', "#{path}[0]").to_s.match(/\A(\d+) (\d+)/)
+    if size
+      self.settings['width'] = size[1].to_i
+      self.settings['height'] = size[2].to_i
+    end
+  end
+
+  # A GIF too large to store keeps loading from its address: shown, not pending, never retried.
+  def keep_outside_address!(address)
+    clear_upload_failure # final: no retry
+    self.url = address
+    self.settings['pending'] = false
+    self.settings['pending_url'] = nil
+    self.settings['errored_pending_url'] = nil
+    save(validate: false)
+  end
+
+  # curl's own codes for a server that did not answer. A refusal by SafeHttp (a blocked address, too many
+  # redirects: SafeHttp.failed_response) also has code 0 but no curl code, and is never retried.
+  NO_ANSWER_CURL_CODES = [:couldnt_connect, :couldnt_resolve_host, :operation_timedout, :got_nothing,
+                          :recv_error, :send_error, :ssl_connect_error, :partial_file].freeze
+
+  def retriable_download_failure?(res)
+    code = res.respond_to?(:code) ? res.code.to_i : 0
+    return true if code >= 500 || code == 408 || code == 429
+    curl = res.respond_to?(:return_code) ? res.return_code : nil
+    code == 0 && NO_ANSWER_CURL_CODES.include?(curl)
+  end
+
   # New picture data starts over: a stale failure count must not hold back its upload.
   def clear_upload_failure
     UPLOAD_FAILURE_KEYS.each { |key| self.settings.delete(key) }
+    self.upload_retry_at = nil if has_attribute?(:upload_retry_at)
+  end
+
+  # A record whose upload failed keeps its copy in data with the failure marker. When an update gives it a web
+  # address instead (process_params, while url is nil), that copy is the picture or sound being replaced: drop it
+  # with the marker, so retry_upload! never uploads it over the new choice. A failure of the new address marks
+  # the record again with its own copy, if one is kept.
+  def drop_replaced_failed_copy
+    return unless self.settings && self.settings['upload_failed_at']
+    self.data = nil if respond_to?(:data=)
+    self.settings['data_uri'] = nil
+    self.settings['errored_pending_url'] = nil
+    clear_upload_failure
   end
 
   def convert_image(path)
@@ -442,10 +690,15 @@ module Uploadable
         self.settings['errored_pending_url'] = nil
         return true
       end
-      return false
+      stand_in = shrunk_stand_in(file)
+      return false unless stand_in
+      body, width, height = stand_in
+      self.settings['width'] = width if width
+      self.settings['height'] = height if height
+      self.settings['stand_in'] = true # retry_upload_source tries the original first
+    else
+      body = file.read
     end
-
-    body = file.read
     return false if body.blank?
 
     ct = self.settings['content_type'].presence || 'application/octet-stream'
@@ -565,15 +818,25 @@ module Uploadable
   def verify_stored_s3_upload!(s3_url)
     return true unless file_type == 'images'
 
-    unless SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    svg_expected = SvgSanitizer.svg_content_type?(self.settings['content_type'])
+    unless svg_expected
       sample = fetch_uploaded_object_range(s3_url)
       if sample && !sample.empty?
         return true unless SvgSanitizer.looks_like_svg?(sample)
+        svg_expected = true
       end
     end
 
-    body = fetch_uploaded_object_body(s3_url)
-    return true if body.nil? || body.empty?
+    body, unread_reason = fetch_uploaded_object_body(s3_url)
+    if body.nil?
+      # A declared or sniffed SVG that cannot be sanitized is rejected, as the
+      # link and data-URI path rejects one over MAX_BYTES (upload_to_remote).
+      # Anything else is accepted as before: no read means no evidence of SVG.
+      return true unless svg_expected
+      record_upload_rejection(s3_url, "svg_verification_failed:#{unread_reason}")
+      return false
+    end
+    return true if body.empty?
     return true unless SvgSanitizer.looks_like_svg?(body)
 
     result = SvgSanitizer.sanitize(body)
@@ -591,20 +854,24 @@ module Uploadable
 
   def fetch_uploaded_object_range(s3_url)
     last_byte = SvgSanitizer::SNIFF_BYTES - 1
-    res = Typhoeus.get(s3_url, headers: { 'Range' => "bytes=0-#{last_byte}" })
+    # The uploads bucket blocks public reads: an unsigned GET 403s and the check reads nothing
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{last_byte}" })
     return nil unless res.code == 206 || res.code == 200
 
     res.body.to_s.b.byteslice(0, SvgSanitizer::SNIFF_BYTES)
   end
 
+  # Returns [body, nil], or [nil, reason] when the body cannot be sanitized.
+  # Reads at most MAX_BYTES + 1 bytes: uploads may be up to 200 MB
+  # (Uploader::CONTENT_LENGTH_RANGE) and this runs inside upload_success.
   def fetch_uploaded_object_body(s3_url)
-    res = Typhoeus.get(s3_url)
-    return nil unless res.success?
+    res = Typhoeus.get(Uploader.signed_internal_url(s3_url), headers: { 'Range' => "bytes=0-#{SvgSanitizer::MAX_BYTES}" })
+    return [nil, "unreadable_#{res.code}"] unless res.success?
 
     body = res.body.to_s
-    return nil if body.bytesize > SvgSanitizer::MAX_BYTES
+    return [nil, 'too_large'] if body.bytesize > SvgSanitizer::MAX_BYTES
 
-    body
+    [body, nil]
   end
 
   def replace_stored_upload_body!(bytes, content_type)
@@ -632,6 +899,12 @@ module Uploadable
     safe_reason = reason.to_s.gsub(/[\r\n]/, '')[0, 200]
     self.settings['errored_pending_url'] = safe_source unless safe_source == UPLOAD_FROM_STORED_DATA_URI
     self.settings['errored_pending_url'] ||= self.settings['data_uri']
+    # A rejection is permanent, unless this upload noted a failure that can pass (note_retriable_upload_failure):
+    # leave the retry index, so the hourly job stops trying it.
+    clear_upload_failure unless @retriable_failure_noted
+    # Sent to editors as upload_error (json_api/image.rb): 'too_large' (a file size the app can name) or
+    # 'too_large_no_size' (too many pixels, or an SVG over 5 MB), so the app says which.
+    self.settings['upload_rejection_reason'] = safe_reason if TOO_LARGE_REASONS.include?(safe_reason)
     Rails.logger.warn("Upload rejected for #{self.class.name} #{self.global_id}: #{safe_reason}")
     save(validate: false)
   rescue StandardError => e
@@ -642,7 +915,8 @@ module Uploadable
   alias_method :reject_svg_upload, :record_upload_rejection
 
   module ClassMethods
-    # Retries server-side uploads that failed and were kept embedded (url nil, data present).
+    # Retries server-side uploads that failed: those that kept a stored copy in data (url nil, or an outside
+    # address), and those that kept none, found by the upload_retry_at index (F6).
     # Runs on a worker (scheduler:dispatch only enqueues it): a candidate row holds the picture
     # in data and again in settings, so records are loaded one at a time. The attempt is counted
     # when it is scheduled, so a backed-up queue does not schedule a record twice and a raise
@@ -650,20 +924,14 @@ module Uploadable
     # minutes of slack keep an hourly run from skipping a whole hour.
     def retry_failed_uploads(limit: 500)
       scheduled = 0
-      ids = self.where(url: nil).where.not(data: nil).where(['updated_at > ?', 2.weeks.ago]).order(:id).pluck(:id)
+      recent = self.where(['updated_at > ?', 2.weeks.ago])
+      ids = recent.where.not(data: nil).pluck(:id)
+      ids |= recent.where.not(upload_retry_at: nil).pluck(:id) if self.column_names.include?('upload_retry_at')
+      ids = ids.sort
       ids.each do |id|
         break if scheduled >= limit
         record = self.find_by(id: id)
-        next unless record && record.url.nil? && record.settings && record.settings['upload_failed_at']
-        failures = record.settings['upload_failures'].to_i
-        next if failures >= UPLOAD_RETRY_LIMIT
-        last = [record.settings['upload_failed_at'].to_i, record.settings['upload_retry_at'].to_i].max
-        next if last > ((2 ** failures).hours - 5.minutes).ago.to_i
-        record.settings['upload_failures'] = failures + 1
-        record.settings['upload_retry_at'] = Time.now.to_i
-        record.save
-        record.schedule_for(:slow, :upload_to_remote, UPLOAD_FROM_STORED_DATA_URI)
-        scheduled += 1
+        scheduled += 1 if record && record.retry_upload!
       end
       scheduled
     end

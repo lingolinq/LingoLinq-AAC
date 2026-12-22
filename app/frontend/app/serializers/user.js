@@ -68,10 +68,13 @@ export default ApplicationSerializer.extend({
      * below adds a plain copy only for that local copy (`options.localCopy`). */
     supervisees: { serialize: false },
     coppa_parental_consent_pending: { serialize: false },
+    school_handoff_ai_blocked: { serialize: false },
     eu_under_16: { serialize: false },
     eu_ai_parental_consent_pending: { serialize: false },
     eu_ai_parental_consent_active: { serialize: false },
     eu_ai_parental_consent_parent_email: { serialize: false },
+    // Which protected symbol libraries the user may use (lib/json_api/user.rb, utils/symbol-access.js).
+    enabled_protected_sources: { serialize: false },
   },
   serialize(snapshot, options) {
     var json = this._super(snapshot, options);
@@ -93,11 +96,17 @@ export default ApplicationSerializer.extend({
       if (!(options && options.localCopy)) { json.preferences = listed_preferences(json.preferences, listed); }
     }
     // Response-only flags; never POST them (new records default DS.attr('boolean') to false).
-    delete json.coppa_parental_consent_pending;
-    delete json.eu_under_16;
-    delete json.eu_ai_parental_consent_pending;
-    delete json.eu_ai_parental_consent_active;
-    delete json.eu_ai_parental_consent_parent_email;
+    // The offline local copy is the whole record, so it keeps them (#1063): without them a record
+    // restored offline loses its consent state. A replay goes through a plain save, which drops
+    // them again here.
+    var keepForLocalCopy = !!(options && options.localCopy && snapshot.record && typeof snapshot.record.get === 'function');
+    RESPONSE_ONLY_KEYS.forEach(function(key) {
+      delete json[key];
+      if (keepForLocalCopy) {
+        var value = snapshot.record.get(key);
+        if (value !== undefined && value !== null) { json[key] = value; }
+      }
+    });
     // Prefer live record values so createRecord().save() always sends fields the server expects.
     var record = snapshot.record;
     if (record && typeof record.get === 'function') {
@@ -129,6 +138,19 @@ export default ApplicationSerializer.extend({
     return json;
   },
 });
+
+// State the server sends and never accepts back (lib/json_api/user.rb), also marked `serialize: false` in attrs
+// above: the consent flags, and the protected symbol libraries the user may use, which the offline copy must keep
+// or a LessonPix-only user restored offline loses LessonPix again.
+var RESPONSE_ONLY_KEYS = [
+  'coppa_parental_consent_pending',
+  'school_handoff_ai_blocked',
+  'eu_under_16',
+  'eu_ai_parental_consent_pending',
+  'eu_ai_parental_consent_active',
+  'eu_ai_parental_consent_parent_email',
+  'enabled_protected_sources'
+];
 
 /* A plain-data copy for storage: primitives, arrays and plain objects are kept; anything else
    (Ember objects and records, which can reach the Store and form cycles; functions) is left out,

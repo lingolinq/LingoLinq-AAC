@@ -114,10 +114,11 @@ class UserLink < ApplicationRecord
     list = []
     if record.is_a?(User)
       # TODO: sharding
-      list += self.where(user_id: record.id)
-      list += self.where(secondary_user_id: record.id)
+      list += self.where(user_id: record.id).order(:id)
+      list += self.where(secondary_user_id: record.id).order(:id)
     end
-    list += self.where(record_code: record_code)
+    # Each lookup oldest first: the database promises no order, and callers take the first match
+    list += self.where(record_code: record_code).order(:id)
     res = list.uniq.map do |link|
       {
         'user_id' => link.related_global_id(link.user_id),

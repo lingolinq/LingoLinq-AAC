@@ -1677,6 +1677,223 @@ describe LogSession, :type => :model do
         :record_code => Webhook.get_record_code(contact_note)
       })
     end
+
+    # The fallback contact names whoever wrote the earlier message. The reply's sender is
+    # a different person whenever someone answers a shared sentence or a note.
+    it "names the earlier message's author, not the person replying" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      res = LogSession.find_reply(utterance.global_id, supervisor, communicator)
+      expect(res[:contact]).to eq({
+        'id' => communicator.global_id,
+        'name' => communicator.user_name,
+        'image_url' => "/avatars/avatar-#{communicator.id % 10}.png"
+      })
+
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      res = LogSession.find_reply(note.global_id, communicator, supervisor)
+      expect(res[:contact]).to eq({
+        'id' => supervisor.global_id,
+        'name' => supervisor.user_name,
+        'image_url' => "/avatars/avatar-#{supervisor.id % 10}.png"
+      })
+    end
+
+    it "names the earlier author to a third person who supervises the log it is on" do
+      communicator = User.create
+      author = User.create
+      other_supervisor = User.create
+      User.link_supervisor_to_user(other_supervisor, communicator)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      res = LogSession.find_reply(note.global_id, communicator, other_supervisor.reload)
+      expect(res[:contact]['id']).to eq(author.global_id)
+      expect(res[:contact]['name']).to eq(author.user_name)
+    end
+
+    it "quotes nothing from a note the recipient could not read" do
+      sender = User.create
+      third_party = User.create
+      recipient = User.create
+      d = Device.create(user: third_party)
+      note = LogSession.create(log_type: 'note', user: sender, author: third_party, device: d, data: {'note' => {'text' => 'private'}})
+      res = LogSession.find_reply(note.global_id, sender, recipient)
+      expect(res[:message]).to eq(nil)
+      expect(res[:contact]).to eq(nil)
+      expect(res[:record_code]).to eq(Webhook.get_record_code(note))
+    end
+
+    it "still sends a reply whose earlier note the recipient could not read, without quoting it" do
+      sender = User.create
+      third_party = User.create
+      recipient = User.create
+      Device.create(user: sender)
+      d = Device.create(user: third_party)
+      note = LogSession.create(log_type: 'note', user: sender, author: third_party, device: d, data: {'note' => {'text' => 'private'}})
+      session = LogSession.message({recipient: recipient, sender: sender, sender_id: sender.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['text']).to eq('hello')
+      expect(session.data['note']['prior']).to eq(nil)
+      expect(session.data['note']['prior_contact']).to eq(nil)
+    end
+
+    it "does not copy a private note into the recipient's inbox when the sender may not read it" do
+      # (see also the modeling-only supporter case below)
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      author = User.create
+      Device.create(user: supervisor)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'private'}})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: supervisor.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+      expect(session.data['note']['prior_contact']).to eq(nil)
+    end
+
+    it "keeps the quote of a sentence shared with the supervisor who replies, even when the communicator logs privately" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [supervisor.global_id]})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: supervisor.global_id, notify: 'user_only', message: 'here you go', reply_id: utterance.global_id})
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
+    end
+
+    it "does not treat a contact's owner as the author of a note that contact wrote" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      owner = User.create
+      owner.process({'offline_actions' => [{'action' => 'add_contact', 'value' => {'name' => 'Test Mom', 'contact' => 'mom@example.com'}}]})
+      contact_id = "#{owner.global_id}x#{owner.settings['contacts'][0]['hash']}"
+      User.link_supervisor_to_user(owner, communicator)
+      d = Device.create(user: owner)
+      note = LogSession.create(log_type: 'note', user: communicator, author: owner, device: d, data: {'author_contact' => {'id' => contact_id, 'name' => 'Test Mom'}, 'note' => {'text' => 'from mom'}})
+      # The owner may not read the private log, and did not write the note themselves.
+      res = LogSession.find_reply(note.global_id, communicator, owner.reload)
+      expect(res[:message]).to eq(nil)
+      expect(res[:contact]).to eq(nil)
+      # The contact still sees their own words.
+      res = LogSession.find_reply(note.global_id, communicator, owner, contact_id)
+      expect(res[:message]).to eq('from mom')
+    end
+
+    it "does not let a supervisor signed in by modeling password (valet mode) quote a note into the inbox" do
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      author = User.create
+      Device.create(user: supervisor)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'not for valet'}})
+      valet = supervisor.reload
+      valet.assert_valet_mode!
+      expect(valet.supervised_user_ids).to include(communicator.global_id)
+      expect(communicator.reload.allows?(valet, 'model')).to eq(false)
+      session = LogSession.message({recipient: communicator, sender: valet, sender_id: valet.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+    end
+
+    it "does not let a valet session quote a note its own account wrote into the inbox" do
+      communicator = User.create
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, communicator)
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'written before'}})
+      valet = supervisor.reload
+      valet.assert_valet_mode!
+      session = LogSession.message({recipient: communicator, sender: valet, sender_id: valet.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+      # The same account signed in normally keeps the quote.
+      normal = User.find(supervisor.id)
+      session = LogSession.message({recipient: communicator, sender: normal, sender_id: normal.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session.data['note']['prior']).to eq('written before')
+    end
+
+    it "does not let a modeling-only supporter copy a private note into the inbox full supervisors read" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      modeler = User.create
+      User.link_supervisor_to_user(modeler, communicator, nil, 'modeling_only')
+      author = User.create
+      Device.create(user: modeler)
+      d = Device.create(user: author)
+      note = LogSession.create(log_type: 'note', user: communicator, author: author, device: d, data: {'note' => {'text' => 'private'}})
+      expect(communicator.reload.allows?(modeler.reload, 'supervise')).to eq(false)
+      session = LogSession.message({recipient: communicator, sender: modeler, sender_id: modeler.global_id, notify: 'user_only', message: 'hello', reply_id: note.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq(nil)
+    end
+
+    it "keeps the quote when a supervisor's contact replies to a sentence shared with that contact" do
+      communicator = User.create
+      communicator.settings['preferences']['private_logging'] = true
+      communicator.save
+      supervisor = User.create
+      supervisor.process({'offline_actions' => [{'action' => 'add_contact', 'value' => {'name' => 'Test Mom', 'contact' => 'mom@example.com'}}]})
+      contact_id = "#{supervisor.global_id}x#{supervisor.settings['contacts'][0]['hash']}"
+      User.link_supervisor_to_user(supervisor, communicator)
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice', 'share_user_ids' => [contact_id]})
+      session = LogSession.message({recipient: communicator.reload, sender: supervisor.reload, sender_id: contact_id, notify: 'user_only', message: 'on my way', reply_id: utterance.global_id})
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['author_contact']['name']).to eq('Test Mom')
+    end
+
+    it "leaves the earlier author out when that account was erased" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      note = LogSession.create(log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'time for lunch'}})
+      note.update_columns(author_id: nil) # what Flusher does when the author is erased
+      # The log's owner may see who wrote it, so only the missing author leaves the contact out.
+      res = LogSession.find_reply(note.global_id, communicator, communicator)
+      expect(res[:message]).to eq('time for lunch')
+      expect(res[:contact]).to eq(nil)
+    end
+
+    it "does not reply to a record that is not a note or a shared sentence" do
+      u = User.create
+      badge = UserBadge.create(user: u)
+      expect(LogSession.find_reply(Webhook.get_record_code(badge), u, u)).to eq(nil)
+    end
+
+    it "finds the shared sentence, not a note with the same database id" do
+      communicator = User.create
+      supervisor = User.create
+      d = Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      LogSession.where(id: utterance.id).delete_all
+      LogSession.create(id: utterance.id, log_type: 'note', user: communicator, author: supervisor, device: d, data: {'note' => {'text' => 'not this one'}})
+      res = LogSession.find_reply(utterance.global_id, supervisor, communicator)
+      expect(res[:message]).to eq('want juice')
+      expect(res[:record_code]).to eq(Webhook.get_record_code(utterance))
+    end
+
+    it "saves the earlier author on a reply to a shared sentence" do
+      communicator = User.create
+      supervisor = User.create
+      Device.create(user: supervisor)
+      utterance = Utterance.create(user: communicator, data: {'sentence' => 'want juice'})
+      session = LogSession.message({recipient: communicator, sender: supervisor, sender_id: supervisor.global_id, notify: 'user_only', message: 'here you go', reply_id: utterance.global_id})
+      expect(session).to be_a(LogSession)
+      expect(session.data['note']['prior']).to eq('want juice')
+      expect(session.data['note']['prior_contact']['id']).to eq(communicator.global_id)
+      expect(session.data['note']['prior_contact']['name']).to eq(communicator.user_name)
+    end
   end
 
   describe "process_as_follow_on" do
@@ -4681,5 +4898,171 @@ describe LogSession, :type => :model do
 
       expect(s.needs_remote_push).to eq(false)
     end
+  end
+end
+
+describe LogSession, "when a stored log's download fails" do
+  # Production storage: spec_helper's own before hook resets it to nil for every example, so set it here.
+  before(:each) do
+    @prior_remote = ENV['REMOTE_EXTRA_DATA']
+    ENV['REMOTE_EXTRA_DATA'] = '1'
+    @store = {}
+    @fail_gets = false
+    @gets = 0
+    allow(Uploader).to receive(:remote_upload) { |path, local, *_| @store[path] = File.read(local); {path: path, uploaded: true} }
+    allow(Uploader).to receive(:signed_internal_url) { |u| u }
+    allow(Uploader).to receive(:remote_remove_later)
+    allow(Uploader).to receive(:remote_remove)
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      @gets += 1
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      @fail_gets ? OpenStruct.new(body: '', code: 0) : OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+  end
+  after(:each) { ENV['REMOTE_EXTRA_DATA'] = @prior_remote }
+
+  def word(label, ts, user)
+    {'type' => 'button', 'button' => {'label' => label, 'board' => {'id' => '1_1'}}, 'timestamp' => ts, 'user_id' => user.global_id}
+  end
+
+  # A session of 8 events, stored in S3 only.
+  def stored_log
+    u = User.create
+    d = Device.create(user: u)
+    now = Time.now.to_i
+    s = LogSession.process_new({'events' => (1..8).map { |i| word("word#{i}", now - 600 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    s.detach_extra_data(true)
+    s = LogSession.find(s.id)
+    expect(s.data['events']).to eq(nil)
+    [u, d, s]
+  end
+
+  def stored_labels(log)
+    log = LogSession.find(log.id)
+    log.assert_extra_data
+    (log.data['events'] || []).map { |e| e['button']['label'] }.sort
+  end
+
+  def append_while_downloads_fail(u, d, log)
+    @fail_gets = true
+    begin
+      log.process({'events' => [word('new', Time.now.to_i, u)]}, {:user => u, :author => u, :device => d})
+      log.detach_extra_data(true)
+    rescue LogSession::ExtraDataUnavailable
+    end
+    @fail_gets = false
+  end
+
+  it "keeps every stored event when an append cannot download the log (no job stash left)" do
+    u, d, log = stored_log
+    JobStash.where(log_session_id: log.id).delete_all
+    append_while_downloads_fail(u, d, log)
+    expect(stored_labels(log)).to eq((1..8).map { |i| "word#{i}" }.sort)
+  end
+
+  it "keeps every stored event when an append cannot download the log (job stash kept)" do
+    u, d, log = stored_log
+    append_while_downloads_fail(u, d, log)
+    expect(stored_labels(log)).to include('word1')
+  end
+
+  it "tries the download twice in a background job and logs the failure" do
+    u, d, log = stored_log
+    @fail_gets = true
+    @gets = 0
+    allow(Worker).to receive(:current_speed).and_return(:slow)
+    expect(Rails.logger).to receive(:warn).with(/download failed/).twice
+    log.assert_extra_data
+    expect(@gets).to eq(2)
+    expect(log.extra_data_load_failed?).to eq(true)
+  end
+
+  it "tries the download once in a web request, so a slow S3 does not lengthen it" do
+    u, d, log = stored_log
+    @fail_gets = true
+    @gets = 0
+    # No job is running in a web request (BoyBand sets current_speed only inside perform_at).
+    allow(Worker).to receive(:current_speed).and_return(nil)
+    log.assert_extra_data
+    expect(@gets).to eq(1)
+    expect(log.extra_data_load_failed?).to eq(true)
+  end
+
+  # Two stored sessions close enough in time to merge, for one person on one device.
+  def two_stored_logs
+    u = User.create
+    d = Device.create(user: u)
+    now = Time.now.to_i
+    a = LogSession.process_new({'events' => (1..6).map { |i| word("a#{i}", now - 900 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    b = LogSession.process_new({'events' => (1..6).map { |i| word("b#{i}", now - 800 + i, u) }}, {:user => u, :author => u, :device => d, :ip_address => '1.2.3.4'})
+    [a, b].each { |l| l.detach_extra_data(true) }
+    a, b = LogSession.find(a.id), LogSession.find(b.id)
+    expect(a.id).to be < b.id
+    [a, b]
+  end
+
+  # Only the given log's downloads fail; check_for_merger runs on the older log (it merges the newer into it). The
+  # job stashes that could restore events are gone (as after JobStash's 2-week flush), and queued uploads run.
+  def merge_while_failing(a, b, failing)
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      url.to_s.include?("/LogSession/#{failing.global_id}/") ? OpenStruct.new(body: '', code: 0) : OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+    JobStash.where(log_session_id: [a.id, b.id]).delete_all
+    a.check_for_merger(true)
+    Worker.process_queues
+    allow(Typhoeus).to receive(:get) do |url, *_|
+      k = @store.keys.detect { |kk| url.to_s.end_with?(kk) }
+      OpenStruct.new(body: (k ? @store[k] : ''))
+    end
+  end
+
+  # Outcome check: without the guard nothing is lost either today, because the events to move are picked by the
+  # user id of the log's own events (none when it failed to download). The guard keeps it so if that changes.
+  it "does not merge into a log that cannot be downloaded" do
+    a, b = two_stored_logs
+    merge_while_failing(a, b, a)
+    expect(stored_labels(a)).to eq((1..6).map { |i| "a#{i}" }.sort)
+    expect(stored_labels(b)).to eq((1..6).map { |i| "b#{i}" }.sort)
+  end
+
+  it "skips a merger that cannot be downloaded" do
+    a, b = two_stored_logs
+    merge_while_failing(a, b, b)
+    expect(LogSession.find_by(id: b.id)).to_not eq(nil)
+    expect(stored_labels(a)).to eq((1..6).map { |i| "a#{i}" }.sort)
+    expect(stored_labels(b)).to eq((1..6).map { |i| "b#{i}" }.sort)
+  end
+
+  it "merges the two logs when both download (setup check)" do
+    a, b = two_stored_logs
+    a.check_for_merger(true)
+    expect(stored_labels(a)).to include('a1', 'b1')
+  end
+
+  it "stops scheduling retries of a delayed push after six" do
+    stash = JobStash.create(data: {'params' => {'events' => []}, 'non_user_params' => {}})
+    expect(Rails.logger).to receive(:error).with(/not processed after 6 retries/).once
+    7.times { LogSession.retry_delayed_follow_on_later(JobStash.find(stash.id), LogSession::ExtraDataUnavailable.new('x')) }
+    expect(JobStash.find(stash.id).data['load_retries']).to eq(6)
+    expect(RemoteAction.where(action: 'retry_log_follow_on', path: stash.global_id).count).to eq(6)
+  end
+
+  it "keeps a delayed push's input and tries it again later when the log cannot be downloaded" do
+    u, d, log = stored_log
+    log.update_column(:ended_at, 5.minutes.ago)
+    stash = JobStash.create(data: {'params' => {'events' => [word('new', Time.now.to_i, u)]}, 'non_user_params' => {'user_id' => u.global_id, 'author_id' => u.global_id, 'device_id' => d.global_id}})
+    @fail_gets = true
+    LogSession.process_delayed_follow_on(stash.global_id, nil)
+    @fail_gets = false
+    expect(JobStash.find_by(id: stash.id)).to_not eq(nil)
+    ra = RemoteAction.find_by(action: 'retry_log_follow_on', path: stash.global_id)
+    expect(ra).to_not eq(nil)
+    expect(stored_labels(log)).to eq((1..8).map { |i| "word#{i}" }.sort)
+    ra.update(act_at: 1.minute.ago)
+    RemoteAction.process_all
+    Worker.process_queues
+    expect(stored_labels(log)).to include('new', 'word1')
+    expect(JobStash.find_by(id: stash.id)).to eq(nil)
   end
 end

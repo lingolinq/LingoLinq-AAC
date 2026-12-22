@@ -54,7 +54,7 @@ export default Component.extend({
   showBetaFeedbackDrawerTab: computed(
     'isAuthenticated',
     'application.showBetaFeedbackDrawer',
-    'application.on_board_detail',
+    'application.hide_beta_feedback_on_boards',
     'appState.speak_mode',
     'appState.edit_mode',
     'appState.currentBoardState.id',
@@ -71,7 +71,7 @@ export default Component.extend({
       // there); without an explicit board-detail check the navbar tab would
       // wrongly show at the top. application.hbs renders the bottom-center
       // --speak drawer tab on board-detail, so suppress the navbar tab here.
-      if(this.get('application.on_board_detail')) { return false; }
+      if(this.get('application.hide_beta_feedback_on_boards')) { return false; }
       return this.get('isAuthenticated') &&
         this.get('application.showBetaFeedbackDrawer') &&
         ((!this.appState.get('speak_mode') && !this.appState.get('edit_mode')) || !this.appState.get('currentBoardState.id'));

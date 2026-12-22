@@ -222,7 +222,8 @@ module('Unit | Component | copy-board hierarchy picker', function(hooks) {
       await settled();
 
       assert.true(component.get('show_linked_copy_hint'), 'linked-boards hint stays visible when set-as-home is checked');
-      assert.true(component.get('show_copy_hierarchy'), 'board picker stays visible when set-as-home is checked');
+      // Changed with Traci's approval (2026-12-05, #1102): a home copy copies the whole set, so its board choice is hidden.
+      assert.false(component.get('show_copy_hierarchy'), 'board picker is hidden when set-as-home is checked');
       assert.false(component.get('copy_full_set_disabled'), 'full-set copy stays enabled while the picker is collapsed');
 
       component.send('tweakBoard', 'keep_links');

@@ -15,6 +15,14 @@ import { setupTest } from '../../helpers';
  * gives the home page the away default. None throws or fails a build. */
 module('Unit | Component | account-rail collapse', function(hooks) {
   setupTest(hooks);
+  // Destroyed after each test: its init adds document listeners that only willDestroy removes, and an object made
+  // with factoryFor().create() is not destroyed with the owner, so they stayed attached and fired in later tests
+  // (late-work probe, PR #1420). Registered after setupTest, so it runs before the owner's teardown.
+  var created = [];
+  hooks.afterEach(function() {
+    created.forEach(function(o) { o.destroy(); });
+    created = [];
+  });
 
   function rail(context, routeName, stashed, wide) {
     var store = Object.assign({}, stashed);
@@ -29,6 +37,7 @@ module('Unit | Component | account-rail collapse', function(hooks) {
     context.owner.unregister('service:app-state');
     context.owner.register('service:app-state', Service.extend({}));
     var component = context.owner.factoryFor('component:account-rail').create();
+    created.push(component);
     component.set('wideScreen', !!wide);
     return { component: component, writes: writes };
   }

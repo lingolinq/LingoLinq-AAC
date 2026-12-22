@@ -1,0 +1,37 @@
+<ModalDialog @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}} @labelledBy="copy-progress-details-title">
+  <div class="modal-header md-modal-header">
+    <button type="button" class="la-modal-close" {{on "click" this.onClose}} aria-label={{t "Close" key="close"}}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <h3 class="md-modal-title" id="copy-progress-details-title">{{t "Copying Board" key="copying_board_title"}}</h3>
+  </div>
+  <div class="modal-body md-modal-body">
+    {{#if this.copy_progress.is_copying}}
+      <p class="md-copying-board-loading__label">{{t "Copying the board <strong>%{board_key}</strong>, this could take a few minutes..." key="copying_the_board" board_key=this.copy_progress.board_key}}</p>
+      <div class="ll-copy-meter {{if this.copy_progress.percent 'll-copy-meter--determinate'}}"
+           role="progressbar" aria-valuemin="0" aria-valuemax="100"
+           aria-valuenow={{this.copy_progress.percent}}
+           aria-valuetext={{if this.copy_progress.percent (concat this.copy_progress.percent "%") (t "Copying, progress not yet measurable" key="copy_progress_indeterminate")}}>
+        <div class="ll-copy-meter__fill" style={{safe-style (concat "width:" (or this.copy_progress.percent 0) "%")}}></div>
+      </div>
+      {{#if this.copy_progress.percent}}
+        <p class="ll-copy-meter__value">{{this.copy_progress.percent}}%</p>
+      {{/if}}
+      {{#if this.status_text}}
+        <p class="ll-copy-meter__status" role="status">{{this.status_text}}</p>
+      {{/if}}
+    {{else if this.copy_progress.status}}
+      <p class="md-modal-message" role="status">{{this.copy_progress.message}}</p>
+    {{else}}
+      <p class="md-modal-message">{{t "No copy is running." key="copy_progress_none"}}</p>
+    {{/if}}
+  </div>
+  <div class="modal-footer md-modal-footer">
+    {{#if this.copy_progress.copy}}
+      <button type="button" class="btn md-modal-btn md-modal-btn--cancel" {{on "click" this.onClose}}>{{t "Close" key="close"}}</button>
+      <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" this.onOpen}}>{{t "Open Board" key="open_board"}}</button>
+    {{else}}
+      <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" this.onClose}}>{{t "Keep working" key="copy_progress_keep_working"}}</button>
+    {{/if}}
+  </div>
+</ModalDialog>

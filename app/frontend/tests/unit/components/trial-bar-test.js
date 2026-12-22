@@ -273,4 +273,31 @@ module('Unit | Component | trial-bar', function(hooks) {
     await using;
     assert.deepEqual(t.calls.stash.root_board_state, { id: '1_99', key: 'example/core-60' }, 'their own copy');
   });
+
+  // P11 round 3 (docs/task-management/2026-12-13_start-talking-at-once.md): "Use this board" for yourself marks the
+  // home board as temporary until the copy lands, so a later app load can resume the copy (F1); adopting clears it.
+  test('the tried board is marked as a temporary home until the copy lands', async function(assert) {
+    var finish;
+    var t = setup(this, { copyPending: function(f) { finish = f; } });
+    var using = t.component.use();
+    await new Promise(function(r) { setTimeout(r, 0); });
+    assert.deepEqual(t.calls.stash.temporary_home, { user_id: '1_3', id: '1_60', key: 'lingolinq/core-60' }, 'marked for this person');
+    finish();
+    await using;
+    assert.strictEqual(t.calls.stash.temporary_home, null, 'cleared when the copy is adopted');
+  });
+
+  // F7: in a speak-as session the Speak Mode home belongs to the other person, so the landed copy leaves it alone.
+  test('speaking as someone else, the landed copy leaves the Speak Mode home alone', async function(assert) {
+    var finish;
+    var t = setup(this, { copyPending: function(f) { finish = f; } });
+    var using = t.component.use();
+    await new Promise(function(r) { setTimeout(r, 0); });
+    t.calls.stash.root_board_state = { id: '1_60', key: 'lingolinq/core-60' };
+    t.appState.set('speak_mode', true);
+    t.appState.set('speakModeUser', EmberObject.create({ id: '1_7', user_name: 'aiden_parker' }));
+    finish();
+    await using;
+    assert.deepEqual(t.calls.stash.root_board_state, { id: '1_60', key: 'lingolinq/core-60' }, 'unchanged');
+  });
 });

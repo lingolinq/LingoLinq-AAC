@@ -33,11 +33,15 @@ gem 'matrix'
 
 # CVE-2026-54904/54905/54906; bundler-audit minimum
 gem 'concurrent-ruby', '>= 1.3.7'
-# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc; bundler-audit minimum (transitive via actioncable)
-gem 'websocket-driver', '>= 0.9.0'
+# CVE-2026-54463/54464/54465, GHSA-2x63-gw47-w4mm, GHSA-pf93-24xc-xgxc, GHSA-q3c8-h5pg-2836, GHSA-xr87-hm5c-qpwp; bundler-audit minimum (transitive via actioncable)
+gem 'websocket-driver', '>= 0.9.2'
 # GHSA-4w5q-wg7v-w6gp, GHSA-9f42-57jx-vpp3, GHSA-j82w-28jv-3pmj, GHSA-qq38-m9mg-xjj5,
-# GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j; bundler-audit minimum (transitive via signet)
-gem 'addressable', '>= 2.9.1', require: false
+# GHSA-8gmh-2hhj-2hv9, GHSA-539f-xcgw-2gjg, GHSA-9crm-g4mf-wc5j,
+# GHSA-q5vw-6v74-fg2g, GHSA-jrfq-gw62-2f3j, GHSA-xfg6-27c4-wr4r, GHSA-grhv-8jgq-r74x,
+# GHSA-xj9m-f88p-5j38, GHSA-h78h-gj97-g737, GHSA-fccw-gx6q-mh6c, GHSA-x378-rg7m-2c49,
+# GHSA-cwmp-x65r-27fv, GHSA-c7j3-jq7p-v3pr, GHSA-qg8x-qm93-fw27, GHSA-v6hg-69pc-4f3f,
+# GHSA-qrq6-rcpx-pmm6, GHSA-mrrj-5mhw-rcf2; bundler-audit minimum (transitive via signet)
+gem 'addressable', '>= 2.10.0', require: false
 
 # Rails 7.2 with Ruby 3.4 support (Phase 3: final upgrade)
 # 7.2.3.1+ addresses Active Storage proxy DoS (GHSA-p9fm-f462-ggrg / CVE-2026-33658)
@@ -48,8 +52,12 @@ gem 'json', '>= 2.19.2'
 # oj is a faster JSON parser/generator (5-10x faster than stdlib json).
 # Used via Oj.mimic_JSON in config/initializers/oj.rb to transparently
 # replace the JSON module across the app, including Rails internals.
-# CVE-2026-54500/54502/54592; bundler-audit minimum
-gem 'oj', '>= 3.17.3'
+# CVE-2026-54500/54502/54592; CVE-2026-133859 / GHSA-7cgx-8vc6-8c3w (mutex deadlock) needs >= 3.17.7;
+# bundler-audit minimum
+gem 'oj', '>= 3.17.7'
+# OpenStruct is used across app/ and lib/ (lib/safe_http.rb requires it). oj loaded it until 3.17.8, and
+# ostruct leaves Ruby's default gems in a later Ruby, so declare it here for production.
+gem 'ostruct', '>= 0.6.3'
 # GHSA-46fp-8f5p-pf2m + GHSA-5qhf-9phg-95m2 + GHSA-8whx-365g-h9vv + GHSA-9wjq-cp2p-hrgf
 # (allowed_uri? javascript: bypasses via char refs; SVG href local-reference bypass); ensure >= 2.25.2.
 # GHSA-345x-3rq2-jfrm, GHSA-h6v6-rg66-fqj4, GHSA-jcff-cj73-4w4f, GHSA-m3x9-938q-5767, GHSA-mf2j-8f84-cc9q,
@@ -63,8 +71,9 @@ gem 'rails-html-sanitizer', '>= 1.7.2'
 gem 'nokogiri', '>= 1.19.5'
 # GHSA-6jxj-px6v-747w et al.; GHSA-pq4g-8rxf-4g29 (bad-URL tokenization, CSS sanitizer bypass) needs >= 1.0.8.
 # bundler-audit minimum. crass is required by loofah and sanitize, both direct dependencies
-# (rails-html-sanitizer also pulls in loofah).
-gem 'crass', '>= 1.0.8'
+# (rails-html-sanitizer also pulls in loofah). GHSA-cpc4-vxpc-8mf7 + GHSA-r354-rvfx-wqvc (CSS sanitizer
+# bypasses via token handling) need >= 1.0.10.
+gem 'crass', '>= 1.0.10'
 # ERB @_init deserialization guard bypass (def_module/def_method/def_class); pulled transitively, pin patched 6.x
 gem 'erb', '>= 6.0.4'
 gem 'pg', '~> 1.5'
@@ -98,7 +107,8 @@ gem 'obf'
 # callers. What still runs through rubyzip is OBF::Utils.load_zip (Zip::File.open(path))
 # and Zipper's glob/entries/get_input_stream, all unchanged in 3.x.
 # 2.x is unpatchable for CVE-2026-85396 (path traversal, High); the fix is 3.4.0+ only.
-gem 'rubyzip', '>= 3.4'
+# GHSA-52ff-mjh2-chm5, GHSA-8r6w-687c-6m4x (>= 3.7.1), GHSA-fmhr-2h97-2qjq (>= 3.9.0); bundler-audit minimum
+gem 'rubyzip', '>= 3.9.0'
 gem 'zip_kit', '~> 6.3'
 gem 'accessible-books'
 gem 'sentry-ruby'
@@ -106,7 +116,8 @@ gem 'sentry-rails'
 gem 'stripe'
 # Rack 3.x for Sinatra 4 CVE fixes (CVE-2024-21510, CVE-2025-61921)
 # GHSA-5v64-555j-wjxm, GHSA-2j8w-xcrc-x985, GHSA-wvg4-6p58-3gh3, GHSA-p8x9-v4hv-2w4g; bundler-audit minimum
-gem 'rack', '>= 3.2.8'
+# GHSA-frgv-948x-h96g, GHSA-r243-pfwh-7rpx, GHSA-58mf-c3jj-277p
+gem 'rack', '>= 3.2.9'
 gem 'rack-attack'
 gem 'rack-timeout'
 gem 'pg_search'
@@ -120,6 +131,8 @@ gem 'rotp'
 gem 'googleauth', '~> 1.11'
 # CVE-2026-54297; bundler-audit minimum (transitive via googleauth, stripe, etc.)
 gem 'faraday', '>= 2.14.3'
+# GHSA-gp6v-qjfx-hrxc; bundler-audit minimum (transitive via googleauth, signet)
+gem 'jwt', '>= 3.3.1', require: false
 
 gem 'clowne', '~> 1.4' # Declarative model cloning DSL for board copy optimization
 
@@ -127,8 +140,11 @@ gem 'sinatra', '~> 4.2', '>= 4.2.2' # >= 4.2.2 pins rack-protection 4.2.2, clear
 # GHSA-wgw9-qhqg-8hv5 (CSS nesting bypasses the property and protocol allowlists in <style>,
 # which Processable#process_html allows through Sanitize::Config::RELAXED); ensure >= 7.0.1.
 # GHSA-599p-54q3-ff89 and GHSA-mg79-gw37-jxx7 (both custom-config only; DEFAULT and RELAXED,
-# the configs Processable uses, are not affected) are fixed in 7.0.2, the bundler-audit minimum.
-gem 'sanitize', '>= 7.0.2'
+# the configs Processable uses, are not affected) are fixed in 7.0.2. GHSA-c48c-gjq9-vcq5 (var() and
+# image-set() bypass the CSS URL protocol allowlist), GHSA-gvjx-gg7f-4rjq (allowlists bypassed when
+# sanitized CSS is reserialized) and GHSA-v33q-c83g-g2f2 (Sanitize#node! can leave unsanitized
+# content) need >= 7.0.4, the bundler-audit minimum.
+gem 'sanitize', '>= 7.0.4'
 gem 'anthropic', '~> 1.36'
 gem 'ruby-openai', '~> 7.0'  # Used for Gemini fallback (OpenAI-compatible endpoint)
 
