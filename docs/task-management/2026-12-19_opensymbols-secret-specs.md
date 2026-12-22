@@ -59,8 +59,8 @@ matches CI (no secret).
 
 ## Local setup note
 
-`Gemfile.lock` at this branch's base needs jwt 3.3.1; run `bundle install` before running specs
-locally if the bundle predates it.
+Recent develop bumps gems (jwt 3.3.1, rubyzip 3.9.0); run `bundle install` before running specs
+locally if the bundle predates them.
 
 ## Not done (out of scope)
 
