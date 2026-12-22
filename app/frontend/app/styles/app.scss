@@ -72923,7 +72923,7 @@ span.md-board-detail-modeling-btn--badge {
   transform: translateY(-1px);
   box-shadow: 0 4px 14px rgba($brand-charcoal-blue, 0.35);
 }
-.md-board-detail-grid--hidden {
+.md-board-detail-grid--hidden { /* Also the Basic board while it saves (controllers/board/index.js display_class): keep this selector bare. */
   display: none !important;
 }
 /* Full-grid "Saving Changes..." overlay shown while the board-detail save

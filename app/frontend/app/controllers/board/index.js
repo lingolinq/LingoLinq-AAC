@@ -1300,7 +1300,7 @@ export default Controller.extend(prefClasses, {
   display_class: computed(
     'stashes.all_buttons_enabled',
     'stashes.current_mode',
-    'paint_mode',
+    'paint_mode', 'board_saving',
     'appState.edit_mode',
     'border_style',
     'text_style',
@@ -1317,7 +1317,7 @@ export default Controller.extend(prefClasses, {
     'high_contrast_class',
     'symbol_background_class',
     function() {
-      var res = "board advanced_selection ";
+      var res = "board advanced_selection "; if(this.get('board_saving')) { res = res + "md-board-detail-grid--hidden "; } // as Modern while saving: hides the grid and takes its keyboard-reachable buttons out of the tab order (start_basic_save)
       if(this.appState.get('edit_mode')) {
         res = res + "edit ";
       }

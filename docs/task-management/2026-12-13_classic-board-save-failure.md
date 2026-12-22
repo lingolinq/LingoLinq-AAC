@@ -215,3 +215,49 @@ closing brace):
 - Full frontend suite, 2026-12-19, Mac awake (`caffeinate`, lid open), repo `testem.js`, no filter, at `50199f868`:
   with the fix 6374 tests, 6332 pass, 37 skip, 0 fail; clean develop (detached worktree, same commit) 6368 tests,
   6326 pass, 37 skip, 0 fail. The difference is the 6 new tests. No regression.
+
+## Review round 3 (local adversary review, 2 slices), 2026-12-19
+
+Local substitute (`/adversary-review-local`), not the canonical `/adversary-review`. No Critical or High.
+
+1. Medium, CONFIRMED, both reviewers independently: while a Basic save is out the page is still in edit mode and
+   the keyboard still reaches the rest of the editor. Unguarded: toolbar `modifyGrid`, `paint`, `noPaint`,
+   `openButtonStash`, `preview_levels`, `shift_level`, `suggestions` (`templates/application.hbs:814-960`), and the
+   board's own buttons, which are `tabindex="0"` links in edit mode (`templates/board/index.hbs:131`) leading to
+   `buttonSelect` (`controllers/board/index.js:1678`, opens Button Settings), `buttonPaint`, `clear_button`,
+   `stash_button`, `button_event`. A change made then is lost silently on success: `finish_basic_save` leaves edit
+   mode, then `editManager.process_for_displaying` rebuilds the grid from the saved board
+   (`utils/edit_manager.js:2012`). See "Round 3 finding 1: need, decision, fix" below.
+2. Low, PLAUSIBLE: if `board.find_content_locally()` never settles, the overlay never clears
+   (`controllers/board/index.js:377-383`). The documented pending-forever case (`utils/extras.js:564-569`) is the
+   database open at app start, which stops the app loading at all, so it cannot strand a save. Not fixed; follow-up.
+3. Low, PLAUSIBLE: in `board_layout_mode` (setup flow) `willTransition` lets navigation through during a save, so
+   the overlay can show on the next board until the old save settles (bounded by the request timeout). Not fixed.
+4. Low, CONFIRMED: no test fails if the copy-on-save clear or the try/catch in `start_basic_save` is removed.
+5. Low: focus drops to the page when the focused Save is disabled; on failure it is not returned. Modern does the
+   same. Pre-existing pattern: the overlay's live region is inserted already filled, so it may not be announced.
+
+## Round 3 finding 1: need, decision, fix (2026-12-21)
+
+Traci: fix it only if it is necessary, and only after an adversarial review of the need. A fresh reviewer, asked to
+refute the claim, returned OPTIONAL overall but split it, and each point was checked here:
+- Board buttons: NECESSARY. Enter or Space on a board button acts in edit mode (`utils/raw_events.js:496-502`, its
+  edit-mode return is commented out) and reaches `buttonSelect` (Button Settings) or `buttonPaint`. An edit made
+  during the save is lost silently on success. New with this branch: on develop the page had already left edit mode
+  at Save (`toggle_mode` before the request). Modern hides its grid while saving
+  (`components/board-detail-grid.hbs:3`, `md-board-detail-grid--hidden`, `styles/app.scss:72926`, display none).
+- Toolbar: NOT NECESSARY. Only `modifyGrid` and the Button Stash can lose data; `paint`, `noPaint`,
+  `preview_levels`, `shift_level` and `suggestions` change mode or view only. Modern has the same overlay-only
+  exposure for its toolbar. Follow-up, not fixed.
+
+Fix: `display_class` (`controllers/board/index.js:1300-1320`) adds `md-board-detail-grid--hidden` while
+`board_saving`, as Modern does; display none also takes the buttons out of the tab order on every browser (chosen over
+`inert`, which needs Chrome 102 or Safari 15.5). Both edits on existing lines; `.eslint-todo` gate new=0. Red test
+first ("board grid is hidden while a Save is out": failed with the grid shown during the save), green after.
+Checked: `computeHeight` measures the window and header, not the board; `label_fit.js` `applyClassic` skips
+zero-width labels while hidden and the class change refits on the next frame. A comment on the CSS rule names Basic
+as a second user (on the rule's own line).
+Review of the change (local adversary pass): no finding above Low. Low, not fixed: a failed save may lose the page's
+scroll position if the Classic edit page scrolls (it is sized to the window, so normally not).
+Full frontend suite with the grid-hiding change (2026-12-21, Mac awake, repo `testem.js`, on `3417d79c4`): 6378 tests,
+6336 pass, 37 skip, 0 fail. The CSS comment was added after that build; it is a comment only.

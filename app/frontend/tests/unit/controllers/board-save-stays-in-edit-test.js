@@ -191,3 +191,23 @@ module('Unit | Controller | application Basic toolbar waits for a Save', functio
     assert.deepEqual(run(this.owner, false), ['toggle', 'rollback', 'undo', 'redo', 'open edit-board-details']);
   });
 });
+
+/* While a Basic save is out the page is still in edit mode, and its board buttons are keyboard links (templates/board
+ * /index.hbs, tabindex 0; utils/raw_events.js acts on Enter and Space in edit mode too). An edit made then was lost
+ * when the save landed. Modern hides its grid while saving (components/board-detail-grid.hbs,
+ * md-board-detail-grid--hidden); Basic now does the same, which also takes the buttons out of the tab order. */
+module('Unit | Controller | board grid is hidden while a Save is out', function(hooks) {
+  setupTest(hooks);
+
+  test('the board carries the hidden class only while board_saving is set', function(assert) {
+    var appState = EmberObject.create({ edit_mode: true, currentUser: EmberObject.create({ preferences: {} }) });
+    var controller = this.owner.factoryFor('controller:board/index').create({ appState: appState });
+    var hidden = function() { return controller.get('display_class').split(' ').indexOf('md-board-detail-grid--hidden') !== -1; };
+    assert.false(hidden(), 'shown before Save');
+    controller.set('board_saving', true);
+    assert.true(hidden(), 'hidden while the save is out');
+    controller.set('board_saving', false);
+    assert.false(hidden(), 'shown again once the server answered');
+    controller.destroy();
+  });
+});
