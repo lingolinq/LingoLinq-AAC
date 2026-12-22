@@ -23,7 +23,18 @@
     ]
   },
   "_note_freshness_nudge": "The PreToolUse freshness nudge (.claude/hooks/freshness-nudge.sh) only adds a reminder to check current docs when an edit touches a version file, a workflow file or a model ID. It never sets permissionDecision and always exits 0, so it never blocks or approves anything. Test: scripts/tests/freshness-nudge-test.sh.",
+  "_note_session_start": "The SessionStart hook (.claude/hooks/session-start.sh) acts only in a Claude Code cloud session (CLAUDE_CODE_REMOTE=true). It starts PostgreSQL and Redis and restores the localhost. line in /etc/hosts, which a session started from the cached environment setup comes up without. It installs nothing, edits no repository file and always exits 0.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh\""
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",

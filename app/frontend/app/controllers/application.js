@@ -309,7 +309,7 @@ const ApplicationController = Controller.extend({
         var args = bound.concat(Array.prototype.slice.call(arguments));
         var evt = args[args.length - 1];
         if (evt && typeof evt.preventDefault === 'function' && (evt.type || evt.target)) {
-          args.pop();
+          stopHashLinkNavigation(evt); args.pop(); // an href="#" link does not follow "#": see utils/hash-link.js
         }
         _this.send.apply(_this, [actionName].concat(args));
       };
@@ -2630,7 +2630,8 @@ const ApplicationController = Controller.extend({
 import { set_word_prediction } from '../utils/word_prediction_pref';
 
 import { same_person } from '../utils/backend_user_id';
-import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
+import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate';
+import { stopHashLinkNavigation } from '../utils/hash-link'; // last, so the line-anchored lint baseline holds
 
 ApplicationController.reopen({
   actions: {
