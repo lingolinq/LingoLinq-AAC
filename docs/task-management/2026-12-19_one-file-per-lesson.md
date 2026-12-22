@@ -65,3 +65,23 @@ No Critical or High findings. Fixed in this PR, each verified at HEAD first:
   lessons straight to `LEARNINGS.md`.
 - Name collisions: pick another slug if the path exists. Promotion is named as the one
   reviewed exception to never appending to a shared file.
+
+## 2026-12-22: folded in #1634; round-2 review fixes
+
+#1634 (same change, opened earlier from another session) is closed in favour of this
+PR. Taken from it: the exact `grep -rn` command, and the `merge=union` point, stated
+as unconfirmed (the only source found is GitHub community discussion #9288, an open
+feature request) rather than as fact. Not taken: its "keep entries in place" and
+"AGENTS.md needs no change" positions, which round 1 showed were gaps.
+
+Round-2 adversarial review of `f81f8931f`: approve with conditions. Fixed:
+- F2/F3/F6: a three-step recipe for moving an open PR's `2026-12.md` entry before it
+  merges, keeping develop's copy. A moved entry keeps its shape and gets `../../` links.
+  Tested in a throwaway worktree: the monthly file ends identical to develop's, both
+  lessons kept, the link resolves. (My first draft had the steps in the wrong order and
+  would have discarded the entry before copying it.)
+- F4: "never changes another lesson's file" narrowed to collisions; marking a lesson
+  superseded or refining it in place is allowed again.
+- F5: the closed note moved into the `2026-12.md` H1, so no line citation shifts.
+- F6/F7: "never append a lesson to a shared file" everywhere, promotion excepted in
+  AGENTS.md and the Copilot file too.

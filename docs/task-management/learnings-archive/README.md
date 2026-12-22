@@ -19,18 +19,32 @@
   (`app/models/board.rb:120`). If you use a markdown link, it needs `../../` to reach
   `docs/task-management/`. Do not copy a `](../...)` link from a monthly file: from a lesson
   file it points at a path that does not exist.
-- **Name collisions.** If the path you picked already exists, choose another slug. A lesson
-  commit only adds files; it never changes another lesson's file.
+- **Name collisions.** If the path you picked already exists, choose another slug; never
+  overwrite or reuse another lesson's path. Correcting a lesson is still allowed: mark it
+  `[SUPERSEDED ...]` or refine it in place rather than stacking a near-duplicate.
 - **Why not one file per month.** Until this rule took effect (December 2026), every PR
   appended to the end of the current `YYYY-MM.md`. Each merge to develop then made that file conflict in every other
   open PR that had added a lesson: seven PRs on 2026-12-19, most of them twice in one day.
-  Two PRs never write the same lesson file, so this conflict cannot happen. Search cost is
-  unchanged: grep this folder recursively by keyword.
+  Two PRs never write the same lesson file, so this conflict cannot happen. `merge=union` in
+  `.gitattributes` is not a substitute: it helps local merges, but GitHub's PR conflict check
+  is not known to honour it (open feature request, GitHub community discussion #9288,
+  checked 2026-12-22). Search cost is unchanged:
+  `grep -rn <keyword> docs/task-management/learnings-archive/` covers the monolith, the
+  monthly files and the month folders.
 - The monthly files (`2026-09.md` to `2026-12.md`) are closed to new entries and stay where
-  they are, so code comments that cite them keep resolving. A PR that already appended an
-  entry to `2026-12.md` moves it into its own lesson file the next time it merges develop;
-  keeping it there makes `2026-12.md` conflict again in every other such PR.
+  they are, so code comments that cite them keep resolving.
+- **An open PR that already appended to `2026-12.md`** moves its entry out before it merges;
+  leaving it there makes `2026-12.md` conflict again in every other such PR. Develop's copy
+  holds other PRs' merged lessons, so never resolve that file by taking your own side:
+  1. Copy your entry, as written, into one new file named for its date and heading, for
+     example `2026-12/2026-12-20_chosen-words-for-multi-meaning-strings.md`. A moved entry
+     keeps its existing shape, even if it holds several lessons; change its `](../` link to
+     `](../../` so it still resolves.
+  2. Then replace the monthly file with develop's copy:
+     `git checkout origin/develop -- docs/task-management/learnings-archive/2026-12.md`
+  3. `git diff origin/develop -- docs/task-management/learnings-archive/2026-12.md` must
+     print nothing.
 - Promotion into `../LEARNINGS.md` (the curated, under-300-line file every agent reads) is
   a deliberate, reviewed edit that must satisfy the admission rule stated at the top of
-  that file. It is the one reviewed exception to "never append to a shared file". Adding a
+  that file. It is the one reviewed exception to "never append a lesson to a shared file". Adding a
   lesson here is cheap; promotion is curated.
