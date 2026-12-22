@@ -61,7 +61,7 @@ import { showsRoomsPill } from '../utils/rooms_nav';
 import { isSiteAdmin } from '../utils/admin_nav';
 import { is_copy_decision } from '../utils/copy_decision';
 
-export default Controller.extend({
+const ApplicationController = Controller.extend({
   router: service('router'),
   modalService: service('modal'),
   appState: service('app-state'),
@@ -1186,7 +1186,7 @@ export default Controller.extend({
       set_word_prediction(this.get('app_state'), on);
     },
     special: function(opts) {
-      // sidebar actions (opts is often an EmberObject from sidebar_boards_with_fallbacks)
+      if(!opts || this.handle_sidebar_button(opts)) { return; }
       var action = emberGet(opts, 'action');
       var arg = emberGet(opts, 'arg');
       var name = emberGet(opts, 'name');
@@ -2632,3 +2632,31 @@ import { set_word_prediction } from '../utils/word_prediction_pref';
 import { same_person } from '../utils/backend_user_id';
 import { blocks_old_copy, redraw_board } from '../utils/old_copy_gate';
 import { stopHashLinkNavigation } from '../utils/hash-link'; // last, so the line-anchored lint baseline holds
+
+ApplicationController.reopen({
+  actions: {
+    resume_activity: function() {
+      if(this.appState.get('can_resume_activity')) {
+        this.appState.open_visual_scene(this.appState.get('suspended_activity'), true);
+      }
+    },
+  },
+
+  handle_sidebar_button: function(entry) {
+    const type = emberGet(entry, 'sidebar_button_type');
+    if(!type) { return false; }
+    if(!this.appState.get('speak_mode') || !this.appState.get('feature_flags.sidebar_buttons')) { return true; }
+    if(type === 'speak') {
+      const speech = emberGet(entry, 'speech');
+      if(typeof speech === 'string' && speech.trim()) { speecher.speak_text(speech); }
+      return true;
+    }
+    if(type === 'scene') {
+      this.appState.open_visual_scene(emberGet(entry, 'scene_id'));
+      return true;
+    }
+    return type !== 'action' || ![':speak', ':backspace', ':clear', ':beep'].includes(emberGet(entry, 'action'));
+  }
+});
+
+export default ApplicationController;

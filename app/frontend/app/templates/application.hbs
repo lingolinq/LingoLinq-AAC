@@ -30,14 +30,14 @@
   {{else}}
   {{#if (and this.app_state.speak_mode this.app_state.currentBoardState.id)}}
     <span id="speak" class="{{if this.app_state.eval_mode "md-eval-header"}}">
+      {{#if this.app_state.can_resume_activity}}
+        <button type="button" id="resume_activity" class="btn btn-default" {{on "click" (this.ctrlAction "resume_activity")}}>{{t "Resume scene" key="activity_resume_scene"}}</button>
+      {{/if}}
       <span class="speak-header__home-col">
       <span class="speak-header__home-marker">
         <TripleClickListener @triple_click="meta_home_click">
           {{#if this.app_state.eval_mode}}
-            {{!-- Eval-mode home button — uses the same modern outline-house
-                 icon as the board-detail sentence bar (mirrors that visual
-                 language). Action goes home rather than opening the board
-                 picker since the picker would exit eval anyway. --}}
+            {{! Eval goes Home directly so the board picker cannot exit the evaluation. }}
             <button class="btn btn-default access" id="home_button" type="button" {{on "click" (this.ctrlAction "home")}} style="position: relative;" aria-label={{t "Home" key="home"}}>
               <span class="sr-only">{{t "Home" key="home"}}</span>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="22" height="22" aria-hidden="true" style="pointer-events: none; display: block;">
