@@ -1025,12 +1025,14 @@ task "extras:translate_ui_locales" => :environment do
 end
 
 # Put the chosen words from docs/translations/ui-word-choices.csv into public/locales/*.json (#1614).
-# Only untranslated (***) and machine-translated ( [[ ) values change; a plain value is a person's
-# approved translation and is listed instead. No network or Google key needed.
+# Only untranslated (***) values change by default. A different machine-translated ( [[ ) value may be
+# a native speaker's fix, which keeps the [[ tail too, so it is listed and changes only with FORCE=1.
+# A plain value is a person's approved translation: listed, never changed. No network or Google key needed.
 #
 #   bundle exec rake extras:apply_ui_word_choices LOCALE=es
 #   bundle exec rake extras:apply_ui_word_choices LOCALE=all
-desc 'Apply chosen words for multi-meaning UI strings to public/locales (LOCALE=es default, or all).'
+#   bundle exec rake extras:apply_ui_word_choices LOCALE=es FORCE=1
+desc 'Apply chosen words for multi-meaning UI strings to public/locales (LOCALE=es default, or all; FORCE=1 also replaces [[ values).'
 task "extras:apply_ui_word_choices" => :environment do
   requested = (ENV['LOCALE'] || 'es').to_s.strip
   table = UiWordChoices.table
@@ -1041,12 +1043,15 @@ task "extras:apply_ui_word_choices" => :environment do
     raise "No locale file: #{fn}" unless File.file?(fn)
     original = File.read(fn)
     json = JSON.parse(original)
-    result = UiWordChoices.apply(json, english, table, locale)
+    result = UiWordChoices.apply(json, english, table, locale, force: ENV['FORCE'] == '1')
     if result[:changed].any?
       File.write(fn, JSON.pretty_generate(json) + (original.end_with?("\n") ? "\n" : ''))
     end
     puts "#{locale}: #{result[:changed].length} changed: #{result[:changed].join(', ')}"
     puts "  approved translation kept, check by hand: #{result[:human].join(', ')}" if result[:human].any?
+    if result[:edited].any?
+      puts "  [[ value kept, may be a native speaker's fix (check it, then update the table or rerun with FORCE=1): #{result[:edited].join(', ')}"
+    end
     puts "  English changed since the word was chosen: #{result[:stale].join(', ')}" if result[:stale].any?
     puts "  no chosen word yet: #{result[:missing].join(', ')}" if result[:missing].any?
   end

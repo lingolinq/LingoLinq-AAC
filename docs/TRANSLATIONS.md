@@ -105,6 +105,7 @@ often picks the wrong one (the body part, "obvious", a house). To get them right
 2. **Run the translation task**:
    `op run --env-file=.env.op.local -- bundle exec rake extras:translate_ui_locales LOCALE=<lang>`.
    Risky strings get the chosen word, and any without one stay in English.
-3. **Read the report** the task prints at the end and fix anything it lists.
+3. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
+   change its cell in `ui-word-choices.csv` as well as the locale file.
 4. **Send the reviewer packet**, with the risky words first.
 

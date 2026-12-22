@@ -49,12 +49,14 @@ How to contribute translations in general: [TRANSLATIONS.md](../TRANSLATIONS.md)
 
 ## Chosen-word table columns
 
-- `key`, `english`: the string's key and its English in `public/locales/en.json`. A chosen word only applies while `english` still matches; if the English changes, the string stays in English until the row is updated.
+- `key`, `english`: the string's key and its English in `public/locales/en.json`. A chosen word only applies while `english` still matches. If the English changes, a new translation run keeps the string in English until the row is updated, and the report flags any string already translated from the old English.
 - `meaning`: the meaning the app uses there, from the word list (more specific where needed, for example `sym_home` is a picture of a home, not the home button).
 - `action`: `choose` (use the word in each language column) or `skip` (not really risky here, translate it the usual way; `note` says why).
 - One column per locale file (`ar` ... `zh_TW`): the exact text to show, with capitals, punctuation and any trailing space. An empty cell means no word has been chosen for that language yet, and the string stays in English.
 
-`rake extras:translate_ui_locales` uses the table: a `choose` key gets its chosen word (written as `word [[ English`, so it still reads as not yet approved), and a key with no chosen word stays in English instead of shipping Google's guess. At the end it prints anything still in English, any shown word that differs from the table, and any risky English that has no row yet. `rake extras:apply_ui_word_choices LOCALE=<lang>` (or `all`) puts the chosen words into a locale file that's already translated. It only replaces `*** ` and `[[` values, never a plain (approved) translation.
+`rake extras:translate_ui_locales` uses the table: a `choose` key gets its chosen word (written as `word [[ English`, so it still reads as not yet approved), and a key with no chosen word stays in English instead of shipping Google's guess. At the end it prints anything still in English, any shown word that differs from the table, and any risky English that has no row yet. `rake extras:apply_ui_word_choices LOCALE=<lang>` (or `all`) puts the chosen words into a locale file that's already translated. By default it only replaces `*** ` values. A `[[` value that differs from the table is listed instead, because a native speaker's fix keeps the `[[ English` tail too; check it, then update the table or rerun with `FORCE=1`. It never replaces a plain (approved) translation.
+
+**To fix a risky word as a native speaker or reviewer,** change its cell in this table as well as the locale file. Otherwise the table and the app disagree, and the next run reports it.
 
 ## How to use them
 

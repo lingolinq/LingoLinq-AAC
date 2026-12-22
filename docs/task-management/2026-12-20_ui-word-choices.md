@@ -60,3 +60,27 @@ they replace known-wrong machine translations of the same strings.
 - Board button translation (`translate_batch`): "back" can be the body part on a user's board, so no forced
   meaning there.
 - No native-speaker review. Every chosen word is an AI draft (Claude Opus 5.5) and labeled provisional.
+
+## Review round (2026-12-22)
+
+Red-team review on the PR (head e1d352692): no Critical or High, two Medium, four Low. Fixed here:
+
+- F1: `apply` replaced every ` [[ ` value, but native-speaker fixes keep that tail too. It now replaces only
+  `*** ` values by default, lists a differing ` [[ ` value under `edited`, and replaces it only with
+  `FORCE=1`. This PR's own one-time apply ran with the old behaviour. The reviewer traced all 444 changed strings
+  to old bulk or machine commits, none to native-fix PRs.
+- F2: the CSV reader now ignores a leading BOM, and raises on a quote that is never closed, a stray quote, text
+  after a closing quote, a row whose field count differs from the header, a duplicate key, or a table with no
+  rows. Both real tables still read the same as Ruby's csv library (86 rows each).
+- F3: `report` flags a ` [[ ` value whose recorded English differs from en.json.
+- F4: a real-table spec checks that every chosen word keeps the English placeholders (count forms may add
+  `%{n}`). A planted `%{x}` in one cell makes it fail.
+- This PR's own apply spec changed with F1 (the spec it encodes changed): the old "replaces a machine
+  translation" case is now split into the `*** ` case, the kept native fix, and the forced replace.
+
+Evidence: a plain-Ruby harness mirroring the new spec cases. On the old `lib/ui_word_choices.rb`, 9 of 14 checks
+fail (5 parser, 3 apply, 1 report; the placeholder guard passes on both, as a guard should). On the new code,
+all 14 pass. RSpec still can't run in this cloud session, so CI runs the real specs.
+
+F5 and F6 (a separate key for the Tobii product name, a `pm` row, German and French term consistency) are
+logged as follow-ups in the PR body for the native review in #1340.
