@@ -363,3 +363,54 @@ Findings are being re-checked by a reviewer told to disprove them; anything REFU
 - Not done: the canonical `/review-pr` and `/adversary-review` (not runnable here); full Ember suite (CI runs it);
   not committed (Traci batches commits).
 
+
+## 2026-12-21: F8, the organization home board save (folded into this PR at Traci's request)
+
+### Facts
+- (a) Where the left-over request is READ: the next save of the user sends `preferences` whole (nothing strips
+  `copy`/`copy_from_org`: grep of `app/frontend/app` finds them only in `utils/edit_manager.js`), and
+  `process_home_board` copies whenever `home_board['copy']` arrives from an updater attached to the org
+  (`app/models/user.rb`, the `elsif board && non_user_params['updater'] ...` branch). CONFIRMED.
+- (b) Shapes after a failed PUT: memory holds this call's request object (unchanged since the set; the level is set
+  on the same object), or a newer pick made while the save was out, or the record is torn down. The earlier home
+  board: an object or none. CONFIRMED (`utils/edit_manager.js:2683-2716`).
+- (c) A copy request is not idempotent: a 500 after the inline shallow clone was stored would make a second clone on
+  resend; the full-copy job is deduped (`Progress.schedule` with normalized args) but the inline clone is not.
+  CONFIRMED by reading `process_home_board`.
+
+### Proposal
+- A (proposed): capture the earlier home board before the set; on a rejected save, if the record is not torn down
+  and memory still holds this request object, put the earlier board back. Every failure status alike: after no
+  answer the copy may have been stored, but the person was told it failed, and leaving the request would make the
+  next save copy again; putting the old board back means the next save restores the old home board, which matches
+  the message.
+- B (rejected): strip `copy`/`copy_from_org` in serializers/user.js unless the save asks for them. A shared
+  serializer change with offline-replay implications (`keep_queued_keys`, `replay_save_options`); larger than the
+  defect.
+- C (rejected): retry like saveHomeBoard. Not idempotent (c).
+- Risk: after no answer with the copy stored, the next full save restores the old home board; the copy stays among
+  the person's boards. Unresolved: none.
+- Red tests (`tests/unit/utils/org-home-board-library-test.js`, "a failed save"): 503, status 0, and no earlier
+  board fail on the old code (memory keeps the request); a newer pick made during the save stays (passes before and
+  after; it guards the identity check). Mutation: drop the identity check → the newer-pick test fails.
+
+### Review of the F8 proposal (/adversary-review-local, one slice), each point checked
+- No Critical, High or Medium. Confirmed: a plain save resends the left-over request (a listed save only when
+  `home_board` is listed); the offline branch resolves (`services/persistence.js:4683-4690`), so the queued copy
+  request, the one place it is needed, is untouched; no caller reads `preferences.home_board` on the reject path;
+  restoring after a stored-but-unanswered copy matches the error the person saw, and the copy stays in My Boards.
+- Low, applied: the request is held in a variable so the identity check compares the same object.
+- Low, applied: no net added lines in `utils/edit_manager.js`, so the `.eslint-todo` rows anchored below the edit
+  (2813, 2884) still match; no baseline edit.
+- Low, applied: a test with a copy level (the level is set on the request object, which is still recognised).
+
+### Applied and verified
+- Red first: 4 of the 5 new tests fail on the old code (memory keeps the request); the newer-pick test passes before
+  and after. With the fix: "org home board copy" 22/22. Mutation: no identity check → the newer-pick test fails;
+  restored, `cmp` identical.
+- Related filter: 1116 tests, 1113 pass, 3 skip, 0 fail. `/edit.?manager/i`: 218 tests, 217 pass, 1 skip, 0 fail.
+  `lint:js:ci`: `new=0`.
+- Trace to the read: the reject handler reads `preferences.home_board` and compares it with the request before
+  writing; nothing else on the reject path reads it.
+- Setup note: this worktree's `node_modules` was a link to a worktree that has since been removed; replaced with an
+  APFS clone of another worktree's install with the same lockfile (`package-lock.json` hash matched).

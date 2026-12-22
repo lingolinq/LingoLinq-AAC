@@ -2679,8 +2679,8 @@ var editManager = EmberObject.extend({
              docs/task-management/2026-12-07_org-home-board-library.md. */
           var org = (user.get('organizations') || []).find(function(org) { return org.home_board_keys.indexOf(old_board.get('key')) != -1; });
           if(org && org.id) {
-            var before_home_id = user.get('preferences.home_board.id');
-            user.set('preferences.home_board', {
+            var before_home_id = user.get('preferences.home_board.id'), before_home = user.get('preferences.home_board') || null;
+            var request = {
               id: old_board.get('id'),
               key: old_board.get('key'),
               symbol_library: swap_library, // the name User#process_home_board reads
@@ -2688,7 +2688,7 @@ var editManager = EmberObject.extend({
               shallow: true,
               copy: true,
               copy_from_org: org.id
-            });
+            }; user.set('preferences.home_board', request);
             if(level && level > 0 && level < 10) {
               user.set('preferences.home_board.level', level);
             }
@@ -2711,8 +2711,8 @@ var editManager = EmberObject.extend({
                   reject(i18n.t('user_home_find_failed', "Failed to retrieve the copied home board"));
                 });
               }, reject);
-            }, function() {
-              reject(i18n.t('user_home_failed', "Failed to update user's home board"));
+            }, function() { // F8: left in memory, the copy request would be resent, and copied again, by the next save of the user
+              if(!owner_gone(user) && user.get('preferences.home_board') === request) { user.set('preferences.home_board', before_home); } reject(i18n.t('user_home_failed', "Failed to update user's home board"));
             });
             return;
           }
