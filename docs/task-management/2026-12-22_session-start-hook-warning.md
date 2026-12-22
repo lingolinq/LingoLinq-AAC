@@ -31,8 +31,22 @@ So the defect is real: the hook's warnings reach no one.
   on stdout: `additionalContext` for the agent and `systemMessage` for the person. Exit 0 as before.
   This is the output shape `.claude/hooks/freshness-nudge.sh` already uses.
 - Add `scripts/tests/session-start-hook-test.sh` (stubbed `service` and `pg_isready`, a temporary
-  hosts file) and write it red first.
+  hosts file through a new `SESSION_START_HOSTS_FILE` override) and write it red first.
 
 ## Progress
 
-- (updated as work lands)
+- Test written first: against the unchanged hook, the three failure cases printed nothing on stdout
+  (4 of 8 passed; the hosts-file case could not use the temporary file yet).
+- Fix: `note()` also collects its text; when anything failed, the hook prints one JSON object with
+  `systemMessage` and `hookSpecificOutput.additionalContext`, then exits 0 as before. Test: 8 of 8.
+- End to end: a real `claude -p` session (2.1.353) with the fixed hook and failing stubs quoted the
+  report back from its context: "session-start: the test services are not all ready; RSpec will fail
+  until they are (postgresql did not start; redis-server did not start; PostgreSQL is not accepting
+  connections on localhost). Database or Redis connection errors in RSpec are this, not a code failure."
+
+## Not verified
+
+- That the person sees `systemMessage` in a cloud session's UI (the docs say it is shown; a headless
+  run cannot show it).
+- A real cloud session start with a failing service.
+- The test is run by hand, like `scripts/tests/freshness-nudge-test.sh`; CI does not run it.
