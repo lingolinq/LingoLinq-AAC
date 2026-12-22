@@ -106,6 +106,10 @@
     <SwapOrDropButton />
   {{else if (is-equal this.currentTemplate "subscribe")}}
     <Subscribe />
+  {{else if (is-equal this.currentTemplate "activity-viewer")}}
+    <ActivityViewer @scene={{this.modalService.currentOptions.scene}} />
+  {{else if (is-equal this.currentTemplate "sidebar-button-editor")}}
+    <SidebarButtonEditor @options={{this.modalService.currentOptions}} />
   {{else if (is-equal this.currentTemplate "inline-video")}}
     <InlineVideo />
   {{else if (is-equal this.currentTemplate "device-settings")}}
