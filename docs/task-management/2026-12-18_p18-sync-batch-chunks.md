@@ -189,7 +189,10 @@ or it stops at boot with `bad decrypt`. Seconds, first sync / repeat sync:
   count now appears after the last chunk instead of after the first. Total sync time is unchanged (table above).
   Follow-up, not changed here: whether the drawer should read the batch's progress is a design call.
 - Low 2 (checked, true): the PR description was out of date; refreshed from this log.
-- `security-scan` was red on 67c51f283 for an advisory fixed on develop by #1617 (jwt); develop merged in again
-  (ee60e2ef7). That merge changed four lines of `services/persistence.js` in the picture paths (#1609), none in the
-  batch code, with a net line count of zero; `npm run lint:js:ci` new=0. The Ember tests were not re-run locally on
+- `security-scan` was red on 67c51f283. I first took it for the jwt advisory #1617 fixed on develop and merged
+  develop in again (ee60e2ef7); that was wrong. The job log on the new head shows bundler-audit failing on three
+  rubyzip 3.6.0 advisories (fixed in 3.9.0), not changed by this PR; #1625 bumps rubyzip and is open. Brakeman's
+  warnings are reported with `continue-on-error` (`.github/workflows/ci.yml:961`) and do not fail the job. This PR
+  waits for #1625, then one more develop merge. The ee60e2ef7 merge changed four lines of
+  `services/persistence.js` in the picture paths (#1609), none in the batch code, with a net line count of zero; `npm run lint:js:ci` new=0. The Ember tests were not re-run locally on
   the merge; CI runs them.
