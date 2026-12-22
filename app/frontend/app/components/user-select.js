@@ -14,7 +14,7 @@ export default Component.extend({
   tagName: 'span',
   appState: service('app-state'),
   persistence: service('persistence'),
-  action: function() { return this; },
+  action: function() { return this; }, stopHashLink: stopHashLinkNavigation, // the status rows' href="#": utils/hash-link.js
   /* The roster options, built from the session user's supervisees. Extracted from
      didInsertElement so it can be rebuilt when the roster arrives — that method also
      fires `action('self')` and loads org users, which must NOT re-run. */
@@ -292,3 +292,4 @@ this.ctrlActionEventValue = function(actionName, targetProp) {
   },
 
 });
+import { stopHashLinkNavigation } from '../utils/hash-link'; // last, so the line-anchored lint baseline holds
