@@ -38395,6 +38395,13 @@ $la-sync-ready-tint: #e3f4f1;
     filter: none;
   }
 
+  // The sign-in form's submit button changes its label with the form's state (components/login-form.hbs):
+  // "Initializing..." after a sign-out reload, then "Sign In", then "Signing In...". Sized to its text, it
+  // jumped wider and back. One width fits all three (about 141px at 16px; em, so it scales with the text).
+  &.login-btn--submit {
+    min-width: 9.5em;
+  }
+
   &.login-btn--outline {
     background: #fff;
     color: rgba($brand-charcoal-dark, 1);

@@ -85,7 +85,10 @@
       #loading_box {
         position: fixed;
         inset: 0;
-        z-index: 1;
+        /* Above the app's fixed header and footer (app.scss, z-index 100, or 1000 with the
+           page footer), which otherwise drew a light strip over this screen as the app
+           started. Below #login_overlay (9999) and the app's loading card (10054). */
+        z-index: 1001;
         background: linear-gradient(180deg, #F8F9FA 0%, #F0F4F8 100%);
         color: #1B365D;
         font-family: 'Lexend', 'Atkinson Hyperlegible', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;

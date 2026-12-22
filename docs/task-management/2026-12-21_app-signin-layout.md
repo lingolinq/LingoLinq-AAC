@@ -67,3 +67,19 @@ Traci saw the screen jump and then "flash" after signing in on the iPhone.
   the fix the same log shows the same layers, all on the dim backdrop; Traci confirmed no flash.
 - Not tested: the website's sign-in (it has the same three layers, so it very likely flashed too, but that was
   not measured).
+
+## Added: Sign In button width and the header over the start-up screen
+
+Found in iPhone screen recordings read frame by frame (60 fps, a Swift AVFoundation reader; no ffmpeg on this Mac).
+
+- **Button width:** `.login-btn` is `width: auto`, and the submit button's label changes with the form's state
+  ("Initializing..." after a sign-out reload, then "Sign In", then "Signing In..."), so it jumped wider and back.
+  `login-btn--submit` gets `min-width: 9.5em` (about 152px; the three labels measure up to about 141px).
+  "Success! One Moment..." (236px) still widens it, under the pre-reload card.
+- **Light strip:** the app's fixed header (z-index 100, or 1000 with the page footer) drew over the start-up screen
+  (z-index 1). `#loading_box` is now z-index 1001 in both shells, still below `#login_overlay` (9999) and
+  `.ll-premium-progress` (10054).
+- **Tried and reverted:** a fade-out for `index-loading.hbs` (a `fade-out-on-remove` modifier). On the phone it let the
+  home page show through a dissolving card and Traci judged it worse; removed before commit.
+- **Still open:** sign-out. The app's native cover (lingolinq_mobile) holds a snapshot of the home page, so its fade
+  blends the home page with the sign-in page. The fix is a dim "Signing you out…" card before the sign-out reload.
