@@ -45,4 +45,17 @@ list after first render and expects the card to appear (the dependency key).
 
 ## Verification
 
-[below]
+- Red first: the two new tests failed at `f437e7750` with the two existing ones passing.
+- A slip on the way: the first version read through `caseload_access`'s `read`, which used Ember's
+  `get(user, key)`. `dashboard_sections` is also handed plain objects that carry their own `get()`
+  (`tests/unit/utils/dashboard-sections-layout-test.js` stubs users that way), and Ember's `get`
+  reads the property, not that method, so the attention card vanished in two layout tests. `read`
+  now calls the object's own `get()` when it has one, which is what `dashboard_sections` did before;
+  for Ember user records the two are the same. The test was not changed.
+- `ember test --filter "/dashboard|caseload|sections|authenticated|attention/i"`: 207 tests, 0 failures.
+- Falsified: removing `known_supervisees` from the `attentionCommunicators` and `sectionAvailable`
+  keys turns "the card appears when the full caseload arrives" red.
+- Lint: the only errors in the changed files are the two baselined `ember/no-runloop` rows of
+  `authenticated-view.js` at 1546 and 1622, unmoved; each edit there replaces a line in place and
+  the import is the new last line. `dashboard_sections.js` and `caseload_access.js` have no
+  baselined rows.
