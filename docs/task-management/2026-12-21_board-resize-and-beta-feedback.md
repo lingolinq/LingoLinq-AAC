@@ -135,3 +135,14 @@ data-bearing paths). Both passes reviewed only its DIFF_FILE.
 | Consent bypass, under-13 text, server consent checks, no-required-fields, `workflow_context` removal, resize debounce | both | clean | none |
 
 After the fix (timing-strict): beta feedback 44/44; `lint:js:ci` new=0.
+
+### Round 2: `/adversary-review` on the fix
+
+Preflight exit 0. `REVIEWED=PR lingolinq/LingoLinq-AAC#1637 at 3d1700387ead3e9ce2e3d218374175a848b9e288`
+
+**Ship with follow-ups.** The round-1 High is fixed on the page, modal and drawer paths, by mouse and keyboard; the
+test reproduces production's DOM order and fails on the old lookup. Follow-ups, both Low and PRE-EXISTING (same lookups
+on develop): the other page-wide `getElementById('beta_feedback_attachments')` clears (`beta-feedback-form.js` 368,
+377, 391, 426, 554, 615, 720) reach the drawer's input on `/beta-feedback`, so re-picking the same file there can do
+nothing; the validation focus `getElementById('beta_general')` (645) and the `for="beta_general"` label have the same
+problem. Fix as a class: reach every input through the form that owns it.
