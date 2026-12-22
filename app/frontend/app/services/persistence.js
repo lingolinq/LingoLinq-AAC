@@ -1458,7 +1458,7 @@ var persistence = Service.extend({
   // One answer to "is a saved copy of this URL known?", read by the quick check, the reuse check in store_url_now
   // and the sync's linked-board check (#1221). The maps live on the running service: in this file the bare name
   // `persistence` is the service class, so writing through it was never seen by these readers.
-  has_local_copy: function(url) { return !!(this.url_cache && this.url_cache[url] && (!this.url_uncache || !this.url_uncache[url])); },
+  has_local_copy: function(url) { url = this.normalize_url(url); return !!(this.url_cache && this.url_cache[url] && (!this.url_uncache || !this.url_uncache[url])); }, // looked up under the key store_url_now saves under (normalize_url): a removed symbol under its live address, a protected picture without its user_token, which changes on every user load
   store_url_quick_check: function(url, type) {
     if(type == 'image' || type == 'sound') { return this.has_local_copy(url); }
     return false;
@@ -1527,7 +1527,7 @@ var persistence = Service.extend({
       });
     }
 
-    var url_id = this.normalize_url(url);
+    url = rewriteBrokenSymbolUrl(url); var url_id = this.normalize_url(url); // a removed symbol is fetched from its live address (utils/symbol-url.js); only that rewrite, since the fetch needs any user_token that normalize_url strips
     var _this = this; var count_token = counters_token(this); var fetched_bytes = null; // item 0.1: what this call fetched, counted once the device write resolves (utils/sync_counters.js)
     return new RSVP.Promise(function(resolve, reject) {
       var lookup = RSVP.reject();
@@ -3189,7 +3189,7 @@ var persistence = Service.extend({
                     personalized = LingoLinq.Image.personalize_url(image.url, user.get('protected_image_token'), user.get('preferences.skin'));
                   }
 
-                  if(!_sync.store_url_quick_check(personalized, 'image')) {
+                  if(walk_stores_picture(_sync.store_url_quick_check(personalized, 'image'), personalized, force)) { // a saved picture is not queued again, except a protected one on the Sync button (utils/database_picture.js)
                     content_promises++;
                     visited_board_promises.push(//_sync.queue_sync_action('store_button_image', sync_id, function() {
                       /*return*/ _sync.store_url(personalized, 'image', keep_big, force, sync_id).then(null, function(err) {
@@ -4983,7 +4983,7 @@ import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';
 import { is_permanent_upload_url } from '../utils/permanent_upload'; import { picture_slots, server_slots, save_or_join, is_server_picture, through_server, url_fingerprint } from '../utils/picture_downloads';
 import { on_uploads_cdn, is_web_page } from '../utils/direct_fetch';
-import { picture_kept_in_database, usable_database_copy } from '../utils/database_picture';
+import { picture_kept_in_database, usable_database_copy, walk_stores_picture } from '../utils/database_picture';
 import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';
 import { usable_copy } from '../utils/board_device_copy';
 import { reason_is_automatic, merge_follow_up } from '../utils/sync_follow_up';

@@ -26,7 +26,7 @@
 #   ./scripts/gcp/phase1-setup.sh                       # create project, stop at billing gate
 #   CONFIRM_BILLING=1 ./scripts/gcp/phase1-setup.sh     # + link billing, stop at API gate
 #   CONFIRM_BILLING=1 CONFIRM_APIS=1 ./scripts/gcp/phase1-setup.sh   # + APIs, IAM, WIF, AR, secrets
-#   CONFIRM_TEAM_IAM=1 MELISSA_EMAIL=... DOMINIC_EMAIL=... ...       # + human team grants
+#   CONFIRM_TEAM_IAM=1 MELISSA_EMAIL=... TRACI_EMAIL=... DOMINIC_EMAIL=... ...       # + human team grants
 #   SET_GH_VARS=1 ...                                   # + write GitHub repo variables (needs gh CLI)
 #
 set -euo pipefail
@@ -61,6 +61,7 @@ SET_GH_VARS="${SET_GH_VARS:-0}"
 
 # Human team identities (required only when CONFIRM_TEAM_IAM=1)
 MELISSA_EMAIL="${MELISSA_EMAIL:-}"
+TRACI_EMAIL="${TRACI_EMAIL:-}"
 DOMINIC_EMAIL="${DOMINIC_EMAIL:-}"
 
 # The boot secrets the web service, worker pool, AND migration Job all need (PR #349).
@@ -239,38 +240,43 @@ echo "    deploy SA -> run.admin, artifactregistry.writer, secretmanager.viewer,
 # Human team access (gated: needs real identities + Scot's approval of the role map).
 if [ "$CONFIRM_TEAM_IAM" = "1" ]; then
   log "Step 5b: human team IAM (least privilege)"
-  if [ -n "$MELISSA_EMAIL" ]; then
-    # Guard: only grant to @lingolinq.com identities. A valid-but-wrong address (personal
-    # Gmail, typo) would otherwise get standing grants on a HIPAA/FERPA project with no
-    # deprovisioning. (PR #353 adversary review; complements the deferred allowedPolicyMemberDomains.)
-    case "$MELISSA_EMAIL" in *@lingolinq.com) ;; *) echo "ERROR: MELISSA_EMAIL ($MELISSA_EMAIL) is not an @lingolinq.com identity; refusing to grant." >&2; exit 1;; esac
-    # Melissa - Rails/containerization/DB. Can deploy, push images, read logs and secret
-    # METADATA (not values). No secretAccessor (cannot read prod values).
-    # NOTE: Cloud SQL access is DEFERRED to Phase 3 and scoped to roles/cloudsql.client
-    # (connect only) - NOT cloudsql.admin, which could delete the prod patient/student DB.
-    # No Cloud SQL exists yet in Phase 1, so granting it now would be premature + over-broad.
-    for role in roles/run.developer roles/artifactregistry.writer \
-                roles/logging.viewer roles/monitoring.viewer roles/secretmanager.viewer; do
+  # Validate all supplied identities before making any human team grants.
+  for identity in "$MELISSA_EMAIL" "$TRACI_EMAIL" "$DOMINIC_EMAIL"; do
+    case "$identity" in
+      ''|*@lingolinq.com) ;;
+      *) echo "ERROR: human team identity is not an @lingolinq.com identity; refusing to grant." >&2; exit 1 ;;
+    esac
+  done
+
+  # Both developers have the same standing project-level viewer roles.
+  for identity in "$MELISSA_EMAIL" "$TRACI_EMAIL"; do
+    if [ -z "$identity" ]; then
+      continue
+    fi
+    for role in roles/run.viewer roles/cloudsql.viewer roles/monitoring.viewer \
+                roles/secretmanager.viewer roles/artifactregistry.reader \
+                roles/cloudscheduler.viewer roles/compute.viewer roles/redis.viewer; do
       gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-        --member="user:${MELISSA_EMAIL}" --role="$role" --condition=None --quiet >/dev/null
+        --member="user:${identity}" --role="$role" --condition=None --quiet >/dev/null
     done
-    echo "    Melissa ($MELISSA_EMAIL) -> run.developer, artifactregistry.writer, logging/monitoring/secretmanager viewer (cloudsql.client deferred to Phase 3)"
-  else
-    skip "MELISSA_EMAIL unset - skipped Melissa grants"
-  fi
+    # serviceAccountUser is scoped to the runtime service account, not the project.
+    gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" \
+      --project="$PROJECT_ID" --member="user:${identity}" \
+      --role="roles/iam.serviceAccountUser" --condition=None --quiet >/dev/null
+    echo "    Developer ($identity) -> viewer roles, serviceAccountUser(on runtime SA)"
+  done
+  if [ -z "$MELISSA_EMAIL" ]; then skip "MELISSA_EMAIL unset - skipped Melissa grants"; fi
+  if [ -z "$TRACI_EMAIL" ]; then skip "TRACI_EMAIL unset - skipped Traci grants"; fi
+
   if [ -n "$DOMINIC_EMAIL" ]; then
-    case "$DOMINIC_EMAIL" in *@lingolinq.com) ;; *) echo "ERROR: DOMINIC_EMAIL ($DOMINIC_EMAIL) is not an @lingolinq.com identity; refusing to grant." >&2; exit 1;; esac
-    # Dominic - ops/DNS. DNS lives at the registrar, not GCP, so read-only observability only.
-    for role in roles/logging.viewer roles/monitoring.viewer; do
-      gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-        --member="user:${DOMINIC_EMAIL}" --role="$role" --condition=None --quiet >/dev/null
-    done
-    echo "    Dominic ($DOMINIC_EMAIL) -> logging.viewer, monitoring.viewer"
+    gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+      --member="user:${DOMINIC_EMAIL}" --role="roles/monitoring.viewer" --condition=None --quiet >/dev/null
+    echo "    Dominic ($DOMINIC_EMAIL) -> monitoring.viewer"
   else
     skip "DOMINIC_EMAIL unset - skipped Dominic grants"
   fi
 else
-  skip "Step 5b human team IAM skipped (set CONFIRM_TEAM_IAM=1 MELISSA_EMAIL=.. DOMINIC_EMAIL=..)"
+  skip "Step 5b human team IAM skipped (set CONFIRM_TEAM_IAM=1 MELISSA_EMAIL=.. TRACI_EMAIL=.. DOMINIC_EMAIL=..)"
 fi
 
 # ---------------------------------------------------------------------------------------
@@ -626,5 +632,5 @@ SECURITY HARDENING TO APPLY WHEN THE DEPLOY WORKFLOW IS ACTIVATED (Phase 2/3):
 
 NOTE: this script only ADDS IAM grants (human + machine). Deprovisioning - revoking a
 former teammate or rotating an SA - is a manual step; re-running with a changed
-MELISSA_EMAIL/DOMINIC_EMAIL grants the new identity but does NOT revoke the old one.
+MELISSA_EMAIL/TRACI_EMAIL/DOMINIC_EMAIL grants the new identity but does NOT revoke the old one.
 EOF
