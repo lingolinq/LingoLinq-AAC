@@ -211,8 +211,10 @@ head SHA and run URL with the rollout evidence.
   URLs and reads two kinds of button list unsigned: the set's list
   (`extras*/BoardDownstreamButtonSet/*`) and, for a viewer who cannot see every board in
   the set, a per-viewer list (`extras-cache*/button_set_cache/*`). A deny over either
-  breaks Find a Button and word prediction there; as of 2026-12-19 the deny still covers
-  `extras-cache*` (open with Scot). The other buckets' policies are not recorded here.
+  breaks Find a Button and word prediction there. The deny still covers `extras-cache*`,
+  so on dev and staging Find a Button fails for a viewer who cannot see every board in a
+  set; left as is (Scot, 2026-12-21: an unlikely case, and production is not affected).
+  The other buckets' policies are not recorded here.
 - Prefixes: `images/*`, `sounds/*`, `downloads/*`, `extras*/*`, `imports/*`.
 - CloudFront (`UPLOADS_S3_CDN`) fronts production uploads.
 - Other AWS integrations: SES (email), SNS (notifications), MediaConvert (media; Elastic Transcoder was discontinued 2025-11-13),
