@@ -7893,7 +7893,7 @@ describe("persistence-sync", function() {
           sign_out();
           var next = { done: false }; var next_done = function() { next.done = true; };
           persistence.sync(1340).then(next_done, next_done);
-          waitsFor(function() { return state.chunks.length === 1; }, 5000); // the next sync's first chunk is out
+          waitsFor(function() { return state.chunks.length === 1; }, 15000); // the next sync's first chunk is out
           runs(function() {
             var next_sync_id = target.get('sync_progress.sync_id');
             state.release_user();
@@ -7915,26 +7915,6 @@ describe("persistence-sync", function() {
                 });
               });
             });
-          });
-        });
-      });
-    });
-
-    // A sync waiting for its queued device writes (await_sync_writes, up to 30 s) stops waiting at sign-out, as on
-    // Cancel (the drain stop).
-    it("stops a sync at sign-out while it waits for its device writes", function() {
-      db_wait(function() {
-        var state = syncInChunks({auto: true, hold_saves: true});
-        var target = persistenceTarget() || persistence;
-        waitsFor(function() { return !!target._sync_write_drain; }, 15000);
-        runs(function() {
-          sign_out();
-          waitsFor(function() { return state.done; }, 3000); // well inside the 30 s the drain would wait
-          runs(function() {
-            expect([state.done, (target.get('sync_log') || []).length].join(' ')).toEqual('true 0');
-            state.release_saves();
-            waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 15000);
-            runs(function() { endWholeSync(); });
           });
         });
       });

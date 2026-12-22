@@ -154,4 +154,23 @@ module('Unit | Service | app-state clear_user_state handoffs', function(hooks) {
     assert.false(recording.get('recordingConsent'), 'the consent tick');
     assert.strictEqual(recording.get('recordingConsentAcceptedAt'), null, 'when consent was given');
   });
+
+  /* P18 follow-up (2026-12-22): the no-reload sign-out never stopped a running sync (services/session.js calls
+     clear_user_state on the persistence service, which has none), so it kept fetching boards with the next person's
+     token and logged its result for them. clear_user_state now stops it through stop_sync_for_sign_out: cancelled,
+     parked retries woken, a wait for device writes stopped (as on Cancel), progress and status cleared, and the
+     sync's id remembered so its later steps record nothing (services/persistence.js sync_signed_out). */
+  test('the running sync is stopped and its id remembered', function(assert) {
+    var appState = this.owner.lookup('service:app-state');
+    var persistence = this.owner.lookup('service:persistence');
+    var woke = false; var drain_stopped = false;
+    var progress = { sync_id: 'sync_for::fred::1', root_user: '1_1', retry_wakers: [function() { woke = true; }] };
+    persistence.set('sync_progress', progress);
+    persistence.set('sync_status', 'syncing');
+    persistence._sync_write_drain = { stop: function() { drain_stopped = true; } };
+    try { appState.clear_user_state(); } catch (e) { /* unrelated teardown in a bare test owner */ }
+    assert.deepEqual([progress.canceled, woke, drain_stopped, persistence.get('sync_progress'), persistence.get('sync_status') || null, persistence.sync_signed_out('sync_for::fred::1'), persistence.sync_signed_out('sync_for::other::2')],
+      [true, true, true, null, null, true, false], 'cancelled, retries woken, drain stopped, progress and status cleared, this sync remembered (only this one)');
+    persistence._sync_write_drain = null;
+  });
 });

@@ -2190,10 +2190,10 @@ var persistence = Service.extend({
       })), "re-priming image cache");
 
       prime_image_cache.then(check_first(function(user) {
-        if(user) {
+        if(_this_sync.sync_signed_out(sync_id)) { return RSVP.reject({error: 'canceled'}); } if(user) { // a sync stopped at sign-out goes no further: the steps below would read the next person's sync_progress (stop_sync_for_sign_out)
           var old_user_id = user_id;
           user_id = user.get('id');
-          if(!_this_sync.sync_signed_out(sync_id) && (!_this_sync.get('sync_progress.root_user') || _this_sync.get('sync_progress.root_user') == old_user_id)) { // not for a sync stopped at sign-out: it would rebuild sync_progress without its id and walk on (stop_sync_for_sign_out)
+          if(!_this_sync.get('sync_progress.root_user') || _this_sync.get('sync_progress.root_user') == old_user_id) {
             _this_sync.set('sync_progress', {
               root_user: user.get('id'),
               sync_id: _this_sync.get('sync_progress.sync_id'), canceled: _this_sync.get('sync_progress.canceled'), started_at: _this_sync.get('sync_progress.started_at') || (new Date()).getTime(), // a cancel pressed while caches primed must reach the board walk, and the start time stays the sync's own
