@@ -47,8 +47,9 @@ handle it); replacing the links with buttons (markup and styling churn across ~9
 Plan review (adversary, 12-21), all taken:
 - Act on `click` only, with a test that a key press keeps its default (a future keydown on such a link would
   otherwise stop Tab and typing, the BoundSelect lesson).
-- The footer's Support and Language links threw on `this.get` under `{{on}}` since #625, so they did nothing. They
-  now work: Support changes page from the app shell (`controllers/application.js:286`) and opens the support
+- The footer's Support and Language links threw on `this.get` under `{{on}}` since #625, so they did nothing.
+  Unreachable today: `app/styles/app.scss:611-617` hides `.page-footer` on every page that has a header (both
+  header variants), so no user sees these links and a dev check cannot test them. With the fix they would work: Support changes page from the app shell (`controllers/application.js:286`) and opens the support
   dialog on the landing page (`components/landing-alt-page.js:19`); Language opens the locale picker in both.
 - The installed app uses hash URLs, where following "#" sends the user to the index page. The dev proof covered
   browser URLs only.
@@ -62,7 +63,7 @@ Plan review (adversary, 12-21), all taken:
 - Red run (before the fix): 6 of 8 failed for the expected reason; the footer test showed the `this.get` error.
   Two test setups were wrong (footer landing-page links need `index_or_landing_view`, picker rows need
   `@buttons`) and were corrected before the fix (d33ea1f51).
-- Green run (ce5a571e2): all 18 new tests pass; existing filters pass (Controller | application 62, Controller |
+- Green run (ce5a571e2): all 12 new tests pass (4 util, 4 application controller, 1 index, 2 footer, 1 picker); existing filters pass (Controller | application 62, Controller |
   index 8, landing 109, Speak Mode sidebar 5). The `lint:js:ci` gate shows only the 10 known main-checkout
   artifacts (copy-board, device-settings, import-from-json-bundle), none in touched files.
 - Test harness corrections on the way (no assertion changed): the footer and picker tests swapped in a stand-in
@@ -71,6 +72,11 @@ Plan review (adversary, 12-21), all taken:
   reverted (13e083602); the tests now fire only the click (ce5a571e2).
 - Open: timing-strict (`--query timingStrict=1`) fails `Unit | Utility | hash-link: a key press ... keeps its
   default`: its keydown bubbles to a document listener that reads an earlier test's destroyed app-state
-  (leak check). Proposed fix: the test's `fire` helper stops its events at its own container. Stopped here under
-  Rule #0 item 13 (third test-harness slip) to check in. Still to do after that: mutant runs, fix review
-  findings, the timing-strict re-run of every new test.
+  (leak check). Proposed fix (corrected by the fix review): move the observer from `window` to the test's own container, where
+  it records `defaultPrevented`, prevents a click's default (so the runner never follows `/about`) and stops
+  propagation. Stopping the events before `window` while the observer stays there would leave `seen` null and
+  let the runner navigate. Stopped here under
+  Rule #0 item 13 (third test-harness slip) to check in. Still to do after that: mutant runs and a
+  timing-strict re-run of all 12 new tests.
+- Fix review (adversary, 12-21, at c18589e87): app code sound; conditions are the timing-strict fix above,
+  timing-strict on all 12 tests, and the two log corrections (footer unreachable, test count), now made.
