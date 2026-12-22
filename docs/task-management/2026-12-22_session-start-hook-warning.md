@@ -29,7 +29,8 @@ So the defect is real: the hook's warnings reach no one.
 
 - Keep the stderr notes (debug logs still show them) and, when anything failed, print one JSON object
   on stdout: `additionalContext` for the agent and `systemMessage` for the person. Exit 0 as before.
-  This is the output shape `.claude/hooks/freshness-nudge.sh` already uses.
+  `.claude/hooks/freshness-nudge.sh` already reports through `additionalContext`; `systemMessage` is new
+  here.
 - Add `scripts/tests/session-start-hook-test.sh` (stubbed `service` and `pg_isready`, a temporary
   hosts file through a new `SESSION_START_HOSTS_FILE` override) and write it red first.
 
@@ -43,6 +44,19 @@ So the defect is real: the hook's warnings reach no one.
   report back from its context: "session-start: the test services are not all ready; RSpec will fail
   until they are (postgresql did not start; redis-server did not start; PostgreSQL is not accepting
   connections on localhost). Database or Redis connection errors in RSpec are this, not a code failure."
+
+- Adversarial review of the fix (local, before push) found that a Redis failure was still silent: the
+  Ubuntu `redis-server` init script ends in `exit 0` even when `start-stop-daemon` fails (checked in
+  `/etc/init.d/redis-server` on this machine), and the hook had no Redis readiness check. Same root cause,
+  so fixed here: one `wait_until` helper now polls `pg_isready` and `redis-cli ping`. The test's Redis
+  stub now exits 0 on a failed start, like the real script.
+- Same review: the test did not pin the cloud-only check, the hosts-write failure or a PostgreSQL that
+  starts but never answers, and checked only the summary text. Added those cases and a per-case detail
+  check: 11 of 11. Falsified against five broken copies of the hook (the develop version, and one each
+  without the Redis wait, the cloud-only check, the hosts-write report and the PostgreSQL wait): 5, 10, 9,
+  10 and 10 of 11.
+- The agent text now says connection errors are "likely" this and names the two commands that show
+  whether the services are up, so it does not tell the agent to dismiss a real failure later on.
 
 ## Not verified
 

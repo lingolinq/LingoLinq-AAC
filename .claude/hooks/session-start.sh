@@ -49,14 +49,21 @@ start_service() {
 start_service postgresql
 start_service redis-server
 
-# Wait until PostgreSQL accepts connections, so the first command of the session can use it.
-if command -v pg_isready >/dev/null 2>&1; then
+# Wait until each service answers, so the first command of the session can use it. A start
+# that exits 0 is not proof: the redis-server init script exits 0 even when the daemon fails.
+# wait_until <what is not ready> <probe command...>
+wait_until() {
+  local what=$1; shift
+  command -v "$1" >/dev/null 2>&1 || return
   for _ in $(seq 1 20); do
-    pg_isready -q -h localhost && break
+    "$@" >/dev/null 2>&1 && return
     sleep 0.5
   done
-  pg_isready -q -h localhost || { note 'PostgreSQL is not accepting connections on localhost'; problems=1; }
-fi
+  note "$what"; problems=1
+}
+
+wait_until 'PostgreSQL is not accepting connections on localhost' pg_isready -q -h localhost
+wait_until 'Redis is not answering on localhost' redis-cli -h 127.0.0.1 ping
 
 json_string() {
   local s=${1//\\/\\\\}
@@ -68,7 +75,7 @@ if [ "$problems" -ne 0 ]; then
   echo "$summary" >&2
   printf '{"systemMessage":%s,"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' \
     "$(json_string "$summary")" \
-    "$(json_string "$summary ($details). Database or Redis connection errors in RSpec are this, not a code failure.")"
+    "$(json_string "$summary ($details). Database or Redis connection errors in RSpec are likely this; pg_isready -h localhost and redis-cli ping show whether the services are up now.")"
 fi
 # Never block the session: a missing service is reported, not fatal.
 exit 0
