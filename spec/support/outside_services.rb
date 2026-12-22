@@ -11,10 +11,11 @@
 
 # A real OPENSYMBOLS_SECRET in the shell (rspec run under `op run`, or exported by hand) beats the
 # env files; config/application.rb drops only unresolved op:// references. With it set, a board
-# save asks OpenSymbols for a v2 token (lib/open_symbols.rb, generate_new_token) and every spec that
-# saves a board fails locally on that request, while CI, which has no secret, passes. Unset it once
-# for the whole run so specs behave as in CI. Specs that test the token path set it themselves
-# (env_wrap or an ENV stub); this runs at load, before any of them, so it cannot undo theirs.
+# save that looks up suggested symbols (Board#process_suggested_symbols) asks OpenSymbols for a v2
+# token (lib/open_symbols.rb, generate_new_token), and those specs fail locally on that request,
+# while CI, which has no secret, passes. Unset it once for the whole run so specs behave as in CI.
+# Specs that test the token path set it themselves (env_wrap or an ENV stub); this runs at load,
+# before any of them, so it cannot undo theirs.
 ENV.delete('OPENSYMBOLS_SECRET')
 
 RSpec.configure do |config|
