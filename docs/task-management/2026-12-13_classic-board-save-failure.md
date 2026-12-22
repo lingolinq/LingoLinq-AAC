@@ -132,7 +132,7 @@ appState stub whose `toggle_mode('edit')` really toggles `edit_mode`):
 Mutation that must turn 1 red: restore the toggle before the save. Mutation for 3: drop the flag check.
 
 
-## Red test (before the fix)
+## Red test (before the fix): SUPERSEDED, written for the rejected option C (sticky Try again)
 
 Unit test on `controller:board/index` `saveButtonChanges`, modelled on
 `tests/unit/controllers/board-save-board-cache-test.js` (queryLog PUT fixture, editManager and
@@ -146,7 +146,7 @@ modal replaced through their descriptors and restored):
 
 Mutation that must turn it red: restore the non-sticky `modal.error(...)` call.
 
-## Unresolved
+## Unresolved: SUPERSEDED, option C only
 
 - Whether Try again should also work after the person has navigated to another board (the record
   is still in the store; the callback holds the record, not the page).
@@ -180,7 +180,7 @@ closing brace):
 
 - The toolbar module had not run because the combined regex filter did not match it. Run by its own name, both
   tests died in setup: setting `board` on `controller:application` fires `update_level_buttons`
-  (`controllers/application.js:469-476`), which calls `board.model.load_button_set()`, and the test's fake model had
+  (`controllers/application.js:464-472` at the final head), which calls `board.model.load_button_set()`, and the test's fake model had
   none. The fake now has `load_button_set` (rejecting, so the observer does nothing). This is a gap in the new,
   never-run test, not a change to any existing test. Both pass.
 - Falsified: with both controllers restored to their develop versions (fixed copies kept in the scratchpad and
@@ -227,9 +227,9 @@ Local substitute (`/adversary-review-local`), not the canonical `/adversary-revi
    `buttonSelect` (`controllers/board/index.js:1678`, opens Button Settings), `buttonPaint`, `clear_button`,
    `stash_button`, `button_event`. A change made then is lost silently on success: `finish_basic_save` leaves edit
    mode, then `editManager.process_for_displaying` rebuilds the grid from the saved board
-   (`utils/edit_manager.js:2012`). See "Round 3 finding 1: need, decision, fix" below.
+   (`utils/edit_manager.js:2024`, `board.contextualized_buttons`). See "Round 3 finding 1: need, decision, fix" below.
 2. Low, PLAUSIBLE: if `board.find_content_locally()` never settles, the overlay never clears
-   (`controllers/board/index.js:377-383`). The documented pending-forever case (`utils/extras.js:564-569`) is the
+   (`controllers/board/index.js:378-384`). The documented pending-forever case (`utils/extras.js:564-569`) is the
    database open at app start, which stops the app loading at all, so it cannot strand a save. Not fixed; follow-up.
 3. Low, PLAUSIBLE: in `board_layout_mode` (setup flow) `willTransition` lets navigation through during a save, so
    the overlay can show on the next board until the old save settles (bounded by the request timeout). Not fixed.
@@ -246,8 +246,9 @@ refute the claim, returned OPTIONAL overall but split it, and each point was che
   during the save is lost silently on success. New with this branch: on develop the page had already left edit mode
   at Save (`toggle_mode` before the request). Modern hides its grid while saving
   (`components/board-detail-grid.hbs:3`, `md-board-detail-grid--hidden`, `styles/app.scss:72926`, display none).
-- Toolbar: NOT NECESSARY. Only `modifyGrid` and the Button Stash can lose data; `paint`, `noPaint`,
-  `preview_levels`, `shift_level` and `suggestions` change mode or view only. Modern has the same overlay-only
+- Toolbar: NOT NECESSARY. `modifyGrid`, the Button Stash and Ideas (`suggestions`, whose dialog adds a button through
+  `editManager.change_button`, `components/button-suggestions.js:324-333`; corrected 2026-12-21 after the review of the
+  pushed commits) can lose data; `paint`, `noPaint`, `preview_levels` and `shift_level` change mode or view only. Modern has the same overlay-only
   exposure for its toolbar. Follow-up, not fixed.
 
 Fix: `display_class` (`controllers/board/index.js:1300-1320`) adds `md-board-detail-grid--hidden` while
@@ -261,3 +262,10 @@ Review of the change (local adversary pass): no finding above Low. Low, not fixe
 scroll position if the Classic edit page scrolls (it is sized to the window, so normally not).
 Full frontend suite with the grid-hiding change (2026-12-21, Mac awake, repo `testem.js`, on `3417d79c4`): 6378 tests,
 6336 pass, 37 skip, 0 fail. The CSS comment was added after that build; it is a comment only.
+
+## Review of the pushed commits (local adversary pass), 2026-12-21
+
+Both commits together and every written claim. No code finding; the commits interact correctly. Five Low, all
+documentation, all fixed in a third commit: Ideas missing from the toolbar follow-up (above); the superseded option-C
+sections were not marked; three line references were stale after rebasing; the PR body's test-count wording and the
+"as before" test names; the learnings entry lacked commit 2's lesson.

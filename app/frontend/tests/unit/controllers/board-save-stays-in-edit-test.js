@@ -173,7 +173,7 @@ module('Unit | Controller | application Basic toolbar waits for a Save', functio
     replace(editManager, 'undo', function() { calls.push('undo'); });
     replace(editManager, 'redo', function() { calls.push('redo'); });
     replace(modal, 'open', function(name) { calls.push('open ' + name); return RSVP.resolve(); });
-    // load_button_set: the controller's update_level_buttons observer (controllers/application.js:469-476) reads it when board is set.
+    // load_button_set: the controller's update_level_buttons observer (controllers/application.js update_level_buttons) reads it when board is set.
     var model = { rollbackAttributes: function() { calls.push('rollback'); }, load_button_set: function() { return RSVP.reject(); } };
     var controller = owner.factoryFor('controller:application').create({appState: EmberObject.create({edit_mode: true})});
     controller.set('board', EmberObject.create({ board_saving: saving, model: model, processButtons: function() { } }));
