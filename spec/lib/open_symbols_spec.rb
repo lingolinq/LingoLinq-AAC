@@ -63,6 +63,23 @@ describe OpenSymbols do
           expect(stored).not_to include('spec-secret')
         end
 
+        it "should request a new token when the cached one is about to expire" do
+          RedisInit.default.setex("#{OpenSymbols::CACHE_KEY_PREFIX}:token", 3000,
+            {token: 'old_token', expires_at: (Time.now + OpenSymbols::TOKEN_EXPIRY_BUFFER - 1).iso8601}.to_json)
+          expect(Typhoeus).to receive(:post).once.and_return(token_response)
+
+          expect(OpenSymbols.access_token).to eq('cached_token_1')
+        end
+
+        it "should keep the cached token no longer than 3000 seconds" do
+          allow(Typhoeus).to receive(:post).and_return(token_response)
+          OpenSymbols.access_token
+
+          ttl = RedisInit.default.ttl("#{OpenSymbols::CACHE_KEY_PREFIX}:token")
+          expect(ttl).to be > 0
+          expect(ttl).to be <= 3000
+        end
+
         it "should request a new token after the cache is cleared" do
           expect(Typhoeus).to receive(:post).twice.and_return(token_response)
 
@@ -199,6 +216,31 @@ describe OpenSymbols do
       expect(results).to eq([])
     end
     
+    # OpenSymbols answers a token it no longer accepts (not just an expired one) with 400 and
+    # invalid_token, checked against the live API 2026-12-22. With the token cached, that has to
+    # clear the cache too, or every search fails until the cached entry runs out.
+    it "should handle a 400 invalid token and retry" do
+      expect(OpenSymbols).to receive(:access_token).and_return('rejected_token').ordered
+      invalid_response = double(success?: false, body: '{"error":"invalid access token","invalid_token":true}', code: 400)
+      expect(Typhoeus).to receive(:get).and_return(invalid_response).ordered
+      expect(OpenSymbols).to receive(:clear_token_cache).ordered
+      expect(OpenSymbols).to receive(:generate_new_token).and_return('new_token').ordered
+      success_response = double(success?: true, body: '[]', code: 200)
+      expect(Typhoeus).to receive(:get).and_return(success_response).ordered
+
+      expect(OpenSymbols.search('test')).to eq([])
+    end
+
+    it "should not retry a 400 that is not an invalid token" do
+      expect(OpenSymbols).to receive(:access_token).and_return('test_token_123')
+      bad_request = double(success?: false, body: '{"error":"missing q"}', code: 400)
+      expect(Typhoeus).to receive(:get).once.and_return(bad_request)
+      expect(OpenSymbols).not_to receive(:clear_token_cache)
+      expect(OpenSymbols).not_to receive(:generate_new_token)
+
+      expect(OpenSymbols.search_result('test')[:error]).to eq(:http)
+    end
+
     it "should handle 429 throttling" do
       expect(OpenSymbols).to receive(:access_token).and_return('test_token_123')
       
@@ -380,6 +422,20 @@ describe OpenSymbols do
       expect(results['cat']['image_url']).to eq('https://example.com/cat.png')
     end
 
+    it 'should clear the token cache and retry the bulk API on a 400 invalid token' do
+      expect(OpenSymbols).to receive(:access_token).and_return('rejected_token')
+      expect(OpenSymbols).to receive(:clear_token_cache)
+      expect(OpenSymbols).to receive(:generate_new_token).and_return('new_token')
+      invalid_response = double(success?: false, body: '{"error":"invalid access token","invalid_token":true}', code: 400)
+      success_response = double(success?: true, body: {
+        'cat' => { 'image_url' => 'https://example.com/cat.png', 'extension' => 'png', 'width' => 100, 'height' => 100, 'id' => '1', 'license' => 'CC', 'license_url' => nil, 'author' => nil, 'author_url' => nil, 'source_url' => nil }
+      }.to_json, code: 200)
+      expect(Typhoeus).to receive(:post).and_return(invalid_response, success_response)
+
+      results = OpenSymbols.defaults('arasaac', ['cat'], 'en')
+      expect(results['cat']['image_url']).to eq('https://example.com/cat.png')
+    end
+
     it 'should fall back to per-word search for opensymbols meta-repo' do
       expect(OpenSymbols).to receive(:search_many).with(['cat', 'dog'], locale: 'en', repo: nil, favor: nil).and_return({
         results: {'cat' => { 'image_url' => 'https://example.com/cat.png', 'id' => 1 }},
@@ -447,6 +503,20 @@ describe OpenSymbols do
       expect(OpenSymbols).to receive(:generate_new_token).and_return('new_token')
       stub_symbols_responses(
         Typhoeus::Response.new(code: 401, body: '{"token_expired":true}'),
+        Typhoeus::Response.new(code: 200, body: [{'id' => 1, 'name' => 'cat', 'image_url' => 'https://example.com/cat.png', 'extension' => 'png'}].to_json)
+      )
+
+      result = OpenSymbols.search_many(['cat'])
+      expect(result[:errors]).to eq({})
+      expect(result[:results]['cat']['image_url']).to eq('https://example.com/cat.png')
+    end
+
+    it "should clear the token cache and retry Hydra words that returned a 400 invalid token" do
+      expect(OpenSymbols).to receive(:access_token).and_return('rejected_token')
+      expect(OpenSymbols).to receive(:clear_token_cache)
+      expect(OpenSymbols).to receive(:generate_new_token).and_return('new_token')
+      stub_symbols_responses(
+        Typhoeus::Response.new(code: 400, body: '{"error":"invalid access token","invalid_token":true}'),
         Typhoeus::Response.new(code: 200, body: [{'id' => 1, 'name' => 'cat', 'image_url' => 'https://example.com/cat.png', 'extension' => 'png'}].to_json)
       )
 

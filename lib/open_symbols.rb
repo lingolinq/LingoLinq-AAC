@@ -56,7 +56,7 @@ module OpenSymbols
           timeout: search_timeout
         )
 
-        if response.code == 401
+        if token_rejected?(response)
           clear_token_cache
           token = generate_new_token
           return {ok: false, error: :auth, results: []} unless token
@@ -222,6 +222,16 @@ module OpenSymbols
       request
     end
 
+    # OpenSymbols turns a token down with 401 when it has expired and with 400 plus
+    # "invalid_token": true when it is no longer accepted at all (checked against the live API
+    # 2026-12-22). Either way the cached token is useless and a new one is needed.
+    def token_rejected?(response)
+      return true if response.code == 401
+      return false unless response.code == 400
+      data = JSON.parse(response.body.to_s) rescue nil
+      data.is_a?(Hash) && data['invalid_token'] == true
+    end
+
     def classify_search_response(response)
       if response.respond_to?(:timed_out?) && response.timed_out?
         Rails.logger.warn "OpenSymbols API timeout"
@@ -231,8 +241,8 @@ module OpenSymbols
         Rails.logger.warn "OpenSymbols API throttled"
         return {ok: false, error: :throttled, results: []}
       end
-      if response.code == 401
-        Rails.logger.error "OpenSymbols API error: 401"
+      if token_rejected?(response)
+        Rails.logger.error "OpenSymbols API error: #{response.code} (token rejected)"
         return {ok: false, error: :auth, results: []}
       end
       if response.success?
@@ -410,7 +420,7 @@ module OpenSymbols
       begin
         response = Typhoeus.post(url, body: body, headers: headers, timeout: 10)
 
-        if response.code == 401
+        if token_rejected?(response)
           clear_token_cache
           token = generate_new_token
           return {} unless token

@@ -34,3 +34,29 @@ Branch: `traci/fix/opensymbols-token-cache`
   safe.
 - Expiry arithmetic unchanged.
 - Out of scope: `lib/purchasing2.rb:127` also calls `RedisAccess`, but nothing calls that code.
+
+## Adversarial review of the fix (2026-12-22) and what changed
+
+- Medium, fixed: OpenSymbols answers a no-longer-valid token with HTTP 400 and
+  `{"invalid_token":true}` (checked against the live API with a made-up token, 2026-12-22), and the
+  retry paths cleared the cache only on 401. With a working cache, a rejected token would have been
+  served for up to 40 minutes. `token_rejected?` now covers both, in `search_result`,
+  `classify_search_response` (so `search_many` retries too) and `fetch_defaults_bulk`.
+- Low, fixed: `test_opensymbols_integration.rb` stubbed the old `RedisAccess`; it now stubs
+  `RedisInit.default` as nil and requires `redis`. Checked outside Rails with a faked token request.
+- Low, fixed: the expiry check and the 3000 s lifetime are now pinned by specs.
+- Confirmed by the review: `Redis::BaseError` covers redis 5.4.1 / redis-client 0.27 connection and
+  timeout errors; Redis::Namespace supports get/setex/del/ping; no key collisions; no existing spec
+  relied on a fresh token per call; no existing test changed.
+
+## Verified
+
+- Red first: the reuse and stored-value specs failed before the cache fix; the three 400
+  invalid-token retry specs failed before `token_rejected?`.
+- `spec/lib/open_symbols_spec.rb`: 41 examples, 0 failures.
+- Mutants caught: no read rescue, no nil guard, no clear rescue, and "every 400 is a rejected token"
+  each fail exactly one spec.
+
+## Follow-up (not in this PR)
+
+- `test_opensymbols_integration.rb` prints the first 11 characters of the secret.
