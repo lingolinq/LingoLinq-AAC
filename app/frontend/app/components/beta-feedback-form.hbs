@@ -102,11 +102,12 @@
     <input type="file" multiple class="sr-only" id="beta_feedback_attachments" tabindex="-1" aria-hidden="true" aria-label={{t "Add screenshot" key="beta_feedback_add_screenshot"}} accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
     <div class="la-beta-feedback__attach-buttons">
       <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-add-screenshot disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "click" this.onChooseAttachment}}>{{t "Add screenshot" key="beta_feedback_add_screenshot"}}</button>
-      {{#if this.recordingSupported}}
-        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>{{t "Record screen" key="beta_feedback_record_screen"}}</button>
+      {{!-- Not offered while a recording or a clip holds the panel open: it could not close it then. --}}
+      {{#if (and this.recordingSupported (not (or this.isRecording this.recordingBlob this.recordingUrl)))}}
+        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-controls="beta_recording_panel" aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>{{t "Record screen" key="beta_feedback_record_screen"}}</button>
       {{/if}}
     </div>
-    <p class="la-contact-form__hint">{{t "Images up to 1.5 MB, videos up to 100 MB." key="beta_feedback_attachments_limits_hint"}}</p>
+    <p class="la-contact-form__hint">{{t "You can also paste or drop a file. Images up to 1.5 MB, videos up to 100 MB." key="beta_feedback_attachments_limits_hint"}}</p>
     {{#unless this.recordingSupported}}
       <p class="la-contact-form__hint">{{t "Screen recording is not supported in this browser. You can still submit text feedback or a screenshot." key="beta_feedback_recording_unsupported"}}</p>
     {{/unless}}
@@ -126,7 +127,7 @@
   </div>
   {{!-- Shown once "Record screen" is clicked, and whenever there is a recording, a clip or a recording error to show. --}}
   {{#if this.showRecordingPanel}}
-    <div class="la-contact-form__row la-beta-feedback__recording-panel {{if this.errors.recording "la-contact-form__row--error"}}" data-test-recording-panel>
+    <div class="la-contact-form__row la-beta-feedback__recording-panel {{if this.errors.recording "la-contact-form__row--error"}}" id="beta_recording_panel" data-test-recording-panel>
       <p class="la-contact-form__hint">{{t "Recordings can help us understand beta issues, but they may include personal or sensitive information. If your browser offers audio, choose a browser tab and share tab audio so Speak Mode sound can be heard. You can also allow microphone audio." key="beta_feedback_recording_sensitive_hint_audio"}}</p>
       <label class="la-beta-feedback__consent" id="beta_recording_consent">
         <input type="checkbox" checked={{this.recordingConsent}} {{on "change" this.onToggleRecordingConsent}} {{on "change" (set-field this "recordingConsent" "checkbox")}} />

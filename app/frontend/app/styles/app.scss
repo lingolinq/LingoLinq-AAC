@@ -87579,11 +87579,13 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 .la-wrapper--support .la-beta-feedback__reaction-btn,
 .beta-feedback-drawer .la-beta-feedback__reaction-btn {
   display: flex;
+  flex-wrap: wrap; /* where a label and its face do not fit side by side (narrow phones, long translations), the label goes under the face */
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
   min-width: 0;
   min-height: 48px;
+  text-align: center;
   padding: 0.375rem 0.5rem;
   border: 2px solid rgba($brand-blue-black, 0.12);
   border-radius: 14px;
@@ -87951,7 +87953,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 3.5rem 0.5rem 0;
+  padding: 0 52px 0.5rem 0; /* clears the 44px close button (.beta-feedback-panel__close) */
   text-align: left;
 }
 

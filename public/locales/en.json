@@ -2145,7 +2145,7 @@
   "beta_feedback_area_label_short": "Area",
   "beta_feedback_add_screenshot": "Add screenshot",
   "beta_feedback_record_screen": "Record screen",
-  "beta_feedback_attachments_limits_hint": "Images up to 1.5 MB, videos up to 100 MB.",
+  "beta_feedback_attachments_limits_hint": "You can also paste or drop a file. Images up to 1.5 MB, videos up to 100 MB.",
   "beta_feedback_video_call_label": "I'd like a video call about this",
   "beta_feedback_privacy_note_short": "Please leave out private details. Screenshots and recordings may show them.",
   "beta_feedback_device_auto_hint_short": "We also send your screen size, time zone, current page and whether you're online.",

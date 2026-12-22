@@ -12,18 +12,21 @@ module('Integration | Component | button listener resize', function(hooks) {
   hooks.beforeEach(function() {
     var context = this;
     context.redraws = 0;
+    context.step = 0;
     this.set('computeHeight', function(force) {
-      if (force) { context.redraws++; }
+      if (force) { context.redraws++; context.redrawnAtStep = context.step; }
     });
   });
 
   test('a burst of window resizes redraws the board once, after the last one', async function(assert) {
     await render(hbs`<ButtonListener @computeHeight={{this.computeHeight}} />`);
-    for (var i = 0; i < 8; i++) {
+    for (var i = 1; i <= 8; i++) {
+      this.step = i;
       window.dispatchEvent(new Event('resize'));
     }
     await settled();
     assert.strictEqual(this.redraws, 1, 'one redraw for the whole burst');
+    assert.strictEqual(this.redrawnAtStep, 8, 'after the last step, so the board is sized to the final window');
   });
 
   test('a single resize still redraws the board', async function(assert) {

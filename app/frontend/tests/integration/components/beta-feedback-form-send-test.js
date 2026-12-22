@@ -303,6 +303,19 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.true(this.messages[0].request_virtual_meeting);
   });
 
+  // While a clip or a recording holds the recording panel open, "Record screen" could not close it: a button that did nothing.
+  test('Record screen is not offered while a clip holds the recording panel open', async function(assert) {
+    var recording = this.owner.lookup('service:beta-feedback-recording');
+    await render(hbs`<BetaFeedbackForm @isDrawer={{true}} />`);
+    assert.dom('[data-test-record-screen]').exists('offered with no clip');
+    assert.dom('[data-test-record-screen]').hasAttribute('aria-controls', 'beta_recording_panel');
+    var clip = new Blob(['clip'], { type: 'video/webm' });
+    recording.setProperties({ recordingBlob: clip, recordingUrl: window.URL.createObjectURL(clip), recordingSize: 4 });
+    await settled();
+    assert.dom('[data-test-recording-panel]').exists('the panel shows for the clip');
+    assert.dom('[data-test-record-screen]').doesNotExist('and Record screen is not offered beside it');
+  });
+
   test('a clip attached without consent is still not sent', async function(assert) {
     var recording = this.owner.lookup('service:beta-feedback-recording');
     var clip = new Blob(['clip'], { type: 'video/webm' });

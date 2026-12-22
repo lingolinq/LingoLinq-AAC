@@ -92,3 +92,25 @@ three changes after it:
   and assertions were removed; every `#beta_general` assertion is kept.
 - Runs (timing-strict): beta feedback 42/42, beta-feedback 2/2, button listener resize 3/3, modal close 12/12.
   `lint:js:ci` new=0; `ember-template-lint` clean; sass compiles.
+
+## Review: /adversary-review-local (local substitute; the canonical /adversary-review did not run here)
+
+Three read-only reviewers on commits e795a3478..68493dca3 (resize fix; form behaviour and markup; stylesheet). No
+Critical or High. Each finding checked by me:
+
+| # | Finding | Label | Action |
+|---|---|---|---|
+| S1 | "Frustrating" spills out of its button on narrow phones (reported Medium, estimated) | CONFIRMED at 320 px (96 px of content in 89), fits exactly at 360 px; Low | Fixed: `flex-wrap: wrap` on the face button, so the label goes under the face only when it does not fit. Remeasured 320/360/390: no button overflows |
+| B1 | "Record screen" did nothing while a clip or recording held the panel open; no `aria-controls` | CONFIRMED | Fixed: not offered while a recording or clip holds the panel; `aria-controls="beta_recording_panel"`. New test, red first; falsified by restoring the old condition |
+| B4 | Nothing said paste or drop still work (the drop box's hint went) | CONFIRMED | Fixed: "You can also paste or drop a file." added to the limits line (its key is new in this branch) |
+| R3 | Resize test 1 counted redraws but not that the redraw came after the last step | CONFIRMED | Fixed: the test records the step the redraw saw (8 of 8) |
+| S2 | Header kept 35 px for the 44 px close button | CONFIRMED, cosmetic | Fixed: 52 px |
+| R1 | A long window drag redraws only when the drag stops | CONFIRMED, by design (the shudder fix) | Recorded |
+| R2 | Resize test 3 does not catch removal of the new cancel in `willDestroyElement` (`active_tracking` already guards the redraw) | CONFIRMED | Recorded; the cancel also ends the test waiter |
+| B3 | The empty-form message comes back if text is typed and deleted after a refused send | CONFIRMED, minor | Recorded |
+| B5 | A screenshot still being read when Send is clicked counts as no feedback | PLAUSIBLE (reads take milliseconds; on develop the same race sent the feedback without the image) | Recorded |
+| B2 | Form text survives a sign-out without a reload on the persistent drawer | PRE-EXISTING (all fields, on develop) | Recorded, not this PR |
+| S3 | The face buttons' focus ring is faint | PRE-EXISTING | Recorded, not this PR |
+
+Runs after the fixes (timing-strict): beta feedback 43/43, beta-feedback 2/2, button listener resize 3/3, modal close
+12/12; `lint:js:ci` new=0; template lint clean; sass compiles.
