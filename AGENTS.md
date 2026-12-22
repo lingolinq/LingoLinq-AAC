@@ -16,8 +16,20 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Adding process.** Add a gate, review round, attestation or consent step only when a
   law, a signed contract or a real incident calls for it, and name which.
 - **Diagnose before fixing; never guess.** Trace the real code path, verify the root
-  cause with evidence, and never break working behaviour. Label facts CONFIRMED
-  (`file:line`) or ASSUMED; nothing ASSUMED may carry a fix.
+  cause with evidence, and never break working behaviour. For a fix or behaviour change in
+  data handling, auth, sync and offline, or a dual-review area, label every fact CONFIRMED
+  (`file:line`) or ASSUMED and let nothing ASSUMED carry a fix (`CLAUDE.md` Rule #0 item 12).
+- **If diagnosis is incomplete, do not apply a change.** Report what was verified, what was
+  not, and the next step.
+- **If a correction did not fix the problem, suspect the attempt first.** Revert it before
+  trying again; never stack a second guess on an unreverted first guess.
+- **Keep the code modular.** Smallest sensible unit, one responsibility, reuse existing
+  primitives.
+- **Do not assert anything about a system you have not just checked.** Verify the claim or
+  say it is unverified.
+- **A red test run is not a regression until the run COMPLETED and you have a baseline.**
+- **One coherent change per unit, and stop when the error rate rises.** Two self-inflicted
+  errors close together means commit what is verified, write down what remains, and stop.
 - **Stay in scope.** Fix only what the task or issue asks. Fixing the verified root cause is in scope, including shared callers and other defects with that same root cause. Do not add unrelated hardening,
   compliance or privacy changes, refactors or cleanups to the PR, even in files you touch.
   Log anything else you notice as a follow-up issue draft (title and body) in the PR
@@ -25,6 +37,9 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   data in code the PR touches, meeting the evidence bar in "Code Review Rules" below.
   A change should do one self-contained thing (Google's code review guide), so the fix
   ships without waiting on unrelated work.
+- **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
+  shown by evidence. Never build a fix for a hypothetical case or open a low-priority
+  "what if" issue.
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
@@ -52,7 +67,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
   Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
   unless data was copied into them from prod. If you find real user data there, stop
-  and tell Scot.
+  and tell Scot. This repo is public: never push real user data, since a pushed branch is
+  published whether or not it merges.
 - **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
@@ -95,6 +111,23 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   `--admin`.
   Stop, name the test and the verified reason it fails, and wait. Rewriting a test is legitimate only when the specification
   it encodes actually changed and the approval you were given says so.
+
+## Optimization requests
+
+Use this process when the task explicitly asks for optimization or redesign.
+Keep routine fixes scoped to the verified cause.
+
+1. Define the user outcome, baseline workload, metric and quality floor. Treat
+   any stretch target (even 10x) as a hypothesis. Identify the limiting step.
+2. Compare a small fix with eliminating repeated work or changing the approach.
+   Check an established technique from another field when relevant. Explain
+   the tradeoffs and stay within the authorized scope.
+3. Test comparable inputs before and after. Preserve communication access,
+   motor patterns, offline recovery, privacy, security and required checks.
+   Reject gains that shift costs to users or skip safeguards.
+4. Report measurements with units, test conditions, regressions and limits.
+   Distinguish predictions from results. If blocked, give a reproducible test
+   and identify what remains unverified. Stop when evidence settles the choice.
 
 ## Before a PR
 
@@ -203,6 +236,11 @@ Only these may be Critical or High (P0 or P1 on the Codex connector):
   been false alarms, so show the path or do not use this.
 - A defect this diff introduces that breaks or bypasses one of the safeguards listed under
   "Judge what this diff changes" above, at any stage.
+- A save path this diff adds or changes that does slow work (building a button set, copying
+  boards, a network or S3 call) or writes to the users row inside the save's transaction,
+  including `before_save` and `after_save` callbacks, instead of after commit
+  (`after_commit`, `after_all_transactions_commit` or a background job). It holds the
+  account row locked, so the person's own saves time out (#1542, #1544).
 
 ### Follow-up (never blocks; rate Medium or Low, never P0 or P1)
 
@@ -248,6 +286,8 @@ deploy workflow, `Dockerfile`, `config/environments/production.rb`,
 before touching `spec/**`, `.rspec`, `config/application.rb`, `.env.op.template` or
 `.github/workflows/ci.yml` read `.claude/rules/testing.md` (specs never reach the network; outside services start unconfigured, and a spec that tests one sets fake
 values itself);
+before touching frontend tests, e2e, `app/frontend/app/**` or `.github/workflows/ci.yml` read
+`.claude/rules/testing-frontend.md`;
 before opening or updating a pull request read `.claude/rules/github-pr.md` (ask the user
 first; use `gh` when it is installed and logged in, otherwise the git credential helper's
 OAuth token; never print the credential or write it to a tracked file).

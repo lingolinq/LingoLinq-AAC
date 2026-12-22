@@ -107,7 +107,8 @@ gem 'obf'
 # callers. What still runs through rubyzip is OBF::Utils.load_zip (Zip::File.open(path))
 # and Zipper's glob/entries/get_input_stream, all unchanged in 3.x.
 # 2.x is unpatchable for CVE-2026-85396 (path traversal, High); the fix is 3.4.0+ only.
-gem 'rubyzip', '>= 3.4'
+# GHSA-52ff-mjh2-chm5, GHSA-8r6w-687c-6m4x (>= 3.7.1), GHSA-fmhr-2h97-2qjq (>= 3.9.0); bundler-audit minimum
+gem 'rubyzip', '>= 3.9.0'
 gem 'zip_kit', '~> 6.3'
 gem 'accessible-books'
 gem 'sentry-ruby'
@@ -130,6 +131,8 @@ gem 'rotp'
 gem 'googleauth', '~> 1.11'
 # CVE-2026-54297; bundler-audit minimum (transitive via googleauth, stripe, etc.)
 gem 'faraday', '>= 2.14.3'
+# GHSA-gp6v-qjfx-hrxc; bundler-audit minimum (transitive via googleauth, signet)
+gem 'jwt', '>= 3.3.1', require: false
 
 gem 'clowne', '~> 1.4' # Declarative model cloning DSL for board copy optimization
 
