@@ -300,5 +300,8 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
-never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).
+`docs/task-management/learnings-archive/` (grep it recursively). A PR's task log and its
+lessons ship in that PR, never in a follow-up docs PR. Each lesson is its own new file,
+`learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date); never append
+a lesson to a shared learnings file (promotion into `LEARNINGS.md` excepted), because every PR appending to one monthly file made each merge to develop
+conflict in every other open PR (`CLAUDE.md` Rule #0 item 8).
