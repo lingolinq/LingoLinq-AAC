@@ -25,3 +25,17 @@ Branch `traci/fix/user-select-error-row` from develop e072da93b.
 3. Mutants: revert each change; each must turn a test red.
 
 ## Progress
+
+- Red tests added (2 new tests; the existing Loading test untouched). Against develop's template both failed.
+- CONFIRMED by probe (throwaway innerHTML dump, file restored): on develop a failed load renders only the
+  "No users available" row. The handoff's ASSUMED claim holds.
+- Fix: `{{else if this.extra_users.error}}`, plus `{{on "click" this.stopHashLink}}` on the Error row.
+- After the fix: the 3 picker tests pass in both normal and `timingStrict=1` runs; `Integration | mut as an invoked
+  @action` (another UserSelect test file) passes; `Unit | Utility | user_filter` 5/5.
+- Mutants: reverting the condition fails both new tests; removing the handler fails only the click test.
+- ESLint on the new test flagged a redundant `settled()` and `&&` in an assertion; a lint-only edit (waiting on
+  Traci's OK) fixed both, and the tests and mutants were re-run after it with the same results.
+- Mistake: one run used an empty `--filter` and started the full suite; the timeout killed it, and its output was
+  not used.
+- Dev check: needs an org manager whose org user list fails to load, which is hard to set up on dev; the rendering
+  tests are the evidence.
