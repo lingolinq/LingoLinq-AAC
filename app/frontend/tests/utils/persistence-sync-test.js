@@ -9672,13 +9672,17 @@ describe("persistence-sync", function() {
         var target = startProgress('s1606b');
         var done = false;
         target.sync_supervisees(supervisorRecord(full.slice(0, 10)), false, full, 's1606b').then(function() { done = true; }, function() { done = true; });
+        // Nested: a runs() polls from the moment it is declared, and a second waitsFor before it replaces the first
+        // (tests/helpers/jasmine.js), so the release step starts only after ten children have started.
         waitsFor(function() { return state.started.length >= 10; });
-        // Release the held children one at a time, once per poll, until step 4 settles.
-        waitsFor(function() { if(state.held.length) { state.held.shift()(); } return done; });
         runs(function() {
-          expect(state.max_in_flight).toEqual(10);
-          expect(state.started.length).toEqual(12);
-          target.set('sync_progress', null);
+          // Release the held children one at a time, once per poll, until step 4 settles.
+          waitsFor(function() { if(state.held.length) { state.held.shift()(); } return done; });
+          runs(function() {
+            expect(state.max_in_flight).toEqual(10);
+            expect(state.started.length).toEqual(12);
+            target.set('sync_progress', null);
+          });
         });
       });
     });
