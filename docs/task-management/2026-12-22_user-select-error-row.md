@@ -39,3 +39,8 @@ Branch `traci/fix/user-select-error-row` from develop e072da93b.
   not used.
 - Dev check: needs an org manager whose org user list fails to load, which is hard to set up on dev; the rendering
   tests are the evidence.
+- Adversarial review (at 7811560b4): ship. F1 (Medium): no test loaded users successfully, so a too-broad
+  `{{else if this.extra_users}}` would hide every org user with all tests green. Added a new success-load test;
+  under that mutant the 3 earlier tests pass and the new one fails. F2 (Low): develop's #1639 closed `2026-12.md`;
+  merged develop and moved the lesson to `learnings-archive/2026-12/2026-12-22_misspelled-template-path-and-testem-first-failure.md`.
+  F3 (Low, out of scope): the status rows are `<a href="#">` that do nothing; follow-up draft in the PR body.
