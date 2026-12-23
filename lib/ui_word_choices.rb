@@ -147,6 +147,8 @@ module UiWordChoices
   # force: true, because native-speaker fixes keep the ` [[ English` tail too
   # (docs/TRANSLATIONS.md), so it may be a person's word; without force it is
   # reported under :edited. A plain value is an approved translation: never replaced.
+  # A ` [[ ` value that already shows the chosen word only gets its English tail
+  # updated when that English is old.
   # english_json is the parsed en.json. Returns {changed:, human:, edited:, stale:, missing:}.
   def self.apply(json, english_json, table, locale, force: false)
     result = { changed: [], human: [], edited: [], stale: [], missing: [] }
@@ -160,7 +162,16 @@ module UiWordChoices
         next
       end
       current = json[key].to_s
-      next if shown(current) == word
+      if shown(current) == word
+        # The word is already right. Bring an old English tail up to date, so the
+        # report's "English has changed" line clears; the shown word stays the same.
+        recorded = recorded_english(current)
+        if recorded && recorded != english
+          json[key] = locale_value(word, english)
+          result[:changed] << key
+        end
+        next
+      end
       unless current.match?(UNTRANSLATED)
         unless current.include?(MACHINE_SEPARATOR)
           result[:human] << key

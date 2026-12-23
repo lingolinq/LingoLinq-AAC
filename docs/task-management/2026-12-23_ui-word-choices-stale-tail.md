@@ -31,3 +31,9 @@ a follow-up and chose not to push it there, to avoid restarting CI.
 ## Progress
 
 - 2026-12-23: worktree `traci/fix/ui-word-choices-tail` from develop `2cd6dfd53`.
+- 2026-12-23: red spec `rewrites an old English tail when the value already shows the chosen word, so the report
+  clears` failed on develop for the right reason (got `Atrás [[ Go back`). Fix in `apply`; the file's 27 examples
+  and `spec/models/word_data_spec.rb` pass (122 examples, 0 failures; the 1 pending is in `word_data_spec.rb`,
+  unchanged here).
+- Real locale files, run on a copy with plain Ruby: `apply` changes exactly 26 tails, 0 shown words change, a second
+  run changes 0, and no locale's report still has the line. Locale files are not committed.
