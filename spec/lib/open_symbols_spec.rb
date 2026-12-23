@@ -497,6 +497,19 @@ describe OpenSymbols do
       expect(result[:errors]['cat']).to eq(:http)
     end
 
+    ['<html>Bad Request</html>', ''].each do |body|
+      it "should not raise when Hydra gets a 400 with a #{body.empty? ? 'blank' : 'non-JSON'} body" do
+        expect(OpenSymbols).to receive(:access_token).and_return('test_token')
+        expect(OpenSymbols).not_to receive(:generate_new_token)
+        stub_symbols_responses(Typhoeus::Response.new(code: 400, body: body))
+
+        result = nil
+        expect { result = OpenSymbols.search_many(['cat']) }.not_to raise_error
+        expect(result[:results]).to eq({})
+        expect(result[:errors]['cat']).to eq(:http)
+      end
+    end
+
     it "should clear the token cache and retry Hydra words that returned 401" do
       expect(OpenSymbols).to receive(:access_token).and_return('expired_token')
       expect(OpenSymbols).to receive(:clear_token_cache)
