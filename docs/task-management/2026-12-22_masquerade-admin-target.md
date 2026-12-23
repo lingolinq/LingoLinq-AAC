@@ -70,6 +70,37 @@ Existing control: "should allow an org manager to masquerade as users in their o
 
 Mutation that must turn them red: remove the new condition.
 
+## Proposal review (adversary, before any code)
+
+Approve with named changes. Applied:
+- **Two existing #1344 specs pinned the old behaviour** (the masquerade succeeded, then the admin page
+  refused): `spec/controllers/api/users_controller_spec.rb` "should refuse the user search to someone acting
+  as an admin manager who is not one" and `spec/controllers/api/database_schema_controller_spec.rb` "should
+  deny a non-admin who masquerades as a privileged target". The behaviour they pin is changing by design.
+  Scot approved rewriting both (2026-12-22) to expect the masquerade itself to be refused (400, no
+  `true_user`, no masquerade `AuditEvent`). The operator-role check in `admin_sign_in?` keeps its own unit
+  spec ("checks the role of the person acting, not only the account being viewed").
+- **Control added:** "still lets an admin-org manager masquerade as another admin". Without it, a guard placed
+  before the branch split passed every other test.
+
+Not applied, with reasons:
+- Admin-org assistants (not `admin?`): an audited read found none, so `admin?` stays (narrower fix).
+- An org manager's `support_actions` over an admin member (password reset, rename) without masquerade: same
+  actor, separate path. Scot chose a separate fix. Listed as a follow-up.
+- The UI still offers "Masquerade as User" for an admin member; after this fix the server refuses it. Follow-up.
+
+## Results
+
+- Red: the 3 refusal examples failed on develop (masquerade granted; audit row written in the first).
+- Green: every spec file that uses masquerade, 854 examples, 0 failures, 2 pending (both pre-existing
+  "Not yet implemented").
+- Falsified on the committed tree: removing the guard turned the 3 new refusals and both rewritten specs red
+  (5 of 6); moving the guard before the branch split turned only the admin-to-admin control red. Restored: 6 of
+  6 green.
+- Trace to the read: the guard reads `@linked_user.admin?` after `masq_ok` is set on both the cached and the
+  computed path and before `if masq_ok`, the only gate before `@api_user = @linked_user`.
+
 ## Log
 
 - 2026-12-22: branch, fact sheet and proposal.
+- 2026-12-22: proposal review, red tests, fix, spec rewrites (approved), falsification.
