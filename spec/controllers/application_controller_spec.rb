@@ -205,6 +205,21 @@ describe ApplicationController, :type => :controller do
         assert_error("Invalid masquerade attempt", 400)
         expect(assigns[:true_user]).to eq(nil)
       end
+
+      it "still lets an admin-org manager masquerade as another admin" do
+        ao = Organization.create(:admin => true)
+        u = User.create
+        admin = User.create
+        ao.add_manager(u.user_name, true)
+        ao.add_manager(admin.user_name, true)
+        expect(admin.reload.admin?).to eq(true)
+        d = Device.create(:user => u)
+        request.headers['Authorization'] = "Bearer #{d.tokens[0]}"
+        get :index, params: {:check_token => true, :as_user_id => admin.global_id}
+        expect(response).to be_successful
+        expect(assigns[:true_user]).to eq(u)
+        expect(assigns[:api_user]).to eq(admin)
+      end
     end
 
     it "should allow tmp_token for specific routes" do

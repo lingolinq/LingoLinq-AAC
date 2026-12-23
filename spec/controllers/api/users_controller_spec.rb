@@ -5862,9 +5862,11 @@ describe Api::UsersController, :type => :controller do
       org.add_manager(@user.user_name, true)
       org.add_user(target.user_name, false, false)
       get :index, params: {q: 'bob', as_user_id: target.global_id}
-      expect(assigns[:true_user]).to eq(@user)
-      expect(assigns[:api_user]).to eq(target)
-      assert_error 'admins only'
+      # An org manager may not act as an admin at all (check_api_token), so the
+      # masquerade is refused before the admin check runs.
+      expect(assigns[:true_user]).to eq(nil)
+      expect(assigns[:api_user]).to eq(@user)
+      assert_error 'Invalid masquerade attempt', 400
     end
   end
 
