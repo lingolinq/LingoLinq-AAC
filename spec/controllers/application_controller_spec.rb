@@ -158,6 +158,55 @@ describe ApplicationController, :type => :controller do
       expect(assigns[:true_user]).to eq(u)
     end
 
+    describe "org-manager masquerade never targets an admin" do
+      it "refuses an org manager acting as an admin-org manager who supervises in their org" do
+        ao = Organization.create(:admin => true)
+        o = Organization.create
+        u = User.create
+        admin = User.create
+        ao.add_manager(admin.user_name, true)
+        o.add_manager(u.user_name, true)
+        o.add_supervisor(admin.user_name, false)
+        expect(admin.reload.admin?).to eq(true)
+        d = Device.create(:user => u)
+        request.headers['Authorization'] = "Bearer #{d.tokens[0]}"
+        expect {
+          get :index, params: {:check_token => true, :as_user_id => admin.global_id}
+        }.not_to change { AuditEvent.count }
+        assert_error("Invalid masquerade attempt", 400)
+        expect(assigns[:true_user]).to eq(nil)
+        expect(assigns[:api_user]).to eq(u)
+      end
+
+      it "refuses an org manager acting as a site admin who is a user in their org" do
+        o = Organization.create
+        u = User.create
+        admin = User.create
+        admin.settings['admin'] = true
+        admin.save
+        o.add_manager(u.user_name, true)
+        o.add_user(admin.user_name, false, false)
+        d = Device.create(:user => u)
+        request.headers['Authorization'] = "Bearer #{d.tokens[0]}"
+        get :index, params: {:check_token => true, :as_user_id => admin.global_id}
+        assert_error("Invalid masquerade attempt", 400)
+        expect(assigns[:true_user]).to eq(nil)
+      end
+
+      it "refuses an org manager acting as an admin even when an earlier approval is cached" do
+        u = User.create
+        admin = User.create
+        admin.settings['admin'] = true
+        admin.save
+        RedisInit.default.setex("masq/#{u.global_id}/#{u.updated_at.to_i}/#{admin.global_id}/#{admin.updated_at.to_i}", 5.minutes.to_i, "true")
+        d = Device.create(:user => u)
+        request.headers['Authorization'] = "Bearer #{d.tokens[0]}"
+        get :index, params: {:check_token => true, :as_user_id => admin.global_id}
+        assert_error("Invalid masquerade attempt", 400)
+        expect(assigns[:true_user]).to eq(nil)
+      end
+    end
+
     it "should allow tmp_token for specific routes" do
       u = User.create
       d = Device.create(:user => u)
