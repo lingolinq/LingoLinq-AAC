@@ -133,8 +133,7 @@ You draft, Scot attests. All live under `docs/legal/` (governance) or `audit-rep
 - **AI Governance Memo** (`docs/legal/AI_GOVERNANCE_MEMO.md`) - model inventory, PiiScrubber
   backstop, ZDR-is-not-a-BAA stance, no-identifiable-data-to-external-models policy, Annex III
   classification memo, Article 50 plan.
-Mark every draft `DRAFT - awaiting attestation` with the audited SHA + date. Your drafts go
-through `adversary` review before they reach Scot.
+Mark every draft `DRAFT - awaiting attestation` with the audited SHA + date.
 
 ### 5. The document register (`audit-reports/DOCUMENT-REGISTER.json` + `.md`)
 You own the cross-system index of WHERE every compliance document lives (git, Google Drive,

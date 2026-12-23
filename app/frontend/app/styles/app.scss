@@ -98634,3 +98634,43 @@ body.ll-view-modern #within_ember #content:has(> .ll-appshell):has(.ll-appshell_
 .md-board-detail--dark .md-board-detail-inline-sidebar__predict-opt { color: rgba(#fff, 0.82); }
 .md-board-detail--dark .md-board-detail-inline-sidebar__predict-seg { border-color: rgba(#fff, 0.30); }
 .md-board-detail--dark .md-board-detail-inline-sidebar__predict-opt + .md-board-detail-inline-sidebar__predict-opt { border-left-color: rgba(#fff, 0.22); }
+
+.activity-viewer {
+  width: min(880px, calc(100% - 24px));
+  margin-inline: auto;
+
+  &__image {
+    position: relative;
+    width: min(100%, max(300px, 82vh));
+    margin: 0 auto 12px;
+
+    img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    .btn {
+      min-height: 44px;
+      white-space: normal;
+    }
+  }
+
+  &__hotspot {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    background: transparent;
+    border: 2px solid transparent;
+
+    &:hover, &:focus-visible {
+      border-color: currentColor;
+      outline: 2px solid Canvas;
+    }
+  }
+}

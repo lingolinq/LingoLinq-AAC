@@ -3377,6 +3377,49 @@ describe User, :type => :model do
       })
     end
     
+    it "persists separate typed buttons alongside legacy entries", :visual_scenes do
+      user = User.create
+      board = Board.create(user: user)
+      help = {
+        'name' => 'Help', 'sidebar_button_id' => '1' * 32,
+        'sidebar_button_type' => 'speak', 'speech' => 'I need help. && :clear (please)'
+      }
+      zoo = {
+        'name' => 'Zoo', 'sidebar_button_id' => '2' * 32,
+        'sidebar_button_type' => 'scene', 'scene_id' => 'demo-zoo'
+      }
+      legacy = { 'name' => 'Hello', 'special' => true, 'action' => ':say(Hello)' }
+      user.process_sidebar_boards([zoo, { 'key' => board.key, 'home_lock' => true }, help, legacy], {})
+      user.save!
+      user.reload
+
+      stored = user.settings['preferences']['sidebar_boards']
+      expect(stored.map { |entry| entry['sidebar_button_id'] || entry['key'] || entry['action'] })
+        .to eq([zoo['sidebar_button_id'], board.key, help['sidebar_button_id'], ':say(Hello)'])
+      expect(stored[1]['home_lock']).to eq(true)
+      expect(stored[2]).to include(help.merge('special' => true))
+      expect(user.sidebar_boards.map { |entry| entry['sidebar_button_id'] }.compact)
+        .to eq([zoo['sidebar_button_id'], help['sidebar_button_id']])
+
+      user.process_sidebar_boards([help.merge('name' => 'Updated Help'), zoo], {})
+      prior = user.settings['preferences']['prior_sidebar_boards']
+      expect(prior.select { |entry| entry['sidebar_button_id'] == help['sidebar_button_id'] }.map { |entry| entry['name'] })
+        .to eq(['Updated Help'])
+    end
+
+    it "rejects invalid action, scene, or speech fields", :visual_scenes do
+      user = User.new(settings: {})
+      base = { 'name' => 'Test button', 'sidebar_button_id' => '3' * 32 }
+      user.process_sidebar_boards([
+        base.merge('sidebar_button_type' => 'scene', 'scene_id' => 'https://example.com'),
+        base.merge('sidebar_button_type' => 'speak', 'speech' => ' '),
+        base.merge('sidebar_button_type' => 'action', 'action' => ':speak&&:clear'),
+        base.merge('sidebar_button_type' => 'unsupported', 'key' => 'example/board'),
+        base.merge('sidebar_button_type' => 'speak', 'speech' => 'Help', 'sidebar_button_id' => '')
+      ], {})
+      expect(user.settings['preferences']).not_to have_key('sidebar_boards')
+    end
+
     it "should only include each board once" do
       u = User.create
       b = Board.create(:user => u)
