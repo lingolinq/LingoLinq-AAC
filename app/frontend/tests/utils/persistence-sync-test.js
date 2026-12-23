@@ -7893,6 +7893,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { return state.user_held; }, 5000);
         runs(function() {
           var target = persistenceTarget() || persistence;
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the old sync shows
           sign_out();
           var next = { done: false }; var next_done = function() { next.done = true; };
           persistence.sync(1340).then(next_done, next_done);
@@ -7902,7 +7903,7 @@ describe("persistence-sync", function() {
             state.release_user();
             waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one downloads
             runs(function() {
-              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length].join(' ');
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length, target.get('auto_sync_backoff_until') || 'none', stashes.get('last_sync_status') || 'none'].join(' ');
               state.answer(0);
               waitsFor(function() { return state.chunks.length === 2; }, 5000);
               runs(function() {
@@ -7912,7 +7913,7 @@ describe("persistence-sync", function() {
                   state.answer(2);
                   waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
                   runs(function() {
-                    expect([during, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null, homeStatus()].join(' ')).toEqual('true 0 3 1 succeeded  downloaded'); // while the next sync ran: its progress kept, nothing logged; then chunks, log entries, status, progress left, home board
+                    expect([during, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null, homeStatus()].join(' ')).toEqual('true 0 none none 3 1 succeeded  downloaded'); // while the next sync ran: its progress kept, nothing logged, no pause of automatic sync, no stored status; then chunks, log entries, status, progress left, home board
                     endWholeSync();
                   });
                 });
@@ -7934,6 +7935,7 @@ describe("persistence-sync", function() {
         waitsFor(function() { var progress = target.get('sync_progress'); return (state.changed || []).length === 1 && !!(progress && progress.board_roots && progress.board_roots['1_145']); }, 15000);
         runs(function() {
           var old_sync_id = target.get('sync_progress.sync_id');
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the old sync shows
           sign_out();
           var next = { done: false }; var next_done = function() { next.done = true; };
           persistence.sync(1340).then(next_done, next_done);
@@ -7943,11 +7945,41 @@ describe("persistence-sync", function() {
             state.changed[0]();
             waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one runs
             runs(function() {
-              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length].join(' ');
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length, target.get('auto_sync_backoff_until') || 'none', stashes.get('last_sync_status') || 'none'].join(' ');
               state.changed[1]();
               waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
               runs(function() {
-                expect([during, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null].join(' ')).toEqual('true 0 1 succeeded '); // while the next sync ran: its progress kept, nothing logged; then log entries, status, progress left
+                expect([during, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null].join(' ')).toEqual('true 0 none none 1 succeeded '); // while the next sync ran: its progress kept, nothing logged, no pause of automatic sync, no stored status; then log entries, status, progress left
+                endWholeSync();
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // The drawer's "Downloading boards: n so far." reads pre_visited (utils/sync_progress.js). It counts the boards each
+    // chunk brought back, so a chunk that leaves boards out does not count them (it used to read asked minus left).
+    it("counts the boards each chunk of the batch download brought back", function() {
+      db_wait(function() {
+        var state = syncInChunks({answer_ids: function(i, ids) { return i === 1 ? ids.slice(0, 10) : ids; }});
+        var target = persistenceTarget() || persistence;
+        var counts = [];
+        waitsFor(function() { return state.chunks.length === 1; }, 15000);
+        runs(function() {
+          counts.push(target.get('sync_progress.pre_visited'));
+          state.answer(0);
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
+          runs(function() {
+            counts.push(target.get('sync_progress.pre_visited'));
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              counts.push(target.get('sync_progress.pre_visited'));
+              state.answer(2);
+              waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect(counts.join(' ')).toEqual('0 25 35'); // before any answer, after 25 boards, after a chunk of 25 that brought back 10
                 endWholeSync();
               });
             });

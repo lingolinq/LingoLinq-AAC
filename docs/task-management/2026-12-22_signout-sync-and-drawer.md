@@ -15,7 +15,9 @@ its main claims at the lines below.
 - The no-reload sign-out (`auth_spa_transition` on) runs `appState.clear_user_state()`, then `store.unloadAll()`, then
   `persistence.clear_user_state()` (`services/session.js:919-928`). CONFIRMED.
 - The persistence SERVICE has no `clear_user_state`; the `typeof` guard skips the call. Only the older utils copy
-  defines one (`utils/persistence.js:1971-1978`: sets `canceled`, nulls `sync_progress` and `sync_status`). CONFIRMED
+  defines one (`utils/persistence.js:1971-2009`: sets `canceled`, nulls `sync_progress` and `sync_status`, and also the
+  sync clock and stamps, the action, URL and eventual-store queues, `known_missing` and the operation logs; corrected
+  2026-12-22, the first version cited only :1971-1978). This PR restores only the stop. CONFIRMED
   (grep of `services/persistence.js` finds only a comment at :5093). Same lesson already in
   `learnings-archive/2026-11.md` ("The persistence service has no clear_user_state").
 - `appState.clear_user_state` drops queued follow-up syncs, dismisses the drawer, clears `sync_log`, `url_cache`,
@@ -192,6 +194,25 @@ inside it you were told about.
   Not caught: the write-wait guard and the importantIds guard (each needs writes pending or the next sync at its very
   end while the old one is still out). Kept, untested.
 - Sync module 215 tests, 214 pass, 1 skip, 0 fail; lint new=0.
+
+## PR #1646 review round 1 (2026-12-22, senior-dev + adversarial, 14c8d389a): both ship, no Critical or High
+
+- Senior dev, Medium: the reload test did not assert the automatic-sync pause or the stored status. The mechanism is
+  ruled out (every write of either is in the guarded failure end, `services/persistence.js:2438`; the backoff starts
+  only from 'failed'), but tests 2 and 3 now reset both before sign-out and assert neither is set while the next sync
+  runs. Medium: `_signed_out_syncs` never cleared: not real, ids carry time and `Math.random()` (:2038).
+- Senior dev, Low taken: the stop now runs after the queued syncs are dropped in `clear_user_state` (its comment
+  promised that order). Not real: the drain (a new one per wait, :5158), a sync with no id (every root sync has one).
+- Adversarial, Low taken: R12 named a false reason and missed `note_board_root`; corrected. The fact sheet understated
+  the dead utils cleanup (it also clears clocks, queues, `known_missing`, logs); corrected, and turning the rest on is
+  left for a decision (it changes behaviour). New test "counts the boards each chunk of the batch download brought
+  back" (a chunk with 10 of 25 counts 10); red with the old count (asked minus left), green now. Accumulation across a
+  supervisee's batch: untested. Follow-ups: the supervisee-failure warning after sign-out (pre-existing), the previous
+  person's user record after `unloadAll` (pre-existing), the two strings to #1525.
+- develop merged again (#1639): this branch's lesson moved to
+  `learnings-archive/2026-12/2026-12-22_stopping-a-running-sync-from-outside.md`.
+- Sync module 216 tests, 215 pass, 1 skip, 0 fail; "at sign-out" 4/4; the count test 1/1; app-state cleanup 14/14;
+  lint new=0.
 
 ## Log
 
