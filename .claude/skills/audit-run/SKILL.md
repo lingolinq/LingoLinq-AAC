@@ -431,14 +431,22 @@ is not part of this run; this run surfaces and verifies, it does not close.
 3. `(cd "${R:?}" && scripts/regenerate-register.sh --code-root "$AAC")` to regenerate `FINDINGS.md` and
    every other file derived from the register, including the Notion page body. It gates on
    citation-check first.
-4. Optionally write a rendered `audit-reports/unified-audit-YYYY-MM-DD.md` in the records checkout for
+4. `(cd "${R:?}" && ruby scripts/render-area-reports.rb)` to write the four plain-language area reports
+   (Security, Privacy, Accessibility, Code health) to `audit-reports/area-reports/<auditedDate>/` in the
+   records checkout, and commit them with the run. Every run, in every mode: the audit runs as one, and
+   its results are always reported by area, with accessibility kept apart from security and privacy
+   (Scot, 2026-12-23). The area mapping and where each report is published are in that directory's
+   `README.md`. The files pass the Step 7b read like the rest of the run's files.
+5. Optionally write a rendered `audit-reports/unified-audit-YYYY-MM-DD.md` in the records checkout for
    a full run. Its coverage section carries the verdict and counts only (Step 7b).
-5. In every mode, surface each regression to Scot for the decision in Step 3, and print each finder's
+6. In every mode, surface each regression to Scot for the decision in Step 3, and print each finder's
    `note` as returned; it holds the reads the finder used and what it could not verify from this repo.
 
 ## Step 6: Report (headline = open Critical/High, not a score)
 Present to Scot:
 - **Headline:** open **Critical** and **High** counts (decision 5.9.2). No 0-100 score.
+- **By area:** the open Critical and High counts for each of the four areas, from the Step 5 area
+  reports, so accessibility is never folded into the security and privacy headline.
 - **Stage fit:** of the new or regressed Critical and High findings, how many the adversary said fit
   the current stage (Step 4), and the severity it recommended for each of the rest. Scot decides.
 - **Coverage verdict** from Step 2c, kept apart from the headline: full or partial, each finder's
@@ -547,7 +555,7 @@ so that none of them carries the failing line: `git -C "${R:?}" reset --soft @{u
 `git -C "${R:?}" reset --soft "$(git -C "${R:?}" merge-base HEAD origin/main)"` before the first one, then one
 new commit. Before the first form, run `git -C "${R:?}" fetch` and
 `git -C "${R:?}" merge-base --is-ancestor @{u} HEAD`; if it fails, someone else has pushed to the branch,
-so stop and tell Scot. Never force-push. Then repeat Step 5 items 1 and 3 and this read from the start.
+so stop and tell Scot. Never force-push. Then repeat Step 5 items 1, 3 and 4 and this read from the start.
 A failing line that is already on the remote is a disclosure, not a hold: tell Scot at once, because
 deleting the branch does not unpublish it from those who already read or synced it. Record in the
 private run record that the read passed, and at which commit.
@@ -567,6 +575,11 @@ page under Compliance Home is a **human-initiated one-way step** (no audit/compl
 auto-sends externally): a person runs the records repo's `scripts/compliance-notion-page-publish.rb`
 with `NOTION_TOKEN` set (`--dry-run` first) - see `audit-reports/notion/README.md` there. The unattested Compliance Posture Report is
 never published here; it stays DRAFT until Scot signs.
+
+The four area reports from Step 5 item 4 are published the same way, after the records PR merges: the
+same script, once per area, with `--page-id`, `--input` and `--title` pointing at that area's Notion
+page, plus a copy in that area's Drive folder. The page ids, folders and exact command are in the
+records checkout's `audit-reports/area-reports/README.md`.
 
 ## Related: promoting PR-time findings
 `/audit-run` is the periodic source, but PR-time reviews catch issues too. To pull a reviewed
