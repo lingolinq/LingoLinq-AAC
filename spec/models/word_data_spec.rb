@@ -79,6 +79,72 @@ RSpec.describe WordData, :type => :model do
       expect(JSON.parse(written.string)['privacy_security_retention_children']).to eq(source['privacy_security_retention_children'])
     end
 
+    # Words like "Back" or "Clear" have more than one meaning, and the translator can't tell which one the app
+    # means. Those keys use the chosen word from docs/translations/ui-word-choices.csv instead (#1614).
+    describe "chosen words for risky keys" do
+      let(:choices) do
+        {
+          'back' => {'key' => 'back', 'english' => 'Back', 'action' => 'choose', 'zz' => 'Atrás'},
+          'back_lower' => {'key' => 'back_lower', 'english' => 'back', 'action' => 'choose', 'zz' => ''},
+          'clear' => {'key' => 'clear', 'english' => 'Clear', 'action' => 'choose', 'zz' => 'Borrar'},
+          'background_split_back' => {'key' => 'background_split_back', 'english' => 'Back-', 'action' => 'skip', 'zz' => ''}
+        }
+      end
+
+      def run_batch(source, choices)
+        fn = Rails.root.join('public', 'locales', 'zz.json').to_s
+        written = StringIO.new
+        allow(File).to receive(:read).and_call_original
+        allow(File).to receive(:read).with(fn).and_return(JSON.generate(source))
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(fn, 'w').and_return(written)
+        allow(WordData).to receive(:puts)
+        allow(UiWordChoices).to receive(:table).and_return(choices)
+        sent = []
+        allow(WordData).to receive(:query_translations) do |ref, *_|
+          sent += ref.map { |r| r[:key] }
+          ref.map { |obj| obj.merge(translation: "MT #{obj[:text]}") }
+        end
+        nopes = WordData.translate_locale_batch('zz')
+        [JSON.parse(written.string), nopes, sent]
+      end
+
+      it "should use the chosen word, marked as machine translated, and never send the key to the translator" do
+        json, nopes, sent = run_batch({'back' => '*** Back', 'speak' => '*** Speak'}, choices)
+        expect(json['back']).to eq('Atrás [[ Back')
+        expect(sent).to eq(['speak'])
+        expect(json['speak']).to eq('MT Speak [[ Speak')
+        expect(nopes).to_not include('back')
+      end
+
+      it "should leave a risky key in English when the language has no chosen word" do
+        json, nopes, sent = run_batch({'back_lower' => '*** back'}, choices)
+        expect(json['back_lower']).to eq('*** back')
+        expect(sent).to eq([])
+        # on the nopes list, so the rake task's loop ends instead of sending it again forever
+        expect(nopes).to include('back_lower')
+      end
+
+      it "should leave a risky key in English when its English changed since the word was chosen" do
+        json, nopes, sent = run_batch({'clear' => '*** Clear all'}, choices)
+        expect(json['clear']).to eq('*** Clear all')
+        expect(sent).to eq([])
+        expect(nopes).to include('clear')
+      end
+
+      it "should translate a skipped key the usual way" do
+        json, _, sent = run_batch({'background_split_back' => '*** Back-'}, choices)
+        expect(sent).to eq(['background_split_back'])
+        expect(json['background_split_back']).to eq('MT Back- [[ Back-')
+      end
+
+      it "should not replace a value that is already translated" do
+        json, _, sent = run_batch({'back' => 'Volver', 'clear' => 'Claro [[ Clear'}, choices)
+        expect(json).to eq({'back' => 'Volver', 'clear' => 'Claro [[ Clear'})
+        expect(sent).to eq([])
+      end
+    end
+
     # Each placeholder goes to the translator as a marker (_TR1B_) and is swapped back after. Translators change
     # the markers, so the swap must survive that, and a translation that lost one must not be saved (#1316).
     describe "placeholders" do

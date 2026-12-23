@@ -67,9 +67,9 @@ function buildSidebarActionPickerOptions() {
 }
 
 function sidebarBoardIdentity(board) {
-  if(board && (board.alert || (board.special && board.alert))) {
-    return 'alert';
-  }
+  if(board?.alert) { return 'alert'; }
+  if(board?.sidebar_button_id) { return 'button:' + board.sidebar_button_id; }
+  if(board?.special) { return JSON.stringify([board.action, board.arg]); }
   return board && board.key;
 }
 
@@ -957,10 +957,10 @@ export default Controller.extend({
     'include_prior_sidebar_buttons',
     'pending_preferences.prior_sidebar_boards',
     function() {
-      var defaults = (window.user_preferences && window.user_preferences.any_user && window.user_preferences.any_user.default_sidebar_boards) || [];
+      var defaults = ((window.user_preferences && window.user_preferences.any_user && window.user_preferences.any_user.default_sidebar_boards) || []).slice();
       if(this.get('include_prior_sidebar_buttons')) {
         (this.get('pending_preferences.prior_sidebar_boards') || []).forEach(function(b) {
-          if(!defaults.find(function(o) { return (o.key && o.key == b.key) || (o.alert && b.alert); })) {
+          if(!defaults.find(function(o) { return sidebarBoardIdentity(o) === sidebarBoardIdentity(b); })) {
             defaults.push(b);
           }
         });
@@ -968,7 +968,7 @@ export default Controller.extend({
       var active = this.get('active_sidebar_options');
       var res = [];
       defaults.forEach(function(d) {
-        if(!active.find(function(o) { return (o.key && o.key == d.key) || (o.alert && d.alert); })) {
+        if(!active.find(function(o) { return sidebarBoardIdentity(o) === sidebarBoardIdentity(d); })) {
           res.push(d);
         }
       });
