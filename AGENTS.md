@@ -225,6 +225,12 @@ An issue that was already there in code the PR touches, and that this diff does 
 worse, never blocks the PR, even if it would be fix-before-merge on its own: list it as a
 follow-up (claim level for a security weakness) so it gets its own fix.
 
+For each function, component, service, API field or stored value this diff changes, search
+the repo for everything else that uses it and check that it still works. Report a break
+with the affected `path:line`. No hypothetical breaks. (Scot, 2026-12-22; the
+2026-10-11 highlight-scanner lesson is the incident.) A local `/review-pr` pass still reads
+only its `DIFF_FILE`, so it leaves this check to the other reviewers.
+
 ### Fix before merge (the only findings that block)
 
 Only these may be Critical or High (P0 or P1 on the Codex connector):

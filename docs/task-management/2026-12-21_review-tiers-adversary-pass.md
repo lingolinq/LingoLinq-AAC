@@ -42,6 +42,10 @@ Evidence gathered on 2026-12-21:
   otherwise a complex Ember change there counts as ordinary UI and gets one review.
   Because `/fix-proposal` is required for every dual-review area, fixes there now need it
   too.
+- `AGENTS.md` "Code Review Rules" and the brain's `agents/adversary.md` now tell reviewers
+  to check everything else that uses what the diff changed (Scot, 2026-12-22). The incident:
+  a change to the shared scanner code stopped switch scanning in highlight mode while its
+  unit test passed (`2026-10-11_highlight-scanner-appstate.md`).
 - A PR that changes only docs, tests, copy or styling gets one review, whatever
   area it touches.
 - The adversarial pass runs once per PR, when it is ready for review, not on
