@@ -21,6 +21,7 @@
 //                  resolves the winner by HERO_PRIORITY (admin > supervisor >
 //                  communicator), gated on the section actually being available.
 import i18n from './i18n';
+import { caseload_supervisees } from './caseload_access';
 
 var HOME_SECTIONS = [
   // BOARDS IS COMMUNICATOR-ONLY ON THE HOME GRID (2026-09-20). An SLP/supporter's home is
@@ -130,7 +131,7 @@ var ATTENTION_STATUS_IDS = ['no-home-board', 'unchecked', 'hourglass', 'equalize
 // {'state' => '<id>', …} the backend sends per supervisee (json_api/user.rb).
 function communicatorsNeedingAttention(user) {
   if(!user) { return []; }
-  return (user.get('supervisees') || []).filter(function(s) {
+  return caseload_supervisees(user).filter(function(s) {
     var state = s && s.org_status && s.org_status.state;
     return !!(state && ATTENTION_STATUS_IDS.indexOf(state) !== -1);
   });
