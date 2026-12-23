@@ -143,11 +143,16 @@ connector's automatic review counts, or one senior-dev pass; a PR from an outsid
 contributor (a fork) also needs a human review from the core team. Dual review (a senior-dev
 pass and an adversarial red-team pass) applies only when the PR touches authentication or
 sessions, consent or account ownership, access to another user's or organization's data,
-billing, AI model routing or the AI client, infra or deploy config, or the
-`data-bearing-paths` gate. Up to two review rounds by default. The responsible senior
-developer may run additional rounds when needed, recording the reason in the PR; an agent
-never decides this itself and runs an extra round only when that developer asked.
-Additional reviews do not authorize merging; existing privacy checks, review requirements,
+billing, AI model routing or the AI client, infra or deploy config, the
+`data-bearing-paths` gate, data handling (migrations included), sync and offline, or core
+communication (boards, speech output, access methods) (Scot, 2026-12-21 and
+2026-12-22); a PR that changes only docs, tests, copy or styling gets one review. The
+red-team pass runs once per PR, when it is ready for review, not on every push. Up to two
+review rounds by default; a second round runs only to confirm the fix of a Critical or High
+from the first, and when the first found none the accepted fixes get one senior-dev pass on
+the final head. The responsible senior developer may run additional rounds when needed,
+recording the reason in the PR; an agent never decides this itself and runs an extra round
+only when that developer asked. Additional reviews do not authorize merging; existing privacy checks, review requirements,
 Critical/High blockers, GitHub checks, and merge approvals still apply. A Critical
 or High finding from any review blocks the PR; this is a blocking gate, not advisory.
 Which passes you can run depends on which tool you are, and the three cases differ; do
@@ -187,7 +192,8 @@ required `codex-review-tests` CI job runs the repo's own gate and classifier tes
 
 The Codex GitHub connector is set to review every PR automatically. That review skips the
 PII pre-flight. It is the one review a normal PR needs, but neither dual-review pass;
-confirm a PR actually got it rather than assuming. A
+confirm a PR actually got it rather than assuming. It reviews a PR once, when it is marked
+ready, and does not re-review later pushes (seen on #1585 and #1617, 2026-12-20). A
 `@codex review` comment requests one and posts under your GitHub account, so ask before
 posting. No repository rule requests Copilot code review.
 
@@ -218,6 +224,12 @@ promise in the public privacy notice.
 An issue that was already there in code the PR touches, and that this diff does not make
 worse, never blocks the PR, even if it would be fix-before-merge on its own: list it as a
 follow-up (claim level for a security weakness) so it gets its own fix.
+
+For each function, component, service, API field or stored value this diff changes, search
+the repo for everything else that uses it and check that it still works. Report a break
+with the affected `path:line`. No hypothetical breaks. (Scot, 2026-12-22; the
+2026-10-11 highlight-scanner lesson is the incident.) A local `/review-pr` pass still reads
+only its `DIFF_FILE`, so it leaves this check to the other reviewers.
 
 ### Fix before merge (the only findings that block)
 
