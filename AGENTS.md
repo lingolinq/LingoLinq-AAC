@@ -182,8 +182,8 @@ CLI has no skill surface and runs neither pass.
 no such skill at all, and while an `adversary-review` file is installed for Antigravity it
 only instructs spawning Claude's `adversary` subagent, which is Claude-only. Name the
 reviewer who owes that pass. There is no CI-side route for the senior-dev pass. The
-required `codex-review-tests` CI job runs the frontend-scope, path-classifier (shell and
-real-repo) and data-bearing-path suites; a green CI run is not a review.
+required `codex-review-tests` CI job runs the repo's own gate and classifier test suites
+(its steps in `.github/workflows/ci.yml` list them); a green CI run is not a review.
 
 The Codex GitHub connector is set to review every PR automatically. That review skips the
 PII pre-flight. It is the one review a normal PR needs, but neither dual-review pass;
@@ -300,5 +300,8 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
-never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).
+`docs/task-management/learnings-archive/` (grep it recursively). A PR's task log and its
+lessons ship in that PR, never in a follow-up docs PR. Each lesson is its own new file,
+`learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date); never append
+a lesson to a shared learnings file (promotion into `LEARNINGS.md` excepted), because every PR appending to one monthly file made each merge to develop
+conflict in every other open PR (`CLAUDE.md` Rule #0 item 8).
