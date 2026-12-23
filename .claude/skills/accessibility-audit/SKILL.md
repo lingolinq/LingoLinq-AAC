@@ -168,8 +168,7 @@ Notes:
 - This is a token-USAGE check, not a contrast computation. Only flag a use you can see statically
   resolves to a failing token as a text/link foreground. Do not guess ratios; computed contrast comes
   from the orchestrator's live scan.
-- NEVER recommend a banned/deprecated hex in remediation (the brand denylist includes `#1B365D`,
-  which an older note wrongly suggested). Always name the AA-safe token.
+- Name the AA-safe token; never inline a hex.
 - If a project-defined `*-aa` token does not yet exist, recommend defining one in the brand layer
   rather than inlining a hex; flag the gap in `notes`.
 

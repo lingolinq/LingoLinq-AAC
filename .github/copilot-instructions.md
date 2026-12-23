@@ -82,7 +82,7 @@ Keep routine fixes scoped to the verified cause.
 - **Callbacks**: Capture `this` as `_this` at the top of functions/computed properties to avoid context issues in plain objects or Promises.
 - **ESLint**: Respect `lingolinq/no-this-in-promise-executor`.
 - **Deprecations**: Fix root causes; never suppress or hide deprecations.
-- **CSS/SCSS**: Wrap mixed-unit math in `calc()` for SassC compatibility.
+- **CSS/SCSS**: In `app/assets/stylesheets/` (SassC, Rails pipeline), wrap mixed-unit math in `calc()`. `app/frontend/app/styles/` compiles with Dart Sass (`docs/CSS_SCSS_GUIDELINES.md`).
 
 ## Feature Flags
 New user-facing features MUST be behind a feature flag in `lib/feature_flags.rb`.

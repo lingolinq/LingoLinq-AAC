@@ -86,8 +86,9 @@ a `# fail` line, which looks exactly like a red suite.
 - **Styling.** Edit the existing selector in `app/styles/app.scss` or the relevant
   partial; never stack a higher-specificity override or an `!important` patch. Preserve
   class names used for styling unless there is a clear need to change them, and ask
-  first. Mixed-unit math inside `clamp()` must be wrapped in `calc()` (SassC). CSS
-  compression stays disabled in production (`docs/CSS_SCSS_GUIDELINES.md`).
+  first. The styles under `app/styles/` compile with Dart Sass; the `calc()` rule for
+  mixed-unit math is for the SassC files under `app/assets/stylesheets/`. CSS compression
+  stays disabled in production (`docs/CSS_SCSS_GUIDELINES.md`).
 - **Platform code.** Extract platform-specific behaviour into the `capabilities` library
   and gate features on capability checks; the app ships as web, Cordova, and Electron.
 - **ESLint gate is line-anchored.** CI runs `npm run lint:js:ci` against `.eslint-todo`,

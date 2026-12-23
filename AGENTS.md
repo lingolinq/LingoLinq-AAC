@@ -182,8 +182,8 @@ CLI has no skill surface and runs neither pass.
 no such skill at all, and while an `adversary-review` file is installed for Antigravity it
 only instructs spawning Claude's `adversary` subagent, which is Claude-only. Name the
 reviewer who owes that pass. There is no CI-side route for the senior-dev pass. The
-required `codex-review-tests` CI job runs the frontend-scope, path-classifier (shell and
-real-repo) and data-bearing-path suites; a green CI run is not a review.
+required `codex-review-tests` CI job runs the repo's own gate and classifier test suites
+(its steps in `.github/workflows/ci.yml` list them); a green CI run is not a review.
 
 The Codex GitHub connector is set to review every PR automatically. That review skips the
 PII pre-flight. It is the one review a normal PR needs, but neither dual-review pass;
