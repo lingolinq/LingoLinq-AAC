@@ -102,10 +102,17 @@ often picks the wrong one (the body part, "obvious", a house). To get them right
    [docs/translations/ui-word-choices.csv](translations/ui-word-choices.csv) and fill in a word
    for every `choose` row, using the `meaning` column. A draft (person or AI) is fine; it stays
    provisional until a native speaker signs it off.
-2. **Run the translation task**:
+2. **Create the file.** Save `public/locales/<lang>.json` with only its header line,
+   `"=== LOCALE: <lang> =======": ""`, then run `ruby i18n_generator.rb --merge`. It fills in
+   every string as `*** English`. It also rewrites the other languages, so restore those.
+3. **Run the translation task**:
    `op run --env-file=.env.op.local -- bundle exec rake extras:translate_ui_locales LOCALE=<lang>`.
    Risky strings get the chosen word, and any without one stay in English.
-3. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
+4. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
    change its cell in `ui-word-choices.csv` as well as the locale file.
-4. **Send the reviewer packet**, with the risky words first.
+5. **Check the result against `en.json`**: same strings, same placeholders, same HTML tags, and
+   consent, privacy and terms text still in English.
+6. **List it in the picker**: `locales_translated` (with a `*`) and `locales_localized` in
+   `app/frontend/app/utils/i18n.js`. `spec/lib/ui_language_picker_spec.rb` fails until you do.
+7. **Send the reviewer packet**, with the risky words first.
 
