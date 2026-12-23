@@ -33,8 +33,8 @@ Branch `traci/fix/user-select-error-row` from develop e072da93b.
 - After the fix: the 3 picker tests pass in both normal and `timingStrict=1` runs; `Integration | mut as an invoked
   @action` (another UserSelect test file) passes; `Unit | Utility | user_filter` 5/5.
 - Mutants: reverting the condition fails both new tests; removing the handler fails only the click test.
-- ESLint on the new test flagged a redundant `settled()` and `&&` in an assertion; a lint-only edit (waiting on
-  Traci's OK) fixed both, and the tests and mutants were re-run after it with the same results.
+- ESLint on the new test flagged a redundant `settled()` and `&&` in an assertion; a lint-only edit (Traci
+  approved) fixed both, and the tests and mutants were re-run after it with the same results.
 - Mistake: one run used an empty `--filter` and started the full suite; the timeout killed it, and its output was
   not used.
 - Dev check: needs an org manager whose org user list fails to load, which is hard to set up on dev; the rendering
