@@ -4572,7 +4572,11 @@ class User < ApplicationRecord
     sidebar = sidebar.values if sidebar.is_a?(Hash)
     sidebar = [] unless sidebar.is_a?(Array)
     sidebar.each do |board|
-      if board['alert']
+      next unless board.is_a?(Hash)
+      if board.key?('sidebar_button_type')
+        button = normalize_sidebar_button(board)
+        result.push(button) if button
+      elsif board['alert']
         result.push({
           'name' => board['name'] || 'Alert',
           'alert' => true,
@@ -4671,7 +4675,7 @@ class User < ApplicationRecord
     else
       result = result.uniq do |b|
         if b['special']
-          b['alert'].to_s + "_" + b['action'].to_s + "_" + b['arg'].to_s
+          User.resolved_sidebar_board_identity(b)
         elsif b['key'] && b['key'].split('/').last == SystemBoardSources::CRISIS_VOCABULARY_SLUG
           SystemBoardSources::CRISIS_VOCABULARY_SLUG
         else
@@ -4683,10 +4687,46 @@ class User < ApplicationRecord
       self.settings['preferences']['sidebar_boards'] = result
       self.settings['preferences']['prior_sidebar_boards'] ||= []
       self.settings['preferences']['prior_sidebar_boards'] += result
-      self.settings['preferences']['prior_sidebar_boards'].uniq!{|b| b['alert'] ? 'alert' : b['key'] }
+      self.settings['preferences']['prior_sidebar_boards'] = User.dedupe_resolved_sidebar_boards(
+        self.settings['preferences']['prior_sidebar_boards'].reverse
+      ).reverse
     end
   end
   
+  def normalize_sidebar_button(board)
+    id = board['sidebar_button_id']
+    kind = board['sidebar_button_type']
+    name = board['name']
+    return unless id.is_a?(String) && id.match?(/\A[0-9a-f]{32}\z/)
+    return unless name.is_a?(String) && name.present? && name.length <= 100
+
+    image = board['image']
+    image = '/images/lingolinq-board-icon.png' unless image.is_a?(String) && image.length <= 2048 &&
+      image.match?(%r{\A(?:https?://[^\s]+|/images/[a-zA-Z0-9_./-]+)\z})
+    button = {
+      'sidebar_button_id' => id, 'sidebar_button_type' => kind,
+      'special' => true, 'name' => name.strip, 'image' => image
+    }
+    case kind
+    when 'speak'
+      text = board['speech']
+      return unless text.is_a?(String) && text.present? && text.length <= 500
+      button['speech'] = text
+    when 'scene'
+      scene = board['scene_id']
+      return unless scene.is_a?(String) && scene.length <= 80 && scene.match?(/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/)
+      button['scene_id'] = scene
+    when 'action'
+      action = board['action']
+      return unless %w[:speak :backspace :clear :beep].include?(action)
+      button['action'] = action
+    else
+      return
+    end
+    button
+  end
+  private :normalize_sidebar_button
+
   def sidebar_boards
     stored = (self.settings && self.settings['preferences'] && self.settings['preferences']['sidebar_boards']) || []
     if stored.empty?
@@ -4745,7 +4785,9 @@ class User < ApplicationRecord
   # Stored system keys and user copy keys can both resolve to the same final key.
   def self.resolved_sidebar_board_identity(entry)
     return nil unless entry.is_a?(Hash)
-    if entry['special']
+    if entry['sidebar_button_id']
+      ['button', entry['sidebar_button_id']]
+    elsif entry['special']
       entry['alert'].to_s + "_" + entry['action'].to_s + "_" + entry['arg'].to_s
     else
       entry['key']
