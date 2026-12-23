@@ -9,6 +9,7 @@ How to contribute translations in general: [TRANSLATIONS.md](../TRANSLATIONS.md)
 | File | What it is |
 |---|---|
 | `glossary/<lang>.csv` | About 49 core app terms per UI language (board, folder, communicator, Speak Mode, Clear, Back, Home...), with the term the draft proposes and why. One file per language in `public/locales` (ar, de, es, fr, ga, ja, pl, pt, ru, uk, zh, zh_TW). |
+| `ui-word-choices.csv` | The chosen word, per language, for each app string whose English has more than one meaning (80 keys, plus 6 marked `skip` with the reason). The translation task uses these instead of asking Google (see below). |
 | `multi-meaning-words.csv` | 86 English words with more than one meaning (back, clear, home, play, light, left, May, am, PIN...). Each has the meaning the app wants and when the other meaning is actually right. |
 | `wrong-meaning-findings-2026-12-17.md` | Where those words are still wrong in the app today, plus draft Spanish and Arabic fix lists. |
 | `../../scripts/i18n_multi_meaning_scan.py` | Read-only scan: for each word in the list, what every locale shows today. |
@@ -45,6 +46,17 @@ How to contribute translations in general: [TRANSLATIONS.md](../TRANSLATIONS.md)
 - `other_sense_is_right_when`: when the other meaning is correct. For example, "back" on a body-parts board really is the body part.
 - `where`: `ui` (app text), `board` (button labels on boards) or `both`.
 - `seen_wrong_2026_12_17`: what the scan found in the UI locales. Board button labels weren't checked.
+
+## Chosen-word table columns
+
+- `key`, `english`: the string's key and its English in `public/locales/en.json`. A chosen word only applies while `english` still matches. If the English changes, a new translation run keeps the string in English until the row is updated, and the report flags any string already translated from the old English.
+- `meaning`: the meaning the app uses there, from the word list (more specific where needed, for example `sym_home` is a picture of a home, not the home button).
+- `action`: `choose` (use the word in each language column) or `skip` (not really risky here, translate it the usual way; `note` says why).
+- One column per locale file (`ar` ... `zh_TW`): the exact text to show, with capitals, punctuation and any trailing space. An empty cell means no word has been chosen for that language yet, and the string stays in English.
+
+`rake extras:translate_ui_locales` uses the table: a `choose` key gets its chosen word (written as `word [[ English`, so it still reads as not yet approved), and a key with no chosen word stays in English instead of shipping Google's guess. At the end it prints anything still in English, any shown word that differs from the table, and any risky English that has no row yet. `rake extras:apply_ui_word_choices LOCALE=<lang>` (or `all`) puts the chosen words into a locale file that's already translated. By default it only replaces `*** ` values. A `[[` value that differs from the table is listed instead, because a native speaker's fix keeps the `[[ English` tail too; check it, then update the table or rerun with `FORCE=1`. It never replaces a plain (approved) translation.
+
+**To fix a risky word as a native speaker or reviewer,** change its cell in this table as well as the locale file. Otherwise the table and the app disagree, and the next run reports it.
 
 ## How to use them
 
