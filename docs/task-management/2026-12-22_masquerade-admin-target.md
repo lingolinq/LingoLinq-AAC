@@ -9,8 +9,7 @@ the org-manager branch of masquerade in `check_api_token` never checks who the t
 manager of an organization can act as any approved user or supervisor of that organization,
 including an admin. While acting as an admin, every permission rule that checks the acting-as
 account (`@api_user`) runs with admin rules. The pages #1344 gated are not affected, because
-`admin_sign_in?` also requires the real operator to be an admin. Scot chose a code fix over a
-data change.
+`admin_sign_in?` also requires the real operator to be an admin.
 
 ## Fact sheet
 
@@ -47,17 +46,12 @@ data change.
    `AuditEvent` is written (matches the existing denied-masquerade spec). Admins can still
    masquerade as anyone through the site-admin branch; org managers can still masquerade as their
    org's non-admin members.
-2. **Refuse when the target manages any organization** (`Organization.manager?`). Broader: also
-   stops a manager acting as a co-manager who manages a second org. Rejected for now: no evidence
-   that case occurs today, and it changes support workflows inside districts. Listed as an open
-   question for Scot.
-3. **Data change** (remove the admin's membership in the org). Rejected by Scot: the membership is
-   intended.
+2. **A broader target rule.** Considered and not taken; notes kept privately.
 
 Risks: an org manager who today masquerades as an admin member of their org loses that. That is
 the intended change. No other target is affected.
 
-Open questions: whether option 2's broader rule is wanted (Scot).
+Open questions: kept privately.
 
 ## Tests (red first)
 
@@ -83,11 +77,7 @@ Approve with named changes. Applied:
 - **Control added:** "still lets an admin-org manager masquerade as another admin". Without it, a guard placed
   before the branch split passed every other test.
 
-Not applied, with reasons:
-- Admin-org assistants (not `admin?`): an audited read found none, so `admin?` stays (narrower fix).
-- An org manager's `support_actions` over an admin member (password reset, rename) without masquerade: same
-  actor, separate path. Scot chose a separate fix. Listed as a follow-up.
-- The UI still offers "Masquerade as User" for an admin member; after this fix the server refuses it. Follow-up.
+Other review notes are kept privately.
 
 ## Results
 
@@ -104,3 +94,5 @@ Not applied, with reasons:
 
 - 2026-12-22: branch, fact sheet and proposal.
 - 2026-12-22: proposal review, red tests, fix, spec rewrites (approved), falsification.
+- 2026-12-23: PR review round 1 (Codex approve, adversary request-changes on wording). Trimmed review notes to
+  claim level; added an `X-As-User-Id` refusal example (fails with the guard removed, passes with it).

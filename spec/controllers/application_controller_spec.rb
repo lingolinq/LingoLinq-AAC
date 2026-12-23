@@ -206,6 +206,22 @@ describe ApplicationController, :type => :controller do
         expect(assigns[:true_user]).to eq(nil)
       end
 
+      it "refuses an org manager acting as an admin through X-As-User-Id" do
+        o = Organization.create
+        u = User.create
+        admin = User.create
+        admin.settings['admin'] = true
+        admin.save
+        o.add_manager(u.user_name, true)
+        o.add_user(admin.user_name, false, false)
+        d = Device.create(:user => u)
+        request.headers['Authorization'] = "Bearer #{d.tokens[0]}"
+        request.headers['X-As-User-Id'] = admin.global_id
+        get :index, params: {:check_token => true}
+        assert_error("Invalid masquerade attempt", 400)
+        expect(assigns[:true_user]).to eq(nil)
+      end
+
       it "still lets an admin-org manager masquerade as another admin" do
         ao = Organization.create(:admin => true)
         u = User.create
