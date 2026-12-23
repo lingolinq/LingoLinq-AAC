@@ -54,7 +54,6 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     context.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
     context.set('pick', function() {});
     await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
-    await settled();
     return Array.from(document.querySelectorAll('.dropdown-menu a[href="#"]')).find(function(a) { return a.textContent.indexOf('Error Loading Users') !== -1; });
   }
 
@@ -63,7 +62,8 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     var menu = document.querySelector('.dropdown-menu');
     assert.ok(menu, 'the Other User menu is shown');
     assert.ok(row, 'the error row is shown');
-    assert.notOk(menu && menu.textContent.indexOf('No users available') !== -1, 'the empty-list row is not shown');
+    var empty_row = menu ? menu.textContent.indexOf('No users available') !== -1 : true;
+    assert.notOk(empty_row, 'the empty-list row is not shown');
   });
 
   test('clicking "Error Loading Users" does not follow "#"', async function(assert) {
