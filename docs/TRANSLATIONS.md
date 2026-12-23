@@ -110,8 +110,10 @@ often picks the wrong one (the body part, "obvious", a house). To get them right
    Risky strings get the chosen word, and any without one stay in English.
 4. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
    change its cell in `ui-word-choices.csv` as well as the locale file.
-5. **Check the result against `en.json`**: same strings, same placeholders, same HTML tags, and
-   consent, privacy and terms text still in English.
+5. **Check the result against `en.json`**: same strings, placeholders, HTML tags, and
+   leading and trailing spaces, with consent, privacy and terms text still in English. Then have a
+   second AI model read every string for wrong meanings. In the six languages added on 2026-12-23,
+   20 to 34% of the strings needed a change.
 6. **List it in the picker**: `locales_translated` (with a `*`) and `locales_localized` in
    `app/frontend/app/utils/i18n.js`. `spec/lib/ui_language_picker_spec.rb` fails until you do.
 7. **Send the reviewer packet**, with the risky words first.

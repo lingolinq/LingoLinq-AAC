@@ -24,32 +24,46 @@ Creole, Korean, Russian, Spanish, Ukrainian, Urdu and Uzbek.
 
 ## Decisions
 
-- **Shaky words stay in English.** The drafted table matched all 80 `choose` rows. 22 of the 480 new cells are empty
-  because the drafted word could mislead: Haitian Creole `play`, `core_label` and the three `modeling` keys; Korean
-  "supervisor" (4 keys, reads as overseer); Uzbek "board" (4 keys, reads as blackboard); Urdu "communicator" (3 keys,
-  a transliteration that reads as a device); and `modeling` in Bangla and Urdu (3 keys each, mostly means fashion
-  modeling). The Urdu word for "Like" was corrected, because the draft had pasted the Bangla one.
+- **Every risky-word cell is filled.** The drafted table matched all 80 `choose` rows. At first 22 of the 480 new cells
+  were left empty as shaky. The second pass filled them with the word the rest of the file uses, so a label and the
+  sentences about it match. Still worth a native speaker's first look: "modeling" in Urdu and Bangla (a loanword that
+  can suggest fashion modeling), and "supervisor" in Korean (`관리자`, manager).
 - **Consent, privacy, terms and AI authorization text stays in English** (25 keys per file, on top of the pinned
   ones), because all 12 existing languages keep the same keys in English and nobody has reviewed a translation.
-- **Sentences where Google read "board" as forum, council, notice board or plank stay in English.** It did that in
-  47% of the Uzbek strings that say "board", 23% of the Korean, 14% of the Haitian Creole and 6% of the Albanian
-  (0 to 4% in the languages already live, by the same rough word search). Bangla and Urdu had none.
+- **Google's wording was not good enough to ship as it was** (Scot, 2026-12-23: fix first, then merge). Google read
+  "board" as forum, council, notice board or plank in 6 to 47% of the strings that say it, in four of the six languages.
+  Short labels were worse: "Privacy" became seclusion, "Terms" a hatchet and "Logging" timber in Korean, and "Fire
+  Tablets" became tablets on fire in Uzbek. So a second pass went over every string:
+  1. Claude retranslated the "board" strings and reviewed every string up to 200 characters with a risky word in it.
+  2. A model from a different company then read every translated string, without being told who wrote it, and reported
+     only wrong meanings.
+  3. Claude settled each finding: take the fix unless it had a specific fault, and write down the reason for each "no".
+  4. Strings reworded in step 3 went back to the other model.
 
 ## Results
 
-| Language | Machine translated | Still English | Of those, kept English for a wrong "board" |
-|---|---|---|---|
-| Albanian `sq` | 8,685 | 275 | 66 |
-| Bangla `bn` | 8,861 | 99 | 0 |
-| Haitian Creole `ht` | 8,636 | 324 | 145 |
-| Korean `ko` | 8,617 | 343 | 237 |
-| Urdu `ur` | 8,823 | 137 | 0 |
-| Uzbek `uz` | 8,269 | 691 | 489 |
+"Changed" compares with Google's output as first pushed to this branch, out of 8,960 strings. It includes 54 to 87
+strings per language (none in Urdu) where only a lost leading or trailing space came back.
 
+| Language | Still English, before | Still English, now | Changed | Findings from the other model | Fix taken | Fix edited | Rejected |
+|---|---|---|---|---|---|---|---|
+| Albanian `sq` | 275 | 198 | 2,287 (26%) | 1,399 | 1,219 | 160 | 20 |
+| Bangla `bn` | 99 | 88 | 1,805 (20%) | 1,259 | 1,005 | 235 | 19 |
+| Haitian Creole `ht` | 324 | 157 | 2,731 (30%) | 1,600 | 1,370 | 225 | 5 |
+| Korean `ko` | 343 | 97 | 2,623 (29%) | 1,692 | 1,536 | 127 | 29 |
+| Urdu `ur` | 137 | 122 | 2,401 (27%) | 1,644 | 1,220 | 386 | 38 |
+| Uzbek `uz` | 691 | 189 | 3,079 (34%) | 1,673 | 1,520 | 136 | 17 |
+
+- Rejected findings were mostly about facts only the code shows: "Blocked Cells" are cell phone numbers, the "Key" is a
+  picture of a door key, and "Down-" is the first half of "Download". Others were product names, or a term already
+  settled for the whole file.
+- What is still English: the pinned consent and privacy text, brand and font names, numbers and symbols, a few words spelled
+  the same in both languages, and some English grammar examples.
+- All 1,036 translated strings that say "board" now use the approved word, in all six languages.
 - Every file has the same 8,960 strings as `en.json`. The first check of the raw output found 173 problems (mostly
   lost line breaks, bold tags turned into `**stars**` and a few lost links), all fixed or put back to English. The
   check script was shown six kinds of planted error and reported all of them.
-- The six files add 7.2 MB (2.1 MB compressed) to the mobile and desktop packages.
+- The six files add 7.4 MB (2.2 MB compressed) to the mobile and desktop packages.
 - In a local build, the picker lists 19 languages plus Backwards English, and Bangla and Urdu show no missing letters
   or cut-off buttons on the home page. Urdu text sits in the left-to-right layout, as Arabic does today.
 
@@ -58,7 +72,12 @@ Creole, Korean, Russian, Spanish, Ukrainian, Urdu and Uzbek.
 - Right-to-left menus for Arabic and Urdu, and whether Urdu belongs in `rtl_locales` for boards.
 - `terms_termination_grace` is pinned to English by a spec but missing from `ENGLISH_PINNED_LOCALE_KEYS`, so every
   translation run translates it and the spec then fails.
-- A new translation run would bring the wrong "board" sentences back, because they are stored as `*** ` values.
+- The 12 languages already live were not checked this way. Five of them (`es`, `de`, `fr`, `ar`, `ru`) were sampled for
+  lost edge spaces, and each has about 106 strings that run into the next word.
+- `supervisee_sync_failed`: `services/persistence.js` and `utils/persistence.js` add the person's name to the English
+  text only, so nobody using another language sees the name.
+- A native speaker should pick first: Uzbek `doska` or `taxta` for board; Albanian for dwell; Urdu and Bangla for
+  modeling.
 - A browser set to `zh-TW` with no saved choice gets Simplified Chinese: `attempt_lang.js` calls
   `lang.replace(/-/, '_')` without using the result, so it asks for `zh-TW.json`.
 - Whether Uzbek is also needed in Cyrillic.
