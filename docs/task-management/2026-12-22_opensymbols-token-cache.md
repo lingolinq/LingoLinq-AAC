@@ -53,7 +53,7 @@ Branch: `traci/fix/opensymbols-token-cache`
 
 - Red first: the reuse and stored-value specs failed before the cache fix; the three 400
   invalid-token retry specs failed before `token_rejected?`.
-- `spec/lib/open_symbols_spec.rb`: 41 examples, 0 failures.
+- `spec/lib/open_symbols_spec.rb`: 43 examples, 0 failures (two more pin the non-JSON and blank 400 case in Hydra, which fail with the `rescue` removed).
 - Mutants caught: no read rescue, no nil guard, no clear rescue, and "every 400 is a rejected token"
   each fail exactly one spec.
 
