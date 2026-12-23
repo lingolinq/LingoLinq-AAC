@@ -275,8 +275,9 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
 - **Dual review** (`/review-pr` senior-dev pass plus `/adversary-review` red team) only
   when the PR touches authentication or sessions, consent or account ownership, access to
   another user's or organization's data, billing, AI model routing or the AI client, infra
-  or deploy config, the `data-bearing-paths` gate, data handling (migrations included), or
-  sync and offline (Scot, 2026-12-21). A PR that changes only docs, tests, copy or styling
+  or deploy config, the `data-bearing-paths` gate, data handling (migrations included),
+  sync and offline, or core communication (boards, speech output, access methods) (Scot,
+  2026-12-21 and 2026-12-22). A PR that changes only docs, tests, copy or styling
   gets one review whatever it touches. The red-team pass runs once per PR, when it is ready
   for review, alongside the senior-dev pass; a later push does not re-run it.
 - **Rounds.** Up to two review rounds by default. A second round runs only to confirm the fix

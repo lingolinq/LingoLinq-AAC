@@ -144,8 +144,9 @@ contributor (a fork) also needs a human review from the core team. Dual review (
 pass and an adversarial red-team pass) applies only when the PR touches authentication or
 sessions, consent or account ownership, access to another user's or organization's data,
 billing, AI model routing or the AI client, infra or deploy config, the
-`data-bearing-paths` gate, data handling (migrations included), or sync and offline (Scot,
-2026-12-21); a PR that changes only docs, tests, copy or styling gets one review. The
+`data-bearing-paths` gate, data handling (migrations included), sync and offline, or core
+communication (boards, speech output, access methods) (Scot, 2026-12-21 and
+2026-12-22); a PR that changes only docs, tests, copy or styling gets one review. The
 red-team pass runs once per PR, when it is ready for review, not on every push. Up to two
 review rounds by default; a second round runs only to confirm the fix of a Critical or High
 from the first, and when the first found none the accepted fixes get one senior-dev pass on
