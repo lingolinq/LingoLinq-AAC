@@ -88,6 +88,10 @@ export default Component.extend({
   confirm_add_id: null,
   changed: false,
   _lastSave: null,
+  show_add_boards: false,
+  board_list_visible: computed('show_add_boards', 'appState.feature_flags.sidebar_buttons', function() {
+    return this.get('show_add_boards') || !this.get('appState.feature_flags.sidebar_buttons');
+  }),
   draggingIdx: null,
   dropTargetIdx: null,
 
@@ -98,9 +102,7 @@ export default Component.extend({
   },
 
   willDestroyElement: function() {
-    // Drop the save chain so the last (resolved) save promise isn't retained past
-    // teardown. Saves themselves already no-op after destroy (the isDestroyed
-    // guard in _save's runSave), so nothing in flight is interrupted.
+    // Release the local reference. Saves already queued belong to the captured user.
     this._saveChain = null;
     this._super(...arguments);
   },
@@ -122,7 +124,8 @@ export default Component.extend({
      locked "Always on" pill (can't be removed; the server auto-adds it). Alert →
      eye toggle (hide/show persists). Everything else → remove (×). When Alert is
      hidden (absent from the array) a non-draggable "show" row is appended. */
-  current_items: computed('appState.currentUser.preferences.sidebar_boards.[]', function() {
+  current_items: computed('appState.currentUser.preferences.sidebar_boards.[]', 'appState.feature_flags.visual_scenes', function() {
+    var visualScenes = this.get('appState.feature_flags.visual_scenes');
     var raw = this.get('appState.currentUser.preferences.sidebar_boards') || [];
     var items = raw.map(function(b, idx) {
       var isAlert = !!b.alert;
@@ -135,6 +138,7 @@ export default Component.extend({
         image: b.image,
         key: b.key,
         special: !!b.special,
+        editable: !!(b.special && !b.alert && (b.sidebar_button_type !== 'scene' || visualScenes)),
         /* Crisis Vocabulary is auto-added by the server (sidebar_auto_add_keys),
            so it can't be REMOVED — deleting it is undone on the next load. It can
            be HIDDEN though: the entry stays in the list carrying `hidden`, and the
@@ -316,7 +320,7 @@ export default Component.extend({
     this.set('changed', true);
     // Update the live preference synchronously so the UI (current_items) reflects
     // the change immediately, regardless of when the network save runs.
-    user.set('preferences.sidebar_boards', newArray);
+    user.set('preferences', { ...user.get('preferences'), sidebar_boards: newArray });
     if (!user.save) { this.set('saving', false); this.set('busy_id', null); return RSVP.resolve(); }
     var clear = function() {
       if (!_this.isDestroyed && !_this.isDestroying) { _this.set('saving', false); _this.set('busy_id', null); }
@@ -327,7 +331,6 @@ export default Component.extend({
     // flight" error. Each chained save serializes the model's CURRENT prefs (the
     // latest array, since the set above already applied), so coalescing is safe.
     var runSave = function() {
-      if (_this.isDestroyed || _this.isDestroying) { return RSVP.resolve(); }
       return user.save();
     };
     var prior = this._saveChain || RSVP.resolve();
@@ -438,6 +441,39 @@ export default Component.extend({
   },
 
   actions: {
+    toggle_add_boards: function() {
+      this.toggleProperty('show_add_boards');
+    },
+    edit_button: function(item) {
+      if(!this.get('appState.feature_flags.sidebar_buttons')) { return; }
+      const user = this.get('appState.currentUser');
+      if(!user) { return; }
+      const prefs = user.get('preferences.sidebar_boards') || [];
+      const entry = item ? prefs[item.idx] : null;
+      if(item && (!entry || !item.editable)) { return; }
+      modal.open('sidebar-button-editor', {
+        entry,
+        visualScenes: this.get('appState.feature_flags.visual_scenes')
+      }).then(result => {
+        if(!result?.entry || this.isDestroying || this.isDestroyed ||
+            this.get('appState.currentUser') !== user ||
+            !this.get('appState.feature_flags.sidebar_buttons')) { return; }
+        const updated = (user.get('preferences.sidebar_boards') || []).slice();
+        if(entry) {
+          const index = updated.findIndex(existing => entry === existing ||
+            (entry.sidebar_button_id && existing.sidebar_button_id === entry.sidebar_button_id));
+          if(index === -1) { return; }
+          updated[index] = result.entry;
+        } else {
+          updated.push(result.entry);
+        }
+        return this._save(updated).catch(() => {
+          if(!this.isDestroying && !this.isDestroyed) {
+            modal.warning(i18n.t('sidebar_button_save_error', "The sidebar button could not be synced."), true);
+          }
+        });
+      }, function() {});
+    },
     back: function() {
       var _this = this;
       // If boards were added/removed, reload the speak page (after the save settles)

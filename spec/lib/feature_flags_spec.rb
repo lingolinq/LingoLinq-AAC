@@ -2,6 +2,16 @@ require 'spec_helper'
 
 describe FeatureFlags do
   describe "frontend_flags_for" do
+    it "registers the two Visual Scenes milestone flags independently and off by default", :visual_scenes do
+      expect(FeatureFlags::AVAILABLE_FRONTEND_FEATURES).to include('sidebar_buttons', 'visual_scenes')
+      expect(FeatureFlags::ENABLED_FRONTEND_FEATURES).not_to include('sidebar_buttons', 'visual_scenes')
+      allow(SystemFeatureSettings).to receive(:effective_enabled_for).and_return([])
+      allow(SystemFeatureSettings).to receive(:canary_enabled_features).and_return([])
+      allow(SystemFeatureSettings).to receive(:beta_opt_in_features).and_return(%w[sidebar_buttons visual_scenes])
+      user = User.new(settings: { 'feature_flags' => { 'visual_scenes' => true } })
+      expect(FeatureFlags.frontend_flags_for(user)).to eq('visual_scenes' => true)
+    end
+
     it "should gracefully handle no user" do
       stub_const('FeatureFlags::AVAILABLE_FRONTEND_FEATURES', [])
       flags = FeatureFlags.frontend_flags_for(nil)

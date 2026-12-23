@@ -11,6 +11,12 @@ try to keep labels and buttons as clear and concise as possible. Paragraphs of t
 can adjust freely, but buttons and labels often have limited space in which to be
 shown. Also please try to match capitalization where posssible.
 
+Before you start, check the AAC glossary for your language and the list of English
+words with more than one meaning (like "back", "clear" and "home") in
+[docs/translations](translations/README.md). They show which word the app means, so the
+translation doesn't pick the wrong one. Both are provisional AI drafts that no native
+speaker has reviewed yet, so treat them as a guide, and tell us where you disagree.
+
 ### Translation Files
 
 LingoLinq supports displaying the app interface in multiple languages. Each language must
@@ -76,12 +82,30 @@ your translation file with other translators or experts to ensure it is up to ou
 professional standards. Please be patient as we do this.
 
 Also note that by submitting your translations, you are agreeing to have them included
-in the LingoLinq code repository, and you transfer ownership of the updated text
-to the copyright holders listed in this repository.
+in the LingoLinq code repository, and you license them under
+[Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+That means LingoLinq and others can use and change them, and anyone who does must credit
+you. Tell us the name you'd like to be credited under, or if you'd rather not be named.
 
 ### New Translations
 
 If you are interested in adding a new translation file, please contact our team
 and we can create a preliminary file with auto-translations added to save you time (it's
 just Google Translate, but it's a start!).
+
+#### Adding a new language (for the team)
+
+Words like "Back", "Clear" and "Home" have more than one meaning, and machine translation
+often picks the wrong one (the body part, "obvious", a house). To get them right the first time:
+
+1. **Choose the words first.** Add a column for the new locale to
+   [docs/translations/ui-word-choices.csv](translations/ui-word-choices.csv) and fill in a word
+   for every `choose` row, using the `meaning` column. A draft (person or AI) is fine; it stays
+   provisional until a native speaker signs it off.
+2. **Run the translation task**:
+   `op run --env-file=.env.op.local -- bundle exec rake extras:translate_ui_locales LOCALE=<lang>`.
+   Risky strings get the chosen word, and any without one stay in English.
+3. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
+   change its cell in `ui-word-choices.csv` as well as the locale file.
+4. **Send the reviewer packet**, with the risky words first.
 

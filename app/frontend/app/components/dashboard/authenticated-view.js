@@ -71,8 +71,8 @@ const AuthenticatedView = Component.extend({
   slpRoomCount: computed('appState.currentUser.supervised_units', function() {
     return (this.get('appState.currentUser.supervised_units') || []).length;
   }),
-  slpCommunicatorCount: computed('appState.currentUser.supervisees', function() {
-    return (this.get('appState.currentUser.supervisees') || []).length;
+  slpCommunicatorCount: computed('appState.currentUser.supervisees', 'appState.currentUser.known_supervisees', function() {
+    return caseload_supervisees(this.get('appState.currentUser')).length;
   }),
   // The supporter's actual role label for the home subheader, instead of a
   // hardcoded "Supervisor": site admins read "Admin", anyone who manages an org
@@ -124,7 +124,7 @@ const AuthenticatedView = Component.extend({
   // Communicators whose org_status needs attention (see communicatorsNeedingAttention /
   // ATTENTION_STATUS_IDS in dashboard_sections). Each maps to the bits the card renders:
   // name, avatar, and the human status label (from LingoLinq.user_statuses).
-  attentionCommunicators: computed('appState.currentUser.supervisees.[]', function() {
+  attentionCommunicators: computed('appState.currentUser.supervisees.[]', 'appState.currentUser.known_supervisees.[]', function() {
     var statusMap = {};
     (LingoLinq.user_statuses || []).forEach(function(s) { statusMap[s.id] = s.label; });
     return communicatorsNeedingAttention(this.get('appState.currentUser')).map(function(s) {
@@ -157,7 +157,7 @@ const AuthenticatedView = Component.extend({
     'appState.currentUser.supporter_role',
     'appState.currentUser.organizations',
     'appState.currentUser.managing_supervision_orgs',
-    'appState.currentUser.supervisees',
+    'appState.currentUser.supervisees', 'appState.currentUser.known_supervisees',
     function() {
       // Derived by the shared layout description, which the two preview surfaces
       // also call — so a section the previews hide is a section this page hides.
@@ -242,7 +242,7 @@ const AuthenticatedView = Component.extend({
     'appState.currentUser.organizations',
     'appState.currentUser.managing_supervision_orgs',
     'appState.currentUser.supervised_units',
-    'appState.currentUser.supervisees',
+    'appState.currentUser.supervisees', 'appState.currentUser.known_supervisees',
     function() {
       var user = this.get('appState.currentUser');
       var map = {};
@@ -1993,3 +1993,4 @@ AuthenticatedView.reopen({
 });
 import { offline_speak_landing } from '../../utils/offline_speak_landing';
 import { current_device_db_user } from '../../utils/offline_board_list';
+import { caseload_supervisees } from '../../utils/caseload_access';

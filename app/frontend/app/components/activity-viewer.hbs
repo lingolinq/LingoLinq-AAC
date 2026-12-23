@@ -1,0 +1,28 @@
+<ModalDialog @action={{this.close}} @dialogClass="activity-viewer" @labelledBy="activity-viewer-title">
+  <div class="modal_targets advanced_selection">
+    <div class="modal-header md-modal-header">
+      <h2 id="activity-viewer-title">{{@scene.title}}</h2>
+      <div class="activity-viewer__controls">
+        <button type="button" class="btn btn-default" {{on "click" this.communicate}}>{{t "Use communication board" key="activity_use_board"}}</button>
+        <button type="button" class="btn btn-default" {{on "click" this.close}}>{{t "Close" key="close"}}</button>
+      </div>
+    </div>
+    <div class="modal-body md-modal-body">
+      {{#if this.imageUnavailable}}
+        <p role="status">{{t "The scene image is unavailable. You can still use the phrase buttons." key="activity_image_unavailable"}}</p>
+      {{else}}
+        <div class="activity-viewer__image">
+          <img src={{path @scene.imagePath}} alt="" {{on "error" this.imageError}}>
+          {{#each @scene.hotspots key="id" as |hotspot|}}
+            <button type="button" class="btn activity-viewer__hotspot" style={{hotspot.style}} aria-label={{hotspot.label}} rel={{hotspot.label}} {{on "click" (fn this.speak hotspot)}}></button>
+          {{/each}}
+        </div>
+      {{/if}}
+      <div class="activity-viewer__controls" role="group" aria-label={{t "Scene phrases" key="activity_scene_phrases"}}>
+        {{#each @scene.hotspots key="id" as |hotspot|}}
+          <button type="button" class="btn btn-default" rel={{hotspot.label}} {{on "click" (fn this.speak hotspot)}}>{{hotspot.vocalization}}</button>
+        {{/each}}
+      </div>
+    </div>
+  </div>
+</ModalDialog>
