@@ -19,14 +19,13 @@ account (`@api_user`) runs with admin rules. The pages #1344 gated are not affec
   `full_sign_in?` check at the top of the block.
 - **(b) Every shape `masq_ok` can hold, and its writer.** CONFIRMED
   `application_controller.rb:216-220`:
-  - `'true'`: read from the Redis key `masq/<operator>/<operator updated_at>/<target>/<target updated_at>`,
-    written by `Permissions.setex` at line 227 after an earlier success. On this path the
-    membership check is skipped entirely (the existing spec "should not allow an org manager to
-    masquerade as users not in their org via cache lookup" expects success).
+  - `'true'`: an earlier approval cached in Redis for 30 minutes, written by `Permissions.setex` at
+    line 227. The key includes both accounts' `updated_at`, which every org link save or delete
+    moves (`app/models/user_link.rb:11-12`, `touch_connections`), so a link change retires it.
   - `'store'`: the operator fully manages an org where the target is a non-pending user or supervisor (line 220).
   - `false` / `nil`: neither.
-  So a guard placed inside the `if masq_ok != 'true'` block would miss the cached path. The
-  guard has to sit after line 220 and before line 222.
+  A guard inside the `if masq_ok != 'true'` block would not run for a cached approval, so the
+  guard sits after line 220 and before line 222.
 - **(b') Every shape of "the target is an admin".** CONFIRMED `app/models/user.rb:4934-4936`:
   `admin?` is `settings['admin'] == true` (site admin) OR `Organization.admin_manager?(self)`
   (full manager of the admin org). Both are covered by `admin?`.
