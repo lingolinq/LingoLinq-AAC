@@ -47,4 +47,51 @@ module('Unit | Component | dashboard need attention', function(hooks) {
     stub(this, 2);
     assert.strictEqual(home(this).get('attentionShown.length'), 2, 'both of two');
   });
+
+  /* The whole caseload (#1606 follow-up). The user JSON carries 10 supervisees, and a save of the
+   * user puts those 10 back into `supervisees` after the model refetched the full list; the full
+   * list stays in `all_supervisees`, which `known_supervisees` reads (models/user.js). Here the 10
+   * are unflagged and the two flagged communicators sort after them. */
+  function caseloadUser(fullListNow) {
+    var first = [];
+    for (var i = 0; i < 10; i++) {
+      first.push({ id: 'u' + i, user_name: 'a' + i, org_status: { state: 'ok' } });
+    }
+    var rest = [
+      { id: 'u10', user_name: 'z1', org_status: { state: 'no-home-board' } },
+      { id: 'u11', user_name: 'z2', org_status: { state: 'exclamation-sign' } }
+    ];
+    return EmberObject.create({
+      preferences: {},
+      supporter_role: 'supervisor',
+      supervisees: first,
+      known_supervisees: fullListNow ? first.concat(rest) : first,
+      full: first.concat(rest)
+    });
+  }
+
+  function stubUser(context, user) {
+    context.owner.unregister('service:app-state');
+    context.owner.register('service:app-state', Service.extend({ currentUser: user, feature_flags: {} }));
+  }
+
+  test('Need Attention and the count cover the whole caseload, not the 10 the user record carries', function(assert) {
+    stubUser(this, caseloadUser(true));
+    var c = home(this);
+    assert.deepEqual(c.get('attentionCommunicators').map(function(s) { return s.user_name; }), ['z1', 'z2'], 'both flagged communicators past the first 10');
+    assert.true(!!c.get('sectionAvailable.attention'), 'the card is offered');
+    assert.strictEqual(c.get('slpCommunicatorCount'), 12, 'the count is the whole caseload');
+  });
+
+  test('the card appears when the full caseload arrives after the first render', function(assert) {
+    var user = caseloadUser(false);
+    stubUser(this, user);
+    var c = home(this);
+    assert.false(!!c.get('sectionAvailable.attention'), 'nobody flagged in the first 10');
+    assert.strictEqual(c.get('attentionCommunicators.length'), 0, 'no rows yet');
+    user.set('known_supervisees', user.get('full'));
+    assert.true(!!c.get('sectionAvailable.attention'), 'offered once the full list lands');
+    assert.strictEqual(c.get('attentionCommunicators.length'), 2, 'both rows');
+    assert.strictEqual(c.get('slpCommunicatorCount'), 12, 'the count follows');
+  });
 });

@@ -738,10 +738,24 @@ class WordData < ApplicationRecord
     nopes = (nopes || []) | ENGLISH_PINNED_LOCALE_KEYS
     fn = File.expand_path("../../../public/locales/#{locale}.json", __FILE__)
     json = JSON.parse(File.read(fn))
+    choices = UiWordChoices.table
     subs = {}
     temps = {}
     json.each do |key, str|
       if str.match(/^\*\*\*\s/) && subs.keys.length < 100 && !nopes.include?(key)
+        # A word with more than one meaning ("Back", "Clear", "Home") gets the chosen word for this
+        # language, never the translator's guess. With no usable choice it stays in English (#1614).
+        english = str.sub(/^\*\*\*\s/, '')
+        kind, choice = UiWordChoices.decide(choices, locale, key, english)
+        if kind == :word
+          json[key] = UiWordChoices.locale_value(choice, english)
+          puts json[key]
+          next
+        elsif kind == :english
+          puts "kept in English, #{UiWordChoices::REASONS[choice]}: #{key}"
+          nopes << key
+          next
+        end
         temp_str = str.sub(/^\*\*\*\s/, '').gsub(/\%app_name\%/, '_TR1A_').gsub(/\%app_name_upper\%/, '_TR2A_')
         temp_str = temp_str.sub(/\s\|\|\s/, ' _._ ')
         while temp_str.match(/\%\{\w+\}/)

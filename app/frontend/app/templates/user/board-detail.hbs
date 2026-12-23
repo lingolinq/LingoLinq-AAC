@@ -625,10 +625,7 @@
            editing state is shown by the session bar in the header instead. --}}
       <TrialBar @board={{this.model}} @view="modern" @deviceCopy={{or this.served_from_device this.served_stale}} @onDeviceCopy={{this.device_copy_gate}} @mark={{this.try_origin_board}} @onExit={{this.ctrlAction "try_back_to_picker"}} @onClose={{this.ctrlAction "exit_to_home"}} />
       <div id="speak" class="md-board-detail-sentence-row {{this.sentence_bar_height_class}} {{this.symbol_background_class}} {{if this.hide_speak_bar 'md-board-detail-sentence-row--hide-bar'}}">
-      {{!-- Left nav column: Home on top; inside a folder the back button
-           drops beneath it (styled like the right-side sidebar dropdown
-           button) instead of sitting inside the sentence bar, so the row
-           reads as symmetric stacked-controls | bar | stacked-controls. --}}
+      {{! Home and Back stack beside the sentence bar. }}
       {{!-- "Try this Board" (2026-10-12): the trial now shows the TRIAL BAR above this row
            (<TrialBar> just before `#speak`, components/trial-bar.js), not the Back button that sat
            here. Requested: "Trying a board shows a trial bar, and 'Use this board' opens Speak Mode
@@ -643,6 +640,9 @@
            controls, which is why it moved above it. The line count of this note matches what it
            replaced, so the line-anchored template-lint baseline below keeps its rows.
            --}}
+      {{#if this.app_state.can_resume_activity}}
+        <button type="button" class="btn btn-default" data-bd-action="resume_activity" data-bd-controller="app" {{on "click" (this.ctrlAction "resume_activity")}}>{{t "Resume scene" key="activity_resume_scene"}}</button>
+      {{/if}}
       <div class="md-board-detail-nav-stack">
         {{!-- Home and the modeling control share one COLUMN so modeling sits
              directly under Home at the same width; Back stays a sibling of the
@@ -2218,7 +2218,7 @@
                   <span class="md-board-detail-inline-sidebar__name">{{board.name}}</span>
                 </button>
               {{else if board.special}}
-                <button type="button" class="md-board-detail-inline-sidebar__item" data-bd-action="sidebar_special" data-bd-arg="{{board.key}}" {{on "click" (this.ctrlAction "sidebar_special" board)}}>
+                <button type="button" class="md-board-detail-inline-sidebar__item" data-bd-action="sidebar_special" data-bd-arg="{{sidebar-dispatch-id board}}" {{on "click" (this.ctrlAction "sidebar_special" board)}}>
                   <img src={{board.image}} class="md-board-detail-inline-sidebar__img" alt="" onerror="button_broken_image(this);">
                   <span class="md-board-detail-inline-sidebar__name">{{board.name}}</span>
                 </button>
