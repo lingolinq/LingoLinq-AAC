@@ -214,6 +214,78 @@ inside it you were told about.
 - Sync module 216 tests, 215 pass, 1 skip, 0 fail; "at sign-out" 4/4; the count test 1/1; app-state cleanup 14/14;
   lint new=0.
 
+## Fix 3: the next person signs in on the previous person's device database (R11 and the leftovers)
+
+Traci, 2026-12-23: "since it appears to be real work, fold them into this pr, carefully and adversarially review your
+work before implementing".
+
+### Fact sheet
+
+(a) Where is it read?
+- The device database is opened once, at page load: `utils/capabilities.js` `setup_database` names it
+  `lingolinqStorage::<db_id>===db` (:2523-2524), `db_id` from the saved login's `user_name`, else the `authDBID`
+  cookie, else `__` (`utils/_stashes.js` `get_db_id` :309-320). Nothing else opens it: the only caller is
+  `utils/capabilities.js:236`. CONFIRMED (grep for `setup_database`, `db_name`).
+- The no-reload sign-in is chosen in `components/login-form.js` `_login_spa_eligible` (:544-546): the flag, and a cached
+  `self` record that is the person signing in or none at all (`utils/session_account.js` `cached_self_is` :11-16). After a
+  no-reload sign-out `store.unloadAll()` empties the store (`services/session.js:923-925`), so anyone signing in next
+  takes the no-reload path. It is the only no-reload sign-in: `auth_spa_transition` is read only there and in the
+  sign-out (`services/session.js:814`). CONFIRMED.
+- At that decision the session already carries the new person (`session.user_name`/`user_id` set in `login_success`,
+  `components/login-form.js` ~:757-763) and `auth_settings` is saved (`session.confirm_authentication` runs first,
+  `services/session.js:52`). CONFIRMED.
+- Who owns the open database is read by `persistence.local_db_is_current_user` (`services/persistence.js:4874-4879`;
+  permissive when the name or login is unknown), `utils/offline_board_list.js` `current_device_db_user` and
+  `utils/board_verdicts.js` `owner_of`. CONFIRMED.
+
+(b) Shapes at a no-reload sign-in:
+1. Page loaded signed out: database `__`, owned by nobody. Anyone signing in uses it; their boards, stash and verdicts go
+   into `__`, which the next page load does not open (it opens `<user_name>`). CONFIRMED from :2523 and `get_db_id`.
+2. Page loaded as A, A signed out without a reload, A signs back in: A's database, A's in-memory leftovers. Correct.
+3. As 2, but B signs in: A's database, plus A's in-memory leftovers (sync clock and stamps, `last_sync_stamp`, the
+   not-found cache `known_missing`, which describes A's database, the queued sync steps, the operation logs). B's offline
+   list and verdicts do nothing (R11); a manual Sync by B writes B's boards into A's database. CONFIRMED by reading;
+   not reproduced in a browser.
+- Reopening the database in place is not a small change: `dbman.setup_database` on a failed open retries, then deletes
+  that database, then every `lingolinqStorage` database on the device (`utils/dbman.js:657-720`), and `stashes.db_connect`
+  copies the opened database's stash over the memory stash (`utils/_stashes.js:65-86`). CONFIRMED by reading.
+
+(c) Claims checked: the dead `utils/persistence.js` `clear_user_state` (:1971-2009) is never called (session.js calls it
+on the service, which has none). CONFIRMED. Turning it on would not fix (b)3: it clears memory, not the open database.
+
+### Candidates
+
+- **A (recommended). Keep the reload when the device database is not the person signing in.** `_login_spa_eligible`
+  also requires that the open database is named for the person signing in (`session.user_name`, the same source
+  `get_db_id` uses at page load). Otherwise the full reload, which opens their database and starts from clean memory.
+  Covers (b)1 and (b)3, and so R11, every leftover above and the cross-person R12 sites; (b)2 keeps the no-reload
+  sign-in, and its leftovers are the same person's. Cost: the no-reload sign-in then happens only when the same person
+  signs back in on a page that was loaded as them (sign-out stays no-reload). R11's own mitigation names this option.
+  Unknown names (no `db_name`, no `session.user_name`): take the reload (fail closed).
+- **B. Reopen the database at sign-in** (`setup_database` for the new name, then clear every per-person in-memory cache,
+  then an owner check before each device write that started under the previous person). Keeps the no-reload sign-in
+  for everyone. Rejected for now: the open's failure path deletes databases, in-flight writes from the old session would
+  land in the new database without the owner checks, and the stash reload overwrites memory mid-session. A day or more,
+  with its own review.
+- **C. Turn on the dead cleanup only.** Rejected: it does not change which database is open, and clearing the
+  eventual-store and URL queues mid-flight can drop the same person's pending saves.
+
+### Risks and open questions
+
+- Name case: `get_db_id` uses `auth_settings.user_name` as saved; compare exactly as `local_db_is_current_user` does.
+  A sign-in typed in another case: is the saved `user_name` the server's canonical one? To check.
+- A username renamed between page load and sign-in takes the reload (safe direction).
+- Existing test `tests/unit/components/login-form-2fa-code-test.js` "with the flag on, the transition is used when the
+  cached account is the one signed in, or none is cached" builds a session with no `user_name`; under A it would go
+  red. Its fixture needs the database owner: a spec change, so it needs Traci's explicit OK before it is edited
+  (Rule 0.14).
+
+### Test and mutation
+
+- Unit (`login-form sign-in transition` module): database named for the person: eligible; database `__`: reload;
+  database of someone else: reload; no session name: reload. Mutation: drop the new condition, so the `__` and
+  other-person cases go red.
+
 ## Log
 
 - 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written; correction above;
