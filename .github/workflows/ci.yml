@@ -920,6 +920,12 @@ jobs:
       - name: Run red-develop alert tests
         run: bash scripts/tests/ci-red-develop-alert-test.sh
 
+      # Pins the deploy health gate: bin/deploy-health-probe against a local server, and the real "Verify
+      # candidate revision health" step of deploy-cloudrun.yml with a fake gcloud and a runner that cannot
+      # reach run.app (what it sees once the web service's public ingress is closed).
+      - name: Run deploy health probe tests
+        run: bash scripts/tests/deploy-health-probe-test.sh
+
       # Guards the path classifier that routes a diff away from the external
       # reviewer: data-bearing paths (including every path under db/language/)
       # block, and an empty diff, a git-quoted path, or a

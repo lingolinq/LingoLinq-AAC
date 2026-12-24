@@ -61,8 +61,8 @@ preservation).
 >       account will outlive the justification unless this is done deliberately.
 > - [ ] Ingress lockdown (`--ingress=internal-and-cloud-load-balancing`). Until then the
 >       `run.app` URL and any revision tag bypass the LB and Cloud Armor entirely. Read the
->       coupling note in `scripts/gcp/phase5-frontend-lb.sh` first: it breaks the deploy
->       pipeline's health probe.
+>       coupling note in `scripts/gcp/phase5-frontend-lb.sh` first: it lists what to confirm
+>       so the deploy pipeline's health probe keeps working.
 > - [ ] WAF enforce flip (9c). Rules 1001-1004 and 2000 are still `preview=true` / log-only.
 > - [ ] Cloud SQL `deletionProtection` on, and a pre-migration backup step in the deploy path.
 > - [ ] The unchecked `- [ ]` boxes in the pre-cutover checklist near the end of this file
@@ -81,7 +81,8 @@ preservation).
 > hard-to-reverse actions; nothing in that set runs before sign-off, and those constraints (no
 > Cloud Armor enforce, no ingress lockdown, no Render/SES changes) stay in force until explicitly
 > lifted. Before the ingress lockdown specifically, read the coupling note at the LOCKDOWN GATE in
-> `scripts/gcp/phase5-frontend-lb.sh`: it breaks the deploy pipeline's health probe.
+> `scripts/gcp/phase5-frontend-lb.sh`: it lists what to confirm so the deploy pipeline's health
+> probe keeps working.
 
 > **Finding references in this runbook.** `audit-reports/FINDINGS.json` is the single source of
 > truth for the status of any `LL-*` finding. Notes below are dated, historical, and may cite a
@@ -611,7 +612,8 @@ and 2000 are still `preview=true` / log-only). See the ingress lockdown and the 
 step 9c.
 
 Before running the ingress lockdown, read the coupling note added at the LOCKDOWN GATE in
-`scripts/gcp/phase5-frontend-lb.sh`: it breaks the deploy pipeline's health probe.
+`scripts/gcp/phase5-frontend-lb.sh`: it lists what to confirm so the deploy pipeline's health probe
+keeps working.
 
 **DECISION (Scot, 2026-06-23): Option B - external HTTPS Load Balancer + Cloud Armor in front of
 Cloud Run, gated on building and smoke-testing the full LB + Cloud Armor path in the dress
