@@ -1023,6 +1023,11 @@ class Api::BoardsController < ApplicationController
   
   def import
     if params['url']
+      # Only the importer's own upload (the URL the no-url branch below hands out), like
+      # from_json_bundle: the worker downloads and unpacks whatever this names.
+      unless Uploader.valid_import_upload_url?(params['url'].to_s, @api_user.global_id, :boards)
+        return api_error(400, { error: 'invalid import URL' })
+      end
       extra = {}
       raw = params['recipient_global_ids'] || params.dig('board', 'recipient_global_ids')
       if raw.present?

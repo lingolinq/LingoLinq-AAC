@@ -495,6 +495,51 @@ describe Uploader do
     end
   end
 
+  describe "valid_import_upload_url?" do
+    def with_upload_env(bucket, cdn)
+      orig_uploads = ENV['UPLOADS_S3_BUCKET']
+      orig_cdn = ENV['UPLOADS_S3_CDN']
+      ENV['UPLOADS_S3_BUCKET'] = bucket
+      cdn ? ENV['UPLOADS_S3_CDN'] = cdn : ENV.delete('UPLOADS_S3_CDN')
+      yield
+    ensure
+      ENV['UPLOADS_S3_BUCKET'] = orig_uploads
+      orig_cdn.nil? ? ENV.delete('UPLOADS_S3_CDN') : ENV['UPLOADS_S3_CDN'] = orig_cdn
+    end
+
+    it "accepts only this user's own board or sound import upload" do
+      bucket = 'lingolinq-dev-uploads'
+      gid = '1_42'
+      host = "https://#{bucket}.s3.amazonaws.com"
+      with_upload_env(bucket, 'https://cdn.example.com') do
+        {
+          "#{host}/imports/boards/#{gid}/upload-abc123.obf" => true,
+          "#{host}/imports/boards/#{gid}/upload-abc123.obz" => true,
+          "https://s3.amazonaws.com/#{bucket}/imports/boards/#{gid}/upload-abc123.obz" => true,
+          "https://cdn.example.com/imports/boards/#{gid}/upload-abc123.obz" => true,
+          "#{host}/imports/boards/1_4/upload-abc123.obz" => false,
+          "#{host}/imports/boards/1_420/upload-abc123.obz" => false,
+          "#{host}/imports/boards/#{gid}/upload-abc123.obz?x=1" => false,
+          "#{host}/imports/boards/#{gid}/upload-abc123.obz#x" => false,
+          "#{host}/imports/boards/#{gid}/upload-../x.obz" => false,
+          "#{host}/imports/boards/#{gid}/upload-a%2Fb.obz" => false,
+          "#{host}/imports/boards/#{gid}/upload-abc123.zip" => false,
+          "#{host}/imports/boards/#{gid}/bundle-abc123.json" => false,
+          "http://#{bucket}.s3.amazonaws.com/imports/boards/#{gid}/upload-abc123.obz" => false,
+          "https://#{bucket}.s3.amazonaws.com.evil.com/imports/boards/#{gid}/upload-abc123.obz" => false,
+          "https://evil.com/imports/boards/#{gid}/upload-abc123.obz" => false,
+          "https://cdn.example.com.evil.com/imports/boards/#{gid}/upload-abc123.obz" => false
+        }.each do |url, ok|
+          expect(Uploader.valid_import_upload_url?(url, gid, :boards)).to eq(ok), url
+        end
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/sounds/#{gid}/upload-abc123.zip", gid, :sounds)).to eq(true)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/sounds/#{gid}/upload-abc123.obz", gid, :sounds)).to eq(false)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/boards/#{gid}/upload-abc123.obz", gid, :logs)).to eq(false)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/boards/#{gid}/upload-abc123.obz", nil, :boards)).to eq(false)
+      end
+    end
+  end
+
   describe "valid_import_bundle_url?" do
     it "allows only HTTPS bundle uploads under imports/boards/{global_id}/" do
       uploads_bucket = ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'
