@@ -55,6 +55,15 @@ export default Component.extend({
 
     this.set('status', null);
     this.set('fileName', null);
+    this.focusSavedExport = () => {
+      if (this.get('source') === 'json') { this.fileInputElement()?.focus(); }
+    };
+    this.restoreChoiceFocus = () => {
+      if (this.returnChoice) {
+        document.getElementById('import-' + this.returnChoice)?.focus();
+        this.returnChoice = null;
+      }
+    };
   },
 
   transferBookmark: computed(function() {
@@ -126,12 +135,37 @@ export default Component.extend({
     }
   },
 
-  urlMode: computed('appState.feature_flags.coughdrop_url_import', 'useFile', function() {
-    return this.get('appState.feature_flags.coughdrop_url_import') && !this.get('useFile');
+  source: null,
+  appSearch: '',
+  fromOtherApp: false,
+  showTransfer: computed('appState.feature_flags.coughdrop_url_import', 'source', function() {
+    return !this.get('appState.feature_flags.coughdrop_url_import') || this.get('source') === 'transfer';
   }),
+
+  showJson: computed('appState.feature_flags.coughdrop_url_import', 'source', 'showDownload', function() {
+    return !this.get('appState.feature_flags.coughdrop_url_import') || this.get('source') === 'json' ||
+      (this.get('source') === 'transfer' && this.get('showDownload'));
+  }),
+
+  matchesCoughDrop: computed('appSearch', function() {
+    return 'coughdrop'.includes(this.get('appSearch').toLowerCase().replace(/\s/g, ''));
+  }),
+
+  changeSource(source) {
+    if (this.get('status.saving') || !this.get('appState.feature_flags.coughdrop_url_import')) { return; }
+    const previous = this.get('source');
+    if (source === 'file' && previous !== 'json') {
+      this.set('fromOtherApp', previous === 'other');
+    }
+    if (!source) { this.returnChoice = previous; }
+    this.setProperties({
+      source, appSearch: '', status: null, showDownload: false, fileName: null, selectedFile: null
+    });
+  },
 
   willDestroyElement() {
     this.collection?.abort();
+    this.bundleReader?.abort();
     this._super(...arguments);
   },
 
@@ -196,7 +230,9 @@ export default Component.extend({
 
   actions: {
     toggleDownload() {
+      if (this.get('status.saving')) { return; }
       this.toggleProperty('showDownload');
+      this.setProperties({ selectedFile: null, fileName: null, status: null });
     },
     dragTransfer(event) {
       const href = this.get('transferBookmark');
@@ -212,7 +248,7 @@ export default Component.extend({
       this.set('status', null);
     },
     async startTransfer() {
-      if (this.get('status.saving') || !this.get('useFile')) { return; }
+      if (this.get('status.saving') || this.get('source') !== 'transfer') { return; }
       const owner = this.transferAccount();
       if (!owner) {
         this.set('status', { error: i18n.t('transfer_check_account', "Sign in to your own LingoLinq account to transfer boards.") });
@@ -258,20 +294,33 @@ export default Component.extend({
       }
       this.uploadBundle(file, skipped);
     },
-    toggleImportMode() {
-      if (this.get('status.saving')) { return; }
-      this.toggleProperty('useFile');
-      this.set('status', null);
+    chooseSource(source) {
+      this.changeSource(source);
+    },
+    backToSources() {
+      const previous = {
+        json: 'file', transfer: 'app', other: 'app', file: this.get('fromOtherApp') ? 'other' : null
+      };
+      this.changeSource(previous[this.get('source')] || null);
+    },
+    filterApps(event) {
+      this.set('appSearch', event.target.value);
+    },
+    appKey(event) {
+      if (event.key === 'Enter' && !event.isComposing && this.get('appSearch').trim()) {
+        event.preventDefault();
+        this.changeSource(this.get('matchesCoughDrop') ? 'transfer' : 'other');
+      }
     },
     openBoardSelected(event) {
       const file = event.target.files?.[0];
-      if (file && this.get('urlMode') && !this.get('status.saving')) {
+      if (file && this.get('appState.feature_flags.coughdrop_url_import') && this.get('source') === 'file' && !this.get('status.saving')) {
         this.importOpenBoard(file);
       }
     },
     async importBoardLink(event) {
       event.preventDefault();
-      if (!this.get('urlMode') || this.get('status.saving')) { return; }
+      if (!this.get('appState.feature_flags.coughdrop_url_import') || this.get('source') !== 'link' || this.get('status.saving')) { return; }
       const url = event.currentTarget.elements.boardUrl.value;
       const controller = new AbortController();
       this.collection = controller;
@@ -288,11 +337,11 @@ export default Component.extend({
         });
       } catch (error) {
         if (controller.signal.aborted) { return; }
-        let message = i18n.t('coughdrop_set_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, choose the bookmark option below the form. Nothing was uploaded.");
+        let message = i18n.t('board_source_unavailable', "We couldn't read every board. Check the link and your connection. For private boards, go back and choose In another AAC app. Nothing was uploaded.");
         if (direct) {
           message = error.message === 'limit' ?
-            i18n.t('open_board_link_limit', "This file is over 50 MB. Save it to your device and choose the file above.") :
-            i18n.t('open_board_link_failed', "We couldn't open that file. Save the .obf or .obz file to your device and choose it above.");
+            i18n.t('board_source_link_limit', "This file is over 50 MB. Save it to your device, then go back and choose On my computer or device.") :
+            i18n.t('board_source_link_failed', "We couldn't open that file. Save the .obf or .obz file, then go back and choose On my computer or device.");
         } else if (error.message === 'invalid') {
           message = i18n.t('open_board_link_invalid', "Paste a direct HTTPS link to an .obf or .obz file, or a public CoughDrop board link.");
         } else if (error.message === 'limit') {
@@ -307,7 +356,7 @@ export default Component.extend({
       } finally {
         this.collection = null;
       }
-      if (controller.signal.aborted || !this.get('urlMode')) { return; }
+      if (controller.signal.aborted || !this.get('appState.feature_flags.coughdrop_url_import') || this.get('source') !== 'link') { return; }
       if (direct) {
         this.importOpenBoard(file);
       } else {
@@ -316,6 +365,7 @@ export default Component.extend({
     },
     close() {
       this.collection?.abort();
+      this.bundleReader?.abort();
       this.get('modal').close();
     },
     opening() {
@@ -324,10 +374,7 @@ export default Component.extend({
     fileSelected(event) {
       var input = this.fileInputElement(event);
       var file = input && input.files && input.files[0];
-      if(!file) { return; }
-      this.set('fileName', file.name);
-      this.set('status', null);
-      this.set('selectedFile', file);
+      this.setProperties({ fileName: file?.name || null, status: null, selectedFile: file || null });
     },
     preventBookmarkletClick(event) {
       event?.preventDefault();
@@ -375,7 +422,9 @@ export default Component.extend({
         return;
       }
 
+      this.set('status', { saving: true });
       var reader = new FileReader();
+      this.bundleReader = reader;
       reader.onload = function(loadEvent) {
         try {
           var bundle = JSON.parse(loadEvent.target.result);

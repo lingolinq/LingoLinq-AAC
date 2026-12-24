@@ -80276,6 +80276,167 @@ span.md-board-detail-modeling-btn--badge {
   text-align: left;
 }
 
+// Board import chooser. Keep the existing modal and file controls.
+.board-import {
+  .md-modal-body {
+    color: $la-navy;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  #board-import-heading:focus {
+    outline: 2px solid $la-navy;
+    outline-offset: 4px;
+    border-radius: 4px;
+    width: fit-content;
+    max-width: calc(100% - 56px);
+  }
+
+  #board-import-heading {
+    margin-inline-end: 48px;
+    font-weight: 700;
+    color: $la-navy;
+  }
+
+  h4 {
+    color: $la-navy;
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0 0 0.5rem;
+  }
+
+  .board-import__privacy,
+  .board-import__back {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .board-import__privacy {
+    margin: 0 0 20px;
+    font-size: 16px;
+  }
+
+  .board-import__privacy svg {
+    flex-shrink: 0;
+  }
+
+  .board-import__choice,
+  .board-import__option,
+  .board-import__back {
+    color: $la-navy;
+    background: $la-white;
+    min-height: 44px;
+    font: inherit;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .board-import__choice,
+  .board-import__option {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid rgba($la-navy, 0.4);
+    border-radius: 14px;
+    margin-top: 12px;
+
+    &:hover, &:focus-visible {
+      background: rgba($la-navy, 0.045);
+      border-color: $la-navy;
+    }
+  }
+
+  .board-import__choice {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    line-height: 1.4;
+    strong { font-size: 18px; }
+  }
+
+  .board-import__permission {
+    margin: 16px 0 0;
+    padding: 12px 16px;
+    background: rgba($la-navy, 0.045);
+    border-radius: 12px;
+    font-size: 16px;
+    line-height: 1.45;
+
+    strong { display: block; margin-bottom: 4px; }
+  }
+
+  .board-import__option { font-weight: 600; }
+  .board-import__back {
+    margin: 0 0 0.75rem;
+    border: 0;
+    padding: 0 0.5rem;
+    text-decoration: underline;
+    font-weight: 600;
+  }
+
+  .board-import__icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    background: rgba($la-navy, 0.07);
+    border-radius: 0.75rem;
+  }
+
+  .board-import__hint {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 16px;
+    line-height: 1.45;
+    font-weight: 400;
+  }
+
+  .form-control, .btn {
+    min-height: 44px;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+  }
+
+  .form-control { font-size: 16px; }
+  .btn-link { text-decoration: underline; color: $la-navy; }
+  #other-app-help li { margin-bottom: 0.75rem; }
+
+  .md-modal-body .board-import__saved[aria-labelledby] {
+    font-size: 16px;
+    max-width: none;
+  }
+  .md-json-bundle-export, .md-json-bundle-export__divider { max-width: none; }
+  .md-json-bundle-export__lead, .md-json-bundle-export__steps,
+  .md-json-bundle-export__help, .md-json-bundle-export__drag-label, .btn {
+    font-size: 16px;
+  }
+  .md-json-bundle-export__steps { margin-inline-start: 24px; }
+  .md-json-bundle-export__bookmarklet { display: inline-flex; align-items: center; }
+  .btn-primary { background: $la-navy; color: $la-white; border-color: $la-navy; }
+  .btn-primary:hover { text-decoration: underline; }
+  #coughdrop-link-help { margin-top: 12px; }
+  .form-control::placeholder { color: rgba($la-navy, 0.8); }
+  .form-control:focus { border-color: $la-navy; }
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 3px solid $la-navy;
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 480px) {
+    .board-import__privacy { margin-bottom: 12px; }
+    .board-import__choice {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px;
+      padding: 10px 12px;
+    }
+    .board-import__icon { display: none; }
+    .board-import__choice strong { font-size: 16px; }
+  }
+}
+
 /* Import from another platform modal — CoughDrop export bookmarklet + file upload */
 .md-json-bundle-export {
   text-align: left;
