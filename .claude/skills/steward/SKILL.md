@@ -30,5 +30,4 @@ repository"). `CLAUDE.md` and `AGENTS.md` still apply in full; these rules add t
   seeds, cassettes, migrations, `db/language/`, `lib/tasks/`; see
   `.claude/rules/data-bearing-paths.md`), and whenever the `data-bearing-paths` check or its
   content scan flags something. Never add the `synthetic-data` label.
-- **No em dashes** in anything you write: commits, PR text, comments, docs.
 - **Never merge, approve or enable auto-merge** on any pull request.

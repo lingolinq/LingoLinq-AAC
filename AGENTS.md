@@ -82,7 +82,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP
   Secret Manager.
 - **Console access** in any deployed environment goes through `bin/audit_console`.
-- No em dashes in user-facing prose.
+- No em dashes in text written to send to people (emails, messages, marketing). Fine in PRs, commits,
+  code and docs; don't change or flag existing ones.
 - **Never add the `synthetic-data` label.** It is a person's statement that they read
   every changed data file and none of it is real, and the `data-bearing-paths` check
   cannot tell an agent from the person whose GitHub account it runs under. Never add it
