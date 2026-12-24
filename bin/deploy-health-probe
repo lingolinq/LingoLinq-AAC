@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Deploy health gate. Runs as the lingolinq-probe* Cloud Run Job, inside our VPC, started by
+# .github/workflows/deploy-cloudrun.yml ("Verify candidate revision health") before a new web
+# revision takes traffic. Exit 0 only after two consecutive HTTP 200s from PROBE_URL.
+# Tests: scripts/tests/deploy-health-probe-test.sh
+set -u
+url="${PROBE_URL:?PROBE_URL is required}"
+attempts="${PROBE_ATTEMPTS:-12}"
+interval="${PROBE_INTERVAL_SEC:-15}"
+ok=0
+echo "Probing $url"
+for i in $(seq 1 "$attempts"); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url")" || code=000
+  if [ "$code" = "200" ]; then ok=$((ok + 1)); else ok=0; fi
+  echo "  attempt $i: HTTP $code (consecutive 200s: $ok)"
+  if [ "$ok" -ge 2 ]; then
+    echo "Healthy on two consecutive probes."
+    exit 0
+  fi
+  sleep "$interval"
+done
+echo "Never returned two consecutive 200s in $attempts attempts." >&2
+exit 1
