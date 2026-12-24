@@ -37,6 +37,8 @@ module('Integration | Component | Open Board import', function(hooks) {
 
   test('offers standard files first and routes a local archive without a network request', async function(assert) {
     assert.dom('h3').hasText('Import boards');
+    assert.dom('[data-import-choice]:first-of-type').hasAttribute('id', 'import-file');
+    await click('#import-file');
     assert.dom('#open-board-file').isVisible();
     assert.dom('#open-board-help').includesText('.obf');
     assert.dom('#open-board-help').includesText('.obz');
@@ -53,6 +55,7 @@ module('Integration | Component | Open Board import', function(hooks) {
 
   for (const type of ['obf', 'obz']) {
     test('a direct ' + type + ' link hands the file to the standard importer', async function(assert) {
+      await click('#import-link');
       const url = 'https://example.com/export/test.' + type + '?download=1';
       await fillIn('#coughdrop-board-url', url);
       await click('#import-coughdrop-set');
@@ -68,6 +71,7 @@ module('Integration | Component | Open Board import', function(hooks) {
   }
 
   test('rejects insecure links, embedded credentials and sign-in pages before upload', async function(assert) {
+    await click('#import-link');
     for (const url of ['http://example.com/home.obz', 'https://name@example.com/home.obf', 'https://example.com/login.obf']) {
       await fillIn('#coughdrop-board-url', url);
       await click('#import-coughdrop-set');
@@ -75,6 +79,9 @@ module('Integration | Component | Open Board import', function(hooks) {
     }
     assert.deepEqual(requests.map(r => r.url), ['https://example.com/login.obf']);
     assert.strictEqual(selections.length, 0);
+    assert.dom('#import-coughdrop-set').isNotDisabled();
+    await click('#import-back');
+    await click('#import-file');
     assert.dom('#open-board-file').isNotDisabled();
   });
 });

@@ -45,7 +45,8 @@ module('Integration | Component | Private transfer', function(hooks) {
     };
     window.open = () => tab;
     await render(hbs`<ImportFromJsonBundle />`);
-    await click('#coughdrop-import-method');
+    await click('#import-app');
+    await click('#app-coughdrop');
   });
 
   hooks.afterEach(function() {
@@ -85,6 +86,8 @@ module('Integration | Component | Private transfer', function(hooks) {
       await click('#start-private-transfer');
       await waitUntil(() => !!find('[role="alert"]'));
       assert.strictEqual(uploads.length, 0);
+      assert.dom('#show-export-steps').isNotDisabled();
+      await click('#show-export-steps');
       assert.dom('#import_json_bundle_file').isVisible();
       assert.dom('#start-private-transfer').isNotDisabled();
     });

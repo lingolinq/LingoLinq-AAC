@@ -10,16 +10,26 @@ module('Integration | Component | CoughDrop set', function(hooks) {
   test('private sets can use the signed-in export without changing visibility or requesting a board', async function(assert) {
     this.owner.lookup('service:app-state').set('currentUser', { feature_flags: { coughdrop_url_import: true } });
     await render(hbs`<ImportFromJsonBundle />`);
+    await click('#import-link');
     assert.dom('#coughdrop-link-help').includesText('every linked board');
-    assert.dom('#coughdrop-import-method').includesText('Import private boards');
-    await click('#coughdrop-import-method');
+    assert.dom('#coughdrop-link-help').includesText('home board without protected vocabulary');
+    assert.dom('#coughdrop-link-help').includesText('skip linked boards with protected vocabulary');
+    await click('#import-back');
+    assert.dom('#import-app').includesText('In another AAC app');
+    await click('#import-app');
+    await click('#app-coughdrop');
     assert.dom('#coughdrop-board-url').doesNotExist();
-    assert.dom('.md-json-bundle-export__bookmarklet').isVisible();
+    assert.dom('#transfer-bookmark').isVisible();
+    assert.dom('#show-export-steps').hasAttribute('aria-expanded', 'false');
+    await click('#show-export-steps');
+    assert.dom('#download-instructions .md-json-bundle-export__bookmarklet').isVisible();
     assert.dom('#import_json_bundle_file').isVisible();
     assert.dom('.md-json-bundle-export__lead').includesText('stay private');
-    await click('#coughdrop-import-method');
+    await click('#import-back');
+    await click('#import-back');
+    await click('#import-link');
     assert.dom('#coughdrop-board-url').isVisible();
-    assert.dom('#import_json_bundle_file').isNotVisible();
+    assert.dom('#import_json_bundle_file').doesNotExist();
   });
 
   test('keeps the file path and hides the URL option without the flag', async function(assert) {
@@ -32,12 +42,18 @@ module('Integration | Component | CoughDrop set', function(hooks) {
   test('rejects other sites before fetching and keeps the private export available', async function(assert) {
     this.owner.lookup('service:app-state').set('currentUser', { feature_flags: { coughdrop_url_import: true } });
     await render(hbs`<ImportFromJsonBundle />`);
+    await click('#import-link');
     await fillIn('#coughdrop-board-url', 'https://example.com/test/home');
     await click('#import-coughdrop-set');
     await waitFor('[role="alert"]');
     assert.dom('[role="alert"]').includesText('CoughDrop');
-    assert.dom('.md-json-bundle-export__bookmarklet').exists();
     assert.dom('#import-coughdrop-set').isNotDisabled();
+    await click('#import-back');
+    await click('#import-app');
+    await click('#app-coughdrop');
+    assert.dom('#transfer-bookmark').isVisible();
+    await click('#show-export-steps');
+    assert.dom('#download-instructions .md-json-bundle-export__bookmarklet').isVisible();
   });
 
   test('one submit passes a complete, private set to the existing upload', async function(assert) {
@@ -63,6 +79,7 @@ module('Integration | Component | CoughDrop set', function(hooks) {
       modal.open = () => {};
       modal.close = () => {};
       await render(hbs`<ImportFromJsonBundle />`);
+      await click('#import-link');
       await fillIn('#coughdrop-board-url', 'https://app.mycoughdrop.com/test/home');
       await click('#import-coughdrop-set');
       await waitUntil(() => uploads.length > 0);
