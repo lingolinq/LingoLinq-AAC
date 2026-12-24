@@ -5847,7 +5847,7 @@
   "board_source_paste": "Paste a link to your boards",
   "open_board_link": "Or paste a link",
   "open_board_link_help": "Use a direct HTTPS link to an .obf or .obz file you have permission to copy.",
-  "board_source_link_privacy": "For a public board set, the home board and every linked board must be public. To keep your originals private, go back and choose In another AAC app.",
+  "board_source_link_privacy": "The home board and every linked board must be public. Choose a home board without protected vocabulary. We skip linked boards with protected vocabulary. For private boards, go back and choose In another AAC app.",
   "open_board_page_link_question": "Can I use a link to a board inside my app?",
   "open_board_page_link_help": "For a CoughDrop link, the home board and every linked board must be public. We skip boards with protected vocabulary. Choose an unrestricted home board. Symbols and speech depend on your LingoLinq access.",
   "open_board_import_link": "Import from link",

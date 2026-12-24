@@ -12,6 +12,8 @@ module('Integration | Component | CoughDrop set', function(hooks) {
     await render(hbs`<ImportFromJsonBundle />`);
     await click('#import-link');
     assert.dom('#coughdrop-link-help').includesText('every linked board');
+    assert.dom('#coughdrop-link-help').includesText('home board without protected vocabulary');
+    assert.dom('#coughdrop-link-help').includesText('skip linked boards with protected vocabulary');
     await click('#import-back');
     assert.dom('#import-app').includesText('In another AAC app');
     await click('#import-app');

@@ -97,7 +97,7 @@
             <p id="open-board-link-help">{{t "Use a direct HTTPS link to an .obf or .obz file you have permission to copy." key="open_board_link_help"}}</p>
             <input type="url" id="coughdrop-board-url" {{autofocus-select}} name="boardUrl" class="form-control" required
                    aria-describedby="open-board-link-help coughdrop-link-help" autocomplete="off" disabled={{this.status.saving}}>
-            <p id="coughdrop-link-help">{{t "For a public board set, the home board and every linked board must be public. To keep your originals private, go back and choose In another AAC app." key="board_source_link_privacy"}}</p>
+            <p id="coughdrop-link-help">{{t "The home board and every linked board must be public. Choose a home board without protected vocabulary. We skip linked boards with protected vocabulary. For private boards, go back and choose In another AAC app." key="board_source_link_privacy"}}</p>
           </div>
           <button type="submit" id="import-coughdrop-set" class="btn btn-primary" disabled={{this.status.saving}}>
             {{t "Import from link" key="open_board_import_link"}}

@@ -425,6 +425,9 @@ export default Component.extend({
       this.set('status', { saving: true });
       var reader = new FileReader();
       this.bundleReader = reader;
+      reader.onloadend = () => {
+        if (this.bundleReader === reader) { this.bundleReader = null; }
+      };
       reader.onload = function(loadEvent) {
         try {
           var bundle = JSON.parse(loadEvent.target.result);
