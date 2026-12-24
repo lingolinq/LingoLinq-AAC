@@ -36,7 +36,7 @@ export default Component.extend({
   appState: service('app-state'),
   session: service('session'),
   // How the running sync is doing (item 8): the same line as the home cards.
-  sync_progress_line: computed('persistence.sync_progress.{visited,errored,total}', function() {
+  sync_progress_line: computed('persistence.sync_progress.{visited,errored,total,pre_visited}', function() {
     return sync_progress_line(this.get('persistence.sync_progress'));
   }),
 

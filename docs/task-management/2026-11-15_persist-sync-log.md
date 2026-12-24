@@ -42,7 +42,8 @@ writing the proposal (2026-11-15). Follows the step 2 sync status screens: the g
 - CONFIRMED: sign-out normally reloads; the SPA path (session.js:842, :873) does not. It is gated by the per-user
   beta flag `auth_spa_transition` (session.js:783-789; lib/feature_flags.rb lists it in AVAILABLE, not in
   ENABLED_FRONTEND_FEATURES :136-150), web only (not installed_app).
-- CONFIRMED: that path calls persistence.clear_user_state (utils/persistence.js:1971-), which clears sync_progress,
+- (Correction, 2026-12-22: wrong. The call is made on the persistence SERVICE, which has no `clear_user_state`, so
+  nothing on this line ran; see 2026-12-22_signout-sync-and-drawer.md.) Was: that path calls persistence.clear_user_state (utils/persistence.js:1971-), which clears sync_progress,
   sync_status, last_sync_at, stamps and queues but NOT `sync_log`. So today, for a beta-flag web user, the previous
   person's sync log (board keys, which carry usernames, and board names) stays in memory and shows in the next
   person's Sync Details on the same device until a reload. PRE-EXISTING; persisting the log must not make it durable.

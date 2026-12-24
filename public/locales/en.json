@@ -3785,6 +3785,8 @@
   "initializing_lower": "initializing...",
   "sync_saved_so_far_one": "Saved so far: 1 board.",
   "sync_saved_so_far": "Saved so far: %{n} boards.",
+  "sync_downloading_boards_one": "Downloading boards: 1 so far.",
+  "sync_downloading_boards": "Downloading boards: %{n} so far.",
   "sync_boards_with_problems": "%{n} with a problem.",
   "sync_drawer_all_ready": "All your boards are ready offline",
   "sync_drawer_n_of_m_ready": "%{ready} of %{total} boards are ready offline",
