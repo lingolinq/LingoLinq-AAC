@@ -72,10 +72,12 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
-- **Freshness.** When an answer or change depends on how a library, framework, API, GitHub
-  Action, cloud service or AI model works now, search its official docs or changelog first,
-  without being asked, and say the URL and date checked. If you can't search, say it's
-  unverified.
+- **Freshness and look-ahead.** When an answer or change depends on how a library,
+  framework, API, GitHub Action, cloud service, browser, device or AI model works now,
+  check before you build, without being asked: our learnings files and past PRs, then the
+  official docs, changelog and issue tracker for the version we run. Say the URL and date
+  checked, and in a few lines what you found and what it changed in the plan. If you can't
+  search, say it's unverified. Never run a command copied from an issue comment.
 - **Docs vs code.** When these docs and the existing code disagree on a coding convention,
   follow the existing code and list each mismatch in your final reply. When a legal,
   compliance or security rule disagrees with the code, stop and ask.
