@@ -54,6 +54,25 @@ module('Unit | Utility | platform detect', function() {
     assert.deepEqual([other.mobile, other.system, other.browser], [false, 'Desktop', 'Firefox']);
   });
 
+  // #1201 option B: `system` keeps saying Mac on an iPad (speech and file handling key on it), and these two flags
+  // say what the device and the app really are. `ios_app` decides whether outside links are hidden (no_linky).
+  test('an iPad or iPhone is an iOS device in the browser and in the app; a Mac is not', function(assert) {
+    var IPAD_APP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+    var ipad = detect({ userAgent: MAC, maxTouchPoints: 5 });
+    assert.deepEqual([ipad.ios_device, ipad.ios_app], [true, false], 'iPad Safari');
+    var ipad_app = detect({ userAgent: IPAD_APP, maxTouchPoints: 5 }, { Capacitor: { getPlatform: function() { return 'ios'; } } }, { installed_app: true });
+    assert.deepEqual([ipad_app.ios_device, ipad_app.ios_app, ipad_app.browser, ipad_app.system], [true, true, 'App', 'Mac'], 'the iPad app');
+    var iphone_app = detect({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15', appVersion: '' }, {}, { installed_app: true });
+    assert.deepEqual([iphone_app.ios_device, iphone_app.ios_app, iphone_app.browser], [true, true, 'App'], 'the iPhone app');
+    var mac = detect({ userAgent: MAC, maxTouchPoints: 0 });
+    assert.deepEqual([mac.ios_device, mac.ios_app, mac.browser], [false, false, 'Safari'], 'a Mac');
+    var android_app = detect({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' }, {}, { installed_app: true });
+    assert.deepEqual([android_app.ios_device, android_app.ios_app], [false, false], 'the Android app');
+    // An installed app on a Mac (no touch screen, no Capacitor) is not the iOS app, so no_linky stays off there.
+    var mac_app = detect({ userAgent: MAC, maxTouchPoints: 0 }, {}, { installed_app: true });
+    assert.deepEqual([mac_app.ios_device, mac_app.ios_app], [false, false], 'an installed app on a Mac');
+  });
+
   test('a name the device already has is kept', function(assert) {
     var named = detect({ userAgent: MAC }, {}, { readable_device_name: 'Classroom iPad 3' });
     assert.strictEqual(named.readable_device_name, 'Classroom iPad 3');
