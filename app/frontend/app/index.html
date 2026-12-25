@@ -85,7 +85,10 @@
       #loading_box {
         position: fixed;
         inset: 0;
-        z-index: 1;
+        /* Above the app's fixed header and footer (app.scss, z-index 100, or 1000 with the
+           page footer), which otherwise drew a light strip over this screen as the app
+           started. Below #login_overlay (9999) and the app's loading card (10054). */
+        z-index: 1001;
         background: linear-gradient(180deg, #F8F9FA 0%, #F0F4F8 100%);
         color: #1B365D;
         font-family: 'Lexend', 'Atkinson Hyperlegible', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -176,6 +179,26 @@
          Drop the progress card entirely and let the backdrop bridge the
          gap. Logout keeps its card; it has real copy to deliver. */
       #loading_box.is-anonymous .ll-skel-progress {
+        display: none;
+      }
+
+      /* Dim layer under the progress card. The card before this page (login-form.js
+         #ll-pre-reload-overlay) and the one after it (templates/index-loading.hbs,
+         .ll-premium-progress) both sit on this dim, blurred backdrop, so a light
+         skeleton between them flashed light, then dim, then light during sign-in.
+         Over the skeleton (z auto), under the card (z 2) and #loading_message (3).
+         No card when anonymous, so no dim layer either. */
+      #loading_box::after {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        background: rgba(15, 23, 42, 0.45);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        pointer-events: none;
+      }
+      #loading_box.is-anonymous::after {
         display: none;
       }
       .ll-skel-navbar {
