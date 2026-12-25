@@ -1878,6 +1878,14 @@ var UserIndexController = Controller.extend({
     }
   },
 
+  imports: service('board-import-status'),
+  refreshImportedBoards: observer('imports.completed', function() {
+    if (boardsPageListCache.isBoardsPageActive() && this.get('model') &&
+        (!this.get('selected') || ['mine', 'private', 'root'].includes(this.get('selected')))) {
+      this.update_selected();
+    }
+  }),
+
   /* WHOSE ACCOUNT THIS IS, for the header's subtitle (2026-10-01, requested: it read "View your
      account details" on someone else's account too). The SESSION user, never `currentUser`, which
      is the communicator while modeling; by id or user_name, since a cold load's session record

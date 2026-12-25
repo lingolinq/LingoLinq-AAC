@@ -87233,6 +87233,15 @@ span.md-board-detail-modeling-btn--badge {
   z-index: 10000;
   animation: ll-copy-drawer-slide-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
+.ll-import-status {
+  max-height: 65vh;
+  overflow-y: auto;
+  .ll-copy-drawer__hint { color: $la-navy; }
+  .ll-copy-drawer__btn { min-height: 44px; min-width: 44px; }
+  @media (prefers-reduced-motion: reduce) {
+    &, .md-loading-spinner { animation: none; }
+  }
+}
 /* Smaller than the modal's 32px spinner — this is a status badge, not the
    main event. */
 .ll-copy-drawer__spinner {

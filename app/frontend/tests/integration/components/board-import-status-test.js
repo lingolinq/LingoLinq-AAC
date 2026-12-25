@@ -1,0 +1,110 @@
+import { module, test } from 'qunit';
+import { setupRenderingTest } from 'frontend/tests/helpers';
+import { click, render, settled } from '@ember/test-helpers';
+import { hbs } from 'ember-cli-htmlbars';
+import EmberObject from '@ember/object';
+import { setOwner } from '@ember/application';
+import modal from 'frontend/utils/modal';
+
+function page(id, next) {
+  return {
+    id, key: 'example/' + id, copy_id: id === 'root' ? null : 'root',
+    grid: { order: [[1]] }, buttons: [{ id: 1, load_board: { id: next, key: 'example/' + next } }]
+  };
+}
+
+module('Integration | Component | Board import status', function(hooks) {
+  setupRenderingTest(hooks);
+
+  hooks.beforeEach(function() {
+    const user = EmberObject.create({ id: 'self', global_id: '1_10', retrieved: Date.now(), feature_flags: { coughdrop_url_import: true } });
+    this.state = this.owner.lookup('service:app-state');
+    this.state.setProperties({ currentUser: user, sessionUser: user });
+    this.status = this.owner.lookup('service:board-import-status');
+    this.session = EmberObject.create({ isAuthenticated: true, user_id: '1_10' });
+    this.status.set('session', this.session);
+    this.job = EmberObject.create({ progress: { percent: 0.3 } });
+    this.status.begin(this.job);
+  });
+
+  hooks.afterEach(function() {
+    if (this.modalState) { Object.assign(modal, this.modalState); }
+  });
+
+  test('Continue in background keeps reporting through completion and only opens on request', async function(assert) {
+    this.owner.lookup('service:modal').settingsFor['importing-boards'] = this.job;
+    await render(hbs`<ImportingBoards /><BoardImportStatus />`);
+    assert.dom('[data-import-status]').doesNotExist();
+    await click('.md-modal-btn--secondary');
+    assert.dom('[data-import-status]').includesText('Finishing your board set');
+    assert.dom('[data-import-status] [role="status"]').hasAttribute('aria-live', 'polite');
+    assert.dom('[data-open-import]').doesNotExist();
+    const root = page('root', 'one');
+    root.media_fallback_buttons = 1;
+    assert.true(this.status.finish(this.job, [root, page('one', 'two'), page('two', 'root')], 2));
+    await settled();
+    assert.dom('[data-import-status]').includesText('ready to use').includesText('3 boards connected');
+    assert.dom('[data-import-status]').includesText('protected boards (2)').includesText('Check 1 button');
+    assert.dom('[data-open-import]').isVisible();
+    await click('[data-dismiss-import]');
+    assert.dom('[data-import-status]').doesNotExist();
+  });
+
+  test('off-grid links, wrong groups and duplicate IDs cannot report a complete set', async function(assert) {
+    await render(hbs`<BoardImportStatus />`);
+    const root = page('root', 'one');
+    root.buttons.push({ id: 2, load_board: { id: 'two' } });
+    for (const boards of [
+      [root, page('one', 'root'), page('two', 'root')],
+      [root, { ...page('one', 'root'), copy_id: 'other' }],
+      [root, page('one', 'root'), page('one', 'root')]
+    ]) {
+      const job = EmberObject.create();
+      this.status.begin(job);
+      job.set('import_dismissed_to_background', true);
+      this.status.finish(job, boards);
+      await settled();
+      assert.dom('[data-import-status]').includesText('Check your board set').doesNotIncludeText('ready to use');
+      await click('[data-dismiss-import]');
+    }
+  });
+
+  test('keeps speech clear, queues results and drops stale account callbacks', async function(assert) {
+    this.job.set('import_dismissed_to_background', true);
+    // Rendering tests have no application route to set up Speak Mode notices.
+    this.modalState = { route: modal.route, settings_for: modal.settings_for, controller_for: modal.controller_for };
+    const route = {};
+    setOwner(route, this.owner);
+    modal.setup(route);
+    this.state.set('speak_mode', true);
+    await render(hbs`<BoardImportStatus />`);
+    this.status.finish(this.job, [page('root', 'root')]);
+    assert.dom('[data-import-status]').doesNotExist();
+    this.state.set('speak_mode', false);
+    await settled();
+    assert.dom('[data-import-status]').includesText('Your board is ready to use');
+    const next = EmberObject.create();
+    this.status.begin(next);
+    next.set('import_dismissed_to_background', true);
+    this.status.finish(next, { error: { protected: true } });
+    await click('[data-dismiss-import]');
+    assert.dom('[data-import-status]').includesText('Protected Materials').doesNotIncludeText('ready to use');
+    const late = EmberObject.create();
+    this.status.begin(late);
+    this.session.set('user_id', '1_20');
+    await settled();
+    assert.true(this.status.finish(late, [page('root', 'root')]));
+    this.session.set('user_id', '1_10');
+    await settled();
+    assert.dom('[data-import-status]').doesNotExist();
+  });
+
+  test('preserves foreground handling and the flag-off path', function(assert) {
+    assert.false(this.status.finish(this.job, [page('root', 'root')]));
+    this.state.set('currentUser', { global_id: '1_10', feature_flags: {} });
+    const job = EmberObject.create();
+    this.status.begin(job);
+    job.set('import_dismissed_to_background', true);
+    assert.false(this.status.finish(job, [page('root', 'root')]));
+  });
+});

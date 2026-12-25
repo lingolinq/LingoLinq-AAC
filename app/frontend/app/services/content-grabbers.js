@@ -34,10 +34,10 @@ var image_edit_state = function(img) {
 };
 
 var contentGrabbers = Service.extend({
+  boardImportStatus: service('board-import-status'),
   appState: service('app-state'),
   stashes: service('stashes'),
   persistence: service('persistence'),
-
   init() {
     this._super(...arguments);
     appStateService = this.appState;
@@ -3151,6 +3151,8 @@ var boardGrabber = EmberObject.extend({
       var progressor = EmberObject.create();
       var error = modal.error;
 
+      const imports = window.cg.boardImportStatus;
+      imports?.begin(progressor);
       modal.open('importing-boards', progressor);
 
       var type = 'obf';
@@ -3169,6 +3171,7 @@ var boardGrabber = EmberObject.extend({
       });
 
       progress.then(function(boards) {
+        if (imports?.finish(progressor, boards)) { return; }
         var dismissBg = progressor.get('import_dismissed_to_background');
         var navigateToImport = function(importKey) {
           var importParts = importKey ? importKey.split('/') : [];
@@ -3228,6 +3231,7 @@ var boardGrabber = EmberObject.extend({
           }
         }
       }, function() {
+        if (imports?.finish(progressor, null)) { return; }
         var dismissBg = progressor.get('import_dismissed_to_background');
         if(modal.is_open('importing-boards')) {
           modal.close();

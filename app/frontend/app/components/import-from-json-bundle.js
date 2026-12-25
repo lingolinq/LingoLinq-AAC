@@ -18,6 +18,7 @@ import { board_view_route } from '../utils/board_view';
  * Uploads the file to remote storage, then POST /api/v1/boards/from_json_bundle?url=...
  */
 export default Component.extend({
+  boardImportStatus: service('board-import-status'),
   session: service('session'),
   persistence: service('persistence'),
   router: service('router'),
@@ -194,12 +195,15 @@ export default Component.extend({
     }
     _this.set('status', { saving: true });
     var progressor = EmberObject.create();
+    const imports = this.boardImportStatus;
+    imports.begin(progressor);
     modalUtil.close(true);
     modalUtil.open('importing-boards', progressor);
 
     cg.upload_for_processing(file, '/api/v1/boards/from_json_bundle', {}, progressor, {
       blob: file
     }).then(function(boards) {
+      if (imports.finish(progressor, boards, skipped)) { return; }
       if(boards && boards.error) {
         modalUtil.close();
         if(boards.error.protected) {
@@ -221,6 +225,7 @@ export default Component.extend({
         modalUtil.notice(partial || i18n.t('boards_imported', "Board(s) successfully imported!"));
       }
     }, function() {
+      if (imports.finish(progressor, null)) { return; }
       if(modalUtil.is_open('importing-boards')) {
         modalUtil.close();
       }
