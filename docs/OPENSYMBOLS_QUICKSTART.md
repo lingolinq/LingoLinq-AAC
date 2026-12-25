@@ -159,7 +159,7 @@ tail -f log/development.log | grep -i opensymbols
 
 **Token keeps expiring**
 - Ensure Redis is running (required for token caching)
-- Check Redis connectivity in Rails console: `RedisAccess.redis.ping`
+- Check Redis connectivity in Rails console: `RedisInit.default.ping`
 
 ### Enable Debug Logging
 
