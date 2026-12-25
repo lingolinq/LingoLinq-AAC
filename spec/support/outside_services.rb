@@ -8,6 +8,16 @@
 # Each default is the service's "nothing found" answer, which the calling code already handles.
 # A spec that tests the call itself declares its own `stub_request` (WebMock uses the most recently
 # declared matching stub) or stubs the Ruby method that makes it.
+
+# A real OPENSYMBOLS_SECRET in the shell (rspec run under `op run`, or exported by hand) beats the
+# env files; config/application.rb drops only unresolved op:// references. With it set, a board
+# save that looks up suggested symbols (Board#process_suggested_symbols) asks OpenSymbols for a v2
+# token (lib/open_symbols.rb, generate_new_token), and those specs fail locally on that request,
+# while CI, which has no secret, passes. Unset it once for the whole run so specs behave as in CI.
+# Specs that test the token path set it themselves (env_wrap or an ENV stub); this runs at load,
+# before any of them, so it cannot undo theirs.
+ENV.delete('OPENSYMBOLS_SECRET')
+
 RSpec.configure do |config|
   config.before(:each) do
     # Board#check_image_url (app/models/board.rb), scheduled when a board is created with the
