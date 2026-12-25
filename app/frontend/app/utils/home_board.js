@@ -1,5 +1,9 @@
 import RSVP from 'rsvp';
 import i18n from './i18n';
+import persistence from './persistence';
+import { owner_gone } from './live_service';
+import backend_user_id from './backend_user_id';
+import { buildWaiter } from '@ember/test-waiters';
 
 /* Setting a user's home board, CONFIRMED against what the server stored.
  *
@@ -41,21 +45,137 @@ export function saveHomeBoard(user, board, locale, options) {
      the picker flows do not; the 0 < level < 10 bound is the copy flow's own. */
   if(locale) { prefs.locale = locale; }
   if(options.level && options.level > 0 && options.level < 10) { prefs.level = options.level; }
-  user.set('preferences.home_board', prefs);
-  return user.save().then(function(saved) {
-    var record = saved && saved.get ? saved : user;
-    var stored = record.get('preferences.home_board');
-    /* id OR key: the server re-serializes from its own record, so either
-       matching proves it kept OUR board rather than dropping the write. */
-    if(stored && ((expected_id && stored.id === expected_id) || (expected_key && stored.key === expected_key))) {
-      return record;
-    }
-    return RSVP.reject({
-      error: 'home_board_not_saved',
-      expected_id: expected_id,
-      expected_key: expected_key,
-      stored: stored || null
+  var expected = {id: expected_id, key: expected_key};
+  var before = user.get('preferences.home_board') || null;
+  var waits = options.retry_waits || RETRY_WAITS;
+  var budget = (options.retry_budget_ms === undefined) ? RETRY_BUDGET_MS : options.retry_budget_ms;
+  var started = Date.now();
+
+  function attempt() {
+    user.set('preferences.home_board', prefs);
+    return user.save().then(function(saved) {
+      var record = saved && saved.get ? saved : user;
+      var stored = record.get('preferences.home_board');
+      /* id OR key: the server re-serializes from its own record, so either
+         matching proves it kept OUR board rather than dropping the write. */
+      if(same_board(stored, expected)) {
+        return record;
+      }
+      return RSVP.reject({
+        error: 'home_board_not_saved',
+        expected_id: expected_id,
+        expected_key: expected_key,
+        stored: stored || null
+      });
     });
+  }
+  /* What the server holds now: {state: 'ours' | 'before' | 'other', board}. Read from the answer itself and never
+     pushed into the store: the session record's id is 'self' (serializers/application.js normalizeResponse pins it
+     only for findRecord and updateRecord), so a push of this answer, which carries the real id, would land on a second
+     record and leave this one holding the board that failed. The request names the real account
+     (utils/backend_user_id.js) and is one try with its own limit: `attempt: 3` stops utils/extras.js resending it, and
+     the limit is fixed, since 0 would become 45 s in utils/persistence.js#ajax. Not user.reload(): the adapter's
+     findRecord arms a 15 s timer for every read (services/persistence.js findRecord). */
+  function server_state() {
+    var url = '/api/v1/users/' + encodeURIComponent(backend_user_id(user));
+    return persistence.ajax(url, {type: 'GET', timeout: READ_LIMIT_MS, attempt: 3}).then(function(data) {
+      if(!data || !data.user || owner_gone(user)) { return RSVP.reject({error: 'user not read'}); }
+      var stored = (data.user.preferences && data.user.preferences.home_board) || null;
+      if(holds_ours(stored)) { return {state: 'ours', board: stored}; }
+      if((!stored && !before) || same_board(stored, before)) { return {state: 'before', board: stored}; }
+      return {state: 'other', board: stored};
+    });
+  }
+  /* The server holds this call's pick: the same board, and the language and level this call sent, which
+     process_home_board (app/models/user.rb) stores as sent. The board alone cannot tell when the pick is the board
+     that is already home in another language or level. */
+  function holds_ours(stored) {
+    return same_board(stored, expected) && (!prefs.locale || stored.locale === prefs.locale) && (!prefs.level || stored.level === prefs.level);
+  }
+  /* Still this call's pick in memory, or the board it started from (a reload of unchanged server data, as the copy
+     flow's user.reload() in utils/edit_manager.js does). Anything else is a newer pick: leave it alone. */
+  function still_ours() {
+    var current = user.get('preferences.home_board') || null;
+    return current === prefs || (!current && !before) || same_board(current, before);
+  }
+  function put_back() {
+    if(!owner_gone(user) && user.get('preferences.home_board') === prefs) { user.set('preferences.home_board', before); }
+  }
+  // Memory shows the board the server holds, unless a newer pick has been made meanwhile.
+  function settle(found) {
+    if(found.state === 'ours' || owner_gone(user) || !still_ours()) { return; }
+    user.set('preferences.home_board', found.board);
+  }
+  /* The read failed. After an error answer the server most likely stored nothing, so the earlier board goes back; after
+     no answer at all it is unknown, so memory is left as it was rather than set to a board the server may not hold. */
+  function unknown(err) {
+    if(err.fakeXHR.status !== 0) { put_back(); }
+    return RSVP.reject(err);
+  }
+  /* No more tries: show what the server has (a 500 can come after the save was stored). */
+  function give_up(err) {
+    if(owner_gone(user) || !still_ours()) { return RSVP.reject(err); }
+    if(!is_online()) { return unknown(err); }
+    return server_state().then(function(found) {
+      settle(found);
+      return found.state === 'ours' ? user : RSVP.reject(err);
+    }, function() {
+      return unknown(err);
+    });
+  }
+  /* Before every retry save: not after the record is torn down (a sign-out unloads the store, services/session.js,
+     and the save would go to /users/self, which after the next sign-in is someone else), not over a newer pick, and
+     not offline, where a save is queued for the next sync and reported as done (services/persistence.js#updateRecord). */
+  function retry(err, tries) {
+    if(owner_gone(user) || !still_ours()) { return RSVP.reject(err); }
+    if(!is_online()) { put_back(); return RSVP.reject(err); }
+    return attempt().then(null, function(e) { return after_failure(e, tries + 1); });
+  }
+  function after_failure(err, tries) {
+    // A 200 the server did not keep, or anything that is not a request failure: rejected as before.
+    if(!err || !err.fakeXHR) { return RSVP.reject(err); }
+    if(!retryable(err) || tries > waits.length || (Date.now() - started) >= budget) { return give_up(err); }
+    return pause(waits[tries - 1]).then(function() {
+      if(owner_gone(user) || !still_ours()) { return RSVP.reject(err); }
+      if(!is_online()) { put_back(); return RSVP.reject(err); }
+      return server_state().then(function(found) {
+        if(found.state === 'ours') { return user; }
+        if(found.state === 'other') { settle(found); return RSVP.reject(err); }
+        return retry(err, tries);
+      }, function() {
+        return retry(err, tries);
+      });
+    });
+  }
+  return attempt().then(null, function(err) { return after_failure(err, 1); });
+}
+
+/* A home board save that fails while online (a 5xx, or a 429 when no server instance is free) is tried again: up to
+ * two more times, pausing 1 s then 3 s, and not once 20 s have passed (a single try can take 36 s: a 20 s client
+ * timeout, utils/extras.js's one resend, then Rack::Timeout's 16 s). Before each retry the server is read (one try,
+ * 8 s at most), so a save that the server stored before failing is not sent twice, and a board picked elsewhere is not
+ * overwritten. No answer at all is not retried here: utils/extras.js already resends it once, and a second layer would
+ * multiply requests. Docs: docs/task-management/2026-12-19_home-board-save-retry.md. */
+var RETRY_WAITS = [1000, 3000];
+var RETRY_BUDGET_MS = 20000;
+var READ_LIMIT_MS = 8000;
+var retry_waiter = buildWaiter('home-board:retry-pause');
+
+function same_board(a, b) {
+  return !!(a && b && ((a.id && a.id === b.id) || (a.key && a.key === b.key)));
+}
+function retryable(err) {
+  var status = err && err.fakeXHR && err.fakeXHR.status;
+  return status === 429 || (status >= 500 && status < 600);
+}
+function is_online() {
+  return !!(persistence && persistence.get && persistence.get('online'));
+}
+// The waiter lets a test's settled() wait out the pause.
+function pause(ms) {
+  var token = retry_waiter.beginAsync();
+  return new RSVP.Promise(function(resolve) {
+    setTimeout(function() { retry_waiter.endAsync(token); resolve(); }, ms);
   });
 }
 
