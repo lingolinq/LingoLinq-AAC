@@ -4,6 +4,11 @@
 {{!-- Basic's board-page tour host (2026-10-12 redesign): no trigger of its own; starts the communicator board
      tour when "Take a quick tour" or the first-message offer asks for it (components/guided-tour.js). --}}
 <GuidedTour @triggerless={{true}} @boardAltHost={{true}} />
+{{!-- While a Save is with the server the person stays in edit mode (controllers/board/index.js saveButtonChanges);
+     this blocks the board and toolbar until it answers, as on Modern. --}}
+{{#if this.board_saving}}
+  <BoardSavingOverlay />
+{{/if}}
 <ButtonListener @computeHeight={{this.ctrlAction "compute_height"}} @buttonEvent={{this.eventAction "button_event"}}>
 {{#if this.model.integration}}
   {{#unless this.app_state.sessionUser.currently_premium_or_premium_supporter}}
