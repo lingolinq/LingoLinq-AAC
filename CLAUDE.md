@@ -122,6 +122,40 @@ everything else in this file.
     shown by evidence. Never build a fix for a hypothetical case or open a low-priority
     "what if" issue.
 
+## Keeping your own error rate down
+
+Working habits that make Rule #0 items 10, 12 and 13 hold in practice. Each one answers a
+real error in the #1212 sync-stall work (2026-12-19 to 2026-12-21; listed in the learnings
+entry "an agent's own errors on a long sync task"). None adds a review round.
+
+1. **Design from the code, not from memory.** Before proposing a change to a flow, trace it
+   in the current code (every time limit, branch, and place state is recorded), write that
+   map in the task log (item 8), and design from the map. After a context summary, re-read the code
+   you are designing against: a summary keeps conclusions, not the constraints around
+   them. On a long task, prefer a fresh session started from the task log over continuing
+   on a summarised history; in an existing worktree, stop the old session and attach with
+   the launcher's `--attach PATH` (Branching). (A design built from a summary missed a
+   30 s limit the code still had.)
+2. **A reviewer's suggested fix is a hypothesis.** Trace it through the code yourself
+   before adopting it or passing it on, as you would any finding (item 9; `/fix-proposal`
+   section 3: a review is evidence to verify). (A suggested
+   fix was passed on untraced and could not work.)
+3. **Label every claim you make to the user** as checked (`file:line`, or the command that
+   showed it) or unchecked (item 10). An unchecked point goes into a plan only as an open
+   question, never as a fact a fix rests on. (A claim about two tests was half wrong.)
+4. **Keep a reviewed plan honest, and redesign when gaps repeat.** When a plan changes
+   after a review, write the change into the plan in the task log before writing code and
+   say it is unreviewed (item 10); whether it gets another review follows item 12 and
+   `/fix-proposal` section 3, not your own judgement. When reviews keep finding new,
+   verified gaps (item 9) in one mechanism you already patched, redesign that step rather than patching the next gap.
+   (Two reviews running found new gaps in the same added mechanism.)
+5. **Shell commands: one purpose per command.** Check that a tool exists on the platform
+   before relying on it (macOS has no GNU `timeout`), and treat empty or missing output as
+   a failure until you know why. (Two commands failed silently.)
+6. **Falsify every test you add or change** (required where `/fix-proposal` applies,
+   welcome elsewhere). Commit first, then break the rule it guards, confirm it fails, and
+   restore from your own copy (the skill's step 4). (A test kept passing with the guard it checked deleted.)
+
 ## Branching (mandatory before any code change)
 
 - **Never edit on `main`, `staging`, or `develop`.** Branch from `develop` for all
