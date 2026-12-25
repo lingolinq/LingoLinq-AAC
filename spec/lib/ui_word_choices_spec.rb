@@ -139,6 +139,17 @@ describe UiWordChoices do
       expect(result.values.flatten).to eq([])
     end
 
+    it 'rewrites an old English tail when the value already shows the chosen word, so the report clears' do
+      json = { 'back' => 'Atrás [[ Go back', 'goal_dash' => 'Objetivo -  [[ Goal -' }
+      expect(UiWordChoices.report(json, english, table, 'es').join("\n")).to include('has changed since')
+      result = UiWordChoices.apply(json, english, table, 'es')
+      expect(json['back']).to eq('Atrás [[ Back')
+      expect(json['goal_dash']).to eq('Objetivo -  [[ Goal - ')
+      expect(UiWordChoices.shown(json['back'])).to eq('Atrás')
+      expect(result[:changed]).to eq(%w[back goal_dash])
+      expect(UiWordChoices.report(json, english, table, 'es').join("\n")).not_to include('has changed since')
+    end
+
     it 'does not touch skipped keys, keys with no chosen word, or keys whose English changed' do
       json = { 'background_split_back' => 'Dos- [[ Back-', 'back_lower' => 'dos [[ back', 'back' => 'Dos [[ Back' }
       result = UiWordChoices.apply(json, english.merge('back' => 'Go back'), table, 'fr')
