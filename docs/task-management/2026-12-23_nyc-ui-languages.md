@@ -43,9 +43,10 @@ Creole, Korean, Russian, Spanish, Ukrainian, Urdu and Uzbek.
 ## Results
 
 "Changed" compares with Google's output as first pushed to this branch, out of 8,960 strings. It includes 54 to 87
-strings per language (none in Urdu) where only a lost leading or trailing space came back.
+strings per language (none in Urdu) where only a lost leading or trailing space came back. The counts are from before
+the on-screen check below.
 
-| Language | Still English, before | Still English, now | Changed | Findings from the other model | Fix taken | Fix edited | Rejected |
+| Language | Still English, before | Still English, after | Changed | Findings from the other model | Fix taken | Fix edited | Rejected |
 |---|---|---|---|---|---|---|---|
 | Albanian `sq` | 275 | 198 | 2,287 (26%) | 1,399 | 1,219 | 160 | 20 |
 | Bangla `bn` | 99 | 88 | 1,805 (20%) | 1,259 | 1,005 | 235 | 19 |
@@ -57,6 +58,17 @@ strings per language (none in Urdu) where only a lost leading or trailing space 
 - Rejected findings were mostly about facts only the code shows: "Blocked Cells" are cell phone numbers, the "Key" is a
   picture of a door key, and "Down-" is the first half of "Download". Others were product names, or a term already
   settled for the whole file.
+- **On-screen check (2026-12-24):** ran the app locally with a made-up account and compared English with all six
+  languages at 1180x820 and 390x844: Speak Mode and its menu, the board edit screen (panels closed, left open, right
+  open), the main menu or sidebar, switch scanning settings, and the language picker. A script measured cut-off,
+  overflowing and overlapping text, and every screen was also looked at. No missing letters.
+  - Changed 34 strings: shorter labels on the edit screen and sidebar, a Yes/No toggle that mixed languages or spelled
+    out the letter names, and a Korean Undo that broke in the middle of the word.
+  - Removed 1,940 full stops that Urdu had at the end of a string where the English has none.
+  - Left over: the Uzbek "Editing" badge covers part of the Exit link when a side panel is open (22px and 42px; English
+    20px); Albanian "Tabela kryesore" is trimmed in the collapsed sidebar only; the ends of the Yes/No toggle are
+    trimmed on a phone in Haitian Creole and Uzbek, with the words readable.
+  - Load real fonts first. Without Bangla and Korean fonts the browser draws boxes and every width is wrong.
 - What is still English: the pinned consent and privacy text, brand and font names, numbers and symbols, a few words spelled
   the same in both languages, and some English grammar examples.
 - All 1,036 translated strings that say "board" now use the approved word, in all six languages.
@@ -64,7 +76,7 @@ strings per language (none in Urdu) where only a lost leading or trailing space 
   lost line breaks, bold tags turned into `**stars**` and a few lost links), all fixed or put back to English. The
   check script was shown six kinds of planted error and reported all of them.
 - The six files add 7.4 MB (2.2 MB compressed) to the mobile and desktop packages.
-- In a local build, the picker lists 19 languages plus Backwards English, and Bangla and Urdu show no missing letters
+- In a local build before the second pass, the picker lists 19 languages plus Backwards English, and Bangla and Urdu show no missing letters
   or cut-off buttons on the home page. Urdu text sits in the left-to-right layout, as Arabic does today.
 
 ## Follow-ups, not done here
@@ -81,3 +93,5 @@ strings per language (none in Urdu) where only a lost leading or trailing space 
 - A browser set to `zh-TW` with no saved choice gets Simplified Chinese: `attempt_lang.js` calls
   `lang.replace(/-/, '_')` without using the result, so it asks for `zh-TW.json`.
 - Whether Uzbek is also needed in Cyrillic.
+- **The board edit bar is too tight for longer words.** The "Editing" badge is centred on top of the bar, so it covers part of the "Exit to Home" link when a side panel is open at iPad width. English overlaps by 20px, and the live Spanish and French overlap more. It needs a layout fix, not shorter words.
+- **Two labels are English in every language:** "- Select -" in empty dropdowns (`bound-select.js`, `modern-select.js`) and the default sidebar's "Alert" (`app/models/user.rb`).

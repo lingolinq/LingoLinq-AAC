@@ -29,7 +29,7 @@ board_detail_light_short,Light,light (the light colour theme),choose,فاتح,�
 light,Light,light (the light colour theme),choose,فاتح,লাইট,Hell,Claro,Clair,Éadrom,Klè,ライト,라이트,Jasny,Claro,Светлая,E çelët,Світла,لائٹ,Yorug',浅色,淺色,
 classic_short_recordings,Record,record (an audio recording / to record sound),choose,تسجيلات,রেকর্ডিং,Aufnahmen,Grabaciones,Enregistrements,Taifeadtaí,Anrejistreman,録音,녹음,Nagrania,Gravações,Записи,Regjistrime,Записи,ریکارڈنگز,Yozuvlar,录音,錄音,
 save,Save,save (keep my changes),choose,حفظ,সংরক্ষণ করুন,Speichern,Guardar,Sauvegarder,Sábháil,Anrejistre,保存,저장,Zapisz,Salvar,Сохранить,Ruaj,Зберегти,محفوظ کریں,Saqlash,保存,保存,
-board_detail_save,Save,save (keep my changes),choose,حفظ,সংরক্ষণ করুন,Speichern,Guardar,Sauvegarder,Sábháil,Anrejistre,保存,저장,Zapisz,Salvar,Сохранить,Ruaj,Зберегти,محفوظ کریں,Saqlash,保存,保存,
+board_detail_save,Save,save (keep my changes),choose,حفظ,সংরক্ষণ,Speichern,Guardar,Sauvegarder,Sábháil,Anrejistre,保存,저장,Zapisz,Salvar,Сохранить,Ruaj,Зберегти,محفوظ کریں,Saqlash,保存,保存,
 save_25_percent,save 25%,save (keep my changes),skip,,,,,,,,,,,,,,,,,,,"Pricing label ""save 25%"": the save-money meaning is right here."
 share,Share,share (send or show to someone),choose,مشاركة,শেয়ার করুন,Teilen,Compartir,Partager,Comhroinn,Pataje,共有,공유,Udostępnij,Compartilhar,Поделиться,Ndaj,Поділитися,شیئر کریں,Ulashish,分享,分享,
 copy,Copy,copy (make a copy),choose,نسخ,কপি করুন,Kopieren,Copiar,Copier,Cóipeáil,Kopye,コピー,복사,Kopiuj,Copiar,Копировать,Kopjo,Копіювати,کاپی کریں,Nusxa olish,复制,複製,
@@ -56,7 +56,7 @@ menu,Menu,menu (list of app options),choose,القائمة,মেনু,Menü,Me
 preferences,Settings,settings (app options),choose,التفضيلات,সেটিংস,Einstellungen,Preferencias,Préférences,Roghanna,Paramèt,環境設定,설정,Preferencje,Preferências,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
 nav_preferences,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
 board_detail_settings,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
-settings_collapsed_short,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
+settings_collapsed_short,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlash,设置,設定,
 settings,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
 classic_short_settings,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
 settings_lower,Settings,settings (app options),choose,إعدادات,সেটিংস,Einstellungen,Ajustes,Paramètres,Socruithe,Paramèt,設定,설정,Ustawienia,Configurações,Настройки,Cilësimet,Налаштування,ترتیبات,Sozlamalar,设置,設定,
