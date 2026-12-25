@@ -1,5 +1,5 @@
 import Component from '@ember/component';
-import { later as runLater } from '@ember/runloop';
+import { buildWaiter } from '@ember/test-waiters';
 import $ from 'jquery';
 import buttonTracker from '../utils/raw_events';
 import editManager from '../utils/edit_manager';
@@ -25,9 +25,9 @@ export default Component.extend({
   didInsertElement: function() {
     var _this = this;
     _this.set('active_tracking', true);
-    var resizeHandler = function() {
-      runLater(function() {
-        // on mobile devices, keyboard popup shouldn't trigger a redraw
+    var resizeHandler = function() { // one redraw per burst: a bar sliding away (Chrome's tab-sharing bar) resizes in many small steps
+      _this._cancelResizeRedraw(); _this._resizeWaiting = resizeWaiter.beginAsync(); _this._resizeTimer = setTimeout(function() {
+        _this._cancelResizeRedraw(); // on mobile devices, keyboard popup shouldn't trigger a redraw
         if(_this.appState.get('window_inner_width') && capabilities.mobile && window.innerWidth == _this.appState.get('window_inner_width')) {
           // TODO: do we need to force scrolltop to 0?
           return;
@@ -55,6 +55,19 @@ export default Component.extend({
     if (resizeHandler) {
       $(window).off('resize orientationchange', resizeHandler);
       this.set('resizeHandler', null);
+    }
+    this._cancelResizeRedraw();
+  },
+  // Each resize restarts one 100 ms timer, so a burst redraws once, after its last step. The waiter lets
+  // settled() in tests wait for the redraw, so it never runs in a later test.
+  _cancelResizeRedraw: function() {
+    if (this._resizeTimer) {
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = null;
+    }
+    if (this._resizeWaiting) {
+      resizeWaiter.endAsync(this._resizeWaiting);
+      this._resizeWaiting = null;
     }
   },
   buttonId: function(event) {
@@ -136,3 +149,4 @@ export default Component.extend({
     }
   }
 });
+const resizeWaiter = buildWaiter('button-listener:resize-redraw'); // here, not by the imports, so no baselined lint row shifts (.eslint-todo)
