@@ -86,9 +86,13 @@ module('Integration | Component | Board import status', function(hooks) {
     const next = EmberObject.create();
     this.status.begin(next);
     next.set('import_dismissed_to_background', true);
+    await settled();
+    assert.dom('[data-import-status]').includesText('Finishing your board set');
     this.status.finish(next, { error: { protected: true } });
-    await click('[data-dismiss-import]');
+    await settled();
     assert.dom('[data-import-status]').includesText('Protected Materials').doesNotIncludeText('ready to use');
+    await click('[data-dismiss-import]');
+    assert.dom('[data-import-status]').includesText('Your board is ready to use');
     const late = EmberObject.create();
     this.status.begin(late);
     this.session.set('user_id', '1_20');
@@ -97,6 +101,29 @@ module('Integration | Component | Board import status', function(hooks) {
     this.session.set('user_id', '1_10');
     await settled();
     assert.dom('[data-import-status]').doesNotExist();
+  });
+
+  test('a second correct path does not mask a mismatched button', async function(assert) {
+    const root = page('root', 'one');
+    root.grid.order[0].push(2);
+    root.buttons.push({ id: 2, load_board: { id: 'one', key: 'example/stale' } });
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [root, page('one', 'root')]);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Check your board set').doesNotIncludeText('ready to use');
+  });
+
+  test('modeling hides a pending result until returning to the signed-in account', async function(assert) {
+    this.job.set('import_dismissed_to_background', true);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Finishing your board set');
+    this.state.set('currentUser', EmberObject.create({ id: '1_30', feature_flags: {} }));
+    await settled();
+    assert.dom('[data-import-status]').doesNotExist();
+    assert.true(this.status.finish(this.job, [page('root', 'root')]));
+    this.state.set('currentUser', this.state.get('sessionUser'));
+    await settled();
+    assert.dom('[data-import-status]').includesText('Your board is ready to use');
   });
 
   test('preserves foreground handling and the flag-off path', function(assert) {

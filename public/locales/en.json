@@ -5888,6 +5888,7 @@
   "import_board_finished_redirecting": "Import finished! You should be directed to the new board...",
   "importing_boards_please_wait": "Importing boards, this could take a few minutes...",
   "board_import_continue_background": "Continue in background",
+  "board_import_link_conflict": "We could reach every board, but could not verify every link. Check the buttons before using this set.",
   "board_import_finishing": "Finishing your board set...",
   "board_import_connecting": "Boards may appear separately while they connect. Keep this tab open and we'll let you know when they're ready.",
   "board_import_single_ready": "Your board is ready to use.",

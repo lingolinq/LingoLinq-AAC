@@ -10,20 +10,31 @@ import i18n from '../utils/i18n';
 // Only count a page once, even if several buttons point to it or it links home.
 function connectedPages(boards) {
   const root = boards[0];
-  if (!root.id || (root.copy_id && root.copy_id !== root.id)) { return 0; }
+  if (!root.id || (root.copy_id && root.copy_id !== root.id)) { return { connected: 0, valid: false }; }
   const pages = new Map(boards.filter(b => b?.id && (b === root || b.copy_id === root.id)).map(b => [b.id, b]));
+  const keys = new Set(boards.map(b => b?.key).filter(Boolean));
+  let valid = pages.size === boards.length && keys.size === boards.length;
   const visited = new Set([root.id]);
   for (const id of visited) {
     const board = pages.get(id);
-    const cells = new Set((board.grid?.order || []).flat().map(String));
-    for (const button of board.buttons || []) {
+    if (!Array.isArray(board.grid?.order) || !Array.isArray(board.buttons)) {
+      valid = false;
+      continue;
+    }
+    const cells = new Set(board.grid.order.flat().filter(cell => cell != null).map(String));
+    for (const button of board.buttons) {
       const link = button?.load_board;
       if (!link || button.id == null || !cells.has(String(button.id))) { continue; }
       const target = pages.get(link.id);
-      if (target && (!link.key || link.key === target.key)) { visited.add(link.id); }
+      // A second valid button to the same page must not hide a conflicting link.
+      if (link.key && (target || keys.has(link.key)) && link.key !== target?.key) {
+        valid = false;
+      } else if (target) {
+        visited.add(link.id);
+      }
     }
   }
-  return visited.size;
+  return { connected: visited.size, valid };
 }
 
 export default Service.extend({
@@ -35,16 +46,21 @@ export default Service.extend({
     this.set('jobs', []);
   },
 
-  account: computed('session.{user_id,isAuthenticated,as_user_id}', 'appState.{sessionUser,currentUser,feature_flags.coughdrop_url_import}', function() {
-    const id = this.get('session.user_id');
-    return id && this.get('session.isAuthenticated') && !this.get('session.as_user_id') &&
+  // Modeling changes the displayed communicator, not the signed-in owner.
+  sessionOwner: computed('session.{user_id,isAuthenticated,as_user_id}', function() {
+    return this.get('session.isAuthenticated') && !this.get('session.as_user_id') ? this.get('session.user_id') : null;
+  }),
+
+  account: computed('sessionOwner', 'appState.{sessionUser,currentUser,feature_flags.coughdrop_url_import}', function() {
+    const id = this.get('sessionOwner');
+    return id &&
       this.get('appState.feature_flags.coughdrop_url_import') &&
       id === backend_user_id(this.get('appState.sessionUser')) &&
       id === backend_user_id(this.get('appState.currentUser')) ? id : null;
   }),
 
-  resetAccount: observer('account', function() {
-    this.set('jobs', this.jobs.filter(job => job.owner === this.get('account')));
+  resetAccount: observer('sessionOwner', function() {
+    this.set('jobs', this.jobs.filter(job => job.owner === this.get('sessionOwner')));
   }),
 
   current: computed('jobs.@each.import_dismissed_to_background', 'account', function() {
@@ -55,7 +71,7 @@ export default Service.extend({
     const owner = this.get('account');
     if (!owner) { return; }
     progressor.setProperties({ owner, trackingImport: true, pending: true });
-    this.set('jobs', [...this.jobs, progressor]);
+    this.set('jobs', [progressor, ...this.jobs]);
   },
 
   dismiss(job) {
@@ -65,14 +81,14 @@ export default Service.extend({
   // Return true when the caller must not navigate or show the old temporary toast.
   finish(progressor, result, skipped = 0) {
     if (!progressor.trackingImport) { return false; }
-    if (!this.jobs.includes(progressor) || progressor.owner !== this.get('account')) { return true; }
+    if (!this.jobs.includes(progressor) || progressor.owner !== this.get('sessionOwner')) { return true; }
     const first = result?.[0];
     const root = first?.board || first;
     if (root?.key) {
       boardsPageListCache.clearSnapshots();
       this.incrementProperty('completed');
     }
-    if (!progressor.import_dismissed_to_background) {
+    if (!progressor.import_dismissed_to_background && progressor.owner === this.get('account')) {
       this.dismiss(progressor);
       return false;
     }
@@ -85,9 +101,10 @@ export default Service.extend({
         i18n.t('board_import_failed', "Board Import failed"));
     } else {
       const total = result.length;
-      const connected = connectedPages(result.map(item => item?.board || item));
+      const { connected, valid } = connectedPages(result.map(item => item?.board || item));
       notice.setProperties({
-        key: root.key, total, connected, single: total === 1, ready: connected === total,
+        key: root.key, total, connected, single: total === 1, ready: valid && connected === total,
+        checkLinks: !valid && connected === total,
         detail: boardImportNotice(first, skipped)
       });
     }

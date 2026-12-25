@@ -20,7 +20,11 @@
             {{/if}}
           {{else}}
             <p class="ll-copy-drawer__title">{{t "Check your board set" key="board_import_check"}}</p>
-            <p class="ll-copy-drawer__hint">{{t "We could confirm connections for %{count} of %{total} boards. Check the links from your home board." key="board_import_check_links" count=this.job.connected total=this.job.total}}</p>
+            {{#if this.job.checkLinks}}
+              <p class="ll-copy-drawer__hint">{{t "We could reach every board, but could not verify every link. Check the buttons before using this set." key="board_import_link_conflict"}}</p>
+            {{else}}
+              <p class="ll-copy-drawer__hint">{{t "We could confirm connections for %{count} of %{total} boards. Check the links from your home board." key="board_import_check_links" count=this.job.connected total=this.job.total}}</p>
+            {{/if}}
           {{/if}}
           {{#if this.job.detail}}<p class="ll-copy-drawer__hint">{{this.job.detail}}</p>{{/if}}
         {{/if}}
