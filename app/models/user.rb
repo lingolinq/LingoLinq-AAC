@@ -546,6 +546,13 @@ class User < ApplicationRecord
     org
   end
 
+  # True when this organization created the account (a validated school-official create stamps
+  # authored_organization_id, see process_params). The creating organization needs no separate
+  # approval from the family to attach or seat it, at any age of the account.
+  def created_by_org?(org)
+    !!org && self.settings['authored_organization_id'].present? && self.settings['authored_organization_id'] == org.global_id
+  end
+
   # Manager-attested birth month/year (same ambiguity rule as register.js):
   # cutoff month counts as still under the threshold.
   # Returns true / false / nil (nil when month/year incomplete).

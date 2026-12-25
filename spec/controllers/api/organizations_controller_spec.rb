@@ -825,6 +825,9 @@ describe Api::OrganizationsController, :type => :controller do
       token_user
       o.add_manager(@user.user_name, true) # full manager: has manage permission
       u = User.create
+      # An account this organization created, so the claim needs no separate family approval.
+      u.settings['authored_organization_id'] = o.global_id
+      u.save
       License.create!(organization: o, seat_type: 'student', status: 'active', external_reference: 'PO-hidden-99')
 
       post :claim_user, params: {:organization_id => o.global_id, :user_id => u.global_id}
