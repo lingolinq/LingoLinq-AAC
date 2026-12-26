@@ -160,6 +160,32 @@ module('Integration | Component | Board import status', function(hooks) {
     assert.dom('[data-import-status]').includesText('Your board is ready to use');
   });
 
+  test('a flag refresh leaves the foreground completion handler in charge', function(assert) {
+    const dialog = this.owner.lookup('service:modal');
+    dialog.setProperties({ currentTemplate: 'importing-boards', currentOptions: this.job });
+    this.state.get('currentUser').set('feature_flags', {});
+    assert.false(this.status.finish(this.job, [page('root', 'root')]), 'let the caller finish its own dialog');
+    assert.strictEqual(this.status.get('jobs.length'), 0);
+    const next = EmberObject.create();
+    this.status.begin(next);
+    assert.notOk(next.trackingImport, 'later imports respect the refreshed flag');
+    dialog.setProperties({ currentTemplate: null, currentOptions: null });
+  });
+
+  test('a suppressed completion closes only its own import window', async function(assert) {
+    const dialog = this.owner.lookup('service:modal');
+    const late = EmberObject.create();
+    this.status.begin(late);
+    dialog.setProperties({ currentTemplate: 'importing-boards', currentOptions: this.job });
+    this.session.set('user_id', '1_20');
+    assert.true(this.status.finish(late, null));
+    assert.strictEqual(dialog.get('currentOptions'), this.job, 'a different import stays open');
+    assert.true(this.status.finish(this.job, null));
+    await settled(); // Modal.close also schedules highlight cleanup.
+    assert.strictEqual(dialog.get('currentTemplate'), null);
+    assert.notOk(this.status.get('current'));
+  });
+
   test('preserves foreground handling and the flag-off path', function(assert) {
     assert.false(this.status.finish(this.job, [page('root', 'root')]));
     this.state.set('currentUser', { global_id: '1_10', feature_flags: {} });

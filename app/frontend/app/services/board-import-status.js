@@ -39,6 +39,7 @@ function connectedPages(boards) {
 
 export default Service.extend({
   session: service('session'),
+  modal: service('modal'),
   appState: service('app-state'),
 
   init() {
@@ -51,10 +52,9 @@ export default Service.extend({
     return this.get('session.isAuthenticated') && !this.get('session.as_user_id') ? this.get('session.user_id') : null;
   }),
 
-  account: computed('sessionOwner', 'appState.{sessionUser,currentUser,feature_flags.coughdrop_url_import}', function() {
+  account: computed('sessionOwner', 'appState.{sessionUser,currentUser}', function() {
     const id = this.get('sessionOwner');
     return id &&
-      this.get('appState.feature_flags.coughdrop_url_import') &&
       id === backend_user_id(this.get('appState.sessionUser')) &&
       id === backend_user_id(this.get('appState.currentUser')) ? id : null;
   }),
@@ -69,7 +69,9 @@ export default Service.extend({
 
   begin(progressor) {
     const owner = this.get('account');
-    if (!owner) { return; }
+    // Decide at the start. A settings refresh must not divert a foreground
+    // completion into a hidden drawer while its dialog waits for navigation.
+    if (!owner || !this.get('appState.feature_flags.coughdrop_url_import')) { return; }
     progressor.setProperties({ owner, trackingImport: true, pending: true });
     this.set('jobs', [progressor, ...this.jobs]);
   },
@@ -81,14 +83,20 @@ export default Service.extend({
   // Return true when the caller must not navigate or show the old temporary toast.
   finish(progressor, result, skipped = 0) {
     if (!progressor.trackingImport) { return false; }
-    if (!this.jobs.includes(progressor) || progressor.owner !== this.get('sessionOwner')) { return true; }
+    const active = this.jobs.includes(progressor) && progressor.owner === this.get('sessionOwner');
+    const foreground = active && !progressor.import_dismissed_to_background && progressor.owner === this.get('account');
+    if (!foreground && this.get('modal.currentTemplate') === 'importing-boards' &&
+        this.get('modal.currentOptions') === progressor) {
+      this.modal.close();
+    }
+    if (!active) { return true; }
     const first = result?.[0];
     const root = first?.board || first;
     if (root?.key) {
       boardsPageListCache.clearSnapshots();
       this.incrementProperty('completed');
     }
-    if (!progressor.import_dismissed_to_background && progressor.owner === this.get('account')) {
+    if (foreground) {
       this.dismiss(progressor);
       return false;
     }
