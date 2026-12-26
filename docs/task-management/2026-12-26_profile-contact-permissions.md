@@ -17,3 +17,5 @@ No unresolved product choice. Formal review of this revision remains separate fr
 - The checks at lib/json_api/user.rb:130 and 539 precede the two profile reads. The linked check at line 569 still protects access to registration flags. Pending roster filtering is in PR 1615. Devices can retain previously cached data until refresh.
 
 The PR description records the combined suite and review status.
+
+Four further cases cover a signed-out HTTP request, modeling on a valet session, and school and admin managers with edit permission. Each passed with synthetic accounts.
