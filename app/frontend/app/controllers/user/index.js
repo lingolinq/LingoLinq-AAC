@@ -1486,14 +1486,14 @@ var UserIndexController = Controller.extend({
     stats: function() {
       this.router.transitionTo('user.stats', this.get('model.user_name'));
     },
-    approve_or_reject_org: function(approve) {
+    approve_or_reject_org: function(approve, displayed) {
       var user = this.get('model');
-      var type = this.get('edit_permission') ? 'add_edit' : 'add';
-      if(approve == 'user_approve') {
-        user.set('supervisor_key', "approve-org");
-      } else if(approve == 'user_reject') {
-        user.set('supervisor_key', "remove_supervisor-org");
-      } else if(approve == 'supervisor_approve') {
+      // An organization decision applies only to the invitation shown on this page.
+      if(approve === 'user_approve' || approve === 'user_reject') {
+        return user.respondToOrganization(approve === 'user_approve', displayed);
+      }
+
+      if(approve == 'supervisor_approve') {
         var org_id = this.get('model.pending_supervision_org.id');
         user.set('supervisor_key', "approve_supervision-" + org_id);
       } else if(approve == 'supervisor_reject') {

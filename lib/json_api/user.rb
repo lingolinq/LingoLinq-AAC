@@ -25,6 +25,10 @@ module JsonApi::User
     
     json['id'] = user.global_id
     json['user_name'] = user.user_name
+    if args[:limited_identity] && args[:pending_ids]&.include?(user.id)
+      pending_flag = args[:pending_supervisors] ? 'org_supervision_pending' : 'org_pending'
+      return json.merge(pending_flag => true, 'avatar_url' => user.generated_avatar_url('fallback'))
+    end
 
     # Primary avatar must reflect settings['avatar_url'] when set; passing 'fallback'
     # to generated_avatar_url forces the default slot/gravatar path and would hide custom pics.
@@ -70,6 +74,7 @@ module JsonApi::User
       journal_cutoff = 2.weeks.ago.to_i
       json['vocalizations'] = (user.settings['vocalizations'] || []).select{|v| v['category'] != 'journal' || (v['ts'] && v['ts'] > journal_cutoff) }
       if json['permissions']['delete']
+        json['seat_invitations'] = License.invitations_for(user)
         json['valet_login'] = true if user.valet_allowed?
         json['valet_password_set'] = true if user.settings['valet_password']
         json['valet_disabled'] = true if user.settings['valet_password'] && !user.valet_allowed?
@@ -515,7 +520,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
           end
         end
         if mngd
-          json['org_pending'] = args[:organization].pending_user?(user)
+          json['org_pending'] = !!org_user.dig('state', 'pending')
           json['org_sponsored'] = args[:organization].sponsored_user?(user)
           json['org_eval'] = args[:organization].eval_user?(user)
           json['org_status'] = org_user['state']['status']

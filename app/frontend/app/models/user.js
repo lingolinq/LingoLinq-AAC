@@ -247,8 +247,8 @@ LingoLinq.User = BaseModel.extend({
   managing_supervision_orgs: computed('organizations', function() {
     return (this.get('organizations') || []).filter(function(o) { return o.type == 'supervisor'; });
   }),
-  pending_org: computed('organizations', function() {
-    return (this.get('organizations') || []).find(function(o) { return o.type == 'user' && o.pending; });
+  pending_org: computed('organizations', 'seat_invitations', function() {
+    return (this.get('seat_invitations') || [])[0] || (this.get('organizations') || []).find(function(o) { return o.type == 'user' && o.pending; });
   }),
   pending_supervision_org: computed('organizations', function() {
     return (this.get('organizations') || []).find(function(o) { return o.type == 'supervisor' && o.pending; });
@@ -1308,7 +1308,40 @@ LingoLinq.User = BaseModel.extend({
   /** Response-only: the AI data-sharing disclosure version a grant would record. */
   ai_consent_disclosures_version: attr('number'),
   // Sent at signup only: the AI data-sharing disclosure version the page showed.
-  ai_disclosure_version: attr('number')
+  ai_disclosure_version: attr('number'),
+  seat_invitations: attr('raw'),
+
+  async respondToOrganization(approve, displayed) {
+    const offer = this.get('pending_org');
+    const id = backend_user_id(this);
+    if (displayed && displayed !== offer) { return false; }
+    if (!offer || !offer.id || !id || id === 'self' || this.respondingToOrganization || this.get('isSaving')) {
+      return false;
+    }
+    this.respondingToOrganization = true;
+    try {
+      const result = await this.persistence.ajax('/api/v1/users/' + id + '/respond_to_organization', {
+        type: 'POST',
+        data: {
+          organization_id: offer.id,
+          invitation_id: offer.invitation_id || 'legacy:' + (offer.added || ''),
+          decision: approve ? 'approve' : 'decline'
+        }
+      });
+      if (!result || !result.success) {
+        throw new Error('organization response rejected');
+      }
+      await this.reload();
+      reload_live_user_if_other_record(this, this.appState);
+      modal.success(i18n.t('org_response_saved', "Your response was saved."));
+      return this;
+    } catch {
+      modal.error(i18n.t('error_saving_org_response', "There was a problem saving your response. Please try again."));
+      return false;
+    } finally {
+      this.respondingToOrganization = false;
+    }
+  }
 });
 LingoLinq.User.integrations_for = {};
 LingoLinq.User.find_integration = function(user_name, key) {
@@ -1452,5 +1485,5 @@ LingoLinq.User.devices = [
 
 
 export default LingoLinq.User;
-import backend_user_id from '../utils/backend_user_id';
+import backend_user_id, { reload_live_user_if_other_record } from '../utils/backend_user_id';
 import { usable_symbol_library } from '../utils/symbol-access';

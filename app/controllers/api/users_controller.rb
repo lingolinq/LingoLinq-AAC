@@ -203,6 +203,19 @@ class Api::UsersController < ApplicationController
     user_data = params['user'] || {}
     user_data = user_data.permit! if user_data.is_a?(ActionController::Parameters)
     user_data = user_data.to_h if user_data.respond_to?(:to_h) && !user_data.is_a?(Hash)
+    command, target = user_data['supervisor_key'].to_s.split('-', 2)
+    action = command.to_s.split('_').first
+    unnamed_response = target == 'org' && (action == 'approve' || command == 'remove_supervisor')
+    if command == 'remove_supervisor' && target&.start_with?('org-')
+      school = Organization.find_by_global_id(target.delete_prefix('org-'))
+      named_decline = school&.org_user_link_state(user)&.dig('state', 'pending')
+    end
+    if unnamed_response || named_decline || action == 'start'
+      return unless allowed?(user, 'delete')
+      unless user == @api_user && !@true_user && full_sign_in? && (!unnamed_response || SupervisorKeyProcessor.sole_pending_org(user))
+        return api_error 400, {error: 'invalid organization invitation'}
+      end
+    end
     if params['reset_token'] && user.valid_reset_token?(params['reset_token'])
       user_data = user_data.slice('password')
       options[:allow_password_change] = true
@@ -527,6 +540,35 @@ class Api::UsersController < ApplicationController
       return api_error 400, {error: 'not allowed'}
     end
     render json: user.sign_out_other_devices!(Device.find_by_global_id(@api_device_id), @token)
+  end
+
+  def respond_to_organization
+    user = User.find_by_path(params['user_id'])
+    return unless exists?(user)
+    return unless allowed?(user, 'delete')
+    unless user == @api_user && !@true_user && full_sign_in?
+      return api_error 400, {error: 'not allowed'}
+    end
+
+    org = Organization.find_by_global_id(params['organization_id'])
+    invitation_id = params['invitation_id']
+    decision = params['decision']
+    unless org && invitation_id.is_a?(String) && invitation_id.present? && %w[approve decline].include?(decision)
+      raise Organization::InvalidInvitation
+    end
+    if invitation_id.start_with?('legacy:')
+      org.answer_legacy_invitation(user, invitation_id, decision == 'approve')
+    elsif decision == 'approve'
+      org.claim_user(user, invitation_id: invitation_id)
+    else
+      org.withdraw_reservation(user, invitation_id: invitation_id)
+    end
+    AuditEvent.log_command(user.global_id, {
+      'type' => 'license_invitation_response', 'organization_id' => org.global_id, 'decision' => decision
+    })
+    render json: {success: true}
+  rescue Organization::InvalidInvitation
+    api_error 400, {error: 'invalid organization invitation'}
   end
 
   def rename_device

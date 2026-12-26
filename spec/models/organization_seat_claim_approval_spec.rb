@@ -85,14 +85,29 @@ describe "Organization seat claims and family approval" do
   end
 
   describe "Organization#add_user with a free student seat" do
-    it "invites an account with no link instead of claiming a seat" do
+    it "holds the seat without granting access and assigns it on acceptance" do
       o, license = org_with_seat
-      u = User.create
+      u = User.create!(settings: {'pending' => true})
       res = o.add_user(u.user_name, true, true)
       expect(res).to eq(u)
-      expect(license.reload.user_id).to eq(nil)
+      expect(license.reload.status).to eq('reserved')
+      expect(license.user_id).to eq(u.id)
+      expect(license.granted_at).to be_nil
+      expect(o.licenses.available).to be_empty
       expect(o.reload.pending_user?(u.reload)).to eq(true)
+      expect(u.settings['pending']).to eq(true)
       expect(u.managing_organization_id).to eq(nil)
+      expect(o.can_manage_user?(u)).to eq(false)
+      expect { o.claim_user(u) }.to raise_error(/accept/)
+
+      o.claim_user(u, invitation_id: license.reservation_id)
+      expect(license.reload.status).to eq('active')
+      expect(license.user_id).to eq(u.id)
+      expect(license.granted_at).to be_present
+      expect(o.pending_user?(u.reload)).to eq(false)
+      expect(u.settings['pending']).to eq(false)
+      expect(u.managing_organization_id).to eq(o.id)
+      expect(o.can_manage_user?(u)).to eq(true)
     end
 
     it "claims a seat for an account the family accepted" do

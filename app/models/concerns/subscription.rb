@@ -88,7 +88,7 @@ module Subscription
     end
   end
 
-  def update_subscription_organization(org_id, pending=false, sponsored=true, eval_account=false)
+  def update_subscription_organization(org_id, pending=false, sponsored=true, eval_account=false, retry_on_stale: true)
     # used to pause subscription when the user is adopted by an organization, 
     # and possibly to resume the subscription when the user is dropped by an organization.
     prior_org = self.managing_organization
@@ -100,8 +100,7 @@ module Subscription
       end
       # The link's state once this call is done, worked out before anything is written: an
       # existing accepted link stays accepted (as UserLink.generate below keeps it), and nil keeps
-      # the stored sponsored or eval flag (the family's approval passes nil, see
-      # SupervisorKeyProcessor#process_approve_org).
+      # the stored sponsored or eval flag for callers that omit either value.
       existing_link = new_org && new_org.org_user_link_state(self)
       existing_state = existing_link ? (existing_link['state'] || {}) : nil
       final_pending = !!pending && !(existing_state && !existing_state['pending'])
@@ -179,7 +178,7 @@ module Subscription
         end
       end
 
-      self.settings['pending'] = false
+      self.settings['pending'] = false if link && !link.data.dig('state', 'pending')
 
       if !prior_org || prior_org != new_org
         UserMailer.schedule_delivery(:organization_assigned, self.global_id, new_org && new_org.global_id)
@@ -213,6 +212,12 @@ module Subscription
     end
     self.schedule_audit_protected_sources
   rescue ActiveRecord::StaleObjectError
+    # An invitation response has its own rollback. A job with just the organization ID
+    # would accept it later, even if the account declined or the school withdrew it.
+    unless retry_on_stale
+      @link_to_save = nil
+      raise
+    end
     puts "stale :-/"
     if @link_to_save
       # Ensure user gets linked to org, even if other settings have to be re-processed

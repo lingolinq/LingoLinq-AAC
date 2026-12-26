@@ -4477,12 +4477,41 @@ describe User, :type => :model do
   end
   
   describe "pending" do
-    it "should unpend the user when they are added to an org" do
-      u = User.create(:settings => {'pending' => true})
-      expect(u.settings['pending']).to eq(true)
-      o = Organization.create
-      o.add_user(u.user_name, true, false)
-      expect(u.reload.settings['pending']).to eq(false)
+    it "keeps registration pending until the user accepts an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => true})
+      org = Organization.create!
+      expect(user.settings['pending']).to eq(true)
+
+      org.add_user(user.user_name, true, false)
+      expect(user.reload.settings['pending']).to eq(true)
+      expect(org.pending_user?(user)).to eq(true)
+
+      expect(SupervisorKeyProcessor.new(user, 'approve-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(false)
+      expect(org.approved_users(false)).to include(user)
+    end
+
+    it "leaves registration pending when the user declines an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => true})
+      org = Organization.create!
+      org.add_user(user.user_name, true, false)
+      expect(org.pending_user?(user.reload)).to eq(true)
+
+      expect(SupervisorKeyProcessor.new(user, 'remove_supervisor-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(true)
+      expect(org.managed_user?(user)).to eq(false)
+    end
+
+    it "keeps an already confirmed registration confirmed during an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => false})
+      org = Organization.create!
+      org.add_user(user.user_name, true, false)
+      expect(org.pending_user?(user.reload)).to eq(true)
+      expect(user.settings['pending']).to eq(false)
+
+      expect(SupervisorKeyProcessor.new(user, 'remove_supervisor-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(false)
+      expect(org.managed_user?(user)).to eq(false)
     end
     
     it "should unpend a user when they add a paid subscription" do

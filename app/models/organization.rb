@@ -79,9 +79,73 @@ class Organization < ApplicationRecord
     !!(state && !state['state']['pending'])
   end
 
-  # family_approved: true is for callers that attach the account on the family's own action
-  # (add_user with pending false: gift and start-code activation, seeding). The API passes nothing.
-  def claim_user(user, seat_type='student', family_approved: false)
+  class InvalidInvitation < StandardError; end
+
+  def seat_reserved_for?(user)
+    licenses.reservations.where(user_id: user.id).exists?
+  end
+
+  def withdraw_reservation(user, invitation_id: nil)
+    user.with_lock do
+      seat = licenses.reservations.lock.find_by(user_id: user.id)
+      raise InvalidInvitation unless seat && (invitation_id.nil? || seat.reservation_id == invitation_id)
+
+      seat.relinquish_reservation!
+      user.touch(:sync_stamp)
+    end
+  end
+
+  def answer_legacy_invitation(user, invitation_id, approve)
+    account = User.find(user.id)
+    state, offer, accepted = account.with_lock do
+      link = UserLink.generate(account, self, 'org_user')
+      pending = link.data['state']
+      options = link.data.delete('seat_offer')
+      unless link.persisted? && pending['pending'] && invitation_id == "legacy:#{pending['added']}" && !seat_reserved_for?(account)
+        raise InvalidInvitation
+      end
+      if approve
+        # Link-only plans use this date for the earliest communication the school's
+        # retention policy can touch. The invitation may be months older than approval.
+        approved_state = pending.merge('pending' => false, 'added' => Time.current.iso8601(6))
+        link.data['state'] = approved_state
+        link.save!
+      elsif options
+        link.destroy!
+      end
+      account.touch(:sync_stamp)
+      [pending, options, approved_state]
+    end
+    user.reload
+    if approve
+      begin
+        user.update_subscription_organization(self, false, state['sponsored'], state['eval'],
+                                              retry_on_stale: false)
+      rescue StandardError
+        # Restore only this decision. A later withdrawal or a replacement invitation wins.
+        account.with_lock do
+          link = UserLink.generate(account, self, 'org_user')
+          if link.persisted? && link.data['state'] == accepted
+            link.data['state'] = state
+            link.data['seat_offer'] = offer if offer
+            link.save!
+            account.touch(:sync_stamp)
+          end
+        end
+        User.schedule_board_cache_refresh(account, true)
+        raise
+      end
+      apply_seat_options(user, offer) if offer
+    elsif !offer
+      user.update_subscription_organization("r#{global_id}")
+    end
+    UserLink.invalidate_cache_for(self)
+    true
+  end
+
+  # Direct manager claims have no approval options. Only an account decision names
+  # an invitation, and only trusted activation paths can supply family_approved.
+  def claim_user(user, seat_type='student', family_approved: false, request_approval: false, invitation_id: nil)
     # 1. Only student seats are claimed through this method. The attach below is the
     # COMMUNICATOR routine: it cancels the family's subscription and sets the communicator
     # role, so running it for a supervisor seat turned a paying supporter into a communicator.
@@ -92,13 +156,13 @@ class Organization < ApplicationRecord
     # defaulting a missing value to 'student' (api/organizations_controller.rb, claim_user), so
     # the nil case is reachable only from Ruby callers.
     raise "Only student seats can be claimed through this path" unless seat_type.to_s == 'student'
-    # Checked before any seat or user write.
-    unless family_approved || claim_without_approval?(user)
-      raise "The account has to accept this organization before a seat can be assigned"
-    end
 
     license = nil
     existing = nil
+    reserved = false
+    notify_invitee = false
+    accepted_offer = nil
+    previous_expiry = nil
 
     # Another organization already supporting this student is NOT a conflict, and this method
     # deliberately leaves one alone: no seat release, no link removal, no revocation of
@@ -135,10 +199,39 @@ class Organization < ApplicationRecord
     # the database does not catch it either. The predicates mirror the SELECT that chose the
     # row, so a concurrent status, seat_type or organization change cannot be overwritten.
     user.with_lock do
+      if invitation_id || (family_approved && seat_reserved_for?(user))
+        license = licenses.reservations.unexpired.lock.find_by(user_id: user.id)
+        raise InvalidInvitation unless license && license.reservation_id.present?
+        raise InvalidInvitation if invitation_id && license.reservation_id != invitation_id
+
+        accepted_offer = license.metadata
+        license.update!(status: 'active', granted_at: Time.current, metadata: accepted_offer['previous'])
+        next
+      end
+      unless family_approved || claim_without_approval?(user)
+        raise "The account has to accept this organization before a seat can be assigned" unless request_approval
+
+        # Acceptance makes the seat active before the subscription routine saves the
+        # relationship. A simultaneous manager request must not spend a second seat.
+        raise InvalidInvitation if licenses.active.exists?(user_id: user.id, seat_type: 'student')
+        reserved = true
+        license = licenses.reservations.lock.find_by(user_id: user.id)
+        if license
+          raise InvalidInvitation if license.expires_at && license.expires_at <= Time.current
+        else
+          license = licenses.available.unexpired.where(seat_type: 'student').lock.first
+          raise "No seats available in this district" unless license
+
+          UserLink.remove(user, self, 'org_user') if org_user_link_state(user)&.dig('state', 'pending')
+          license.reserve_for!(user, assignment: @assignment_action, extras: !!@assignment_extras)
+          notify_invitee = true
+        end
+        next
+      end
       existing = self.licenses.where(user_id: user.id, seat_type: seat_type, status: 'active').first
       license = existing
       unless existing
-        license = self.licenses.where(user_id: nil, seat_type: seat_type, status: 'active').first
+        license = self.licenses.where(user_id: nil, seat_type: seat_type, status: 'active').unexpired.first
         raise "No seats available in this district" unless license
 
         taken = License.where(id: license.id, organization_id: self.id, seat_type: seat_type,
@@ -160,6 +253,13 @@ class Organization < ApplicationRecord
 
         license.reload
       end
+    end
+
+    if reserved
+      if notify_invitee
+        UserMailer.schedule_delivery(:organization_invitation, user.global_id, global_id, license.reservation_id)
+      end
+      return license
     end
 
     # 3. Attach through the established routine, AFTER the transaction has committed.
@@ -219,15 +319,21 @@ class Organization < ApplicationRecord
       # then writes its own expiry. The attach itself stays outside the lock (see above).
       user.with_lock do
         if user.expires_at && user.settings.dig('subscription', 'expiration_source') == 'org_license'
+          previous_expiry = [user.managing_organization_id, user.expires_at]
           user.update_columns(expires_at: nil)
         end
       end
 
       stamp_before = user.updated_at
       begin
-        user.update_subscription_organization(self, false, true)
+        if accepted_offer
+          user.update_subscription_organization(self, false, true, retry_on_stale: false)
+        else
+          user.update_subscription_organization(self, false, true)
+        end
       rescue StandardError
         restore_org_user_link_state!(user, prior_link_state)
+        restore_reservation(user, license, accepted_offer, previous_expiry) if accepted_offer
         raise
       end
       # The routine saves this user object once, at its end, and nothing before that save
@@ -260,6 +366,7 @@ class Organization < ApplicationRecord
     # run inside a transaction (step 3), so a save that ran has been stored.
     if attached_now && (attempt_stamp.nil? || user.settings.dig('subscription', 'added_org_id') != self.global_id)
       restore_org_user_link_state!(user, prior_link_state)
+      restore_reservation(user, license, accepted_offer, previous_expiry) if accepted_offer
       raise "Seat claim for #{user.global_id} did not complete the organization attach; re-run the claim"
     end
 
@@ -336,6 +443,7 @@ class Organization < ApplicationRecord
     # district's shared boards the student should see, so a stale set means a newly claimed
     # student can miss this district's boards.
     user.schedule(:update_available_boards)
+    apply_seat_options(user, accepted_offer) if accepted_offer
     license
   end
 
@@ -891,8 +999,15 @@ class Organization < ApplicationRecord
   end
   
   def pending_user?(user)
-    links = UserLink.links_for(user)
-    !!links.detect{|l| l['type'] == 'org_user' && l['record_code'] == Webhook.get_record_code(self) && l['user_id'] == user.global_id && l['state']['pending'] }
+    link = UserLink.links_for(user).detect { |l| l['type'] == 'org_user' && l['record_code'] == Webhook.get_record_code(self) && l['user_id'] == user.global_id }
+    link ? !!link.dig('state', 'pending') : seat_reserved_for?(user)
+  end
+
+  def pending_roster_ids(role = 'org_user')
+    ids = UserLink.links_for(self).filter_map do |link|
+      link['user_id'] if link['type'] == role && link.dig('state', 'pending')
+    end
+    User.local_ids(ids).map(&:to_i).to_set
   end
   
   def pending_supervisor?(user)
@@ -1442,7 +1557,9 @@ class Organization < ApplicationRecord
       user = User.using(:master).find_by_path(user_key)
     end
     raise "invalid user, #{user_key}" unless user
-    valid = self.attached_users('all').detect{|u| u.global_id == user.global_id }
+    valid = UserLink.where(user_id: user.id, record_code: Webhook.get_record_code(self)).any? do |link|
+      %w[org_user org_manager org_supervisor].include?(link.data['type']) && !link.data.dig('state', 'pending')
+    end
     raise "user not attached to org" unless valid
     total_extras = (self.settings || {})['total_extras'] || 0
     extras_count = self.extras_users.count
@@ -1476,15 +1593,8 @@ class Organization < ApplicationRecord
     raise "invalid user, #{user_key}" unless user
     raise "invalid settings" if eval_account && !sponsored
     
-    license_backed_invite = false
     if sponsored && !eval_account
-      # Try to use formal license first
-      license = self.licenses.available.where(seat_type: 'student').first
-      if license && pending && !claim_without_approval?(user)
-        # Not ours yet: invite through the pending path below. A manager assigns the seat once
-        # the family accepts.
-        license_backed_invite = true
-      elsif license
+      if licenses.where(seat_type: 'student').exists?
         # Return the USER, not the License. The two branches of this method used to return
         # different types, and process_params' assignment_action branch calls
         # `new_user.settings['preferences']`. The licenses table has no settings column
@@ -1492,9 +1602,11 @@ class Organization < ApplicationRecord
         # rescue turned into "user management action failed" and a false return AFTER the seat
         # was consumed, the subscription routine had run and the assignment mail had been sent.
         # gift_purchase.rb and lib/seed_organization.rb also consume this return value.
-        self.claim_user(user, 'student', family_approved: !pending)
+        self.claim_user(user, 'student', request_approval: pending, family_approved: !pending)
         return user
       end
+    elsif seat_reserved_for?(user)
+      raise InvalidInvitation, 'student seat already reserved'
     end
 
     # Fallback for old system or eval accounts
@@ -1503,9 +1615,11 @@ class Organization < ApplicationRecord
       raise "no eval licenses available" if sponsored && ((self.settings || {})['total_eval_licenses'] || 0) <= sponsored_eval_count
     else
       sponsored_user_count = self.sponsored_users(false).count
-      raise "no licenses available" if sponsored && !license_backed_invite && ((self.settings || {})['total_licenses'] || 0) <= sponsored_user_count
+      raise "no licenses available" if sponsored && ((self.settings || {})['total_licenses'] || 0) <= sponsored_user_count
     end
-    user.update_subscription_organization(self, pending, sponsored, eval_account)
+    unless pending && invite_legacy_user(user, sponsored, eval_account)
+      user.update_subscription_organization(self, pending, sponsored, eval_account)
+    end
     user.schedule(:update_available_boards) unless @skip_user_available_boards_check
     UserLink.invalidate_cache_for(self)
     user
@@ -1514,6 +1628,11 @@ class Organization < ApplicationRecord
   def remove_user(user_key, actor: nil, birth_month: nil, birth_year: nil)
     user = User.find_by_path(user_key)
     raise "invalid user, #{user_key}" unless user
+    return withdraw_reservation(user) if seat_reserved_for?(user)
+    state = org_user_link_state(user)&.fetch('state')
+    if state && state['pending'] && UserLink.generate(user, self, 'org_user').data['seat_offer']
+      return answer_legacy_invitation(user, "legacy:#{state['added']}", false)
+    end
 
     # Read before the detach below removes the seat and link. Detaching an organization that
     # never sponsored the student is not a hand-back (#1063 D4): no birth date, no offboarding.
@@ -2394,7 +2513,7 @@ class Organization < ApplicationRecord
     end
     if params[:allotted_licenses]
       total = params[:allotted_licenses].to_i
-      used = self.sponsored_users(false).count
+      used = self.sponsored_users(false).count + licenses.reservations.unexpired.count
       if total < used
         add_processing_error("too few licenses, remove some users first")
         return false
@@ -2620,6 +2739,7 @@ class Organization < ApplicationRecord
         new_user = nil
         if action == 'add_user'
           @assignment_action = params[:assignment_action]
+          @assignment_extras = plus_extras
           new_user = self.add_user(key, true, true, false)
         elsif action == 'add_unsponsored_user' || action == 'add_external_user'
           @assignment_action = params[:assignment_action]
@@ -2634,6 +2754,15 @@ class Organization < ApplicationRecord
           self.add_manager(key, action == 'add_manager')
         elsif action == 'add_extras'
           self.add_extras_to_user(key)
+        elsif action == 'remove_user_invitation'
+          invitee = User.find_by_path(key)
+          raise InvalidInvitation unless invitee
+          if seat_reserved_for?(invitee)
+            withdraw_reservation(invitee)
+          else
+            added = org_user_link_state(invitee)&.dig('state', 'added')
+            answer_legacy_invitation(invitee, "legacy:#{added}", false)
+          end
         elsif action == 'remove_user'
           self.remove_user(
             key,
@@ -2649,30 +2778,27 @@ class Organization < ApplicationRecord
           self.remove_extras_from_user(key)
         end
 
+        reserved = new_user && pending_user?(new_user)
         if plus_extras
           begin
-            self.reload.add_extras_to_user(key)
+            if reserved
+              raise "no extras available" if (settings['total_extras'] || 0) <= extras_users.count
+            else
+              self.reload.add_extras_to_user(key)
+            end
           rescue => e
             plus_error = e
           end
         end
 
-        if @assignment_action && new_user
-          # Organizations can define a default home board for their users
-          if !new_user.settings['preferences']['home_board'] && !new_user.settings['external_device']
-            type, key, symbols = @assignment_action.split(/:/)
-            if type == 'copy_board' && (self.home_board_keys || []).include?(key)
-              home_board = Board.find_by_path(key)
-              new_user.process_home_board({'id' => home_board.global_id, 'copy' => true, 'symbol_library' => symbols}, {'updater' => home_board.user, 'org' => self, 'async' => true}) if home_board
-            end
-          end
-        end
+        assign_home_board(new_user, @assignment_action) if @assignment_action && new_user && !reserved
 
       rescue => e
         add_processing_error("user management action failed: #{e.message}")
         return false
+      ensure
+        @assignment_action = @assignment_extras = nil
       end
-      @assignment_action = nil
       if plus_error
         add_processing_error("user management extras action failed: #{plus_error.message}")
         return false
@@ -2684,5 +2810,58 @@ class Organization < ApplicationRecord
 
     @processed = true
     true
+  end
+
+  private
+
+  def invite_legacy_user(user, sponsored, eval_account)
+    invited = user.with_lock do
+      next false if claim_without_approval?(user)
+      raise InvalidInvitation if seat_reserved_for?(user)
+      link = UserLink.generate(user, self, 'org_user')
+
+      link.data['state'] = {
+        'pending' => true, 'added' => Time.current.iso8601(6), 'sponsored' => sponsored, 'eval' => eval_account
+      }
+      link.data['seat_offer'] = {'assignment' => @assignment_action, 'extras' => !!@assignment_extras}
+      link.save!
+      user.touch(:sync_stamp)
+    end
+    if invited
+      schedule(:org_assertions, user.global_id, 'user')
+      UserMailer.schedule_delivery(:organization_assigned, user.global_id, global_id)
+    end
+    invited
+  end
+
+  def apply_seat_options(user, offer)
+    add_extras_to_user(user.user_name) if offer['extras']
+    assign_home_board(user, offer['assignment']) if offer['assignment']
+  end
+
+  def restore_reservation(user, claimed, offer, previous_expiry)
+    account = User.find(user.id)
+    account.with_lock do
+      seat = licenses.active.lock.find_by(id: claimed.id, user_id: user.id, granted_at: claimed.granted_at)
+      if seat
+        seat.update!(status: 'reserved', granted_at: nil, metadata: offer)
+        if previous_expiry && account.expires_at.nil? && account.managing_organization_id == previous_expiry.first &&
+           account.settings.dig('subscription', 'expiration_source') == 'org_license'
+          account.update_columns(expires_at: previous_expiry.last)
+        end
+        account.touch(:sync_stamp)
+      end
+    end
+  end
+
+  def assign_home_board(account, assignment)
+    return if account.settings['preferences']['home_board'] || account.settings['external_device']
+    type, key, symbols = assignment.split(/:/)
+    return unless type == 'copy_board' && (home_board_keys || []).include?(key)
+    home_board = Board.find_by_path(key)
+    return unless home_board
+
+    account.process_home_board({'id' => home_board.global_id, 'copy' => true, 'symbol_library' => symbols},
+                               {'updater' => home_board.user, 'org' => self, 'async' => true})
   end
 end

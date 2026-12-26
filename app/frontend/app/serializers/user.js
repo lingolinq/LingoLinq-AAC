@@ -67,6 +67,7 @@ export default ApplicationSerializer.extend({
      * It stays off the network payload (minimisation; the server ignores it) and `serialize`
      * below adds a plain copy only for that local copy (`options.localCopy`). */
     supervisees: { serialize: false },
+    seat_invitations: { serialize: false },
     coppa_parental_consent_pending: { serialize: false },
     school_handoff_ai_blocked: { serialize: false },
     eu_under_16: { serialize: false },
