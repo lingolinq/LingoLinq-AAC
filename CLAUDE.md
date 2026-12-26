@@ -199,7 +199,8 @@ data isolation between district accounts is mandatory.
   numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
   and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
   was copied into them from prod. If you find real user data there, stop and tell Scot.
-- No em dashes in user-facing prose.
+- No em dashes in text written to send to people (emails, messages, marketing). Fine in PRs, commits,
+  code and docs; don't change or flag existing ones.
 
 ## Backend architecture
 
