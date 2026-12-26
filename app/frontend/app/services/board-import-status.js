@@ -27,9 +27,9 @@ function connectedPages(boards) {
       if (!link || button.id == null || !cells.has(String(button.id))) { continue; }
       const target = pages.get(link.id);
       // A second valid button to the same page must not hide a conflicting link.
-      if (link.key && (target || keys.has(link.key)) && link.key !== target?.key) {
+      if (!target || (link.key && link.key !== target.key)) {
         valid = false;
-      } else if (target) {
+      } else {
         visited.add(link.id);
       }
     }

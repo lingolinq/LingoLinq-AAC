@@ -26,12 +26,15 @@ export default Component.extend({
       const job = this.get('job');
       if (!job?.key) { return; }
       const parts = job.key.split('/');
-      if (parts.length >= 2) {
-        this.router.transitionTo(board_view_route(this.get('appState.effective_view_user')), parts[0], parts.slice(1).join('/'));
-      } else {
+      const transition = parts.length >= 2 ?
+        this.router.transitionTo(board_view_route(this.get('appState.effective_view_user')), parts[0], parts.slice(1).join('/')) :
         this.router.transitionTo('board', job.key);
-      }
-      this.imports.dismiss(job);
+      const imports = this.imports;
+      transition.then(() => {
+        if (!imports.isDestroying && !imports.isDestroyed) { imports.dismiss(job); }
+      }, () => {
+        // The router handles load errors. Leave this shortcut available for another try.
+      });
     };
   }
 });

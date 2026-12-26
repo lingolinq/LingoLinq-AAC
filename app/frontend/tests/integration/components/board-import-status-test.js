@@ -113,6 +113,40 @@ module('Integration | Component | Board import status', function(hooks) {
     assert.dom('[data-import-status]').includesText('Check your board set').doesNotIncludeText('ready to use');
   });
 
+  test('unresolved buttons require a check even if every imported page is reachable', async function(assert) {
+    const root = page('root', 'one');
+    root.grid.order[0].push(2);
+    root.buttons.push({ id: 2, load_board: { id: 'missing', key: 'example/missing' } });
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [root, page('one', 'root')]);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Check your board set').doesNotIncludeText('ready to use');
+  });
+
+  test('retains the shortcut until opening the imported root succeeds', async function(assert) {
+    assert.expect(4);
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [page('root', 'one'), page('one', 'root')]);
+    const router = this.owner.lookup('service:router');
+    const transition = router.transitionTo;
+    const calls = [];
+    try {
+      router.transitionTo = (...args) => {
+        calls.push(args.slice(1));
+        return calls.length === 1 ? Promise.reject(new Error('Test navigation failed')) : Promise.resolve();
+      };
+      await render(hbs`<BoardImportStatus />`);
+      assert.strictEqual(calls.length, 0);
+      await click('[data-open-import]');
+      assert.dom('[data-open-import]').isVisible();
+      await click('[data-open-import]');
+      assert.deepEqual(calls, [['example', 'root'], ['example', 'root']]);
+      assert.dom('[data-import-status]').doesNotExist();
+    } finally {
+      router.transitionTo = transition;
+    }
+  });
+
   test('modeling hides a pending result until returning to the signed-in account', async function(assert) {
     this.job.set('import_dismissed_to_background', true);
     await render(hbs`<BoardImportStatus />`);
