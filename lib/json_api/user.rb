@@ -127,7 +127,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
       json['prior_avatar_urls'] = user.prior_avatar_urls
       
       json['goal'] = user.settings['primary_goal']
-      json['cell_phone'] = user.settings['cell_phone']
+      json['cell_phone'] = user.settings['cell_phone'] if json['permissions']['edit']
       
       json['preferences']['sidebar_boards'] = user.sidebar_boards
       
@@ -536,7 +536,7 @@ json['preferences']['skin'] = user.settings['preferences']['skin']
     elsif user.settings['public'] || (json['permissions'] && json['permissions']['view_detailed'])
       json['avatar_url'] = user.generated_avatar_url
       json['joined'] = user.created_at.iso8601
-      json['email'] = user.settings['email'] if linked_viewer?(user, json, args[:permissions])
+      json['email'] = user.settings['email'] if json.dig('permissions', 'edit')
       json.merge! user.settings.slice('name', 'public', 'description', 'details_url', 'location')
       json['pending'] = true if user.settings['pending']
 
