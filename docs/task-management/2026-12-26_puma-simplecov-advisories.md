@@ -27,3 +27,27 @@ of `.github/workflows/ci.yml`. That PR changes no gems. A local `bundle-audit ch
   2026-12-25 with a large set of new features this repo does not use.
 
 Each `Gemfile` floor moves to the chosen version, so a later relock cannot go back.
+
+## What the simplecov major version changes here
+
+The only use is `SimpleCov.start 'rails'` in `spec/spec_helper.rb:20`. There is no `.simplecov`, no coverage
+threshold and no `:nocov:` comment, and CI does not read the report, so nothing needed migrating. simplecov 1.x
+builds in `simplecov-html` and `simplecov_json_formatter` and no longer needs `docile`, so those three leave the
+lockfile. The percentage is counted differently: the same two spec files report 5.08% (2,794 of 54,991) on 0.22.0
+and 6.59% (2,787 of 42,244) on 1.3.3. Changelog read 2026-12-26:
+https://github.com/simplecov-ruby/simplecov/blob/main/CHANGELOG.md
+
+## Verification (Ruby 3.4.13)
+
+- `bundle-audit check`: "No vulnerabilities found" (six advisories on `develop`).
+- `bundle exec puma -C config/puma.rb` with 2 workers: puma 7.2.5 boots, `/api/v1/status/heartbeat` returns 200,
+  and it stops cleanly on TERM. It prints the same `on_worker_boot` deprecation notice as 7.2.3 (see follow-up).
+- Full RSpec suite in the three CI shards: 10,086 examples (three are the shard sentinel), 10 failures. The same
+  10 fail on `develop`, and both causes are this container: ImageMagick had no SVG module (9) and AWS credentials
+  were set in the environment (1). With the module installed and the credentials unset, those spec files pass on
+  this branch (33 examples, 0 failures).
+- The Ember suite was not run locally; this PR's CI runs it whole.
+
+## Follow-up (not in this change)
+
+Puma 8 removes `on_worker_boot`; `config/puma.rb` needs `before_worker_boot` before that upgrade.
