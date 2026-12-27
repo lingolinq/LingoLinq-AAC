@@ -22,11 +22,14 @@ removing someone who is a manager, needs the organization's `manage` permission.
   block become "user management action failed: <message>" and a false return.
 - CONFIRMED `process_params` raises "updater required" when no updater is passed,
   so the updater is always present at the dispatch.
-- CONFIRMED no other server path adds or removes an `org_manager` link from a
-  request: the other `add_manager` callers are seeds and e2e support
+- CONFIRMED no other request path creates a `full_manager` link: the only writer
+  of that flag is `add_manager`, and its other callers are seeds and e2e support
   (`lib/beta_seed.rb`, `lib/seed_organization.rb`, `lib/demo_district/seeder.rb`,
   `app/frontend/e2e/support/`). `organization_unit.rb` has its own
-  `management_action` for rooms and does not touch manager links.
+  `management_action` for rooms and does not touch manager links. Corrected after
+  the proposal review: `transfer_eval` (`users_controller.rb`, via
+  `subscription.rb` and `flusher.rb`) moves every link an eval account holds to
+  another account. It moves a link a manager already made and creates none.
 
 (b) Every shape.
 - Actor: site admin (admin-org manager), upstream-org manager, full manager,
@@ -77,3 +80,28 @@ whether the last manager may be removed.
 ## Log
 
 - 2026-12-26: fact sheet and proposal written.
+- 2026-12-26: red tests written: the 5 refusal examples failed before the fix;
+  the 2 controls passed.
+- 2026-12-26: proposal review (adversary): approve with changes. Applied: control
+  examples for a site admin and a parent organization's manager adding a manager.
+  The fact sheet's "no other path" line is corrected above. Taken into this PR as
+  well: the People page and the New User window stop offering manager-only
+  choices to assistants, because the window saves a new account before it
+  attaches it, so a refused attach would leave an unattached account.
+- 2026-12-26: fix committed. `spec/controllers/api/organizations_controller_spec.rb`
+  plus `spec/models/organization_spec.rb`: 577 examples, 0 failures.
+- 2026-12-26: falsified. Guard made a no-op: "managing managers" 15 examples,
+  5 failures (the refusals). Permission check narrowed to `self.manager?(updater)`:
+  2 failures (the site admin and parent-manager controls). Restored: 0 failures.
+- 2026-12-27: UI. `tests/unit/components/new-user-manager-option-test.js`: 5 pass.
+  With `new-user.js` reverted: 4 fail. eslint and ember-template-lint: no errors.
+  The People page conditions (`organization/people.hbs`) have no automated test;
+  the PR asks for a click-test.
+
+## Results
+
+| Change | Test |
+| --- | --- |
+| Making someone a full manager, or removing one, takes `manage` | "only managers change managers" in `spec/controllers/api/organizations_controller_spec.rb` |
+| New User offers Full Manager only to managers, and starts others on Management Assistant | `app/frontend/tests/unit/components/new-user-manager-option-test.js` |
+| People page shows Add Manager, and Remove on a manager's row, only to managers | click-test (no automated test) |
