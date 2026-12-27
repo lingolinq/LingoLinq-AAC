@@ -256,7 +256,8 @@ register-shaped findings with `status: "open"`.
 
 Prompt each with: the `auditedSha`, the whole scan scope from its skill (the diff in a light
 run), its Step 1b results and documents if any are named for it, each with the item the live-read
-table says it answers, and
+table says it answers, the instruction to read "How people really use it" and "How likely is it?"
+under `## Code Review Rules` in `AGENTS.md` at the `auditedSha` before rating anything, and
 "cross-check the register at `<R>/audit-reports/FINDINGS.json` first (write the absolute path from
 Step 0 into the prompt; never the copy in this repo); reference an existing `id` rather than
 duplicating. Return the run receipt your checklist requires and the coverage block your agent
@@ -399,7 +400,7 @@ verdict in the finding's `notes` as `adversary: confirmed|refuted|uncertain` wit
 that meets Step 7b's rules, because `notes` are public once pushed. Keep the adversary's full
 reasoning in the private run record.
 Also ask the adversary whether the finding's severity fits the `Current stage:` line in `AGENTS.md`
-(Code Review Rules), and which severity it would give at that stage. Record that answer in the
+(Code Review Rules) and its "How likely is it?" test, and which severity it would give. Record that answer in the
 private run record and in the Step 6 report only. It is a recommendation: nothing is downgraded
 automatically, and only Scot changes a severity.
 - Adversary refutes with high confidence: annotate; recommend Scot drop or downgrade (do NOT
