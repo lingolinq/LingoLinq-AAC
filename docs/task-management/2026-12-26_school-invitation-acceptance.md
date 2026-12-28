@@ -27,3 +27,24 @@ Use the same account-only check for named pending replies. Applying that check i
 - Six frontend unit cases passed. Two dashboard rendering tests in Chromium with simulated responses checked approval, decline, advancing to the next invitation and a visible failure that preserves the request. The production build, JavaScript check and template check passed.
 
 The PR description records full results, baseline differences and remaining review. Earlier reviews apply to the commits listed there. A rollback must account for stored reservations before returning to a server that cannot answer them.
+
+## Review round 2 and the school-options fix (2026-12-27 to 2026-12-28)
+
+- `/review-pr` (senior developer, round 2) on `REVIEWED=range origin/develop (6742cb401a27a0bb5ae3efdef920d6b068f0bff9) ... origin/fix/scot-org-seat-claim-approval-2cae0054 (25f15dbe106c5560b9cb05c5075310776173e2b3)`,
+  focused on dcccda511, 13fdab5b7 and d44f3e39e: approve with follow-ups, nothing to fix before
+  merge. Its focused run: 103 examples, 0 failures.
+- Its Medium item, CONFIRMED at app/models/organization.rb:138 and 446 and
+  app/controllers/api/users_controller.rb:546-574: `apply_seat_options` ran after the acceptance
+  was saved, and `add_extras_to_user` raises "no extras available" (organization.rb:1566) when the
+  school has used its extras since inviting. `respond_to_organization` rescues only
+  `InvalidInvitation`, so the family saw an error after accepting, and a retry failed because the
+  offer was already consumed.
+- Fix: each school option is applied on its own after acceptance; one that can't be applied is
+  recorded on the account's subscription log (`org seat option failed`) instead of failing the
+  reply, and the home board copy still runs when extras fail. Red specs in
+  `spec/controllers/api/organization_invitation_seat_options_spec.rb` (held seat and link-only):
+  2 examples, 2 failures before, 0 after; with the old method restored, 2 failures.
+- The 50 spec files that name `claim_user`, `add_user(`, `update_subscription_organization`,
+  `approve-org`, `License.create`, `respond_to_organization`, `seat_offer` or `add_extras_to_user`,
+  plus `gift_purchase_spec`: 4143 examples, 0 failures, 22 pending.
+- The adversarial pass has not been re-run on d44f3e39e; that is the responsible developer's call.
