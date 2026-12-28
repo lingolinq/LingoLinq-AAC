@@ -207,7 +207,15 @@ follow-up issue (Scot, 2026-11-13).
 
 Current stage: beta; adults only (18+); testers are former CoughDrop professionals using fake test communicators; no shared devices until about 2027-01-01.
 
-Change that one line when the stage changes (for example when the first district or
+How people really use it (from Scot; use this to judge who would set a problem off):
+
+- One person at an organization usually handles its licenses, managers and assistants. Two
+  people changing the same account at the same moment is not a practical concern.
+- Anything not listed here is unknown. Don't guess: see "Your call" below.
+
+Agents may propose a line for that list, but only Scot's own answer goes on it.
+
+Change the stage line when the stage changes (for example when the first district or
 clinic brings real student or patient accounts). Anyone on the team may propose a change, in a PR that
 changes nothing else, and it merges only with approval from a senior dev (Scot, Traci or
 Melissa) who did not write it. An agent may draft that PR but never approves or merges it. Reviewers judge against the copy on the PR's base branch, and a
@@ -254,6 +262,41 @@ Only these may be Critical or High (P0 or P1 on the Codex connector):
   including `before_save` and `after_save` callbacks, instead of after commit
   (`after_commit`, `after_all_transactions_commit` or a background job). It holds the
   account row locked, so the person's own saves time out (#1542, #1544).
+
+### How likely is it?
+
+Rate by how likely it is at the current stage times how bad it is. A bad outcome with no path
+a current user can reach is Low, however bad it would be.
+
+**Rare timing and rare cases (Scot, 2026-12-27).** Being possible is not enough for Critical or
+High (P0 or P1). For a finding that depends on timing, a retry, or an unusual combination of
+events, answer four questions in the finding:
+1. Who sets it off, and what are they doing?
+2. What ordinary steps get there?
+3. How wide is the window: an instant, seconds, or a state that lasts?
+4. What is left afterward, and can someone put it right with a normal action?
+
+It can be Critical or High only if one of these is true, with the code cited:
+- One person can hit it in ordinary use: a double click, a slow or dropped connection, a second
+  tab or device, or a sync or retry the code really runs today.
+- It does harm a normal action can't undo: data lost or mixed between accounts, or personal data
+  exposed.
+- Someone can set it off on purpose to get access they shouldn't have.
+
+If it needs two people to act on the same record at the same moment and a normal action fixes the
+result, it is Low: one line, no issue draft. This holds for the safeguards above too. For a retry
+or background job, cite the line that sets it off today; if there isn't one, drop the finding.
+Don't guess at percentages. If you can't see enough code to answer, name the open question and
+rate it Medium at most.
+
+**Your call: ask instead of rating.** When a finding is real in the code but its rating depends on
+how people behave, and "How people really use it" above doesn't answer it, list it under "Your call" with no
+Critical or High rating: what would have to happen, what goes wrong, and one question Scot can
+answer yes or no. At most 3 per review. Once Scot answers, propose adding the answer to that list.
+This never covers a path where someone sees another person's data or gets access they shouldn't
+have, by ordinary steps or on purpose: show the steps and rate it normally, and if the steps can't
+be shown it isn't a finding.
+In an `/audit-run`, record a "Your call" finding at Medium at most, with the question in `notes`.
 
 ### Follow-up (never blocks; rate Medium or Low, never P0 or P1)
 
