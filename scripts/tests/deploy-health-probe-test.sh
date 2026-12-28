@@ -102,6 +102,9 @@ has "$tmp/deploy" '--vpc-egress all-traffic' && has "$tmp/deploy" '--network tes
 has "$tmp/deploy" 'PROBE_URL=https://candidate---web.example.com/api/v1/health'; check "it probes the candidate's own address, not the main one" $?
 [ -s "$tmp/deploy" ] && ! grep -q -e '--set-secrets' -e '--set-cloudsql-instances' "$tmp/deploy"; check "the probe job gets no secrets and no database" $?
 [ -s "$tmp/deploy" ] && has "$tmp/deploy" '--max-retries 0'; check "a failed probe is not retried by the job" $?
+has "$tmp/deploy" '--command bin/deploy-health-probe '; check "the probe job runs the probe script" $?
+grep 'run jobs execute lingolinq-probe-dev ' "$tmp/log" > "$tmp/execute"
+grep -qE -- ' --wait( |$)' "$tmp/execute"; check "the gate waits for the probe to finish (without --wait, gcloud succeeds once it has started)" $?
 ! tag_removed; check "a pass leaves the tag for the traffic step to remove" $?
 run_step STUB_JOB_EXECUTE_RC=1
 [ "$rc" -ne 0 ] && tag_removed; check "an unhealthy candidate fails the gate and loses its public tag" $?

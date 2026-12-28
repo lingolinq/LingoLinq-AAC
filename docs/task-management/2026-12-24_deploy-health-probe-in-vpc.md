@@ -48,6 +48,11 @@ change: 7 passed, 12 failed, including the case where the runner cannot reach ru
 passed, plus a later case for the executable bit, which git had recorded as off here (20 in all). Five deliberate breaks each turned it red: egress back to `private-ranges-only`, the probe
 result ignored, secrets mounted on the job, the main address probed, and one 200 accepted.
 
+Added 2026-12-28 after the dual review: the job must run `bin/deploy-health-probe`, and the execute call
+must carry `--wait`. Without `--wait`, gcloud succeeds once the job has started, so the gate would pass
+before the probe finished. 22 passed; removing `--wait`, using `--async`, or changing the command each
+turned it red.
+
 ## Not verified
 
 No live run. The first real one is the dev deploy after this merges to `develop`.
