@@ -90,6 +90,7 @@ module OfflineShell
     # The landing page's photos are left out: they are large and not part of the signed-in app.
     '/images/badge-in-progress.svg',
     '/images/classroom.png',
+    '/images/scenes/demo-zoo.webp',
     '/images/communicators.png',
     '/images/cursor.png',
     '/images/door.png',

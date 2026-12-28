@@ -63,7 +63,7 @@
           </button>
           <ul class="dropdown-menu" style='max-height: 190px; overflow: auto;'>
             {{#if this.extra_users.loading}}
-              <li><a href="#">{{t "Loading Users..." key="loading_users"}}</a></li>
+              <li><a href="#" {{on "click" this.stopHashLink}}>{{t "Loading Users..." key="loading_users"}}</a></li>
             {{else if this.exta_users.errors}}
               <li><a href="#">{{t "Error Loading Users" key="error_loading_users"}}</a></li>
             {{else}}

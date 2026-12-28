@@ -1,0 +1,54 @@
+#!/bin/bash
+# SessionStart hook for Claude Code cloud sessions.
+#
+# The cloud environment's setup script installs Ruby, gems, node_modules and the test
+# database, and its result is cached. A session started from that cache skips the script,
+# so what the script did to the RUNNING container is gone: PostgreSQL and Redis are
+# stopped, and /etc/hosts has lost its "localhost." line. This hook puts those three back.
+# It installs nothing and touches no repository file.
+#
+# Runs only in a cloud session (CLAUDE_CODE_REMOTE=true); a local checkout is left alone.
+# Each step is skipped when already done, so start, resume, clear and compact are all safe.
+set -uo pipefail
+
+if [ "${CLAUDE_CODE_REMOTE:-}" != 'true' ]; then
+  exit 0
+fi
+
+problems=0
+note() { echo "session-start: $1" >&2; }
+
+# spec/config/outside_services_spec.rb resolves "localhost." with the real resolver, and
+# this container's DNS does not answer it.
+if ! grep -q 'localhost\.' /etc/hosts 2>/dev/null; then
+  echo '127.0.0.1 localhost.' >> /etc/hosts 2>/dev/null || { note 'could not add localhost. to /etc/hosts'; problems=1; }
+fi
+
+start_service() {
+  local name=$1
+  if ! command -v service >/dev/null 2>&1; then
+    note "no service command; $name not started"; problems=1; return
+  fi
+  if service "$name" status >/dev/null 2>&1; then
+    return
+  fi
+  service "$name" start >/dev/null 2>&1 || { note "$name did not start"; problems=1; }
+}
+
+start_service postgresql
+start_service redis-server
+
+# Wait until PostgreSQL accepts connections, so the first command of the session can use it.
+if command -v pg_isready >/dev/null 2>&1; then
+  for _ in $(seq 1 20); do
+    pg_isready -q -h localhost && break
+    sleep 0.5
+  done
+  pg_isready -q -h localhost || { note 'PostgreSQL is not accepting connections on localhost'; problems=1; }
+fi
+
+if [ "$problems" -ne 0 ]; then
+  note 'the test services are not all ready; RSpec will fail until they are'
+fi
+# Never block the session: a missing service is reported above, not fatal.
+exit 0
