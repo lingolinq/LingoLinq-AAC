@@ -43,11 +43,15 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
   4. SAML start storing `popout_id` (the SAML start example red).
 - The spec gives each example its own Rack::Attack store: the sign-in paths share a 10-per-3-seconds limit whose counts
   live outside the Redis namespaces cleared between examples, and one run got a 429 without it.
-- Existing examples that encode the old behaviour (need Traci's Rule 14 approval): `session_controller_spec.rb:1616`
-  (SAML start stores `popout_id`), `:2112` (SAML consume pop-out page), `:2716-2765` (the four `token_wait` examples).
-- `.eslint-todo`: removing lines from `login-form.js` moves 19 grandfathered findings to new line numbers (the gate's
-  fingerprint includes the line); per-rule counts in every changed file are the same before and after. Updating the
-  baseline needs Traci's approval.
+- Existing examples that encoded the old behaviour, changed with Traci's Rule 14 approval (2026-12-28, specification
+  changed): `session_controller_spec.rb:1616` now expects SAML start not to store `popout_id`; `:2112` now expects the
+  normal redirect and no `token_popout_a1b2` (red with the old branch put back, green without); the four `token_wait`
+  examples are removed with the endpoint. Session, write-freeze, compression and new specs: 253 examples, only the
+  local-only `:80` failure.
+- `.eslint-todo`, approved by Traci (2026-12-28): removing lines from `login-form.js` moved its 19 grandfathered
+  findings to new lines (the gate's fingerprint includes the line). Only those 19 rows replaced, in place; same rules
+  and messages. Locally the gate still reports 18 `lingolinq/no-orphaned-action` findings in files this PR does not
+  touch, identical with and without the frontend change: the worktree's lint plugin reads the main checkout.
 - Local only: `session_controller_spec.rb:80` fails here and on unchanged develop (no built `vendor.css` in a new
   worktree).
 
