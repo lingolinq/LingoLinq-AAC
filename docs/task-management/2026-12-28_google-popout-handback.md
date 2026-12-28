@@ -1,0 +1,35 @@
+# #1644 section 1: remove the pop-out sign-in hand-back (2026-12-28)
+
+Branch `traci/security/google-popout-handback`, from develop 23a440a3e. Advisory GHSA-37gc-v2h9-89qq.
+
+## Diagnosis (CONFIRMED, checked at develop 0c16ed9b1; the files below are unchanged at 23a440a3e)
+
+Google sign-in and SAML sign-in each have a "pop-out" hand-back for the installed app. The starter picks a name
+(`popout_id`). When the sign-in finishes, the server stores the user and device under that name for 30 minutes,
+and `POST /wait/token` gives the token to anyone who sends the name. Nothing ties collection to the browser or app
+that finished the sign-in, so whoever chose the name can collect. With a crafted link, that is the attacker.
+
+- Google start copies `popout_id` into the OAuth state: `session_controller.rb:770`.
+- Google callback writes `token_popout_<id>`: `session_controller.rb:1285-1293`, then redirects to
+  `/login?google_popout=<id>` (`:1091-1092`).
+- SAML start copies it: `session_controller.rb:358`; SAML consume writes the same key: `:462-466`.
+- Collection, no authentication: `token_wait`, `session_controller.rb:512-527`, route `config/routes.rb:97`.
+- Only the installed app sends `popout_id` (`login-form.js:263`, `:273-276`; `register.js:608`). In a browser,
+  Google and SAML use the normal one-time-token redirect (`session_controller.rb:1296-1299`, `:472-481`).
+- An `:app` device token lasts 5 years (`device.rb:31-33`), and Google start accepts `app=true` from a plain link.
+- Not usable today: Google refuses every sign-in on all three sites (`redirect_uri_mismatch`), and no app build
+  has shipped. Fixing the Google client setting (section 3) would make it usable, so this ships first.
+
+## Decisions
+
+- Remove both hand-backs (Google 1A, SAML 1B(i)). Scot (2026-12-28): schools will use SAML, so keep a working SAML
+  path. Web SAML is untouched; SAML in the installed app returns with the app hand-back in section 2.
+- Google start ignores `app` until section 2 lands.
+- Browser binding (1C) is a later PR. No device revocation (no use found in the logs).
+
+## Work
+
+- [ ] Red tests
+- [ ] Fix
+- [ ] Mutation check
+- [ ] Reviews
