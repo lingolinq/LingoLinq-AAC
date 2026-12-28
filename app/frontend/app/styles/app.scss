@@ -87512,7 +87512,7 @@ blockquote small {
      tab pill that now sits at the bottom edge. */
   border-radius: 20px 20px 0 0;
   border-top: 0;
-  padding: 1rem 1.5rem 5.5rem;
+  padding: 1rem var(--beta-feedback-panel-pad-x, 1.5rem) 5.5rem;
 }
 .beta-feedback-drawer--speak.beta-feedback-drawer--hidden {
   /* Tuck below the viewport instead of above. */
@@ -87554,7 +87554,9 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   border-top: var(--safe-top) solid #fff; /* the status bar; a border, so content scrolls away below it */
   background: #fff;
   box-shadow: 0 24px 70px rgba($brand-blue-black, 0.22), 0 8px 28px rgba($brand-blue-black, 0.12);
-  padding: 1rem 1.5rem;
+  /* The side padding is a variable: the header and the actions band reach across it to the panel's edges. */
+  --beta-feedback-panel-pad-x: 1.5rem;
+  padding: 1rem var(--beta-feedback-panel-pad-x, 1.5rem);
 }
 .beta-feedback-drawer--hidden {
   transform: translateY(calc(-100% - 18px));
@@ -88076,11 +88078,11 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 }
 
 /* Action row: Hide/Cancel and Send, in the footer band every other dialog has (.modal .md-modal-footer:
-   brand gradient, hairline above), reaching the panel's edges across its 1rem 1.5rem padding
-   (.beta-feedback-drawer__panel). */
+   brand gradient, hairline above), reaching the panel's edges across its padding (1rem top and bottom; the sides are
+   --beta-feedback-panel-pad-x on .beta-feedback-drawer__panel, 1rem at 720px and below). */
 .beta-feedback-drawer .la-contact-form__actions {
-  margin: 0.25rem -1.5rem -1rem;
-  padding: 12px 1.5rem;
+  margin: 0.25rem calc(-1 * var(--beta-feedback-panel-pad-x, 1.5rem)) -1rem;
+  padding: 12px var(--beta-feedback-panel-pad-x, 1.5rem);
   border-top: 1px solid rgba($la-navy, 0.08);
   background: linear-gradient(135deg, rgba($brand-verdigris, 0.08), rgba($brand-dusty-denim, 0.08), rgba(123, 107, 173, 0.05)), $surface-100;
   gap: 12px;
@@ -88122,15 +88124,15 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: flex;
   align-items: center;
   min-height: 60px; /* the 44px close button (.beta-feedback-panel__close) and 8px above and below it */
-  padding: 8px 76px 8px 1.5rem; /* the right side clears that button and its 16px inset */
+  padding: 8px 76px 8px var(--beta-feedback-panel-pad-x, 1.5rem); /* the right side clears that button and its 16px inset */
   border-bottom: 1px solid rgba($la-navy, 0.08);
   background: linear-gradient(135deg, rgba($brand-verdigris, 0.08), rgba($brand-dusty-denim, 0.08), rgba(123, 107, 173, 0.05)), $surface-100;
   text-align: left;
 }
-/* In the drawer the header reaches the panel's edges, across its 1rem 1.5rem padding
-   (.beta-feedback-drawer__panel). The modal wrapper has no such padding, so it keeps it in place. */
+/* In the drawer the header reaches the panel's edges, across its padding (the sides are
+   --beta-feedback-panel-pad-x on .beta-feedback-drawer__panel). The modal wrapper has no such padding, so it keeps it in place. */
 .beta-feedback-drawer .beta-feedback-panel__header {
-  margin: -1rem -1.5rem 0.75rem;
+  margin: -1rem calc(-1 * var(--beta-feedback-panel-pad-x, 1.5rem)) 0.75rem;
 }
 .beta-feedback-panel--drawer .beta-feedback-panel__hero {
   display: flex;
@@ -88429,12 +88431,13 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   .beta-feedback-drawer__panel {
     width: calc(100vw - 16px);
     max-height: calc(100vh - 78px);
-    padding: 1rem;
+    --beta-feedback-panel-pad-x: 1rem;
+    padding: 1rem var(--beta-feedback-panel-pad-x, 1.5rem);
   }
   /* Re-assert the bottom-drawer panel padding (tab clearance) in speak mode —
      the generic <=720 panel rule above resets padding to 1rem. */
   .beta-feedback-drawer--speak .beta-feedback-drawer__panel {
-    padding: 1rem 1rem 5rem;
+    padding: 1rem var(--beta-feedback-panel-pad-x, 1.5rem) 5rem;
   }
 }
 

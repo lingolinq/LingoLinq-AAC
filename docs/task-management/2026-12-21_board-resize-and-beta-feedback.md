@@ -214,3 +214,20 @@ beta feedback 48/48, modal close 12/12, support 93/96 (3 skipped, untouched file
 - Other locales still say "Frustrating" (key unchanged).
 - A stray duplicate `git stash` entry in this worktree (identical to the working changes when made); drop it with
   `git stash drop`.
+
+## Review of Part 3 (2026-12-28)
+
+`/review-pr` senior-dev pass, `REVIEWED=PR lingolinq/LingoLinq-AAC#1637 at 5204b3a673c29b883d4561e86651f3b91908ad8e`
+(PII preflight exit 0). Verdict: approve with follow-ups. A Codex connector review was requested on the PR. Each
+finding was then checked against the code and the running app before acting on it:
+
+| Finding | Verdict | Action |
+|---|---|---|
+| Drawer scrolls 5px sideways at 720px and below (Medium) | CONFIRMED, introduced by Part 3. The 720px rule sets the panel's padding to `1rem`; the header and actions bands reached out by `1.5rem`. Reached on a phone through the menu's "Beta feedback" item: `scrollWidth` 379 vs `clientWidth` 374 at 390px, and the icon chip and Hide clipped when scrolled. | Fixed: the side padding is `--beta-feedback-panel-pad-x` on `.beta-feedback-drawer__panel` (1.5rem, 1rem at 720px and below), and the bands reach out by the same variable. |
+| `aria-checked` on the native checkbox drawn as a switch (Low) | Real deviation from ARIA in HTML, but not reachable: one property drives both `checked` and `aria-checked`, the input is never disabled, and nothing reads the attribute. | Recorded, not changed. |
+| Other locales still say "Frustrating" (Low) | Refuted as a defect of this PR: each locale keeps the source text after `[[` (`Frustrante [[ Frustrating`), so the translation tooling sees the 13 entries are stale. | None. |
+
+After the fix, measured on `ember serve` at 320, 390, 720, 721 and 1366px, normal and Speak Mode drawers: no
+sideways scroll, both bands meet the panel's edges exactly, the icon lines up with the form and Send with its right
+edge. Vertical sizes are unchanged (only the side padding is a variable; 320px and Speak Mode at 1366x657 scrolled
+before too).
