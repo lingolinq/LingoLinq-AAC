@@ -25,8 +25,10 @@ Branch `traci/security/nokogiri-1-19-8`, from develop 268bb0e1c. Found while che
 
 Release notes for v1.19.8 (2026-12-23): security fixes only. New errors are raised only on pathological input (HTML5
 clone memory over 32 MiB plus 128 bytes per input byte; an XSLT transform that stops with no result; inserting a node
-beside an `XML::Attr`). `app/` and `lib/` Ruby code has no direct `HTML5`, `DocumentFragment` or XInclude call; nokogiri
-reaches us through loofah, rails-html-sanitizer and the SVG sanitizer.
+beside an `XML::Attr`). `app/` and `lib/` Ruby code has no `HTML5`, `DocumentFragment`, XInclude or XSLT call. Direct callers:
+`lib/svg_sanitizer.rb:188` (`Nokogiri::XML` parse) and `app/controllers/session_controller.rb:270-292` (SAML metadata,
+built with `<<` and `prepend_child` on element nodes, not beside an attribute); nokogiri also reaches us through
+loofah and rails-html-sanitizer.
 
 ## Verification
 
@@ -35,4 +37,5 @@ reaches us through loofah, rails-html-sanitizer and the SVG sanitizer.
 - `bundle exec rspec spec/lib/svg_sanitizer_spec.rb spec/models/concerns/processable_spec.rb
   spec/models/contact_message_spec.rb spec/models/user_goal_spec.rb spec/models/organization_unit_spec.rb
   spec/models/button_image_spec.rb`: 305 examples, 0 failures, 5 pending (skips defined in those files).
+- `bundle exec rspec spec/controllers/session_controller_spec.rb -e saml`: 69 examples, 0 failures.
 - The full suite runs in CI.
