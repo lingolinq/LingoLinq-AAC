@@ -1772,7 +1772,7 @@
                 {{/if}}
               {{else}}
                 <p class="form-control-static" style="margin-bottom: 8px;"><em>{{t "Many eye trackers will work in %app_name% using cursor control mode or using a built-in integrate (EyeX, Eyegaze Edge). If no native trackers are available then a lower-quality camera-based eye tracker can be used." key='supported_eye_trackers'}}</em></p>
-                {{#unless this.native_eyegaze_capable}}
+                {{#unless (or this.native_eyegaze_capable this.in_ios_app)}}
                   <p class='form-control-static' style="margin-top: 0;">
                     <em>{{t "Integrated eye trackers will only work in the" key='eyegaze_windows_only_1'}}
                     <LinkTo @route="download">{{t "Windows app" key='windows_app'}}</LinkTo>.
@@ -1963,7 +1963,7 @@
       </div>
       <div class="form-group" style="margin-top: -15px;">
         <div class="col-sm-6 col-sm-offset-3">
-          {{#if this.ios_app}}
+          {{#if this.in_ios_app}}
             <p class='text-info'>{{t "NOTE: There is a bug in Apple's speech engine which can cause some system voices not to work. If this is happening for you, try using a Premium Voice or selecting \"System Default Voice\" to get around the problem." key='apple_tts_bug'}}</p>
           {{/if}}
         </div>
@@ -2002,7 +2002,7 @@
                 <button type="button" class='btn btn-default' {{on "click" (this.ctrlAction "premium_voices")}} style="white-space: nowrap;">{{t "Premium Voices" key='premium_voices'}}</button>
               {{/if}}
             </div>
-            {{#if this.ios_app}}
+            {{#if this.in_ios_app}}
               <p class='form-control-static' style='margin-top: 8px;'><em>{{t "Some system voices may not work due to an Apple speech engine issue. Try a Premium Voice or \"System Default Voice\" if needed." key='apple_tts_bug'}}</em></p>
             {{/if}}
           </div>
