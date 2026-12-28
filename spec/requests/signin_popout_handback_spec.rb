@@ -4,6 +4,17 @@ require 'spec_helper'
 # sign-in under a name the starter chose (`popout_id`) and gave it to anyone who sent that name to /wait/token, so
 # whoever started the sign-in could collect another person's token (GHSA-37gc-v2h9-89qq, #1644 section 1).
 describe 'sign-in pop-out hand-back', type: :request do
+  # The sign-in paths share a 10-per-3-seconds limit (config/initializers/throttling.rb) whose counts live in Redis
+  # outside the namespaces cleared between examples, so give each example its own count, as
+  # spec/requests/response_compression_spec.rb does.
+  around(:each) do |example|
+    real_store = Rack::Attack.cache.store
+    Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+    example.run
+  ensure
+    Rack::Attack.cache.store = real_store
+  end
+
   def popout_keys
     RedisInit.default.keys('token_popout_*')
   end
