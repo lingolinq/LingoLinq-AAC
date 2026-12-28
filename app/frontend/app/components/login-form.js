@@ -38,7 +38,6 @@ export default Component.extend({
     var params = new URLSearchParams(window.location.search || '');
     var googleLink = params.get('google_link');
     var googleError = params.get('google_error');
-    var googlePopout = params.get('google_popout');
     var coppaRevoked = params.get('coppa_revoked');
     var coppaDeclined = params.get('coppa_declined');
     if(!googleLink) {
@@ -50,9 +49,6 @@ export default Component.extend({
     if(googleError && !this.get('google_error')) {
       this.set('google_error', googleError);
       this.set('login_error', this.googleAuthErrorMessage(googleError));
-    }
-    if(googlePopout && !this.get('google_popout_id')) {
-      this.set('google_popout_id', googlePopout);
     }
     if(coppaRevoked && !this.get('login_error')) {
       this.set('coppa_awaiting_parent', false);
@@ -118,18 +114,6 @@ export default Component.extend({
     this.ensureGoogleLinkLoaded();
     if(this.get('google_error') && !this.get('login_error')) {
       this.set('login_error', this.googleAuthErrorMessage(this.get('google_error')));
-    }
-    if(this.get('google_popout_id')) {
-      var popoutId = this.get('google_popout_id');
-      this.session.wait_for_token(popoutId).then(function(res) {
-        if (!_this.isDestroyed && !_this.isDestroying) {
-          _this.handle_auth(res);
-        }
-      }, function() {
-        if (!_this.isDestroyed && !_this.isDestroying) {
-          _this.set('login_error', i18n.t('token_not_retrieved', "Authorization never completed, please try again"));
-        }
-      });
     }
     if(token) {
       this.set('client_id', 'browser');
@@ -259,9 +243,6 @@ export default Component.extend({
     var url = '/auth/google/start?flow=' + encodeURIComponent(flow || 'login');
     url = url + '&device_id=' + encodeURIComponent(capabilities.device_id());
     url = url + '&return_origin=' + encodeURIComponent(window.location.origin);
-    if(capabilities.installed_app) {
-      url = url + '&app=true&popout_id=' + encodeURIComponent((new Date()).getTime() + 'T' + Math.round(Math.random() * 999999));
-    }
     return url;
   },
   redirect_login: function(url) {
@@ -271,18 +252,13 @@ export default Component.extend({
       url = url + "&device_id=" + capabilities.device_id();
     }
     if(capabilities.installed_app) {
-      var popout_id = (new Date()).getTime() + "T" + Math.round(Math.random() * 999999);
-      url = url + "&popout_id=" + popout_id;
-      _this.session.wait_for_token(popout_id).then(function(res) {
-        _this.handle_auth(res);
-      }, function(err) {
-        _this.set('login_followup', false);
-        _this.set('login_single_assertion', false);
-        _this.appState.set('logging_in', false);
-        _this.set('logging_in', false);
-        _this.set('logged_in', false);
-        _this.set('login_error', i18n.t('token_not_retrieved', "Authorization never completed, please try again"));
-      });
+      // The sign-in finishes in the system browser; the app has no way to receive it until the installed-app
+      // hand-back is built (#1198), so leave the form usable rather than waiting.
+      _this.set('login_followup', false);
+      _this.set('login_single_assertion', false);
+      _this.appState.set('logging_in', false);
+      _this.set('logging_in', false);
+      _this.set('logged_in', false);
       window.open(url, '_blank');
     } else {
       window.location.assign(url);
