@@ -19,3 +19,13 @@ reference only; the wizard will not be revived in its original form.
   still says to check with Traci before deleting.
 
 ## Progress
+- Edited the route comment in place: "so the flow can be revived or reworked later" is now "for REFERENCE ONLY ...
+  see the note at the end of this file", in the same number of lines. The details went in a note at the end of the
+  file. Reason: `.eslint-todo` pins the file's existing `ember/no-runloop` finding to line 73, and a first draft that
+  added 9 lines above it moved it to line 82, which `npm run lint:js:ci` reported as new. Changing the baseline needs
+  Traci's approval, so the edit was made line-neutral above line 73 instead.
+- Same comment: `controllers/application.js:1794` was stale (the code is now at 1884), so it now names `setup_go`.
+- `lint:js:ci` in the worktree: no finding in `routes/setup.js`; the 18 "new" findings are `no-orphaned-action`
+  warnings in untouched files (the known worktree false positive).
+- Claims checked: `templates/setup.hbs:67` passes `setup=this`; `controllers/setup.js:803` sets `this.ctrlAction`
+  in init; `setup/board_category.hbs:40` already uses `this.setup.ctrlAction`.
