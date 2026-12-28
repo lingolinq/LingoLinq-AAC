@@ -738,8 +738,9 @@ class SessionController < ApplicationController
     config = {
       'flow' => flow,
       'device_id' => params['device_id'] || request.headers['X-Device-Id'] || 'default',
-      # Not from params: a plain link could otherwise make a five-year app device in a web browser. The installed
-      # app's Google sign-in needs its own hand-back first (#1198).
+      # Not from params: a plain link could otherwise give a web browser an installed-app device, kept signed in
+      # through 14 months idle instead of 12 hours (device.rb inactivity_timeout). The installed app's Google
+      # sign-in needs its own hand-back first (#1198).
       'app' => false
     }
     return_origin = params['return_origin'].to_s.strip

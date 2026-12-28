@@ -75,7 +75,7 @@ describe 'sign-in pop-out hand-back', type: :request do
       end
     end
 
-    it 'does not make a five-year app device from a plain link with app=true' do
+    it 'does not make a long-idle app device from a plain link with app=true' do
       user = linked_user('popout_app_link_user', 'google-sub-popout-app')
       get '/auth/google/start', params: { flow: 'login', popout_id: 'from-a-link', app: 'true' }
       state = state_from_start
@@ -84,7 +84,8 @@ describe 'sign-in pop-out hand-back', type: :request do
       expect(popout_keys).to eq([])
 
       device = user.reload.devices.last
-      expect(device.token_type).not_to eq(:app)
+      expect(device.settings['long_token']).not_to eq(true)
+      expect(device.inactivity_timeout).to eq(12.hours.to_i)
 
       reset!
       expect_nothing_collectable('from-a-link')
