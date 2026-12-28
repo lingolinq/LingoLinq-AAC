@@ -16,11 +16,11 @@ export default Route.extend({
   //
   // The pages themselves are NOT deleted (decision confirmed 2026-08-15): the
   // wizard, controllers/setup.js, templates/setup.hbs and app/components/setup/**
-  // all stay on disk. Only the ACCESS POINTS are closed off, so the flow can be
-  // revived or reworked later without reconstructing it. Do not delete these files
-  // without checking with Traci first.
+  // all stay on disk, for REFERENCE ONLY: the wizard will not be revived in its
+  // original form (Traci, 2026-12-28); see the note at the end of this file. Do
+  // not delete these files without checking with Traci first.
   //
-  // A BLANKET block: as of 2026-08-15 no REACHABLE caller transitions here — controllers/application.js:1794 still does, but that is the retired wizard's own footer paging and is dead with the route. The two
+  // A BLANKET block: as of 2026-08-15 no REACHABLE caller transitions here — controllers/application.js `setup_go` still does, but that is the retired wizard's own footer paging and is dead with the route. The two
   // non-wizard modes this route also served are both closed off with it —
   //   • mode=layout   — the board symbol-layout editor. A distinct feature that
   //                     merely lives on this route; its only entry point
@@ -84,3 +84,12 @@ export default Route.extend({
 });
 
 import { same_person } from '../utils/backend_user_id';
+
+// REFERENCE ONLY (Traci, 2026-12-28). The wizard's pages are kept as a reference for
+// any new onboarding work, not as a flow to switch back on, so they are not
+// maintained. Known breakage if a step is ever rendered again: seven steps
+// (components/setup/access, board_category, voice, done, extra-done, logging,
+// supervisors) call `this.ctrlAction` in their templates, but their components define
+// none. templates/setup.hbs passes the controller in as `setup`, so the working name is
+// `this.setup.ctrlAction` (set in controllers/setup.js init), which some other buttons
+// in setup/board_category already use. Never rendered or tested since the route closed.
