@@ -219,6 +219,8 @@ class ApplicationController < ActionController::Base
             attached_ids = Organization.attached_orgs(@linked_user).select{|o| ['user', 'supervisor'].include?(o['type']) && !o['pending'] }.map{|o| o['id'] }
             masq_ok = ((managed_ids & attached_ids).length > 0) && 'store'
           end
+          # An org manager never acts as an admin (User#admin?), on the cached path too.
+          masq_ok = false if @linked_user.admin?
           if masq_ok
             if record_masquerade_audit!(operator: @api_user, target: @linked_user, branch: 'org_manager') != :ok
               api_error 503, {error: 'Audit log write failed; masquerade refused'}

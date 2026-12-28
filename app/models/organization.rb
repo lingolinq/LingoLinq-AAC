@@ -662,6 +662,16 @@ class Organization < ApplicationRecord
     end
   end
   
+  # Making someone a full manager, or removing a full manager, takes this
+  # organization's 'manage' permission (the add_permissions rules above);
+  # assistants hold only 'view' and 'edit'. A missing user fails as it always has.
+  def require_manage_for_manager_change(user_key, updater, making_manager)
+    user = User.find_by_path(user_key)
+    raise "invalid user, #{user_key}" unless user
+    return if !making_manager && !self.manager?(user)
+    raise "only managers can add or remove managers" unless self.allows?(updater, 'manage')
+  end
+
   def remove_manager(user_key)
     user = User.find_by_path(user_key)
     raise "invalid user, #{user_key}" unless user
@@ -2610,6 +2620,7 @@ class Organization < ApplicationRecord
         elsif action == 'add_premium_supervisor'
           self.add_supervisor(key, true, true)
         elsif action == 'add_assistant' || action == 'add_manager'
+          require_manage_for_manager_change(key, non_user_params['updater'], action == 'add_manager')
           self.add_manager(key, action == 'add_manager')
         elsif action == 'add_extras'
           self.add_extras_to_user(key)
@@ -2623,6 +2634,7 @@ class Organization < ApplicationRecord
         elsif action == 'remove_supervisor'
           self.remove_supervisor(key)
         elsif action == 'remove_assistant' || action == 'remove_manager'
+          require_manage_for_manager_change(key, non_user_params['updater'], false)
           self.remove_manager(key)
         elsif action == 'remove_extras'
           self.remove_extras_from_user(key)
