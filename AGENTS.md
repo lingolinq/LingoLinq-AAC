@@ -33,7 +33,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Keep your own error rate down** (`CLAUDE.md`, "Keeping your own error rate down"). Design
   from the current code, not from memory or a context summary; trace a reviewer's suggested
   fix before adopting it; label every claim you make to the user checked or unchecked, and
-  keep unchecked points as open questions; write a change to a reviewed plan into the task
+  keep unchecked points as open questions; fetch before reporting anything on GitHub; write
+  a change to a reviewed plan into the task
   log and leave whether it is reviewed again to `CLAUDE.md` Rule #0 item 12 and `/fix-proposal`
   section 3; redesign when reviews keep finding new, verified gaps in one mechanism you
   already patched; one purpose per shell command, and empty

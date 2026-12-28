@@ -125,8 +125,8 @@ everything else in this file.
 ## Keeping your own error rate down
 
 Working habits that make Rule #0 items 10, 12 and 13 hold in practice. Each one answers a
-real error in the #1212 sync-stall work (2026-12-19 to 2026-12-21; listed in the learnings
-entry "an agent's own errors on a long sync task"). None adds a review round.
+real error, most of them in the #1212 sync-stall work (2026-12-19 to 2026-12-21; listed in
+the learnings entry "an agent's own errors on a long sync task"). None adds a review round.
 
 1. **Design from the code, not from memory.** Before proposing a change to a flow, trace it
    in the current code (every time limit, branch, and place state is recorded), write that
@@ -142,7 +142,9 @@ entry "an agent's own errors on a long sync task"). None adds a review round.
    fix was passed on untraced and could not work.)
 3. **Label every claim you make to the user** as checked (`file:line`, or the command that
    showed it) or unchecked (item 10). An unchecked point goes into a plan only as an open
-   question, never as a fact a fix rests on. (A claim about two tests was half wrong.)
+   question, never as a fact a fix rests on. For anything on GitHub (a PR, CI, a branch),
+   fetch first; a local copy can be out of date. (A claim about two tests was half wrong; a
+   PR was reported conflicted from a stale local ref, 2026-12-28.)
 4. **Keep a reviewed plan honest, and redesign when gaps repeat.** When a plan changes
    after a review, write the change into the plan in the task log before writing code and
    say it is unreviewed (item 10); whether it gets another review follows item 12 and
