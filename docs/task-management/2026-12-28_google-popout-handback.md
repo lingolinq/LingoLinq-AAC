@@ -17,9 +17,11 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
 - Only the installed app sends `popout_id` (`login-form.js:263`, `:273-276`; `register.js:608`). In a browser,
   Google and SAML use the normal redirect with a 15-minute token (usable until it expires; it is not deleted on use) (`session_controller.rb:1296-1299`, `:472-481`).
 - Google start accepts `app=true` from a plain link, which sets `long_token`: 14 months idle instead of 12 hours
-  (`device.rb` `inactivity_timeout`). Every web device already has a 5-year absolute limit (`device.rb:25-33`).
-- Not usable today: Google refuses every sign-in on all three sites (`redirect_uri_mismatch`), and no app build
-  has shipped. Fixing the Google client setting (section 3) would make it usable, so this ships first.
+  (`device.rb` `inactivity_timeout`). A web Google sign-in device (`:unknown`) already has a 5-year absolute limit (`device.rb:25-33`).
+- The Google half is not usable today: Google refuses every sign-in on all three sites (`redirect_uri_mismatch`).
+  Fixing the Google client setting (section 3) would make it usable, so this ships first. The SAML half did not
+  depend on that setting; production has no real users yet, and its logs show no SAML sign-in started since
+  2026-07-29.
 
 ## Decisions
 
@@ -75,6 +77,10 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
   - Wording: the landing token is a 15-minute token that is not deleted on use, not one-time; the 5-year line above
     is corrected.
   - Scot's SAML question now also says that in the installed app the system browser ends up signed in.
+- Fix check (separate adversary agent, on 9d56a687a, asked for by Traci so the round 2 fix was reviewed before
+  push): the test change is correct and catches both URL-derived app signals. Wording fixes only: the 5-year line
+  (web Google devices, not every web device), the SAML half of "not usable today", the PR body's installed-app
+  sentence and Google entry-point row. After it: the new spec 6/6, three runs in a row, at 9d56a687a.
 
 ## Follow-ups (not in this PR)
 
