@@ -350,6 +350,46 @@ describe('RegisterController', 'controller:register', function() {
     expect(posted.openBlank).toEqual(false);
   });
 
+  it("sends the start code with Google register start", function() {
+    var controller = testOwner.lookup('controller:register');
+    controller.set('model', EmberObject.create({
+      preferences: { registration_type: 'communicator', locale: 'en' },
+      terms_agree: true,
+      start_code: ' 1101026 1417 726516 '
+    }));
+    controller.set('registrationStep', 'account');
+    controller.set('coppa_age_group', 'over_13');
+    controller.set('birth_month', '1');
+    controller.set('birth_year', '2000');
+    controller.set('appState', EmberObject.create({ feature_flags: { google_sso: true } }));
+    controller.set('persistence', { get: function(key) { return key === 'online'; } });
+    var posted = null;
+    controller._submitGoogleRegisterStart = function(fields) { posted = fields; };
+    controller.send('continue_with_google');
+
+    expect(posted.start_code).toEqual('1101026 1417 726516');
+  });
+
+  it("says why Google sign-up was refused", function() {
+    var controller = testOwner.lookup('controller:register');
+    controller.set('google_error', null);
+    expect(controller.get('googleStartErrorMessage')).toEqual(null);
+    controller.set('google_error', 'start_code');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Please re-check the start code");
+    controller.set('google_error', 'birthdate_required');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Please choose a birth month and year.");
+    controller.set('google_error', 'something_else');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Google sign-in failed. Please try again.");
+
+    // Continuing clears it.
+    controller.set('model', EmberObject.create({ preferences: {} }));
+    controller.send('select_registration_type', 'communicator');
+    controller.set('birth_month', '1');
+    controller.set('birth_year', ((new Date()).getFullYear() - 20).toString());
+    controller.send('continue_about');
+    expect(controller.get('googleStartErrorMessage')).toEqual(null);
+  });
+
   it("suggests a username from the Google address and checks it like a typed one", function() {
     var controller = testOwner.lookup('controller:register');
     var model = EmberObject.create({ preferences: {} });

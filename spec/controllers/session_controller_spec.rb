@@ -3253,6 +3253,76 @@ describe SessionController, :type => :controller do
       }
     end
 
+    # A start code on Google sign-up (it used to be dropped: google_start read none).
+    describe "with a start code" do
+      let(:start_org) { Organization.create }
+      let(:start_code) { Organization.activation_code(start_org, {'user_type' => 'communicator'}) }
+
+      def google_register_start(extra = {})
+        post :google_start, params: {
+          flow: 'register', device_id: 'dev1', return_origin: 'http://localhost:8184',
+          terms_agree: 'true',
+          birth_month: adult_google_birth['birth_month'], birth_year: adult_google_birth['birth_year']
+        }.merge(extra)
+      end
+
+      it "refuses an invalid start code before sending the person to Google" do
+        expect(GoogleOAuth).not_to receive(:store_state)
+        google_register_start(start_code: 'asdf')
+        expect(response).to redirect_to('http://localhost:8184/register?google_error=start_code')
+      end
+
+      it "refuses a disabled start code before sending the person to Google" do
+        code = start_code
+        Organization.remove_start_code(start_org, code)
+        expect(GoogleOAuth).not_to receive(:store_state)
+        google_register_start(start_code: code)
+        expect(response).to redirect_to('http://localhost:8184/register?google_error=start_code')
+      end
+
+      it "carries a valid start code through Google start" do
+        code = start_code
+        expect(GoogleOAuth).to receive(:store_state) do |_c, config|
+          expect(config['start_code']).to eq(code)
+        end
+        expect(GoogleOAuth).to receive(:authorization_url).and_return('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+        google_register_start(start_code: code)
+        expect(response).to redirect_to('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+      end
+
+      it "ignores a blank start code" do
+        expect(GoogleOAuth).to receive(:store_state) do |_c, config|
+          expect(config['start_code']).to eq(nil)
+        end
+        expect(GoogleOAuth).to receive(:authorization_url).and_return('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+        google_register_start(start_code: '  ')
+      end
+
+      it "keeps the start code on the signup link" do
+        link = controller.send(:google_link_config, google_profile, {'flow' => 'register', 'start_code' => 'abc123'}, [], 'signup_complete')
+        expect(link['start_code']).to eq('abc123')
+      end
+
+      it "attaches the new Google account to the start code's organization" do
+        code = start_code
+        link = {
+          'mode' => 'signup_complete', 'sub' => 'google-sub-start-code', 'email' => 'startcode@example.com',
+          'name' => 'Start Code', 'flow' => 'register', 'device_id' => 'dev1', 'app' => false,
+          'user_name' => 'google_start_code_user', 'registration_type' => 'communicator',
+          'terms_agree' => true, 'start_code' => code
+        }.merge(adult_google_birth)
+        allow(GoogleOAuth).to receive(:fetch_link).and_return(link)
+        allow(GoogleOAuth).to receive(:clear_link)
+        post :google_signup_complete, params: { nonce: 'start-code-nonce', terms_agree: 'true' }
+        assert_success_json
+        user = User.find_by(user_name: 'google_start_code_user')
+        expect(user).not_to eq(nil)
+        expect(start_org.reload.user?(user)).to eq(true)
+        # As on email signup: the organization's authorization covers it, not a self-signup consent.
+        expect(user.settings['ai_consent']).to eq(nil)
+      end
+    end
+
     it "takes the register country from the request when the form sends none" do
       request.headers['X-Client-Region'] = 'FR'
       expect(GoogleOAuth).to receive(:store_state) do |_code, config|

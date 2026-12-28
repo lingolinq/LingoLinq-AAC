@@ -9,9 +9,11 @@ import { setupTest } from '../../helpers';
 module('Unit | Route | register default registration type', function(hooks) {
   setupTest(hooks);
 
-  function setUp(owner, preferences) {
+  function setUp(owner, preferences, googleError) {
     var route = owner.lookup('route:register');
     var controller = owner.lookup('controller:register');
+    controller.set('google_error', googleError || null);
+    controller.set('start_code', false);
     route.set('appState', EmberObject.create({ domain_settings: { full_domain: true } }));
     var model = EmberObject.create({ preferences: preferences, reg_params: {} });
     route.setupController(controller, model);
@@ -30,5 +32,11 @@ module('Unit | Route | register default registration type', function(hooks) {
     assert.strictEqual(controller.get('model.preferences.registration_type'), 'teacher');
     assert.strictEqual(controller.get('registration_role'), 'supporter', 'role follows the type, so Create Account is not silently refused');
     assert.false(controller.get('roleIncomplete'));
+  });
+
+  test('a refused Google start code opens the start code field', function(assert) {
+    var controller = setUp(this.owner, {}, 'start_code');
+    assert.true(controller.get('start_code'));
+    assert.strictEqual(controller.get('registrationStep'), 'about');
   });
 });

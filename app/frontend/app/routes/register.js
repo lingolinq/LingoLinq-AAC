@@ -3,6 +3,7 @@ import LingoLinq from '../app';
 import progress_tracker from '../utils/progress_tracker';
 import { inject as service } from '@ember/service';
 import { AI_CONSENT_REGISTRATION_VERSION } from '../utils/article50_gate';
+import signupError from '../utils/signup_error';
 
 export default Route.extend({
   router: service(),
@@ -29,6 +30,10 @@ export default Route.extend({
     controller.set('parent_consent_email', '');
     if(model.get('reg_params.code') && model.get('reg_params.v')) {
       controller.start_code_lookup();
+    }
+    // Google start refused the start code: open the field so it can be fixed.
+    if(controller.get('google_error') === 'start_code') {
+      controller.set('start_code', true);
     }
     if(!model.get('preferences')) {
       model.set('preferences', {});
@@ -137,12 +142,7 @@ export default Route.extend({
           save_done();
         }
       }, function(err) {
-        controller.set('registering', {error: true});
-        if(err.errors && err.errors[0] == 'blocked email address') {
-          controller.set('registering', {error: {email_blocked: true}});
-        } else if(err.errors && err.errors[0] && err.errors[0].start_code_error) {
-          controller.set('registering', {error: {start_code: true}});
-        }
+        controller.set('registering', {error: signupError(err)});
       });
     }
   }

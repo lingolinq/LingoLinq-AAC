@@ -37115,6 +37115,17 @@ $la-sync-ready-tint: #e3f4f1;
 
 .register-error {
   margin-top: $aac-spacing-12;
+
+  /* At the top of step 1 (why Google sign-up was refused), above the fields. */
+  &.register-error--lead {
+    margin: 0 0 $aac-spacing-16;
+  }
+
+  /* "Edit start code" after the start-code error: inline, not a new line. */
+  .register-error__action {
+    display: inline;
+    margin: 0 0 0 $aac-spacing-4;
+  }
   padding: $aac-spacing-10 $aac-spacing-12;
   background: #fef2f2;
   border: 1px solid #f8d7d7;

@@ -27,7 +27,8 @@ export default Controller.extend({
   session: service('session'),
   router: service('router'),
   title: "Register",
-  queryParams: ['code', 'v', 'google_signup'],
+  queryParams: ['code', 'v', 'google_signup', 'google_error'],
+  google_error: null,
   registrationStep: 'about',
   birth_month: '',
   birth_year: '',
@@ -42,6 +43,20 @@ export default Controller.extend({
   googleSignupProductImprovementOptIn: false,
   // After Google OAuth redirect, driven by server link payload (country/under_16).
   googleSignupShowProductImprovement: true,
+  // Why google_start sent the person back (session_controller.rb#google_start
+  // redirects to /register?google_error=...). They land on step 1.
+  googleStartErrorMessage: computed('google_error', function() {
+    var code = this.get('google_error');
+    if(!code) { return null; }
+    var map = {
+      start_code: ['check_start_code', "Please re-check the start code"],
+      birthdate_required: ['birthdate_required', "Please choose a birth month and year."],
+      terms_required: ['terms_required_before_continue', "Agree to the Terms of Service before continuing."],
+      coppa_age: ['google_signup_under_13', "Sign up with Google is for people 13 and older. Please sign up with email instead."]
+    };
+    var entry = map[code] || ['google_auth_failed', "Google sign-in failed. Please try again."];
+    return i18n.t(entry[0], entry[1]);
+  }),
   showGoogleSignup: computed('google_signup', 'googleSignupProfile', function() {
     return !!(this.get('google_signup') && this.get('googleSignupProfile'));
   }),
@@ -455,6 +470,7 @@ export default Controller.extend({
       var ageGroup = this._classifyCommunicatorAge();
       if(!ageGroup) { return; }
       this.set('triedToSave', false);
+      this.set('google_error', null);
       this.set('coppa_age_group', ageGroup);
       if(ageGroup !== 'under_13') {
         this.set('parent_consent_email', '');
@@ -515,7 +531,9 @@ export default Controller.extend({
         under_16: under16 ? 'true' : 'false',
         birth_month: this.get('birth_month') || '',
         birth_year: this.get('birth_year') || '',
-        locale: (this.get('model.preferences.locale') || 'en').trim()
+        locale: (this.get('model.preferences.locale') || 'en').trim(),
+        // Checked on google_start and applied once the account exists.
+        start_code: (this.get('model.start_code') || '').trim()
       };
       try {
         sessionStorage.setItem('ll_signup_name', (this.get('model.name') || '').trim());

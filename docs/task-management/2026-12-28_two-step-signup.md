@@ -151,12 +151,6 @@ can set the header. That is the same trust the old picker had.
   `google_start`.
 
 **Pre-existing, not changed here:**
-- A start-code error is never recognized. The server answers `{error, start_code_error}`
-  but `routes/register.js` reads `err.errors[0].start_code_error`, so a bad code shows
-  the generic error. Reproduced in the browser; develop has the same code. (A link back to
-  the field was tried and reverted because it sat in that unreachable branch.)
-- A start code is not carried through Google sign-up (`continue_with_google` sends none
-  and `google_start` reads none).
 - `POST /api/v1/users` with a non-hash `user` raises (develop: `NoMethodError`).
 - The radio's own focus outline is overridden by the global focus ring; forced-colors mode
   may not show the checked radio.
@@ -165,3 +159,48 @@ can set the header. That is the same trust the old picker had.
 **Refuted or no action:** removed and renamed classes are not used anywhere else;
 `.register-page` at 640px does not affect the beta-welcome pages (their frame sets 760px
 later); there are no dark-mode rules for register-*; new text colours pass AA.
+
+## Start-code fixes (added to this PR at Traci's request, 2026-12-28)
+
+Facts (CONFIRMED):
+- The app's `$.ajax` wrapper rejects with `{fakeXHR, message, result}` and keeps an HTTP
+  error body on `fakeXHR.responseJSON` (`utils/extras.js`, documented in
+  `utils/api_error_message.js`). `routes/register.js` read `err.errors[0]`, so neither the
+  start-code error nor the blocked-email error was ever recognized. Reproduced: a bad code
+  showed "There was an unexpected error while registering".
+- Every effect of a start code happens in `Organization.parse_activation_code(code, user)`
+  after the account exists (`users_controller.rb` create); `User#process_params` reads no
+  start code. Email signup checks the code first and skips the self-signup AI consent
+  record when there is one.
+- Google sign-up never carried a start code: `continue_with_google` sent none,
+  `google_start` read none, `google_link_config` kept none.
+- The register page never read `google_error`, so every refused Google start
+  (`birthdate_required`, `coppa_age`, `terms_required`) came back with no message.
+
+Changes:
+- `utils/signup_error.js` maps a failed save to the start-code / blocked-email /
+  generic message, reading the body through `apiErrorBody` (new named export in
+  `utils/api_error_message.js`). The start-code message has an "Edit start code" link
+  back to the field on step 1.
+- Google: `continue_with_google` sends the start code; `google_start` refuses an invalid
+  or disabled one before sending the person to Google (`google_error=start_code`) and
+  stores a valid one; `google_link_config` keeps it; `google_signup_complete` applies it
+  once the account exists and, as email signup does, records no self-signup AI consent.
+- The register page shows why a Google start was refused, on step 1, and opens the
+  start-code field for `start_code`. New string: `google_signup_under_13`.
+
+Verification: red first for each (5 Google start-code specs, 4 signup-error util tests,
+3 controller/route tests). Browser: a bad code on the email path now shows "Please
+re-check the start code" with the link, which returns to step 1 with the code in the
+field; no account is created. Google start posted straight to this worktree's Rails
+(the frontend dev server sends `/auth/*` to port 5000, `app/frontend/server/index.js`)
+redirects a bad code to `/register?google_error=start_code` and a valid request to
+Google; the page then shows the message with the field open.
+
+## Load-balancer header: not applied
+
+`gcloud compute backend-services update lingolinq-web-be ... --custom-request-header=
+'X-Client-Region:{client_region}'` was refused (`compute.backendServices.update` needs
+the `prod-network` PAM grant). Requesting the grant from the agent was blocked by the
+permission classifier, so Traci requests the grant and runs the command. Until then the
+High finding above stands for production.

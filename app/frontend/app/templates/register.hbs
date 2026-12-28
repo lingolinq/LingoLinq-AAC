@@ -148,6 +148,9 @@
           {{/if}}
 
           {{#if this.showAboutStep}}
+            {{#if this.googleStartErrorMessage}}
+              <p class="register-error register-error--lead" role="alert">{{this.googleStartErrorMessage}}</p>
+            {{/if}}
             {{! Step 1 of 2: who the account is for, birth month/year and
                 language. Country is no longer asked: the server takes it from
                 the request (LingoLinq::Jurisdiction.country_from_request). }}
@@ -407,6 +410,12 @@
                 {{t "User initialization failed. Please contact support." key="user_init_failed"}}
               {{else if this.registering.error.start_code}}
                 {{t "Please re-check the start code" key="check_start_code"}}
+                {{! The start code field is on step 1. }}
+                {{#if this.showAccountStep}}
+                  <button type="button" class="register-back-link register-error__action" {{on "click" (this.ctrlAction "go_to_step" "about")}}>
+                    {{t "Edit start code" key="register_edit_start_code"}}
+                  </button>
+                {{/if}}
               {{else}}
                 {{t "There was an unexpected error while registering" key="error_registering"}}
               {{/if}}

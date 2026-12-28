@@ -811,6 +811,17 @@ class SessionController < ApplicationController
       unless config['terms_agree']
         return redirect_to google_frontend_redirect('/register?google_error=terms_required', return_origin.present? ? { 'return_origin' => return_origin } : nil), allow_other_host: true
       end
+      # A start code, checked here as users#create checks it, so an invalid one is
+      # refused before the person goes to Google. It is applied once the account
+      # exists (google_signup_complete).
+      start_code = params['start_code'].to_s.strip
+      if start_code.present?
+        code = Organization.parse_activation_code(start_code)
+        if !code || code[:disabled]
+          return redirect_to google_frontend_redirect('/register?google_error=start_code', return_origin.present? ? { 'return_origin' => return_origin } : nil), allow_other_host: true
+        end
+        config['start_code'] = start_code
+      end
     end
     origin = GoogleOAuth.frontend_origin(request, return_origin.present? ? { 'return_origin' => return_origin } : nil)
     config['return_origin'] = origin if origin.present?
@@ -1012,10 +1023,17 @@ class SessionController < ApplicationController
       error = e.message == 'user_creation_failed' ? 'registration_failed' : e.message
       return api_error 400, {error: error}
     end
+    # Start code: applied once the account exists, as users#create does.
+    start_code = link['start_code'].to_s.strip
+    Organization.parse_activation_code(start_code, user) if start_code.present?
     UserBoardProvisioner.provision_for(user)
     # AI data-sharing consent (#1136): the Google signup agreed to the terms too. The
-    # version comes from this final request, which the signup page itself sends.
-    user.record_registration_ai_consent!(shown_version: params['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
+    # version comes from this final request, which the signup page itself sends. Not
+    # with a start code: as in users#create, the organization the code attaches the
+    # account to is what covers it.
+    if start_code.blank?
+      user.record_registration_ai_consent!(shown_version: params['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
+    end
     unless user.coppa_parental_consent_pending?
       UserMailer.schedule_delivery(:confirm_registration, user.global_id)
       UserMailer.schedule_delivery(:new_user_registration, user.global_id)
@@ -1124,7 +1142,8 @@ class SessionController < ApplicationController
       'signup_name' => config['signup_name'],
       'locale' => config['locale'],
       'birth_month' => config['birth_month'],
-      'birth_year' => config['birth_year']
+      'birth_year' => config['birth_year'],
+      'start_code' => config['start_code']
     }
     link['single_candidate'] = true if single_candidate
     if unlinked_candidates.any?

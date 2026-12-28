@@ -8177,6 +8177,8 @@
   "register_communicator_hint": "The person who will use LingoLinq to communicate",
   "register_supporter_caption": "Or a supporter of a communicator:",
   "register_type_required": "Please choose who this account is for.",
+  "register_edit_start_code": "Edit start code",
+  "google_signup_under_13": "Sign up with Google is for people 13 and older. Please sign up with email instead.",
   "or_sign_up_with_email": "or sign up with email",
   "registration_role_communicator_short": "Communicator",
   "optional_if_provided": "optional, if provided",
