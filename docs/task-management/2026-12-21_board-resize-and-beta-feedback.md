@@ -146,3 +146,71 @@ on develop): the other page-wide `getElementById('beta_feedback_attachments')` c
 377, 391, 426, 554, 615, 720) reach the drawer's input on `/beta-feedback`, so re-picking the same file there can do
 nothing; the validation focus `getElementById('beta_general')` (645) and the `for="beta_general"` label have the same
 problem. Fix as a class: reach every input through the form that owns it.
+
+## Part 3: the beta feedback drawer and page restyled (2026-12-28)
+
+Asked by Traci in a run of screenshot reviews: polish the drawer header, then make the faces glass, then modernize
+the rest of the form "consistent with our modern design, even more modern", then bring the page in line with the
+drawer, and on the page drop the redundant "LingoLinq BETA" badge and the checklist, fill the screen on a phone, and
+tighten the header. Styling only: no behaviour, data or server change, so no flag (a change to a shipped feature).
+
+### Decisions (Traci)
+- "Frustrating" reads **"Rough"** (too wide). Only the label: the reaction id stays `frustrating`, so
+  `ContactMessage::BETA_FEEDBACK_ALLOWED_REACTIONS`, `_severityForReaction` and the staff email are unchanged. Other
+  locales keep their translation of "Frustrating" until updated (`public/locales/*.json`, key unchanged).
+- On a phone every face tile stacks its face above its label, so the three always match.
+- On a phone the page fills the screen below the navbar: no frame, card or side gutters.
+- No badge and no checklist on the page; the title sits on a tinted band with the icon.
+
+### What changed
+- **One look, two layouts.** The drawer-only look rules (`.beta-feedback-drawer …`) now apply to the form wherever it
+  is (`.beta-feedback-panel …`: drawer, modal, page); only the drawer's compact spacing, its edge-to-edge header and
+  footer bands and its 14px text floor stay `.beta-feedback-drawer`. The page's own white-tile rule and its old
+  chosen ring were removed. The Support page's button rules now skip this form
+  (`.la-support-form__actions:not(.la-beta-feedback__actions)`), so Support keeps its own buttons.
+- **Font and controls:** Lexend on `.beta-feedback-panel`; filled 14px-radius text box and dropdown; labels 14px/600
+  navy; hints `$brand-slate-gray` (4.8:1).
+- **Faces:** glass tiles (translucent white, lit top edge, sheen, soft shadow) on a green-amber-red wash; per-tone
+  hover and chosen states from one `@each`. No `backdrop-filter`: the wash behind is flat, so a blur shows nothing and
+  costs paint time on old devices.
+- **Attachments:** a dashed drop zone, glass pill buttons with icons, the hint beside them where it fits.
+- **Video call:** the checkbox drawn as a switch (`role="switch"`, `aria-checked`), still a real checkbox.
+- **Notes:** one block with a lock icon. **Buttons:** Send a blue gradient (white on #2B6FB8 is 5.1:1); Hide and
+  Go to Support glass; on a phone they fill the row.
+- **Headers:** the drawer's header is the dialogs' band (`.modal .md-modal-header` gradient, hairline) with an `h3`
+  title (an `h2` takes the global `h2 { font-size: 25px !important }`). The page's title sits on a rounded band.
+  Both use `components/beta-feedback-icon.hbs` (new, template-only): a chat bubble with a sparkle in a glass chip.
+  The drawer's close button is glass too.
+- **Page on a phone:** the workspace frame is all `!important` and shared app-wide, so its phone side padding and
+  corners (`.md-workspace`, 820px rule) and the Support workspace's border and shadow now come from variables whose
+  fallbacks are the old values; only `.la-wrapper--beta-feedback` (new, `templates/beta-feedback.hbs`) sets them, at
+  480px and below. The page's top margin likewise (`--beta-feedback-hero-margin-top`).
+- **Header space:** the title row no longer carries `la-hero-title-wrap` (23px below it), the card's section padding
+  is dropped on this page, and the header's bottom gap is 1rem.
+
+### Measured (Playwright against `ember serve` on this branch)
+| | Before Part 3 | After |
+|---|---|---|
+| Drawer, phone 390x844 | 589 in 589, fits | 642 in 642, fits |
+| Drawer, laptop 1366x657 | 520 in 520, fits | 549 in 565 available, fits |
+| Drawer, phone landscape 844x390 | scrolls 222 | scrolls 251 (accepted) |
+| Page, phone 390x844 | frame and 37px gutters each side | edge to edge; Send ends at 830 of 844 |
+| Page header space, laptop | 46px above the title, 47px below | 30px above, 19px below |
+- Face tiles at 320, 360, 390 px: all three stacked and the same height; at 481 px all three beside.
+- Support page on a phone: workspace 12px sides, 20px corners, border and shadow, card at x=37 (unchanged). Both
+  pages at 1366 px: unchanged frame.
+- The navy focus ring on the text box is the app's global `#within_ember :focus-visible` ring (`!important`),
+  pre-existing and app-wide; kept.
+
+### Checks
+beta feedback 48/48, modal close 12/12, support 93/96 (3 skipped, untouched files), button listener resize 3/3;
+`lint:js:ci` new=0; `ember-template-lint` clean on the four templates; sass compiles; `git diff --check` clean.
+
+### Not done
+- Part 3 has not been through review: the dual review above ran at `7fc2e5006` and `3d1700387`, before it.
+- The PR description does not describe Part 3 yet.
+- Now unused in `public/locales/*.json`: `beta_feedback_eyebrow`, `beta_feedback_checklist_aria`,
+  `beta_feedback_checklist_what`, `beta_feedback_checklist_felt`, `beta_feedback_checklist_attach`.
+- Other locales still say "Frustrating" (key unchanged).
+- A stray duplicate `git stash` entry in this worktree (identical to the working changes when made); drop it with
+  `git stash drop`.
