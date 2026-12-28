@@ -236,7 +236,8 @@ data isolation between district accounts is mandatory.
   numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
   and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
   was copied into them from prod. If you find real user data there, stop and tell Scot.
-- No em dashes in user-facing prose.
+- No em dashes in text written to send to people (emails, messages, marketing). Fine in PRs, commits,
+  code and docs; don't change or flag existing ones.
 
 ## Backend architecture
 
@@ -316,10 +317,17 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
 - **Dual review** (`/review-pr` senior-dev pass plus `/adversary-review` red team) only
   when the PR touches authentication or sessions, consent or account ownership, access to
   another user's or organization's data, billing, AI model routing or the AI client, infra
-  or deploy config, or the `data-bearing-paths` gate.
-- **Rounds.** Up to two review rounds by default. The responsible senior developer may run
-  additional rounds when needed, recording the reason in the PR; an agent never decides this
-  itself and runs an extra round only when that developer asked. Additional reviews
+  or deploy config, the `data-bearing-paths` gate, data handling (migrations included),
+  sync and offline, or core communication (boards, speech output, access methods) (Scot,
+  2026-12-21 and 2026-12-22). A PR that changes only docs, tests, copy or styling
+  gets one review whatever it touches. The red-team pass runs once per PR, when it is ready
+  for review, alongside the senior-dev pass; a later push does not re-run it.
+- **Rounds.** Up to two review rounds by default. A second round runs only to confirm the fix
+  of a Critical or High from the first; when the first found none, apply the accepted fixes
+  and run one `/review-pr` pass on the final head (the Codex connector reviews a PR once, when
+  it is marked ready, and does not re-review later pushes). The responsible senior developer
+  may run additional rounds when needed, recording the reason in the PR; an agent never
+  decides this itself and runs an extra round only when that developer asked. Additional reviews
   do not authorize merging; existing privacy checks, review requirements, Critical/High
   blockers, GitHub checks, and merge approvals still apply.
 - A Critical or High finding from any review blocks the PR.
@@ -333,7 +341,9 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
   Cosmetic findings that change no behaviour and that no app user sees are dropped, not
-  listed (`AGENTS.md`, "Drop, don't list").
+  listed (`AGENTS.md`, "Drop, don't list"). Every reviewer and audit agent also rates by
+  likelihood: before rating anything Critical or High, read "How people really use it" and
+  "How likely is it?" in that section.
 
 The `/review-pr` pass ships the diff to an external model on an account with no BAA, so run
 the PII pre-flight first and match the form to the argument: for a PR number,

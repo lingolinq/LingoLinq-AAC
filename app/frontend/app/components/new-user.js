@@ -69,6 +69,7 @@ export default Component.extend({
     user.set('watch_user_name_and_cookies', true);
     this.set('model.user', user);
     this.set('model.user.org_management_action', this.get('model.default_org_management_action'));
+    this.apply_role_default();
     this.apply_license_downgrade();
   },
   // NOTE: this getter is pure -- it only builds the option list and marks
@@ -77,7 +78,7 @@ export default Component.extend({
   // didInsertElement), NOT here: mutating model.user.org_management_action
   // from inside the getter that the template's bound-select consumes trips
   // Ember 5's backtracking-rerender assertion.
-  user_types: computed('model.no_licenses', 'model.no_supervisor_licenses', 'model.no_eval_licenses', 'model.premium', function() {
+  user_types: computed('model.no_licenses', 'model.no_supervisor_licenses', 'model.no_eval_licenses', 'model.premium', 'model.org.permissions.manage', function() {
     var res = [];
     res.push({id: '', name: i18n.t('select_user_type', "[ Add This User As ]")});
     if(this.get('model.no_licenses')) {
@@ -95,7 +96,11 @@ export default Component.extend({
       res.push({id: 'add_premium_supervisor', name: i18n.t('add_as_premium_supervisor', "Add this User As a Premium Supervisor")});
     }
     res.push({id: 'add_supervisor', name: i18n.t('add_as_supervisor', "Add this User As a Supervisor")});
-    res.push({id: 'add_manager', name: i18n.t('add_as_manager', "Add this User As a Full Manager")});
+    // Only someone who may manage the organization adds a full manager
+    // (Organization#require_manage_for_manager_change on the server).
+    if(this.get('model.org.permissions.manage')) {
+      res.push({id: 'add_manager', name: i18n.t('add_as_manager', "Add this User As a Full Manager")});
+    }
     res.push({id: 'add_assistant', name: i18n.t('add_as_assistant', "Add this User As a Management Assistant")});
     if(this.get('model.no_eval_licenses')) {
       res.push({id: 'add_eval', disabled: true, name: i18n.t('add_paid_eval', "Add this User As a Paid Eval Account")});
@@ -108,6 +113,13 @@ export default Component.extend({
   // type, e.g. clicking "New User" under Communicators when the org has no
   // sponsored-communicator licenses. Run once from didInsertElement instead of
   // during render. Mirrors the branches that previously lived in user_types.
+  // Someone without manage permission (an assistant) who opens this from the
+  // Managers list starts on Management Assistant, the closest choice they have.
+  apply_role_default() {
+    if(this.get('model.user.org_management_action') == 'add_manager' && !this.get('model.org.permissions.manage')) {
+      this.set('model.user.org_management_action', 'add_assistant');
+    }
+  },
   apply_license_downgrade() {
     var action = this.get('model.user.org_management_action');
     if(this.get('model.no_licenses') && action == 'add_user') {

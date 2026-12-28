@@ -178,11 +178,10 @@ describe Api::DatabaseSchemaController, :type => :controller do
 
     # A non-admin who is merely able to masquerade (an org manager viewing as one
     # of their users) must NOT inherit schema-explorer access just because the
-    # impersonated target happens to be privileged. The gate authorizes the
-    # acting non-admin (@true_user), who fails, so the read is denied and no
-    # schema disclosure is logged. Masquerade authorization still writes its
-    # own AuditEvent (type=masquerade). Guards the escalation direction of the
-    # same gate.
+    # impersonated target happens to be privileged. An org manager may not act
+    # as an admin at all (check_api_token), so the masquerade is refused before
+    # this controller runs: no masquerade AuditEvent and no schema disclosure.
+    # Guards the escalation direction of the same gate.
     it 'should deny a non-admin who masquerades as a privileged target' do
       token_user
       org = Organization.create
@@ -194,12 +193,9 @@ describe Api::DatabaseSchemaController, :type => :controller do
 
       expect {
         get :index, params: {as_user_id: target.global_id}
-      }.to change { AuditEvent.count }.by(1)
-      expect(response.status).to eq(403)
-      event = AuditEvent.last
-      expect(event.user_key).to eq(@user.global_id)
-      expect(event.data['type']).to eq('masquerade')
-      expect(event.data['acting_as']).to eq(target.global_id)
+      }.not_to change { AuditEvent.count }
+      expect(response.status).to eq(400)
+      expect(JSON.parse(response.body)['error']).to eq('Invalid masquerade attempt')
       expect(AuditEvent.where(user_key: @user.global_id).none? { |e| e.data['type'] == 'database_schema' }).to eq(true)
     end
   end

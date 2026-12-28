@@ -176,7 +176,7 @@ describe Api::OrganizationsController, :type => :controller do
       it "should allow adding a new manager" do
         token_user
         o = Organization.create
-        o.add_manager(@user.user_name)
+        o.add_manager(@user.user_name, true)
         u = User.create
         put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
         expect(response.successful?).to eq(true)
@@ -211,7 +211,7 @@ describe Api::OrganizationsController, :type => :controller do
       it "should allow removing a manager" do
         token_user
         o = Organization.create
-        o.add_manager(@user.user_name)
+        o.add_manager(@user.user_name, true)
         u = User.create
         o.add_manager(u.user_name, true)
         put :update, params: {:id => o.global_id, :organization => {:management_action => "remove_manager-#{u.user_name}"}}
@@ -243,6 +243,115 @@ describe Api::OrganizationsController, :type => :controller do
         json = JSON.parse(response.body)
         expect(json['error']).to eq('organization update failed')
         expect(json['errors']).to eq(['user management action failed: invalid user, bob'])
+      end
+
+      describe "only managers change managers" do
+        def expect_manager_change_refused
+          expect(response.successful?).to eq(false)
+          json = JSON.parse(response.body)
+          expect(json['error']).to eq('organization update failed')
+          expect(json['errors']).to eq(['user management action failed: only managers can add or remove managers'])
+        end
+
+        it "should not let an assistant add a manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          u = User.create
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
+          expect_manager_change_refused
+          expect(o.assistant?(u.reload)).to eq(false)
+          expect(o.manager?(u.reload)).to eq(false)
+        end
+
+        it "should not let an assistant make an assistant a manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          u = User.create
+          o.add_manager(u.user_name)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
+          expect_manager_change_refused
+          expect(o.assistant?(u.reload)).to eq(true)
+          expect(o.manager?(u.reload)).to eq(false)
+        end
+
+        it "should not let an assistant make themselves a manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{@user.user_name}"}}
+          expect_manager_change_refused
+          expect(o.manager?(@user.reload)).to eq(false)
+          expect(o.assistant?(@user.reload)).to eq(true)
+        end
+
+        it "should not let an assistant remove a manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          u = User.create
+          o.add_manager(u.user_name, true)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "remove_manager-#{u.user_name}"}}
+          expect_manager_change_refused
+          expect(o.manager?(u.reload)).to eq(true)
+        end
+
+        it "should not let an assistant remove a manager through remove_assistant" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          u = User.create
+          o.add_manager(u.user_name, true)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "remove_assistant-#{u.user_name}"}}
+          expect_manager_change_refused
+          expect(o.manager?(u.reload)).to eq(true)
+        end
+
+        it "should still let an assistant remove an assistant through remove_manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name)
+          u = User.create
+          o.add_manager(u.user_name)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "remove_manager-#{u.user_name}"}}
+          expect(response.successful?).to eq(true)
+          expect(o.assistant?(u.reload)).to eq(false)
+        end
+
+        it "should let a site admin add a manager to an organization they have no link to" do
+          token_user
+          Organization.create(:admin => true).add_manager(@user.user_name, true)
+          o = Organization.create
+          u = User.create
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
+          expect(response.successful?).to eq(true)
+          expect(o.manager?(u.reload)).to eq(true)
+        end
+
+        it "should let a parent organization's manager add a manager" do
+          token_user
+          parent = Organization.create
+          parent.add_manager(@user.user_name, true)
+          child = Organization.create
+          child.parent_organization_id = parent.id
+          child.save!
+          u = User.create
+          put :update, params: {:id => child.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
+          expect(response.successful?).to eq(true)
+          expect(child.manager?(u.reload)).to eq(true)
+        end
+
+        it "should let a manager make an assistant a manager" do
+          token_user
+          o = Organization.create
+          o.add_manager(@user.user_name, true)
+          u = User.create
+          o.add_manager(u.user_name)
+          put :update, params: {:id => o.global_id, :organization => {:management_action => "add_manager-#{u.user_name}"}}
+          expect(response.successful?).to eq(true)
+          expect(o.manager?(u.reload)).to eq(true)
+        end
       end
     end
     
