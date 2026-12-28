@@ -29,7 +29,30 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
 
 ## Work
 
-- [ ] Red tests
-- [ ] Fix
-- [ ] Mutation check
-- [ ] Reviews
+- Red tests: `spec/requests/signin_popout_handback_spec.rb` (6 examples). Before the fix, 5 failed for the right
+  reason: the callback redirected to `/login?google_popout=...`, the SAML consume stored `token_popout_chosen-by-starter`,
+  and SAML start stored `popout_id`; the sixth (normal web SAML sign-in) passed. Frontend:
+  `tests/integration/google-sso-test.js`, the installed app's Google start URL carries no `popout_id` or `app=true`
+  (red without the frontend change, green with it).
+- Fix: server (`session_controller.rb`, `routes.rb`, `saml_consume.html.erb`) and frontend (login form, login routes,
+  session service, sign-up page). After the fix: 6/6, three runs in a row; frontend 11/11.
+- Mutation check, each put back alone and each turned its test red, then restored:
+  1. a Google `token_popout_*` write in `google_login_response` (3 Google examples red);
+  2. `app` taken from params at Google start (the app-device example red);
+  3. the SAML consume `popout_id` branch (the SAML hand-back example red);
+  4. SAML start storing `popout_id` (the SAML start example red).
+- The spec gives each example its own Rack::Attack store: the sign-in paths share a 10-per-3-seconds limit whose counts
+  live outside the Redis namespaces cleared between examples, and one run got a 429 without it.
+- Existing examples that encode the old behaviour (need Traci's Rule 14 approval): `session_controller_spec.rb:1616`
+  (SAML start stores `popout_id`), `:2112` (SAML consume pop-out page), `:2716-2765` (the four `token_wait` examples).
+- `.eslint-todo`: removing lines from `login-form.js` moves 19 grandfathered findings to new line numbers (the gate's
+  fingerprint includes the line); per-rule counts in every changed file are the same before and after. Updating the
+  baseline needs Traci's approval.
+- Local only: `session_controller_spec.rb:80` fails here and on unchanged develop (no built `vendor.css` in a new
+  worktree).
+
+## Follow-ups (not in this PR)
+
+- `config/initializers/write_freeze.rb:57` and `response_compression.rb:27` still name `/wait/token`, with matching
+  spec lines; harmless for a path that no longer exists.
+- The `token_not_retrieved` translation key is no longer used.
