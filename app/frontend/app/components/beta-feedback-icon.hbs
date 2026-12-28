@@ -1,0 +1,9 @@
+{{!-- The beta feedback mark: a chat bubble with a sparkle, in a glass chip (.beta-feedback-panel__icon in app.scss).
+     Decorative: the title beside it names the form. @page sizes it for the page's title band; without it, the
+     drawer's header. --}}
+<span class="beta-feedback-panel__icon {{if @page "beta-feedback-panel__icon--page"}}" aria-hidden="true">
+  <svg class="beta-feedback-panel__icon-mark" viewBox="0 0 24 24" fill="none" focusable="false" aria-hidden="true">
+    <path class="beta-feedback-panel__icon-bubble" d="M20.5 14.5a2.5 2.5 0 0 1-2.5 2.5H8.5l-4 3.5V6.5A2.5 2.5 0 0 1 7 4h11a2.5 2.5 0 0 1 2.5 2.5z" />
+    <path class="beta-feedback-panel__icon-sparkle" d="M12.5 5.9l1.25 3.1 3.1 1.25-3.1 1.25-1.25 3.1-1.25-3.1-3.1-1.25 3.1-1.25z" />
+  </svg>
+</span>

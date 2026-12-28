@@ -1,36 +1,18 @@
 <div class="beta-feedback-panel {{if @isDrawer "beta-feedback-panel--drawer"}}">
   <header class="beta-feedback-panel__header">
     <div class="beta-feedback-panel__hero">
-      {{!-- The drawer (and the modal) show only the title, on one line beside the close button, so the form fits on
-           one screen. The privacy line is in the form, which the page shares. --}}
+      {{!-- The drawer (and the modal) show only an icon and the title, on one line beside the close button, in the
+           same header band and h3 title as the app's other dialogs (.md-modal-header, .md-modal-title; an h2 would
+           take the global `h2 { font-size: 25px !important }`), so the form fits on one screen. The
+           privacy line is in the form, which the page shares. --}}
       {{#if @isDrawer}}
-        <h2 class="la-hero-title beta-feedback-panel__title">{{t "Beta " key="beta_feedback_title_prefix"}}<span class="hero-gradient">{{t "Feedback" key="beta_feedback_title_highlight"}}</span></h2>
+        <BetaFeedbackIcon />
+        <h3 class="beta-feedback-panel__title">{{t "Beta " key="beta_feedback_title_prefix"}}{{t "Feedback" key="beta_feedback_title_highlight"}}</h3>
       {{else}}
-        <span class="la-section-eyebrow-badge">LingoLinq {{t "BETA" key="beta_feedback_eyebrow"}}</span>
-        <div class="la-hero-title-wrap">
+        {{!-- The page: the drawer's icon beside the hero title, on one line. No "LingoLinq BETA" badge: the title says it. --}}
+        <div class="beta-feedback-panel__page-title">
+          <BetaFeedbackIcon @page={{true}} />
           <h1 class="la-hero-title beta-feedback-panel__title">{{t "Beta " key="beta_feedback_title_prefix"}}<span class="hero-gradient">{{t "Feedback" key="beta_feedback_title_highlight"}}</span></h1>
-        </div>
-        <div class="beta-feedback-panel__checklist" role="group" aria-label={{t "How to give feedback" key="beta_feedback_checklist_aria"}}>
-          <ul class="beta-feedback-panel__checklist-items">
-            <li class="beta-feedback-panel__checklist-item">
-              <span class="beta-feedback-panel__checklist-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <span>{{t "Tell us what happened" key="beta_feedback_checklist_what"}}</span>
-            </li>
-            <li class="beta-feedback-panel__checklist-item">
-              <span class="beta-feedback-panel__checklist-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <span>{{t "Share how it felt" key="beta_feedback_checklist_felt"}}</span>
-            </li>
-            <li class="beta-feedback-panel__checklist-item">
-              <span class="beta-feedback-panel__checklist-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <span>{{t "Optionally attach a screenshot or screen recording" key="beta_feedback_checklist_attach"}}</span>
-            </li>
-          </ul>
         </div>
       {{/if}}
     </div>

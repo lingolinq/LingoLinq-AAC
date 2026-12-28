@@ -101,10 +101,16 @@
     {{!-- The picker the "Add screenshot" button opens: hidden, and out of the tab order, because the button stands in for it. --}}
     <input type="file" multiple class="sr-only" id="beta_feedback_attachments" tabindex="-1" aria-hidden="true" aria-label={{t "Add screenshot" key="beta_feedback_add_screenshot"}} accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
     <div class="la-beta-feedback__attach-buttons">
-      <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-add-screenshot disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "click" this.onChooseAttachment}}>{{t "Add screenshot" key="beta_feedback_add_screenshot"}}</button>
+      <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-add-screenshot disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "click" this.onChooseAttachment}}>
+        <svg class="la-beta-feedback__attach-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>
+        <span>{{t "Add screenshot" key="beta_feedback_add_screenshot"}}</span>
+      </button>
       {{!-- Not offered while a recording or a clip holds the panel open: it could not close it then. --}}
       {{#if (and this.recordingSupported (not (or this.isRecording this.recordingBlob this.recordingUrl)))}}
-        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-controls="beta_recording_panel" aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>{{t "Record screen" key="beta_feedback_record_screen"}}</button>
+        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-controls="beta_recording_panel" aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>
+          <svg class="la-beta-feedback__attach-icon la-beta-feedback__attach-icon--record" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2.5" y="5" width="14" height="14" rx="3"/><path d="M16.5 10l5-3v10l-5-3"/><circle cx="9.5" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>
+          <span>{{t "Record screen" key="beta_feedback_record_screen"}}</span>
+        </button>
       {{/if}}
     </div>
     <p class="la-contact-form__hint">{{t "You can also paste or drop a file. Images up to 1.5 MB, videos up to 100 MB." key="beta_feedback_attachments_limits_hint"}}</p>
@@ -158,7 +164,8 @@
   {{/if}}
   <div class="la-contact-form__row la-beta-feedback__meeting-row">
     <label class="la-beta-feedback__meeting-label">
-      <input type="checkbox" id="beta_request_meeting" checked={{this.requestVirtualMeeting}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
+      {{!-- A real checkbox, drawn as a switch (.la-beta-feedback__meeting-checkbox). --}}
+      <input type="checkbox" role="switch" id="beta_request_meeting" checked={{this.requestVirtualMeeting}} aria-checked={{if this.requestVirtualMeeting "true" "false"}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
       <span>{{t "I'd like a video call about this" key="beta_feedback_video_call_label"}}</span>
     </label>
   </div>
@@ -166,9 +173,12 @@
     <p class="la-support-form-error">{{t "Submission failed, please try again" key="ticket_failed"}}</p>
   {{/if}}
   <div class="la-beta-feedback__notes">
+    <svg class="la-beta-feedback__notes-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+    <div class="la-beta-feedback__notes-text">
     <p class="la-contact-form__hint">{{t "Please leave out private details. Screenshots and recordings may show them." key="beta_feedback_privacy_note_short"}}</p>
     {{!-- What _buildAutoDeviceContextSummary adds: viewport size, time zone, route and path, online status. --}}
     <p class="la-contact-form__hint">{{t "We also send your screen size, time zone, current page and whether you're online." key="beta_feedback_device_auto_hint_short"}}</p>
+    </div>
   </div>
   <div class="la-contact-form__actions la-support-form__actions md-support-form__actions la-beta-feedback__actions">
     {{#if this.onCancel}}

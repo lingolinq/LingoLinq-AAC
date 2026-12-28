@@ -19460,7 +19460,7 @@ header.header-index-with-dark-toggle:not(.header--unauthenticated) #inner_header
 }
 /* Beta feedback hero: remove top margin */
 #beta-feedback-hero {
-  margin-top: 2rem !important;
+  margin-top: var(--beta-feedback-hero-margin-top, 2rem) !important;
 
   padding-top: 0 !important;
 
@@ -28535,23 +28535,23 @@ body.md-ds-active .app-navbar__beta-feedback-link {
 .la-beta-feedback__send-label--current {
   visibility: visible;
 }
-.la-wrapper--support .la-support-form__actions .la-btn--ghost {
+.la-wrapper--support .la-support-form__actions:not(.la-beta-feedback__actions) .la-btn--ghost {
   background: rgba($brand-charcoal-dark, 0.08);
   color: $brand-charcoal-dark;
   border: 1px solid rgba($brand-charcoal-dark, 0.2);
 }
-.la-wrapper--support .la-support-form__actions .la-btn--ghost:hover {
+.la-wrapper--support .la-support-form__actions:not(.la-beta-feedback__actions) .la-btn--ghost:hover {
   background: rgba($brand-charcoal-dark, 0.14);
   color: #1f2937;
 }
-.la-wrapper--support .la-support-form__actions .la-btn {
+.la-wrapper--support .la-support-form__actions:not(.la-beta-feedback__actions) .la-btn {
   font-size: 1.40625rem; /* 25% larger than 1.125rem */
   padding: 0.5rem 1.25rem;
   min-height: 44px;
 }
 
-/* Send Message button on support page */
-.la-wrapper--support .la-support-form__actions .la-btn--primary {
+/* Send Message button on support page (the beta feedback form's Send: .beta-feedback-panel .la-contact-form__actions) */
+.la-wrapper--support .la-support-form__actions:not(.la-beta-feedback__actions) .la-btn--primary {
   background: $brand-charcoal-blue;
   color: #fff;
   border: none;
@@ -38801,11 +38801,11 @@ body.ll-view-modern:not(.ll-layout-focused) .md-shell {
 
   transform: translateZ(0) !important;
 
-  border: 1px solid rgba($la-navy, 0.12) !important;
+  /* from variables (defaults as written) so the beta feedback page can drop the frame on a phone without a
+     competing !important: see .la-wrapper--beta-feedback */
+  border: var(--md-workspace-support-border, 1px solid rgba($la-navy, 0.12)) !important;
 
-  box-shadow:
-    0 6px 40px rgba($la-navy, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
+  box-shadow: var(--md-workspace-support-shadow, (0 6px 40px rgba($la-navy, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.30))) !important;
 }
 
 .md-shell > .md-workspace {
@@ -57733,9 +57733,11 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   .md-workspace {
     margin: 0 !important;
 
-    padding: calc(20px + 2rem) 12px calc(20px - 9rem) 12px !important;
+    /* sides and corners from variables (defaults 12px and 20px) so ONE page can go edge to edge without a
+       competing !important, as --md-workspace-margin-top does: see .la-wrapper--beta-feedback */
+    padding: calc(20px + 2rem) var(--md-workspace-padding-x-narrow, 12px) calc(20px - 9rem) var(--md-workspace-padding-x-narrow, 12px) !important;
 
-    border-radius: 20px !important;
+    border-radius: var(--md-workspace-radius-narrow, 20px) !important;
 
     max-width: 100% !important;
 
@@ -87256,28 +87258,51 @@ blockquote small {
   font-size: 14px !important;
 }
 
-/* Beta feedback form (same wrapper as support) */
+/* Beta feedback form (same wrapper as support), in the drawer, the modal and on its page. Lexend is the modern
+   UI face, as .la-btn and .la-contact-input use; the page's hero title keeps its own (.la-hero-title). */
 .beta-feedback-panel {
   background: transparent;
+  font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
 }
 .beta-feedback-panel__header {
   position: relative;
   text-align: center;
-  padding: 0 0 1.5rem;
+  padding: 0 0 1rem;
 }
+/* Only the drawer and modal show it (beta-feedback-panel.hbs), centred in the header band. Glass, as the icon
+   chip beside the title (.beta-feedback-panel__icon) and the form's other buttons: frosted white, a lit top
+   edge and a soft shadow; on hover it lifts and its edge turns teal. */
 .beta-feedback-panel__close {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
-  border: 1px solid rgba($brand-blue-black, 0.12);
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.85);
   border-radius: 50%;
-  background: $surface-300;
-  color: $brand-charcoal-dark;
+  background:
+    radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0.7) 100%);
+  color: $la-navy;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    0 1px 2px rgba($la-navy, 0.08),
+    0 4px 12px rgba($la-navy, 0.10);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.beta-feedback-panel__close:hover {
+  transform: translateY(calc(-50% - 1px));
+  border-color: rgba($brand-teal, 0.45);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    0 2px 4px rgba($la-navy, 0.10),
+    0 8px 18px rgba($la-navy, 0.14);
 }
 .beta-feedback-drawer-tab {
   position: fixed;
@@ -87546,38 +87571,127 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
      1077; only the OPEN state needs to win — closed it's tucked off-screen.) */
   z-index: 1300;
 }
+/* The title and its icon chip, as the New Goal dialog shows them (.md-new-goal-header), a size smaller:
+   this header is a compact band above a form, not a dialog's only heading. */
 .beta-feedback-panel--drawer .beta-feedback-panel__title {
-  font-family: 'Maitree', serif;
+  margin: 0;
+  font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
+  font-size: 18px;
   font-weight: 600;
-  color: $indigo;
-  line-height: 1.08;
-  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: $la-navy;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+/* The beta feedback mark (components/beta-feedback-icon.hbs): a glass chip in the app-icon shape, frosted
+   white with a faint teal-to-blue tint, a lit top edge, a teal glow and a soft teal depth at its foot. */
+.beta-feedback-panel__icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(140deg, rgba($brand-verdigris, 0.18), rgba($brand-smart-blue, 0.14)),
+    #fff;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -6px 12px -8px rgba($brand-verdigris, 0.30),
+    0 1px 2px rgba($la-navy, 0.06),
+    0 6px 14px rgba($brand-verdigris, 0.18);
+}
+.beta-feedback-panel__icon-mark {
+  display: block;
+  width: 60%;
+  height: 60%;
+}
+.beta-feedback-panel__icon-bubble {
+  stroke: $brand-charcoal-blue;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.beta-feedback-panel__icon-sparkle {
+  fill: $brand-verdigris-aa;
+}
+/* The beta feedback page on a phone: the form fills the screen below the navbar, with no frame, card or
+   side gutters around it (beta-feedback.hbs). The workspace's frame is set with !important, so it is
+   switched off through its variables (.md-workspace's 820px rule, .md-workspace--support). */
+@media (max-width: 480px) {
+  .la-wrapper--beta-feedback {
+    --md-workspace-padding-x-narrow: 0px;
+    --md-workspace-radius-narrow: 0px;
+    --md-workspace-support-border: 0;
+    --md-workspace-support-shadow: none;
+    --beta-feedback-hero-margin-top: 0px;
+  }
+  .la-wrapper--beta-feedback .la-main {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .la-wrapper--beta-feedback #beta-feedback-hero,
+  .la-wrapper--beta-feedback .la-support-content-wrapper {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  #beta-feedback-hero .la-support-page-card,
+  #beta-feedback-hero .la-support-page-card:hover {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 16px;
+  }
+}
+/* The card's own padding is the space above the title: no section padding on top of it, as the Support page has. */
+#beta-feedback-hero .la-support-page-card__section {
+  padding-top: 0;
+}
+/* The page's title row: a tinted band, as the drawer's header and the app's dialogs have (.modal .md-modal-header:
+   the brand wash), rounded inside the card, with a lit top edge and a soft shadow; the icon chip beside the
+   hero title, left-aligned as in the drawer. */
+.beta-feedback-panel__page-title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba($brand-verdigris, 0.10), rgba($brand-dusty-denim, 0.10), rgba(123, 107, 173, 0.07)),
+    $surface-100;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba($la-navy, 0.05),
+    0 8px 22px rgba($la-navy, 0.07);
+  @media (max-width: 480px) { gap: 10px; padding: 10px 12px; border-radius: 16px; }
+}
+.beta-feedback-panel__page-title > .la-hero-title {
   margin: 0;
   text-align: left;
-  font-size: 22px;
-  @media (max-width: 480px)  { font-size: 20px; }
 }
-.beta-feedback-panel--drawer .beta-feedback-panel__title .hero-gradient {
-  font-size: 1em;
-}
-.beta-feedback-panel .la-hero-title-wrap {
-  margin-left: auto;
-  margin-right: auto;
-  text-align: center;
+/* Sized to the title, which follows the Pricing/About hero steps (27px on a laptop, 17px on a phone). */
+.beta-feedback-panel__icon--page {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  @media (max-width: 1024px) { width: 40px; height: 40px; border-radius: 12px; }
+  @media (max-width: 480px)  { width: 34px; height: 34px; border-radius: 10px; }
 }
 
 .la-wrapper--support .la-support-form.md-support-form {
   position: relative;
 }
-/* One row of three at every width: the face beside its label, 48px tall. */
-.la-wrapper--support .la-beta-feedback__reaction-options,
-.beta-feedback-drawer .la-beta-feedback__reaction-options {
+/* One row of three at every width: the face beside its label (above it on a phone), at least 48px tall. */
+.beta-feedback-panel .la-beta-feedback__reaction-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
 }
-.la-wrapper--support .la-beta-feedback__reaction-btn,
-.beta-feedback-drawer .la-beta-feedback__reaction-btn {
+.beta-feedback-panel .la-beta-feedback__reaction-btn {
   display: flex;
   flex-wrap: wrap; /* where a label and its face do not fit side by side (narrow phones, long translations), the label goes under the face */
   align-items: center;
@@ -87587,16 +87701,15 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   min-height: 48px;
   text-align: center;
   padding: 0.375rem 0.5rem;
+  /* On a phone every tile stacks its face above its label, so all three match whichever label is longest
+     (or a long translation); wider, the face sits beside the label. */
+  @media (max-width: 480px) { flex-direction: column; flex-wrap: nowrap; gap: 0.2rem; padding: 0.375rem 0.25rem; }
   border: 2px solid rgba($brand-blue-black, 0.12);
   border-radius: 14px;
   background: #fff;
   color: $brand-charcoal-dark;
   font-size: 15px; /* not 1rem: the app's root font size is 10px */
   font-weight: 700;
-}
-.la-wrapper--support .la-beta-feedback__reaction-btn--selected {
-  border-color: $brand-charcoal-blue;
-  box-shadow: 0 0 0 3px rgba($brand-charcoal-blue, 0.14);
 }
 .la-beta-feedback__reaction-face {
   display: block;
@@ -87646,51 +87759,83 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   flex: 1 1 0;
   min-width: 0;
 }
-/* Add screenshot / Record screen. The row is also where files are dropped. */
+/* Add screenshot / Record screen, in a drop zone: files can be dropped on it (beta-feedback-form.hbs). The
+   buttons and the hint share a line where they fit; a preview takes a line of its own. */
 .la-beta-feedback__attachments {
-  border-radius: 12px;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  padding: 6px 8px;
+  border: 1.5px dashed rgba($la-navy, 0.18);
+  border-radius: 16px;
+  background: rgba($surface-100, 0.7);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.la-beta-feedback__attachments > .la-contact-form__hint {
+  flex: 1 1 14rem;
+}
+.la-beta-feedback__attachments > .la-beta-feedback__screenshot-preview,
+.la-beta-feedback__attachments > .la-beta-feedback__recording-preview {
+  flex: 1 1 100%;
 }
 .la-beta-feedback__attachments--active {
-  background: rgba($brand-teal, 0.10);
-  box-shadow: 0 0 0 2px rgba($brand-teal, 0.55);
+  border-color: rgba($brand-teal, 0.7);
+  background: rgba($brand-teal, 0.08);
+  box-shadow: 0 0 0 4px rgba($brand-teal, 0.12);
 }
 .la-beta-feedback__attach-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+/* Glass pills, after the face tiles: translucent white, a lit top edge and a soft shadow. */
 .la-beta-feedback__attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   min-height: 44px;
-  padding: 0.5rem 1.125rem;
-  border: 1px solid rgba($brand-charcoal-blue, 0.18);
+  padding: 0.5rem 1rem 0.5rem 0.875rem;
+  border: 1px solid rgba($la-navy, 0.12);
   border-radius: 999px;
-  background: #fff;
-  color: $indigo;
+  background: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0.75) 100%);
+  color: $la-navy;
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba($brand-blue-black, 0.06);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    0 1px 2px rgba($la-navy, 0.06),
+    0 4px 12px rgba($la-navy, 0.07);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 .la-beta-feedback__attach-btn:hover:not(:disabled) {
-  background: rgba($brand-teal, 0.08);
+  transform: translateY(-1px);
   border-color: rgba($brand-teal, 0.45);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    0 2px 4px rgba($la-navy, 0.08),
+    0 8px 18px rgba($la-navy, 0.12);
 }
-.la-wrapper--support .la-beta-feedback__screenshot-preview,
-.beta-feedback-drawer .la-beta-feedback__screenshot-preview {
+.la-beta-feedback__attach-icon {
+  flex-shrink: 0;
+  color: $brand-verdigris-aa;
+}
+.la-beta-feedback__attach-icon--record {
+  color: #b91c1c;
+}
+.beta-feedback-panel .la-beta-feedback__screenshot-preview {
   display: flex;
   align-items: center;
   gap: 0.75rem;
 }
-.la-wrapper--support .la-beta-feedback__screenshot-img,
-.beta-feedback-drawer .la-beta-feedback__screenshot-img {
+.beta-feedback-panel .la-beta-feedback__screenshot-img {
   max-width: 120px;
   max-height: 64px;
   border-radius: 8px;
   border: 1px solid rgba($brand-charcoal-dark, 0.15);
   display: block;
 }
-.la-wrapper--support .la-beta-feedback__clear-shot,
-.beta-feedback-drawer .la-beta-feedback__clear-shot {
+.beta-feedback-panel .la-beta-feedback__clear-shot {
   margin: 0;
 }
 /* Opened by Record screen (showRecordingPanel in beta-feedback-form.js). */
@@ -87701,21 +87846,34 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 }
 .la-beta-feedback__notes {
   display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.la-beta-feedback__notes-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: $brand-slate-gray;
+}
+.la-beta-feedback__notes-text {
+  display: flex;
   flex-direction: column;
   gap: 0.125rem;
+  min-width: 0;
 }
 
-/* ─── Beta-feedback drawer: form ──────────────────────────────────────────
-   Compact so the whole form fits on one screen from about 600px tall: plain
-   rows (no cards), tight spacing, and a 14px floor on every text size. */
+/* ─── Beta-feedback form: the look is shared by the drawer, the modal and the page (.beta-feedback-panel);
+   the compact spacing is the drawer's alone (.beta-feedback-drawer), so it fits on one screen from about
+   600px tall: plain rows (no cards), tight spacing, and a 14px floor on every text size. */
 .beta-feedback-drawer .la-contact-form {
   gap: 0.5rem;
 }
-/* Rows are spaced by the form's gap alone (.md-support-form adds 14px below each). */
-.beta-feedback-drawer .la-contact-form__row {
+/* Rows are spaced by the form's gap alone, so every row, the notes and the actions sit the same distance
+   apart: .md-support-form adds 14px below each row only. The page keeps the form's 12px gap (.la-contact-form);
+   the drawer tightens it (above). */
+.beta-feedback-panel .la-contact-form__row {
   margin-bottom: 0;
 }
-.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row {
+.beta-feedback-panel .la-contact-form fieldset.la-contact-form__row {
   margin: 0;
   padding: 0;
   border: 0;
@@ -87723,7 +87881,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 }
 /* Float the legend so it flows as a normal block inside the card instead of
    sitting on the fieldset's top-border slot (which crops the label). */
-.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row > legend {
+.beta-feedback-panel .la-contact-form fieldset.la-contact-form__row > legend {
   display: block;
   float: left;
   width: 100%;
@@ -87733,44 +87891,51 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   border-bottom: none;
   background: transparent;
 }
-.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row > legend + * {
+.beta-feedback-panel .la-contact-form fieldset.la-contact-form__row > legend + * {
   clear: both;
 }
-.beta-feedback-drawer .la-contact-form__row--error {
+.beta-feedback-panel .la-contact-form__row--error {
   border-color: rgba(220, 38, 38, 0.4);
   background: rgba(254, 242, 242, 0.6);
 }
-.beta-feedback-drawer .la-contact-form__label,
-.beta-feedback-drawer .la-contact-form fieldset.la-contact-form__row .la-contact-form__label {
-  font-size: 15px;
-  font-weight: 700;
-  color: $indigo;
-  letter-spacing: 0.005em;
-  margin-bottom: 0.125rem;
+.beta-feedback-panel .la-contact-form__label,
+.beta-feedback-panel .la-contact-form fieldset.la-contact-form__row .la-contact-form__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: $la-navy;
+  letter-spacing: 0;
+  margin-bottom: 0.25rem;
   padding: 0;
 }
-.beta-feedback-drawer .la-contact-form__hint {
+.beta-feedback-panel .la-contact-form__hint {
   margin: 0;
   font-size: 14px;
-  line-height: 1.4;
-  color: rgba($brand-charcoal-dark, 0.78);
+  line-height: 1.45;
+  color: $brand-slate-gray; /* 4.8:1 on white */
 }
-.beta-feedback-drawer .la-contact-input {
+.beta-feedback-panel .la-contact-input {
   padding: 10px 14px;
   font-size: 15px;
-  border-radius: 12px;
-  border: 1px solid rgba($brand-blue-black, 0.12);
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) inset;
+  color: $la-navy;
+  border-radius: 14px;
+  border: 1px solid rgba($la-navy, 0.12);
+  background: $surface-100;
+  box-shadow: inset 0 1px 2px rgba($la-navy, 0.05);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.beta-feedback-drawer .la-contact-input:focus-visible {
+.beta-feedback-panel .la-contact-input::placeholder {
+  color: $brand-slate-gray;
+}
+.beta-feedback-panel .la-contact-input:hover {
+  border-color: rgba($la-navy, 0.22);
+}
+.beta-feedback-panel .la-contact-input:focus-visible {
   outline: none;
-  border-color: rgba($brand-teal, 0.5);
-  box-shadow: 0 0 0 3px rgba($brand-teal, 0.14);
+  border-color: rgba($brand-teal, 0.6);
+  box-shadow: 0 0 0 4px rgba($brand-teal, 0.14);
   background: #fff;
 }
-.beta-feedback-drawer .la-contact-input--textarea {
+.beta-feedback-panel .la-contact-input--textarea {
   min-height: 0; /* rows="3" sets the height */
   line-height: 1.5;
   resize: vertical;
@@ -87778,11 +87943,11 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 
 /* ─── Custom dropdown — replaces the native <select> with a fully styled
    button + listbox so the open-state list also matches our brand. ─── */
-.beta-feedback-drawer .md-dropdown {
+.beta-feedback-panel .md-dropdown {
   position: relative;
   width: 100%;
 }
-.beta-feedback-drawer .md-dropdown__trigger {
+.beta-feedback-panel .md-dropdown__trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -87792,43 +87957,42 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
   font-size: 15px;
   font-weight: 500;
-  color: $indigo;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid rgba($brand-blue-black, 0.12);
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) inset;
+  color: $la-navy;
+  background: $surface-100; /* the same box as .la-contact-input above */
+  border: 1px solid rgba($la-navy, 0.12);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 2px rgba($la-navy, 0.05);
   cursor: pointer;
   text-align: left;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.beta-feedback-drawer .md-dropdown__trigger:hover {
-  background: #fff;
-  border-color: rgba($brand-charcoal-blue, 0.32);
+.beta-feedback-panel .md-dropdown__trigger:hover {
+  border-color: rgba($la-navy, 0.22);
 }
-.beta-feedback-drawer .md-dropdown__trigger:focus-visible,
-.beta-feedback-drawer .md-dropdown--open .md-dropdown__trigger {
+.beta-feedback-panel .md-dropdown__trigger:focus-visible,
+.beta-feedback-panel .md-dropdown--open .md-dropdown__trigger {
   outline: none;
-  border-color: rgba($brand-teal, 0.5);
-  box-shadow: 0 0 0 3px rgba($brand-teal, 0.14);
+  border-color: rgba($brand-teal, 0.6);
+  box-shadow: 0 0 0 4px rgba($brand-teal, 0.14);
   background: #fff;
 }
-.beta-feedback-drawer .md-dropdown__value {
+.beta-feedback-panel .md-dropdown__value {
   flex: 1 1 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.beta-feedback-drawer .md-dropdown__chevron {
+.beta-feedback-panel .md-dropdown__chevron {
   flex-shrink: 0;
   margin-left: 0.5rem;
   color: rgba($brand-charcoal-blue, 0.7);
   transition: transform 0.18s ease;
 }
-.beta-feedback-drawer .md-dropdown--open .md-dropdown__chevron {
+.beta-feedback-panel .md-dropdown--open .md-dropdown__chevron {
   transform: rotate(180deg);
 }
-.beta-feedback-drawer .md-dropdown__menu {
+.beta-feedback-panel .md-dropdown__menu {
   position: absolute;
   z-index: 20;
   top: calc(100% + 6px);
@@ -87846,7 +88010,7 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   max-height: 280px;
   overflow-y: auto;
 }
-.beta-feedback-drawer .md-dropdown__option {
+.beta-feedback-panel .md-dropdown__option {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -87857,21 +88021,21 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
-.beta-feedback-drawer .md-dropdown__option:hover,
-.beta-feedback-drawer .md-dropdown__option:focus-visible {
+.beta-feedback-panel .md-dropdown__option:hover,
+.beta-feedback-panel .md-dropdown__option:focus-visible {
   background: rgba($brand-teal, 0.10);
   outline: none;
 }
-.beta-feedback-drawer .md-dropdown__option--selected {
+.beta-feedback-panel .md-dropdown__option--selected {
   background: rgba($brand-teal, 0.16);
   color: #0d5c5f;
   font-weight: 600;
 }
-.beta-feedback-drawer .md-dropdown__option--selected:hover,
-.beta-feedback-drawer .md-dropdown__option--selected:focus-visible {
+.beta-feedback-panel .md-dropdown__option--selected:hover,
+.beta-feedback-panel .md-dropdown__option--selected:focus-visible {
   background: rgba($brand-teal, 0.22);
 }
-.beta-feedback-drawer .md-dropdown__option-check {
+.beta-feedback-panel .md-dropdown__option-check {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -87880,12 +88044,12 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   height: 18px;
   color: #0d5c5f;
 }
-.beta-feedback-drawer .md-dropdown__option-label {
+.beta-feedback-panel .md-dropdown__option-label {
   flex: 1 1 auto;
 }
 
 /* Custom-styled dropdown — kills native chrome and adds an inline chevron. */
-.beta-feedback-drawer select.la-contact-input {
+.beta-feedback-panel select.la-contact-input {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -87896,31 +88060,35 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   background-position: right 12px center;
   background-size: 16px;
 }
-.beta-feedback-drawer select.la-contact-input option {
+.beta-feedback-panel select.la-contact-input option {
   font-size: 15px;
   padding: 8px 12px;
   color: $indigo;
   background-color: #fff;
 }
 /* Replace Chrome's default Bootstrap-blue highlight with the brand teal. */
-.beta-feedback-drawer select.la-contact-input option:checked,
-.beta-feedback-drawer select.la-contact-input option:hover,
-.beta-feedback-drawer select.la-contact-input option:focus {
+.beta-feedback-panel select.la-contact-input option:checked,
+.beta-feedback-panel select.la-contact-input option:hover,
+.beta-feedback-panel select.la-contact-input option:focus {
   background: linear-gradient(0deg, rgba($brand-teal, 0.18), rgba($brand-teal, 0.18)), #fff;
   color: $indigo;
   font-weight: 600;
 }
 
-/* Action row: Hide/Cancel and Send, under a hairline. */
+/* Action row: Hide/Cancel and Send, in the footer band every other dialog has (.modal .md-modal-footer:
+   brand gradient, hairline above), reaching the panel's edges across its 1rem 1.5rem padding
+   (.beta-feedback-drawer__panel). */
 .beta-feedback-drawer .la-contact-form__actions {
-  margin-top: 0;
-  padding-top: 0.75rem;
-  border-top: 1px solid rgba($brand-blue-black, 0.06);
+  margin: 0.25rem -1.5rem -1rem;
+  padding: 12px 1.5rem;
+  border-top: 1px solid rgba($la-navy, 0.08);
+  background: linear-gradient(135deg, rgba($brand-verdigris, 0.08), rgba($brand-dusty-denim, 0.08), rgba(123, 107, 173, 0.05)), $surface-100;
   gap: 12px;
   flex-wrap: wrap;
   align-items: center;
 }
-.beta-feedback-drawer .la-contact-form__actions .la-btn {
+.beta-feedback-panel .la-contact-form__actions .la-btn {
+  @media (max-width: 480px) { flex: 1 1 auto; } /* on a phone the buttons fill the row, or each its own row when they wrap */
   min-height: 44px;
   padding: 10px 22px;
   font-size: 15px;
@@ -87930,8 +88098,8 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
 }
 
-/* Validation banner inside the drawer — match the modern card chrome. */
-.beta-feedback-drawer .la-beta-feedback__validation-banner {
+/* Validation banner — match the modern card chrome. */
+.beta-feedback-panel .la-beta-feedback__validation-banner {
   font-size: 14px;
   line-height: 1.45;
   color: #92400e;
@@ -87940,168 +88108,137 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   border-radius: 12px;
   padding: 0.5rem 0.75rem;
 }
-.beta-feedback-drawer .la-contact-form__field-error {
+.beta-feedback-panel .la-contact-form__field-error {
   font-size: 14px;
   line-height: 1.45;
   color: #b91c1c;
   margin: 0.375rem 0 0;
 }
 
-/* ─── Drawer and modal header: one line, the title left and the close
-   button (absolute, top right) beside it. ─── */
+/* ─── Drawer and modal header: the band every other dialog has (.modal .md-modal-header: brand gradient,
+   hairline below), edge to edge across the panel's padding (.beta-feedback-drawer__panel), with the icon
+   and title on one line and the close button (absolute, right) beside them. ─── */
 .beta-feedback-panel--drawer .beta-feedback-panel__header {
   display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 52px 0.5rem 0; /* clears the 44px close button (.beta-feedback-panel__close) */
+  min-height: 60px; /* the 44px close button (.beta-feedback-panel__close) and 8px above and below it */
+  padding: 8px 76px 8px 1.5rem; /* the right side clears that button and its 16px inset */
+  border-bottom: 1px solid rgba($la-navy, 0.08);
+  background: linear-gradient(135deg, rgba($brand-verdigris, 0.08), rgba($brand-dusty-denim, 0.08), rgba(123, 107, 173, 0.05)), $surface-100;
   text-align: left;
 }
-
-/* Checklist intro — replaces the long-form intro paragraph with a scannable
-   list of what we want from feedback. Modern card with a centered title and
-   teal check pills for each item. */
-.beta-feedback-panel__checklist {
-  display: inline-block;
-  width: auto;
-  max-width: 100%;
-  margin: 1.25rem auto 0;
-  padding: 1.25rem 1.75rem;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba($brand-teal, 0.04));
-  border: 1px solid rgba($brand-blue-black, 0.08);
-  border-radius: 16px;
-  box-shadow:
-    0 12px 28px rgba($brand-blue-black, 0.10),
-    0 4px 10px rgba($brand-blue-black, 0.06);
-  text-align: left;
+/* In the drawer the header reaches the panel's edges, across its 1rem 1.5rem padding
+   (.beta-feedback-drawer__panel). The modal wrapper has no such padding, so it keeps it in place. */
+.beta-feedback-drawer .beta-feedback-panel__header {
+  margin: -1rem -1.5rem 0.75rem;
 }
-.beta-feedback-panel__checklist-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.beta-feedback-panel--drawer .beta-feedback-panel__hero {
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 0.625rem;
-}
-.beta-feedback-panel__checklist-item {
-  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  flex: 1 1 auto;
-  padding: 0.5rem 0.875rem;
-  font-size: 14px;
-  line-height: 1.4;
-  color: rgba($brand-charcoal-dark, 0.92);
-  background: rgba(255, 255, 255, 0.7);
-  border: 1px solid rgba($brand-teal, 0.18);
-  border-radius: 999px;
-  box-shadow: 0 1px 2px rgba($brand-blue-black, 0.04);
-}
-.beta-feedback-panel__checklist-icon {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba($brand-teal, 0.18);
-  color: #0d5c5f;
-}
-.beta-feedback-panel__checklist-icon svg {
-  display: block;
+  gap: 12px;
+  min-width: 0;
 }
 
-/* ─── Beta-feedback drawer: reaction tiles ─────────────────────────────
-   Polished pill-cards with smooth hover lift, tone-specific tinted
-   borders, and a clear selected state. */
-.beta-feedback-drawer .la-beta-feedback__reaction-btn {
+/* ─── Beta-feedback form: reaction tiles ───────────────────────────────
+   Glass tiles, after the app's glass surfaces (glass-bar-surface, top of this file): translucent white
+   with a lit top edge, an upper sheen and a soft shadow. They sit on a soft green-to-amber-to-red wash, so
+   each tile takes its own tone through the glass, and they deepen that tone on hover and when chosen.
+   No backdrop-filter: behind the row is a flat wash, so a blur would show nothing and would only cost
+   paint time on the old, slow devices most LingoLinq users have. */
+.beta-feedback-panel .la-beta-feedback__reaction-options {
+  padding: 6px;
+  border-radius: 18px;
+  background:
+    linear-gradient(100deg, rgba(21, 128, 61, 0.12), rgba(161, 98, 7, 0.10) 50%, rgba(185, 28, 28, 0.12)),
+    $surface-100;
+  box-shadow: inset 0 1px 2px rgba($la-navy, 0.06);
+}
+.beta-feedback-panel .la-beta-feedback__reaction-btn {
   position: relative;
-  border: 1.5px solid rgba($brand-blue-black, 0.10);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.62) 55%, rgba(255, 255, 255, 0.44) 100%);
   color: $indigo;
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease,
               border-color 0.18s ease, background 0.18s ease;
-  box-shadow: 0 1px 2px rgba($brand-blue-black, 0.04);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),        /* the lit top edge */
+    inset 0 12px 18px -14px rgba(255, 255, 255, 0.9), /* upper sheen */
+    0 1px 2px rgba($la-navy, 0.06),
+    0 6px 16px rgba($la-navy, 0.08);
 }
-.beta-feedback-drawer .la-beta-feedback__reaction-btn:hover {
+.beta-feedback-panel .la-beta-feedback__reaction-btn:hover {
   transform: translateY(-2px);
-  border-color: rgba($brand-charcoal-blue, 0.28);
-  box-shadow: 0 6px 18px rgba($brand-blue-black, 0.10);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 12px 18px -14px rgba(255, 255, 255, 0.9),
+    0 2px 4px rgba($la-navy, 0.08),
+    0 10px 22px rgba($la-navy, 0.14);
 }
-/* Darker tonal hover backgrounds — each reaction tile deepens its own tint
-   on hover instead of flashing to plain white. */
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--green:hover {
-  background: linear-gradient(180deg, rgba(21, 128, 61, 0.14), rgba(21, 128, 61, 0.20));
-  border-color: rgba(21, 128, 61, 0.45);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--yellow:hover {
-  background: linear-gradient(180deg, rgba(161, 98, 7, 0.14), rgba(161, 98, 7, 0.20));
-  border-color: rgba(161, 98, 7, 0.45);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--red:hover {
-  background: linear-gradient(180deg, rgba(185, 28, 28, 0.14), rgba(185, 28, 28, 0.20));
-  border-color: rgba(185, 28, 28, 0.45);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn:focus-visible {
+.beta-feedback-panel .la-beta-feedback__reaction-btn:focus-visible {
   outline: none;
   border-color: rgba($brand-teal, 0.55);
-  box-shadow: 0 0 0 3px rgba($brand-teal, 0.18);
+  box-shadow: 0 0 0 3px rgba($brand-teal, 0.18), 0 6px 16px rgba($la-navy, 0.08);
 }
-/* Tone-specific resting tints — keep subtle, lift on hover. */
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--green {
-  border-color: rgba(21, 128, 61, 0.22);
-  background: linear-gradient(180deg, rgba(21, 128, 61, 0.04), rgba(21, 128, 61, 0.08));
+/* Each tone: a faint tint at the foot of the glass at rest, deeper on hover, and when chosen a solid tone
+   edge, a tone ring and a tone glow below. */
+@each $tone, $rgb in (green: (21, 128, 61), yellow: (161, 98, 7), red: (185, 28, 28)) {
+  $c: rgb(nth($rgb, 1), nth($rgb, 2), nth($rgb, 3));
+  .beta-feedback-panel .la-beta-feedback__reaction-btn--#{$tone} {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.6) 55%, rgba($c, 0.10) 100%);
+  }
+  .beta-feedback-panel .la-beta-feedback__reaction-btn--#{$tone}:hover {
+    border-color: rgba($c, 0.35);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba($c, 0.10) 55%, rgba($c, 0.20) 100%);
+  }
+  .beta-feedback-panel .la-beta-feedback__reaction-btn--#{$tone}.la-beta-feedback__reaction-btn--selected {
+    transform: translateY(-1px);
+    border: 2px solid $c;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba($c, 0.14) 55%, rgba($c, 0.24) 100%);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      0 0 0 3px rgba($c, 0.18),
+      0 8px 20px rgba($c, 0.22);
+  }
 }
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--yellow {
-  border-color: rgba(161, 98, 7, 0.22);
-  background: linear-gradient(180deg, rgba(161, 98, 7, 0.04), rgba(161, 98, 7, 0.08));
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--red {
-  border-color: rgba(185, 28, 28, 0.22);
-  background: linear-gradient(180deg, rgba(185, 28, 28, 0.04), rgba(185, 28, 28, 0.08));
-}
-/* Selected state: tonal fill + ring, replaces the generic charcoal-blue ring. */
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--selected {
-  transform: translateY(-1px);
-  border-width: 2px;
-  box-shadow: 0 8px 22px rgba($brand-blue-black, 0.12);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--green.la-beta-feedback__reaction-btn--selected {
-  border-color: #15803d;
-  background: linear-gradient(180deg, rgba(21, 128, 61, 0.12), rgba(21, 128, 61, 0.18));
-  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.18), 0 8px 22px rgba($brand-blue-black, 0.10);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--yellow.la-beta-feedback__reaction-btn--selected {
-  border-color: #a16207;
-  background: linear-gradient(180deg, rgba(161, 98, 7, 0.12), rgba(161, 98, 7, 0.18));
-  box-shadow: 0 0 0 3px rgba(161, 98, 7, 0.18), 0 8px 22px rgba($brand-blue-black, 0.10);
-}
-.beta-feedback-drawer .la-beta-feedback__reaction-btn--red.la-beta-feedback__reaction-btn--selected {
-  border-color: #b91c1c;
-  background: linear-gradient(180deg, rgba(185, 28, 28, 0.12), rgba(185, 28, 28, 0.18));
-  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.18), 0 8px 22px rgba($brand-blue-black, 0.10);
-}
-/* ─── Beta-feedback drawer: recording ──────────────────────────────────── */
-.beta-feedback-drawer .la-beta-feedback__recording-status {
+/* ─── Beta-feedback form: recording ───────────────────────────────────── */
+.beta-feedback-panel .la-beta-feedback__recording-status {
   font-size: 14px;
   font-weight: 600;
   color: $brand-charcoal-dark;
 }
 
-.beta-feedback-drawer .la-contact-form__actions .la-btn--primary {
-  box-shadow: 0 6px 16px rgba($brand-charcoal-blue, 0.22);
+/* Send: the app's primary blue (.la-btn--primary) with a light-to-deep sweep and a lit top edge. White on
+   #2B6FB8 is 5.1:1. */
+.beta-feedback-panel .la-contact-form__actions .la-btn--primary {
+  background: linear-gradient(135deg, #2B6FB8 0%, $brand-smart-blue 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 6px 16px rgba($brand-smart-blue, 0.32);
 }
-.beta-feedback-drawer .la-contact-form__actions .la-btn--primary:hover {
+.beta-feedback-panel .la-contact-form__actions .la-btn--primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba($brand-charcoal-blue, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 10px 22px rgba($brand-smart-blue, 0.38);
+}
+/* Hide: a glass pill, the attachment buttons' look. */
+.beta-feedback-panel .la-contact-form__actions .la-btn--ghost {
+  background: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0.75) 100%);
+  border: 1px solid rgba($la-navy, 0.14);
+  color: $la-navy;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.98), 0 1px 2px rgba($la-navy, 0.06);
+}
+.beta-feedback-panel .la-contact-form__actions .la-btn--ghost:hover {
+  border-color: rgba($la-navy, 0.24);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.98), 0 4px 12px rgba($la-navy, 0.10);
 }
 
 /* ─── Recording controls ─────────────────────────────────────────────── */
-.beta-feedback-drawer .la-beta-feedback__recording-actions .la-btn {
+.beta-feedback-panel .la-beta-feedback__recording-actions .la-btn {
   min-height: 44px;
   padding: 10px 20px;
   font-size: 14px;
@@ -88122,20 +88259,53 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 }
 .la-beta-feedback__meeting-label {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.75rem;
+  min-height: 32px; /* the whole label is the touch target, the full width of the form */
+  margin: 0;
   font-size: 15px;
-  color: $brand-charcoal-dark;
+  font-weight: 500;
+  color: $la-navy;
   cursor: pointer;
-  line-height: 1.5;
+  line-height: 1.4;
 }
+/* The checkbox drawn as a switch (role="switch" in beta-feedback-form.hbs): a track with a knob that slides
+   across and turns teal when on. */
 .la-beta-feedback__meeting-checkbox {
-  margin-top: 3px;
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
   flex-shrink: 0;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba($la-navy, 0.22);
+  box-shadow: inset 0 1px 2px rgba($la-navy, 0.15);
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+.la-beta-feedback__meeting-checkbox::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
   width: 18px;
   height: 18px;
-  accent-color: $brand-teal;
-  cursor: pointer;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba($la-navy, 0.3);
+  transition: transform 0.18s ease;
+}
+.la-beta-feedback__meeting-checkbox:checked {
+  background: $brand-verdigris-aa;
+}
+.la-beta-feedback__meeting-checkbox:checked::before {
+  transform: translateX(18px);
+}
+.la-beta-feedback__meeting-checkbox:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba($brand-teal, 0.25);
 }
 .la-beta-feedback__consent {
   display: flex;

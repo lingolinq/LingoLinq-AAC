@@ -116,7 +116,7 @@ export default Component.extend({
     return [
       { id: 'great', label: i18n.t('beta_feedback_reaction_great', "Great"), face: 'smile', tone: 'green' },
       { id: 'okay', label: i18n.t('beta_feedback_reaction_okay', "Okay"), face: 'neutral', tone: 'yellow' },
-      { id: 'frustrating', label: i18n.t('beta_feedback_reaction_frustrating', "Frustrating"), face: 'frown', tone: 'red' }
+      { id: 'frustrating', label: i18n.t('beta_feedback_reaction_frustrating', "Rough"), face: 'frown', tone: 'red' }
     ];
   }),
 
