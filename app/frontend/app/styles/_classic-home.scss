@@ -2623,16 +2623,14 @@ $ch-gentle-setup-edge:   #296C6C;  // $brand-verdigris-aa      65.1% -> 45.6%
   opacity: 0.85;
 }
 
-.ch-tile--extras {
-  flex-direction: row;
-  gap: 5px;
-  min-height: 0;
-  padding: 9px 14px;
-  border-radius: 999px;
-  font-size: 14px;
-}
-
+// EXTRAS IS A FULL TILE (requested 2026-12-28), the same size, shape and layout as Model,
+// Speak, Reports and Ideas beside it: a "more" icon over the label. It was a content-sized
+// pill, so it has no rule of its own; its width is set on `.ch-comm__extras`. The caret sits
+// INSIDE the label span, inline after the word, so the tile's column layout is untouched.
 .ch-tile__caret {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 5px;
   width: 0;
   height: 0;
   border-left: 4.5px solid transparent;
@@ -2997,9 +2995,10 @@ button.ch-tile--silver:focus-visible {
 }
 
 // Fixed-basis tiles so the card's button row stays on a tidy grid regardless of
-// how long a communicator's name is.
+// how long a communicator's name is. A variable because `.ch-comm__extras` needs it too.
+$ch-comm-tile-basis: 104px;
 .ch-comm__actions .ch-tile {
-  flex: 0 1 104px;
+  flex: 0 1 $ch-comm-tile-basis;
   min-height: 88px;
   font-size: 14px;
 }
@@ -3012,37 +3011,19 @@ button.ch-tile--silver:focus-visible {
   flex-basis: 150px;
 }
 
-.ch-comm__actions .ch-tile--extras {
-  flex: 0 0 auto;
-  min-height: 0;
-  // NO `align-self` HERE. It used to carry `align-self: flex-start`, which was correct while
-  // this button was a direct child of `.ch-comm__actions` -- it opted the pill out of that
-  // row's `stretch` so it did not grow to card height.
-  //
-  // The button is now wrapped in `.ch-comm__extras`, so `align-self` resolves against THAT
-  // wrapper instead, and `flex-start` was pinning the pill to the top of it -- overriding the
-  // wrapper's `align-items: flex-end` (a child's `align-self` always wins). Dropping it lets
-  // the declaration below take effect; `align-self: auto` inherits the wrapper's `flex-end`,
-  // which both bottom-aligns the pill AND keeps it from stretching, doing the old job too.
-}
-
-// The Extras menu is positioned, so the card must not clip it.
-// `position: relative` is gone with the popup — the panel is a sibling of the actions row
-// now and anchors to nothing. This wrapper holds only the Extras button.
-//
-// BOTTOM-ALIGNED. The Extras control is a content-sized pill (`.ch-tile--extras` sets
-// `min-height: 0`), while its neighbours in the row are full tiles, so it has spare vertical
-// room to sit in. It sat at the TOP of that space; the row's baseline is its bottom edge —
-// where the eye tracks along the tiles — so the pill belongs there.
-//
-// Two declarations, because they do different jobs: the wrapper still STRETCHES to the row's
-// height (it inherits `align-items: stretch` from `.ch-comm__actions`), and `flex-end` then
-// places the button at the bottom of that stretched box. Putting `align-self: flex-end` on
-// the wrapper instead would shrink the wrapper to the button and leave nothing to align
-// within.
+// This wrapper holds only the Extras button; the panel is a sibling of the actions row and
+// anchors to nothing. The wrapper STRETCHES to the row's height (it inherits
+// `align-items: stretch` from `.ch-comm__actions`), and `stretch` here passes that height on
+// to the button, so Extras is levelled with the tiles beside it exactly as they level with
+// each other.
+// WIDTH IS SET HERE, not left to the button. The wrapper is the row's flex item, and with no
+// basis of its own it shrank to the button's content width, so Extras came out narrower than
+// its neighbours; the button's own `flex-basis` only applies inside the wrapper. The wrapper
+// takes the tiles' basis, and the button (basis the same) fills it.
 .ch-comm__extras {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
+  flex: 0 1 $ch-comm-tile-basis;
 }
 
 // IN FLOW, INSIDE THE CARD. This was `position: absolute; z-index: 20` hanging below the
@@ -3128,8 +3109,10 @@ button.ch-tile--silver:focus-visible {
 // own (#EAEFF6 -> #D2DAE5, which read too dark for full-width cards — requested "lighter, with
 // less of a gradient effect"); the stops sit close together so the ramp barely reads. The rail
 // icons keep the plain chip. Every ink on these surfaces is navy, so a paler ground only raises
-// contrast. Focused paints the same two elements with its own light panel (_focused-view.scss
-// `ch-focused-light-panel`), scoped under `body.ll-layout-focused`, which outranks this.
+// contrast. Focused paints the same two elements its own way, scoped under
+// `body.ll-layout-focused`, which outranks this: the Updates cards with its light panel
+// (_focused-view.scss `ch-focused-light-panel`) and, since 2026-12-28, the Boards panel with
+// its glass (`ch-focused-glass-panel`), so in Focused the two no longer match.
 @mixin ch-light-card-surface {
   @include ch-chip;
   background:
