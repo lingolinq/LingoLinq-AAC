@@ -953,6 +953,42 @@ describe Api::UsersController, :type => :controller do
       expect(response).to be_successful
     end
 
+    # The signup form no longer asks for a country (#two-step-signup): the server
+    # takes it from the request so the EU under-16 flags still get a country.
+    it "takes the signup country from the request when the form sends none" do
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => {'name' => 'fred', 'birth_month' => 1, 'birth_year' => Time.now.utc.year - 14}}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('DE')
+      expect(user.settings['registration']['eu_under_16']).to eq(true)
+    end
+
+    it "falls back to the browser's language region when there is no region header" do
+      request.headers['Accept-Language'] = 'pl-PL,pl;q=0.9,en;q=0.8'
+      post :create, params: {:user => adult_birth_params('name' => 'fred')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('PL')
+    end
+
+    it "does not take the request's country when a supporter creates the account" do
+      token_user
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => adult_birth_params('name' => 'fred')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq(nil)
+    end
+
+    it "keeps a country the client sends over the request's" do
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => adult_birth_params('name' => 'fred', 'country' => 'US')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('US')
+    end
+
     it "should reject a short password on create (LL-5617f4e17d)" do
       post :create, params: {:user => adult_birth_params('name' => 'fred', 'password' => '1234567')}
       expect(response).not_to be_successful

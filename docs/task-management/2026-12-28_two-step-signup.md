@@ -1,0 +1,167 @@
+# Two-step sign-up (2026-12-28)
+
+Branch `traci/feat/two-step-signup`, from `origin/develop` at 23a440a3e.
+
+## Source
+
+DevOps meeting notes of 2026-12-22 (Gemini notes): a speech pathologist needed 16 clicks
+from the first registration page to speak mode (target 4). Agreed: compact the sign-up
+into 2 steps; drop the country picker (country can come from the IP address); "Create
+account" should actually create the account; continue-with-Google should do most of
+the work; the card need not be so narrow.
+
+## What changed
+
+Before: up to five screens. Role cards, then country + language + birth date (or the
+supporter-type screen), then a method chooser with the terms checkbox, then the email
+form. Google added a username screen after the redirect.
+
+After:
+
+1. **About you**: one radio group (Communicator, or Therapist / Parent / Teacher / Other),
+   starting on Communicator, on a tinted panel; then birth month and year and preferred
+   language as plain fields; optional start code. Continue.
+2. **Your account**: the agreement block (terms + AI note + product-improvement opt-in),
+   Continue with Google, then the email form (name, username, email, password) and
+   **Create Account**, which creates the account. An under-13 birth date shows the
+   parent-approval form here instead (no Google, as before).
+
+The Google finish screen now suggests a username from the Google address and checks it
+for availability like a typed one (the server would otherwise silently add a suffix).
+
+## Facts (CONFIRMED unless marked)
+
+- Where the country is read: `User#process_params` create branch
+  (`app/models/user.rb:3050`) sets `settings['country']` from `params['country']`, and
+  computes `eu_under_16` from it. Google: `SessionController#google_start`
+  (`app/controllers/session_controller.rb:781`) stores it in the link payload;
+  `create_from_google_signup!` reads it. Before this change it was only ever the
+  client's picker value.
+- Shapes: an ISO alpha-2 string, `XX` ("Other"), or nil. nil and `XX` read as non-EU.
+- No IP geolocation existed for signup: `Compliance::JurisdictionResolver` says it was
+  "intentionally deferred" (`lib/compliance/jurisdiction_resolver.rb:10`). The only IP
+  lookup is the HubSpot tracker's iplocate.io call (`lib/external_tracker.rb:40`), which
+  sends the IP to a third party and runs only for marketing-trackable adults. Not reused.
+- Production LB backend service `lingolinq-web-be` has no custom request headers
+  (`gcloud compute backend-services describe`, 2026-12-28: `customRequestHeaders: null`).
+- Server already forces product-improvement off for EU under-16 (`user.rb:3311`,
+  `google_authentication.rb:68`).
+
+## Country source now
+
+`LingoLinq::Jurisdiction.country_from_request`: the `X-Client-Region` header, else the
+Accept-Language region subtag, else nil (non-EU, as before). Used by public
+`users#create` (not when a supporter or org creates an account for someone else) and by
+`google_start`. A client-sent country still wins (older app builds).
+
+**Needed before production relies on it**: add the header on the load balancer
+(no third party; GCP computes it):
+
+```
+gcloud compute backend-services update lingolinq-web-be --global --project lingolinq-prod \
+  --custom-request-header='X-Client-Region:{client_region}'
+```
+
+Until then production falls back to Accept-Language, which misses EU users whose
+browser says `en-US` or a bare language. Dev and staging (Cloud Run domain mappings, no
+LB) always fall back. ASSUMED, not verified: whether the LB replaces a client-sent
+`X-Client-Region`; either way the trust is the same as the old picker.
+
+## Behaviour changes to note
+
+- The product-improvement opt-in is now hidden and off for every under-16 at signup,
+  not only EU under-16, because the form no longer knows the country. It can be turned
+  on later in Preferences.
+- No `jurisdiction_declaration` is sent; the Compliance Kernel stamp falls back to the
+  stored country (`stamp_compliance_profile_from_params!`).
+- `restart_google_signup` now returns to step 1, since the OAuth reload lost its answers.
+
+## Not changed (Scot's area, reported)
+
+- Scot noted the under-13 path asks for parent details before Google, "backwards". Under
+  13 cannot use Google sign-up at all (server refuses `coppa_age`). Changing that is a
+  COPPA decision; left as is.
+- Role labels ("User" and "Family/Professional") were raised as "not a big deal"; kept.
+- Whether to drop the beta agreement step after signup; not touched.
+- Unknown country + under 16 still reads as non-EU (status quo). A protective default
+  (treat as EU) is a GDPR Art. 8 policy call.
+
+## Design follow-ups (same day, from review of screenshots)
+
+- Communicator is preselected (`routes/register.js`, through `select_registration_type`
+  so role and type stay in step). A type already on the model is kept.
+- `.register-panel`: one shared tinted surface for a group of choices, used by the
+  step-1 role group and the step-2 agreement block. Birth date and language stay plain
+  fields (decided: panels mark choice groups, not ordinary inputs).
+
+## Verification
+
+- RSpec: new specs in `spec/models/lingo_linq/jurisdiction_spec.rb`,
+  `spec/controllers/api/users_controller_spec.rb`, `spec/controllers/session_controller_spec.rb`
+  were red before the server change (country nil) and green after.
+- Ember: `RegisterController` 25/25. The old tests encoded the five-screen flow and the
+  picker (the specification this change replaces); each was rewritten against the new
+  flow, keeping every guard that still applies. Falsified the taken-username gate and
+  the parent-email clear: each test went red with its gate removed.
+- Browser (Playwright, 1280 and 390 wide): both steps, the under-13 variant and the
+  step-1 errors render. End to end with `X-Client-Region: DE`, a 14-year-old teacher
+  signup created the account and landed on the welcome page; stored `country: DE`,
+  `eu_under_16: true`, cookies off. The synthetic account was removed with `Flusher`.
+- Re-run after the follow-ups: an adult sign-up with Communicator left at its default
+  created a communicator account; an under-13 sign-up created an account pending parent
+  approval with the parent email stored and showed the "Check with a parent" screen. Both
+  synthetic accounts removed with `Flusher`.
+- Controller specs also cover the Accept-Language fallback and that a supporter-created
+  account does not take the request's country (falsified: dropping the public-only guard
+  turns it red).
+
+## Adversarial review (local substitute, 2026-12-28)
+
+`/adversary-review-local`, three slices (server country source, sign-up flow logic,
+styles). This is the local substitute; the canonical `/review-pr` and `/adversary-review`
+passes did not run here.
+
+**Open, blocks the PR: High, CONFIRMED code path (two reviewers independently).** Until the
+production load balancer adds `X-Client-Region`, the only production signal is the first
+Accept-Language tag. An EU teen whose browser sends `en-US` or a bare `de` gets no EU
+country, so `eu_under_16` is false and AI enablement skips the EU parental-consent gate.
+The reverse (a US family on `es-ES`) over-classifies as EU. Nothing changes
+`settings['country']` after create, so a wrong guess stays. Decision for Traci: configure
+the header before this merges, or choose another default.
+
+Verified facts for that decision: Google's docs say a load-balancer custom header replaces
+a client header of the same name, so it cannot be spoofed through the load balancer. The
+prod web service's ingress is `all`, so the `*.run.app` URL bypasses the load balancer and
+can set the header. That is the same trust the old picker had.
+
+**Fixed in this change (red test first where testable):**
+- The Google finish screen offered the product-improvement opt-in to non-EU under-16s.
+  Now hidden for every under-16, matching the form (`google_signup_candidates`).
+- Create Account on the Google finish screen was enabled while the username check was in
+  flight.
+- Restarting Google sign-up left the suggested username in the email form.
+- The route left `registration_role` empty when the model already had a type.
+- Role cards overflowed the panel at 320px and 600px (measured), and at every width with
+  long words. Now one per row below 420px, two to 720px, four from 720px, with
+  `minmax(0, 1fr)` and a wrapping title. Re-measured at 320 to 1280: none overflow.
+- The selected card lost its highlight while focused.
+- The role group's name was announced twice (fieldset legend plus inner `aria-label`).
+- Specs added: the Accept-Language fallback through the controller, a supporter-created
+  account not taking the request country, and a form-sent country beating the request in
+  `google_start`.
+
+**Pre-existing, not changed here:**
+- A start-code error is never recognized. The server answers `{error, start_code_error}`
+  but `routes/register.js` reads `err.errors[0].start_code_error`, so a bad code shows
+  the generic error. Reproduced in the browser; develop has the same code. (A link back to
+  the field was tried and reverted because it sat in that unreachable branch.)
+- A start code is not carried through Google sign-up (`continue_with_google` sends none
+  and `google_start` reads none).
+- `POST /api/v1/users` with a non-hash `user` raises (develop: `NoMethodError`).
+- The radio's own focus outline is overridden by the global focus ring; forced-colors mode
+  may not show the checked radio.
+- A terms box ticked on the 13+ form stays ticked after going Back to an under-13 date.
+
+**Refuted or no action:** removed and renamed classes are not used anywhere else;
+`.register-page` at 640px does not affect the beta-welcome pages (their frame sets 760px
+later); there are no dark-mode rules for register-*; new text colours pass AA.

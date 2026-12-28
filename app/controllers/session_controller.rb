@@ -778,7 +778,9 @@ class SessionController < ApplicationController
       config['registration_type'] = registration_type
       config['user_name'] = params['user_name'].to_s.strip
       config['terms_agree'] = ActiveModel::Type::Boolean.new.cast(params['terms_agree'])
-      country = LingoLinq::Jurisdiction.trusted_country(params['country'])
+      # The signup form no longer asks for a country; fall back to the request's.
+      country = LingoLinq::Jurisdiction.trusted_country(params['country']) ||
+                LingoLinq::Jurisdiction.country_from_request(request)
       under_16 = ActiveModel::Type::Boolean.new.cast(params['under_16'])
       config['country'] = country
       config['under_16'] = under_16
@@ -951,17 +953,19 @@ class SessionController < ApplicationController
       link['mode'] = 'signup_complete'
       GoogleOAuth.store_link(params['nonce'], link)
     end
-    country = link['country']
+    # The finish screen follows the signup form: no product-improvement opt-in
+    # for anyone under 16 (the form no longer knows the country, so it cannot
+    # single out EU under-16). google_signup_complete still forces it off for
+    # EU under-16 on its own.
     under_16 = !!link['under_16']
-    eu_under_16 = !!(country && LingoLinq::Jurisdiction.eu?(country) && under_16)
     render json: {
       email: link['email'],
       name: link['name'],
       user_name: link['user_name'],
       registration_type: link['registration_type'] || 'communicator',
       terms_agree: !!link['terms_agree'],
-      product_improvement_opt_in: eu_under_16 ? false : !!link['product_improvement_opt_in'],
-      show_product_improvement_opt_in: !eu_under_16
+      product_improvement_opt_in: under_16 ? false : !!link['product_improvement_opt_in'],
+      show_product_improvement_opt_in: !under_16
     }
   end
 

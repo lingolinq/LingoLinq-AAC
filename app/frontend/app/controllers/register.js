@@ -14,12 +14,12 @@ import { AI_CONSENT_REGISTRATION_VERSION } from '../utils/article50_gate';
 // consent after the account exists (settings['eu_ai_parental_consent']).
 var SIGNUP_COPPA_CONSENT_AGE = 13;
 
-// EU-27 alpha-2 — must match LingoLinq::Jurisdiction::EU_COUNTRY_CODES.
-var EU_COUNTRY_CODES = [
-  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU',
-  'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'
-];
+var SUPPORTER_TYPE_IDS = ['therapist', 'parent', 'teacher', 'other'];
 
+// Two steps: 'about' (who the account is for, birth month/year, language) and
+// 'account' (how to sign in; an under-13 birth date shows the parent-approval
+// form there instead). Country is not asked: the server takes it from the
+// request (LingoLinq::Jurisdiction.country_from_request).
 export default Controller.extend({
   stashes: service('stashes'),
   persistence: service('persistence'),
@@ -28,10 +28,9 @@ export default Controller.extend({
   router: service('router'),
   title: "Register",
   queryParams: ['code', 'v', 'google_signup'],
-  registrationStep: 'role',
+  registrationStep: 'about',
   birth_month: '',
   birth_year: '',
-  registration_country: '',
   productImprovementOptIn: false,
   googleSignupProfile: null,
   googleSignupBusy: false,
@@ -46,21 +45,16 @@ export default Controller.extend({
   showGoogleSignup: computed('google_signup', 'googleSignupProfile', function() {
     return !!(this.get('google_signup') && this.get('googleSignupProfile'));
   }),
-  // EU country + under 16 → hide product-improvement opt-in.
-  // Applies to communicator and supporter; the server stamps eu_under_16
-  // from country + the under_16 flag, not from registration_type.
-  euUnder16Registration: computed(
-    'registration_country',
-    'birth_month',
-    'birth_year',
-    function() {
-      var country = (this.get('registration_country') || '').toUpperCase();
-      if(EU_COUNTRY_CODES.indexOf(country) === -1) { return false; }
-      return !!this._classifyUnder16();
-    }
-  ),
-  showProductImprovementOptIn: computed('euUnder16Registration', function() {
-    return !this.get('euUnder16Registration');
+  // Under 16 → hide the product-improvement opt-in and send it off. The form
+  // no longer knows the country, so this covers every under-16 rather than
+  // only the EU ones; the server still forces it off for EU under-16
+  // (User#process_params, create_from_google_signup!). It can be turned on
+  // later in Preferences.
+  under16Registration: computed('birth_month', 'birth_year', function() {
+    return !!this._classifyUnder16();
+  }),
+  showProductImprovementOptIn: computed('under16Registration', function() {
+    return !this.get('under16Registration');
   }),
   googleSignupUserNameMissing: computed('googleSignupUserName', function() {
     return (this.get('googleSignupUserName') || '').trim().length === 0;
@@ -68,21 +62,32 @@ export default Controller.extend({
   googleSignupUserNameInvalid: computed('googleSignupUserName', function() {
     return !!(this.get('googleSignupUserName') || '').match(/[\s\.'"]/);
   }),
-  googleSignupSubmitDisabled: computed('googleSignupBusy', 'googleSignupMissingLinkTerms', 'googleSignupTerms', 'googleSignupUserNameMissing', 'googleSignupUserNameInvalid', 'showCoppaConsent', 'age_attested', function() {
+  // The finish screen's username goes through the same live availability
+  // check as the email form (model.user_name → user_name_check), so a taken
+  // name is caught here instead of being silently suffixed by the server.
+  googleSignupUserNameTaken: computed('googleSignupUserName', 'user.user_name', 'user.user_name_check.exists', function() {
+    var name = (this.get('googleSignupUserName') || '').trim();
+    return !!(name && this.get('user.user_name') === name && this.get('user.user_name_check.exists'));
+  }),
+  // Hold Create Account until the availability check for the name answers.
+  googleSignupUserNameChecking: computed('user.user_name_check.checking', function() {
+    return !!this.get('user.user_name_check.checking');
+  }),
+  googleSignupSubmitDisabled: computed('googleSignupBusy', 'googleSignupMissingLinkTerms', 'googleSignupTerms', 'googleSignupUserNameMissing', 'googleSignupUserNameInvalid', 'googleSignupUserNameTaken', 'googleSignupUserNameChecking', 'showCoppaConsent', 'age_attested', function() {
     if(this.get('googleSignupBusy')) { return true; }
     if(this.get('googleSignupMissingLinkTerms')) { return true; }
     if(!this.get('googleSignupTerms')) { return true; }
     if(this.get('googleSignupUserNameMissing')) { return true; }
     if(this.get('googleSignupUserNameInvalid')) { return true; }
+    if(this.get('googleSignupUserNameTaken')) { return true; }
+    if(this.get('googleSignupUserNameChecking')) { return true; }
     if(!this.get('showCoppaConsent') && !this.get('age_attested')) { return true; }
     return false;
   }),
   registration_types: LingoLinq.registrationTypes,
-  // Two-tier role: top-level cards (communicator/supporter) + supporter
-  // sub-type radios. `registration_role` is UI-only; the persisted value is
-  // always model.preferences.registration_type (communicator or a supporter
-  // sub-type), set by the actions below.
-  role_categories: LingoLinq.roleCategories,
+  // One radio group: communicator, or a supporter sub-type. `registration_role`
+  // (communicator/supporter) is UI-only; the persisted value is always
+  // model.preferences.registration_type, set by select_registration_type.
   supporter_types: LingoLinq.supporterTypes,
   registration_role: '',
   birthMonths: [
@@ -108,34 +113,31 @@ export default Controller.extend({
     }
     return years;
   }),
-  showRoleStep: computed('registrationStep', function() {
-    return this.get('registrationStep') === 'role';
-  }),
-  showCommunicatorAgeStep: computed('registrationStep', function() {
-    return this.get('registrationStep') === 'communicator_age';
-  }),
-  showUnder13Step: computed('registrationStep', function() {
-    return this.get('registrationStep') === 'under_13';
+  showAboutStep: computed('registrationStep', function() {
+    return this.get('registrationStep') === 'about';
   }),
   showAccountStep: computed('registrationStep', function() {
     return this.get('registrationStep') === 'account';
   }),
-  showEmailStep: computed('registrationStep', function() {
-    return this.get('registrationStep') === 'email';
-  }),
-  showSupporterTypeStep: computed('registrationStep', function() {
-    return this.get('registrationStep') === 'supporter_type';
+  isUnder13: computed('coppa_age_group', function() {
+    return this.get('coppa_age_group') === 'under_13';
   }),
   birthDateComplete: computed('birth_month', 'birth_year', function() {
     return !!(this.get('birth_month') && this.get('birth_year'));
   }),
   communicatorAgeRequired: computed('triedToSave', 'birthDateComplete', 'registrationStep', function() {
-    var step = this.get('registrationStep');
     if(!this.get('triedToSave') || this.get('birthDateComplete')) { return false; }
-    return step === 'communicator_age' || step === 'supporter_type';
+    return this.get('registrationStep') === 'about';
   }),
-  // Live label on communicator/supporter continue. Incomplete or 13+ stays
-  // "Create your account"; only a complete under-13 DOB switches copy.
+  registrationTypeChosen: computed('model.preferences.registration_type', function() {
+    var type = this.get('model.preferences.registration_type');
+    return type === 'communicator' || SUPPORTER_TYPE_IDS.indexOf(type) !== -1;
+  }),
+  registrationTypeRequired: computed('triedToSave', 'registrationStep', 'registrationTypeChosen', function() {
+    return this.get('triedToSave') && this.get('registrationStep') === 'about' && !this.get('registrationTypeChosen');
+  }),
+  // Live label on the step-1 Continue. Incomplete or 13+ stays "Continue";
+  // only a complete under-13 DOB switches copy.
   showsParentApprovalContinue: computed('birth_month', 'birth_year', function() {
     return this._classifyCommunicatorAge() === 'under_13';
   }),
@@ -150,70 +152,14 @@ export default Controller.extend({
     }
     return res;
   }),
-  under13BackStep: computed('registration_role', function() {
-    return this.get('registration_role') === 'supporter' ? 'supporter_type' : 'communicator_age';
-  }),
-  countryOptions: computed(function() {
-    return [
-      {id: 'US', name: i18n.t('country_us', "United States")},
-      {id: 'GB', name: i18n.t('country_gb', "United Kingdom")},
-      {id: 'CA', name: i18n.t('country_ca', "Canada")},
-      {id: 'AU', name: i18n.t('country_au', "Australia")},
-      {id: 'NZ', name: i18n.t('country_nz', "New Zealand")},
-      {id: 'AT', name: i18n.t('country_at', "Austria")},
-      {id: 'BE', name: i18n.t('country_be', "Belgium")},
-      {id: 'BG', name: i18n.t('country_bg', "Bulgaria")},
-      {id: 'HR', name: i18n.t('country_hr', "Croatia")},
-      {id: 'CY', name: i18n.t('country_cy', "Cyprus")},
-      {id: 'CZ', name: i18n.t('country_cz', "Czechia")},
-      {id: 'DK', name: i18n.t('country_dk', "Denmark")},
-      {id: 'EE', name: i18n.t('country_ee', "Estonia")},
-      {id: 'FI', name: i18n.t('country_fi', "Finland")},
-      {id: 'FR', name: i18n.t('country_fr', "France")},
-      {id: 'DE', name: i18n.t('country_de', "Germany")},
-      {id: 'GR', name: i18n.t('country_gr', "Greece")},
-      {id: 'HU', name: i18n.t('country_hu', "Hungary")},
-      {id: 'IE', name: i18n.t('country_ie', "Ireland")},
-      {id: 'IT', name: i18n.t('country_it', "Italy")},
-      {id: 'LV', name: i18n.t('country_lv', "Latvia")},
-      {id: 'LT', name: i18n.t('country_lt', "Lithuania")},
-      {id: 'LU', name: i18n.t('country_lu', "Luxembourg")},
-      {id: 'MT', name: i18n.t('country_mt', "Malta")},
-      {id: 'NL', name: i18n.t('country_nl', "Netherlands")},
-      {id: 'PL', name: i18n.t('country_pl', "Poland")},
-      {id: 'PT', name: i18n.t('country_pt', "Portugal")},
-      {id: 'RO', name: i18n.t('country_ro', "Romania")},
-      {id: 'SK', name: i18n.t('country_sk', "Slovakia")},
-      {id: 'SI', name: i18n.t('country_si', "Slovenia")},
-      {id: 'ES', name: i18n.t('country_es', "Spain")},
-      {id: 'SE', name: i18n.t('country_se', "Sweden")},
-      {id: 'CH', name: i18n.t('country_ch', "Switzerland")},
-      {id: 'JP', name: i18n.t('country_jp', "Japan")},
-      {id: 'MX', name: i18n.t('country_mx', "Mexico")},
-      {id: 'BR', name: i18n.t('country_br', "Brazil")},
-      {id: 'IN', name: i18n.t('country_in', "India")},
-      {id: 'ZA', name: i18n.t('country_za', "South Africa")},
-      {id: 'SG', name: i18n.t('country_sg', "Singapore")},
-      {id: 'KR', name: i18n.t('country_kr', "South Korea")},
-      {id: 'XX', name: i18n.t('country_other', "Other")}
-    ];
-  }),
-  countryMissing: computed('triedToSave', 'registration_country', 'registrationStep', function() {
-    if(!this.get('triedToSave')) { return false; }
-    if(this.get('registrationStep') === 'role') { return false; }
-    return !(this.get('registration_country') || '').trim();
-  }),
   roleIncomplete: computed('triedToSave', 'registration_role', 'model.preferences.registration_type', function() {
     if(!this.get('triedToSave')) { return false; }
     var role = this.get('registration_role');
     if(!role) { return true; }
     if(role === 'supporter') {
-      return ['therapist', 'parent', 'teacher', 'other'].indexOf(this.get('model.preferences.registration_type')) === -1;
+      return SUPPORTER_TYPE_IDS.indexOf(this.get('model.preferences.registration_type')) === -1;
     }
     return false;
-  }),
-  supporterTypeRequired: computed('triedToSave', 'registrationStep', 'roleIncomplete', function() {
-    return this.get('triedToSave') && this.get('registrationStep') === 'supporter_type' && this.get('roleIncomplete');
   }),
   selectedRoleSignupHeading: computed('model.preferences.registration_type', function() {
     switch(this.get('model.preferences.registration_type')) {
@@ -316,9 +262,9 @@ export default Controller.extend({
   googleSsoEnabled: computed('appState.feature_flags.google_sso', function() {
     return !!this.get('appState.feature_flags.google_sso');
   }),
-  // The Google button lives on the method-chooser (`account`) step. The
-  // username is collected AFTER Google returns (in the Google modal), so we no
-  // longer gate this on the username — only on the age/terms attestation.
+  // The Google button lives on the `account` step. The username is collected
+  // AFTER Google returns (on the finish screen), so this is gated only on the
+  // age/terms attestation.
   googleRegisterAllowed: computed('model.terms_agree', 'googleSsoEnabled', 'registrationStep', 'coppa_age_group', 'roleIncomplete', 'persistence.online', function() {
     if(!this.get('googleSsoEnabled')) { return false; }
     if(!this.persistence.get('online')) { return false; }
@@ -331,19 +277,13 @@ export default Controller.extend({
   googleRegisterDisabled: computed('googleRegisterAllowed', function() {
     return !this.get('googleRegisterAllowed');
   }),
-  // Still used by the under-13 COPPA step, whose Sign Up relies on
-  // saveProfile-side validation for email/password.
+  // Under-13 (parent approval) form on the account step; email/password are
+  // checked by saveProfile.
   accountStepEmailSignupDisabled: computed('registering.saving', 'model.terms_agree', 'userNameBlank', 'noSpacesName', 'userNameUnavailable', function() {
     return !!(this.get('registering.saving') || !this.get('model.terms_agree') || this.get('userNameBlank') || this.get('noSpacesName') || this.get('userNameUnavailable'));
   }),
-  // "Sign up with Email" button on the method-chooser step: only the age/terms
-  // attestation gates whether the user can proceed to the email form.
-  emailMethodDisabled: computed('model.terms_agree', function() {
-    return !this.get('model.terms_agree');
-  }),
-  // "Sign Up" on the dedicated email step. Terms are already attested on the
-  // method-chooser step, so here we additionally require a filled-in username,
-  // email, and password before enabling submit.
+  // "Create Account" for the 13+ email form: terms, a usable username, an
+  // email, and an 8+ character password.
   emailStepSignupDisabled: computed('registering.saving', 'model.terms_agree', 'userNameBlank', 'noSpacesName', 'userNameUnavailable', 'model.email', 'model.password', function() {
     if(this.get('registering.saving')) { return true; }
     if(!this.get('model.terms_agree')) { return true; }
@@ -393,10 +333,10 @@ export default Controller.extend({
       var showPi = res.show_product_improvement_opt_in !== false;
       _this.set('googleSignupShowProductImprovement', showPi);
       _this.set('googleSignupProductImprovementOptIn', showPi ? !!res.product_improvement_opt_in : false);
-      _this.set('googleSignupUserName', res.user_name || '');
-      if(res.name && !_this.get('googleSignupUserName')) {
-        _this.set('googleSignupUserName', '');
-      }
+      // Suggest a username from the Google address so finishing is usually
+      // one click; it is checked for availability like a typed one.
+      var suggested = res.user_name || ((res.email || '').split('@')[0] || '').replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
+      _this.send('set_google_user_name', suggested);
     }, function() {
       if(_this.isDestroyed || _this.isDestroying) { return; }
       _this.set('googleSignupBusy', false);
@@ -490,66 +430,49 @@ export default Controller.extend({
       var checked = !!(event && event.target && event.target.checked);
       self.send('toggle_product_improvement', checked);
     };
+    this.onGoogleUserNameInput = function(event) {
+      self.send('set_google_user_name', (event && event.target && event.target.value) || '');
+    };
   },
   actions: {
     go_to_step: function(step) {
       this.set('triedToSave', false);
       this.set('registrationStep', step);
     },
-    select_registration_role: function(val) {
-      this.set('registration_role', val);
-      this.set('triedToSave', false);
-      if(val === 'communicator') {
-        this.set('model.preferences.registration_type', 'communicator');
-        this.set('registrationStep', 'communicator_age');
-      } else if(val === 'supporter') {
-        // 'supporter' is a UI grouping; the persisted registration_type must be
-        // a supporter sub-type (therapist/parent/teacher/other) so the backend
-        // maps role=supporter. Clear any non-supporter value to force a choice
-        // via the radios.
-        if(['therapist', 'parent', 'teacher', 'other'].indexOf(this.get('model.preferences.registration_type')) === -1) {
-          this.set('model.preferences.registration_type', null);
-        }
-        this.set('coppa_age_group', null);
-        this.set('parent_consent_email', '');
-        this.set('registrationStep', 'supporter_type');
+    select_registration_type: function(type) {
+      if(type === 'communicator') {
+        this.set('registration_role', 'communicator');
+      } else if(SUPPORTER_TYPE_IDS.indexOf(type) !== -1) {
+        this.set('registration_role', 'supporter');
       } else {
-        this.set('model.preferences.registration_type', null);
+        return;
       }
-    },
-    select_supporter_type: function(type) {
-      this.set('registration_role', 'supporter');
       this.set('model.preferences.registration_type', type);
     },
-    continue_supporter_type: function() {
+    continue_about: function() {
       this.set('triedToSave', true);
-      if(!(this.get('registration_country') || '').trim()) { return; }
+      if(!this.get('registrationTypeChosen')) { return; }
       var ageGroup = this._classifyCommunicatorAge();
       if(!ageGroup) { return; }
-      if(['therapist', 'parent', 'teacher', 'other'].indexOf(this.get('model.preferences.registration_type')) === -1) { return; }
       this.set('triedToSave', false);
       this.set('coppa_age_group', ageGroup);
-      if(this.get('euUnder16Registration')) {
+      if(ageGroup !== 'under_13') {
+        this.set('parent_consent_email', '');
+      }
+      if(this.get('under16Registration')) {
         this.set('productImprovementOptIn', false);
         this._setProductImprovementPrefs(false);
       }
-      this.set('registrationStep', ageGroup === 'under_13' ? 'under_13' : 'account');
+      this.set('registrationStep', 'account');
     },
-    continue_communicator_age: function() {
-      this.set('triedToSave', true);
-      if(!(this.get('registration_country') || '').trim()) { return; }
-      var ageGroup = this._classifyCommunicatorAge();
-      if(!ageGroup) { return; }
-      this.set('coppa_age_group', ageGroup);
-      this.set('triedToSave', false);
-      if(this.get('euUnder16Registration')) {
-        this.set('productImprovementOptIn', false);
-        this._setProductImprovementPrefs(false);
+    set_google_user_name: function(value) {
+      this.set('googleSignupUserName', value || '');
+      if(this.get('model')) {
+        this.set('model.user_name', (value || '').trim());
       }
-      this.set('registrationStep', ageGroup === 'under_13' ? 'under_13' : 'account');
     },
     toggle_product_improvement: function(value) {
-      if(this.get('euUnder16Registration')) {
+      if(this.get('under16Registration')) {
         this.set('productImprovementOptIn', false);
         this._setProductImprovementPrefs(false);
         return;
@@ -560,14 +483,6 @@ export default Controller.extend({
     allow_start_code: function() {
       this.set('start_code', !this.get('start_code'));
     },
-    continue_with_email: function() {
-      // Only proceed once the age/terms attestation is made on the method
-      // chooser; the attestation is carried forward (same controller, no
-      // reload) so the email step never re-asks for it.
-      if(!this.get('model.terms_agree')) { return; }
-      this.set('triedToSave', false);
-      this.set('registrationStep', 'email');
-    },
     restart_google_signup: function() {
       this.set('googleSignupProfile', null);
       this.set('googleSignupMissingLinkTerms', false);
@@ -575,17 +490,20 @@ export default Controller.extend({
       this.set('googleSignupError', null);
       this.set('googleSignupTerms', false);
       this.set('googleSignupUserName', '');
+      // The suggestion was also written to model.user_name for the availability
+      // check; clear it so it does not prefill the email form.
+      if(this.get('model')) { this.set('model.user_name', ''); }
       this.set('age_attested', false);
       this.set('googleSignupProductImprovementOptIn', false);
       this.set('googleSignupShowProductImprovement', true);
-      this.set('registrationStep', 'account');
+      // The OAuth round trip reloaded the page, so step 1's answers are gone.
+      this.set('registrationStep', 'about');
       this.router.transitionTo('register', { queryParams: { google_signup: null } });
     },
     continue_with_google: function() {
       if(!this.get('googleRegisterAllowed') || !this.persistence.get('online')) { return; }
-      var euUnder16 = !!this.get('euUnder16Registration');
-      var optIn = euUnder16 ? false : !!this.get('productImprovementOptIn');
       var under16 = !!this._classifyUnder16();
+      var optIn = under16 ? false : !!this.get('productImprovementOptIn');
       var fields = {
         flow: 'register',
         device_id: capabilities.device_id(),
@@ -594,7 +512,6 @@ export default Controller.extend({
         user_name: (this.get('model.user_name') || '').trim(),
         terms_agree: this.get('model.terms_agree') ? 'true' : 'false',
         product_improvement_opt_in: optIn ? 'true' : 'false',
-        country: (this.get('registration_country') || '').trim().toUpperCase(),
         under_16: under16 ? 'true' : 'false',
         birth_month: this.get('birth_month') || '',
         birth_year: this.get('birth_year') || '',

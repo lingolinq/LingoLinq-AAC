@@ -3210,6 +3210,66 @@ describe SessionController, :type => :controller do
       expect(response).to redirect_to('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
     end
 
+    # The finish screen after Google follows the signup form: no product-improvement
+    # opt-in for anyone under 16, wherever they are.
+    it "hides the product-improvement opt-in on the Google finish screen for any under-16" do
+      allow(GoogleOAuth).to receive(:fetch_link).and_return({
+        'mode' => 'signup_complete', 'email' => 'teen@example.com', 'user_name' => 'teen',
+        'terms_agree' => true, 'country' => 'US', 'under_16' => true,
+        'product_improvement_opt_in' => true
+      })
+      get :google_signup_candidates, params: { nonce: 'n1' }
+      json = assert_success_json
+      expect(json['show_product_improvement_opt_in']).to eq(false)
+      expect(json['product_improvement_opt_in']).to eq(false)
+    end
+
+    it "still offers the product-improvement opt-in on the Google finish screen at 16 and over" do
+      allow(GoogleOAuth).to receive(:fetch_link).and_return({
+        'mode' => 'signup_complete', 'email' => 'adult@example.com', 'user_name' => 'adult',
+        'terms_agree' => true, 'country' => 'DE', 'under_16' => false,
+        'product_improvement_opt_in' => true
+      })
+      get :google_signup_candidates, params: { nonce: 'n2' }
+      json = assert_success_json
+      expect(json['show_product_improvement_opt_in']).to eq(true)
+      expect(json['product_improvement_opt_in']).to eq(true)
+    end
+
+    it "keeps a register country the form sends over the request's" do
+      request.headers['X-Client-Region'] = 'FR'
+      expect(GoogleOAuth).to receive(:store_state) do |_code, config|
+        expect(config['country']).to eq('US')
+      end
+      expect(GoogleOAuth).to receive(:authorization_url).and_return('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+      post :google_start, params: {
+        flow: 'register',
+        device_id: 'dev1',
+        return_origin: 'http://localhost:8184',
+        terms_agree: 'true',
+        country: 'US',
+        birth_month: adult_google_birth['birth_month'],
+        birth_year: adult_google_birth['birth_year']
+      }
+    end
+
+    it "takes the register country from the request when the form sends none" do
+      request.headers['X-Client-Region'] = 'FR'
+      expect(GoogleOAuth).to receive(:store_state) do |_code, config|
+        expect(config['country']).to eq('FR')
+      end
+      expect(GoogleOAuth).to receive(:authorization_url).and_return('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+      post :google_start, params: {
+        flow: 'register',
+        device_id: 'dev1',
+        return_origin: 'http://localhost:8184',
+        terms_agree: 'true',
+        birth_month: adult_google_birth['birth_month'],
+        birth_year: adult_google_birth['birth_year']
+      }
+      expect(response).to redirect_to('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+    end
+
     it "rejects Google register start without a classifiable birth when COPPA is enabled" do
       allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(true)
       post :google_start, params: {

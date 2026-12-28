@@ -276,6 +276,14 @@ class Api::UsersController < ApplicationController
         end
       end
     end
+    # The signup form no longer asks for a country; take it from the request so
+    # the EU under-16 flags in User#process_params still have one. Public signup
+    # only: a supporter or organization creating an account for someone else
+    # is not where that person is. A country the client sends is kept.
+    if @api_user.nil? && user_data && LingoLinq::Jurisdiction.trusted_country(user_data['country']).nil?
+      request_country = LingoLinq::Jurisdiction.country_from_request(request)
+      user_data['country'] = request_country if request_country
+    end
     user = User.process_new(user_data, {:pending => true, :author => @api_user})
     start_progress = nil
     start_code_org = nil

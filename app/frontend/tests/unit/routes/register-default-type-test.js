@@ -1,0 +1,34 @@
+import { module, test } from 'qunit';
+import EmberObject from '@ember/object';
+import { setupTest } from '../../helpers';
+
+/* CREATE ACCOUNT STARTS WITH "COMMUNICATOR" CHOSEN (2026-12-28, two-step signup).
+ * Most sign-ups are for a communicator, so step 1 preselects it. A type already on
+ * the model is kept.
+ */
+module('Unit | Route | register default registration type', function(hooks) {
+  setupTest(hooks);
+
+  function setUp(owner, preferences) {
+    var route = owner.lookup('route:register');
+    var controller = owner.lookup('controller:register');
+    route.set('appState', EmberObject.create({ domain_settings: { full_domain: true } }));
+    var model = EmberObject.create({ preferences: preferences, reg_params: {} });
+    route.setupController(controller, model);
+    return controller;
+  }
+
+  test('preselects communicator', function(assert) {
+    var controller = setUp(this.owner, {});
+    assert.strictEqual(controller.get('model.preferences.registration_type'), 'communicator');
+    assert.strictEqual(controller.get('registration_role'), 'communicator');
+    assert.true(controller.get('registrationTypeChosen'), 'Continue needs only a birth date');
+  });
+
+  test('keeps a type the model already has', function(assert) {
+    var controller = setUp(this.owner, { registration_type: 'teacher' });
+    assert.strictEqual(controller.get('model.preferences.registration_type'), 'teacher');
+    assert.strictEqual(controller.get('registration_role'), 'supporter', 'role follows the type, so Create Account is not silently refused');
+    assert.false(controller.get('roleIncomplete'));
+  });
+});

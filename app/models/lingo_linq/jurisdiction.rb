@@ -75,6 +75,25 @@ module LingoLinq
       token.upcase
     end
 
+    # Header the production load balancer adds from its {client_region}
+    # variable (backend service customRequestHeaders). The load balancer works
+    # the country out itself, so no IP address leaves GCP for it. Cloud Run
+    # domain mappings (dev, staging) do not add it.
+    CLIENT_REGION_HEADER = 'X-Client-Region'.freeze
+
+    # The visitor's country for signup, now that the form no longer asks:
+    # the load balancer's client-region header, else the Accept-Language
+    # region subtag, else nil (read as non-EU, as before). A client can set
+    # either header itself; that is the same trust the old country picker had.
+    def self.country_from_request(request)
+      return nil unless request
+      headers = request.headers
+      trusted_country(headers[CLIENT_REGION_HEADER]) ||
+        country_from_locale(headers['Accept-Language'])
+    rescue StandardError
+      nil
+    end
+
     # A locale/Accept-Language string: only yields a country from a region
     # subtag or an uppercase 2-letter country token (see ambiguity policy).
     def self.country_from_locale(str)

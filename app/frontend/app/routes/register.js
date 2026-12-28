@@ -20,11 +20,10 @@ export default Route.extend({
     controller.set('model', model);
     controller.set('user', model);
     controller.set('coppaWaitingParent', false);
-    controller.set('registrationStep', 'role');
+    controller.set('registrationStep', 'about');
     controller.set('registration_role', '');
     controller.set('birth_month', '');
     controller.set('birth_year', '');
-    controller.set('registration_country', '');
     controller.set('productImprovementOptIn', false);
     controller.set('coppa_age_group', null);
     controller.set('parent_consent_email', '');
@@ -37,6 +36,10 @@ export default Route.extend({
     if(!model.get('preferences.locale')) {
       model.set('preferences.locale', 'en');
     }
+    // Most sign-ups are for a communicator, so step 1 starts with it chosen.
+    // A type already on the model is kept, and selected the same way so the
+    // role follows it.
+    controller.send('select_registration_type', model.get('preferences.registration_type') || 'communicator');
     if(controller.get('google_signup')) {
       controller.loadGoogleSignup();
     }
@@ -54,20 +57,20 @@ export default Route.extend({
       controller.set('triedToSave', true);
       if(!user.get('terms_agree')) { return; }
       if(!_this.persistence.get('online')) { return; }
-      if(controller.get('badEmail') || controller.get('passwordMismatch') || controller.get('shortPassword') || controller.get('userNameMissing') || controller.get('noSpacesName') || controller.get('userNameUnavailable') || controller.get('coppaBlocksSave') || controller.get('roleIncomplete') || controller.get('countryMissing')) {
+      if(controller.get('badEmail') || controller.get('passwordMismatch') || controller.get('shortPassword') || controller.get('userNameMissing') || controller.get('noSpacesName') || controller.get('userNameUnavailable') || controller.get('coppaBlocksSave') || controller.get('roleIncomplete')) {
         return;
       }
-      var country = (controller.get('registration_country') || '').trim().toUpperCase();
-      user.set('country', country || null);
+      // No country from the form: the server takes it from the request
+      // (Api::UsersController#create, LingoLinq::Jurisdiction.country_from_request).
+      user.set('country', null);
       var bm = parseInt(controller.get('birth_month'), 10);
       var by = parseInt(controller.get('birth_year'), 10);
       if(bm >= 1 && bm <= 12) { user.set('birth_month', bm); }
       if(by >= 1900) { user.set('birth_year', by); }
-      // Compliance Kernel: jurisdiction declaration is flag-gated. Birth is
-      // always sent so the server can enforce COPPA-13.
-      if(controller.get('appState.feature_flags.compliance_workflow_kernel')) {
-        user.set('jurisdiction_declaration', country || null);
-      }
+      // Birth is always sent so the server can enforce COPPA-13. There is no
+      // jurisdiction declaration any more: the person no longer declares a
+      // country, so the Compliance Kernel resolves it from the stored one.
+      user.set('jurisdiction_declaration', null);
       user.set('under_16', !!controller._classifyUnder16());
       user.set('ai_disclosure_version', AI_CONSENT_REGISTRATION_VERSION);
       if(controller.get('coppa_age_group') === 'under_13') {
@@ -78,8 +81,8 @@ export default Route.extend({
         user.set('parent_consent_email', null);
       }
       controller.set('registering', {saving: true});
-      // EU under-16: never opt into product-improvement / telemetry at signup.
-      var productImprovementOptIn = !!controller.get('productImprovementOptIn') && !controller.get('euUnder16Registration');
+      // Under 16: never opt into product-improvement / telemetry at signup.
+      var productImprovementOptIn = !!controller.get('productImprovementOptIn') && !controller.get('under16Registration');
       user.set('preferences.cookies', productImprovementOptIn);
       user.set('preferences.telemetry_opt_in', productImprovementOptIn);
       user.set('preferences.comms_log_opt_in', productImprovementOptIn);
