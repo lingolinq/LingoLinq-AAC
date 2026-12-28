@@ -15,8 +15,9 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
 - SAML start copies it: `session_controller.rb:358`; SAML consume writes the same key: `:462-466`.
 - Collection, no authentication: `token_wait`, `session_controller.rb:512-527`, route `config/routes.rb:97`.
 - Only the installed app sends `popout_id` (`login-form.js:263`, `:273-276`; `register.js:608`). In a browser,
-  Google and SAML use the normal one-time-token redirect (`session_controller.rb:1296-1299`, `:472-481`).
-- An `:app` device token lasts 5 years (`device.rb:31-33`), and Google start accepts `app=true` from a plain link.
+  Google and SAML use the normal redirect with a 15-minute token (usable until it expires; it is not deleted on use) (`session_controller.rb:1296-1299`, `:472-481`).
+- Google start accepts `app=true` from a plain link, which sets `long_token`: 14 months idle instead of 12 hours
+  (`device.rb` `inactivity_timeout`). Every web device already has a 5-year absolute limit (`device.rb:25-33`).
 - Not usable today: Google refuses every sign-in on all three sites (`redirect_uri_mismatch`), and no app build
   has shipped. Fixing the Google client setting (section 3) would make it usable, so this ships first.
 
@@ -67,7 +68,13 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
   - The app-flag example checked `token_type`, which a crafted `device_id` can still set; the flag's real effect is
     `long_token`. Fixed: the example now asserts `long_token` is not set and the idle limit is 12 hours (red with
     `app` read from params again, green with the fix).
-  - One older, unrelated sign-in finding, raised with Traci and Scot privately; not in this PR.
+- Round 2, both by separate agents on 6b5330766 (PII preflight `pr 1668`, exit 0). Senior-dev: approve with
+  comments. Adversary: ship with conditions. No Critical or High in either. Acted on:
+  - The app-flag example now also sends `installed_app=true`, since `installed_app?` falls back to that param
+    (`application_controller.rb` `installed_app?`). Red with Google start reading `installed_app?`, green with the fix.
+  - Wording: the landing token is a 15-minute token that is not deleted on use, not one-time; the 5-year line above
+    is corrected.
+  - Scot's SAML question now also says that in the installed app the system browser ends up signed in.
 
 ## Follow-ups (not in this PR)
 
@@ -77,3 +84,5 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
 - `config/initializers/write_freeze.rb:57` and `response_compression.rb:27` still name `/wait/token`, with matching
   spec lines; harmless for a path that no longer exists.
 - The `token_not_retrieved` translation key is no longer used.
+- The 15-minute landing token is not deleted on first use (`application_controller.rb` tmp-token read,
+  `session_controller.rb:10`); delete it when it is used.

@@ -77,7 +77,9 @@ describe 'sign-in pop-out hand-back', type: :request do
 
     it 'does not make a long-idle app device from a plain link with app=true' do
       user = linked_user('popout_app_link_user', 'google-sub-popout-app')
-      get '/auth/google/start', params: { flow: 'login', popout_id: 'from-a-link', app: 'true' }
+      # installed_app too: installed_app? falls back to that param (application_controller.rb), so a start that read it
+      # would bring the long-idle device back the same way.
+      get '/auth/google/start', params: { flow: 'login', popout_id: 'from-a-link', app: 'true', installed_app: 'true' }
       state = state_from_start
       finish_at_google(state, user, 'google-sub-popout-app')
       expect(response.location).to match(%r{/login\?auth-[^_]+_#{user.user_name}\z})
