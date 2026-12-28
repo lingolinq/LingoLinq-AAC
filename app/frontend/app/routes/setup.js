@@ -90,6 +90,11 @@ import { same_person } from '../utils/backend_user_id';
 // maintained. Known breakage if a step is ever rendered again: seven steps
 // (components/setup/access, board_category, voice, done, extra-done, logging,
 // supervisors) call `this.ctrlAction` in their templates, but their components define
-// none. templates/setup.hbs passes the controller in as `setup`, so the working name is
-// `this.setup.ctrlAction` (set in controllers/setup.js init), which some other buttons
-// in setup/board_category already use. Never rendered or tested since the route closed.
+// none. templates/setup.hbs passes the controller in as `setup`; its ctrlAction
+// (controllers/setup.js init) builds and returns a handler, so use it unwrapped:
+// `{{on "click" (this.setup.ctrlAction "name")}}` on a button, and
+// `@onSelect={{this.setup.ctrlAction "name"}}` for a component argument, as
+// templates/home-boards.hbs does. The `fn this.setup.ctrlAction` arguments to
+// BoardSelectionTool in setup/board_category.hbs are broken too: with `fn`, each call
+// only builds the handler, so nothing is sent (LEARNINGS.md, "Handler binding contracts
+// must match the template form"). Never rendered or tested since the route closed.
