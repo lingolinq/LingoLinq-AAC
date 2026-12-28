@@ -69,7 +69,8 @@ gem 'loofah', '>= 2.25.3'
 gem 'rails-html-sanitizer', '>= 1.7.2'
 # GHSA-3w22-6jfg-527w + GHSA-4p39-36wj-23h4 + GHSA-v995-44v6-5fqm (attribute use-after-free, HTML5
 # noscript mutation XSS); transitive via loofah and rails-html-sanitizer; bundler-audit minimum
-gem 'nokogiri', '>= 1.19.5'
+# GHSA-gqcm-cgjr-rj43 (HTML5 memory use), GHSA-6hw9-9f4r-6qjx and GHSA-m2m9-x8hc-cr69 (JRuby only) need >= 1.19.8
+gem 'nokogiri', '>= 1.19.8'
 # GHSA-6jxj-px6v-747w et al.; GHSA-pq4g-8rxf-4g29 (bad-URL tokenization, CSS sanitizer bypass) needs >= 1.0.8.
 # bundler-audit minimum. crass is required by loofah and sanitize, both direct dependencies
 # (rails-html-sanitizer also pulls in loofah). GHSA-cpc4-vxpc-8mf7 + GHSA-r354-rvfx-wqvc (CSS sanitizer
