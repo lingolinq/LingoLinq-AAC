@@ -28,10 +28,19 @@ people acting at the same moment is not a practical concern, and reviewers had n
 The audit agent files are not edited: the document register hashes them, so a change there needs a
 paired records PR. They get the rule from the `/audit-run` prompt.
 
-## Check before merge
+## Test results (2026-12-28, Codex `gpt-6.2-sol`, high effort, read-only)
 
-Run the new wording on two past PRs, and paste the results in the PR:
+| Check | Result |
+|---|---|
+| #1663, two full reviews | The same-instant collision came out Low both times; nothing blocked |
+| #1663, asked about both claims directly | Collision Low; delayed retry dropped, because nothing in the diff retries it |
+| #1627 at `73583baca`, PR notes included, one run | Keyboard edit during a slow save rated High and blocked |
+| #1627, task note, learnings file and test file removed | New wording: 0 of 3 runs reported it, 1 raised it as an open question. Old wording: 0 of 3 |
+| `/dual-review` second check, three findings | Collision lowered as RARE; keyboard edit stayed High; retry refuted. All as expected |
 
-- #1663: the same-instant collision comes out Low, and the retry claim is dropped.
-- #1627 at the commit the Codex connector commented on: the keyboard edit during a slow save
-  still blocks.
+What this does and doesn't show:
+
+- The new wording stops the over-rated finding, and it did not lower the real one once it was raised.
+- It does not help Codex find the #1627 bug. Codex misses it with the old wording too. Three runs
+  each are too few to compare the two wordings.
+- `/audit-run` with the new instructions has not been run.
