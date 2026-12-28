@@ -2834,9 +2834,18 @@ class Organization < ApplicationRecord
     invited
   end
 
+  # Runs after the account has accepted, so it can't undo the acceptance. Each option is applied
+  # on its own; one that can't be applied now (for example the school has no extras left) is
+  # recorded on the account's subscription log instead of failing the family's reply.
   def apply_seat_options(user, offer)
-    add_extras_to_user(user.user_name) if offer['extras']
-    assign_home_board(user, offer['assignment']) if offer['assignment']
+    apply_seat_option(user, 'extras') { add_extras_to_user(user.user_name) } if offer['extras']
+    apply_seat_option(user, 'assignment') { assign_home_board(user, offer['assignment']) } if offer['assignment']
+  end
+
+  def apply_seat_option(user, option)
+    yield
+  rescue StandardError => e
+    user.log_subscription_event(:log => 'org seat option failed', :args => {org_id: global_id, option: option, error: e.message})
   end
 
   def restore_reservation(user, claimed, offer, previous_expiry)
