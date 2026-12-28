@@ -93,3 +93,28 @@ If you are interested in adding a new translation file, please contact our team
 and we can create a preliminary file with auto-translations added to save you time (it's
 just Google Translate, but it's a start!).
 
+#### Adding a new language (for the team)
+
+Words like "Back", "Clear" and "Home" have more than one meaning, and machine translation
+often picks the wrong one (the body part, "obvious", a house). To get them right the first time:
+
+1. **Choose the words first.** Add a column for the new locale to
+   [docs/translations/ui-word-choices.csv](translations/ui-word-choices.csv) and fill in a word
+   for every `choose` row, using the `meaning` column. A draft (person or AI) is fine; it stays
+   provisional until a native speaker signs it off.
+2. **Create the file.** Save `public/locales/<lang>.json` with only its header line,
+   `"=== LOCALE: <lang> =======": ""`, then run `ruby i18n_generator.rb --merge`. It fills in
+   every string as `*** English`. It also rewrites the other languages, so restore those.
+3. **Run the translation task**:
+   `op run --env-file=.env.op.local -- bundle exec rake extras:translate_ui_locales LOCALE=<lang>`.
+   Risky strings get the chosen word, and any without one stay in English.
+4. **Read the report** the task prints at the end and fix anything it lists. To change a risky word,
+   change its cell in `ui-word-choices.csv` as well as the locale file.
+5. **Check the result against `en.json`**: same strings, placeholders, HTML tags, and
+   leading and trailing spaces, with consent, privacy and terms text still in English. Then have a
+   second AI model read every string for wrong meanings. In the six languages added on 2026-12-23,
+   20 to 34% of the strings needed a change.
+6. **List it in the picker**: `locales_translated` (with a `*`) and `locales_localized` in
+   `app/frontend/app/utils/i18n.js`. `spec/lib/ui_language_picker_spec.rb` fails until you do.
+7. **Send the reviewer packet**, with the risky words first.
+

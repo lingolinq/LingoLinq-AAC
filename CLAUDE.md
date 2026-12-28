@@ -46,12 +46,16 @@ everything else in this file.
 8. **Log researched work; distill durable lessons.** A task that needs research gets a
    log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the
    dash form is gitignored and never reaches a PR). Before starting, grep the curated
-   `docs/task-management/LEARNINGS.md` and `learnings-archive/` for your surface's
-   keywords and read the matching entries. The log and the lessons ship in the PR where
-   the work happened, never in a follow-up docs PR: the log is the branch's first commit and
-   is updated with each push, and the durable lessons are appended to
-   `learnings-archive/YYYY-MM.md` before the PR is called ready. Promotion into the curated
-   file is a reviewed edit, and it also rides in that PR when the reviewer agrees.
+   `docs/task-management/LEARNINGS.md` and, recursively, `learnings-archive/` for your
+   surface's keywords and read the matching entries. The log and the lessons ship in the PR
+   where the work happened, never in a follow-up docs PR: the log is the branch's first
+   commit and is updated with each push, and before the PR is called ready each durable
+   lesson is written as its own new file,
+   `learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date, for the same
+   gitignore reason). Never append a lesson to a shared learnings file: when every PR appended to one monthly
+   file, each merge to develop made that file conflict in every other open PR (seven PRs on
+   2026-12-19, most of them twice). Promotion into the curated file is the one exception: a
+   reviewed edit that also rides in that PR when the reviewer agrees.
 9. **Delegate only work that splits.** Use subagents, without asking first, for sizeable
    independent slices (a wide multi-file investigation, unrelated modules); do work you
    can finish in a handful of tool calls yourself, and do not use a subagent to re-check
@@ -114,9 +118,51 @@ everything else in this file.
     people's personal data in code the PR touches, meeting the evidence bar in the
     `## Code Review Rules` section of `AGENTS.md`. A change should do one self-contained
     thing (Google's code review guide), so the fix ships without waiting on unrelated work.
+    Before a fix grows beyond the problem the task names, stop, give the user an estimate,
+    and ask (Traci, 2026-12-28).
 17. **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
     shown by evidence. Never build a fix for a hypothetical case or open a low-priority
-    "what if" issue.
+    "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
+    names the steps a real user takes in normal use to hit the problem, and without them it
+    is dropped. Where item 12 requires a red test, it fails today through those steps, not
+    through a contrived path (Traci, 2026-12-28).
+
+## Keeping your own error rate down
+
+Working habits that make Rule #0 items 10, 12 and 13 hold in practice. Each one answers a
+real error, most of them in the #1212 sync-stall work (2026-12-19 to 2026-12-21; listed in
+the learnings entry "an agent's own errors on a long sync task"). None adds a review round.
+
+1. **Design from the code, not from memory.** Before proposing a change to a flow, trace it
+   in the current code (every time limit, branch, and place state is recorded), write that
+   map in the task log (item 8), and design from the map. After a context summary, re-read the code
+   you are designing against: a summary keeps conclusions, not the constraints around
+   them. On a long task, prefer a fresh session started from the task log over continuing
+   on a summarised history; in an existing worktree, stop the old session and attach with
+   the launcher's `--attach PATH` (Branching). (A design built from a summary missed a
+   30 s limit the code still had.)
+2. **A reviewer's suggested fix is a hypothesis.** Trace it through the code yourself
+   before adopting it or passing it on, as you would any finding (item 9; `/fix-proposal`
+   section 3: a review is evidence to verify). (A suggested
+   fix was passed on untraced and could not work.)
+3. **Label every claim you make to the user** as checked (`file:line`, or the command that
+   showed it) or unchecked (item 10). An unchecked point goes into a plan only as an open
+   question, never as a fact a fix rests on. For anything on GitHub (a PR, CI, a branch),
+   fetch first; a local copy can be out of date. (A claim about two tests was half wrong; a
+   PR was reported conflicted from a stale local ref, 2026-12-28.)
+4. **Keep a reviewed plan honest, and redesign when gaps repeat.** When a plan changes
+   after a review, write the change into the plan in the task log before writing code and
+   say it is unreviewed (item 10); whether it gets another review follows item 12 and
+   `/fix-proposal` section 3, not your own judgement. When reviews keep finding new,
+   verified gaps (item 9) in one mechanism you already patched, redesign that step rather than patching the next gap.
+   (Two reviews running found new gaps in the same added mechanism.)
+5. **Shell commands: one purpose per command.** Check that a tool exists on the platform
+   before relying on it (macOS has no GNU `timeout`), and treat empty or missing output as
+   a failure until you know why. (Two commands failed silently.)
+6. **Falsify every test you add or change** (required where `/fix-proposal` applies,
+   welcome elsewhere). Keep your own copy of the file, break the rule the test guards,
+   confirm it fails, and restore from that copy (the skill's step 4; commit first only when
+   the check is destructive and the user allows commits). (A test kept passing with the guard it checked deleted.)
 
 ## Branching (mandatory before any code change)
 
@@ -195,7 +241,8 @@ data isolation between district accounts is mandatory.
   numbers, SSN-shaped numbers, base64 media), not meaning, so the author's own look comes first. Dev
   and staging logs, dumps and backups are not Tier 1: they hold only fake data, unless data
   was copied into them from prod. If you find real user data there, stop and tell Scot.
-- No em dashes in user-facing prose.
+- No em dashes in text written to send to people (emails, messages, marketing). Fine in PRs, commits,
+  code and docs; don't change or flag existing ones.
 
 ## Backend architecture
 
@@ -275,10 +322,19 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
 - **Dual review** (`/review-pr` senior-dev pass plus `/adversary-review` red team) only
   when the PR touches authentication or sessions, consent or account ownership, access to
   another user's or organization's data, billing, AI model routing or the AI client, infra
-  or deploy config, or the `data-bearing-paths` gate.
-- **Rounds.** Up to two review rounds by default. The responsible senior developer may run
-  additional rounds when needed, recording the reason in the PR; an agent never decides this
-  itself and runs an extra round only when that developer asked. Additional reviews
+  or deploy config, the `data-bearing-paths` gate, data handling (migrations included),
+  sync and offline, or core communication (boards, speech output, access methods) (Scot,
+  2026-12-21 and 2026-12-22). A PR that changes only docs, tests, copy or styling
+  gets one review whatever it touches. The red-team pass runs once per PR, when it is ready
+  for review, alongside the senior-dev pass; a later push does not re-run it. It reviews
+  the findings and the proposed fixes as well as the code: each finding is checked at its
+  `path:line` before it is posted or acted on, and nitpicks are dropped (Traci, 2026-12-28).
+- **Rounds.** Up to two review rounds by default. A second round runs only to confirm the fix
+  of a Critical or High from the first; when the first found none, apply the accepted fixes
+  and run one `/review-pr` pass on the final head (the Codex connector reviews a PR once, when
+  it is marked ready, and does not re-review later pushes). The responsible senior developer
+  may run additional rounds when needed, recording the reason in the PR; an agent never
+  decides this itself and runs an extra round only when that developer asked. Additional reviews
   do not authorize merging; existing privacy checks, review requirements, Critical/High
   blockers, GitHub checks, and merge approvals still apply.
 - A Critical or High finding from any review blocks the PR.
@@ -292,7 +348,9 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   privacy, shared-device and polish items are follow-ups: Medium or Low, listed one line
   each (a full issue draft only where `AGENTS.md` allows), and they do not block.
   Cosmetic findings that change no behaviour and that no app user sees are dropped, not
-  listed (`AGENTS.md`, "Drop, don't list").
+  listed (`AGENTS.md`, "Drop, don't list"). Every reviewer and audit agent also rates by
+  likelihood: before rating anything Critical or High, read "How people really use it" and
+  "How likely is it?" in that section.
 
 The `/review-pr` pass ships the diff to an external model on an account with no BAA, so run
 the PII pre-flight first and match the form to the argument: for a PR number,

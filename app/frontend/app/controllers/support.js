@@ -4,6 +4,7 @@ import { computed } from '@ember/object';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
 import { display_name_for } from '../utils/display_name';
+import capabilities from '../utils/capabilities';
 
 export default Controller.extend({
   appState: service('app-state'),
@@ -42,8 +43,9 @@ export default Controller.extend({
     }
   },
 
+  // An iPad reports a Mac user agent, so the user agent alone missed it (#1201); same rule as components/support.js.
   ios: computed(function() {
-    return window.navigator.userAgent && window.navigator.userAgent.match(/ipad|ipod|iphone/i);
+    return !!capabilities.ios_device;
   }),
 
   author_ids: computed('appState.sessionUser.supervisors', 'appState.sessionUser.id', function() {
