@@ -286,9 +286,36 @@ on the service, which has none). CONFIRMED. Turning it on would not fix (b)3: it
   database of someone else: reload; no session name: reload. Mutation: drop the new condition, so the `__` and
   other-person cases go red.
 
+### Proposal review (2026-12-23, adversarial, d50c707e2): proceed with A, with changes
+
+- Medium, CONFIRMED (`services/session.js:116-119`): `confirm_authentication` stores the new person's `selfUserId` in
+  the open (previous person's) database before the reload decision. The next boot as the owner can read the other
+  person's `self` with no id check (`services/app-state.js:477-480`, check at :498). Pre-existing, and reachable with
+  the flag off through the force-logout sign-in box. Counter: the locally found `self` must match
+  `auth_settings.user_id`.
+- Medium: under A the existing negative tests pass for the new reason; add negatives with A's clause satisfied.
+- Medium, CONFIRMED: other no-reload person switches: Google sign-up (`controllers/register.js:639-640`) and the
+  cross-tab token poll (`utils/capabilities.js:243-273`).
+- Low: wrap the predicate so a throw takes the reload; use `current_device_db_user()` (fails closed,
+  `utils/offline_board_list.js:17-27`); reset `modeling_session` in `login_success`.
+- Missed candidate D: always reload on sign-in.
+- Fact-sheet corrections: verdicts are never stored in `__` (`utils/board_verdicts.js:175`); the `selfUserId` cite is
+  :116-119.
+
+### Decision (2026-12-28): dropped from this PR, kept as a follow-up
+
+Traci asked how likely the problem is. The no-reload sign-in (`auth_spa_transition`) is in
+`AVAILABLE_FRONTEND_FEATURES` but not `ENABLED_FRONTEND_FEATURES` (`lib/feature_flags.rb:25`, :137-162), so it is off
+by default. The main case needs that flag on, a shared device and two people in one tab without a reload; the
+`selfUserId` case needs a shared device, an expired session and a different person in the sign-in-again box. The
+server still decides access. Traci: "drop fix 3 and list it as a follow-up". No Fix 3 code was written. The follow-up
+is in `docs/AUTH_SPA_TRANSITION_PLAN.md` ("Future follow-ups") and the PR description, and must land before the flag
+is enabled for everyone.
+
 ## Log
 
 - 2026-12-22: fact sheets and proposal written; proposal reviewed (above); fix and tests written; correction above;
   falsified; code review taken (above).
 - 2026-12-22: develop merged in (e072da93b; only the lessons file overlapped, both entries kept); lint new=0;
   pushed and the PR opened (Traci: "yes, push it and open the PR"). Next: senior-dev and adversarial reviews.
+- 2026-12-28: Fix 3 proposal review recorded; Fix 3 dropped from this PR as a follow-up (Traci).

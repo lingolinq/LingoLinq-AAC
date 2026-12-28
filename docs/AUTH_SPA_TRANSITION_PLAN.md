@@ -513,6 +513,7 @@ The rollback is significantly cheaper than this kind of change typically allows 
 
 Out of scope for this phase, but enabled by it:
 
+- **Before enabling for everyone: the next person gets their own device database (R11).** A sign-in as someone else without a reload keeps the previous person's device database and in-memory leftovers. The plan (reload unless the open database is the person signing in, with an id check on the locally found `self`, Google sign-up through the reload, and a `modeling_session` reset) and its adversarial review are in `docs/task-management/2026-12-22_signout-sync-and-drawer.md` ("Fix 3"). Deferred from PR #1646 on 2026-12-28 because the flag is off by default.
 - **View Transitions API integration** — once SPA transitions are the norm, we can wrap them in `document.startViewTransition()` for crossfade animations between login and dashboard. Modern browser support is good (Chrome 111+, Safari 18, Firefox in progress).
 - **Service Worker app shell** — for the *other* `location.reload` sites (locale change, subscription update, masquerade) that this phase deliberately leaves alone. A service worker shell would make those navigations also feel instant without per-site SPA conversion.
 - **Other auth-adjacent reloads** — once the discipline of explicit per-user state cleanup is established, the other reload sites become candidates for similar conversion.
