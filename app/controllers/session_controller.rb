@@ -816,8 +816,9 @@ class SessionController < ApplicationController
       # exists (google_signup_complete).
       start_code = params['start_code'].to_s.strip
       if start_code.present?
-        code = Organization.parse_activation_code(start_code)
-        if !code || code[:disabled]
+        # Not `code`: that is the OAuth state nonce above, sent to Google.
+        start_check = Organization.parse_activation_code(start_code)
+        if !start_check || start_check[:disabled]
           return redirect_to google_frontend_redirect('/register?google_error=start_code', return_origin.present? ? { 'return_origin' => return_origin } : nil), allow_other_host: true
         end
         config['start_code'] = start_code

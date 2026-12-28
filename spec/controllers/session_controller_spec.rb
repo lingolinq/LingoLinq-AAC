@@ -3282,10 +3282,18 @@ describe SessionController, :type => :controller do
 
       it "carries a valid start code through Google start" do
         code = start_code
-        expect(GoogleOAuth).to receive(:store_state) do |_c, config|
+        state = nil
+        expect(GoogleOAuth).to receive(:store_state) do |c, config|
+          state = c
           expect(config['start_code']).to eq(code)
         end
-        expect(GoogleOAuth).to receive(:authorization_url).and_return('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
+        # The OAuth state sent to Google stays the random nonce: never the start-code
+        # lookup (which holds the organization and the accounts that used the code).
+        expect(GoogleOAuth).to receive(:authorization_url) do |_req, c, _config|
+          expect(c).to be_a(String)
+          expect(c).to eq(state)
+          'https://accounts.google.com/o/oauth2/v2/auth?state=abc'
+        end
         google_register_start(start_code: code)
         expect(response).to redirect_to('https://accounts.google.com/o/oauth2/v2/auth?state=abc')
       end

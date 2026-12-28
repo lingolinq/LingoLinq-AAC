@@ -204,3 +204,35 @@ Google; the page then shows the message with the field open.
 the `prod-network` PAM grant). Requesting the grant from the agent was blocked by the
 permission classifier, so Traci requests the grant and runs the command. Until then the
 High finding above stands for production.
+
+## Review of the start-code commit (local substitute, 2026-12-28)
+
+**Fixed (red test first):**
+- **Critical, CONFIRMED, my regression.** `google_start` reused the local `code`, which
+  holds the OAuth state nonce, for the start-code check. With a valid code, the lookup hash
+  (organization record, the account ids that used the code, the code's overrides) became
+  the OAuth `state` sent to Google and the Redis key, and the state lost its CSRF role. The
+  spec stubbed `authorization_url` and ignored the state argument, so it passed. Renamed to
+  `start_check`; the spec now asserts the state is the String nonce that was stored.
+  Reproduced red: the state was the lookup hash.
+- **Low.** `start_code` is a top-level POST param on `/auth/google/start` and was logged in
+  plain text. Added `:start_code` to `filter_parameter_logging.rb`; checked that
+  `ParameterFilter` now shows `[FILTERED]`.
+
+**Open, for Traci:**
+- **Medium, CONFIRMED.** The code is checked at `google_start` but applied minutes later in
+  `google_signup_complete`. If it is disabled or hits its limit in between,
+  `parse_activation_code` attaches nothing, and the self-signup AI consent record is still
+  skipped (gated on the code being present). Fix: gate the skip on the activation result.
+- **Medium, PLAUSIBLE.** A raise from `parse_activation_code` after the Google account is
+  created (for example a premium code with no licenses left) gives a 500 with the account
+  half-finished and the link not cleared. users#create can raise the same way.
+- **Medium, CONFIRMED (gap widened).** users#create writes a `user_creation` AuditEvent with
+  `via_start_code` and `organization_id`; `google_signup_complete` writes none, and Google
+  accounts can now be attached to an organization.
+- **Low, PLAUSIBLE.** `google_error` is a sticky query param; coming back to /register by a
+  link can restore an old message. Only `continue_about` clears it.
+- **Low, pre-existing.** `routes/index.js:388-393` has the same `err.errors[0]` reading.
+
+Stopped here under Rule #0 item 13: two self-inflicted errors in this stretch (the
+"Edit start code" link placed in an unreachable branch, then the reused `code`).
