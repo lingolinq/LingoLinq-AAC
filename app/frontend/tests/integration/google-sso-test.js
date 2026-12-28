@@ -147,7 +147,7 @@ describe('login-form google SSO', function() {
     stub(capabilities, 'installed_app', true);
     var url = component.googleLoginStartUrl('login');
     expect(url.indexOf('/auth/google/start?flow=login')).toEqual(0);
-    expect(url).not.toMatch(/popout_id=/);
-    expect(url).not.toMatch(/app=true/);
+    expect(/popout_id=/.test(url)).toEqual(false);
+    expect(/app=true/.test(url)).toEqual(false);
   });
 });
