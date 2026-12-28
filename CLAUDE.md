@@ -153,8 +153,9 @@ entry "an agent's own errors on a long sync task"). None adds a review round.
    before relying on it (macOS has no GNU `timeout`), and treat empty or missing output as
    a failure until you know why. (Two commands failed silently.)
 6. **Falsify every test you add or change** (required where `/fix-proposal` applies,
-   welcome elsewhere). Commit first, then break the rule it guards, confirm it fails, and
-   restore from your own copy (the skill's step 4). (A test kept passing with the guard it checked deleted.)
+   welcome elsewhere). Keep your own copy of the file, break the rule the test guards,
+   confirm it fails, and restore from that copy (the skill's step 4; commit first only when
+   the check is destructive and the user allows commits). (A test kept passing with the guard it checked deleted.)
 
 ## Branching (mandatory before any code change)
 
