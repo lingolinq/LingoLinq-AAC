@@ -26,3 +26,8 @@ Hide the button. LingoLinq does not sell boards, so there is nothing for it to o
   browser-only for-sale marking: no "Purchase Board", no "Edit Board", and an editable board still shows "Edit Board".
 
 ## Progress
+- `templates/application.hbs:531-534`: the button is replaced by a template comment in the same `for_sale` branch
+  (3 lines out, 3 in, so the `.lint-todo` rows below stay put). `ember-template-lint` on the file: clean.
+- Test build (`ember build --environment test`): passes; "Purchase Board" is left only in the kept, unrendered
+  `templates/purchase-board.hbs`.
+- No automated test (see Plan). Dev check after merge.
