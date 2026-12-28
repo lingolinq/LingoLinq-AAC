@@ -55,7 +55,24 @@ that finished the sign-in, so whoever chose the name can collect. With a crafted
 - Local only: `session_controller_spec.rb:80` fails here and on unchanged develop (no built `vendor.css` in a new
   worktree).
 
+## Reviews
+
+- Senior-dev pass (`/review-pr`, PII preflight exit 0, range origin/develop 23a440a3e ... d6340b4cf): approve with
+  comments, no Critical or High.
+- Adversary pass on the same range: ship with conditions, no Critical or High. No remaining path hands a finished
+  sign-in to a starter-chosen name; web Google, link, sign-up, account-select, COPPA redirects and SAML standard,
+  embed and oauth_code flows unchanged. Findings:
+  - Installed-app SAML has no path until section 2: needs Scot's explicit OK before merge (his 2026-12-28 ask).
+  - SAML start still takes `app` from params (follow-up; no frontend caller sends it).
+  - The app-flag example checked `token_type`, which a crafted `device_id` can still set; the flag's real effect is
+    `long_token`. Fixed: the example now asserts `long_token` is not set and the idle limit is 12 hours (red with
+    `app` read from params again, green with the fix).
+  - One older, unrelated sign-in finding, raised with Traci and Scot privately; not in this PR.
+
 ## Follow-ups (not in this PR)
+
+- SAML start: take `app` as false, as Google start now does (needs Rule 14 approval for
+  `session_controller_spec.rb` "should store configuration for retrieval" and "should not store a popout_id").
 
 - `config/initializers/write_freeze.rb:57` and `response_compression.rb:27` still name `/wait/token`, with matching
   spec lines; harmless for a path that no longer exists.
