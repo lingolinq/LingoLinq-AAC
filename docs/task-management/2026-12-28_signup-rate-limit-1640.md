@@ -249,3 +249,30 @@ unlock it without changing the password. No feature flag.
 - Messages: locked -> "Too many wrong passwords. Sign-in for this account is locked on this network. Reset the
   password, or ask someone who supervises this account to unlock it." One try left -> "Invalid user name or
   password. One more wrong password will lock this account on this network."
+
+### Second review of the revised design (adversary, 2026-12-28, on 8c928d184): conditions, one blocking
+
+- A (High, verified: `user.rb:109` empties the match list when 2+ shared-email accounts take the password):
+  the design would record a wrong try on every candidate when the RIGHT password matches 2+ accounts, so a
+  parent with siblings on one email and one password locks them all. Needs a rule for 2+ matches.
+- B: apply the per-account rate to every shared-email candidate before its password is tested.
+- C: the per-account rate (5 per 3 s, any address) lets one remote client keep an account rate-limited
+  everywhere; needs a different shape or an explicit acceptance.
+- D: cap stored lock entries per account.
+- E: unlock must also clear the wrong-try counters, be capped per day, notify the account, and audit without
+  the address; supervisors without edit rights hold `supervise` (`user.rb:71`).
+- F: the counter and the fingerprint must be written atomically (Lua or a sibling field).
+- 4 still open: locking by user name and then trying an email reveals which account an email belongs to.
+- 7: the fail-open rescue must cover `Redis::BaseError`. 8: an old-format hash rehash unlocks (Low).
+- Valet (modeling) sign-ins must skip the check.
+
+## Stop point (2026-12-28)
+
+Two self-inflicted test-setup errors in a row on the lockout specs (`travel_to` not included; `User.new`
+without settings), and the lockout design has been sent back twice. Per Rule 13: what is verified is committed,
+the rest is written down here, and the next step waits on Traci.
+
+- Verified and committed: part 1 (split counters, sign-in limit 50, 429 messages on four pages; 28 throttling
+  examples pass; falsified against two mutants). Frontend QUnit not run yet.
+- Committed red, no code: `spec/requests/password_lockout_spec.rb` (5 red for the right reasons, 4 green).
+- Open: decisions on A, C and E above; then build part 2.
