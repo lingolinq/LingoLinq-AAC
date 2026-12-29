@@ -9,8 +9,10 @@
 # A spec that tests the call itself declares its own `stub_request` (WebMock uses the most recently
 # declared matching stub) or stubs the Ruby method that makes it.
 
-# A real OPENSYMBOLS_SECRET in the shell (rspec run under `op run`, or exported by hand) beats the
-# env files; config/application.rb drops only unresolved op:// references. With it set, a board
+# A real OPENSYMBOLS_SECRET in the shell (rspec run under `op run`, exported by hand, or passed down
+# by `rake spec`) beats the env files; config/application.rb drops only unresolved op:// references.
+# (A real one in a local .env used to come back mid-run too, through the Dotenv.load in
+# app/assets/javascripts/globals.js.erb, which is now development only.) With it set, a board
 # save that looks up suggested symbols (Board#process_suggested_symbols) asks OpenSymbols for a v2
 # token (lib/open_symbols.rb, generate_new_token), and those specs fail locally on that request,
 # while CI, which has no secret, passes. Unset it once for the whole run so specs behave as in CI.
