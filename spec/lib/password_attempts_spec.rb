@@ -93,6 +93,27 @@ describe PasswordAttempts do
     expect(PasswordAttempts.check(user, 'seashell', '203.0.113.10').status).to eq(:locked)
   end
 
+  it "unlocking lifts every lock, including one kept past the cap" do
+    stub_const('PasswordAttempts::LOCK_CAP', 0)
+    lock_from('203.0.113.10')
+    travel 4.seconds
+    expect(PasswordAttempts.check(user, 'seashell', '203.0.113.10').status).to eq(:locked)
+    expect(PasswordAttempts.locked?(user)).to eq(true)
+    PasswordAttempts.unlock(user)
+    expect(PasswordAttempts.locked?(user)).to eq(false)
+    travel 4.seconds
+    expect(PasswordAttempts.check(user, 'seashell', '203.0.113.10').status).to eq(:ok)
+  end
+
+  it "tests at most 5 passwords on one account when tries from many addresses arrive at the same moment" do
+    tested = Queue.new
+    allow(user).to receive(:valid_password?) { tested << 1; sleep 0.3; false }
+    threads = 12.times.map {|i| Thread.new { PasswordAttempts.check(user, 'not-the-password', "203.0.113.#{60 + i}").status } }
+    statuses = threads.map(&:value)
+    expect(tested.size).to eq(5)
+    expect(statuses.count(:rate_limited)).to eq(7)
+  end
+
   it "forgets a deleted account's locks" do
     lock_from('203.0.113.10')
     PasswordAttempts.forget(user.global_id)

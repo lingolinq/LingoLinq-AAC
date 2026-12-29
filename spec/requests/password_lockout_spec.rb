@@ -195,7 +195,11 @@ describe "password lockout", type: :request do
     expect(JsonApi::User.build_json(user, :permissions => User.create)['sign_in_locked']).to eq(nil)
   end
 
-  it "says locked, and leaves the other account's right password working, when a locked account's right password comes by shared email" do
+  # Accepted (task log, review round 2): a locked account's right password cannot be tested, so a sign-in by
+  # shared email answers "locked", and each such try is also a wrong try on the other account it was tested on.
+  # After four, the other account is locked on that network too. Answering "locked" without testing the other
+  # account would refuse its own right password with a lock its supervisor cannot see.
+  it "answers locked for a locked account's right password by shared email, and four such tries lock the other account there" do
     user.settings['email'] = 'shared@example.com'
     user.save
     other = User.new(:user_name => 'lockfred2')
@@ -203,11 +207,28 @@ describe "password lockout", type: :request do
     other.settings['email'] = 'shared@example.com'
     other.save
     wrong_tries(4)
-    json = sign_in('shared@example.com', password, address_a)
+    4.times do
+      json = sign_in('shared@example.com', password, address_a)
+      expect(json['error']).to eq('account_locked')
+    end
+    json = sign_in('lockfred2', 'otherpass1', address_a)
     expect(json['error']).to eq('account_locked')
-    2.times { sign_in('shared@example.com', password, address_a) }
-    sign_in('lockfred2', 'otherpass1', address_a)
+    sign_in('lockfred2', 'otherpass1', address_b)
     expect(response).to be_successful
+  end
+
+  # Accepted (task log, review round 2): with one of two same-password accounts locked, the email opens the other.
+  it "opens the unlocked account when two accounts share an email and a password and one is locked" do
+    user.settings['email'] = 'shared@example.com'
+    user.save
+    other = User.new(:user_name => 'lockfred2')
+    other.generate_password(password)
+    other.settings['email'] = 'shared@example.com'
+    other.save
+    wrong_tries(4)
+    json = sign_in('shared@example.com', password, address_a)
+    expect(response).to be_successful
+    expect(json['user_name']).to eq('lockfred2')
   end
 
   def signed_in_headers(as_user)

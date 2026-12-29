@@ -58,4 +58,10 @@ module('Unit | Component | login-form locked', function(hooks) {
     await settled();
     assert.strictEqual(comp.get('google_link_error'), i18n.t('google_link_invalid_password', "Password not accepted"));
   });
+
+  test('the Google link says to wait when it is rate-limited', async function(assert) {
+    var comp = linkGoogle(this.owner, 429, {error: 'rate_limited'});
+    await settled();
+    assert.strictEqual(comp.get('google_link_error'), i18n.t('request_throttled', "Too many requests, please wait a few minutes and try again."));
+  });
 });

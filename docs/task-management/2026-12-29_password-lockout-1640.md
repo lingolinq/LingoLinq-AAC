@@ -41,14 +41,17 @@ sections); that branch also holds the red specs, copied here unchanged.
 
 Not counted: `user.rb:3571` (password change while signed in; needs an edit session), rake tasks.
 
-(b) Shapes, one writer each (`lib/password_attempts.rb`):
-- no wrong tries; 1 to 3 wrong tries from this address (hash `password_attempts:<user id>`, fields
-  `<address hmac>:n` and `<address hmac>:fp`, 24 h TTL, written only by `record_wrong`);
-- locked (4th wrong try): field `<address hmac>` in `password_locks:<user id>`, value = password fingerprint,
-  no TTL; over 100 entries the lock goes to `password_locks_overflow:<user id>` with a 30-day TTL;
-- stale lock: the field's fingerprint differs from the current password's (the password changed), read as
-  unlocked and deleted on the next check from that address.
-- A right password clears this address's count. Unlock deletes all three keys.
+(b) Shapes (as built after review round 1, `lib/password_attempts.rb`; the first build is in git history):
+- no wrong tries; 1 to 3 settled wrong tries from this address (hash `password_attempts:<user>`, fields
+  `<address hmac>:n` and `:fp`, 24 h TTL), written by the `SETTLE` script;
+- tries in progress: `password_pending:<user>:<address hmac>` (30 s TTL), written by `RESERVE`, given back by
+  `SETTLE`; the account's window `password_rate:<user>:<window>` (6 s TTL) the same way;
+- locked (4th wrong try): field `<address hmac>` in `password_locks:<user>` (no TTL) = lock key; past 100
+  entries, its own key `password_lock:<user>:<address hmac>` (30-day TTL); `password_locked:<user>` (no TTL)
+  holds the latest lock key;
+- stale lock: its lock key no longer matches (password changed, or `password_unlocks:<user>` went up), read as
+  unlocked; deleted when that address tries again or when a new lock finds the hash full.
+- A right password clears this address's count and gives its reservation back.
 
 (c) Cross-file claims:
 - No lockout exists today. CONFIRMED (no `lock`/`attempt` state in `user.rb`, `passwords.rb`,
@@ -67,14 +70,15 @@ Not counted: `user.rb:3571` (password change while signed in; needs an edit sess
 
 ## Design (the revised design, with the second review's conditions resolved)
 
-`PasswordAttempts.check(user, password, client_key, record: true)` returns a result: `ok`, `wrong` (with
-`attempts_left`), `locked` or `rate_limited`. Order: per-account rate -> lock -> password -> record.
+As first built; review round 1 replaced the record step with reserve-before-test and settle-after (see "Review
+round 1"). `PasswordAttempts.check(user, password, client_key)` returns a result: `ok`, `wrong` (with
+`attempts_left`), `locked` or `rate_limited`.
 
-- B, per-candidate rate: `find_for_login(..., client_key:)` runs `check(record: false)` on every shared-email
-  candidate, so the rate and the lock apply before each candidate's password is tested.
-  One match -> that account (the caller's `check` then counts it); 2+ matches -> nothing counted, no account
-  (decision A); no match -> a wrong try on every candidate that was tested; every candidate locked or
-  rate-limited -> the first one, so the caller answers "locked" rather than "wrong password".
+- B, per-candidate rate: `find_for_login(..., client_key:)` reserves a try on every shared-email candidate, so
+  the rate and the lock apply before each candidate's password is tested.
+  One match -> that account, the others' tries given back; 2+ matches -> nothing counted, no account
+  (decision A); no match -> a wrong try on every candidate that was tested, then the first locked or busy
+  candidate if any, so the caller answers "locked" rather than "wrong password".
 - D, cap: 100 lock entries per account in the non-evicting hash; beyond that, in the overflow hash (30-day TTL).
 - F, atomic: counting, the fingerprint and the lock are one Lua script (`EVAL`).
 - 7, Redis down: `Redis::BaseError` is rescued; the attempt is checked without counting and logged.
@@ -140,8 +144,44 @@ Fixed (commit 9b7d5f9d0, 7004d0ff0):
 - Related suites 1516 examples, 0 failures; targeted QUnit 10/10. The two re-shifted lint rows are two of the 32
   Traci approved (the Google link line), recomputed from develop's copy.
 
-Open for Scot: does an HMAC of a sign-in address count as personal data under the privacy notice? It is kept
-until the password changes, an unlock, or account deletion.
+## Review round 2 (2026-12-29, on 85f71e596) and a review of its findings and fixes
+
+Round 2 (adversary): ship with conditions. A second adversary then reviewed those findings and my proposed fixes
+before anything was applied (Traci asked for it). Verified myself against the code before deciding.
+
+Applied:
+- Specs for the unlock count (unlock lifts a lock kept past the cap, and the flag) and for the account limit under
+  parallel tries (12 tries from 12 addresses test exactly 5 passwords). The three mutants that had survived
+  (no unlock increment, no unlock count in the lock key, account limit counted at settle) now each go red.
+- The Google link shows "Too many requests" for a 429 (read before the `fakeXHR` unwrap); falsified.
+
+Accepted, pinned by specs, not changed (the proposed code fix was rejected in review: answering "locked" for
+every account on a shared email would refuse an unlocked sibling's own right password with a lock its supervisor
+cannot see):
+- A locked account's right password sent by shared email answers "locked", and each such try is a wrong try on
+  the other account it was tested on; after four, that account is locked on that network too.
+- Two accounts on one email and one password, one locked: the email opens the other.
+
+Accepted, documented: a request that dies between reserve and settle costs that address one try for up to 30 s
+(the pending key's expiry is the recovery); the supervisor's flag can be wrong in two narrow cases (tries
+reserved before an unlock or a password change that settle into a lock after another address was locked; a lock
+past the cap expiring after 30 days while the flag still matches). Unlock or the next lock corrects both.
+
+Accepted by Traci (2026-12-29), follow-up issue filed: someone who knows a person's sign-in email can register a
+second account with it (sign-up does not check that an email is unused, `users_controller.rb#create`;
+`User.find_by_email` returns every account on it) and test guesses against the person's password by email
+without them being counted. Develop has no lock at all, so this is the one way around the new lock, not a new
+hole. The PR does not claim the lock holds against it.
+
+Open for Scot, before merge: does an HMAC of a sign-in address count as personal data under the privacy notice
+(`privacy.hbs:96`, "only as long as necessary")? The facts:
+- Entries outlive a password change: they stay (no expiry) until that address tries again, a new lock finds the
+  100-entry hash full, an unlock, or account deletion.
+- Locks past the cap are separate keys named with the HMAC, kept up to 30 days, and survive unlock and deletion.
+- The HMAC input has no account id, so the stored data alone shows which accounts one network was locked out of.
+- It is keyed by `secret_key_base`; anyone holding that can reverse an IPv4 address (2^32 tries, about 5 core-hours).
+If yes, it becomes fix-before-merge; the smallest fix is dropping stale entries on a successful sign-in and
+adding the account id to the HMAC.
 
 ## Follow-ups (not in this PR)
 

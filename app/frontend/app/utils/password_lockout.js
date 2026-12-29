@@ -1,5 +1,8 @@
 import i18n from './i18n';
 
+// Re-exported so sign-in pages read all their error checks from one place.
+export { default as isRateLimited } from './rate_limited';
+
 // #1640: after 4 wrong passwords from one network address the server locks sign-in to that account from that
 // address (lib/password_attempts.rb). /token and the Google link answer {error: 'account_locked'}; /token adds
 // attempts_left: 1 to its wrong-password answer on the last try before the lock (session_controller.rb#token).
