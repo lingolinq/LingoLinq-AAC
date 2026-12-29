@@ -4,6 +4,7 @@ import { later as runLater, cancel as cancelLater } from '@ember/runloop';
 import $ from 'jquery';
 import capabilities from '../utils/capabilities';
 import i18n from '../utils/i18n';
+import { lockedMessage, wrongPasswordMessage } from '../utils/password_lockout';
 import { isEmpty } from '@ember/utils';
 import LingoLinq from '../app';
 import { htmlSafe } from '@ember/template';
@@ -1121,6 +1122,8 @@ export default Component.extend({
         }
         if(json.error === 'invalid_password') {
           _this.set('google_link_error', i18n.t('google_link_invalid_password', "Password not accepted"));
+        } else if(json.error === 'account_locked') {
+          _this.set('google_link_error', lockedMessage());
         } else if(json.error === 'session_expired') {
           _this.set('google_link_error', i18n.t('google_link_session_expired', "This Google sign-in session expired. Please try again."));
         } else {
@@ -1204,7 +1207,9 @@ export default Component.extend({
           _this.set('logging_in', false);
           _this.appState.set('logging_in', false);
           if(err.error == "Invalid authentication attempt") {
-            _this.set('login_error', i18n.t('invalid_login', "Invalid user name or password"));
+            _this.set('login_error', wrongPasswordMessage(err));
+          } else if(err.error == 'account_locked') {
+            _this.set('login_error', lockedMessage());
           } else if(err.error == 'rate_limited') {
             _this.set('login_error', i18n.t('request_throttled', "Too many requests, please wait a few minutes and try again."));
           } else if(err.coppa_parental_consent_revoked) {
