@@ -86,12 +86,45 @@ Traci's review of `54e019053` found three problems. The counts in the table abov
 
 Follow-up: give setup's "Pale" its own key.
 
+## Short-label meaning check (2026-12-29)
+
+A model from another company (Codex) read every changed label of up to three English words, except heading halves: 13,000 values on
+about 3,150 keys, each with its develop value and code lines that use it. It reported wrong meanings only.
+
+- **321 findings, 105 acted on.** Another 24 labels had the same kind of mistake, so 129 values changed; 32 of them went back to
+  develop. The new wordings went back to the model once.
+- **Rejected, with reasons:** "Room" as "Group" and Irish "bord" are chosen words in `ui-word-choices.csv`; `full_feature_rate` shows
+  seconds, so it is a speed; `goal_has_badges` is a check box; `scanning_size`, `account_sub_em` and others are right once the words
+  around them are read; the rest were matters of taste.
+- **Typical fixes:** "sleep" as a device's sleep mode (`sym_sleep`), "go" beside a search box as "navigate", percentage cut-offs read
+  as "skill mastered" (`mastery`), and a "View" link as "appearance" (`view_log`).
+- **`request_user_access`** is back to develop in 7 languages: it is access-request wording, which this PR does not change.
+
+## On-screen check (2026-12-26 and 2026-12-29)
+
+Local production build, made-up accounts only, 1180x820 and 390x844. A script measured text that is cut off, overlaps, leaves its
+button or splits inside a word, and compared it with English. Screenshots were then looked at, not every one.
+
+- **Captured in all 12 languages:** about 50 pages and 55 pop-ups on desktop, including settings, evaluation, admin, the board editor
+  and Speak Mode; and sign-in, register, forgot password and forgot login at both widths. German, Polish, Ukrainian and Irish also had
+  everything at the phone width; the others had the main screens there.
+- **331 labels shortened or reworded**, mostly drop-down choices, board editor captions and board statistics. A few were wrong words
+  only noticed in place, such as the Y/N switch showing "north" and "Monday".
+- **Not seen:** most messages, tooltips and states that need special data, and the quick evaluation steps outside English, German,
+  Polish and Ukrainian on desktop.
+- **Layout problems text can't fix** (most are in English too): the "Editing" badge covers "Exit to Home" in the board editor; the
+  "Viewing" pill, some pop-up button rows and the pricing tables run off a phone screen; the evaluation report's feature table is cut
+  off on phones; a room's four number tiles are too narrow on phones; some chosen words (Share, Copy,
+  Settings) are wider than their panel; long drop-down choices end in "..." on phones.
+
 ## Checks
 
 - Every file parses, the key set and order match develop, and no line was reformatted.
 - Placeholders, tags, count forms and edge spaces match the English in every string this PR may change. The check script was shown
   15 planted errors and reported all of them.
 - Chosen words, spec-pinned values, plain values, dead keys and `landing_feature_ai_desc` are unchanged.
+- After the short-label and on-screen edits: the file check reports 0 problems outside consent and policy text, and
+  16 locale, word-table, privacy-pin, disclosure, translate-task and language-picker spec files pass: 405 examples, 0 failures, 1 pending.
 - After merging develop with #1654: 322 examples, 0 failures, 1 pending (an old stub), in the locale, word-table, privacy-pin,
   disclosure, translate-task and language-picker specs.
 
@@ -108,6 +141,9 @@ Follow-up: give setup's "Pale" its own key.
 
 ## Follow-ups, not done here
 
+- The caseload's report button reads out a raw `%{un}` in translated languages: `usage_reports_for` is called without the name there.
+- The sign-in boxes have English placeholder text in the code ("username", "password").
+- `library` and `off` are each used for two meanings, so one translation can't fit both places.
 - About 35 strings are plain English in all 12 files with no `*** ` marker (pricing, print and download tips, landing
   lines), so no translation run will ever pick them up.
 - Two approved Polish strings show a stray `[[` on screen: `dwell-release` and `app_speak_mode_folders` lost the space before it.
@@ -117,6 +153,4 @@ Follow-up: give setup's "Pale" its own key.
 - Text nobody flagged still mixes some terms: AAC and its local abbreviation (Spanish, Portuguese), mainland wording in
   Traditional Chinese, and "organization" in Arabic.
 - One English key does two jobs in `by` and `for_lower`, so no translation fits both places.
-- About 500 short labels (out of all 12 files) grew by more than 12 characters, mostly settings, evaluation and admin labels. They
-  have not been looked at on screen, so some may wrap or get cut off.
 - No native speaker has read any of this.
