@@ -2,8 +2,10 @@ require 'rack/attack'
 
 module Throttling
   NORMAL_CUTOFF = 150
-  # Relax limits in development to avoid 429 during login testing; test env keeps strict limits for specs
-  TOKEN_CUTOFF = Rails.env.development? ? 200 : 20
+  # Relax limits in development to avoid 429 during login testing; test env keeps strict limits for specs.
+  # Every request also counts toward NORMAL_CUTOFF, so in development sign-ins are capped at 150 per window.
+  # TOKEN_CUTOFF is 50 so a school behind one address can sign in together (Traci, 2026-12-28, #1640).
+  TOKEN_CUTOFF = Rails.env.development? ? 200 : 50
   PROTECTED_CUTOFF = Rails.env.development? ? 100 : 10
 
   # Paths that get the stricter PROTECTED_CUTOFF rate limit. Each entry is an
@@ -72,18 +74,17 @@ module Throttling
     # Always register throttle rules (specs override cache store to test throttling)
     re = Throttling::PROTECTED_RE
 
-    limit_proc = proc {|req|
-      if req.path.match(/^\/token/)
-        TOKEN_CUTOFF
-      elsif req.path.match(re)
-        PROTECTED_CUTOFF
-      else
-        NORMAL_CUTOFF
-      end
-    }
-    period_proc = proc {|req| req.path.match(re) ? 3.seconds : 3.seconds}
-    Rack::Attack.throttle('general', :limit => limit_proc, :period => period_proc) do |req|
+    # Every request counts toward the general limit, the flood guard for one client.
+    Rack::Attack.throttle('general', :limit => NORMAL_CUTOFF, :period => 3.seconds) do |req|
       Throttling.client_key(req)
+    end
+
+    # The strict paths (sign-in, sign-up, reset and code checks) also have their own counter, shared by all of
+    # them, so a client's other requests do not use up their allowance (#1640). A nil key leaves a request
+    # uncounted (rack-attack 6.8 throttle.rb, discriminator_for).
+    protected_limit = proc {|req| req.path.match(/^\/token/) ? TOKEN_CUTOFF : PROTECTED_CUTOFF }
+    Rack::Attack.throttle('protected', :limit => protected_limit, :period => 3.seconds) do |req|
+      Throttling.client_key(req) if req.path.match(re)
     end
 
     config.middleware.use Rack::Attack

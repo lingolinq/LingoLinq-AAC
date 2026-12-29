@@ -491,6 +491,8 @@
                 {{t "User initialization failed. Please contact support." key="user_init_failed"}}
               {{else if this.registering.error.start_code}}
                 {{t "Please re-check the start code" key="check_start_code"}}
+              {{else if this.registering.error.rate_limited}}
+                {{t "Too many requests, please wait a few minutes and try again." key="request_throttled"}}
               {{else}}
                 {{t "There was an unexpected error while registering" key="error_registering"}}
               {{/if}}

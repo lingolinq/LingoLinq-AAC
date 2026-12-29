@@ -10,6 +10,7 @@ import lingoLinqExtras from '../utils/extras';
 import i18n from '../utils/i18n';
 import evaluation from '../utils/eval';
 import modal from '../utils/modal';
+import isRateLimited from '../utils/rate_limited';
 
 export default Service.extend({
   stashes: service('stashes'),
@@ -196,6 +197,10 @@ export default Service.extend({
               responseText: data.fakeXHR.responseText
             } : null
           });
+          if(isRateLimited(data)) {
+            reject({error: 'rate_limited'});
+            return;
+          }
           var xhr = data.fakeXHR || {};
           var errorResponse = xhr.responseJSON || data.error || xhr.responseText || data;
           // Self-heal a stale browser token (client_secret). The server rotates the browser
