@@ -39,3 +39,21 @@ Fix the two rows. Traci approved rewriting the three tests that found them as `<
   positives in untouched files. `ember-template-lint` on the template: clean.
 - The test module is renamed from `user-select href="#" status rows` to `user-select status rows`, since the rows
   are no longer links (Traci's OK, 2026-12-29).
+- Adversarial review of the fix (49b4b904a): ship. Its findings, checked by a second adversarial pass (headless
+  Chromium, Bootstrap 3.4.1, axe-core 4.14.1) together with the drafted fixes, and applied with Traci's OK:
+  - Keyboard reach: Bootstrap's arrow keys and Tab only land on links, so the plain-text rows are unreachable by
+    focus. Fix: the Other User toggle has `aria-describedby="<elementId>-status"` while loading or after a failed load.
+  - `role="presentation"` on an `li` under a `ul` fails axe `list` (ARIA in HTML, W3C Recommendation 2026-08-11):
+    dropped.
+  - `.dropdown-empty` made the text 13px italic, below the 14px AAC floor: the rows use a new `.user-select-status`
+    rule (padding like the link rows, the menu's 18px inherited) instead.
+  - The plain-text test now checks the row itself and roles: `role` must be null and nothing interactive, the row
+    included.
+- Results: 7/7 in normal and `timingStrict=1` runs; `mut as an invoked @action` 6/6, `user_filter` 5/5. Mutants:
+  `tabindex="0"` on the loading row and `role="link"` on the error row fail exactly the two plain-text tests; no
+  `aria-describedby` (develop's state) fails exactly the two description tests.
+- Follow-ups (not here): the shared empty-row rule (`.bound-select__empty`, `.modern-select__empty`,
+  `.dropdown-empty`) is 13px; `role="presentation"` on `li` elements across the app, including this menu's
+  "No users available" row.
+- Lessons: `learnings-archive/2026-12/2026-12-29_plain-text-dropdown-rows-need-a-described-toggle.md` and
+  `2026-12-29_communicator-test-account-picks-me.md`.

@@ -11,7 +11,8 @@ import Utils from 'frontend/utils/misc';
 /* THE OTHER-USER PICKER'S STATUS ROWS ARE PLAIN TEXT, NOT LINKS (2026-12-29). "Loading Users..." (while an
  * organization's users load) and "Error Loading Users" (when that load fails) were <a href="#"> elements that did
  * nothing: screen readers announced them as links and keyboard users could tab onto them. Before that, #1631 and
- * #1652 kept them from following "#". They now use the menu's non-interactive "No users available" pattern. */
+ * #1652 kept them from following "#". They are now plain text, and the Other User button names the status row in
+ * aria-describedby, because keyboard focus cannot land on plain text. */
 module('Integration | Component | user-select status rows', function(hooks) {
   setupRenderingTest(hooks);
 
@@ -24,13 +25,22 @@ module('Integration | Component | user-select status rows', function(hooks) {
     return Array.from(document.querySelectorAll('.dropdown-menu > li')).find(function(li) { return li.textContent.indexOf(text) !== -1; });
   }
 
-  // What a status row is made of. Plain text is { shown: true, links_or_focusable: 0, role: 'presentation' }: no link,
-  // nothing to tab onto, and not announced as a menu item.
+  // What a status row is made of, the row itself included. Plain text is { shown: true, interactive: 0, role: null }:
+  // no link or control, nothing to tab onto, and no role that a screen reader would announce.
+  var INTERACTIVE = 'a, button, input, select, textarea, [href], [tabindex], [role], [contenteditable]';
   function describe_row(row) {
     if(!row) { return { shown: false }; }
-    return { shown: true, links_or_focusable: row.querySelectorAll('a, button, [href], [tabindex]').length, role: row.getAttribute('role') };
+    return { shown: true, interactive: row.querySelectorAll(INTERACTIVE).length + (row.matches(INTERACTIVE) ? 1 : 0), role: row.getAttribute('role') };
   }
-  var PLAIN_TEXT = { shown: true, links_or_focusable: 0, role: 'presentation' };
+  var PLAIN_TEXT = { shown: true, interactive: 0, role: null };
+
+  // The text the Other User button is described by (aria-describedby), or null when it has none.
+  function toggle_description() {
+    var toggle = document.querySelector('.dropdown-toggle');
+    var ids = toggle && toggle.getAttribute('aria-describedby');
+    if(!ids) { return null; }
+    return ids.split(/\s+/).map(function(id) { var el = document.getElementById(id); return el ? el.textContent.trim() : '(missing ' + id + ')'; }).join(' ');
+  }
 
   test('while users load, "Loading Users..." is plain text, not a link', async function(assert) {
     stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
@@ -84,5 +94,33 @@ module('Integration | Component | user-select status rows', function(hooks) {
     assert.strictEqual(text.indexOf('Error Loading Users'), -1, 'no error row');
     assert.strictEqual(text.indexOf('Loading Users'), -1, 'no loading row');
     assert.strictEqual(text.indexOf('No users available'), -1, 'no empty-list row');
+  });
+
+  /* THE OTHER USER BUTTON DESCRIBES THE STATUS (2026-12-29). Bootstrap's arrow keys and Tab only land on links, so
+   * a keyboard user can no longer reach the plain-text status rows; the button says it instead. */
+  test('while users load, the Other User button is described by "Loading Users..."', async function(assert) {
+    stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
+    var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
+    this.owner.unregister('service:app-state');
+    this.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
+    this.set('pick', function() {});
+    await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
+    assert.strictEqual(toggle_description(), 'Loading Users...');
+  });
+
+  test('after a failed load, the Other User button is described by "Error Loading Users"', async function(assert) {
+    await render_failed_load(this);
+    assert.strictEqual(toggle_description(), 'Error Loading Users');
+  });
+
+  test('after a successful load, the Other User button has no status description', async function(assert) {
+    stub(Utils, 'all_pages', function() { return RSVP.resolve([{ id: '1_2', user_name: 'test-student-a', edit_permission: true }]); });
+    var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
+    this.owner.unregister('service:app-state');
+    this.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
+    this.set('pick', function() {});
+    await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
+    assert.ok(document.querySelector('.dropdown-toggle'), 'the Other User button is shown');
+    assert.strictEqual(toggle_description(), null);
   });
 });

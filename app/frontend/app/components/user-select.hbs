@@ -52,7 +52,7 @@
     {{#if this.should_show_extras}}
       <div class="col-md-3 col-sm-4 col-xs-6">
         <div class="btn-group" style='width: 100%;'>
-          <button type="button" class={{if this.extra_user "btn btn-info dropdown-toggle" "btn btn-default dropdown-toggle"}} data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" style="width: 100%; padding-top: 10px; padding-bottom: 10px; margin-bottom: 20px;">
+          <button type="button" class={{if this.extra_user "btn btn-info dropdown-toggle" "btn btn-default dropdown-toggle"}} data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-describedby={{if (or this.extra_users.loading this.extra_users.error) (concat this.elementId "-status")}} style="width: 100%; padding-top: 10px; padding-bottom: 10px; margin-bottom: 20px;">
             {{#if this.extra_user}}
               {{this.extra_user.user_name}}<br>
               <img src={{this.extra_user.avatar_url}} style='width: 60px; height: 60px; object-fit: contain;'>
@@ -63,9 +63,9 @@
           </button>
           <ul class="dropdown-menu" style='max-height: 190px; overflow: auto;'>
             {{#if this.extra_users.loading}}
-              <li class="dropdown-empty" role="presentation"><span class="dropdown-empty__inner"><span class="dropdown-empty__text">{{t "Loading Users..." key="loading_users"}}</span></span></li>
+              <li class="user-select-status" id="{{this.elementId}}-status">{{t "Loading Users..." key="loading_users"}}</li>
             {{else if this.extra_users.error}}
-              <li class="dropdown-empty" role="presentation"><span class="dropdown-empty__inner"><span class="dropdown-empty__text">{{t "Error Loading Users" key="error_loading_users"}}</span></span></li>
+              <li class="user-select-status" id="{{this.elementId}}-status">{{t "Error Loading Users" key="error_loading_users"}}</li>
             {{else}}
               {{#each this.extra_users as |user|}}
                 <li class={{if user.edit_permission "" "disabled"}}><a href='#' {{on "click" (this.ctrlAction "set_extra_user" user)}}><img src={{user.avatar_url}} style='width: 20px; height: 20px; object-fit: contain;'> {{user.user_name}}</a></li>

@@ -90490,6 +90490,14 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: flex;
   margin-bottom: 20px;
 }
+/* The "Other User" menu's "Loading Users..." and "Error Loading Users" rows: plain text, inset like the user link
+   rows, at the menu's own size (AAC sizing; the shared empty-row style is 13px). The toggle names this row in
+   aria-describedby, since keyboard focus cannot land on plain text. */
+.user-select-status {
+  padding: 10px 20px;
+  color: $brand-slate-gray;
+  cursor: default;
+}
 .user-select-grid > [class*="col-"] > .user_select,
 .user-select-grid > [class*="col-"] > .btn-group {
   width: 100%;
