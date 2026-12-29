@@ -38,7 +38,10 @@ no live region for an emptied search.
 - Tests find the search input and pager buttons by class (`bound-select-paging-test.js`,
   `bound-select-search-template-test.js`, `bound-select-empty-message-test.js`); one asserts
   `.bound-select__list` exists while open (`bound-select-paging-test.js:113`). No test reads `role="listbox"`.
-- No util, service, mixin, modifier or helper reaches into these pickers (no scanning or eye-gaze hooks).
+- CORRECTED after the proposal review: eye-gaze DOES reach in. `app/frontend/app/utils/raw_events.js:218-226` and
+  `:2709-2721` treat any `[role="option"]` in board-detail chrome (outside modals) as a tap or dwell target, and
+  check `.disabled` (a property an `li` never has), not `aria-disabled`. So a disabled-option empty row would be a
+  dwell target there (ModernSelect group headings already are).
 - Call sites: 160 BoundSelect, 30 ModernSelect; `@paged` only in `templates/register.hbs` (year picker, grid).
 - No axe in the frontend (no `axe-core` or `ember-a11y-testing` in `package.json`). Adding one is a shared-config
   change (ask first), so the red tests assert the rule's structure in the DOM, and real axe-core 4.14.1 is run on the
@@ -66,3 +69,22 @@ no live region for an emptied search.
 - Red tests first (structure, live region, layout parity for grid and paged), then the change, then mutants.
 
 ## Progress
+
+## Proposal review (adversary, 809f4bfff): go with A plus changes. Each item re-checked:
+- High, CONFIRMED: the new inner `ul` needs `margin:0; padding:0; list-style:none`, or Bootstrap and the browser
+  add 40px padding, bullets and a 10px bottom margin on every picker. Parity tests must cover plain and searchable
+  lists in both components, not only grid and paged.
+- Medium, CONFIRMED: `tests/integration/mut-action-arg-test.js:97` clicks the first `[class*="option"]` whose text
+  matches /Beta/; an inner `ul.modern-select__options` would be that element. Name the inner lists `__listbox`.
+- Medium: the unnamed listbox also fails axe `aria-input-field-name`, before and after. Different rule (Rule 16):
+  acceptance is "aria-required-children passes, no new violations"; naming is a follow-up unless Traci folds it in.
+  `aria-labelledby` on the trigger would name it with the current value, so a name needs a per-picker label.
+- Low: grid and paged lose the popup's 6px grid gap; split `.bound-select--grid .bound-select__list` in place,
+  keep `max-height: 360px` on the popup (`_panelSpaceNeeded` reads it), restore the spacing, drop the dead
+  `__search` / `__pager` span selectors.
+- Low, CONFIRMED: `.bound-select__divider:first-child` (app.scss:82058) starts matching a leading divider under
+  the search row (it loses its top border, which doubled the search row's bottom border). Pin it with a test.
+- Live region shape is right (inside the popup, outside the listbox, empty on open, filled when a search empties
+  the list). VoiceOver and TalkBack in the app WebViews cannot be checked headless: say so in the PR.
+- Alternative raised: when the filtered list is empty, render no listbox at all, only the message and the status
+  region. axe-clean, no fake option, no dwell target. Decision for Traci (vs a disabled-option empty row).
