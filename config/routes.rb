@@ -240,6 +240,7 @@ LingoLinq::Application.routes.draw do
       get 'valet_credentials' => 'users#valet_credentials'
       post 'confirm_registration'
       post 'password_reset'
+      post 'unlock_sign_in'
       post 'replace_board'
       post 'copy_board_links'
       post 'subscription' => 'users#subscribe'

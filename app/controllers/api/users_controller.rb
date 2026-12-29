@@ -474,6 +474,17 @@ class Api::UsersController < ApplicationController
     end
   end
   
+  # Lets the account sign in again from every address locked out by wrong passwords, without changing the
+  # password (#1640). Anyone who supervises the account may; the event names no address.
+  def unlock_sign_in
+    user = User.find_by_path(params['user_id'])
+    return unless exists?(user, params['user_id'])
+    return unless allowed?(user, 'supervise')
+    PasswordAttempts.unlock(user)
+    AuditEvent.log_command(@api_user.global_id, {'type' => 'sign_in_unlocked', 'user_id' => user.global_id})
+    render json: {unlocked: true}
+  end
+
   def flush_logs
     user = User.find_by_path(params['user_id'])
     return unless allowed?(user, 'delete')
@@ -953,8 +964,9 @@ class Api::UsersController < ApplicationController
     if identification.blank? || password.blank?
       return api_error 400, {error: 'Invalid authentication attempt'}
     end
-    user = User.find_for_login(identification, nil, password)
-    if !user || !user.valid_password?(password)
+    client_key = Throttling.client_key(request)
+    user = User.find_for_login(identification, nil, password, client_key: client_key)
+    if !user || !PasswordAttempts.check(user, password, client_key).ok?
       return api_error 400, {error: 'Invalid authentication attempt'}
     end
     unless user.coppa_parental_consent_pending?
@@ -998,8 +1010,9 @@ class Api::UsersController < ApplicationController
     if identification.blank? || password.blank?
       return api_error 400, {error: 'Invalid authentication attempt'}
     end
-    user = User.find_for_login(identification, nil, password)
-    if !user || !user.valid_password?(password)
+    client_key = Throttling.client_key(request)
+    user = User.find_for_login(identification, nil, password, client_key: client_key)
+    if !user || !PasswordAttempts.check(user, password, client_key).ok?
       return api_error 400, {error: 'Invalid authentication attempt'}
     end
     unless user.coppa_needs_parent_email?
@@ -1309,7 +1322,7 @@ class Api::UsersController < ApplicationController
     return unless allowed?(user, 'edit')
     return allowed?(user, 'never_allow') unless user.eval_account?
     target = User.find_by_path(params['user_name'])
-    if !target || !target.valid_password?(params['password'])
+    if !target || !PasswordAttempts.check(target, params['password'], Throttling.client_key(request)).ok?
       return api_error(400, {error: 'invalid_credentials'})
     end
     progress = Progress.schedule(user, :transfer_eval_to, target.global_id, @api_device_id, true, for_user: @api_user)

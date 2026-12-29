@@ -88,7 +88,9 @@ class User < ApplicationRecord
   add_permissions('admin_support_actions', 'support_actions', 'view_deleted_boards') {|user| Organization.admin_manager?(user) && !user.valet_mode? }
   cache_permissions
   
-  def self.find_for_login(user_name, org_id=nil, password=nil, allow_modeling=false)
+  # client_key (Throttling.client_key) makes the shared-email choice below count wrong passwords and honour locks
+  # (PasswordAttempts.pick_shared_email_account); without it the choice is as before.
+  def self.find_for_login(user_name, org_id=nil, password=nil, allow_modeling=false, client_key: nil)
     user_name = user_name.strip
     res = nil
     if user_name.match(/^model@/) && allow_modeling
@@ -104,7 +106,9 @@ class User < ApplicationRecord
     if !res
       emails = self.find_by_email(user_name)
       emails = self.find_by_email(user_name.downcase) if emails.length == 0
-      if emails.length > 1 && password
+      if emails.length > 1 && password && client_key
+        emails = PasswordAttempts.pick_shared_email_account(emails, password, client_key)
+      elsif emails.length > 1 && password
         emails = emails.select{|u| u.valid_password?(password)}
         emails = [] if emails.length > 1
       end

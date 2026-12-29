@@ -34,7 +34,8 @@ describe PasswordAttempts do
     expect(keys).not_to be_empty
     keys.each do |key|
       expect(key).not_to include('203.0.113')
-      expect(PasswordAttempts.redis.hgetall(key).to_json).not_to include('203.0.113')
+      stored = PasswordAttempts.redis.type(key) == 'hash' ? PasswordAttempts.redis.hgetall(key).to_json : PasswordAttempts.redis.get(key).to_s
+      expect(stored).not_to include('203.0.113')
     end
   end
 

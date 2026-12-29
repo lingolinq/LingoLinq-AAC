@@ -162,6 +162,7 @@ describe "password lockout", type: :request do
   end
 
   it "counts wrong passwords sent to the Google link" do
+    allow(GoogleOAuth).to receive(:enabled?).and_return(true)
     allow(GoogleOAuth).to receive(:fetch_link).and_return({'mode' => 'manual_link', 'sub' => 'google-sub-lock',
       'email' => 'google@example.com', 'name' => 'Google User', 'flow' => 'login', 'device_id' => 'dev1', 'app' => false})
     3.times do
