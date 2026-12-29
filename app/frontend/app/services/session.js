@@ -198,7 +198,7 @@ export default Service.extend({
             } : null
           });
           if(isRateLimited(data)) {
-            run(function() { reject({error: 'rate_limited'}); });
+            reject({error: 'rate_limited'});
             return;
           }
           var xhr = data.fakeXHR || {};
