@@ -61,3 +61,5 @@ The PR description records full results, baseline differences and remaining revi
 - Its Low items: this file's "Legacy named removal" paragraph is reworded to say what the code now
   does; the Approve and Decline buttons shown to supervisors also appear on the user index and
   boards pages (same follow-up as the subscription page).
+- After the fix, the 58 spec files that touch these paths (the earlier 50 plus every spec naming
+  `add_extras_to_user`, `plus_extras` or `add_supervisor`): 4541 examples, 0 failures, 24 pending.
