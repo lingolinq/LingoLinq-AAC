@@ -18,8 +18,10 @@ sections); that branch also holds the red specs, copied here unchanged.
   address that made the wrong tries is locked out.
 - Anyone with `supervise` on the account can unlock it without changing the password. Unlock clears the wrong-try
   counts and writes an AuditEvent; no daily cap, no email (Traci accepted that the unlock-and-guess loop stays open).
-- Keep a per-account limit, 5 password checks per 3 s from any address. Traci accepted that one remote client can
-  hold one account rate-limited (review item C).
+- Keep a per-account limit, 5 per 3 s from any address. Traci accepted that one remote client can hold one account
+  rate-limited (review item C). Revised 2026-12-29: only WRONG passwords count toward it, so a classroom can sign
+  one shared account in on many devices at once (the first build counted every check; two existing specs,
+  `session_controller_spec.rb:1016` and `throttling_spec.rb:99`, failed on that, and Traci chose this).
 - Shared email where the RIGHT password matches 2+ accounts: count nothing, same message as today (review item A).
 - No feature flag.
 
@@ -100,3 +102,26 @@ one match (the parent example goes red); unlock without clearing (supervisor exa
 ## Progress
 
 - 2026-12-29: worktree from develop; red specs copied; this log.
+- Red specs added for the per-account limit, the 2+ match rule, unlock clearing counts and auditing, Redis down,
+  the cap, the Google link, the COPPA resend and the profile flag (5 of the original 9 red; all new ones red).
+- Backend built (`lib/password_attempts.rb`, the eight sites, unlock endpoint, `sign_in_locked`). 23/23 lockout
+  examples. Mutations, each caught: lock check removed (8 red); wrong try recorded on every shared-email
+  candidate with one match (1 red, the parent example); unlock keeping the counts (1 red); right passwords
+  counted toward the account limit (1 red, the many-devices example).
+- Related suites (session, users controller, user model, user JSON, throttling, requests): 1412 examples, 7
+  failures. 5 were the local `vendor.js` artifact (pass after `rake extras:assert_js`); 2 were real (the
+  per-account limit counted right passwords), fixed by Traci's decision above, specs unchanged.
+- Frontend: sign-in and Google link messages (`utils/password_lockout.js`), the account-page notice and Unlock
+  button for people who supervise the account. Targeted QUnit 25/25.
+- Lint: template clean. JS gate: 32 grandfathered rows moved to their new lines (Traci approved, only the line
+  field changed, checked against develop's copy); the other 19 "new" are `no-orphaned-action` read from the
+  main checkout's templates in a worktree (develop's CI passes them).
+- `en.json`: five new strings; other languages are for the translation issue (#1525).
+
+## Follow-ups (not in this PR)
+
+- Valet (modeling) passwords and wrong 2FA codes are not counted here.
+- The OAuth form (`views/session/oauth.html.erb`, untranslated) shows "invalid username or password" for a
+  locked account; it has no other message.
+- Item 4: an `account_locked` answer to an email shows it belongs to a locked account.
+- Item 8 (Low): a rehash of an outdated password hash after a sign-in from another address unlocks.
