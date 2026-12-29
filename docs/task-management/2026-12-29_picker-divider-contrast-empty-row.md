@@ -33,3 +33,11 @@ Traci asked for one PR with both, red tests first.
 - Empty row: waiting on Traci (see Facts).
 
 ## Progress
+- Red: `bound-select section label` fails on develop's rule, "contrast 2.84:1" (the same figure as dev).
+- Fix: `.bound-select__divider` edited in place, `$brand-slate-gray` and `$aac-font-size-xs`; bold, uppercase and
+  spacing kept, so the label still recedes by size and weight, not by contrast.
+- Green: the new test 1/1 (normal and `timingStrict=1`); filters `bound-select` 28/28, `BoundSelect` 2/2,
+  `empty-row text size` 2/2, `mut as an invoked` 6/6.
+- Mutants: the old color alone fails it ("contrast 2.84:1"); 12px alone fails it ("size 12px").
+- Setup note: `npm ci` in a fresh worktree fails building `sqlite3` (native); `npm ci --ignore-scripts` is enough
+  for the Ember test build.

@@ -82022,9 +82022,9 @@ span.md-board-detail-modeling-btn--badge {
 .bound-select__divider {
   padding: 8px 14px 4px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: $aac-font-size-xs;
   font-weight: 700;
-  color: rgba($la-navy, 0.50);
+  color: $brand-slate-gray; /* 4.83:1 on the list's white; was rgba($la-navy, 0.50), 2.84:1 */
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border-top: 1px solid rgba($la-navy, 0.08);
