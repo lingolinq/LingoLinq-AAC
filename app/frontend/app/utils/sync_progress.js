@@ -7,9 +7,16 @@ import i18n from './i18n';
 // pictures may still be arriving), and how many had a problem. The problem count is not subtracted: it also
 // counts boards the sync could not fetch at all (deleted, unreachable), which were never visited. It counts every
 // synced user's boards, supervisees included, since the sync does; a board shared by two synced users counts for
-// each. Before the sync has counted anything it says it is starting.
+// each. Before the walk starts, the batch download of boards the device lacks says how many boards it has received
+// (`pre_visited`, services/persistence.js sync_boards): not "saved", since their device saves are not waited for, and
+// no total. Before anything is counted it says it is starting.
 export function sync_progress_line(progress) {
   if(!progress || typeof progress.visited !== 'number') {
+    var received = progress && progress.pre_visited;
+    if(typeof received === 'number' && received > 0) {
+      return received === 1 ? i18n.t('sync_downloading_boards_one', "Downloading boards: 1 so far.")
+                            : i18n.t('sync_downloading_boards', "Downloading boards: %{n} so far.", { n: received });
+    }
     return i18n.t('initializing_lower', "initializing...");
   }
   var errored = progress.errored || 0;

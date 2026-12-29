@@ -118,9 +118,14 @@ everything else in this file.
     people's personal data in code the PR touches, meeting the evidence bar in the
     `## Code Review Rules` section of `AGENTS.md`. A change should do one self-contained
     thing (Google's code review guide), so the fix ships without waiting on unrelated work.
+    Before a fix grows beyond the problem the task names, stop, give the user an estimate,
+    and ask (Traci, 2026-12-28).
 17. **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
     shown by evidence. Never build a fix for a hypothetical case or open a low-priority
-    "what if" issue.
+    "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
+    names the steps a real user takes in normal use to hit the problem, and without them it
+    is dropped. Where item 12 requires a red test, it fails today through those steps, not
+    through a contrived path (Traci, 2026-12-28).
 
 ## Keeping your own error rate down
 
@@ -321,7 +326,9 @@ Run `/pr-preflight`. Then review, sized to what the PR touches:
   sync and offline, or core communication (boards, speech output, access methods) (Scot,
   2026-12-21 and 2026-12-22). A PR that changes only docs, tests, copy or styling
   gets one review whatever it touches. The red-team pass runs once per PR, when it is ready
-  for review, alongside the senior-dev pass; a later push does not re-run it.
+  for review, alongside the senior-dev pass; a later push does not re-run it. It reviews
+  the findings and the proposed fixes as well as the code: each finding is checked at its
+  `path:line` before it is posted or acted on, and nitpicks are dropped (Traci, 2026-12-28).
 - **Rounds.** Up to two review rounds by default. A second round runs only to confirm the fix
   of a Critical or High from the first; when the first found none, apply the accepted fixes
   and run one `/review-pr` pass on the final head (the Codex connector reviews a PR once, when

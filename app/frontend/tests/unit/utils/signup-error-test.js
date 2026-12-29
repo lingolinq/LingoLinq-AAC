@@ -22,6 +22,11 @@ module('Unit | Utility | signup error', function() {
     assert.deepEqual(signupError(err), { start_code: true });
   });
 
+  test('a rate-limited sign-up (429, from develop #1640)', function(assert) {
+    var err = { fakeXHR: { status: 429, responseText: 'Retry later' }, message: 'error', result: '' };
+    assert.deepEqual(signupError(err), { rate_limited: true });
+  });
+
   test('anything else is the generic error', function(assert) {
     assert.true(signupError({ fakeXHR: { status: 500, responseJSON: { error: 'boom' } } }));
     assert.true(signupError({ fakeXHR: { status: 0 }, message: 'error', result: 'timeout' }));

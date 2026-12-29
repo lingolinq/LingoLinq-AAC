@@ -80,8 +80,8 @@ name: Deploy to Cloud Run
 #      only). A ref the map does not know is skipped here, and a ref the provider does not
 #      know cannot authenticate even if this file were edited.
 #   4. The candidate rollout: the new revision takes NO user traffic until it has answered
-#      two consecutive health probes on its own tagged URL, and traffic is then pinned to
-#      that exact verified revision by name.
+#      two consecutive health probes on its own tagged URL (sent from inside the VPC by the
+#      lingolinq-probe Job), and traffic is then pinned to that exact verified revision by name.
 # Staging and dev have gates 3 and 4 only. They have no required checks on merge and no
 # approval pause. That is acceptable because they hold no real user data; it is NOT a
 # template for production.
@@ -334,6 +334,7 @@ jobs:
       WORKER_POOL: lingolinq-worker${{ needs.resolve.outputs.svc_suffix }}
       MIGRATE_JOB: lingolinq-migrate${{ needs.resolve.outputs.svc_suffix }}
       SCHEDULER_JOB: lingolinq-scheduler${{ needs.resolve.outputs.svc_suffix }}
+      PROBE_JOB: lingolinq-probe${{ needs.resolve.outputs.svc_suffix }}
       # Environment-scoped GCP target. Read once here, used as shell vars everywhere below.
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_REGION: ${{ vars.GCP_REGION }}
@@ -1049,16 +1050,15 @@ jobs:
             --set-secrets "$BOOT_SECRETS,$NON_BOOT_SECRETS" \
             "$AUTH_FLAG"
 
-      # COUPLING WITH THE PLANNED INGRESS LOCKDOWN -- READ BEFORE RUNNING phase5-frontend-lb.sh.
-      # This probe runs from a GitHub-hosted runner on the public internet and reaches the
-      # revision through its candidate---* tag URL. Cloud Run ingress restrictions apply to tag
-      # URLs as well as the main service URL. The moment `scripts/gcp/phase5-frontend-lb.sh`
-      # sets `--ingress=internal-and-cloud-load-balancing`, this probe starts failing on every
-      # attempt, and because the gate is fail-closed the outcome is: migration applied, traffic
-      # pinned to the OLD revision, worker pool never updated, deploy red. Every deploy, until
-      # someone notices. Before that lockdown lands, this probe must move behind the LB (a
-      # tag-targeted serverless NEG) or run from inside the VPC. Do not flip ingress and this
-      # workflow in the same change without deciding which one moves first.
+      # WHY THE PROBE IS A CLOUD RUN JOB AND NOT A CURL FROM THIS RUNNER. Cloud Run ingress
+      # restrictions apply to the candidate---* tag URL as well as the main service URL. Once
+      # `scripts/gcp/phase5-frontend-lb.sh` sets `--ingress=internal-and-cloud-load-balancing`, a
+      # GitHub-hosted runner can no longer reach either one. $PROBE_JOB runs in our VPC, and its
+      # requests to run.app count as internal because of two settings together: the Job's
+      # `--vpc-egress all-traffic` (`private-ranges-only` would send them out over the public
+      # internet) and Private Google Access on $GCP_VPC_SUBNET. Do not change either one while
+      # ingress is locked down, or every deploy fails here with traffic left on the old revision.
+      # https://docs.cloud.google.com/run/docs/securing/private-networking#from-other-services
       #
       # Probe the CANDIDATE revision by its own tagged URL, before it takes any user traffic.
       # Probing the main service URL would be worthless here and actively dangerous: it would
@@ -1128,28 +1128,35 @@ jobs:
           # running gcloud.
           echo "CANDIDATE_REV=$CANDIDATE_REV" >> "$GITHUB_ENV"
           echo "Candidate revision: $CANDIDATE_REV"
-          echo "Probing candidate at $TAG_URL/api/v1/health"
-          OK=0
-          for i in $(seq 1 12); do
-            if ! CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$TAG_URL/api/v1/health")"; then
-              CODE=000
-            fi
-            case "$CODE" in
-              200) OK=$((OK + 1)); echo "  attempt $i: HTTP 200 (consecutive: $OK)" ;;
-              *)   OK=0;          echo "  attempt $i: HTTP $CODE" ;;
-            esac
-            if [ "$OK" -ge 2 ]; then
-              echo "Candidate healthy on two consecutive probes."
-              exit 0
-            fi
-            sleep 15
-          done
+          echo "Probing candidate at $TAG_URL/api/v1/health from inside the VPC (Job $PROBE_JOB)"
+          # The image under test carries the probe script (bin/deploy-health-probe). --command
+          # replaces the image entrypoint, so Rails does not boot here, and the Job gets no secrets
+          # and no database. --task-timeout is above the script's worst case (12 x (20s + 15s)).
+          # Both calls sit in the `if` so that a Job that cannot be deployed or run also reaches the
+          # tag cleanup below: anything short of a passing probe fails the gate.
+          if gcloud run jobs deploy "$PROBE_JOB" \
+              --image "$IMAGE" \
+              --region "$GCP_REGION" \
+              --service-account "$RUNTIME_SA" \
+              --network "$GCP_VPC_NETWORK" \
+              --subnet "$GCP_VPC_SUBNET" \
+              --vpc-egress all-traffic \
+              --command bin/deploy-health-probe \
+              --max-retries 0 \
+              --task-timeout 600s \
+              --set-env-vars "PROBE_URL=$TAG_URL/api/v1/health" \
+            && gcloud run jobs execute "$PROBE_JOB" --region "$GCP_REGION" --wait; then
+            echo "Candidate healthy on two consecutive probes."
+            exit 0
+          fi
           # Strip the public tag off the FAILING revision before giving up. Without this it stays
           # reachable at a stable unauthenticated candidate---* URL indefinitely.
           gcloud run services update-traffic "$WEB_SERVICE" \
             --region "$GCP_REGION" --remove-tags candidate || \
             echo "::warning::Failed to remove the candidate tag; do it by hand."
-          echo "::error::Candidate revision $CANDIDATE_REV never returned two consecutive 200s from /api/v1/health."
+          echo "::error::Candidate revision $CANDIDATE_REV did not pass the health gate: either it never returned two consecutive 200s from /api/v1/health, or the probe Job $PROBE_JOB could not run (see the gcloud output above)."
+          echo "::error::Each probe's status code is in the Job's log:"
+          echo "::error::  gcloud logging read 'resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$PROBE_JOB\"' --project $GCP_PROJECT_ID --freshness=1h --limit=50"
           echo "::error::"
           echo "::error::STATE OF ${ENV_NAME^^} ($WEB_SERVICE in $GCP_PROJECT_ID) RIGHT NOW, read this before touching anything:"
           if [ "${FIRST_DEPLOY:-false}" = "true" ]; then
