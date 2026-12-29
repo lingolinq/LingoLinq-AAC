@@ -167,7 +167,7 @@ Accepted, documented: a request that dies between reserve and settle costs that 
 reserved before an unlock or a password change that settle into a lock after another address was locked; a lock
 past the cap expiring after 30 days while the flag still matches). Unlock or the next lock corrects both.
 
-Accepted by Traci (2026-12-29), follow-up issue filed: someone who knows a person's sign-in email can register a
+Accepted by Traci (2026-12-29), follow-up issue #1680: someone who knows a person's sign-in email can register a
 second account with it (sign-up does not check that an email is unused, `users_controller.rb#create`;
 `User.find_by_email` returns every account on it) and test guesses against the person's password by email
 without them being counted. Develop has no lock at all, so this is the one way around the new lock, not a new
