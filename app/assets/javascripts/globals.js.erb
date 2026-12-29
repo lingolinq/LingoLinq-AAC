@@ -5,7 +5,10 @@ window.defualt_company_name = <%= (ENV['COMPANY_NAME'] || "LingoLinq").to_json %
 window.enabled_frontend_features = <%= FeatureFlags::ENABLED_FRONTEND_FEATURES.to_json %>;
 window.default_host = <%= ENV['DEFAULT_HOST'].to_json %>;
 window.user_preferences = <%= User.preference_defaults.to_json %>;
-<% if Rails.env.development? || Rails.env.test? %>
+<%# Development only: in test, spec_helper.rb loads the env files once, then config/application.rb
+    drops op:// references and spec/support drops OPENSYMBOLS_SECRET. Reloading .env here, mid-run,
+    would put a real secret back (#1607). %>
+<% if Rails.env.development? %>
   <% require('dotenv'); Dotenv.load %>
 <% end %>
 <% if ENV['SYMBOL_PROXY_KEY'] %>
