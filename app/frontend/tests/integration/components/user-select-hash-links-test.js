@@ -123,4 +123,17 @@ module('Integration | Component | user-select status rows', function(hooks) {
     assert.ok(document.querySelector('.dropdown-toggle'), 'the Other User button is shown');
     assert.strictEqual(toggle_description(), null);
   });
+
+  // The status rows keep the menu's size: at least the 14px AAC floor (the shared empty-row rule was 13px).
+  test('the status row text is at least 14px', async function(assert) {
+    stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
+    var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
+    this.owner.unregister('service:app-state');
+    this.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
+    this.set('pick', function() {});
+    await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
+    var row = status_row('Loading Users');
+    var px = row ? parseFloat(window.getComputedStyle(row).fontSize) : null;
+    assert.true((px || 0) >= 14, `got ${px}px`);
+  });
 });

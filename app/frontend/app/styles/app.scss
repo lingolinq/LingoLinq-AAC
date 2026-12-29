@@ -81861,7 +81861,7 @@ span.md-board-detail-modeling-btn--badge {
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
-  font-size: 13px;
+  font-size: $aac-font-size-xs;
   color: $brand-slate-gray;
   font-style: italic;
   cursor: default;
@@ -90490,9 +90490,9 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
   display: flex;
   margin-bottom: 20px;
 }
-/* The "Other User" menu's "Loading Users..." and "Error Loading Users" rows: plain text, inset like the user link
-   rows, at the menu's own size (AAC sizing; the shared empty-row style is 13px). The toggle names this row in
-   aria-describedby, since keyboard focus cannot land on plain text. */
+/* The "Other User" menu's "Loading Users..." and "Error Loading Users" rows: plain upright text, inset like the
+   user link rows, at the menu's own 18px (the shared empty-row style is the 14px floor and italic). The toggle names
+   this row in aria-describedby, since keyboard focus cannot land on plain text. */
 .user-select-status {
   padding: 10px 20px;
   color: $brand-slate-gray;

@@ -52,8 +52,17 @@ Fix the two rows. Traci approved rewriting the three tests that found them as `<
 - Results: 7/7 in normal and `timingStrict=1` runs; `mut as an invoked @action` 6/6, `user_filter` 5/5. Mutants:
   `tabindex="0"` on the loading row and `role="link"` on the error row fail exactly the two plain-text tests; no
   `aria-describedby` (develop's state) fails exactly the two description tests.
-- Follow-ups (not here): the shared empty-row rule (`.bound-select__empty`, `.modern-select__empty`,
-  `.dropdown-empty`) is 13px; `role="presentation"` on `li` elements across the app, including this menu's
-  "No users available" row.
+- Follow-ups, first listed in the PR body, then checked by an adversarial pass (Traci: fold in the real ones):
+  - The shared empty-row rule (`.bound-select__empty`, `.modern-select__empty`, `.dropdown-empty`) was 13px in
+    every real context, below `$aac-font-size-xs`: folded in, edited in place to the token (14px). Tests:
+    `tests/integration/components/empty-row-text-size-test.js` (BoundSelect, ModernSelect) and a size test for the
+    status rows.
+  - "`role="presentation"` on `li` across the app" was wrong as drafted: of 114, 113 sit under `role="menu"`,
+    `tablist` or `listbox` lists, where it is correct. The one wrong one, user-select's "No users available" row
+    under a plain `ul`, is removed (that row is never shown: the menu hides when the list is empty). The lesson's
+    rule is corrected to say "under a `ul` that has no role".
+  - Not folded in, listed in the PR body instead: three more sub-floor sizes in the same block (search input 13px,
+    divider 12px, the deliberate `--short` trigger 13px), and empty listboxes failing `aria-required-children`
+    (about 180 call sites, needs its own decision).
 - Lessons: `learnings-archive/2026-12/2026-12-29_plain-text-dropdown-rows-need-a-described-toggle.md` and
   `2026-12-29_communicator-test-account-picks-me.md`.
