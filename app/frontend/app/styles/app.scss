@@ -24331,6 +24331,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
     font-weight: 600;
     text-decoration: none;
     text-align: center;
+    white-space: normal; /* .la-btn is nowrap; a long translated label would set the card's width */
     transition: opacity 0.15s ease;
 
     &:hover {
@@ -36256,6 +36257,8 @@ $la-sync-ready-tint: #e3f4f1;
 
     .la-btn {
       width: 100%;
+      white-space: normal; // .la-btn is nowrap; long translated labels ran past the button
+      text-align: center;
     }
   }
 
