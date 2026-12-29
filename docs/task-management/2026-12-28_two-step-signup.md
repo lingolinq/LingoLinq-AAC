@@ -236,3 +236,13 @@ High finding above stands for production.
 
 Stopped here under Rule #0 item 13: two self-inflicted errors in this stretch (the
 "Edit start code" link placed in an unreachable branch, then the reused `code`).
+
+## Load-balancer header: applied (2026-12-29)
+
+At Traci's request: a 30-minute `prod-network` PAM grant, then
+`gcloud compute backend-services update lingolinq-web-be --global --project lingolinq-prod
+--custom-request-header='X-Client-Region:{client_region}'`. `describe` now shows
+`customRequestHeaders: [X-Client-Region:{client_region}]`; `app.lingolinq.com/` and
+`/api/v1/health` answer 200 afterwards. Production code ignores the header until this
+branch ships. This closes the High finding for production; dev and staging still fall back
+to Accept-Language (no load balancer).
