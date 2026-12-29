@@ -81861,7 +81861,7 @@ span.md-board-detail-modeling-btn--badge {
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
-  font-size: 13px;
+  font-size: $aac-font-size-xs;
   color: $brand-slate-gray;
   font-style: italic;
   cursor: default;
@@ -90489,6 +90489,14 @@ body:has(.shepherd-element.shepherd-enabled) .beta-feedback-drawer-tab {
 .user-select-grid > [class*="col-"] {
   display: flex;
   margin-bottom: 20px;
+}
+/* The "Other User" menu's "Loading Users..." and "Error Loading Users" rows: plain upright text, inset like the
+   user link rows, at the menu's own 18px (the shared empty-row style is the 14px floor and italic). The toggle names
+   this row in aria-describedby, since keyboard focus cannot land on plain text. */
+.user-select-status {
+  padding: 10px 20px;
+  color: $brand-slate-gray;
+  cursor: default;
 }
 .user-select-grid > [class*="col-"] > .user_select,
 .user-select-grid > [class*="col-"] > .btn-group {
