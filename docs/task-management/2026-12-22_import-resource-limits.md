@@ -268,9 +268,9 @@ Verification (round 4):
   folder.
 - Regression, the round-3 set plus both import spec files: 1,026 examples, 33 failures; `develop`
   at `2cd6dfd53` (this branch's base): 979 examples, 33 failures; the failing examples are
-  identical, and the 47 extra examples are this PR's specs. Current `develop` (`2428730fe`) fails
-  only 1 of 979, because #1633 stopped local runs from reaching OpenSymbols; this branch does not
-  have that fix yet.
+  identical, and the 47 extra examples are this PR's specs. After merging `develop` (`2b09d029b`,
+  which has #1633's fix for local OpenSymbols calls): 1,026 examples, 1 failure on the branch; 979
+  examples, 1 failure on `develop`; the same example.
 
 Still open after round 4, follow-ups: stored bytes per media record (pre-existing: one record per
 board and referenced item, so a set can multiply what it stores; one record per item per import, or
