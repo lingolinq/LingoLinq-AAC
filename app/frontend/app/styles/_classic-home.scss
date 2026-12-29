@@ -4704,11 +4704,23 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main
        which put the stacked rail 32px higher than the side rail). */
   }
 }
-/* Sides narrow with `.ch-page`'s at the same width, for the same reason. */
+/* ON A PHONE THE ACCOUNT PAGES USE THE WIDTH (2026-12-28, requested: "the general preferences
+   page on a small screen needs to have less right and left padding on the page, it should be very
+   little"). Measured at 440pt (iPhone 18 Pro Max, and WebKit at the same width): three layers
+   stacked to 54pt a side before any card began -- this shell's 22, `.md-shell--user > .md-workspace`'s
+   16 (app.scss, <=1200) and `.md-main`'s 16 (app.scss). The shell goes to 8 (it also places the
+   rail, so the Settings Menu card and the page keep one edge) and the other two to 0, here where
+   the rest of this layout is set. The shell narrowed with `.ch-page`'s 22 until now; the home page
+   keeps its own. Plus a sideways phone's notch, as before. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell:has(> .ch-rail--account) {
-    padding-left: calc(22px + var(--safe-left)) !important;
-    padding-right: calc(22px + var(--safe-right)) !important;
+    padding-left: calc(8px + var(--safe-left)) !important;
+    padding-right: calc(8px + var(--safe-right)) !important;
+  }
+  body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace,
+  body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main--user {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 }
 
