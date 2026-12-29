@@ -18,7 +18,8 @@
               </span>
             </h1>
           </span>
-          <div class="la-topbar-nav header-unauth-nav" role="menubar" aria-label={{t "Page sections" key="fsa_page_sections"}}>
+          {{!-- fit-or-menu: the links move, or the menu button takes over, when they do not fit, e.g. Spanish on an iPad (modifiers/fit-or-menu.js). --}}
+          <div class="la-topbar-nav header-unauth-nav" role="menubar" aria-label={{t "Page sections" key="fsa_page_sections"}} {{fit-or-menu}}>
             <LinkTo @route="demo.speak" @query={{hash board=null source=null}} class="la-topbar-link" role="menuitem">{{t "Try a Demo" key="demo_try_speak_mode"}}</LinkTo>
             <LinkTo @route="features" class="la-topbar-link" role="menuitem">{{t "Features" key="fsa_nav_features"}}</LinkTo>
             {{!-- <LinkTo @route="pricing" class="la-topbar-link" role="menuitem">{{t "Pricing" key="fsa_nav_pricing"}}</LinkTo> --}}

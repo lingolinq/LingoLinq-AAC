@@ -24585,6 +24585,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 /* Logo to nav 32px when nav is inside .app-navbar (no .la-topbar gap) */
 .app-navbar .la-topbar-nav {
   margin-left: 31px; /* 31px + 1px separator = 32px to first link */
+  white-space: nowrap; /* one row at every width; modifiers/fit-or-menu.js moves it, or swaps in the menu button, when it does not fit */
   /* 1025-1219px (2026-10-02). With Basic Access as a fifth link the window-centred row wrapped to two
      rows here, and kept on one row (no-wrap) it ran under Try Free / Sign In: the logo side is
      narrower than the buttons side, so the row sits 120px nearer the buttons than the logo at every
@@ -24594,7 +24595,6 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
      1025px the hamburger takes over ($aac-breakpoint-lg); from 1220px nothing changes. */
   @media (min-width: 1025px) and (max-width: 1219px) {
     left: calc(50% - 60px);
-    white-space: nowrap;
   }
 }
 
@@ -24668,6 +24668,24 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   & + & {
     margin-top: 4px;
+  }
+}
+
+/* The signed-out links do not fit (modifiers/fit-or-menu.js): show the menu button instead. The links
+   stay measurable. The header is light, so the bars are dark, as they are at 1024px and below. */
+.app-navbar__inner.is-nav-squeezed {
+  .la-topbar-nav {
+    visibility: hidden;
+  }
+
+  .la-topbar-hamburger {
+    display: flex;
+    background: transparent;
+    border: none;
+  }
+
+  .la-topbar-hamburger__bar {
+    background: $brand-charcoal-dark;
   }
 }
 
