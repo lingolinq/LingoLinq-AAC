@@ -207,8 +207,10 @@ beta feedback 48/48, modal close 12/12, support 93/96 (3 skipped, untouched file
 `lint:js:ci` new=0; `ember-template-lint` clean on the four templates; sass compiles; `git diff --check` clean.
 
 ### Not done
-- Part 3 has not been through review: the dual review above ran at `7fc2e5006` and `3d1700387`, before it.
-- The PR description does not describe Part 3 yet.
+- ~~Part 3 has not been through review~~: reviewed 2026-12-28, see "Review of Part 3" below.
+- ~~The PR description does not describe Part 3 yet~~: it does since 2026-12-28.
+- The board-shudder fix has not been seen in a real browser: Chrome's "Sharing this tab" bar cannot be raised by
+  automation, so it waits for manual step 3 in the PR (record on staging, stop, watch the board).
 - Now unused in `public/locales/*.json`: `beta_feedback_eyebrow`, `beta_feedback_checklist_aria`,
   `beta_feedback_checklist_what`, `beta_feedback_checklist_felt`, `beta_feedback_checklist_attach`.
 - Other locales still say "Frustrating" (key unchanged).
