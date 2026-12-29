@@ -16,6 +16,32 @@
          wraps the rows once (`display: contents` above 900px, so the layout there is unchanged). --}}
     <Dashboard::ClassicRailDropdown @user={{this.classicUser}} @pageLabel={{t "Home Page" key="home_page"}}>
 
+      {{!-- ONE MENU ON PHONES (requested 2026-12-29: "merge the Basic home page dropdowns too").
+           At <=550px the tab strip below is hidden, and the page used to show a second dropdown
+           for its sections (Dashboard::SectionMenu) under this one. The sections now lead this
+           menu instead, so a phone has one menu, as Modern's does (components/user-pill-nav.hbs).
+           `.ch-rail__sections` is `display: none` above 550px (_classic-home.scss), where the tab
+           strip is showing. The rows are `sectionMenuItems`, the same list, by the same rules as
+           the strip's gates, that the old dropdown used; a choice sends `set_index_nav` through
+           `selectSection`, and ClassicRailDropdown closes on any button chosen inside it. --}}
+      {{!-- The labels are <p>, not <h2>: app.scss gives every <h2> `font-size: 25px !important`.
+           The list takes its name from its label (`aria-labelledby`). --}}
+      <div class="ch-rail__sections">
+        <p class="ch-rail__menu-heading" id="ch_rail_sections_label">{{t "Dashboard sections" key="classic_dashboard_sections"}}</p>
+        <ul class="ch-rail__list" aria-labelledby="ch_rail_sections_label">
+          {{#each this.sectionMenuItems as |item|}}
+            <li class="ch-rail__item">
+              <button type="button" class="ch-row ch-row--minor {{if (is-equal item.id this.currentTab) "is-active"}}" aria-current={{if (is-equal item.id this.currentTab) "page"}} {{on "click" (fn this.selectSection item.id)}}>
+                <span class="ch-row__body">
+                  <span class="ch-row__title">{{item.label}}</span>
+                </span>
+              </button>
+            </li>
+          {{/each}}
+        </ul>
+        <p class="ch-rail__menu-heading" aria-hidden="true">{{t "Menu" key="menu"}}</p>
+      </div>
+
       {{!-- Identity — avatar + username, straight through to My Account. --}}
       <LinkTo @route="user.account" @model={{this.classicUser.user_name}} class="ch-rail__identity">
         <span class="ch-rail__avatar-wrap">
@@ -474,15 +500,10 @@
       {{/unless}}
     </nav>
 
-    {{!-- Same four destinations as the tab strip above, for <=550px, where four tabs no longer fit on
-         one row. Both are in the DOM at every width and _classic-home.scss swaps which one is shown
-         (`.ch-tabselect`). Was a native <select>; since 2026-11-09 the app's pill-dropdown style
-         (requested: Basic's "select dropdown is not styled with our modern styles"; an open native
-         list cannot be styled), as components/dashboard/section-menu, which also owns how it opens,
-         closes and returns focus. Its options are `sectionMenuItems` (classic-view.js), built from
-         the same rules as the strip's `{{#unless}}` / `{{#if}}` gates above, so the two offer the same
-         sections. --}}
-    <Dashboard::SectionMenu @items={{this.sectionMenuItems}} @currentTab={{this.currentTab}} @onSelect={{this.selectSection}} @menuLabel={{t "Dashboard sections" key="classic_dashboard_sections"}} />
+    {{!-- At <=550px, where four tabs no longer fit on one row, _classic-home.scss hides this strip
+         and the same sections lead the Home Page Menu above (`.ch-rail__sections`, since
+         2026-12-29). Until then they were a second dropdown here, components/dashboard/section-menu,
+         which this page no longer renders. --}}
 
     {{!-- ── COMMUNICATORS ── People I Supervise --}}
     {{#if this.index_nav.supervisees}}

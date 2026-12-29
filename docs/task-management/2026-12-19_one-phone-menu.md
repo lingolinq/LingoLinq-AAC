@@ -39,6 +39,31 @@ dropdowns from different components: the classic rail's "Home Page Menu" (`aside
 Actions / Boards / Updates tab picker (`.ch-tabselect.md-pillnav-dropdown--fit`). This branch does
 not merge those. Found 2026-12-29, when Traci still saw two dropdowns on the phone in Basic view.
 
+## Basic home page (added 2026-12-29)
+
+Request: "yes, merge the Basic home page dropdowns too".
+
+- `components/dashboard/classic-view.hbs`: the home page's sections (`sectionMenuItems`, the same list
+  and rules the old dropdown used) now lead the Home Page Menu's rows, under a "Dashboard sections"
+  label, then a divider and a "Menu" label before the existing rows. A choice calls `selectSection`
+  (sends `set_index_nav`); ClassicRailDropdown already closes on any button chosen inside it. The
+  open section wears `is-active` and `aria-current="page"`.
+- The page no longer renders `Dashboard::SectionMenu`. The component and its test
+  (`tests/integration/section-menu-test.js`) are left in place, now unused: deleting a test needs
+  Traci's approval (Rule #0 item 14).
+- `_classic-home.scss`: `.ch-rail__sections` is hidden by default and shown in the existing
+  `max-width: 550px` block, in place of the rule that showed `.ch-tabselect` there (edited in place).
+  Between 551 and 900px the tab strip shows and the menu has no section rows, as before.
+- The labels are `<p>`, not `<h2>`: app.scss sets every `h2` to `font-size: 25px !important`, and
+  beating it would need another `!important` (Rule #0 item 7). The list is named by its label
+  through `aria-labelledby`; the "Menu" label is `aria-hidden` (the rail already has its aria-label).
+- Tests: two e2e cases in `e2e/basic-view.spec.js` (390px: one menu, no `.ch-tabselect`, choosing
+  Boards closes the menu and switches the tab; 800px: tab strip visible, no section rows).
+- Checked in WebKit at 390x844 on the local stack: sections Actions (active), Boards, Updates;
+  Boards switched the panel to Browse Boards and closed the menu; no page errors.
+- Not checked: Focused and Gentle layouts at 390px, which restyle `.ch-rail .ch-row`
+  (`_focused-view.scss`).
+
 ## Status (2026-12-29)
 
 - Committed to the branch on Traci's instruction. Not pushed, no PR.

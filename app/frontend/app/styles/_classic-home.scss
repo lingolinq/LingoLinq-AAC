@@ -349,6 +349,51 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   display: contents;
 }
 
+// THE HOME PAGE'S SECTIONS AT THE TOP OF ITS MENU (2026-12-29, requested: merge the Basic home
+// page's two phone dropdowns). Only the home page renders `.ch-rail__sections`
+// (dashboard/classic-view.hbs), and it shows only at <=550px, where the tab strip is hidden (the
+// <=550px block below). Headings match the Modern merged menu's (`.md-pillnav-dropdown__heading`,
+// app.scss): small capitals in the brand slate, a label rather than an option. The second heading
+// carries the divider, so it always sits between the sections and the rest of the menu.
+.ch-rail__sections {
+  display: none;
+}
+
+.ch-rail__menu-heading {
+  margin: 0;
+  padding: 6px 4px 4px;
+  font-size: 14px; // the AAC text floor (2026-10-01)
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: $brand-slate-blue;
+}
+
+.ch-rail__menu-heading + .ch-rail__list + .ch-rail__menu-heading {
+  position: relative;
+  margin-top: 14px;
+  padding-top: 18px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 4px;
+    right: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba($brand-slate-blue, 0) 0%, rgba($brand-slate-blue, 0.45) 50%, rgba($brand-slate-blue, 0) 100%);
+  }
+}
+
+// "You are here": the open section, the same edge and weight the account and org rails use for
+// their current page (the `.ch-rail--account .ch-row.is-active` rule further down).
+.ch-rail__sections .ch-row.is-active {
+  border-left: 4px solid $brand-verdigris;
+
+  .ch-row__title { font-weight: 700; }
+}
+
 // =============================================================================
 // RAIL COLLAPSE — icons-only mode
 // =============================================================================
@@ -4242,13 +4287,15 @@ button.ch-tile--silver:focus-visible {
 // have just above 1024px. Re-adding any one of those four links brings the jump back.
 
 // <=550px: four tabs no longer fit on one row even at the 767px block's reduced padding
-// and font size, so the strip is replaced by the dropdown (requested 2026-09-03). The
-// two are mutually exclusive -- never both, never neither.
+// and font size, so the strip is replaced (requested 2026-09-03), since 2026-12-29 by the
+// sections at the top of the Home Page Menu. The two are mutually exclusive -- never both,
+// never neither.
 @media (max-width: 550px) {
   .ch-tabs { display: none; }
-  /* Two classes: the pill dropdown's own base rule (`.md-pillnav-dropdown { display: none }`,
-     app.scss) is emitted after this file, so one class would lose to it on source order. */
-  .md-pillnav-dropdown.ch-tabselect { display: block; }
+  /* The sections lead the Home Page Menu instead (2026-12-29, `.ch-rail__sections` above). Until
+     then this block showed a second dropdown, `.ch-tabselect` (components/dashboard/section-menu),
+     which the home page no longer renders. */
+  .ch-rail__sections { display: block; }
 
   // The callout collapses to one centred column and wraps, and needs a gap under the icon now
   // that it occupies a row rather than a column.
