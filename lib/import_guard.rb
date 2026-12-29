@@ -70,6 +70,7 @@ module ImportGuard
       Process.setpgid(0, 0)
       job_pid = Process.pid
       watcher = fork do
+        # Its own group, before it starts watching, so the group kill below never reaches it.
         Process.setpgid(0, 0)
         breach = nil
         monitor(job_pid, max_rss_kb: max_rss_kb, max_seconds: max_seconds, poll: poll, group: true) do |reason, rss_kb, seconds|
@@ -79,12 +80,6 @@ module ImportGuard
         on_breach(progress_id, reason, rss_kb: rss_kb, seconds: seconds)
         FileUtils.rm_rf(dir)
         exit!(0)
-      end
-      begin
-        # Also set from this side, so the watcher is out of the job's group even before it runs.
-        Process.setpgid(watcher, watcher)
-      rescue Errno::EACCES, Errno::ESRCH
-        nil
       end
       yield
     ensure
