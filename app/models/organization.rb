@@ -1557,8 +1557,11 @@ class Organization < ApplicationRecord
       user = User.using(:master).find_by_path(user_key)
     end
     raise "invalid user, #{user_key}" unless user
+    # A supervisor's link counts while still pending, as it always has; a student's pending
+    # invitation gets its extras on acceptance (apply_seat_options).
     valid = UserLink.where(user_id: user.id, record_code: Webhook.get_record_code(self)).any? do |link|
-      %w[org_user org_manager org_supervisor].include?(link.data['type']) && !link.data.dig('state', 'pending')
+      %w[org_user org_manager org_supervisor].include?(link.data['type']) &&
+        (link.data['type'] == 'org_supervisor' || !link.data.dig('state', 'pending'))
     end
     raise "user not attached to org" unless valid
     total_extras = (self.settings || {})['total_extras'] || 0
