@@ -41,6 +41,8 @@
                         {{#if this.model.permissions.edit}}
                           <a href="#" {{on "click" (this.ctrlAction "edit_sound" sound)}}>{{t "edit" key="edit_lower"}}</a>
                         {{/if}}
+                      {{else if sound.transcription_skipped}}
+                        {{t "saved; automatic transcription is not available for this recording" key="transcription_not_available"}}
                       {{else if sound.transcription_pending}}
                         {{t "checking for transcription..." key="transcription_pending"}}
                       {{else}}

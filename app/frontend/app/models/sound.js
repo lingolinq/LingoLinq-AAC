@@ -35,7 +35,7 @@ LingoLinq.Sound = BaseModel.extend({
   license: attr('raw'),
   permissions: attr('raw'),
   file: attr('boolean'),
-  untranscribable: attr('boolean'),
+  untranscribable: attr('boolean'), transcription_skipped: attr('boolean'),
   search_string: computed('name', 'transcription', 'created', function() {
     return this.get('name') + " " + this.get('transcription') + " " + this.get('created');
   }),

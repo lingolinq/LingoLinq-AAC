@@ -41,30 +41,46 @@ class ButtonSound < ApplicationRecord
     process_boolean(self.settings && self.settings['protected'])
   end
   
+  # Why this account's recordings may not be sent to Google Speech-to-Text, or nil when they may.
+  # Every gate reads the recording's owner. All are false for a nil user.
+  def self.transcription_block(user)
+    # The organization's off-switch for third-party processing.
+    return :org_external_processing unless Organization.external_ai_processing_allowed_for_user?(user)
+    # Parental-consent hard gates, the same pair every other AI call site checks
+    # (lib/ai_word_predictor.rb): no voice audio leaves for an under-13 account
+    # awaiting COPPA consent or an EU under-16 account without AI consent.
+    return :parental_consent if FeatureFlags.coppa_blocks_ai_for?(user) || FeatureFlags.eu_under16_blocks_ai_for?(user)
+    # The org-wide disable_ai_features switch.
+    return :org_ai_disabled unless FeatureFlags.ai_enabled_for?(user)
+    # The account's personal "Allow AI features" preference. Transcription is Google
+    # speech recognition, a standard service, so it keeps running while that preference
+    # was never set (AI features default to off, 2026-09-30); but an explicit opt-out
+    # stops it, so a recording is not sent to Google after the person turned AI off
+    # (2026-10-22). Only a recognizable "off" counts (FeatureFlags.ai_pref_value: false,
+    # 'false', 0, '0'); never set, blank or anything else still transcribes.
+    return :personal_opt_out if User.ai_features_opted_out?(user)
+    nil
+  end
+
+  # Why no automatic transcript is coming: :failed (tried, nothing usable), :skipped (never sent),
+  # or nil when one exists or can still arrive. `blocked` is whether transcription_block applies to
+  # the owner; the caller decides who may be told that. It counts only once the WAV exists, because
+  # until then the page's polling is also what picks up the converted file.
+  def transcription_outcome(blocked=false)
+    return :failed if self.settings['transcription_uncertain']
+    return nil if self.settings['transcription'].present?
+    return :skipped if self.settings['transcription_status'] == 'unavailable'
+    return nil unless self.settings.dig('secondary_output', 'filename')
+    return :failed if (self.settings['transcription_errors'] || 0) >= 2
+    blocked ? :skipped : nil
+  end
+
   def schedule_transcription(frd=false)
     if self.secondary_url && (!self.settings['transcription'] || self.settings['transcription'] == '') && (self.settings['transcription_errors'] || 0) < 2 && self.settings['transcription_status'] != 'unavailable'
-      # Org off-switch: do not call Google Speech-to-Text when disabled.
-      # Gate-skip is "not permitted," not a failure — do not bump transcription_errors.
-      unless Organization.external_ai_processing_allowed_for_user?(self.user)
-        Organization.log_external_ai_processing_skip(self.user, 'transcription')
-        return
-      end
-      # Parental-consent hard gates, the same pair every other AI call site checks
-      # (lib/ai_word_predictor.rb): no voice audio leaves for an under-13 account
-      # awaiting COPPA consent or an EU under-16 account without AI consent.
-      # Also "not permitted," not a failure. Both return false for a nil user.
-      return if FeatureFlags.coppa_blocks_ai_for?(self.user)
-      return if FeatureFlags.eu_under16_blocks_ai_for?(self.user)
-      # The org-wide disable_ai_features switch.
-      return unless FeatureFlags.ai_enabled_for?(self.user)
-      # The account's personal "Allow AI features" preference. Transcription is Google
-      # speech recognition, a standard service, so it keeps running while that preference
-      # was never set (AI features default to off, 2026-09-30); but an explicit opt-out
-      # stops it, so a recording is not sent to Google after the person turned AI off
-      # (2026-10-22). Only a recognizable "off" counts (FeatureFlags.ai_pref_value: false,
-      # 'false', 0, '0'); never set, blank or anything else still transcribes. Read from
-      # the recording's owner, as every check above is.
-      return if User.ai_features_opted_out?(self.user)
+      # Not permitted is not a failure: do not bump transcription_errors.
+      block = ButtonSound.transcription_block(self.user)
+      Organization.log_external_ai_processing_skip(self.user, 'transcription') if block == :org_external_processing
+      return if block
       if frd
         language_code, alternative_codes = SpeechLanguage.for_recording(self.settings['locale'], self.user)
         if !language_code
