@@ -1863,6 +1863,7 @@
   "find_recordings": "Find recordings",
   "edit_lower": "edit",
   "transcription_pending": "checking for transcription...",
+  "transcription_not_available": "saved; automatic transcription is not available for this recording",
   "no_matching_recordings": "No matching recordings",
   "no_recordings_available": "No recordings available",
   "record_message": "Record Message",
