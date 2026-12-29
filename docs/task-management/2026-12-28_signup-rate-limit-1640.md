@@ -213,3 +213,39 @@ same moment. The pages then show a generic error because the 429 status is never
 - Shared classroom address: 4 wrong tries by one student lock that account for the whole classroom
   address, until reset.
 - Feature flag: a lockout is new user-facing behaviour. Ask Traci whether it ships behind a flag.
+
+### Review of the part 2 proposal (adversary, 2026-12-28, on 3392fa119): blocked; revised design below
+
+Verified myself: the shared-email bypass (`user.rb:106-110`: `find_for_login` tests the password on every
+account sharing an email before any caller can check a lock), who can set a password without the old one
+(org managers and admins, `user.rb:86-88`; parents and therapists cannot), the email-reset cap (6 per window,
+`passwords.rb:32`), and the rehash on a successful sign-in (`passwords.rb:308-315`). The Rack::Attack
+param-mismatch probe and the Redis-filling arithmetic are the reviewer's.
+
+Further decisions (Traci, 2026-12-28): the lock stays until a reset, and anyone with `supervise` on the
+account (the account itself, its supervisors except modeling-only links, org managers: `user.rb:56,71,87`) can
+unlock it without changing the password. No feature flag.
+
+### Revised design
+
+- `lib/password_attempts.rb`, request address passed in explicitly (no thread state):
+  - `check(user, password, client_key)` -> `:ok`, `:wrong` (with `attempts_left`), `:locked`, `:rate_limited`.
+    Order: per-account rate (5 per 3 s per account, any address) -> lock -> password -> record.
+  - `find_for_login` takes `client_key:`; in the shared-email branch it skips accounts locked for this
+    address, tests the rest without counting, then: one match -> that account, counted as a success there by
+    the caller's check; no match -> a wrong try on every candidate.
+  - Only real accounts are counted (unknown names are not: timing already shows existence, and counting them
+    let one client create never-expiring keys).
+  - Redis: wrong-try counter `password_attempts:<user id>:<address hmac>` (INCR, 24 h TTL, value tied to the
+    password fingerprint); locks in ONE hash per account, `password_locks:<user id>`, field = address hmac,
+    value = password fingerprint at lock time, no TTL (not evictable under `volatile-lru`; one key per locked
+    account). Locked when the field's fingerprint equals the current one, so any password change unlocks;
+    unlock = delete the hash. A rehash on success cannot unlock: a locked address never reaches the check.
+  - Redis down: let the attempt through and log it, like Rack::Attack (`redis_proxy.rb:62-64`).
+  - Wrong 2FA codes and modeling (valet) passwords are not counted here (follow-ups).
+- The per-account Rack::Attack throttle is dropped (attacker-controlled key); the per-account rate lives in
+  `check`.
+- `POST /api/v1/users/:id/unlock_sign_in`, `allowed?(user, 'supervise')`, writes an AuditEvent.
+- Messages: locked -> "Too many wrong passwords. Sign-in for this account is locked on this network. Reset the
+  password, or ask someone who supervises this account to unlock it." One try left -> "Invalid user name or
+  password. One more wrong password will lock this account on this network."
