@@ -30,7 +30,12 @@ Traci asked for one PR with both, red tests first.
 ## Plan
 - Divider: red test (rendered contrast >= 4.5 and size >= 14px), then edit `.bound-select__divider` in place:
   `$brand-slate-gray`, `$aac-font-size-xs`.
-- Empty row: waiting on Traci (see Facts).
+- Empty row: Traci chose option 1 (2026-12-29, after a one-page comparison on dev): section label only, plus the copy fix.
+  The empty-row role and the search box and pager inside the listbox go in the PR body as one follow-up draft.
+- Copy fix (found while taking the option screenshots on dev): a searchable BoundSelect said "No options available"
+  when a search found nothing. Match ModernSelect: `{{#if this.searchQuery}}` shows "No matches for your search",
+  reusing `modern_select_no_matches` (translated in all 19 locales; ModernSelect already reuses
+  `bound_select_no_options`, so cross-component key reuse is the existing pattern).
 
 ## Progress
 - Red: `bound-select section label` fails on develop's rule, "contrast 2.84:1" (the same figure as dev).
