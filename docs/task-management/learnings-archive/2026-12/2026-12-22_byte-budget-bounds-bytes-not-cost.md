@@ -20,3 +20,13 @@ was opened by the previous fix, stop adding caps per path and bound the job inst
 separate process (a thread cannot run while C code holds the GVL), killing with a signal the job
 framework does not retry. Keep only the cheap early refusals in front of it. See
 [import resource limits](../../2026-12-22_import-resource-limits.md).
+
+Round 4 (2026-12-29) was about what a stop leaves behind. A job killed from outside runs none of its
+own cleanup, and a Resque job never runs Tempfile finalizers anyway (it ends with `exit!`), so give
+the job its own temporary folder and remove it from both sides: the job on every normal path, the
+watcher after a kill. Killing a process group reaches everything in it, and a forked job shares the
+worker's group until it makes its own, so the job leads a new group and the watcher takes another
+before it starts watching; the proposal as first written would have killed the worker. In a
+container whose entrypoint execs the worker, the worker is PID 1 and reaps only what it waits for,
+so it must reap orphans itself. And a guard that changes the process it runs in must be armed only
+where that is safe (here, by Resque's `after_fork`), never by default.

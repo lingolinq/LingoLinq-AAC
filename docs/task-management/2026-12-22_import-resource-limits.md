@@ -170,7 +170,8 @@ round of per-path caps (not converging).
 Risks: a killed job is a DirtyExit in Resque's failed queue, and `Worker.requeue_failed` would
 re-run it; placeholder boards made before the kill remain (as for any mid-import failure); an
 orphaned watcher whose job was killed is reaped by the Resque parent only when it next waits, which
-leaves at most one zombie per kill. Test: the watcher kills a stand-in process over its memory or
+leaves at most one zombie per kill. (Corrected in round 4: that last claim was wrong. Resque waits
+only for its own job child, so orphans stayed zombies under PID 1; round 4 adds the reap.) Test: the watcher kills a stand-in process over its memory or
 time limit and calls the breach handler; the job is not killed when it stays under. Mutation: no
 kill, or no breach handler, must turn it red.
 
@@ -201,3 +202,85 @@ create and update routes; its own PR); placeholder boards left by a stopped impo
 is a DirtyExit that `Worker.requeue_failed` would re-run; one bad import can still hold the single
 worker for up to the time ceiling, so repeated uploads still delay other jobs; the ceilings are
 measured locally, not yet on the worker.
+
+## Round 4 (2026-12-29): what a stop leaves behind
+
+The fourth adversarial pass (on `2a623abea`) said ship with conditions. A fifth pass checked its
+findings, and Traci asked for the fixes, with a review of them before any push. Ratings below are
+after that check.
+
+Fact sheet:
+- (a) Temp files of an import: the download (`lib/converters/utils.rb:120`, unlinked only on
+  success at `:139`; `lib/uploader.rb:922`), upload stash files (`app/models/concerns/uploadable.rb`)
+  and ImageMagick's private folders (`lib/image_magick_runner.rb`). All go through Tempfile or
+  `Dir.mktmpdir`, which read `TMPDIR`. CONFIRMED.
+- (b) Resque ends a job child with `exit!` (resque `worker.rb:960`), which skips Tempfile
+  finalizers, so a failed or refused import also leaves its download (pre-existing). On the worker,
+  `/tmp` is the instance's memory. CONFIRMED (code; Cloud Run worker-pool memory docs, checked
+  2026-12-29).
+- (c) The job child, the watcher and the Resque parent share one process group: nothing calls
+  `setsid` or `setpgid` (resque, BoyBand, app). A group kill as first proposed would have killed the
+  worker. CONFIRMED (grep, and a probe in the fifth pass).
+- (d) The worker's `--command` is `bin/docker-worker-entrypoint`, which execs rake, so the Resque
+  parent is PID 1 and inherits orphans; it waits only for its own job child (resque
+  `worker.rb:604,972`). CONFIRMED.
+- (e) A normal finish cannot look like a vanished job: the job stops and waits for its watcher in
+  `watch`'s ensure before it returns. CONFIRMED (`lib/import_guard.rb`, `stop`).
+- (f) `after_fork` hooks run only in a forked job child (resque `worker.rb:343-345`). CONFIRMED.
+
+Changes (`lib/import_guard.rb`, `lib/tasks/resque.rake`, `app/models/progress.rb`):
+1. Each guarded import gets its own folder as `TMPDIR`, removed by the job on every path and by the
+   watcher after a stop; folders older than twice the time ceiling are swept.
+2. The job leads its own process group and the watcher takes its own before it starts watching, so
+   a stop also ends the commands the import started, never the worker or the watcher.
+3. A job that disappears without a stop (out-of-memory kill, Resque's kill after its TERM timeout)
+   is marked errored with a plain message, and the rest of its process group is ended, so commands
+   it started release their files.
+4. The guard is armed only by Resque's `after_fork` hook; a console, runner or inline call runs the
+   import unguarded.
+5. The Resque parent reaps orphaned processes (non-blocking) before each fork.
+6. A stop logs its reason, memory and time; a finish logs the job's peak memory and time. Ids and
+   numbers only.
+7. The wiring spec now runs the import inside the guard, and every `watch` example runs in a
+   stand-in job process.
+
+Rejected: killing the process group without new groups (kills the worker); a container-memory
+trigger from the cgroup (not proven readable on the worker; left until measured).
+
+Verification (round 4):
+- Red first: 10 of 20 examples in `spec/lib/import_guard_spec.rb` failed before the change, each for
+  its own reason; one more passed vacuously (an unknown message compared nil with nil) and was
+  tightened before the fix.
+- After the fix: 20 examples pass, five runs.
+- 18 mutations, each turning its own examples red: no group kill on a stop; none when the job vanishes; watcher left in the job's group;
+  job left in the worker's group; no vanished-job marking; no folder removal by the job; none by
+  the watcher; no `TMPDIR`; `TMPDIR` not restored; no stale sweep; blocking reap; no peak log; no
+  stop log; no arming check in `perform_action`; import run outside the guard; no `after_fork`
+  hook; armed in the parent; no reap hook. Two first survived because the watcher's group was set
+  from both sides; the job-side call was redundant and was removed.
+- A real Resque worker on a private Redis, with the parent acting as PID 1, ran a stopped job and
+  two normal ones: the worker survived in its own group, the guard was armed only in job children,
+  the stop was recorded, the command the job started died, every import folder was removed, and no
+  zombies were left.
+- Once, two empty import folders were left in `/tmp`: the stale-folder example made them in the
+  shared `/tmp` before reading a constant that did not exist yet in the red-first run, so that
+  failure left them behind (found by the review of the fixes). The example now works in its own
+  folder.
+- Regression, the round-3 set plus both import spec files: 1,026 examples, 33 failures; `develop`
+  at `2cd6dfd53` (this branch's base): 979 examples, 33 failures; the failing examples are
+  identical, and the 47 extra examples are this PR's specs. Current `develop` (`2428730fe`) fails
+  only 1 of 979, because #1633 stopped local runs from reaching OpenSymbols; this branch does not
+  have that fix yet.
+
+Still open after round 4, follow-ups: stored bytes per media record (pre-existing: one record per
+board and referenced item, so a set can multiply what it stores; one record per item per import, or
+a byte budget, and rejected pictures must keep their data because they are shown from it); the log
+import has no size cap and no guard; the container-memory trigger; the rest of the round-3 list.
+
+Review of the fixes (on `2d356f50d`): ship with conditions, no Critical or High. Medium: a job
+killed from outside left the commands it started running, holding their deleted files in memory;
+fixed in `289d182f2` (the watcher also ends the job's group then), with a spec and a mutation. Low:
+the stale-folder example's leak above, fixed in the same commit. Also checked and clean: nothing
+later reads the job's temp folder, the reap cannot take Resque's own child, a finished or TERM'd
+import is never marked errored, the guard arms only in the job child, the rake file's early
+require is safe, and the log lines carry ids and numbers only.
