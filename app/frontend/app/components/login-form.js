@@ -1114,6 +1114,8 @@ export default Component.extend({
           return;
         }
         _this.set('google_link_state.linking', false);
+        // persistence.ajax rejects with {fakeXHR, message, result} (utils/extras.js ajax_reject).
+        xhr = (xhr && xhr.fakeXHR) || xhr;
         var json = (xhr && xhr.responseJSON) || {};
         if(xhr && xhr.responseText && !json.error) {
           try {

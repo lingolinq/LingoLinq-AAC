@@ -39,16 +39,65 @@ describe PasswordAttempts do
     end
   end
 
-  it "puts locks past the cap in an expiring hash, and still honours them" do
+  it "puts locks past the cap in their own expiring keys, and still honours them" do
     stub_const('PasswordAttempts::LOCK_CAP', 1)
     lock_from('203.0.113.10')
     lock_from('203.0.113.20')
     expect(PasswordAttempts.redis.hlen("password_locks:#{user.global_id}")).to eq(1)
-    expect(PasswordAttempts.redis.ttl("password_locks_overflow:#{user.global_id}")).to be > 0
+    overflow = PasswordAttempts.redis.keys("password_lock:#{user.global_id}:*")
+    expect(overflow.length).to eq(1)
+    expect(PasswordAttempts.redis.ttl(overflow[0])).to be > 0
     travel 4.seconds
     expect(PasswordAttempts.check(user, 'seashell', '203.0.113.20').status).to eq(:locked)
     travel 4.seconds
     expect(PasswordAttempts.check(user, 'seashell', '203.0.113.30').status).to eq(:ok)
+  end
+
+  it "drops stale locks at the cap before sending a new one to an expiring key" do
+    stub_const('PasswordAttempts::LOCK_CAP', 1)
+    lock_from('203.0.113.10')
+    user.reload.generate_password('newseashell')
+    user.save
+    lock_from('203.0.113.20')
+    expect(PasswordAttempts.redis.hlen("password_locks:#{user.global_id}")).to eq(1)
+    expect(PasswordAttempts.redis.keys("password_lock:#{user.global_id}:*")).to eq([])
+  end
+
+  it "reports a lock kept in an expiring key to supervisors" do
+    stub_const('PasswordAttempts::LOCK_CAP', 0)
+    expect(PasswordAttempts.locked?(user)).to eq(false)
+    lock_from('203.0.113.10')
+    expect(PasswordAttempts.locked?(user)).to eq(true)
+  end
+
+  it "starts the count again after a password change" do
+    3.times do
+      travel 4.seconds
+      PasswordAttempts.check(user, 'not-the-password', '203.0.113.10')
+    end
+    user.reload.generate_password('newseashell')
+    user.save
+    travel 4.seconds
+    expect(PasswordAttempts.check(user, 'not-the-password', '203.0.113.10').status).to eq(:wrong)
+    travel 4.seconds
+    expect(PasswordAttempts.check(user, 'newseashell', '203.0.113.10').status).to eq(:ok)
+  end
+
+  it "tests at most 4 passwords from one address when tries arrive at the same moment" do
+    tested = Queue.new
+    allow(user).to receive(:valid_password?) { tested << 1; sleep 0.3; false }
+    threads = 12.times.map { Thread.new { PasswordAttempts.check(user, 'not-the-password', '203.0.113.10').status } }
+    statuses = threads.map(&:value)
+    expect(tested.size).to eq(4)
+    expect(statuses.count(:rate_limited)).to eq(8)
+    expect(PasswordAttempts.check(user, 'seashell', '203.0.113.10').status).to eq(:locked)
+  end
+
+  it "forgets a deleted account's locks" do
+    lock_from('203.0.113.10')
+    PasswordAttempts.forget(user.global_id)
+    expect(PasswordAttempts.redis.keys("password_lock*:#{user.global_id}*")).to eq([])
+    expect(PasswordAttempts.redis.exists?("password_locks:#{user.global_id}")).to eq(false)
   end
 
   it "drops a lock left from before a password change" do

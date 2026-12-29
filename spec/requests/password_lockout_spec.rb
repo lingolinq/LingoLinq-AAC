@@ -195,6 +195,74 @@ describe "password lockout", type: :request do
     expect(JsonApi::User.build_json(user, :permissions => User.create)['sign_in_locked']).to eq(nil)
   end
 
+  it "says locked, and leaves the other account's right password working, when a locked account's right password comes by shared email" do
+    user.settings['email'] = 'shared@example.com'
+    user.save
+    other = User.new(:user_name => 'lockfred2')
+    other.generate_password('otherpass1')
+    other.settings['email'] = 'shared@example.com'
+    other.save
+    wrong_tries(4)
+    json = sign_in('shared@example.com', password, address_a)
+    expect(json['error']).to eq('account_locked')
+    2.times { sign_in('shared@example.com', password, address_a) }
+    sign_in('lockfred2', 'otherpass1', address_a)
+    expect(response).to be_successful
+  end
+
+  def signed_in_headers(as_user)
+    device = Device.create(:user => as_user, :device_key => 'lockout browser', :developer_key_id => 0)
+    device.generate_token!(true)
+    {'Authorization' => "Bearer #{device.settings['keys'][-1]['value']}", 'REMOTE_ADDR' => address_a}
+  end
+
+  it "counts wrong passwords sent to the OAuth sign-in form" do
+    key = DeveloperKey.create(:redirect_uri => DeveloperKey.oob_uri)
+    RedisInit.default.set('oauth_lockcode', {'scope' => 'something', 'redirect_uri' => key.redirect_uri}.to_json)
+    4.times do
+      travel 4.seconds
+      post '/oauth2/token/login', params: {:code => 'lockcode', :username => user.user_name, :password => 'not-the-password'},
+        headers: {'REMOTE_ADDR' => address_a}
+    end
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "counts wrong passwords sent to a renamed user name" do
+    OldKey.create(:type => 'user', :key => 'oldlockfred', :record_id => user.global_id)
+    3.times { sign_in('oldlockfred', 'not-the-password', address_a) }
+    json = sign_in('oldlockfred', 'not-the-password', address_a)
+    expect(json['error']).to eq('account_locked')
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "counts wrong passwords sent to the COPPA parent-email form" do
+    allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(true)
+    4.times do
+      travel 4.seconds
+      post '/api/v1/users/submit_parental_consent_email', params: {:client_id => 'browser', :client_secret => GoSecure.browser_token,
+        :username => user.user_name, :password => 'not-the-password', :parent_email => 'parent@example.com'}, headers: {'REMOTE_ADDR' => address_a}
+      expect(JSON.parse(response.body)['error']).to eq('Invalid authentication attempt')
+    end
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "counts wrong passwords sent to an evaluation transfer" do
+    evaluator = User.create
+    allow_any_instance_of(User).to receive(:eval_account?).and_return(true)
+    headers = signed_in_headers(evaluator)
+    4.times do
+      travel 4.seconds
+      post "/api/v1/users/#{evaluator.global_id}/evals/transfer", params: {:user_name => user.user_name, :password => 'not-the-password'},
+        headers: headers
+      expect(JSON.parse(response.body)['error']).to eq('invalid_credentials')
+    end
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
   describe "unlocking" do
     def unlock(as_user)
       device = Device.create(:user => as_user, :device_key => 'unlock browser', :developer_key_id => 0)

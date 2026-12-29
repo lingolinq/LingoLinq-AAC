@@ -3,6 +3,7 @@ import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { settled } from '@ember/test-helpers';
 import { setupTest } from '../../helpers';
+import i18n from '../../../utils/i18n';
 import { lockedMessage, wrongPasswordMessage } from '../../../utils/password_lockout';
 
 /* #1640: a sign-in refused by the wrong-password lockout says so, and the last try before it warns.
@@ -31,5 +32,30 @@ module('Unit | Component | login-form locked', function(hooks) {
     await settled();
     assert.strictEqual(comp.get('login_error'), wrongPasswordMessage({attempts_left: 1}));
     assert.notStrictEqual(comp.get('login_error'), wrongPasswordMessage({}));
+  });
+
+  // persistence.ajax rejects with {fakeXHR, message, result} (utils/extras.js ajax_reject); the Google link
+  // reads the server's error from fakeXHR.
+  function linkGoogle(owner, status, body) {
+    var comp = owner.factoryFor('component:login-form').create({
+      google_link_state: {},
+      google_link_nonce: 'nonce',
+      google_link_password: 'not-shown',
+      persistence: { ajax: function() { return RSVP.reject({fakeXHR: {status: status, responseText: JSON.stringify(body)}, message: 'error', result: ''}); } }
+    });
+    comp.send('confirm_google_link');
+    return comp;
+  }
+
+  test('the Google link says when the account is locked', async function(assert) {
+    var comp = linkGoogle(this.owner, 400, {error: 'account_locked'});
+    await settled();
+    assert.strictEqual(comp.get('google_link_error'), lockedMessage());
+  });
+
+  test('the Google link says when the password is wrong', async function(assert) {
+    var comp = linkGoogle(this.owner, 401, {error: 'invalid_password'});
+    await settled();
+    assert.strictEqual(comp.get('google_link_error'), i18n.t('google_link_invalid_password', "Password not accepted"));
   });
 });
