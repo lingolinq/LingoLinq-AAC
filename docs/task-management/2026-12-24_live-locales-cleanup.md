@@ -64,8 +64,27 @@ found when our own wordings went back to it once.
   board, because a spec ties `no_home_board_set` to `home_board`.
 - **One wrong wording broke a feature:** in 11 languages the "type confirmed" box asked for a word the app refuses, so
   deleting an organization could not be confirmed (`components/confirm-org-action.js`).
-- **Consent, privacy, terms, AI and account-deletion text:** no words changed. The ones that look wrong went to Scot and Traci
-  separately.
+- **Consent, agreement and access-approval text:** left as on develop. The first push had reworded some of it by mistake
+  (see "Review fixes"). The ones that look wrong went to Scot and Traci separately.
+
+## Review fixes (2026-12-29)
+
+Traci's review of `54e019053` found three problems. The counts in the table above are from before these fixes, which changed
+153 values.
+
+- **A heading's second half was copied to labels on their own.** Headings such as "Forgot " + "Password" are translated in the
+  target language's order, so the second half may say "forgotten". That text was then also written to every other key with the
+  same English, such as the password field. Put back to develop in `de`, `es`, `fr`, `ga`, `pl`, `ru` and `uk`. A script that compares
+  every heading part with other keys that share its English then found nothing else wrong. It also found lower-cased labels
+  in `ru` and `uk`, fixed here.
+- **`default_skin_tones`** is back to develop. The code uses the key for two texts, "Pale" and "Original Skin Tone".
+- **Consent, agreement and access-approval wording** is back to develop: the keys in the review, plus
+  `masquerade agreement`, `accept_and_continue`, `restrict_log_access`, `beta_welcome_step_agreement_body`,
+  `request_supervision_access`, `request_supervision_intro`, `supervision_access_lower`, `request_submitted_message`,
+  `register_continue_parent_approval` and `org_external_ai_processing_label`.
+- **Smaller ones:** `bar`, `speak_menu_actions`, `sidebar_actions_simple`, `board_detail_storage`, `system_settings_col_email` and `uses`.
+
+Follow-up: give setup's "Pale" its own key.
 
 ## Checks
 
