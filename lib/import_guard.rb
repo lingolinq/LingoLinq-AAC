@@ -15,8 +15,8 @@ require 'tmpdir'
 # job's resident memory from /proc once per poll. Past the memory or time ceiling it kills the job's
 # group with SIGKILL, which also ends the commands the job started but not the Resque parent or the
 # watcher, then marks the progress errored and removes the folder. If the job disappears without a
-# stop (the kernel's out-of-memory killer, Resque's kill after TERM_TIMEOUT), the watcher marks it
-# errored too: a normal finish stops the watcher first (`stop`, in `watch`'s ensure), so the watcher
+# stop (the kernel's out-of-memory killer, Resque's kill after TERM_TIMEOUT), the watcher ends the
+# rest of its group and marks it errored too: a normal finish stops the watcher first (`stop`, in `watch`'s ensure), so the watcher
 # never sees one. The folder is removed on every path, because Resque ends a job with exit!
 # (worker.rb:960), which skips Tempfile finalizers, and the container's /tmp is its memory.
 #
@@ -75,6 +75,15 @@ module ImportGuard
         breach = nil
         monitor(job_pid, max_rss_kb: max_rss_kb, max_seconds: max_seconds, poll: poll, group: true) do |reason, rss_kb, seconds|
           breach = [reason, rss_kb, seconds]
+        end
+        unless breach
+          # The job was killed from outside; end the commands it started too, so they release
+          # their files. The group's id stays reserved while any member lives.
+          begin
+            Process.kill(:KILL, -job_pid)
+          rescue Errno::ESRCH
+            nil
+          end
         end
         reason, rss_kb, seconds = breach || [:gone, nil, monotonic - started]
         on_breach(progress_id, reason, rss_kb: rss_kb, seconds: seconds)

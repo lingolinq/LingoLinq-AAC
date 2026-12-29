@@ -141,10 +141,11 @@ describe ImportGuard do
       expect(wait_for { ImportGuard.rss_kb(command).nil? }).to eq(true)
     end
 
-    it "marks the import errored and removes its temp folder when the job vanishes without a stop" do
+    it "marks the import errored, ends its commands and removes its temp folder when the job vanishes without a stop" do
       record_breaches(scratch)
       pid = stand_in do
         ImportGuard.watch(123, max_rss_kb: 10**9, max_seconds: 60, poll: 0.05) do
+          File.write(File.join(scratch, 'command'), Process.spawn('sleep', '30').to_s)
           File.write(File.join(scratch, 'tmpdir'), Dir.tmpdir)
           sleep 30
         end
@@ -156,6 +157,8 @@ describe ImportGuard do
       expect(wait_for { File.exist?(File.join(scratch, 'breach')) }).to eq(true)
       expect(File.read(File.join(scratch, 'breach'))).to eq('gone')
       expect(wait_for { !File.exist?(File.read(File.join(scratch, 'tmpdir'))) }).to eq(true)
+      command = File.read(File.join(scratch, 'command')).to_i
+      expect(wait_for { ImportGuard.rss_kb(command).nil? }).to eq(true)
     end
 
     it "returns the block's value, stops its watcher and removes its temp folder when the block finishes" do
@@ -195,6 +198,8 @@ describe ImportGuard do
 
     it "removes import temp folders left behind by an earlier job" do
       value, = in_job do
+        # Under this example's own folder, so a failure leaves nothing in the shared /tmp.
+        ENV['TMPDIR'] = scratch
         old = Dir.mktmpdir('import-guard-')
         fresh = Dir.mktmpdir('import-guard-')
         File.utime(Time.now - ImportGuard::STALE_DIR_SECONDS - 60, Time.now - ImportGuard::STALE_DIR_SECONDS - 60, old)
