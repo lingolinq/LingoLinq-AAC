@@ -125,7 +125,9 @@ everything else in this file.
     "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
     names the steps a real user takes in normal use to hit the problem, and without them it
     is dropped. Where item 12 requires a red test, it fails today through those steps, not
-    through a contrived path (Traci, 2026-12-28).
+    through a contrived path (Traci, 2026-12-28). An exploitable security hole names how
+    someone could use it today, and a server, deploy, CI or dependency fix names what fails
+    now or the published advisory, instead of user steps (Scot, 2026-12-29).
 
 ## Keeping your own error rate down
 
