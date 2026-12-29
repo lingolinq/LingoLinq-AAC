@@ -1450,6 +1450,24 @@ describe Api::UsersController, :type => :controller do
       expect(o.user?(u)).to eq(true)
     end
 
+    it "still creates the account when a start code cannot be applied (no seats left)" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true})
+      o.settings['total_licenses'] = 0
+      o.save
+      post :create, params: {:user => adult_birth_params('name' => 'fred_no_seats', 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(u).not_to eq(nil)
+      expect(o.reload.user?(u)).to eq(false)
+      # Not attached, so the self-signup consent is recorded after all.
+      expect(u.settings['ai_consent']).not_to eq(nil)
+      ev = AuditEvent.where(user_key: u.global_id, event_type: 'user_creation').last
+      expect(ev.data['via_start_code']).to eq(true)
+      expect(ev.data['organization_id']).to eq(nil)
+    end
+
     it "should error on disabled start code" do
       o = Organization.create
       code = Organization.activation_code(o, {'user_type' => 'communicator'})

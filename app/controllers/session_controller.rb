@@ -1026,15 +1026,17 @@ class SessionController < ApplicationController
     end
     # Start code: applied once the account exists, as users#create does.
     start_code = link['start_code'].to_s.strip
-    Organization.parse_activation_code(start_code, user) if start_code.present?
+    start_code_applied = start_code.present? ? Organization.apply_signup_start_code(start_code, user) : nil
+    start_code_org = start_code_applied && start_code_applied[:target].is_a?(Organization) ? start_code_applied[:target] : nil
     UserBoardProvisioner.provision_for(user)
     # AI data-sharing consent (#1136): the Google signup agreed to the terms too. The
     # version comes from this final request, which the signup page itself sends. Not
-    # with a start code: as in users#create, the organization the code attaches the
-    # account to is what covers it.
-    if start_code.blank?
+    # when a start code attached the account: as in users#create, the organization is
+    # what covers it.
+    unless start_code_applied
       user.record_registration_ai_consent!(shown_version: params['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
     end
+    AuditEvent.record_user_creation(user, via_start_code: start_code.present?, organization: start_code_org)
     unless user.coppa_parental_consent_pending?
       UserMailer.schedule_delivery(:confirm_registration, user.global_id)
       UserMailer.schedule_delivery(:new_user_registration, user.global_id)

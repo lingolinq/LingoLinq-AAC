@@ -53,6 +53,14 @@ export default Route.extend({
       return;
     }
   },
+  // google_error is a query param, and Ember keeps those between visits: clear it on
+  // the way out so a later visit does not show an old refusal again.
+  resetController: function(controller, isExiting) {
+    this._super(...arguments);
+    if(isExiting) {
+      controller.set('google_error', null);
+    }
+  },
   actions: {
     saveProfile: function() {
       // TODO: add a "save pending..." status somewhere

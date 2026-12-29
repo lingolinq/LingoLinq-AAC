@@ -39,4 +39,11 @@ module('Unit | Route | register default registration type', function(hooks) {
     assert.true(controller.get('start_code'));
     assert.strictEqual(controller.get('registrationStep'), 'about');
   });
+
+  test('leaving the page clears a refused Google start, so a later visit does not show it again', function(assert) {
+    var route = this.owner.lookup('route:register');
+    var controller = setUp(this.owner, {}, 'start_code');
+    route.resetController(controller, true);
+    assert.strictEqual(controller.get('google_error'), null);
+  });
 });

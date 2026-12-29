@@ -2048,6 +2048,22 @@ class Organization < ApplicationRecord
     res
   end
 
+  # Applies a start code to an account signup has just created (Api::UsersController#create
+  # and SessionController#google_signup_complete). Returns the activation result when the
+  # code attached the account, else nil, and the account stays a self-signup:
+  # - the code stopped working (its limit or expiry), which can happen between the check
+  #   at google_start and the account being created after Google;
+  # - applying it raised (a premium code with no seats left), after the account exists.
+  #   Logged, not passed on, so signup still finishes.
+  def self.apply_signup_start_code(code, user)
+    res = parse_activation_code(code, user)
+    return nil unless res.is_a?(Hash) && !res[:disabled]
+    res
+  rescue StandardError => e
+    Rails.logger.error("signup start code not applied for #{user && user.global_id}: #{e.class}")
+    nil
+  end
+
   def self.parse_activation_code(orig_code, activate_for=nil)
     code = orig_code.gsub(/\s+|-/, '')
     org_or_user = nil

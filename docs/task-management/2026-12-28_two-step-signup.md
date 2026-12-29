@@ -219,7 +219,7 @@ High finding above stands for production.
   plain text. Added `:start_code` to `filter_parameter_logging.rb`; checked that
   `ParameterFilter` now shows `[FILTERED]`.
 
-**Open, for Traci:**
+**Open, for Traci (since resolved, see "Start-code follow-ups" below):**
 - **Medium, CONFIRMED.** The code is checked at `google_start` but applied minutes later in
   `google_signup_complete`. If it is disabled or hits its limit in between,
   `parse_activation_code` attaches nothing, and the self-signup AI consent record is still
@@ -246,3 +246,34 @@ At Traci's request: a 30-minute `prod-network` PAM grant, then
 `/api/v1/health` answer 200 afterwards. Production code ignores the header until this
 branch ships. This closes the High finding for production; dev and staging still fall back
 to Accept-Language (no load balancer).
+
+## Start-code follow-ups (2026-12-29, at Traci's request "if the need is real")
+
+Each finding re-checked against the code before fixing:
+- **Code stops working between google_start and account creation: real, low likelihood.**
+  `parse_activation_code` marks a code disabled at its limit or expiry
+  (`organization.rb:2081-2085`); a disabled code attaches nothing, but the consent record
+  was still skipped. Now `Organization.apply_signup_start_code` returns the activation only
+  when it attached, and both signup paths skip the self-signup consent only then.
+- **Applying the code raises after the account exists: real, likely once districts run out
+  of seats.** A premium code with no seats left raises "no licenses available"
+  (`organization.rb:1495`). Email signup returned a 500 with the account created (a retry
+  then hits "username taken"); Google signup was left half-finished. The helper logs the
+  error class and returns nil, so signup finishes as a self-signup.
+- **No account-creation audit on Google signup: real (LL-d35cbdb313 said every account).**
+  `AuditEvent.record_user_creation` (moved from users#create, same `create!` call and
+  fail-open) is now called by both paths, with the attached organization.
+- **Stale `google_error`: real, cosmetic.** `routes/register.js` `resetController` clears it
+  on exit.
+- **`routes/index.js` reading `err.errors[0]`: not reachable.** No template on the index
+  page sends `saveProfile`; only register.hbs does, and its own route handles it. Left as is.
+
+Tests, red first: Google signup writes the audit event; a code that stopped working
+records the consent; no seats left still finishes (Google and email); a supporter code
+records no consent; leaving the page clears `google_error`. Falsified: the controller's
+consent gate only shows on a supporter code (a communicator code attaches the account as a
+user, which `record_registration_ai_consent!` already declines at `user.rb:1725`), and the
+supporter test fails without the gate. Two existing tests pin how the audit is written
+(`AuditEvent.new` arguments, `AuditEvent.create!`); the code keeps those call shapes rather
+than the tests being changed. An earlier "no consent" assertion was vacuous (no disclosure
+version was sent, so nothing would be recorded either way); it now sends one.

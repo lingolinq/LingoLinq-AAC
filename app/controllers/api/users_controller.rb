@@ -290,17 +290,18 @@ class Api::UsersController < ApplicationController
     if !user || user.errored?
       return api_error(400, {error: "user creation failed", errors: user && user.processing_errors})
     end
+    start_code_applied = nil
     if user_data && user_data['start_code'].present?
       # Process start code actions once the user is fully created (can't add supervisors beforehand)
-      res = Organization.parse_activation_code(user_data['start_code'], user)
-      start_progress = res[:progress]
-      start_code_org = res[:target] if res.is_a?(Hash) && res[:target].is_a?(Organization)
+      start_code_applied = Organization.apply_signup_start_code(user_data['start_code'], user)
+      start_progress = start_code_applied && start_code_applied[:progress]
+      start_code_org = start_code_applied[:target] if start_code_applied && start_code_applied[:target].is_a?(Organization)
     end
     # AI data-sharing consent (#1136): a self-signup agrees to it with the terms. Only
-    # for a public signup (nobody signed in) with no start code: a start code attaches
-    # the account to a district in a background job, and that district's authorization
-    # is then what covers it.
-    if @api_user.nil? && !(user_data && user_data['start_code'].present?)
+    # for a public signup (nobody signed in) that a start code did not attach: a start
+    # code attaches the account to a district, and that district's authorization is then
+    # what covers it. A code that could not be applied leaves a self-signup.
+    if @api_user.nil? && !start_code_applied
       user.record_registration_ai_consent!(shown_version: user_data && user_data['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
     end
     UserBoardProvisioner.provision_for(user)
@@ -344,28 +345,8 @@ class Api::UsersController < ApplicationController
     # for org-authored under-13 accounts. Together: "was any account created" (this event,
     # always) vs. "was it specifically authorized under the school exception" (that event,
     # only when applicable).
-    begin
-      AuditEvent.create!(
-        user_key: user.global_id,
-        data: {
-          'type' => 'user_creation',
-          'author' => @api_user && @api_user.global_id,
-          'via_start_code' => !!(user_data && user_data['start_code'].present?),
-          'organization_id' => start_code_org && start_code_org.global_id
-        },
-        event_type: 'user_creation',
-        record_id: start_code_org && start_code_org.global_id
-      )
-    rescue => e
-      # Fail-open, same rationale as school_authorization above: the account is already
-      # persisted, so a failed audit insert must not 500 the request or orphan the account.
-      detail = begin
-        PiiScrubber.scrub_log_line(e.message.to_s).truncate(300)
-      rescue ScriptError, StandardError => scrub_err
-        "[unscrubbable:#{scrub_err.class}]"
-      end
-      Rails.logger.error("user_creation audit failed to persist for #{user.global_id}: #{e.class} #{detail}")
-    end
+    AuditEvent.record_user_creation(user, author: @api_user,
+      via_start_code: !!(user_data && user_data['start_code'].present?), organization: start_code_org)
     coppa_pending = user.coppa_parental_consent_pending?
     unless coppa_pending
       UserMailer.schedule_delivery(:confirm_registration, user.global_id)

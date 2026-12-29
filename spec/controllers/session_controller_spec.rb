@@ -3112,6 +3112,23 @@ describe SessionController, :type => :controller do
       expect(user.google_linked?).to eq(true)
     end
 
+    it "writes the account-creation audit event for a Google signup" do
+      link = {
+        'mode' => 'signup_complete', 'sub' => 'google-sub-audit', 'email' => 'audit-signup@example.com',
+        'name' => 'Audit Signup', 'flow' => 'register', 'device_id' => 'dev1', 'app' => false,
+        'user_name' => 'google_audit_signup', 'registration_type' => 'teacher', 'terms_agree' => true
+      }.merge(adult_google_birth)
+      allow(GoogleOAuth).to receive(:fetch_link).and_return(link)
+      allow(GoogleOAuth).to receive(:clear_link)
+      post :google_signup_complete, params: { nonce: 'audit-nonce', terms_agree: 'true' }
+      assert_success_json
+      user = User.find_by(user_name: 'google_audit_signup')
+      ev = AuditEvent.where(user_key: user.global_id, event_type: 'user_creation').last
+      expect(ev).not_to eq(nil)
+      expect(ev.data['via_start_code']).to eq(false)
+      expect(ev.data['author']).to eq(nil)
+    end
+
     it "requires a username for signup_complete" do
       link = {
         'mode' => 'signup_complete',
@@ -3311,23 +3328,66 @@ describe SessionController, :type => :controller do
         expect(link['start_code']).to eq('abc123')
       end
 
-      it "attaches the new Google account to the start code's organization" do
-        code = start_code
+      def google_complete_with_code(code, user_name)
         link = {
-          'mode' => 'signup_complete', 'sub' => 'google-sub-start-code', 'email' => 'startcode@example.com',
+          'mode' => 'signup_complete', 'sub' => "google-sub-#{user_name}", 'email' => "#{user_name}@example.com",
           'name' => 'Start Code', 'flow' => 'register', 'device_id' => 'dev1', 'app' => false,
-          'user_name' => 'google_start_code_user', 'registration_type' => 'communicator',
+          'user_name' => user_name, 'registration_type' => 'communicator',
           'terms_agree' => true, 'start_code' => code
         }.merge(adult_google_birth)
         allow(GoogleOAuth).to receive(:fetch_link).and_return(link)
-        allow(GoogleOAuth).to receive(:clear_link)
-        post :google_signup_complete, params: { nonce: 'start-code-nonce', terms_agree: 'true' }
+        expect(GoogleOAuth).to receive(:clear_link)
+        post :google_signup_complete, params: {
+          nonce: "nonce-#{user_name}", terms_agree: 'true',
+          ai_disclosure_version: LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s
+        }
+        User.find_by(user_name: user_name)
+      end
+
+      it "attaches the new Google account to the start code's organization" do
+        user = google_complete_with_code(start_code, 'google_start_code_user')
         assert_success_json
-        user = User.find_by(user_name: 'google_start_code_user')
         expect(user).not_to eq(nil)
         expect(start_org.reload.user?(user)).to eq(true)
         # As on email signup: the organization's authorization covers it, not a self-signup consent.
         expect(user.settings['ai_consent']).to eq(nil)
+        ev = AuditEvent.where(user_key: user.global_id, event_type: 'user_creation').last
+        expect(ev).not_to eq(nil)
+        expect(ev.data['via_start_code']).to eq(true)
+        expect(ev.data['organization_id']).to eq(start_org.global_id)
+      end
+
+      # A supporter code attaches the account as a supervisor, which the consent method does
+      # not see as an attachment, so the controller's own check is what skips it here.
+      it "records no self-signup consent when a supporter start code attached the account" do
+        code = Organization.activation_code(start_org, {'user_type' => 'supporter'})
+        user = google_complete_with_code(code, 'google_supporter_code_user')
+        assert_success_json
+        expect(start_org.reload.supervisor?(user)).to eq(true)
+        expect(user.settings['ai_consent']).to eq(nil)
+      end
+
+      it "records the self-signup consent when the code stopped working before Google returned" do
+        code = start_code
+        Organization.remove_start_code(start_org, code)
+        user = google_complete_with_code(code, 'google_code_went_stale')
+        assert_success_json
+        expect(start_org.reload.user?(user)).to eq(false)
+        expect(user.settings['ai_consent']).not_to eq(nil)
+        ev = AuditEvent.where(user_key: user.global_id, event_type: 'user_creation').last
+        expect(ev.data['organization_id']).to eq(nil)
+      end
+
+      it "still finishes the Google signup when the code cannot be applied (no seats left)" do
+        premium_code = Organization.activation_code(start_org, {'user_type' => 'communicator', 'premium' => true})
+        start_org.settings['total_licenses'] = 0
+        start_org.save
+        user = google_complete_with_code(premium_code, 'google_code_no_seats')
+        json = assert_success_json
+        expect(json['token']).not_to eq(nil)
+        expect(user).not_to eq(nil)
+        expect(start_org.reload.user?(user)).to eq(false)
+        expect(user.settings['ai_consent']).not_to eq(nil)
       end
     end
 
