@@ -37,5 +37,5 @@ Fix the two rows. Traci approved rewriting the three tests that found them as `<
   in `<a href="#">` again fails only the error test.
 - `lint:js:ci`: nothing in the touched files; the 18 findings are the known worktree `no-orphaned-action` false
   positives in untouched files. `ember-template-lint` on the template: clean.
-- The test module keeps its name (`user-select href="#" status rows`), although the rows are no longer links:
-  renaming it was not part of the approval.
+- The test module is renamed from `user-select href="#" status rows` to `user-select status rows`, since the rows
+  are no longer links (Traci's OK, 2026-12-29).

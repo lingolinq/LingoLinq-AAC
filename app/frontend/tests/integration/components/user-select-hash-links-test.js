@@ -12,7 +12,7 @@ import Utils from 'frontend/utils/misc';
  * organization's users load) and "Error Loading Users" (when that load fails) were <a href="#"> elements that did
  * nothing: screen readers announced them as links and keyboard users could tab onto them. Before that, #1631 and
  * #1652 kept them from following "#". They now use the menu's non-interactive "No users available" pattern. */
-module('Integration | Component | user-select href="#" status rows', function(hooks) {
+module('Integration | Component | user-select status rows', function(hooks) {
   setupRenderingTest(hooks);
 
   hooks.afterEach(function() {
