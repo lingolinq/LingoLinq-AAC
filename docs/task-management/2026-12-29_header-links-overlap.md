@@ -32,3 +32,8 @@ Widths tested where the menu now shows (above 1024px): Spanish and Russian to 12
 1133; Polish, Irish and Japanese to 1100; German, Arabic and Haitian Creole at 1025. Never in English or the other six.
 
 The header font falls back to one with Arial's widths here. Not checked: real iPads, Safari.
+
+The adversarial review also ran it in WebKit and Firefox and found nothing that blocks. English positions matched dev at 186 checks from
+1025 to 1920px. In WebKit, Arabic shows the menu at 1080px too, because its fallback font is wider. From its findings: a test that renders
+the real header, a test for the logo side, and `aria-expanded` on the menu button, which was empty when open and missing when closed.
+Known and left: on a very slow connection the links can show for about 0.2 seconds before the menu button replaces them.

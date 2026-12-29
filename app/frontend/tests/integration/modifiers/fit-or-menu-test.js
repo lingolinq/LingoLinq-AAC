@@ -52,6 +52,14 @@ module('Integration | Modifier | fit-or-menu', function(hooks) {
     assert.strictEqual(Math.round(links.left - left), 75, 'centred between 50 and 800, not over the bar (150)');
   });
 
+  test('links that only reach the logo move between the logo and the buttons', async function(assert) {
+    this.size(1000, 700, 200, 50);
+    var bar = await this.draw();
+    var links = bar.querySelector('.la-topbar-nav').getBoundingClientRect();
+    assert.false(bar.classList.contains('is-nav-squeezed'), '700px of links fit in 750px of space');
+    assert.strictEqual(Math.round(links.left - bar.getBoundingClientRect().left), 225, 'centred between 200 and 950');
+  });
+
   test('links that fit stay centred over the bar', async function(assert) {
     this.size(1000, 300, 200, 200);
     var bar = await this.draw();
