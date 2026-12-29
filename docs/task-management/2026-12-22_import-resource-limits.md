@@ -132,3 +132,44 @@ that would be refused.
   no default timeout and a full-decode size probe (pre-existing); an oversized data URI is kept in
   the image row after it is rejected (pre-existing); the beta JSON-bundle import is outside the
   import scope.
+
+## Round 3 (2026-12-28): limits on the import job itself
+
+The third adversarial pass (on `ac938dd02`) said block again, and its main finding was a gap the
+round-2 change opened. Three rounds of per-path caps each found new paths, so Traci chose to bound
+the import job itself and keep only the cheap early checks.
+
+Fact sheet:
+- (a) Where the job runs: `Progress.perform_action` (`app/models/progress.rb:233-266`) calls the
+  scheduled method (`Board.import`, `ButtonSound.import_for`) in the Resque child. CONFIRMED.
+- (b) The worker forks a child per job: the prod worker pool sets no `FORK_PER_JOB`
+  (`gcloud run worker-pools describe`, 2026-12-28), and Resque forks unless it is `'false'`
+  (resque `worker.rb:829-831`). Container limits: 1 CPU, 2 GiB. CONFIRMED.
+- (c) A thread inside the job cannot stop a loop in C code that holds the GVL (the round-2 glob
+  case), so the watcher has to be a separate process. CONFIRMED (Ruby threads need the GVL).
+- (d) What the user sees after a hard kill: the progress stays `started`, and the API reports
+  "possibly crashed" only after 2 hours with no update (`lib/json_api/progress.rb:13-15`).
+  CONFIRMED. So the watcher marks the progress errored itself.
+- (e) Peak memory of the largest real set (quick-core-112) imported through
+  `Converters::Utils.remote_to_boards` in the test environment, with media uploads stubbed:
+  VmHWM 977 MB, from 288 MB before the import. MEASURED.
+
+Proposal: `ImportGuard.watch(progress) { ... }` around the import methods in `perform_action`. It
+forks a watcher that reads the job's VmRSS from `/proc` once a second. Past 1,536 MB or 30 minutes
+(`IMPORT_MAX_RSS_MB`, `IMPORT_MAX_SECONDS`), the watcher SIGKILLs the job, reconnects to the
+database and marks the progress errored with a plain message. SIGKILL, not TERM: TERM raises
+`Resque::TermException`, which BoyBand re-enqueues, so the bad import would run again. The job
+stops the watcher when it ends. Kept from rounds 1 and 2: the upload-URL check, the entry count,
+the read budget, the board and count caps. Also closed: round-3 F1 (refuse a parse result that is
+not a board object) and F4 (look entries up by their binary name).
+
+Alternatives rejected: `setrlimit` on address space (Ruby with YJIT reserves large virtual memory,
+so the limit counts the wrong thing); a watcher thread (blocked by C code holding the GVL); a fourth
+round of per-path caps (not converging).
+
+Risks: a killed job is a DirtyExit in Resque's failed queue, and `Worker.requeue_failed` would
+re-run it; placeholder boards made before the kill remain (as for any mid-import failure); an
+orphaned watcher whose job was killed is reaped by the Resque parent only when it next waits, which
+leaves at most one zombie per kill. Test: the watcher kills a stand-in process over its memory or
+time limit and calls the breach handler; the job is not killed when it stays under. Mutation: no
+kill, or no breach handler, must turn it red.
