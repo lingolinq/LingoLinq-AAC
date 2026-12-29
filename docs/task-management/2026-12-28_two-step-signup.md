@@ -277,3 +277,18 @@ supporter test fails without the gate. Two existing tests pin how the audit is w
 (`AuditEvent.new` arguments, `AuditEvent.create!`); the code keeps those call shapes rather
 than the tests being changed. An earlier "no consent" assertion was vacuous (no disclosure
 version was sent, so nothing would be recorded either way); it now sends one.
+
+## Review of c9f7bd7d1 (local substitute, 2026-12-29)
+
+No Critical or High. Re-check of a2c630667: clean.
+- **Medium, CONFIRMED, fixed.** A code can raise after attaching the account: `add_user`
+  takes a seat, then `add_extras_to_user` raises "no extras available". The helper returned
+  nil, so the account the district sponsors was audited with no organization. Now the
+  rescue reloads the user and, if the code's organization has the account as a user or
+  supervisor, returns `{target:, partial: true}`, so callers record it as attached. The log
+  line carries a scrubbed message, not only the class. Spec, red first: "records a start
+  code that attached the account before failing as attached".
+- **Low, PLAUSIBLE, covered by that fix.** The stale user record saved after a partial
+  attach (`user_board_provisioner.rb:39`): the rescue now reloads it.
+- **Low, CONFIRMED, open.** A signed-in creator whose code could not be applied gets a
+  success with no attachment and no flag in the response. Before, they got an error.

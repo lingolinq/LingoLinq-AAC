@@ -1468,6 +1468,25 @@ describe Api::UsersController, :type => :controller do
       expect(ev.data['organization_id']).to eq(nil)
     end
 
+    # The code half-applies: add_user takes a seat and attaches the account, then
+    # add_extras_to_user raises "no extras available". The account IS the district's, so it
+    # must be recorded as attached, not as a self-signup.
+    it "records a start code that attached the account before failing as attached" do
+      o = Organization.create
+      o.settings['total_licenses'] = 1
+      o.settings['total_extras'] = 0
+      o.save
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_half_applied', 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.user?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).to eq(nil)
+      ev = AuditEvent.where(user_key: u.global_id, event_type: 'user_creation').last
+      expect(ev.data['organization_id']).to eq(o.global_id)
+    end
+
     it "should error on disabled start code" do
       o = Organization.create
       code = Organization.activation_code(o, {'user_type' => 'communicator'})
