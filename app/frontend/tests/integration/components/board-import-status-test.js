@@ -1,6 +1,6 @@
 import { module, test } from 'qunit';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { click, render, settled } from '@ember/test-helpers';
+import { click, render, settled, triggerKeyEvent } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import EmberObject from '@ember/object';
 import { setOwner } from '@ember/application';
@@ -193,5 +193,93 @@ module('Integration | Component | Board import status', function(hooks) {
     this.status.begin(job);
     job.set('import_dismissed_to_background', true);
     assert.false(this.status.finish(job, [page('root', 'root')]));
+  });
+
+  for (const [name, leave] of [
+    ['Close', () => click('.md-modal-footer a.btn')],
+    ['the X', () => click('.la-modal-close')],
+    ['Escape', () => triggerKeyEvent('.la-modal-close', 'keydown', 'Escape')],
+    ['going to another page', test => test.owner.lookup('service:modal').close()] // what app-state does on a route change
+  ]) {
+    test(name + ' leaves the import running in the background, even while uploading', async function(assert) {
+      const dialog = this.owner.lookup('service:modal');
+      await render(hbs`{{#if this.dialog.currentTemplate}}<ImportingBoards />{{/if}}<BoardImportStatus />`);
+      this.set('dialog', dialog);
+      // Open it as the app does. Escape closes through utils/modal, which finds the service by its route.
+      const { route, settings_for, controller_for, last_promise } = modal;
+      this.modalState = { route, settings_for, controller_for, last_promise };
+      const appRoute = {};
+      setOwner(appRoute, this.owner);
+      modal.setup(appRoute);
+      modal.open('importing-boards', this.job).catch(() => {}); // Escape rejects it
+      await settled();
+      this.job.set('progress', null); // "Continue in background" is not offered yet
+      await settled();
+      assert.dom('.la-modal-close').exists();
+      assert.dom('.md-modal-btn--secondary').doesNotExist();
+      await leave(this);
+      await settled();
+      assert.dom('[data-import-status]').includesText('Finishing your board set');
+      assert.true(this.status.finish(this.job, [page('root', 'root')]), 'the caller must not open the board');
+      await settled();
+      assert.dom('[data-import-status]').includesText('Your board is ready to use');
+    });
+  }
+
+  test('an import that finishes with its dialog open still opens its board', async function(assert) {
+    const dialog = this.owner.lookup('service:modal');
+    dialog.setProperties({ currentTemplate: 'importing-boards', currentOptions: this.job });
+    await settled();
+    this.job.set('status', { finished: true });
+    assert.false(this.status.finish(this.job, [page('root', 'root')]));
+    dialog.close();
+    await settled();
+    assert.notOk(this.job.import_dismissed_to_background);
+  });
+
+  test('a pending import can be hidden, and its result still arrives', async function(assert) {
+    this.job.set('import_dismissed_to_background', true);
+    await render(hbs`<BoardImportStatus />`);
+    await click('[data-hide-import]');
+    assert.dom('[data-import-status]').doesNotExist();
+    assert.true(this.status.finish(this.job, [page('root', 'root')]));
+    await settled();
+    assert.dom('[data-import-status]').includesText('Your board is ready to use');
+    assert.strictEqual(this.status.get('completed'), 1, 'My Boards is told');
+  });
+
+  test('a link to a board that was already saved is not a problem', async function(assert) {
+    const root = page('root', 'saved');
+    root.outside_links = ['saved'];
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [root]);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Your board is ready to use');
+  });
+
+  test('a single board that lost a link is not called a set', async function(assert) {
+    const root = page('root', 'root');
+    root.dropped_links = 1;
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [root]);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Check your board').includesText('1 button').doesNotIncludeText('board set');
+  });
+
+  test('folder buttons that lost their board are counted, not called ready', async function(assert) {
+    const root = page('root', 'one');
+    root.dropped_links = 2;
+    this.job.set('import_dismissed_to_background', true);
+    this.status.finish(this.job, [root, page('one', 'root')]);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('Check your board set').includesText('2 buttons')
+      .doesNotIncludeText('ready to use').doesNotIncludeText('could not verify').doesNotIncludeText('2 of 2');
+  });
+
+  test('losing contact with the server is not reported as a failed import', async function(assert) {
+    this.job.setProperties({ import_dismissed_to_background: true, progress: { status: 'errored', sub_status: 'server_unresponsive' } });
+    this.status.finish(this.job, null);
+    await render(hbs`<BoardImportStatus />`);
+    assert.dom('[data-import-status]').includesText('We lost the connection').doesNotIncludeText('failed');
   });
 });

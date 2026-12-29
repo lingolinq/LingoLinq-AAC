@@ -6,7 +6,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
 // import $ from 'jquery';
 import i18n from '../utils/i18n';
-import boardImportNotice from '../utils/board_import_notice';
+import boardImportNotice, { lostContactMessage } from '../utils/board_import_notice';
 import LingoLinq from '../app';
 import editManager from '../utils/edit_manager';
 import lingoLinqExtras from '../utils/extras';
@@ -393,7 +393,7 @@ var contentGrabbers = Service.extend({
               progressor.set('status', {finished: true});
               resolve(event.result);
             }
-          });
+          }, progressor.get('trackingImport') ? { error_wait: 5000, give_up_after: 10 * 60 * 1000 } : undefined); // the server keeps importing while we are offline
           progressor.set('track_id', trackId);
         });
       } else {
@@ -3239,7 +3239,7 @@ var boardGrabber = EmberObject.extend({
         if(dismissBg) {
           modal.error(i18n.t('upload_failed', "Upload failed"));
         } else {
-          error(i18n.t('upload_failed', "Upload failed"));
+          error(lostContactMessage(progressor) || i18n.t('upload_failed', "Upload failed"));
         }
       });
     };

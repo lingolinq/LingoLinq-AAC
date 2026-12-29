@@ -602,6 +602,7 @@ module Converters::LingoLinq
     end
     opts['boards'] ||= {}
     board.import_media_fallback_buttons = affected if affected.positive?
+    board.import_dropped_links = dropped_link_count(obj, board)
     opts['boards'][obj['id']] = {
       'id' => board.global_id,
       'key' => board.key
@@ -609,6 +610,19 @@ module Converters::LingoLinq
     board
   end
   
+  # Visible folder buttons on the saved board that had a link in the file and lost it, because
+  # the link could not be resolved above or was refused by Board#process_buttons.
+  def self.dropped_link_count(obj, board)
+    linked = Array(obj['buttons']).select { |button| button['load_board'].present? }.map { |button| button['id'].to_s }.to_set
+    return 0 if linked.empty?
+
+    placed = Array((board.settings['grid'] || {})['order']).flatten.compact.map(&:to_s).to_set
+    board.buttons.count do |button|
+      id = button['id'].to_s
+      !button['load_board'] && !button['hidden'] && linked.include?(id) && placed.include?(id)
+    end
+  end
+
   def self.to_obz(board, dest_path, opts)
     content = nil
     Progress.as_percent(0, 0.1) do

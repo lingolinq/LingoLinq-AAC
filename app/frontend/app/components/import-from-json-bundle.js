@@ -9,7 +9,7 @@ import { inject as service } from '@ember/service';
 import modalUtil from '../utils/modal';
 import editManager from '../utils/edit_manager';
 import i18n from '../utils/i18n';
-import boardImportNotice from '../utils/board_import_notice';
+import boardImportNotice, { lostContactMessage } from '../utils/board_import_notice';
 import buildEventAction from '../utils/event_action';
 import { board_view_route } from '../utils/board_view';
 
@@ -229,7 +229,7 @@ export default Component.extend({
       if(modalUtil.is_open('importing-boards')) {
         modalUtil.close();
       }
-      modalUtil.error(i18n.t('upload_failed', "Upload failed"));
+      modalUtil.error(lostContactMessage(progressor) || i18n.t('upload_failed', "Upload failed"));
     });
   },
 

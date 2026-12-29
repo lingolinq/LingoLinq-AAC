@@ -22,6 +22,7 @@ export default Component.extend({
   init() {
     this._super(...arguments);
     this.dismiss = () => this.imports.dismiss(this.get('job'));
+    this.hide = () => this.get('job').set('hidden', true); // pending only: the result still gets its own card
     this.open = () => {
       const job = this.get('job');
       if (!job?.key) { return; }

@@ -1,7 +1,7 @@
 import Service, { inject as service } from '@ember/service';
 import EmberObject, { computed, observer } from '@ember/object';
 import backend_user_id from '../utils/backend_user_id';
-import boardImportNotice from '../utils/board_import_notice';
+import boardImportNotice, { lostContactMessage } from '../utils/board_import_notice';
 import boardsPageListCache from '../utils/boards_page_list_cache';
 import i18n from '../utils/i18n';
 
@@ -12,6 +12,8 @@ function connectedPages(boards) {
   const root = boards[0];
   if (!root.id || (root.copy_id && root.copy_id !== root.id)) { return { connected: 0, valid: false }; }
   const pages = new Map(boards.filter(b => b?.id && (b === root || b.copy_id === root.id)).map(b => [b.id, b]));
+  // Boards saved before this import, which the server checked (Board.import_outside_links).
+  const outside = new Set(root.outside_links || []);
   const keys = new Set(boards.map(b => b?.key).filter(Boolean));
   let valid = pages.size === boards.length && keys.size === boards.length;
   const visited = new Set([root.id]);
@@ -26,6 +28,7 @@ function connectedPages(boards) {
       const link = button?.load_board;
       if (!link || button.id == null || !cells.has(String(button.id))) { continue; }
       const target = pages.get(link.id);
+      if (!target && outside.has(link.id)) { continue; }
       // A second valid button to the same page must not hide a conflicting link.
       if (!target || (link.key && link.key !== target.key)) {
         valid = false;
@@ -45,7 +48,22 @@ export default Service.extend({
   init() {
     this._super(...arguments);
     this.set('jobs', []);
+    this.get('modal'); // connects dialogChanged: an observer through an injected service stays off until it is read
   },
+
+  // Closing the dialog does not stop the import. However it closes (Close, X, Escape, the
+  // backdrop, another page), a running import carries on in the background instead of opening
+  // its board over whatever the person is doing by then.
+  dialogChanged: observer('modal.currentOptions', function() {
+    const shown = this.get('modal.currentOptions');
+    this.jobs.forEach(job => {
+      if (job === shown) {
+        job.dialogShown = true;
+      } else if (job.dialogShown && job.pending && !job.status?.finished && !job.status?.errored) {
+        job.set('import_dismissed_to_background', true);
+      }
+    });
+  }),
 
   // Modeling changes the displayed communicator, not the signed-in owner.
   sessionOwner: computed('session.{user_id,isAuthenticated,as_user_id}', function() {
@@ -63,8 +81,8 @@ export default Service.extend({
     this.set('jobs', this.jobs.filter(job => job.owner === this.get('sessionOwner')));
   }),
 
-  current: computed('jobs.@each.import_dismissed_to_background', 'account', function() {
-    return this.jobs.find(job => job.owner === this.get('account') && job.import_dismissed_to_background);
+  current: computed('jobs.@each.{import_dismissed_to_background,hidden}', 'account', function() {
+    return this.jobs.find(job => job.owner === this.get('account') && job.import_dismissed_to_background && !job.hidden);
   }),
 
   begin(progressor) {
@@ -106,13 +124,14 @@ export default Service.extend({
     if (!root?.key || !Array.isArray(result) || result.error) {
       notice.set('error', result?.error?.protected ?
         i18n.t('protected_import_failed', "Board Import Failed: Protected Materials cannot be imported") :
-        i18n.t('board_import_failed', "Board Import failed"));
+        ((!result && lostContactMessage(progressor)) || i18n.t('board_import_failed', "Board Import failed")));
     } else {
       const total = result.length;
       const { connected, valid } = connectedPages(result.map(item => item?.board || item));
       notice.setProperties({
-        key: root.key, total, connected, single: total === 1, ready: valid && connected === total,
-        checkLinks: !valid && connected === total,
+        key: root.key, total, connected, single: total === 1,
+        ready: valid && connected === total && !root.dropped_links,
+        checkLinks: !valid && connected === total, unconnected: connected < total,
         detail: boardImportNotice(first, skipped)
       });
     }

@@ -684,7 +684,7 @@ class Board < ApplicationRecord
   end
   
   # Kept in memory for the job result only, never in a board or its exports.
-  attr_accessor :import_media_fallback_buttons
+  attr_accessor :import_media_fallback_buttons, :import_dropped_links
 
   def self.import_results(boards, primary, skipped_protected)
     result = boards.map { |b| JsonApi::Board.as_json(b, permissions: primary) }
@@ -692,8 +692,23 @@ class Board < ApplicationRecord
       result.first['skipped_protected'] = skipped_protected if skipped_protected.positive?
       affected = boards.sum { |board| board.import_media_fallback_buttons.to_i }
       result.first['media_fallback_buttons'] = affected if affected.positive?
+      dropped = boards.sum { |board| board.import_dropped_links.to_i }
+      result.first['dropped_links'] = dropped if dropped.positive?
+      outside = import_outside_links(boards, primary)
+      result.first['outside_links'] = outside if outside.any?
     end
     result
+  end
+
+  # Boards of +primary+ that the imported set links to and that were saved before it. The client
+  # only has the imported boards, so it cannot check these links itself. Somebody else's board is
+  # left out: an id or key from another site can match an unrelated board here.
+  def self.import_outside_links(boards, primary)
+    linked = boards.flat_map { |board| board.buttons.filter_map { |button| button['load_board'] && button['load_board']['id'] } }
+    ids = linked.uniq - boards.map(&:global_id)
+    return [] if ids.empty?
+
+    Board.find_all_by_global_id(ids).select { |board| board.user_id == primary.id }.map(&:global_id)
   end
 
   # Imports OBF/OBZ from remote +url+. When +extra+ includes +recipient_global_ids+,
@@ -750,6 +765,9 @@ class Board < ApplicationRecord
       board.settings['copy_id'] = boards[0].global_id
       board.save
     end
+    # The content pass gives a board a new key when its preload key is taken by its own
+    # placeholder (generate_board_key), so links saved earlier can hold the old one.
+    SystemBoardSources.sync_load_board_keys!(boards)
 
     if dup_targets.any?
       root_old = boards[0].reload
@@ -817,6 +835,7 @@ class Board < ApplicationRecord
         raise e
       end
     end
+    SystemBoardSources.sync_load_board_keys!(boards) # as in Board.import
 
     if dup_targets.any?
       root_old = boards.find { |b| root_key.present? && b.key == root_key } || boards[0]

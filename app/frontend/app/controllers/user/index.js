@@ -123,7 +123,7 @@ var UserIndexController = Controller.extend({
   }),
 
   init() {
-    this._super(...arguments);
+    this._super(...arguments); this.get('imports'); // connects refreshImportedBoards (below): an observer through an injected service stays off until the service is first read
     /* Read the stored folders-panel preference HERE rather than in the class body, so it
        reflects the value at instantiation. `available-boards-section` reads the same
        function in its own `init`, which is what keeps the two in agreement on first paint
