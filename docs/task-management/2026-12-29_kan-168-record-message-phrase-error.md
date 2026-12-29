@@ -27,7 +27,9 @@ an error". It failed before the fix with the ticket's exact message.
   on neither after it. The dialog closed and the new row appeared every time.
 
 **Effect of the restored steps:** `check_transcription()` now runs, on top of the check the sound model starts itself
-(`models/sound.js`, `init`). A recording saved without a transcription is therefore polled by two timers until its status
-is known, as recordings made for a phrase or button already are. The page looks the same.
+(`models/sound.js`, `init`). A recording saved without a transcription is therefore polled by two timers instead of one
+until its status is known. Recordings made in button settings already are; phrase recordings start none, because the
+phrase text is filled in as their transcription (`components/audio-recorder.js`, `update_sound_preview`).
 
 **Not tested:** "Browse recordings" in a browser. The new test stubs the close; the browser check covers the real one.
+No repo test runs the restored steps; a reviewer's throwaway tests of the real save path did.
