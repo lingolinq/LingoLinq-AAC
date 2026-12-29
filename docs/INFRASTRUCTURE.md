@@ -48,6 +48,7 @@ Cloud Run service lingolinq-web
 
 Cloud Run worker pool lingolinq-worker  (Resque: priority, default, slow, whenever)
 Cloud Run job lingolinq-migrate         (db:migrate before each web rollout)
+Cloud Run job lingolinq-probe           (health-checks each new web revision before it takes traffic)
 Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 ```
 
@@ -56,6 +57,7 @@ Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 | `lingolinq-web` | Cloud Run service | Rails web app behind the load balancer |
 | `lingolinq-worker` | Cloud Run worker pool | Resque workers |
 | `lingolinq-migrate` | Cloud Run job | runs migrations; also the recipe for one-off `rails runner` work (override args, `USER_KEY` required) |
+| `lingolinq-probe` | Cloud Run job | deploy health check (`bin/deploy-health-probe`). Runs inside the VPC so it can still reach the new revision's tagged `run.app` URL once public ingress is closed. Needs `--vpc-egress all-traffic` on the job and Private Google Access on `lingolinq-subnet`; no secrets or database connection |
 | `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below |
 | `lingolinq-prod-pg` | Cloud SQL PostgreSQL | private-IP only |
 | `lingolinq-prod-redis` | Memorystore Redis | TLS; app connects with `rediss://` |
@@ -152,8 +154,8 @@ that runs the staging image. Resources carry a `-staging` or `-dev` suffix. Cons
 `.github/workflows/deploy-cloudrun.yml` runs on push to `main`, `staging`, and
 `develop`. A push to `main` creates a production deployment that proceeds once a
 reviewer approves it in the `production` GitHub environment. Order: migrate Job, then a
-new web revision with no traffic, two consecutive health probes on its tagged URL,
-traffic pinned to that revision by name, then the worker pool is replaced. Rollback is a
+new web revision with no traffic, two consecutive health probes on its tagged URL (sent by
+the `lingolinq-probe` job from inside the VPC), traffic pinned to that revision by name, then the worker pool is replaced. Rollback is a
 `gcloud run services update-traffic ... --to-revisions <name>=100` (see the PR
 template); it never rolls the schema back, which is why migrations are expand-contract.
 
