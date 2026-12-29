@@ -14,9 +14,7 @@ No unresolved product choice. Formal review of this revision remains separate fr
 
 ## Legacy named removal
 
-CONFIRMED in app/frontend/app/components/supervision-settings.js:131-138 and app/services/supervisor_key_processor.rb:104-112 on the first integration. Removal can name a pending organization as well as an established one. A synthetic manager who could edit the account through another school successfully declined the named invitation. The original check on the bare command in app/controllers/api/users_controller.rb:206-214 missed it.
-
-Use the same account-only check for named pending replies. Applying that check indiscriminately would change existing controls for accepted connections. Test the manager refusal and the account's own named reply. Removing the named check must reintroduce the failure.
+CONFIRMED in app/frontend/app/components/supervision-settings.js:131-138 and app/services/supervisor_key_processor.rb:104-112: a removal can name a pending organization as well as an established one. A named reply to a pending invitation now takes the same account-only check as the bare command (app/controllers/api/users_controller.rb:206-218). Accepted connections keep their existing controls. Specs cover a manager's refusal and the account's own named reply, and removing the named check makes the refusal example fail.
 
 ## Verification on d44f3e39e
 
@@ -48,3 +46,18 @@ The PR description records full results, baseline differences and remaining revi
   `approve-org`, `License.create`, `respond_to_organization`, `seat_offer` or `add_extras_to_user`,
   plus `gift_purchase_spec`: 4143 examples, 0 failures, 22 pending.
 - The adversarial pass has not been re-run on d44f3e39e; that is the responsible developer's call.
+
+## Adversary review round 2 and the supervisor extras fix (2026-12-29)
+
+- `/adversary-review` round 2 on `REVIEWED=range origin/develop (f0bf7d05b7c6e1615b9d014d8d3af4480cc07a4b) ... origin/fix/scot-org-seat-claim-approval-2cae0054 (5e6ebd6232f4ce8f6764b7ec4151a1d048a43aea)`:
+  ship with follow-ups, nothing to fix before merge. Its focused run: 79 examples, 0 failures.
+- Its Medium item, CONFIRMED: d44f3e39e made `add_extras_to_user` accept only non-pending links,
+  where develop accepted any linked account (`attached_users('all')`). A school adding an existing
+  account as a supervisor with premium symbols (`add_supervisor-plus_extras`) got "user not attached
+  to org", and supervisor invitations store no offer to apply later. Fix: a pending `org_supervisor`
+  link counts again; a pending student still gets extras only on acceptance. Red specs in
+  `spec/models/organization_supervisor_extras_spec.rb`: 1 failure before, 0 after, 1 again with the
+  old check restored.
+- Its Low items: this file's "Legacy named removal" paragraph is reworded to say what the code now
+  does; the Approve and Decline buttons shown to supervisors also appear on the user index and
+  boards pages (same follow-up as the subscription page).
