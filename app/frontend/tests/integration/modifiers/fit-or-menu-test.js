@@ -16,6 +16,10 @@ module('Integration | Modifier | fit-or-menu', function(hooks) {
     this.page = document.getElementById('ember-testing');
     this.pageTransform = this.page.style.transform;
     this.page.style.transform = 'none';
+    // `left` comes from a stylesheet, as in the app: the modifier owns the inline one.
+    this.sheet = document.createElement('style');
+    this.sheet.textContent = '#bar .la-topbar-nav { left: 50%; margin: 0; }';
+    document.head.appendChild(this.sheet);
     this.size = function(bar, links, logo, buttons) {
       this.setProperties({
         bar: htmlSafe('position: relative; display: flex; width: ' + bar + 'px; height: 60px'),
@@ -25,13 +29,14 @@ module('Integration | Modifier | fit-or-menu', function(hooks) {
       });
     };
     this.draw = async function() {
-      await render(hbs`<style>#bar .la-topbar-nav { left: 50%; margin: 0; }</style><div id="bar" style={{this.bar}}><span class="app-navbar__nav-header"><img alt="" style={{this.logo}}></span><div class="la-topbar-nav" style={{this.links}} {{fit-or-menu}}></div><div class="la-topbar-right" style={{this.buttons}}></div></div>`);
+      await render(hbs`<div id="bar" style={{this.bar}}><span class="app-navbar__nav-header"><img alt="" style={{this.logo}}></span><div class="la-topbar-nav" style={{this.links}} {{fit-or-menu}}></div><div class="la-topbar-right" style={{this.buttons}}></div></div>`);
       return this.element.querySelector('#bar');
     };
   });
 
   hooks.afterEach(function() {
     this.page.style.transform = this.pageTransform;
+    this.sheet.remove();
   });
 
   test('marked when the links are wider than the space, cleared when there is room', async function(assert) {
