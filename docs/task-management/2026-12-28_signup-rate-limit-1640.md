@@ -142,3 +142,72 @@ same moment. The pages then show a generic error because the 429 status is never
   but answer the same for a wrong password and a non-pending account
   (`app/controllers/api/users_controller.rb:956-961`), so they reveal a password only for accounts waiting on
   parent consent.
+
+## Part 2: lockout after 4 wrong passwords, and a per-account sign-in limit (Traci, 2026-12-28)
+
+### Decisions (Traci)
+
+- After 4 wrong passwords an account is locked; the lock lasts until the password is reset.
+- Counted per account per network address: only the address that made the wrong tries is locked out.
+- Keep a per-account sign-in rate limit (5 per 3 s per user name) alongside it.
+- Show the person an appropriate message.
+
+### Fact sheet
+
+- (a) Where a password is checked. CONFIRMED, `git grep valid_password?` over `app lib`:
+  - `session_controller.rb:545` `/token` password grant (the sign-in page; also `/oauth2/token`).
+  - `session_controller.rb:104` OAuth authorize form (`/oauth2/token/login`).
+  - `session_controller.rb:583` renamed user name (`OldKey`): answers "User name was changed" when the
+    password is right, so it is a password check too.
+  - `session_controller.rb:926` Google sign-in link to an existing account.
+  - `users_controller.rb:957`, `:1002` COPPA resend and parent-email endpoints.
+  - `users_controller.rb:1312` `transfer_eval` (signed-in caller checks another account's password).
+  - Not counted: `user.rb:108` (`find_for_login` picks among accounts sharing an email by password; the
+    caller's own check follows) and `user.rb:3571` (password change while signed in, needs an edit session).
+- (b) Shapes of the lock state, one writer each: no wrong tries; 1 to 3 wrong tries from this address
+  (counter, expires 24 h after the last wrong try); locked (4th wrong try; kept until the password changes).
+  A right password before the 4th wrong try clears the counter.
+- (c) No lockout exists today: no `lock`, `attempt` or `bad_password` state in `user.rb`,
+  `passwords.rb` or `session_controller.rb` (grep). 2FA codes have their own per-device lockout
+  (`device.rb:126-130`, per the review).
+
+### Proposal
+
+- `lib/password_attempts.rb`, one entry point used by every site above:
+  `PasswordAttempts.check(user, password, client_key)` returns `:ok`, `:wrong` (with tries left) or `:locked`.
+  - Locked is checked BEFORE the password, so a right password on a locked address is still refused.
+  - Redis keys: `password_attempts:<user id>:<password fingerprint>:<address hmac>`.
+    - The fingerprint is a short hash of the stored password hash, so any password change (reset, a
+      supporter setting it, the user changing it) unlocks every address with no cleanup hook in the
+      password code.
+    - The address is an HMAC with `secret_key_base`, so no network address is stored.
+  - The lock key gets a long TTL (400 days) instead of none, so stale keys cannot pile up forever.
+  - Unknown user names are counted too (keyed by the normalized name), so a lock message does not reveal
+    whether an account exists.
+- Per-account limit: a `sign_in_account` Rack::Attack throttle on `/token` and `/oauth2/token`, keyed by
+  the normalized `username` param, 5 per 3 s.
+- Responses: `/token` answers `400 {error: 'account_locked', password_locked: true}` when locked, and adds
+  `attempts_left` to the existing "Invalid authentication attempt" answer once one try is left. The other
+  sites answer their existing error, or the locked error where they have a JSON body.
+- Messages (new i18n keys):
+  - Locked: "Too many wrong passwords. Sign-in for this account is locked on this network. Reset the
+    password to sign in again, or ask a supporter or administrator to reset it."
+  - One try left: "Invalid user name or password. One more wrong password will lock this account on this
+    network."
+
+### Candidates considered
+
+- Lock per account anywhere: rejected by Traci (anyone could lock an AAC user out).
+- Store the lock on the user record: rejected; it would store per-address state in the database, and every
+  password change would need a hook to clear it. The fingerprint in the key does that for free.
+- Time-limited lock: rejected by Traci in favour of "until reset".
+
+### Risks and open questions
+
+- Redis eviction: if Memorystore evicts keys with a TTL under memory pressure, a lock is lost (fails open).
+  Not checked yet: the instance's `maxmemory-policy`.
+- A user who forgets their password and has no email, from one address, needs a supporter or admin to
+  reset it. Accepted by Traci's choice.
+- Shared classroom address: 4 wrong tries by one student lock that account for the whole classroom
+  address, until reset.
+- Feature flag: a lockout is new user-facing behaviour. Ask Traci whether it ships behind a flag.
