@@ -152,3 +152,8 @@ part 1 only. Traci's decisions for part 2: lock until reset; counted per account
 per-account limit (5 per 3 s, any address) and accept that a remote client can hold one account
 rate-limited; shared-email logins where the right password matches 2+ accounts count nothing and keep
 today's message; unlock clears the wrong-try counts and is audited; no feature flag.
+- 2026-12-28: frontend QUnit (filter `/rate.limited|authenticate/`): 15 of 15 pass. ESLint gate: the added
+  lines moved five grandfathered `ember/no-runloop` rows (login-form +2, session.js +5, session-test +22;
+  same rule, column, message); Traci approved updating those five line numbers by hand (Rule 14). The 18
+  `lingolinq/no-orphaned-action` warnings the gate still reports locally are in untouched files: the rule
+  reads the main checkout's templates from a worktree.
