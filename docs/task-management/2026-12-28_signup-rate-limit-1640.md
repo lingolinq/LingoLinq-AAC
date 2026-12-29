@@ -46,10 +46,11 @@ second browser on the same machine, or a classroom behind one address all add to
   result}` (`:423-427`, `fakeXHR` at `:148-164`). Ember Data's `saveRecord` rethrows the same object
   (`@ember-data/legacy-compat` `index.js` `saveRecord` catch).
 - CONFIRMED the sign-in page also shows its generic "There was an unexpected problem logging in" for a 429:
-  `services/session.js:199-200` rejects with `xhr.responseJSON`, which the wrapper filled with
-  `{error: 'unknown error ' + result}` (`utils/extras.js:419`), and `components/login-form.js:1205-1230`
-  matches none of its cases. (My earlier statement in chat that sign-in already had a 429 message was wrong:
-  the 429 handling at `login-form.js:1301` is the COPPA email resend.)
+  `persistence.ajax` passes no error callback, so the wrapper never fills `responseJSON`
+  (`utils/extras.js:418-419`, `services/persistence.js:3854`; corrected after the first review), and
+  `services/session.js:199-200` rejects with the response text, the string `"Retry later\n"`, which
+  `components/login-form.js:1205-1230` matches none of its cases for. (My earlier statement in chat that sign-in
+  already had a 429 message was wrong: the 429 handling at `login-form.js:1301` is the COPPA email resend.)
 - CONFIRMED the forgot-password page already has a throttled message (`controllers/forgot_password.js:19-20`,
   key `request_throttled`, translated in every locale), but detects it by `xhr.result == "Too Many Requests"`,
   the status TEXT. Production answers browsers over HTTP/2 (`curl -w %{http_version}` = 2), and HTTP/2 has no
