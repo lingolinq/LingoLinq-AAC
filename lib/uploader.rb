@@ -1029,11 +1029,12 @@ module Uploader
     import_bundle_remote_path(user_global_id, url).present?
   end
 
-  # The upload keys Api::BoardsController#import and Api::SoundsController#import hand out when
-  # called without a url (imports/{boards,sounds}/{global_id}/upload-{nonce}.{ext}).
-  IMPORT_UPLOAD_EXTENSIONS = { boards: 'obf|obz', sounds: 'zip' }.freeze
+  # The upload keys Api::BoardsController#import, Api::SoundsController#import and
+  # Api::LogsController#import hand out when called without a url
+  # (imports/{boards,sounds,logs}/{global_id}/upload-{nonce}.{ext}).
+  IMPORT_UPLOAD_EXTENSIONS = { boards: 'obf|obz', sounds: 'zip', logs: 'txt' }.freeze
 
-  # True only for an https URL naming this user's own board or sound import upload.
+  # True only for an https URL naming this user's own board, sound or log import upload.
   def self.valid_import_upload_url?(url, user_global_id, kind)
     exts = IMPORT_UPLOAD_EXTENSIONS[kind]
     return false unless exts && user_global_id.present? && url.to_s.start_with?('https://')

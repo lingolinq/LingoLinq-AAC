@@ -310,6 +310,11 @@ describe ImportGuard do
       expect(ImportGuard.guarded?('Board', 'export')).to eq(false)
     end
 
+    it "lists the log import as guarded" do
+      expect(ImportGuard.guarded?('Exporter', 'process_log')).to eq(true)
+      expect(ImportGuard.guarded?('Exporter', 'export_user')).to eq(false)
+    end
+
     it "runs an import inside the guard when armed" do
       allow(ImportGuard).to receive(:armed?).and_return(true)
       progress = Progress.create(settings: { 'class' => 'Board', 'method' => 'import', 'arguments' => ['1_1', 'https://example.com/a.obz'] })

@@ -10,7 +10,8 @@
 #   buttons, images and sounds it lists;
 # - the boards, buttons, images and sounds of the whole import are counted, which bounds the
 #   records the import creates afterwards (one picture or sound per referencing button,
-#   Converters::LingoLinq.from_external).
+#   Converters::LingoLinq.from_external), and the picture and sound data those records store is
+#   counted before each record is made.
 # A breach raises Progress::ProgressError, so the import ends as an errored progress.
 #
 # The declared size bounds the read: rubyzip >= 3.9 refuses to return more data than an entry's
@@ -34,6 +35,10 @@ module ImportLimits
   MAX_BOARDS = 1_000
   MAX_IMPORT_BUTTONS = 50_000
   MAX_IMPORT_ITEMS = 50_000
+  # Picture and sound data the import stores, counted per record it makes: a set makes one record
+  # per board that uses an item, each keeping the item's data. The largest public example set stores
+  # about 104 MB (task log, 2026-12-29).
+  MAX_STORED_MEDIA_BYTES = 300 * 1024 * 1024
 
   KEY = :lingolinq_import_limits
   JSON_ENTRY = /\.(obf|json)\z/i
@@ -41,7 +46,7 @@ module ImportLimits
   def self.during_import
     return yield if active?
 
-    Thread.current[KEY] = { read_bytes: 0, json_bytes: 0, board_bytes: 0, boards: 0, buttons: 0, images: 0, sounds: 0 }
+    Thread.current[KEY] = { read_bytes: 0, json_bytes: 0, board_bytes: 0, boards: 0, buttons: 0, images: 0, sounds: 0, stored_media_bytes: 0 }
     begin
       yield
     ensure
@@ -116,6 +121,16 @@ module ImportLimits
       state[key.to_sym] += count
       refuse!("the import has too many #{key}") if state[key.to_sym] > total_cap
     end
+  end
+
+  # Picture or sound data about to be stored in a new record (Converters::LingoLinq.from_external);
+  # only data: URIs are stored, anything else is a link.
+  def self.charge_stored_media!(value)
+    return unless active? && value.is_a?(String) && value.start_with?('data:')
+
+    state = Thread.current[KEY]
+    state[:stored_media_bytes] += value.bytesize
+    refuse!("the import's pictures and sounds are too large to store") if state[:stored_media_bytes] > MAX_STORED_MEDIA_BYTES
   end
 
   # Prepended onto OBF::Utils::Zipper: obf's import reads entries only through these two.

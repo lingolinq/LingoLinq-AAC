@@ -3,8 +3,8 @@ require 'tmpdir'
 
 # Ceilings on one board or sound import job, whatever it spends its memory or time on.
 #
-# Progress.perform_action runs a board or sound import (Board.import, Board.import_json_bundle,
-# ButtonSound.import_for) inside `watch`, but only in the Resque child that runs the job: the
+# Progress.perform_action runs a board, sound or log import (Board.import, Board.import_json_bundle,
+# ButtonSound.import_for, Exporter.process_log) inside `watch`, but only in the Resque child that runs the job: the
 # worker forks one per job (FORK_PER_JOB is not set, resque worker.rb:829-831), and the after_fork
 # hook in lib/tasks/resque.rake arms the guard there (resque runs it only when it forked,
 # worker.rb:343-345). A console, a runner or an inline call runs the import unguarded, because
@@ -35,7 +35,7 @@ module ImportGuard
   STALE_DIR_SECONDS = MAX_SECONDS * 2
   DIR_PREFIX = 'import-guard-'.freeze
 
-  GUARDED = { 'Board' => %w[import import_json_bundle], 'ButtonSound' => %w[import_for] }.freeze
+  GUARDED = { 'Board' => %w[import import_json_bundle], 'ButtonSound' => %w[import_for], 'Exporter' => %w[process_log] }.freeze
 
   MESSAGES = {
     memory: "the import used too much memory and was stopped",

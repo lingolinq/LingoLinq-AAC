@@ -290,6 +290,54 @@ describe ImportLimits do
     end
   end
 
+  # An OBZ whose root board links to `count` boards; every board has one button using the same
+  # picture file, so the import makes one picture record per board.
+  def obz_sharing_one_picture(dir, picture_bytes, count)
+    image = { 'id' => 'pic', 'path' => 'images/pic.png', 'content_type' => 'image/png', 'width' => 10, 'height' => 10 }
+    paths = {}
+    entries = [['images/pic.png', 'x' * picture_bytes]]
+    (1..count).each do |i|
+      board = OBF::Utils.obf_shell
+      board['id'] = i.to_s
+      board['name'] = "Test Board #{i}"
+      board['images'] = [image]
+      board['buttons'] = [{ 'id' => "b#{i}", 'label' => "b#{i}", 'image_id' => 'pic' }]
+      board['buttons'] += (2..count).map { |j| { 'id' => "go#{j}", 'label' => "go#{j}", 'load_board' => { 'id' => j.to_s, 'path' => "boards/#{j}.obf" } } } if i == 1
+      board['grid'] = { 'rows' => 1, 'columns' => board['buttons'].length, 'order' => [board['buttons'].map { |b| b['id'] }] }
+      paths[i.to_s] = "boards/#{i}.obf"
+      entries << ["boards/#{i}.obf", board.to_json]
+    end
+    manifest = { 'format' => 'open-board-0.1', 'root' => 'boards/1.obf', 'paths' => { 'boards' => paths } }
+    write_zip(dir, 'set.obz', [['manifest.json', manifest.to_json]] + entries)
+  end
+
+  describe "stored pictures and sounds" do
+    before(:each) { allow_any_instance_of(ButtonImage).to receive(:upload_to_remote).and_return(true) }
+
+    it "refuses an import whose picture data, counted per record made, passes the stored budget" do
+      stub_const('ImportLimits::MAX_STORED_MEDIA_BYTES', 10_000)
+      user = User.create
+      path = obz_sharing_one_picture(@dir, 3_000, 4)
+      expect(SafeHttp).to receive(:get).and_return(obz_response(path))
+      images_before = ButtonImage.count
+      expect {
+        Converters::Utils.remote_to_boards(user, 'https://example.com/set.obz')
+      }.to raise_error(Progress::ProgressError, "the import's pictures and sounds are too large to store")
+      expect(ButtonImage.count - images_before).to be < 4
+    end
+
+    it "imports the same set under a budget it fits" do
+      stub_const('ImportLimits::MAX_STORED_MEDIA_BYTES', 100_000)
+      user = User.create
+      path = obz_sharing_one_picture(@dir, 3_000, 4)
+      expect(SafeHttp).to receive(:get).and_return(obz_response(path))
+      images_before = ButtonImage.count
+      boards = Converters::Utils.remote_to_boards(user, 'https://example.com/set.obz')
+      expect(boards.length).to eq(4)
+      expect(ButtonImage.count - images_before).to eq(4)
+    end
+  end
+
   describe "sound import" do
     it "stops a zip declaring more entries than the cap" do
       stub_const('ImportLimits::MAX_ENTRIES', 10)

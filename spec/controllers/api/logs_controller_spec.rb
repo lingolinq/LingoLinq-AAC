@@ -1137,6 +1137,32 @@ describe Api::LogsController, :type => :controller do
       expect(json['remote_upload']).to_not eq(nil)
     end
     
+    it "refuses a log import URL that is not the user's own log upload" do
+      token_user
+      [
+        { :url => 'https://example.com/big.obl' },
+        { :url => 'http://example.com/big.obl' },
+        { :content => 'https://example.com/big.obl' },
+        { :content => "line one\nhttps://example.com/big.obl" }
+      ].each do |extra|
+        expect {
+          post 'import', params: { :user_id => @user.global_id, :type => 'obl' }.merge(extra)
+        }.not_to change(Progress, :count)
+        expect(response.status).to eq(400), extra.inspect
+        expect(JSON.parse(response.body)['error']).to eq('invalid import URL')
+      end
+    end
+
+    it "schedules the user's own log upload URL" do
+      token_user
+      url = "https://#{ENV['UPLOADS_S3_BUCKET']}.s3.amazonaws.com/imports/logs/#{@user.global_id}/upload-abc123.txt"
+      post 'import', params: {:user_id => @user.global_id, :type => 'obl', :url => url}
+      expect(response).to be_successful
+      progress = Progress.find_by_global_id(JSON.parse(response.body)['progress']['id'])
+      expect(progress.settings['method']).to eq('process_log')
+      expect(progress.settings['arguments'][0]).to eq(url)
+    end
+
     it "should process the data" do
       token_user
       post 'import', params: {:user_id => @user.global_id, :type => 'lam', :url => "some content"}

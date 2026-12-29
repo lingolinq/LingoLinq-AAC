@@ -538,6 +538,19 @@ describe Uploader do
         expect(Uploader.valid_import_upload_url?("#{host}/imports/boards/#{gid}/upload-abc123.obz", nil, :boards)).to eq(false)
       end
     end
+
+    it "accepts only this user's own log import upload" do
+      bucket = 'lingolinq-dev-uploads'
+      gid = '1_42'
+      host = "https://#{bucket}.s3.amazonaws.com"
+      with_upload_env(bucket, nil) do
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/logs/#{gid}/upload-abc123.txt", gid, :logs)).to eq(true)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/logs/1_4/upload-abc123.txt", gid, :logs)).to eq(false)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/logs/#{gid}/upload-abc123.obz", gid, :logs)).to eq(false)
+        expect(Uploader.valid_import_upload_url?("#{host}/imports/boards/#{gid}/upload-abc123.txt", gid, :logs)).to eq(false)
+        expect(Uploader.valid_import_upload_url?("https://evil.com/imports/logs/#{gid}/upload-abc123.txt", gid, :logs)).to eq(false)
+      end
+    end
   end
 
   describe "valid_import_bundle_url?" do

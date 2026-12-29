@@ -415,9 +415,11 @@ module Converters::LingoLinq
             record.save
           end
         elsif item['data']
+          ImportLimits.charge_stored_media!(item['data'])
           record = klass.create(:user => opts['user'])
           item['ref_url'] = item['data']
         elsif item['url']
+          ImportLimits.charge_stored_media!(item['ext_lingolinq_unskinned_url'] || item['url'])
           record = klass.create(:user => opts['user'])
           item['ref_url'] = item['ext_lingolinq_unskinned_url'] || item['url']
         end
