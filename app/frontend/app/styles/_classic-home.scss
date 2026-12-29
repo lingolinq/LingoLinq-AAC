@@ -4048,8 +4048,15 @@ $ch-comm-tile-basis: 104px;
   // range already resolves to one column at every width, so stating it unconditionally
   // changes nothing there and removes the coupling between a rail state and a grid in the
   // other half of the page.
+  //
+  // `minmax(0, 1fr)`, NOT a bare `1fr` (2026-12-29), the same track the two-column base uses.
+  // A bare `1fr` has an `auto` minimum, so the column refused to shrink below the card's
+  // min-content width -- and the name is `white-space: nowrap`, so a long username set that
+  // width. On a 320px or 360px phone the track came out ~353px in a 276px panel: the card ran
+  // off the right edge and cut the name and the action row instead of ellipsising the name.
+  // A zero minimum lets the track fit the panel, and the name's own ellipsis does the rest.
   .ch-comms {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   // Rail rows tighten from 10px to 8px here. padding-top/bottom rather than the
@@ -4264,7 +4271,7 @@ $ch-comm-tile-basis: 104px;
   // carries down to the narrowest phone, so the stacked rail starts where the side rail did.
   .ch-page { flex-direction: column; }
   .ch-rail, .ch-panel { max-width: none; width: 100%; }
-  .ch-comms { grid-template-columns: 1fr; }
+  .ch-comms { grid-template-columns: minmax(0, 1fr); } // zero minimum: see the 1024px block
 
   // The onboarding callout keeps the three-row shape set in the 1024px block above; only its
   // padding tightens here. The single-column stack and full-width CTA that used to live here
