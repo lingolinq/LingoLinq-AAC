@@ -44795,6 +44795,18 @@ a.md-goal-nav-action:hover,
   padding-left: 20px;
   padding-right: 20px;
 }
+/* A setting sits 12pt inside its card on a phone (2026-12-28, requested with the account pages'
+   narrower phone gutters in _classic-home.scss): the row's padding is the whole inset, since
+   `.form-horizontal .form-group`'s -15px margin and the column's 15px padding cancel.
+   The card's header steps in with it (2026-12-29), so its collapse button starts on the same line
+   as the settings below: at 20px against their 12 it sat 8px further in on every card. */
+@media (max-width: 767px) {
+  .md-pref-box__header,
+  .md-pref-box .form-group {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
 .md-pref-box__header + .form-group,
 .md-pref-box__header + span + .form-group,
 .md-pref-box > .form-group:nth-of-type(1) {
@@ -45102,8 +45114,18 @@ a.md-goal-nav-action:hover,
 
 @media (max-width: 640px) {
   .md-edit-profile__form {
-    padding: 20px 18px;
+    /* No side padding (2026-12-28): the form is no longer a card (its base rule above takes the card
+       look away), so these 18px only pushed its cards in from the account pages' 8px phone gutter
+       (_classic-home.scss). Top and bottom kept. */
+    padding: 20px 0;
     border-radius: 16px;
+  }
+  /* Each label on its own line above its field, as on General Preferences. The row wraps by width
+     (label 180px + 16px gap + field min 200px, above), and these phone cards are now wide enough
+     for both on one line, which left 200px fields beside right-aligned labels. */
+  .md-edit-profile__form .form-group > .control-label {
+    flex-basis: 100%;
+    text-align: left;
   }
   .md-edit-profile__form .control-label {
     font-size: 14px;
