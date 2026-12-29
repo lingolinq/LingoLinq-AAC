@@ -12,7 +12,7 @@ are full width on phones, so there the label ran past the button instead.
 ## Change
 
 `white-space: normal` in the two rules that already style these buttons (`app/frontend/app/styles/app.scss`): `.pricing-card .cta`,
-and the phone rule for `.la-cta-buttons .la-btn` (also centred). `.la-btn` itself is unchanged: other places, such as the header, use it.
+and the phone rule for `.la-cta-buttons .la-btn` (also centred). `.la-btn` itself is unchanged: 20 template files use it.
 
 ## Checked
 
