@@ -7,7 +7,7 @@ import SetupRoute from 'frontend/routes/setup';
 //
 // The setup PAGES themselves are deliberately still on disk (controllers/setup.js,
 // templates/setup.hbs, app/components/setup/**) — only the access points are closed,
-// so the flow can be revived later. This test covers the guard, not a deletion.
+// and the pages are kept for reference only, not to be revived. This test covers the guard.
 //
 // Deliberately a UNIT test of `beforeModel` rather than an acceptance test: stubbing
 // the one thing the guard actually touches (appState.return_to_index) tests the real
