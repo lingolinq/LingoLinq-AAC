@@ -124,3 +124,21 @@ same moment. The pages then show a generic error because the 429 status is never
 
 - 2026-12-28: fact sheet and proposal written; proposal goes to `/adversary-review` before code (the
   limiter guards sign-in).
+- 2026-12-28: adversary review of the proposal: sound, three conditions (guard `isRateLimited` against
+  errors without `fakeXHR`; the sign-in 429 actually rejects with the string `"Retry later\n"`, because
+  `persistence.ajax` passes no error callback, so `responseJSON` is never filled (`utils/extras.js:418-419`,
+  `services/persistence.js:3854`), which corrects fact (c); strengthen the specs). Specs strengthened (protected count
+  asserted; `/token` and `/oauth2/token` share a counter); falsified against develop's limiter and a
+  per-path-counter mutant, both caught.
+- 2026-12-28: Traci decided the sign-in limit (`TOKEN_CUTOFF`) is 50 per 3 s per address, for schools
+  behind one address. Sign-up and the other strict paths stay at 10.
+  - Seen while checking: no per-account lockout after wrong passwords was found, and Cloud Armor rule 2000
+    is in preview, so the per-address limit is the main guard against password guessing.
+  - The shared strict counter means 11 or more sign-ins in one window also refuse a sign-up or reset from
+    that address for the rest of that window.
+- Follow-ups found by the review, verified: `POST /api/v1/users.xml` reaches `users#create` (`(.:format)`
+  route) but the sign-up pattern matches only no suffix or `.json`, so it gets the 150 limit;
+  `resend_parental_consent` and `submit_parental_consent_email` check a password outside the strict limit,
+  but answer the same for a wrong password and a non-pending account
+  (`app/controllers/api/users_controller.rb:956-961`), so they reveal a password only for accounts waiting on
+  parent consent.

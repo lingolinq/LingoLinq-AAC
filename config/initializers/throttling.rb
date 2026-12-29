@@ -3,7 +3,7 @@ require 'rack/attack'
 module Throttling
   NORMAL_CUTOFF = 150
   # Relax limits in development to avoid 429 during login testing; test env keeps strict limits for specs
-  TOKEN_CUTOFF = Rails.env.development? ? 200 : 20
+  TOKEN_CUTOFF = Rails.env.development? ? 200 : 50
   PROTECTED_CUTOFF = Rails.env.development? ? 100 : 10
 
   # Paths that get the stricter PROTECTED_CUTOFF rate limit. Each entry is an
