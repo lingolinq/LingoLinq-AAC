@@ -124,8 +124,9 @@ module('Integration | Component | user-select status rows', function(hooks) {
     assert.strictEqual(toggle_description(), null);
   });
 
-  // The status rows keep the menu's size: at least the 14px AAC floor (the shared empty-row rule was 13px).
-  test('the status row text is at least 14px', async function(assert) {
+  // The status rows keep the menu's own size and upright text, not the shared empty-row style (14px italic); never below
+  // the 14px AAC floor.
+  test('the status row text is the menu\'s size, upright, and at least 14px', async function(assert) {
     stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
     var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
     this.owner.unregister('service:app-state');
@@ -133,7 +134,11 @@ module('Integration | Component | user-select status rows', function(hooks) {
     this.set('pick', function() {});
     await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
     var row = status_row('Loading Users');
-    var px = row ? parseFloat(window.getComputedStyle(row).fontSize) : null;
-    assert.true((px || 0) >= 14, `got ${px}px`);
+    var menu = document.querySelector('.dropdown-menu');
+    var style = row ? window.getComputedStyle(row) : null;
+    var got = style ? { size: style.fontSize, style: style.fontStyle } : null;
+    var menu_size = menu ? window.getComputedStyle(menu).fontSize : null;
+    assert.deepEqual(got, { size: menu_size, style: 'normal' }, 'the menu\'s size, upright');
+    assert.true(parseFloat(menu_size || '0') >= 14, `menu text is ${menu_size}`);
   });
 });

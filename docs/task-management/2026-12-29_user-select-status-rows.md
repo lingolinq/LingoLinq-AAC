@@ -66,3 +66,8 @@ Fix the two rows. Traci approved rewriting the three tests that found them as `<
     (about 180 call sites, needs its own decision).
 - Lessons: `learnings-archive/2026-12/2026-12-29_plain-text-dropdown-rows-need-a-described-toggle.md` and
   `2026-12-29_communicator-test-account-picks-me.md`.
+- Final adversarial pass (c63436e43): ship. Its Low finding: the status-row size test only checked `>= 14`, so the
+  shared italic style could come back unnoticed. With Traci's OK the test now asserts the menu's size and upright
+  text: 8/8 in normal and `timingStrict=1` runs; the mutant `dropdown-empty` back on the loading row fails only it.
+  Its "104/103" count was a miscount: recounted, 114 at develop with template comments stripped (115 with them),
+  113 at head. Lessons fixed: one repo-root citation each; the role count is the branch's.
