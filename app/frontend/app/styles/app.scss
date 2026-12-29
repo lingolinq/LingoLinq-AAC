@@ -24331,7 +24331,19 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
     font-weight: 600;
     text-decoration: none;
     text-align: center;
+    white-space: normal; /* .la-btn is nowrap; a long translated label would set the card's width */
     transition: opacity 0.15s ease;
+
+    /* Stacked cards: at 200% text size one long word can be wider than the card */
+    @media (max-width: $aac-breakpoint-md) {
+      overflow-wrap: anywhere;
+    }
+
+    /* Three narrow columns: leave room for a long single word (German) */
+    @media (min-width: #{$aac-breakpoint-lg + 1px}) and (max-width: 1100px) {
+      padding-left: $aac-spacing-16;
+      padding-right: $aac-spacing-16;
+    }
 
     &:hover {
       opacity: 0.9;
@@ -27617,6 +27629,17 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   &.la-btn--full { width: 100%; }
 }
 
+// .la-btn is nowrap; long translated labels ran past the button or the screen
+.la-hero-actions,
+.la-pricing-cloud-extras-cta,
+.la-pricing-actions,
+.la-cta-buttons {
+  .la-btn {
+    white-space: normal;
+    text-align: center;
+  }
+}
+
 .la-btn:focus-visible {
   @include focus-ring($color: $brand-verdigris);
 }
@@ -29257,6 +29280,8 @@ body.md-ds-active .app-navbar__beta-feedback-link {
   letter-spacing: 0.02em;
   border-radius: 999px;
   text-transform: none;
+  white-space: normal; /* .la-btn is nowrap; a long translated label ran out of the card */
+  text-align: center;
 }
 
 #about-hero .la-about-hero-actions .la-btn--primary {
