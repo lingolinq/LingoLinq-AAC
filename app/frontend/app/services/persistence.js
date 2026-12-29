@@ -17,7 +17,7 @@ import i18n from '../utils/i18n';
 import contentGrabbers from '../utils/content_grabbers';
 import Utils from '../utils/misc';
 import modal from '../utils/modal';
-import capabilities from '../utils/capabilities';
+import capabilities from '../utils/capabilities'; import encode_ios_file_link from '../utils/ios_file_link';
 import rewriteBrokenSymbolUrl from '../utils/symbol-url';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
@@ -435,8 +435,8 @@ var persistence = Service.extend({
             // URLs are stored unecoded, so they need to be encoded
             // before being used, and consistently encoded at least
             // on iOS or they won't be properly double-escaped
-            // if the original filename had escaped characters
-            record.raw.local_url = encodeURI(record.raw.local_url);
+            // if the original filename had escaped characters (not a Capacitor link: utils/ios_file_link.js)
+            record.raw.local_url = encode_ios_file_link(record.raw.local_url);
           }
 
           if(record) {
@@ -1335,8 +1335,8 @@ var persistence = Service.extend({
           if(item.data && item.data.raw && item.data.raw.url && item.data.raw.type && item.data.raw.local_filename) {
             if(capabilities.system == 'iOS' && item.data.raw.local_filename.match(/\%/)) {
               // Only on iOS, if the filename has escaped characters, they
-              // need to be double-escaped in the URL
-              item.data.raw.local_url = encodeURI(item.data.raw.local_url);
+              // need to be double-escaped in the URL (not a Capacitor link: utils/ios_file_link.js)
+              item.data.raw.local_url = encode_ios_file_link(item.data.raw.local_url);
             }
             _this.url_cache[item.data.raw.url] = null;
             _this.url_uncache[item.data.raw.url] = null;
