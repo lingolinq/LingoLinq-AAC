@@ -123,11 +123,13 @@ module ImportLimits
     # Same as obf 0.9.9.3's Zipper#read (lib/obf/utils.rb:428-431), except that the entry is looked
     # up once and by exact name: obf globs the path, and a path comes from the upload (rubyzip globs
     # with FNM_EXTGLOB, so a brace pattern costs time exponential in its length). The app's own
-    # globs (ButtonSound.import_for) call Zipper#glob, which is unchanged.
+    # globs (ButtonSound.import_for) call Zipper#glob, which is unchanged. rubyzip keeps entry names
+    # as binary strings (no Zip.force_entry_names_encoding here) while paths from JSON are UTF-8, so a
+    # non-ASCII name is found by its binary form.
     def read(path)
       return super unless ImportLimits.active?
 
-      entry = (@zipfile.find_entry(path) rescue nil)
+      entry = (@zipfile.find_entry(path) || @zipfile.find_entry(path.to_s.b) rescue nil)
       ImportLimits.charge!(entry)
       entry ? entry.get_input_stream.read : nil
     end
@@ -156,6 +158,9 @@ module ImportLimits
 
       ImportLimits.check_board_json!(obj)
       json = JSON.parse(obj)
+      # Anything else (a JSON string holding a board, an array) would skip the counts here and be
+      # parsed again by obf (lib/obf/utils.rb:304-305).
+      ImportLimits.refuse!("a board inside the import is not a board") unless json.is_a?(Hash)
       ImportLimits.check_board!(json)
       super(json, opts)
     end

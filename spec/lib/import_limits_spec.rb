@@ -169,6 +169,23 @@ describe ImportLimits do
     end
   end
 
+  it "finds an entry whose name has non-ASCII characters by exact name" do
+    path = write_zip(@dir, 'a.obz', [["images/ni\u00f1o.png", 'png-bytes'], ['images/plain.png', 'other']])
+    ImportLimits.during_import do
+      OBF::Utils.load_zip(path) do |zipper|
+        expect(zipper.read("images/ni\u00f1o.png")).to eq('png-bytes')
+        expect(zipper.read('images/plain.png')).to eq('other')
+      end
+    end
+  end
+
+  it "refuses board JSON that does not parse to a board object" do
+    stub_const('ImportLimits::MAX_BOARD_ITEMS', 3)
+    double_encoded = board_json(1, images: 4).to_json
+    expect { ImportLimits.during_import { OBF::Utils.parse_obf(double_encoded) } }.to raise_error(Progress::ProgressError)
+    expect { ImportLimits.during_import { OBF::Utils.parse_obf('[1,2]') } }.to raise_error(Progress::ProgressError)
+  end
+
   def board_json(id, buttons: 0, images: 0, pad: 0)
     board = OBF::Utils.obf_shell
     board['id'] = id.to_s
