@@ -250,8 +250,9 @@ class Progress < ApplicationRecord
     begin
       Progress.as_percent(0, 1.0) do
         run = -> { obj.send(progress.settings['method'], *progress.settings['arguments']) }
-        # Imports run under memory and time ceilings (lib/import_guard.rb).
-        res = ImportGuard.guarded?(progress.settings['class'], progress.settings['method']) ? ImportGuard.watch(progress.id, &run) : run.call
+        # Imports run under memory and time ceilings in a Resque job child (lib/import_guard.rb).
+        guard = ImportGuard.armed? && ImportGuard.guarded?(progress.settings['class'], progress.settings['method'])
+        res = guard ? ImportGuard.watch(progress.id, &run) : run.call
         progress.settings['result'] = res
         progress.finish!
       end
