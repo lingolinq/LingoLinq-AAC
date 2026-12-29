@@ -265,12 +265,20 @@ describe "throttling URLs" do
       expect(response.status).not_to eq(429)
       sign_up
       expect(response.status).not_to eq(429)
+      expect(last_request.env['rack.attack.throttle_data']['protected'][:count]).to eq(1)
     end
 
     it "counts every strict path in one counter per client" do
       (Throttling::PROTECTED_CUTOFF / 2 + 1).times { start_code }
       expect(response.status).not_to eq(429)
       (Throttling::PROTECTED_CUTOFF / 2 + 1).times { sign_up }
+      expect(response.status).to eq(429)
+    end
+
+    it "counts password sign-ins at /token and /oauth2/token in the same counter" do
+      (Throttling::PROTECTED_CUTOFF + 1).times { post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'} }
+      expect(response.status).not_to eq(429)
+      post "/oauth2/token", {}, {'REMOTE_ADDR' => '1.2.3.4'}
       expect(response.status).to eq(429)
     end
 

@@ -72,18 +72,17 @@ module Throttling
     # Always register throttle rules (specs override cache store to test throttling)
     re = Throttling::PROTECTED_RE
 
-    limit_proc = proc {|req|
-      if req.path.match(/^\/token/)
-        TOKEN_CUTOFF
-      elsif req.path.match(re)
-        PROTECTED_CUTOFF
-      else
-        NORMAL_CUTOFF
-      end
-    }
-    period_proc = proc {|req| req.path.match(re) ? 3.seconds : 3.seconds}
-    Rack::Attack.throttle('general', :limit => limit_proc, :period => period_proc) do |req|
+    # Every request counts toward the general limit, the flood guard for one client.
+    Rack::Attack.throttle('general', :limit => NORMAL_CUTOFF, :period => 3.seconds) do |req|
       Throttling.client_key(req)
+    end
+
+    # The strict paths (sign-in, sign-up, reset and code checks) also have their own counter, shared by all of
+    # them, so a client's other requests do not use up their allowance (#1640). A nil key leaves a request
+    # uncounted (rack-attack 6.8 throttle.rb, discriminator_for).
+    protected_limit = proc {|req| req.path.match(/^\/token/) ? TOKEN_CUTOFF : PROTECTED_CUTOFF }
+    Rack::Attack.throttle('protected', :limit => protected_limit, :period => 3.seconds) do |req|
+      Throttling.client_key(req) if req.path.match(re)
     end
 
     config.middleware.use Rack::Attack
