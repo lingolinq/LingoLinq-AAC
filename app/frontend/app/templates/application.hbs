@@ -529,9 +529,9 @@
                     <span class="wide">{{t "Edit Board" key="edit_board"}}</span><span class="skinny real_skinny glyphicon glyphicon-pencil"></span>
                   </a>
                 {{else if this.board.model.for_sale}}
-                  <a class='btn btn-default not_really_skinny' href="#" {{on "click" (this.ctrlAction "purchase_board")}}>
-                    <span class="wide">{{t "Purchase Board" key="purchase_board"}}</span><span class="skinny real_skinny glyphicon glyphicon-usd"></span>
-                  </a>
+                  {{!-- No button (2026-12-28): "Purchase Board" stood here but never had an action and LingoLinq sells
+                       no boards. A board for sale is not copyable (can_edit_from_speak_mode), so no "Edit Board"
+                       either. templates/purchase-board.hbs is kept. --}}
                 {{else}}
                   {{#unless this.board.model.uncopyable}}
                     <a class='btn btn-default not_really_skinny' href="#" {{on "click" (this.ctrlAction "toggleEditMode")}}>

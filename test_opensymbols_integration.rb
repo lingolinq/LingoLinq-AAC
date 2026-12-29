@@ -43,26 +43,12 @@ begin
     end
   end
   
-  # Mock RedisAccess if not available (token caching will be skipped)
-  unless defined?(RedisAccess)
-    module RedisAccess
-      def self.redis
-        nil
-      end
-      
-      def self.get(key)
-        nil
-      end
-      
-      def self.set(key, value)
-        nil
-      end
-      
-      def self.expire(key, seconds)
-        nil
-      end
-      
-      def self.del(key)
+  # Outside Rails there is no RedisInit; with RedisInit.default nil, OpenSymbols skips its token
+  # cache. redis is required so the cache's Redis::BaseError rescue clauses resolve.
+  require 'redis'
+  unless defined?(RedisInit)
+    module RedisInit
+      def self.default
         nil
       end
     end
