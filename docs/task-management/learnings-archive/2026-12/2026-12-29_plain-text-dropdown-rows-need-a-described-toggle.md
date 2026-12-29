@@ -4,4 +4,4 @@ turning a dead `<a href="#">` status row into plain text (the user picker's "Loa
 `app/frontend/app/components/user-select.hbs`) leaves focus users with no feedback. Point the toggle's `aria-describedby`
 at the row (`{{this.elementId}}-status`): a hidden referenced element still supplies the description. `role="presentation"`
 on an `li` is wrong only under a `ul` that has no role (ARIA in HTML allows only listitem; axe `list` fails it); under a
-`role="menu"`, `tablist` or `listbox` list it is correct and must stay (113 of the app's 114 are of that kind, 2026-12-29).
+`role="menu"`, `tablist` or `listbox` list it is correct and must stay (all 113 left in the app, 2026-12-29).
