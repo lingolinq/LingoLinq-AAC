@@ -1,5 +1,5 @@
 import Component from '@ember/component';
-import { computed } from '@ember/object';
+import { computed, action } from '@ember/object';
 import { inject as service } from '@ember/service';
 import i18n from '../utils/i18n';
 import { pendingUpdates, PENDING_UPDATE_KEYS } from '../utils/pending_updates';
@@ -53,6 +53,21 @@ export default Component.extend({
   }),
   tagName: '',
   appState: service('app-state'),
+
+  /* ONE MENU ON PHONES (2026-12-19). The collapsed dropdown's list, offered to the account rail
+     through app state, which is the one object both components share (they are siblings in
+     templates/application.hbs). The rail decides whether to use it (account-rail.js
+     `pillNavSlot`). Taken back only if it is still this list, so a nav being replaced cannot
+     clear the slot its successor has just offered. */
+  offerAccountSlot: action(function(element, leaving) {
+    var appState = this.get('appState');
+    if(!appState || appState.isDestroyed || appState.isDestroying) { return; }
+    if(element) {
+      appState.set('pillnav_account_slot', element);
+    } else if(appState.get('pillnav_account_slot') === leaving) {
+      appState.set('pillnav_account_slot', null);
+    }
+  }),
 
   /* Label for the COLLAPSED nav's trigger: the page the user is on, not the word "Menu"
      (2026-08-16, requested). A disclosure that names the current location tells the user

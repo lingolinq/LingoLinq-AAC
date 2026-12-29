@@ -124,7 +124,13 @@
     <span class="md-pillnav-dropdown__label">{{this.activeLabel}}</span>
     <svg class="md-pillnav-dropdown__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
   </summary>
-  <ul class="md-pillnav-dropdown__list">
+  {{!-- ONE MENU ON PHONES (2026-12-19, requested). `register-element` offers this list to the
+       account rail (account-rail.js `pillNavSlot`), which appends its rows at the bottom under
+       their own heading while this dropdown is the one on screen, so there is one menu, not two.
+       The heading below names THIS menu's section; it shows only once the account section has
+       joined (the `:has()` rule in app.scss), so a list with one section carries no heading. --}}
+  <ul class="md-pillnav-dropdown__list" {{register-element this.offerAccountSlot}}>
+    <li class="md-pillnav-dropdown__heading md-pillnav-dropdown__heading--main" aria-hidden="true">{{t "Main menu" key="main_menu"}}</li>
     <li><LinkTo @route="user.home" @model={{@userName}} class="md-pillnav-dropdown__option {{if (is-equal this.activeKey "home") "is-active"}}">{{t "Dashboard" key="dashboard"}}</LinkTo></li>
     {{#if this.appState.currentUser.supporter_role}}
       <li><LinkTo @route="caseload" class="md-pillnav-dropdown__option {{if (is-equal this.activeKey "caseload") "is-active"}}">{{t "Caseload" key="caseload_pill"}}</LinkTo></li>

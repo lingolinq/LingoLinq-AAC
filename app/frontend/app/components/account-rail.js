@@ -130,7 +130,9 @@ export default Component.extend({
   stashes: service('stashes'),
 
   /* ON THE HOME PAGE ITSELF, under either of its route names -- not the wider Home section that
-     `activeRow` lights for the pill nav's destinations. Same route reads as `activeRow`. */
+     `activeRow` lights for the pill nav's destinations. Same route reads as `activeRow`. Also
+     hides the phone menu's Home Page row here (account-rail-rows.hbs, requested 2026-12-19), where
+     the menu's own Dashboard option already marks the page. */
   onHomePage: computed('router.currentRouteName', 'app_state.current_route', function() {
     var route = this.get('router.currentRouteName') || this.get('app_state.current_route') || '';
     return HOME_ROUTES.split(' ').indexOf(route) !== -1;
@@ -198,6 +200,20 @@ export default Component.extend({
   narrowScreen: false,
   menuOpen: false,
 
+  /* 640px AND NARROWER: the Dashboard menu (components/user-pill-nav.hbs) is a dropdown too, so
+     the rows join it instead of sitting in a second dropdown under it (2026-12-19, requested:
+     "the two dropdowns are confusing"). 640 is that menu's own swap width (app.scss, the
+     `.md-pillnav-dropdown--primary` block), so the rows join exactly while it is the one shown.
+     Same matchMedia pattern as the two widths above. */
+  phoneScreen: false,
+  /* The element to render the rows into, or null to render the rail as before. The pill nav
+     offers its list through app state (user-pill-nav.js `offerAccountSlot`) wherever it renders;
+     it renders only on the home section's pages, so on every other page this stays null. */
+  pillNavSlot: computed('phoneScreen', 'app_state.pillnav_account_slot', function() {
+    if(!this.get('phoneScreen')) { return null; }
+    return this.get('app_state.pillnav_account_slot') || null;
+  }),
+
   init() {
     this._super(...arguments);
     if(typeof window === 'undefined' || !window.matchMedia) { return; }
@@ -222,6 +238,18 @@ export default Component.extend({
     if(narrow.addEventListener) { narrow.addEventListener('change', this._narrowListener); }
     else if(narrow.addListener) { narrow.addListener(this._narrowListener); }
     this._narrowQuery = narrow;
+
+    var phone = window.matchMedia('(max-width: 640px)');
+    this.set('phoneScreen', !!phone.matches);
+    this._phoneListener = function(event) {
+      if(_this.isDestroyed || _this.isDestroying) { return; }
+      _this.set('phoneScreen', !!event.matches);
+      // Leaving the merged menu must not bring the rail's own dropdown back already open.
+      _this.set('menuOpen', false);
+    };
+    if(phone.addEventListener) { phone.addEventListener('change', this._phoneListener); }
+    else if(phone.addListener) { phone.addListener(this._phoneListener); }
+    this._phoneQuery = phone;
 
     /* THE DROPDOWN CLOSES THE WAYS `details-autoclose` CLOSES A MENU (modifiers/details-autoclose.js):
        choosing something in it, clicking away, or Escape (focus back on the trigger). Capture
@@ -262,6 +290,13 @@ export default Component.extend({
     }
     this._narrowQuery = null;
     this._narrowListener = null;
+    var phone = this._phoneQuery;
+    if(phone && this._phoneListener) {
+      if(phone.removeEventListener) { phone.removeEventListener('change', this._phoneListener); }
+      else if(phone.removeListener) { phone.removeListener(this._phoneListener); }
+    }
+    this._phoneQuery = null;
+    this._phoneListener = null;
     if(typeof document !== 'undefined') {
       if(this._menuOutside) { document.removeEventListener('click', this._menuOutside, true); }
       if(this._menuEscape) { document.removeEventListener('keydown', this._menuEscape); }
