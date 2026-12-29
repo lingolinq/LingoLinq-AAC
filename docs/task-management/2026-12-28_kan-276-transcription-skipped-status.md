@@ -39,8 +39,19 @@ Consulted: `2026-09-18_transcription-parental-consent-gate.md` (it predicted thi
 - **Setting only `untranscribable`.** Polling stops, but "no transcription" still leaves the person guessing.
 - **Sending the cause.** It would disclose organization membership or consent details.
 
+## After review (PR #1674, senior-dev and red-team passes, no Critical, High or valid Medium)
+
+- `index` and `show` now send explicit `false` values: Ember Data keeps an old `true` when a key is missing,
+  so "not available" stayed on an open page after the setting was turned back on.
+- Added specs for one failed attempt, a setting turned back on, and responses with no viewer check. The page
+  test now proves the open page updates by itself.
+
 ## Left as is
 
+- After a setting is turned back on, a skipped recording under two hours old shows "checking..." again on
+  reload, because nothing re-queues it. Do not re-queue automatically: that would send Google audio
+  recorded while the person was opted out.
+- `schedule_transcription` raises on a non-JSON answer from Google, so no failed attempt is counted (existing).
 - A recording whose conversion never finishes still polls for two hours; no skip is known in that case.
 - A recording skipped while a setting was off is not transcribed later unless it is saved again (existing).
 - KAN-168 (phrase write error) is separate.

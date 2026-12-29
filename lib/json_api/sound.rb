@@ -17,6 +17,11 @@ module JsonApi::Sound
     outcome = sound.transcription_outcome(args[:transcription_blocked])
     json['untranscribable'] = true if outcome
     json['transcription_skipped'] = true if outcome == :skipped
+    if args.key?(:transcription_blocked)
+      # The recordings page asked: say false too, since the browser keeps an old value when a key is missing.
+      json['untranscribable'] ||= false
+      json['transcription_skipped'] ||= false
+    end
     json['name'] ||= 'Sound'
     json['protected'] = !!sound.protected?
     json['license'] = OBF::Utils.parse_license(sound.settings['license'])

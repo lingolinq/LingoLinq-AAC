@@ -63,7 +63,7 @@ class ButtonSound < ApplicationRecord
   end
 
   # Why no automatic transcript is coming: :failed (tried, nothing usable), :skipped (never sent),
-  # or nil when one exists or can still arrive. `blocked` is whether transcription_block applies to
+  # or nil when one exists or none of those is known. `blocked` is whether transcription_block applies to
   # the owner; the caller decides who may be told that. It counts only once the WAV exists, because
   # until then the page's polling is also what picks up the converted file.
   def transcription_outcome(blocked=false)

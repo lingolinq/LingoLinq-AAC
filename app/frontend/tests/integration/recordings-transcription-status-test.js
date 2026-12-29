@@ -1,5 +1,5 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render } from '@ember/test-helpers';
+import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import Component, { setComponentTemplate } from '@ember/component';
 import template from 'frontend/templates/user/recordings';
@@ -42,10 +42,13 @@ QUnit.module('Integration | recordings transcription status', function(hooks) {
     sound.set('transcription_pending', true);
     await show(this, sound);
     assert.dom('.md-recordings').includesText('checking for transcription...');
-    push(this, '1_902', { untranscribable: true, transcription_skipped: true });
-    await render(hbs`<RecordingsSubject />`);
+    push(this, '1_902', { created: new Date().toISOString(), untranscribable: true, transcription_skipped: true });
+    await settled();
     assert.dom('.md-recordings').includesText('automatic transcription is not available');
     assert.dom('.md-recordings').doesNotIncludeText('checking for transcription...');
+    sound.check_transcription(); // what each poll runs after its reload
+    assert.notOk(sound.get('transcription_pending'), 'no longer waiting');
+    assert.notOk(sound.get('transcription_checks'), 'no further check was scheduled');
   });
 
   QUnit.test('a recording Google could not understand still says no transcription', async function(assert) {

@@ -13,6 +13,7 @@ describe Api::SoundsController, 'transcription status', :type => :controller do
     org = Organization.create(settings: {'total_licenses' => 1, 'external_ai_processing' => false})
     org.add_user(user.user_name, false, true)
     user.reload
+    org
   end
 
   def listed(sound, user=@user)
@@ -33,8 +34,8 @@ describe Api::SoundsController, 'transcription status', :type => :controller do
   end
 
   def expect_pending(json)
-    expect(json['untranscribable']).to eq(nil)
-    expect(json['transcription_skipped']).to eq(nil)
+    expect(json['untranscribable']).to eq(false)
+    expect(json['transcription_skipped']).to eq(false)
   end
 
   before(:each) { token_user }
@@ -109,7 +110,26 @@ describe Api::SoundsController, 'transcription status', :type => :controller do
   it 'stops the wait after two failed attempts without calling it skipped' do
     json = listed(converted_sound(@user, 'transcription_errors' => 2))
     expect(json['untranscribable']).to eq(true)
-    expect(json['transcription_skipped']).to eq(nil)
+    expect(json['transcription_skipped']).to eq(false)
+  end
+
+  it 'keeps waiting after one failed attempt, which is retried' do
+    expect_pending(listed(converted_sound(@user, 'transcription_errors' => 1)))
+  end
+
+  it 'clears the status once the setting is turned back on' do
+    org = block_with_org(@user)
+    sound = converted_sound(@user)
+    expect_skipped(listed(sound))
+    org.settings['external_ai_processing'] = true
+    org.save
+    expect_pending(listed(sound))
+  end
+
+  it 'leaves the account restriction out of responses that did not check the viewer, such as boards' do
+    block_with_org(@user)
+    json = JsonApi::Sound.as_json(converted_sound(@user))
+    expect(json.keys).not_to include('untranscribable', 'transcription_skipped')
   end
 
   it 'does not tell someone who cannot supervise the owner about the owner\'s restrictions' do
