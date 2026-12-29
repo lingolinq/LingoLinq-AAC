@@ -173,7 +173,7 @@ second account with it (sign-up does not check that an email is unused, `users_c
 without them being counted. Develop has no lock at all, so this is the one way around the new lock, not a new
 hole. The PR does not claim the lock holds against it.
 
-Open for Scot, before merge: does an HMAC of a sign-in address count as personal data under the privacy notice
+Decided by Traci (2026-12-29): an HMAC of a sign-in address does NOT count as personal data under the privacy notice, so the cleanup below was not made. The question was: does an HMAC of a sign-in address count as personal data under the privacy notice
 (`privacy.hbs:96`, "only as long as necessary")? The facts:
 - Entries outlive a password change: they stay (no expiry) until that address tries again, a new lock finds the
   100-entry hash full, an unlock, or account deletion.
