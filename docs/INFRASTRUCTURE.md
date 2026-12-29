@@ -58,7 +58,7 @@ Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 | `lingolinq-worker` | Cloud Run worker pool | Resque workers |
 | `lingolinq-migrate` | Cloud Run job | runs migrations; also the recipe for one-off `rails runner` work (override args, `USER_KEY` required) |
 | `lingolinq-probe` | Cloud Run job | deploy health check (`bin/deploy-health-probe`). Runs inside the VPC so it can still reach the new revision's tagged `run.app` URL once public ingress is closed. Needs `--vpc-egress all-traffic` on the job and Private Google Access on `lingolinq-subnet`; no secrets or database connection |
-| `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below |
+| `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below. Staging's copy, `lingolinq-scheduler-staging` in `lingolinq-nonprod`, runs once a day; see the Staging bullet under "COPPA offboarding sweep" |
 | `lingolinq-prod-pg` | Cloud SQL PostgreSQL | private-IP only |
 | `lingolinq-prod-redis` | Memorystore Redis | TLS; app connects with `rediss://` |
 | `lingolinq-lb-ip` | global address | `136.68.41.122`; trusted as a proxy in `config/application.rb` (`trusted_proxies`). If it changes, change it there too, or every client shares one rate-limit bucket. Never release it while that line names it. |
@@ -491,9 +491,14 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
 - **Turning it on:** set `<env>:true` and deploy. Not before a retry cap exists: an account whose
   export keeps failing is claimed and released, and so rewritten, on every daily run with no limit,
   which also keeps it out of the 12-month inactivity purge (that purge selects on `updated_at`).
-- **Staging:** it has no Cloud Scheduler trigger, so its scheduler Job only runs when started by
-  hand, and the daily tasks, the sweep included, run only when it starts between 06:00 and 06:59
-  UTC (`lib/tasks/scheduler.rake`, `hour == 6`). Started at any other hour it prints no sweep line.
+- **Staging:** since 2026-12-28 the Cloud Scheduler trigger `lingolinq-scheduler-staging-daily`
+  (`lingolinq-nonprod`, `us-central1`, `5 6 * * *` UTC) starts its scheduler Job once a day, so the
+  hourly and daily tasks both run at 06:05 UTC, on the database and queue staging shares with dev.
+  The deploy workflow does not manage the trigger. The daily tasks, the sweep included, run only
+  when the Job starts between 06:00 and 06:59 UTC (`lib/tasks/scheduler.rake`, `hour == 6`).
+  Started by hand at any other hour it runs only the hourly tasks and prints no sweep line. To stop
+  the daily run: `gcloud scheduler jobs pause lingolinq-scheduler-staging-daily --project
+  lingolinq-nonprod --location us-central1` (`resume` turns it back on).
 - **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
   (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
   while the variable still exists, so always delete the variable too. A run already in progress

@@ -1,8 +1,8 @@
 # Nothing in this repo invokes this task (git grep): scheduler:dispatch runs the same operational
-# calls through an inline copy ("Daily tasks" below). Live state, per read-only gcloud on 2026-09-13
+# calls through an inline copy ("Daily tasks" below). Live state, per read-only gcloud on 2026-12-28
 # (not derivable from this tree): the prod scheduler Cloud Run Job (lingolinq-scheduler) runs
 # scheduler:dispatch on an hourly Cloud Scheduler trigger, so the daily block runs at 06:00 UTC;
-# the staging Job (lingolinq-scheduler-staging) has no trigger and has never executed. Keep the
+# the staging Job (lingolinq-scheduler-staging) has one daily trigger, at 06:05 UTC. Keep the
 # copy in sync. rake -T prints only the first sentence of a desc, which is why the detail lives here.
 desc "Check for expiring subscriptions; no code path invokes this task (see the comment above)"
 
