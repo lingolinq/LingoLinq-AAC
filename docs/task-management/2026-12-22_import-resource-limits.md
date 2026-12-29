@@ -25,10 +25,18 @@ including the review harness results, went to the maintainers privately.
    counts, at least 16 KB each), how much board JSON one entry and the whole import may hold, the
    size of a plain `.obf` download, and how many buttons, images and sounds one board may list. A
    breach raises `Progress::ProgressError`, so the import ends as an errored progress.
+3. **Round 2 (2026-12-28), after the second adversarial pass.** Inside an import, zip entries are
+   looked up by exact name, never as a pattern. Every board string obf parses is size-checked and
+   totalled before it is parsed, whatever its entry is named. Per-board item counts are checked on
+   each board's own JSON only: on the nested import path `from_external_nested` hands every board
+   the whole set's images and sounds (`lib/converters/lingo_linq.rb:721-723`), so checking there
+   counted the set, not the board. And the whole import is counted: boards, buttons, images and
+   sounds. Records are made after parsing once per board and referencing button
+   (`lingo_linq.rb:357-363`), so the button total bounds that work too.
 
 Caps: 20 MB per entry (`Uploadable::LARGE_IMAGE_MAX_BYTES`), 20,000 entries, 300 MB read per
 import, 4 MB per board JSON, 32 MB of board JSON per import, 5,000 buttons, images or sounds per
-board.
+board; per import, 1,000 boards and 50,000 buttons, images or sounds (round 2).
 
 Rejected: keeping outside import URLs behind a download size and time limit (more code, weaker
 guarantee, no in-repo caller needs it); a single cap on the archive's total declared size (does not
@@ -36,23 +44,40 @@ count repeated reads or parsed JSON).
 
 ## Real sets under the caps
 
-Measured with plain Ruby (no Rails, no database) through `OBF::External.from_obz` inside the
-import scope. The first four ship in `public/system-boards/`; the last four are public OpenAAC
-example sets the adversarial review downloaded.
+Measured with plain Ruby (no Rails, no database) through `OBF::External.from_obz` (or `from_obf`
+for the one `.obf`) inside the import scope, with the round-2 code and its new caps turned off so
+every count is recorded. The first four ship in `public/system-boards/`; the rest are the public
+OpenBoards example sets `lib/tasks/openaac.rake` imports (re-measured 2026-12-28). "Charged" is the
+read budget used; "board JSON" is the board strings parsed; "most on a board" is the largest
+buttons, images or sounds list on any one board.
 
-| Set | File | Entries | Charged | Board JSON |
-|---|---|---|---|---|
-| periodic-table | 0.2 MB | 190 | 10.7 MB | 0.4 MB |
-| periodic-table-high-contrast | 0.2 MB | 190 | 10.7 MB | 0.4 MB |
-| crisis-vocabulary | 0.6 MB | 50 | 0.9 MB | 0.1 MB |
-| keyboard | 0.05 MB | 24 | 0.4 MB | 0.03 MB |
-| quick-core-112 | 67.1 MB | 4,517 | 106.8 MB | 6.3 MB |
-| vocal-flair-84-with-keyboard | 54.3 MB | 3,747 | 85.9 MB | 4.7 MB |
-| sequoia-15 | 35.5 MB | 2,388 | 55.4 MB | 6.7 MB |
-| quick-core-60 | 33.3 MB | 2,147 | 50.4 MB | 2.3 MB |
+| Set | File | Entries | Boards | Buttons | Images | Charged | Board JSON | Most on a board |
+|---|---|---|---|---|---|---|---|---|
+| periodic-table | 0.2 MB | 190 | 21 | 734 | 654 | 10.7 MB | 0.4 MB | 105 |
+| periodic-table-high-contrast | 0.2 MB | 190 | 21 | 734 | 654 | 10.7 MB | 0.4 MB | 105 |
+| crisis-vocabulary | 0.6 MB | 50 | 1 | 48 | 48 | 0.9 MB | 0.1 MB | 48 |
+| keyboard | 0.05 MB | 24 | 1 | 67 | 22 | 0.4 MB | 0.03 MB | 67 |
+| ck12 | 12.4 MB | 887 | 72 | 681 | 687 | 16.9 MB | 0.3 MB | 12 |
+| communikate-20 | 12.8 MB | 1,476 | 96 | 1,383 | 1,379 | 29.0 MB | 1.3 MB | 20 |
+| project-core (.obf) | 0.7 MB | 1 | 1 | 36 | 36 | 0 | 0.7 MB | 36 |
+| quick-core-24 | 9.0 MB | 694 | 49 | 681 | 644 | 14.1 MB | 0.7 MB | 30 |
+| quick-core-40 | 33.8 MB | 2,119 | 63 | 2,140 | 2,103 | 50.9 MB | 3.0 MB | 61 |
+| quick-core-60 | 33.3 MB | 2,147 | 61 | 2,122 | 2,085 | 50.4 MB | 2.1 MB | 60 |
+| quick-core-84 | 67.0 MB | 4,513 | 77 | 4,509 | 4,467 | 105.7 MB | 5.0 MB | 112 |
+| quick-core-112 | 67.1 MB | 4,517 | 78 | 4,552 | 4,510 | 106.8 MB | 5.9 MB | 112 |
+| sequoia-15 | 35.5 MB | 2,388 | 247 | 2,348 | 2,346 | 55.4 MB | 6.5 MB | 15 |
+| vocal-flair-24 | 45.6 MB | 2,917 | 108 | 2,998 | 2,936 | 69.2 MB | 6.2 MB | 64 |
+| vocal-flair-40 | 43.6 MB | 2,860 | 96 | 2,870 | 2,822 | 66.1 MB | 4.2 MB | 63 |
+| vocal-flair-60 | 47.4 MB | 3,174 | 95 | 3,141 | 3,095 | 72.3 MB | 3.6 MB | 62 |
+| vocal-flair-84 | 54.6 MB | 3,749 | 98 | 3,778 | 3,700 | 86.4 MB | 4.8 MB | 142 |
+| vocal-flair-84-with-keyboard | 54.3 MB | 3,747 | 98 | 3,748 | 3,671 | 85.9 MB | 4.3 MB | 112 |
+| vocal-flair-112 | 54.2 MB | 3,747 | 98 | 3,742 | 3,664 | 85.8 MB | 4.2 MB | 112 |
 
-The read budget was first 400 MB, lowered to 200 MB after review, then set to 300 MB once the
-minimum charge put quick-core-112 at 107 MB: about 2.8x headroom over the largest real set.
+None of these sets has sounds. The read budget was first 400 MB, lowered to 200 MB after review,
+then set to 300 MB once the minimum charge put quick-core-112 at 107 MB: about 2.8x headroom over
+the largest real set. The round-2 caps leave about 4x headroom over the most boards (247) and
+about 11x over the most buttons (4,552) and images (4,510); a hand-built personal set larger than
+that would be refused.
 
 ## Verification
 
@@ -72,6 +97,21 @@ minimum charge put quick-core-112 at 107 MB: about 2.8x headroom over the larges
   are again identical to `develop`'s.
 - Also trimmed to claim level here: the 2026-12-21 rubyzip task log and its lessons entry.
 
+- Round 2 (2026-12-28): 8 new examples in `spec/lib/import_limits_spec.rb` failed on the round-1
+  code, each for its own reason (the lookup globbed; no cap on a board without a board name; the
+  nested import was refused for the set-wide list; no import totals). After the fix the file passes,
+  22 examples. Mutations, each turning the file red, files restored from a copy: the lookup back to
+  `glob`; no board string check; hashes counted as boards again (twice: once crashing, once a clean
+  recount); no board cap; no import totals; images not totalled.
+- Regression after round 2 (same files as above, without `import_limits_spec.rb`): 947 examples,
+  33 failures; `develop` at `2cd6dfd53` in a separate worktree: 944 examples, 33 failures; the
+  failing examples are identical. The 3 extra examples are this PR's controller and URL specs.
+- Real sets through the real entry point (round 2): quick-core-112, sequoia-15 and vocal-flair-84
+  imported through `Converters::Utils.remote_to_boards` in an ad hoc, uncommitted spec, with the
+  download and the media uploads stubbed (no network): 78 boards and 4,510 images in 36.6 s, 247
+  boards and 2,346 images in 28.3 s, and 98 boards and 3,673 images in 29.1 s; none refused. This is
+  the step the round-1 measurements skipped (they stopped at `OBF::External.from_obz`).
+
 ## Reviews
 
 - Senior-dev pass on `c39e4e776`: approve with comments, no Critical, High or Medium. Acted on: a
@@ -84,3 +124,11 @@ minimum charge put quick-core-112 at 107 MB: about 2.8x headroom over the larges
   over-limit import shows the generic "make sure you uploaded a valid file" message, and a sound
   import refused part-way keeps the sounds saved before the refusal (pre-existing for any
   mid-import failure).
+- Adversarial pass on `eaa92075c` (round 2, 2026-12-28): block. Fixed in round 2: an entry lookup
+  that could be made to cost unbounded time, board JSON caps that went by file name, a per-board
+  check that counted the whole set on the nested path, and no cap on what the import creates after
+  parsing (now per-import board and button totals). Left as follow-ups: no job time limit; the
+  memory of an import inside every cap is not measured on the worker; outside picture fetches have
+  no default timeout and a full-decode size probe (pre-existing); an oversized data URI is kept in
+  the image row after it is rejected (pre-existing); the beta JSON-bundle import is outside the
+  import scope.
