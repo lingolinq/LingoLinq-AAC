@@ -26,3 +26,16 @@ Fix the two rows. Traci approved rewriting the three tests that found them as `<
 3. Mutants, lint, one build, filtered test runs.
 
 ## Progress
+- Tests rewritten (c015794cd). On develop's template: the two plain-text tests fail, the failed-load and
+  success-load tests pass.
+- Fix: both rows are `li.dropdown-empty role="presentation"` with the menu's empty-row spans (the info icon is
+  left out: it marks an empty list). `stopHashLink` and its import removed from `user-select.js`, line-neutral
+  above the `.eslint-todo` rows (75, 151), which still match.
+- With the fix: 4/4 in normal and `timingStrict=1` runs; `Integration | mut as an invoked @action` 6/6,
+  `Unit | Utility | user_filter` 5/5.
+- Mutants (one build): Loading row without `role="presentation"` fails only the loading test; Error row wrapped
+  in `<a href="#">` again fails only the error test.
+- `lint:js:ci`: nothing in the touched files; the 18 findings are the known worktree `no-orphaned-action` false
+  positives in untouched files. `ember-template-lint` on the template: clean.
+- The test module keeps its name (`user-select href="#" status rows`), although the rows are no longer links:
+  renaming it was not part of the approval.
