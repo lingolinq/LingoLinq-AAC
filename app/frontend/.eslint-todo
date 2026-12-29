@@ -222,8 +222,8 @@ app/components/label-chips.js|ember/no-runloop|136|5|2|00fc6802e68e
 app/components/label-chips.js|ember/require-computed-property-dependencies|79|15|1|69a57a761c2f
 app/components/landing-alt-page.js|ember/no-runloop|36|5|2|513c0395fe72
 app/components/layout-preview.js|ember/require-super-in-lifecycle-hooks|9|3|1|04fd54f45db7
-app/components/login-form.js|ember/no-runloop|1279|17|2|5addc2170315
-app/components/login-form.js|ember/no-runloop|1312|20|2|5addc2170315
+app/components/login-form.js|ember/no-runloop|1281|17|2|5addc2170315
+app/components/login-form.js|ember/no-runloop|1314|20|2|5addc2170315
 app/components/login-form.js|ember/no-runloop|140|27|2|5addc2170315
 app/components/login-form.js|ember/no-runloop|173|29|2|5addc2170315
 app/components/login-form.js|ember/no-runloop|184|29|2|5addc2170315
@@ -271,7 +271,7 @@ app/components/new-board.js|ember/require-computed-property-dependencies|287|26|
 app/components/new-board.js|ember/require-computed-property-dependencies|291|23|1|cb3b82a4722f
 app/components/new-board.js|ember/require-computed-property-dependencies|297|20|1|cb3b82a4722f
 app/components/new-goal.js|lingolinq/no-orphaned-action|383|5|1|48fdf7587dde
-app/components/new-user.js|ember/require-computed-property-dependencies|183|20|1|8ef1be0a9090
+app/components/new-user.js|ember/require-computed-property-dependencies|195|20|1|8ef1be0a9090
 app/components/note-templates.js|ember/no-runloop|95|7|2|5addc2170315
 app/components/opening-observer.js|ember/no-runloop|10|7|2|5addc2170315
 app/components/opening-observer.js|ember/no-runloop|18|7|2|5addc2170315
@@ -821,8 +821,8 @@ app/services/persistence.js|ember/no-runloop|702|36|2|5addc2170315
 app/services/persistence.js|ember/no-runloop|82|7|2|5addc2170315
 app/services/persistence.js|ember/no-runloop|84|7|2|513c0395fe72
 app/services/persistence.js|ember/no-runloop|87|5|2|5addc2170315
-app/services/session.js|ember/no-runloop|218|11|2|513c0395fe72
-app/services/session.js|ember/no-runloop|334|11|2|5addc2170315
+app/services/session.js|ember/no-runloop|223|11|2|513c0395fe72
+app/services/session.js|ember/no-runloop|339|11|2|5addc2170315
 app/services/stashes.js|ember/no-runloop|147|7|2|5addc2170315
 app/services/stashes.js|ember/no-runloop|156|7|2|5addc2170315
 app/services/stashes.js|ember/no-runloop|241|5|2|5addc2170315
@@ -1538,7 +1538,7 @@ tests/utils/scanner-test.js|ember/no-runloop|1360|9|2|513c0395fe72
 tests/utils/scanner-test.js|ember/no-runloop|1424|9|2|513c0395fe72
 tests/utils/scanner-test.js|ember/no-runloop|938|28|2|5addc2170315
 tests/utils/scanner-test.js|ember/no-runloop|958|28|2|5addc2170315
-tests/utils/session-test.js|ember/no-runloop|385|11|2|b7a9757b024f
+tests/utils/session-test.js|ember/no-runloop|407|11|2|b7a9757b024f
 tests/utils/speecher-test.js|ember/no-runloop|1012|7|2|b7a9757b024f
 tests/utils/speecher-test.js|ember/no-runloop|806|13|2|b7a9757b024f
 tests/utils/speecher-test.js|ember/no-runloop|809|9|2|b7a9757b024f

@@ -1205,6 +1205,8 @@ export default Component.extend({
           _this.appState.set('logging_in', false);
           if(err.error == "Invalid authentication attempt") {
             _this.set('login_error', i18n.t('invalid_login', "Invalid user name or password"));
+          } else if(err.error == 'rate_limited') {
+            _this.set('login_error', i18n.t('request_throttled', "Too many requests, please wait a few minutes and try again."));
           } else if(err.coppa_parental_consent_revoked) {
             _this.set('coppa_awaiting_parent', false);
             _this.set('coppa_needs_parent_email', true);

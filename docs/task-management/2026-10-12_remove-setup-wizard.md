@@ -1,5 +1,8 @@
 # 2026-10-12: Remove the retired Account Setup wizard and its images (PLAN, not yet executed)
 
+> Superseded 2026-12-28 (Traci): the wizard is kept for reference only and its files are not deleted, so this
+> plan is not to be carried out. See `2026-12-28_setup-steps-reference-note.md`.
+
 Branch: `traci/fix/scots-review-fixes`. Requested 2026-10-12: "the plan is not to bring the wizard back
 -> remove the wizard and the images used there". Paused after the inventory: three of my own search
 commands failed in a row (rule #13), so nothing was deleted yet. This is the plan for one careful pass.
