@@ -78,6 +78,8 @@ not at start-up, so the test covers the real path.
 
 - `word_suggestions.js`: `learned_words_key`, `read_learned_words`, `write_learned_words`.
 - Tests with "prediction", "suggestion" or "word_suggestions" in the name: 173 pass, 0 fail, 4 todo.
+- Full frontend suite in CI's two parts, timing-strict: 6,545 tests, 0 fail (6,503 pass, 37 skipped,
+  5 todo; both skips and todos are in tests this change does not touch).
 - Falsified in the built bundle, new tests only: no person in the key (3 fail), signed-in person
   instead of the communicator (2 fail), `'self'` let through (1 fails), upload restored (2 fail),
   old lists not removed (1 fails).
