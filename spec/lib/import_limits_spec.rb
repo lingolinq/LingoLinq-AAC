@@ -157,7 +157,95 @@ describe ImportLimits do
     expect(OBF::Utils.parse_obf(board.to_json)['buttons'].length).to eq(4)
   end
 
+  it "looks zip entries up by exact name inside an import, never as a pattern" do
+    path = write_zip(@dir, 'a.obz', [['boards/1.obf', '{}'], ['boards/2.obf', '{}']])
+    expect_any_instance_of(Zip::File).not_to receive(:glob)
+    ImportLimits.during_import do
+      OBF::Utils.load_zip(path) do |zipper|
+        expect(zipper.read('boards/1.obf')).to eq('{}')
+        expect(zipper.read('boards/*.obf')).to eq(nil)
+        expect(zipper.read('boards/{1,2}.obf')).to eq(nil)
+      end
+    end
+  end
+
+  def board_json(id, buttons: 0, images: 0, pad: 0)
+    board = OBF::Utils.obf_shell
+    board['id'] = id.to_s
+    board['name'] = 'Test Board ' + ('x' * pad)
+    board['buttons'] = (1..buttons).map { |i| { 'id' => "#{id}-#{i}", 'label' => "b#{i}" } }
+    board['images'] = (1..images).map { |i| { 'id' => "#{id}-img#{i}", 'width' => 10, 'height' => 10 } }
+    board.to_json
+  end
+
+  it "caps parsed board JSON whatever its entry is named" do
+    stub_const('ImportLimits::MAX_JSON_ENTRY_BYTES', 500)
+    path = write_zip(@dir, 'a.obz', [['boards/1', board_json(1, pad: 1000)]])
+    expect {
+      ImportLimits.during_import do
+        OBF::Utils.load_zip(path) { |zipper| OBF::Utils.parse_obf(zipper.read('boards/1')) }
+      end
+    }.to raise_error(Progress::ProgressError)
+  end
+
+  it "caps parsed board JSON across the import whatever the entries are named" do
+    stub_const('ImportLimits::MAX_JSON_BYTES', 1500)
+    path = write_zip(@dir, 'a.obz', [['boards/1', board_json(1, pad: 900)], ['boards/2', board_json(2, pad: 900)]])
+    expect {
+      ImportLimits.during_import do
+        OBF::Utils.load_zip(path) do |zipper|
+          OBF::Utils.parse_obf(zipper.read('boards/1'))
+          OBF::Utils.parse_obf(zipper.read('boards/2'))
+        end
+      end
+    }.to raise_error(Progress::ProgressError)
+  end
+
+  it "checks item counts on each board's own JSON, not on the set-wide lists from_external is given" do
+    stub_const('ImportLimits::MAX_BOARD_ITEMS', 3)
+    set_wide = JSON.parse(board_json(1, images: 4))
+    ImportLimits.during_import { expect(OBF::Utils.parse_obf(set_wide)['images'].length).to eq(4) }
+    expect { ImportLimits.during_import { OBF::Utils.parse_obf(board_json(1, images: 4)) } }.to raise_error(Progress::ProgressError)
+  end
+
+  it "refuses an import with more boards than the cap" do
+    stub_const('ImportLimits::MAX_BOARDS', 2)
+    expect {
+      ImportLimits.during_import { 3.times { |i| OBF::Utils.parse_obf(board_json(i)) } }
+    }.to raise_error(Progress::ProgressError)
+    ImportLimits.during_import { 2.times { |i| OBF::Utils.parse_obf(board_json(i)) } }
+  end
+
+  it "refuses an import with more buttons in total than the cap" do
+    stub_const('ImportLimits::MAX_IMPORT_BUTTONS', 5)
+    expect {
+      ImportLimits.during_import { 2.times { |i| OBF::Utils.parse_obf(board_json(i, buttons: 3)) } }
+    }.to raise_error(Progress::ProgressError)
+    ImportLimits.during_import { OBF::Utils.parse_obf(board_json(1, buttons: 5)) }
+  end
+
+  it "refuses an import with more images in total than the cap" do
+    stub_const('ImportLimits::MAX_IMPORT_ITEMS', 5)
+    expect {
+      ImportLimits.during_import { 2.times { |i| OBF::Utils.parse_obf(board_json(i, images: 3)) } }
+    }.to raise_error(Progress::ProgressError)
+  end
+
   describe "board import" do
+    it "imports a set whose boards together list more images than the per-board cap" do
+      stub_const('ImportLimits::MAX_BOARD_ITEMS', 3)
+      user = User.create
+      b1 = JSON.parse(board_json(1, images: 2))
+      b2 = JSON.parse(board_json(2, images: 2))
+      manifest = { 'format' => 'open-board-0.1', 'root' => 'boards/1.obf', 'paths' => { 'boards' => { '1' => 'boards/1.obf', '2' => 'boards/2.obf' } } }
+      b1['buttons'] = [{ 'id' => 'go', 'label' => 'go', 'load_board' => { 'id' => '2', 'path' => 'boards/2.obf' } }]
+      b1['grid'] = { 'rows' => 1, 'columns' => 1, 'order' => [['go']] }
+      path = write_zip(@dir, 'set.obz', [['manifest.json', manifest.to_json], ['boards/1.obf', b1.to_json], ['boards/2.obf', b2.to_json]])
+      expect(SafeHttp).to receive(:get).and_return(obz_response(path))
+      boards = Converters::Utils.remote_to_boards(user, 'https://example.com/set.obz')
+      expect(boards.length).to eq(2)
+    end
+
     it "refuses a plain .obf download over the board cap before reading it" do
       stub_const('ImportLimits::MAX_JSON_ENTRY_BYTES', 100)
       board = OBF::Utils.obf_shell

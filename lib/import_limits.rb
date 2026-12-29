@@ -4,8 +4,13 @@
 # - every zip read is charged its declared size (at least MIN_READ_CHARGE) against a per-entry cap
 #   and a running total, and board JSON has its own, smaller caps, because parsed JSON takes far
 #   more memory than its bytes;
-# - a plain .obf download is size-checked before it is read, and each parsed board is checked for
-#   how many buttons, images and sounds it lists.
+# - entries are looked up by exact name, never as a glob pattern;
+# - a plain .obf download is size-checked before it is read; every board's JSON is size-checked
+#   before it is parsed, whatever its entry is named, and each parsed board is checked for how many
+#   buttons, images and sounds it lists;
+# - the boards, buttons, images and sounds of the whole import are counted, which bounds the
+#   records the import creates afterwards (one picture or sound per referencing button,
+#   Converters::LingoLinq.from_external).
 # A breach raises Progress::ProgressError, so the import ends as an errored progress.
 #
 # The declared size bounds the read: rubyzip >= 3.9 refuses to return more data than an entry's
@@ -19,11 +24,16 @@ module ImportLimits
   MAX_READ_BYTES = 300 * 1024 * 1024
   # Each read costs at least this much, so the number of reads is bounded too.
   MIN_READ_CHARGE = 16 * 1024
-  # Board JSON (.obf, .json entries, or a plain .obf download).
+  # Board JSON: a .obf or .json entry, a plain .obf download, and any string obf parses as a board.
   MAX_JSON_ENTRY_BYTES = 4 * 1024 * 1024
   MAX_JSON_BYTES = 32 * 1024 * 1024
   # Buttons, images or sounds one board may list.
   MAX_BOARD_ITEMS = 5_000
+  # Across the whole import: boards, buttons in total, and images or sounds in total. The largest
+  # public example sets have 247 boards and 4,552 buttons (task log, 2026-12-28 measurements).
+  MAX_BOARDS = 1_000
+  MAX_IMPORT_BUTTONS = 50_000
+  MAX_IMPORT_ITEMS = 50_000
 
   KEY = :lingolinq_import_limits
   JSON_ENTRY = /\.(obf|json)\z/i
@@ -31,7 +41,7 @@ module ImportLimits
   def self.during_import
     return yield if active?
 
-    Thread.current[KEY] = { read_bytes: 0, json_bytes: 0 }
+    Thread.current[KEY] = { read_bytes: 0, json_bytes: 0, board_bytes: 0, boards: 0, buttons: 0, images: 0, sounds: 0 }
     begin
       yield
     ensure
@@ -80,22 +90,44 @@ module ImportLimits
     refuse!("the import is too large to process") if state[:read_bytes] > MAX_READ_BYTES
   end
 
+  # A board's JSON string, before it is parsed. Counted apart from the entry reads above, so a board
+  # file is capped whatever it is named.
+  def self.check_board_json!(str)
+    return unless active?
+
+    size = str.bytesize
+    refuse!("a board inside the import is too large") if size > MAX_JSON_ENTRY_BYTES
+    state = Thread.current[KEY]
+    state[:board_bytes] += size
+    refuse!("the import has too many boards to process") if state[:board_bytes] > MAX_JSON_BYTES
+  end
+
+  # One parsed board: its own lists, then the import's running totals.
   def self.check_board!(json)
     return unless active? && json.is_a?(Hash)
 
-    %w[buttons images sounds].each do |key|
+    state = Thread.current[KEY]
+    state[:boards] += 1
+    refuse!("the import has too many boards") if state[:boards] > MAX_BOARDS
+    { 'buttons' => MAX_IMPORT_BUTTONS, 'images' => MAX_IMPORT_ITEMS, 'sounds' => MAX_IMPORT_ITEMS }.each do |key, total_cap|
       list = json[key]
-      refuse!("a board inside the import has too many #{key}") if list.respond_to?(:length) && list.length > MAX_BOARD_ITEMS
+      count = list.respond_to?(:length) ? list.length : 0
+      refuse!("a board inside the import has too many #{key}") if count > MAX_BOARD_ITEMS
+      state[key.to_sym] += count
+      refuse!("the import has too many #{key}") if state[key.to_sym] > total_cap
     end
   end
 
   # Prepended onto OBF::Utils::Zipper: obf's import reads entries only through these two.
   module ZipperReads
-    # Same as obf 0.9.9.3's Zipper#read (lib/obf/utils.rb:428-431), with the entry looked up once.
+    # Same as obf 0.9.9.3's Zipper#read (lib/obf/utils.rb:428-431), except that the entry is looked
+    # up once and by exact name: obf globs the path, and a path comes from the upload (rubyzip globs
+    # with FNM_EXTGLOB, so a brace pattern costs time exponential in its length). The app's own
+    # globs (ButtonSound.import_for) call Zipper#glob, which is unchanged.
     def read(path)
       return super unless ImportLimits.active?
 
-      entry = (@zipfile.glob(path).first rescue nil)
+      entry = (@zipfile.find_entry(path) rescue nil)
       ImportLimits.charge!(entry)
       entry ? entry.get_input_stream.read : nil
     end
@@ -114,11 +146,16 @@ module ImportLimits
       super
     end
 
-    # Parsed here when given a string, so the counts are checked before obf walks the lists.
+    # A string is one board's own JSON (obf's from_obz and from_obf read them, lib/obf/external.rb:304,
+    # 389, 404): size-checked, parsed and counted here, before obf walks its lists. A hash is a board
+    # already counted, passed on by Converters::LingoLinq.from_external after from_external_nested
+    # gave it the whole set's images and sounds (lib/converters/lingo_linq.rb:721-723, 328), so it is
+    # not counted again.
     def parse_obf(obj, opts = nil)
-      return super unless ImportLimits.active?
+      return super unless ImportLimits.active? && obj.is_a?(String)
 
-      json = obj.is_a?(String) ? JSON.parse(obj) : obj
+      ImportLimits.check_board_json!(obj)
+      json = JSON.parse(obj)
       ImportLimits.check_board!(json)
       super(json, opts)
     end
