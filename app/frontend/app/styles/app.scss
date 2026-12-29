@@ -1285,6 +1285,16 @@ body.md-home-focused #content > .ember-view:empty {
   padding-left: var(--safe-left) !important;
   padding-right: var(--safe-right) !important;
 }
+/* THAT PADDING IS BARE HEADER, so the header itself shows nothing there (requested 2026-12-28). The dark bar
+   is #inner_header, which sits inside the padding; the header's own white fill and #eee rule
+   (_header_sizing.scss `header.new_index`, every page's header) showed through beside the notch as two
+   white corners above the board's page colour. Transparent lets #content, which runs from the top of the
+   page behind the fixed header, show there instead. Nothing else changes: with no notch (a browser,
+   upright) #inner_header covers the header's full width, so its fill and rule were never visible. */
+#within_ember.board-alt-view > header {
+  background-color: transparent;
+  border-bottom-color: transparent;
+}
 /* Override Bootstrap .row clearfix pseudo-elements that add invisible space above/below header content */
 #within_ember > header::before {
   display: none !important;
@@ -58860,8 +58870,18 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     --ll-label-size: 14px;
     --ll-symbol-band: calc(10px + 1.25 * var(--ll-label-size));
   }
-  /* No label, nothing to reserve: the symbol gets the whole button. */
-  .board.text_none a.button {
+  /* No label, nothing to reserve: the symbol gets the whole button.
+     That holds PER BUTTON too, not only for a board with labels off (requested 2026-12-28): a button
+     whose label is blank, or hidden by its own "hide label" setting (the `.hide-label` rule further up
+     this file, which only hides it off `.show_labels` and beside an image), still reserved a label's
+     band, so its picture got the rest. On a sideways phone the rest of a ~35px button is a few pixels,
+     and the emoji sat squashed against one edge while the labelled buttons around it read normally.
+     `:empty` holds because every renderer writes the label span with nothing between its tags when the
+     label is blank (utils/button.js, models/board.js#render_fast_html, the board templates); edit
+     mode's label is an input, which these do not match, so editing keeps its room to type. */
+  .board.text_none a.button,
+  .board a.button:has(span.button-label:empty),
+  .board:not(.show_labels) a.button:has(.button-label-holder:not(.no_image) span.button-label.hide-label) {
     --ll-symbol-band: 0px;
   }
   .board a.button .img_holder {
@@ -59604,6 +59624,17 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     &:hover { filter: brightness(1.12); }
   }
 
+  // SHORT SCREENS DROP THE ICONS AND KEEP THE WORDS (requested 2026-12-28): a phone held sideways is
+  // roughly 956x440, and the notch padding takes another ~124px of width, so the bar wrapped to three
+  // rows and the header took about a third of the height the board needs. Words read more plainly than
+  // icons alone, so on a short screen each button keeps its word and loses its icon.
+  //
+  // EACH ICON HIDES ONLY WHILE ITS WORD SHOWS. The width stages below (950, 850, 768) turn some of
+  // these buttons icon-only, and those stay exactly as they are; hiding both would leave a blank
+  // button. So every icon rule pairs this query with the width its own word survives to, and Exit
+  // Boards keeps its icon at every size. Height alone, so tablets, laptops and upright phones never match.
+  $basic-short-screen: '(max-height: 500px)';
+
   // Speak Mode button: Blue Grey with speaker icon
   #inner_header:has(#nav_header) #speak_mode {
     background: $brand-blue-grey !important;
@@ -59631,6 +59662,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
       background-color: #fff;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'/%3E%3C/svg%3E") center/contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'/%3E%3C/svg%3E") center/contain no-repeat;
+      // Speak Mode's word drops at 768px (see $basic-short-screen above).
+      @media #{$basic-short-screen} and (min-width: 769px) { display: none !important; }
     }
   }
 
@@ -59655,6 +59688,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
       background-color: #fff;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z'/%3E%3C/svg%3E") center/contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z'/%3E%3C/svg%3E") center/contain no-repeat;
+      // Set as Home has no word stage, so it drops at every width (see $basic-short-screen above).
+      @media #{$basic-short-screen} { display: none !important; }
     }
   }
 
@@ -59712,6 +59747,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   // candidate and is worn by six buttons in this header, so it is not a hook either.
   #inner_header:has(#nav_header) #normal_mode .ll-like-btn svg {
     color: #4A0C1B !important;
+    // KEPT ON SHORT SCREENS, unlike its neighbours' icons ($basic-short-screen above): the heart fills
+    // when the board is liked, so it is the button's state, not decoration, and the word cannot say it.
   }
 
   // LEVEL DROPDOWN (L10) -- board-alt treatment (requested 2026-09-22). It renders in
@@ -59867,6 +59904,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
       background-color: #fff;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'/%3E%3C/svg%3E") center/contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'/%3E%3C/svg%3E") center/contain no-repeat;
+      // Edit Board's word drops at 950px (see $basic-short-screen above).
+      @media #{$basic-short-screen} and (min-width: 951px) { display: none !important; }
     }
   }
 
@@ -59888,6 +59927,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
       background-color: #fff;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z'/%3E%3C/svg%3E") center/contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z'/%3E%3C/svg%3E") center/contain no-repeat;
+      // Share's word drops at 850px (see $basic-short-screen above).
+      @media #{$basic-short-screen} and (min-width: 851px) { display: none !important; }
     }
   }
 
@@ -59910,6 +59951,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
       background-color: #fff;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z'/%3E%3C/svg%3E") center/contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z'/%3E%3C/svg%3E") center/contain no-repeat;
+      // More's word drops at 850px; its caret is in .wide, so it stays (see $basic-short-screen above).
+      @media #{$basic-short-screen} and (min-width: 851px) { display: none !important; }
     }
   }
 

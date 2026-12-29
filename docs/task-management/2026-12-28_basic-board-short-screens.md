@@ -1,0 +1,61 @@
+# Basic board on a sideways phone: header, notch corners, picture-only buttons
+
+Branch `traci/fix/basic-board-short-screens`, from `origin/develop` 23a440a3e. Found while testing
+mobile issue #5 on an iPhone 18 Pro Max held sideways (956x440 CSS px, notch insets about 62px a side).
+
+## What Traci saw
+
+1. In Basic view (board-alt), normal mode, the header took three rows and about a third of the height.
+2. White corners at the top left and right, beside the notch, above the dark page.
+3. Buttons with a picture and no word showed the picture as a sliver at one edge.
+
+## Causes (verified in Playwright WebKit at 956x440 with `--safe-left/right: 62px` injected)
+
+1. **Header.** The width stages that turn Edit Board, Like, Share, More and Speak Mode icon-only
+   (`app.scss`, 950/850/768px, 2026-09-22) are viewport-width media queries. The notch padding on
+   `#within_ember.board-alt-view > header` takes 124px of that width, so at 956px nothing sheds and
+   More wraps. Measured `#inner_header` 135px tall, two button rows plus the board name.
+2. **Corners.** `header.new_index` (`_header_sizing.scss:1`) gives every page header a white fill and
+   a #eee bottom rule. The Basic board pads that header for the notch, and the dark bar
+   (`#inner_header`) sits inside the padding, so the header's own white showed beside it.
+   The padding cannot move to `#inner_header`: `controllers/board/index.js` sizes the grid from
+   `$("header").width()` on iOS, which is the header's content box.
+3. **Picture-only buttons.** `--ll-symbol-band` reserves the label's height on every button. Only
+   `.board.text_none` set it to 0, so a blank or hidden label still reserved it. On a ~35px button
+   that left the picture a few pixels.
+
+## Changes (styles only, `app/frontend/app/styles/app.scss`)
+
+- Short screens (`max-height: 500px`) drop each header icon while its word shows: each icon rule
+  pairs that query with its own word's width stage, so a button already icon-only keeps its icon and
+  none goes blank. Exit Boards keeps its icon. The Like heart is kept too: it fills when liked, so it
+  is state (Traci asked for icons off except Exit Boards; flagged to her).
+- `#within_ember.board-alt-view > header` is transparent with a transparent bottom rule, so
+  `#content` shows beside the notch.
+- `--ll-symbol-band: 0` also for `a.button:has(span.button-label:empty)` and for a hidden label
+  (`.hide-label`, same conditions as the rule that hides it).
+
+## Verified
+
+| Size (notch) | Before: header / rows / button / picture | After |
+|---|---|---|
+| 956x440 (62) | 135 / 2 / 65 / 40 | 87 / 1 / 77 / 47 |
+| 874x402 (62) | 135 / 2 / 56 / 31 | 87 / 1 / 68 / 43 |
+| 852x393 (59), "Set as Home" | not measured | 93 / 1 |
+| 667x375, 1280x800, 390x844 | unchanged | unchanged |
+
+- Blank-label buttons at 956x440: picture 73px of a 77px button (before 40 of 65).
+- No button rendered with neither word nor icon at any size.
+- `ember test --filter "/safe_area|side insets on the Basic board|board-alt|Basic/"`: 70 pass, 0 fail.
+
+## Not verified
+
+- On the phone itself: the test app loads packaged production assets, not this branch.
+- Speak mode on a sideways phone (the header fix applies to it too; not measured).
+
+## Seen, not changed
+
+- A stray "om" shows left of the board name, from the hidden logo heading (`h1.with_board.sr-only`
+  with `.nav-header__brand` at x=-10). Present on develop too.
+- The keyboard add-on (`@capacitor/keyboard` 8.0.6, `Keyboard.m:188`) hides iOS's Done bar, so a
+  multi-line box has no Done key. Tapping outside closes the keyboard; Traci chose to leave it.
