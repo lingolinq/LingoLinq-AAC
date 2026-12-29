@@ -118,10 +118,36 @@ one match (the parent example goes red); unlock without clearing (supervisor exa
   main checkout's templates in a worktree (develop's CI passes them).
 - `en.json`: five new strings; other languages are for the translation issue (#1525).
 
+## Review round 1 (2026-12-29, on 63369c226): senior-dev pass and adversary, both "ship with conditions"
+
+Verified myself before acting: the parallel-request race (`check` read the lock, tested, then recorded), the
+shared-email sibling case (a locked account's right password answered "wrong" and counted against the other
+account), the Google link handler reading `xhr.responseJSON` where `persistence.ajax` rejects with
+`{fakeXHR}` (`utils/extras.js:423`), and no lock cleanup on account deletion (`lib/flusher.rb`).
+
+Fixed (commit 9b7d5f9d0, 7004d0ff0):
+- Race: a try is reserved before the password is tested (`RESERVE` Lua) and settled after (`SETTLE`); a right
+  password gives it back. Traci chose this knowing a classroom pressing Sign In on 5+ devices in the same
+  instant may see "Too many requests" once. Spec: 12 parallel tries test exactly 4 passwords.
+- Sibling: when no account opens and one is locked or busy, the answer is `account_locked`.
+- The lock key now includes an unlock count (`password_unlocks:<user>`): unlock is one write; the profile flag is
+  one read (`password_locked:<user>`); locks past the cap are separate expiring keys; stale locks are dropped
+  at the cap; `Flusher.flush_user_completely` calls `PasswordAttempts.forget`.
+- Google link reads the error from `fakeXHR` (the old "Password not accepted" never showed either).
+- Specs for the OAuth form, renamed user name, parent-email form, transfer_eval, count reset after a password
+  change, overflow locks, Flusher. Mutations of the race reservation, the sibling answer, the OAuth, renamed and
+  transfer sites, the Google link and Flusher each went red.
+- Related suites 1516 examples, 0 failures; targeted QUnit 10/10. The two re-shifted lint rows are two of the 32
+  Traci approved (the Google link line), recomputed from develop's copy.
+
+Open for Scot: does an HMAC of a sign-in address count as personal data under the privacy notice? It is kept
+until the password changes, an unlock, or account deletion.
+
 ## Follow-ups (not in this PR)
 
 - Valet (modeling) passwords and wrong 2FA codes are not counted here.
 - The OAuth form (`views/session/oauth.html.erb`, untranslated) shows "invalid username or password" for a
   locked account; it has no other message.
+- Sign-in by shared email gets no last-try warning (the 4th wrong try says "Invalid"; the next says locked).
 - Item 4: an `account_locked` answer to an email shows it belongs to a locked account.
 - Item 8 (Low): a rehash of an outdated password hash after a sign-in from another address unlocks.
