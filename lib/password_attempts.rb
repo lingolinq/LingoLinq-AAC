@@ -11,7 +11,10 @@
 #   one (volatile-lru), and a lock lasts until the password changes.
 # - password_locks_overflow:<user>: locks past LOCK_CAP, expiring after OVERFLOW_TTL, so one account cannot
 #   grow the non-evicting hash without bound.
-# - password_rate:<user>:<window>: password checks in this RATE_PERIOD window, from any address.
+# - password_rate:<user>:<window>: wrong passwords in this RATE_PERIOD window, from any address. Right passwords
+#   do not count, so a classroom can sign one shared account in on many devices at once (Traci, 2026-12-29).
+#   It is read before the password test and written after, so requests sent at the same moment can pass it
+#   together; the per-address lock still bounds them.
 # The address is an HMAC, so no network address is stored. A lock counts only while its fingerprint matches the
 # current password, so any password change, by any route, unlocks every address.
 module PasswordAttempts
@@ -34,13 +37,16 @@ module PasswordAttempts
     def rate_limited?; status == :rate_limited; end
   end
 
-  # Counts the wrong try, moves the lock past the cap into the overflow hash, and resets the count when it was
-  # made against an older password, in one step (a second request cannot read between them).
+  # Counts the wrong try (per address and in the account's rate window), moves the lock past the cap into the
+  # overflow hash, and resets the count when it was made against an older password, in one step (a second
+  # request cannot read between them).
   RECORD_WRONG = <<~LUA.freeze
     local field, fp = ARGV[1], ARGV[2]
     if redis.call('HGET', KEYS[1], field .. ':fp') ~= fp then
       redis.call('HSET', KEYS[1], field .. ':fp', fp, field .. ':n', 0)
     end
+    redis.call('INCR', KEYS[4])
+    redis.call('EXPIRE', KEYS[4], tonumber(ARGV[7]))
     local n = redis.call('HINCRBY', KEYS[1], field .. ':n', 1)
     redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
     if n >= tonumber(ARGV[3]) then
@@ -117,10 +123,7 @@ module PasswordAttempts
   end
 
   def self.over_rate?(user)
-    key = "password_rate:#{user.global_id}:#{Time.now.to_i / RATE_PERIOD}"
-    count = redis.incr(key)
-    redis.expire(key, RATE_PERIOD * 2) if count == 1
-    count > RATE_LIMIT
+    redis.get(rate_key(user)).to_i >= RATE_LIMIT
   end
 
   def self.locked_for?(user, field)
@@ -134,8 +137,8 @@ module PasswordAttempts
   end
 
   def self.record_wrong(user, field)
-    n = redis.eval(RECORD_WRONG, keys: [counts_key(user), locks_key(user), overflow_key(user)],
-                   argv: [field, fingerprint(user), MAX_WRONG, COUNT_TTL, LOCK_CAP, OVERFLOW_TTL]).to_i
+    n = redis.eval(RECORD_WRONG, keys: [counts_key(user), locks_key(user), overflow_key(user), rate_key(user)],
+                   argv: [field, fingerprint(user), MAX_WRONG, COUNT_TTL, LOCK_CAP, OVERFLOW_TTL, RATE_PERIOD * 2]).to_i
     n >= MAX_WRONG ? Result.new(:locked) : Result.new(:wrong, MAX_WRONG - n)
   end
 
@@ -164,4 +167,5 @@ module PasswordAttempts
   def self.counts_key(user); "password_attempts:#{user.global_id}"; end
   def self.locks_key(user); "password_locks:#{user.global_id}"; end
   def self.overflow_key(user); "password_locks_overflow:#{user.global_id}"; end
+  def self.rate_key(user); "password_rate:#{user.global_id}:#{Time.now.to_i / RATE_PERIOD}"; end
 end

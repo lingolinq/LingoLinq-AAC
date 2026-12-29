@@ -129,7 +129,14 @@ describe "password lockout", type: :request do
     expect(response).to be_successful
   end
 
-  it "refuses a 6th password check on one account within 3 s, from any address" do
+  it "lets one account sign in on many devices at once: right passwords do not count toward its limit" do
+    8.times do |i|
+      post_sign_in(user.user_name, password, "203.0.113.#{50 + i}")
+      expect(response).to be_successful
+    end
+  end
+
+  it "refuses a password check after 5 wrong ones on one account within 3 s, from any address" do
     5.times {|i| post_sign_in(user.user_name, 'not-the-password', "203.0.113.#{30 + i}") }
     json = post_sign_in(user.user_name, password, '203.0.113.40')
     expect(response.status).to eq(429)
