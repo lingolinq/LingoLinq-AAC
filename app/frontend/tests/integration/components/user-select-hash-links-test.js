@@ -3,46 +3,43 @@ import Service from '@ember/service';
 import EmberObject from '@ember/object';
 import RSVP from 'rsvp';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, settled } from '@ember/test-helpers';
+import { render } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import Utils from 'frontend/utils/misc';
 
-/* THE "LOADING USERS..." ROW OF THE OTHER-USER PICKER DOES NOT FOLLOW "#" (2026-12-21). It is an <a href="#"> with
- * no handler, shown while an organization's users load; following "#" can cancel the next page change (see
- * unit/controllers/application-hash-links-test.js). */
+/* THE OTHER-USER PICKER'S STATUS ROWS ARE PLAIN TEXT, NOT LINKS (2026-12-29). "Loading Users..." (while an
+ * organization's users load) and "Error Loading Users" (when that load fails) were <a href="#"> elements that did
+ * nothing: screen readers announced them as links and keyboard users could tab onto them. Before that, #1631 and
+ * #1652 kept them from following "#". They now use the menu's non-interactive "No users available" pattern. */
 module('Integration | Component | user-select href="#" status rows', function(hooks) {
   setupRenderingTest(hooks);
-  var prevented, on_click;
 
-  hooks.beforeEach(function() {
-    prevented = [];
-    on_click = function(e) { prevented.push(e.defaultPrevented); if(!e.defaultPrevented) { e.preventDefault(); } };
-    window.addEventListener('click', on_click);
-  });
   hooks.afterEach(function() {
-    window.removeEventListener('click', on_click);
     restoreStubs();
   });
 
-  // Only the click itself: @ember/test-helpers' click() also fires mousedown and mouseup, which raw_events handles
-  // with the real app-state's board state, missing from this test's stand-in app-state.
-  async function click(node) {
-    node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    await settled();
+  // The menu row (<li>) whose text contains `text`, or undefined.
+  function status_row(text) {
+    return Array.from(document.querySelectorAll('.dropdown-menu > li')).find(function(li) { return li.textContent.indexOf(text) !== -1; });
   }
 
-  test('clicking "Loading Users..." does not follow "#"', async function(assert) {
+  // What a status row is made of. Plain text is { shown: true, links_or_focusable: 0, role: 'presentation' }: no link,
+  // nothing to tab onto, and not announced as a menu item.
+  function describe_row(row) {
+    if(!row) { return { shown: false }; }
+    return { shown: true, links_or_focusable: row.querySelectorAll('a, button, [href], [tabindex]').length, role: row.getAttribute('role') };
+  }
+  var PLAIN_TEXT = { shown: true, links_or_focusable: 0, role: 'presentation' };
+
+  test('while users load, "Loading Users..." is plain text, not a link', async function(assert) {
     stub(Utils, 'all_pages', function() { return new RSVP.Promise(function() {}); });
     var user = EmberObject.create({ user_name: 'example', managed_orgs: [{ id: '1_1' }], supervisees: [], known_supervisees: [] });
     this.owner.unregister('service:app-state');
     this.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
     this.set('pick', function() {});
     await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
-    var row = Array.from(document.querySelectorAll('.dropdown-menu a[href="#"]')).find(function(a) { return a.textContent.indexOf('Loading Users') !== -1; });
-    assert.ok(row, 'the loading row is shown');
-    await click(row);
-    assert.deepEqual(prevented, [true], 'the row did not follow "#"');
+    assert.deepEqual(describe_row(status_row('Loading Users')), PLAIN_TEXT, 'the loading row is plain text');
   });
 
   /* "ERROR LOADING USERS" (2026-12-22). The template tested `this.exta_users.errors` while the component sets
@@ -54,7 +51,7 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     context.owner.register('service:app-state', Service.extend({ sessionUser: user, currentUser: user }));
     context.set('pick', function() {});
     await render(hbs`<UserSelect @buttons={{true}} @action={{this.pick}} />`);
-    return Array.from(document.querySelectorAll('.dropdown-menu a[href="#"]')).find(function(a) { return a.textContent.indexOf('Error Loading Users') !== -1; });
+    return status_row('Error Loading Users');
   }
 
   test('a failed load shows "Error Loading Users", not "No users available"', async function(assert) {
@@ -66,11 +63,8 @@ module('Integration | Component | user-select href="#" status rows', function(ho
     assert.notOk(empty_row, 'the empty-list row is not shown');
   });
 
-  test('clicking "Error Loading Users" does not follow "#"', async function(assert) {
-    var row = await render_failed_load(this);
-    assert.ok(row, 'the error row is shown');
-    if(row) { await click(row); }
-    assert.deepEqual(prevented, [true], 'the row did not follow "#"');
+  test('a failed load\'s "Error Loading Users" is plain text, not a link', async function(assert) {
+    assert.deepEqual(describe_row(await render_failed_load(this)), PLAIN_TEXT, 'the error row is plain text');
   });
 
   test('a successful load lists the users, with no status row', async function(assert) {
