@@ -173,3 +173,31 @@ orphaned watcher whose job was killed is reaped by the Resque parent only when i
 leaves at most one zombie per kill. Test: the watcher kills a stand-in process over its memory or
 time limit and calls the breach handler; the job is not killed when it stays under. Mutation: no
 kill, or no breach handler, must turn it red.
+
+Built in `2a623abea` as proposed, with one addition: the beta JSON-bundle import
+(`Board.import_json_bundle`) runs the same nested import, so it is guarded too, which closes that
+round-2 follow-up.
+
+Verification (round 3):
+- Red first: `spec/lib/import_guard_spec.rb` could not load (`ImportGuard` did not exist), and the
+  two new `import_limits_spec.rb` examples failed (the non-ASCII entry read as `nil`; a
+  double-encoded board was not refused).
+- After the fix: both files pass, 34 examples.
+- Mutations, each turning its own examples red, files restored from copies: no kill; no breach
+  handler; imports not guarded in `perform_action`; watcher not stopped when the job ends; no
+  memory check; no refusal of a non-object board; no binary-name lookup. The first run showed the
+  "watcher stopped" examples also failing under unrelated mutations, because a failed example left
+  its stand-in process running; the examples now track and clean up their own processes and check
+  their own watcher's pid.
+- A job stuck in C code (`File.fnmatch` with 26 brace groups, about 10 s unguarded) under a 1 s
+  ceiling was stopped after 1.3 s by SIGKILL, and the breach handler ran (plain Ruby check,
+  uncommitted).
+- Regression, the earlier files plus `spec/models/progress_spec.rb` and
+  `spec/lib/json_api/progress_spec.rb`: 985 examples, 33 failures; `develop` at `2cd6dfd53`: 982
+  examples, 33 failures; the failing examples are identical.
+
+Still open after round 3: the grid size taken unchecked on board save (pre-existing, also the web
+create and update routes; its own PR); placeholder boards left by a stopped import; a stopped job
+is a DirtyExit that `Worker.requeue_failed` would re-run; one bad import can still hold the single
+worker for up to the time ceiling, so repeated uploads still delay other jobs; the ceilings are
+measured locally, not yet on the worker.
