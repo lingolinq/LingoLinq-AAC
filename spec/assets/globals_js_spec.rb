@@ -12,6 +12,10 @@ describe 'globals.js.erb' do
 
   it 'does not load a .env file while it compiles in the test environment' do
     ENV.delete(probe)
+    # Also catch a reload that names its file (Dotenv.load(Rails.root.join('.env'))), which the tmp-dir
+    # probe below would miss.
+    expect(Dotenv).not_to receive(:load)
+    expect(Dotenv).not_to receive(:overload)
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, '.env'), "#{probe}=from-dotenv\n")
       Dir.chdir(dir) { ERB.new(File.read(template)).result(binding) }

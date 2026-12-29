@@ -8,7 +8,8 @@ Branch: `traci/test/opensymbols-secret-unset`
   with `Dotenv.load`, where the first file to set a key wins (dotenv 3.1.8). The template's `op://`
   reference for `OPENSYMBOLS_SECRET` therefore wins over `.env` at load time, and the test-only
   `before_configuration` hook in `config/application.rb` deletes every `op://` value.
-- A real secret still reaches a test run three ways:
+- A real secret reached a test run three ways (the third is closed by this PR's `globals.js.erb`
+  change):
   - rspec run under `op run --env-file=...`, or with the variable exported in the shell
     (`Dotenv.load` never overrides the process environment);
   - `bundle exec rake spec`: the Rakefile loads `config/application.rb`, whose loader
