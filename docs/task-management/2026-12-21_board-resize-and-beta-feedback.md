@@ -214,8 +214,8 @@ beta feedback 48/48, modal close 12/12, support 93/96 (3 skipped, untouched file
 - Now unused in `public/locales/*.json`: `beta_feedback_eyebrow`, `beta_feedback_checklist_aria`,
   `beta_feedback_checklist_what`, `beta_feedback_checklist_felt`, `beta_feedback_checklist_attach`.
 - Other locales still say "Frustrating" (key unchanged).
-- A stray duplicate `git stash` entry in this worktree (identical to the working changes when made); drop it with
-  `git stash drop`.
+- ~~A stray duplicate `git stash` entry in this worktree~~: dropped 2026-12-29 after checking it held only content
+  the commits had replaced (the badge, the checklist, the old icon and frame styles).
 
 ## Review of Part 3 (2026-12-28)
 
@@ -233,3 +233,13 @@ After the fix, measured on `ember serve` at 320, 390, 720, 721 and 1366px, norma
 sideways scroll, both bands meet the panel's edges exactly, the icon lines up with the form and Send with its right
 edge. Vertical sizes are unchanged (only the side padding is a variable; 320px and Speak Mode at 1366x657 scrolled
 before too).
+
+## Merge (2026-12-29)
+
+- A second Codex connector review, requested on `d9b3c7008`, found no major issues.
+- CI on `d9b3c7008`: every check passed or was skipped, and GitHub showed the PR as mergeable with nothing pending.
+- Squash-merged into `develop` as `19fcce610`, pinned to head `d9b3c7008` so nothing pushed later could ride along.
+- GitHub deleted the remote branch on merge; the local branch and the `LingoLinq-AAC-board-resize` worktree were
+  removed afterwards.
+- Still open after the merge: manual step 3 in the PR on staging (record, stop, watch the board), the only
+  real-browser check of the shudder fix; and the Low follow-ups listed under "Not done" in Part 3.
