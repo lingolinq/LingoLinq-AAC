@@ -27,6 +27,10 @@ describe "password lockout", type: :request do
   # Each try moves the clock past the 3 s rate windows, so only the lockout is being tested.
   def sign_in(name, pass, address)
     travel 4.seconds
+    post_sign_in(name, pass, address)
+  end
+
+  def post_sign_in(name, pass, address)
     post '/token', params: {:grant_type => 'password', :client_id => 'browser', :client_secret => GoSecure.browser_token,
                             :username => name, :password => pass}, headers: {'REMOTE_ADDR' => address}
     JSON.parse(response.body) rescue {}
@@ -103,6 +107,86 @@ describe "password lockout", type: :request do
     expect(response).to be_successful
   end
 
+  it "says the account is locked on the 4th wrong password" do
+    wrong_tries(3)
+    json = sign_in(user.user_name, 'not-the-password', address_a)
+    expect(response.status).to eq(400)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "counts nothing when the right password matches two accounts sharing an email" do
+    user.settings['email'] = 'shared@example.com'
+    user.save
+    other = User.new(:user_name => 'lockfred2')
+    other.generate_password(password)
+    other.settings['email'] = 'shared@example.com'
+    other.save
+    5.times do
+      json = sign_in('shared@example.com', password, address_a)
+      expect(json['error']).to eq('Invalid authentication attempt')
+    end
+    sign_in(user.user_name, password, address_a)
+    expect(response).to be_successful
+  end
+
+  it "refuses a 6th password check on one account within 3 s, from any address" do
+    5.times {|i| post_sign_in(user.user_name, 'not-the-password', "203.0.113.#{30 + i}") }
+    json = post_sign_in(user.user_name, password, '203.0.113.40')
+    expect(response.status).to eq(429)
+    expect(json['error']).to eq('rate_limited')
+    travel 4.seconds
+    sign_in(user.user_name, password, '203.0.113.40')
+    expect(response).to be_successful
+  end
+
+  it "lets sign-in work, uncounted, when Redis is down" do
+    broken = Object.new
+    def broken.method_missing(*args); raise Redis::CannotConnectError, 'down'; end
+    def broken.respond_to_missing?(*args); true; end
+    allow(PasswordAttempts).to receive(:redis).and_return(broken)
+    wrong_tries(5)
+    sign_in(user.user_name, password, address_a)
+    expect(response).to be_successful
+  end
+
+  it "counts wrong passwords sent to the COPPA consent resend" do
+    allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(true)
+    4.times do
+      travel 4.seconds
+      post '/api/v1/users/resend_parental_consent', params: {:client_id => 'browser', :client_secret => GoSecure.browser_token,
+        :username => user.user_name, :password => 'not-the-password'}, headers: {'REMOTE_ADDR' => address_a}
+      expect(JSON.parse(response.body)['error']).to eq('Invalid authentication attempt')
+    end
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "counts wrong passwords sent to the Google link" do
+    allow(GoogleOAuth).to receive(:fetch_link).and_return({'mode' => 'manual_link', 'sub' => 'google-sub-lock',
+      'email' => 'google@example.com', 'name' => 'Google User', 'flow' => 'login', 'device_id' => 'dev1', 'app' => false})
+    3.times do
+      travel 4.seconds
+      post '/auth/google/link', params: {:nonce => 'lock-nonce', :user_name => user.user_name, :password => 'not-the-password'},
+        headers: {'REMOTE_ADDR' => address_a}
+      expect(JSON.parse(response.body)['error']).to eq('invalid_password')
+    end
+    travel 4.seconds
+    post '/auth/google/link', params: {:nonce => 'lock-nonce', :user_name => user.user_name, :password => 'not-the-password'},
+      headers: {'REMOTE_ADDR' => address_a}
+    expect(JSON.parse(response.body)['error']).to eq('account_locked')
+    json = sign_in(user.user_name, password, address_a)
+    expect(json['error']).to eq('account_locked')
+  end
+
+  it "tells someone who supervises the account that sign-in is locked" do
+    supervisor = User.create
+    User.link_supervisor_to_user(supervisor, user)
+    expect(JsonApi::User.build_json(user.reload, :permissions => supervisor.reload)['sign_in_locked']).to eq(false)
+    wrong_tries(4)
+    expect(JsonApi::User.build_json(user.reload, :permissions => supervisor)['sign_in_locked']).to eq(true)
+    expect(JsonApi::User.build_json(user, :permissions => User.create)['sign_in_locked']).to eq(nil)
+  end
+
   describe "unlocking" do
     def unlock(as_user)
       device = Device.create(:user => as_user, :device_key => 'unlock browser', :developer_key_id => 0)
@@ -118,6 +202,28 @@ describe "password lockout", type: :request do
       expect(response).to be_successful
       sign_in(user.user_name, password, address_a)
       expect(response).to be_successful
+    end
+
+    it "clears the wrong-try counts as well as the lock" do
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, user)
+      wrong_tries(3)
+      unlock(supervisor.reload)
+      expect(response).to be_successful
+      wrong_tries(1)
+      sign_in(user.user_name, password, address_a)
+      expect(response).to be_successful
+    end
+
+    it "writes an audit event without the address" do
+      supervisor = User.create
+      User.link_supervisor_to_user(supervisor, user)
+      wrong_tries(4)
+      expect { unlock(supervisor.reload) }.to change { AuditEvent.where(user_key: supervisor.global_id).count }.by(1)
+      event = AuditEvent.where(user_key: supervisor.global_id).last
+      expect(event.data['type']).to eq('sign_in_unlocked')
+      expect(event.data['user_id']).to eq(user.global_id)
+      expect(event.data.to_json).not_to include('203.0.113')
     end
 
     it "does not let someone unrelated unlock it" do
