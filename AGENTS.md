@@ -30,16 +30,30 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **A red test run is not a regression until the run COMPLETED and you have a baseline.**
 - **One coherent change per unit, and stop when the error rate rises.** Two self-inflicted
   errors close together means commit what is verified, write down what remains, and stop.
+- **Keep your own error rate down** (`CLAUDE.md`, "Keeping your own error rate down"). Design
+  from the current code, not from memory or a context summary; trace a reviewer's suggested
+  fix before adopting it; label every claim you make to the user checked or unchecked, and
+  keep unchecked points as open questions; fetch before reporting anything on GitHub; write
+  a change to a reviewed plan into the task
+  log and leave whether it is reviewed again to `CLAUDE.md` Rule #0 item 12 and `/fix-proposal`
+  section 3; redesign when reviews keep finding new, verified gaps in one mechanism you
+  already patched; one purpose per shell command, and empty
+  output is a failure until explained; falsify every test you add or change, restoring from
+  your own copy, never `git checkout` on uncommitted work.
 - **Stay in scope.** Fix only what the task or issue asks. Fixing the verified root cause is in scope, including shared callers and other defects with that same root cause. Do not add unrelated hardening,
   compliance or privacy changes, refactors or cleanups to the PR, even in files you touch.
   Log anything else you notice as a follow-up issue draft (title and body) in the PR
   description. The one exception: a concrete, proven exposure of real people's personal
   data in code the PR touches, meeting the evidence bar in "Code Review Rules" below.
   A change should do one self-contained thing (Google's code review guide), so the fix
-  ships without waiting on unrelated work.
+  ships without waiting on unrelated work. Before a fix grows beyond the problem the task
+  names, stop, give the user an estimate, and ask (Traci, 2026-12-28).
 - **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
   shown by evidence. Never build a fix for a hypothetical case or open a low-priority
-  "what if" issue.
+  "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
+  names the steps a real user takes in normal use to hit the problem, and without them it
+  is dropped. Where a red test is required, it fails today through those steps, not through
+  a contrived path (Traci, 2026-12-28).
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
@@ -148,8 +162,10 @@ billing, AI model routing or the AI client, infra or deploy config, the
 `data-bearing-paths` gate, data handling (migrations included), sync and offline, or core
 communication (boards, speech output, access methods) (Scot, 2026-12-21 and
 2026-12-22); a PR that changes only docs, tests, copy or styling gets one review. The
-red-team pass runs once per PR, when it is ready for review, not on every push. Up to two
-review rounds by default; a second round runs only to confirm the fix of a Critical or High
+red-team pass runs once per PR, when it is ready for review, not on every push. It reviews
+the findings and the proposed fixes as well as the code: each finding is checked at its
+`path:line` before it is posted or acted on, and nitpicks are dropped (Traci, 2026-12-28).
+Up to two review rounds by default; a second round runs only to confirm the fix of a Critical or High
 from the first, and when the first found none the accepted fixes get one senior-dev pass on
 the final head. The responsible senior developer may run additional rounds when needed,
 recording the reason in the PR; an agent never decides this itself and runs an extra round
