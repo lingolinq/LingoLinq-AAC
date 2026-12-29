@@ -12,6 +12,6 @@ module('Unit | Utility | password_lockout', function() {
   });
 
   test('a locked account says how to get back in', function(assert) {
-    assert.true(lockedMessage().indexOf("locked on this network") !== -1);
+    assert.notStrictEqual(lockedMessage().indexOf("locked on this network"), -1);
   });
 });
