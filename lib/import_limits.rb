@@ -37,7 +37,7 @@ module ImportLimits
   MAX_IMPORT_ITEMS = 50_000
   # Picture and sound data the import stores, counted per record it makes: a set makes one record
   # per board that uses an item, each keeping the item's data. The largest public example set stores
-  # about 104 MB (task log, 2026-12-29).
+  # 103.5 MiB (task log, 2026-12-29).
   MAX_STORED_MEDIA_BYTES = 300 * 1024 * 1024
 
   KEY = :lingolinq_import_limits
