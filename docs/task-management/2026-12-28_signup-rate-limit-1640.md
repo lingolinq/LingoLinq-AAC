@@ -181,7 +181,6 @@ same moment. The pages then show a generic error because the 429 status is never
       supporter setting it, the user changing it) unlocks every address with no cleanup hook in the
       password code.
     - The address is an HMAC with `secret_key_base`, so no network address is stored.
-  - The lock key gets a long TTL (400 days) instead of none, so stale keys cannot pile up forever.
   - Unknown user names are counted too (keyed by the normalized name), so a lock message does not reveal
     whether an account exists.
 - Per-account limit: a `sign_in_account` Rack::Attack throttle on `/token` and `/oauth2/token`, keyed by
@@ -204,8 +203,11 @@ same moment. The pages then show a generic error because the 429 status is never
 
 ### Risks and open questions
 
-- Redis eviction: if Memorystore evicts keys with a TTL under memory pressure, a lock is lost (fails open).
-  Not checked yet: the instance's `maxmemory-policy`.
+- Redis eviction: CONFIRMED 2026-12-28 `lingolinq-prod-redis` and `lingolinq-nonprod-redis` set no
+  `redisConfigs`, so they run Memorystore's default `volatile-lru`, which evicts only keys with a TTL
+  (https://docs.cloud.google.com/memorystore/docs/redis/supported-redis-configurations, checked 2026-12-28).
+  So the lock key gets NO TTL (not evictable, matching "until reset"); the wrong-try counter keeps its 24 h
+  TTL (eviction only forgets wrong tries). Lock keys left behind by a password change stay as small orphans.
 - A user who forgets their password and has no email, from one address, needs a supporter or admin to
   reset it. Accepted by Traci's choice.
 - Shared classroom address: 4 wrong tries by one student lock that account for the whole classroom
