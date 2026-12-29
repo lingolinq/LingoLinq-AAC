@@ -19,12 +19,13 @@
         directly instead. --}}
 </div>
 
-<div class="md-board-collection__body {{unless this.all_sections_loaded 'md-sidebar-editor__body--loading'}}">
-  {{!-- Hold all sections behind one loading message until My Boards AND every brand
-        family have resolved, so the rows (with their grid-size pills) appear fully
-        formed at once — no per-section pop-in / remove-add button shift as the
-        queries land one by one. --}}
-  {{#if this.all_sections_loaded}}
+<div class="md-board-collection__body">
+  {{#if this.appState.feature_flags.sidebar_buttons}}
+    <div class="md-board-collection__section activity-viewer__controls">
+      <button type="button" class="btn btn-default" aria-expanded={{if this.show_add_boards "true" "false"}} {{on "click" (this.ctrlAction "toggle_add_boards")}}>{{t "Add Board" key="sidebar_add_board"}}</button>
+      <button type="button" class="btn btn-primary" {{on "click" (this.ctrlAction "edit_button")}}>{{t "Add Button" key="sidebar_add_button"}}</button>
+    </div>
+  {{/if}}
   {{!-- Current sidebar items --}}
   <section class="md-board-collection__section md-sidebar-editor__section--current">
     <h3 class="md-board-collection__section-label"><span>{{t "On your sidebar" key="sidebar_editor_current"}}</span></h3>
@@ -56,6 +57,9 @@
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </button>
               </span>
+            {{/if}}
+            {{#if (and this.appState.feature_flags.sidebar_buttons item.editable)}}
+              <button type="button" class="btn btn-default" {{on "click" (this.ctrlAction "edit_button" item)}}>{{t "Edit" key="edit"}}</button>
             {{/if}}
             {{#if item.hideable}}
               {{!-- Crisis Vocabulary: show/hide only. It can't be removed — the
@@ -111,6 +115,8 @@
     {{/if}}
   </section>
 
+  {{#if this.board_list_visible}}
+  {{#if this.all_sections_loaded}}
   {{!-- Divides the panel in two: what is already on the sidebar (above) from
         everything that can be added (below). The sections that follow nest
         under this heading, so they drop to h4 to keep the outline correct. --}}
@@ -203,6 +209,7 @@
   {{/each}}
   {{else}}
     <p class="md-board-collection__loading md-sidebar-editor__loading-all">{{t "Loading boards…" key="loading_boards"}}</p>
+  {{/if}}
   {{/if}}
 </div>
 

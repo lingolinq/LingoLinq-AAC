@@ -70,5 +70,13 @@ export function detect_platform(capabilities, navigator, window) {
       capabilities.browser = "Safari";
     }
   }
+  // #1201: an iPad reports a Mac, and `system` stays "Mac" for it (speech rate, voice lists and file URLs key on
+  // "iOS" in ways that would break an iPad). These say what the device and the app really are: any iPad or iPhone,
+  // and an iPad or iPhone inside the installed app (app-state's no_linky reads ios_app).
+  capabilities.ios_device = capabilities.system == "iOS" || is_ipad_with_mac_agent(navigator, window);
+  capabilities.ios_app = !!(capabilities.installed_app && capabilities.ios_device);
+  if(capabilities.ios_app) {
+    capabilities.browser = "App";
+  }
   capabilities.readable_device_name = capabilities.readable_device_name || (capabilities.browser + " for " + capabilities.system);
 }

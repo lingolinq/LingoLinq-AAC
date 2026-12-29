@@ -285,11 +285,13 @@ module('Unit | Utility | persistence saved pictures', function(hooks) {
     object[name] = value;
     return function() { if(own) { Object.defineProperty(object, name, own); } else { delete object[name]; } };
   }
+  // opts.row_key: the key the saved row is found under, when it is not the requested address (a protected picture's
+  // key drops its user_token, services/persistence.js normalize_url).
   // opts.direct: how the direct request ends: undefined (200 with a picture), 'error', 'timeout', 'missing' (the
   // CDN answers 403 for a file that is not there) or 'html' (200 with a web page, as a filtering network does).
   async function fetch_counting_routes(root, url, type, opts) {
     opts = opts || {};
-    var calls = { direct: [], proxied: 0, time_limits: [] };
+    var calls = { direct: [], proxied: 0, proxied_paths: [], time_limits: [] };
     var Xhr = window.XMLHttpRequest;
     function FakeXhr() { this.handlers = {}; }
     FakeXhr.prototype.addEventListener = function(name, fn) { this.handlers[name] = fn; };
@@ -313,10 +315,10 @@ module('Unit | Utility | persistence saved pictures', function(hooks) {
     window.XMLHttpRequest = FakeXhr;
     var restores = [
       replace_method(root, 'find', function(store, key) {
-        return (opts.row && store === 'dataCache' && key === url) ? RSVP.resolve(Object.assign({ url: url, type: type, persisted: true }, opts.row)) : RSVP.reject({ error: 'url not in storage' });
+        return (opts.row && store === 'dataCache' && key === (opts.row_key || url)) ? RSVP.resolve(Object.assign({ url: url, type: type, persisted: true }, opts.row)) : RSVP.reject({ error: 'url not in storage' });
       }),
       replace_method(root, 'ajax', function(path) {
-        if(PROXY.test(path)) { calls.proxied++; }
+        if(PROXY.test(path)) { calls.proxied++; calls.proxied_paths.push(path); }
         return RSVP.resolve({ content_type: 'image/png', data: PNG });
       }),
       replace_method(root, 'store', function(store, obj) { return RSVP.resolve(obj); })
@@ -400,5 +402,121 @@ module('Unit | Utility | persistence saved pictures', function(hooks) {
     var res = await on_utils_copy(function(root) { return fetch_counting_routes(root, CDN_PICTURE, 'image'); });
     assert.deepEqual(res.direct, [CDN_PICTURE + '?cr=1'], 'one direct request');
     assert.strictEqual(res.proxied, 0, 'no proxy request');
+  });
+
+  /* A REMOVED OPENSYMBOLS PICTURE IS SAVED FROM ITS LIVE ADDRESS (2026-12-13, finding #3 of the native-app checks).
+   * OpenSymbols removed arasaac/no_2.png (403); utils/symbol-url.js rewrites it to no.png, and normalize_url uses the
+   * rewrite for the storage key, but store_url_now downloaded the raw address, so every sync failed on it, and the
+   * already-saved check looked up the raw address while the save was keyed by the rewritten one.
+   */
+  var DEAD_SYMBOL = 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/no_2.png';
+  var LIVE_SYMBOL = 'https://opensymbols.s3.amazonaws.com/libraries/arasaac/no.png';
+
+  test('a removed OpenSymbols picture is downloaded from its live address', async function(assert) {
+    var res = await fetch_counting_routes(this.target, DEAD_SYMBOL, 'image');
+    assert.deepEqual(res.direct, [LIVE_SYMBOL + '?cr=1'], 'the live address is requested');
+    assert.strictEqual(res.proxied, 0, 'no proxy request');
+  });
+
+  test('when the direct request fails, the server is asked for the live address', async function(assert) {
+    var res = await fetch_counting_routes(this.target, DEAD_SYMBOL, 'image', { direct: 'missing' });
+    assert.deepEqual(res.proxied_paths, ['/api/v1/search/proxy?url=' + encodeURIComponent(LIVE_SYMBOL)], 'the proxy is asked for the live address');
+  });
+
+  test('the second copy of the sync code (utils/persistence.js) also downloads the live address', async function(assert) {
+    var res = await on_utils_copy(async function(root) {
+      var cache = root.url_cache, uncache = root.url_uncache; // the copy's own maps: the hooks reset only the service's
+      root.url_cache = {}; root.url_uncache = {};
+      try { return await fetch_counting_routes(root, DEAD_SYMBOL, 'image', { direct: 'missing' }); } finally { root.url_cache = cache; root.url_uncache = uncache; }
+    });
+    assert.strictEqual(res.direct.length, 1, 'one direct request');
+    assert.strictEqual(res.direct[0], LIVE_SYMBOL + '?cr=1', 'directly at the live address');
+    assert.deepEqual(res.proxied_paths, ['/api/v1/search/proxy?url=' + encodeURIComponent(LIVE_SYMBOL)], 'and through the server at the live address');
+  });
+
+  test('once saved, the removed picture counts as saved when asked for by its old address', async function(assert) {
+    var res = await fetch_counting_routes(this.target, DEAD_SYMBOL, 'image');
+    assert.ok(res.result.local_url, 'saved as a file');
+    assert.true(!!this.target.store_url_quick_check(DEAD_SYMBOL, 'image'), 'the already-saved check sees it');
+    assert.true(!!this.target.has_local_copy(DEAD_SYMBOL), 'the linked-board check sees it');
+  });
+
+  test('the second copy of the sync code also counts the removed picture as saved by its old address', async function(assert) {
+    var seen = await on_utils_copy(function(root) {
+      var cache = root.url_cache, uncache = root.url_uncache;
+      root.url_cache = {}; root.url_uncache = {};
+      root.url_cache[LIVE_SYMBOL] = 'file:///pictures/no.png'; // saved under the rewritten key, as store_url_now keys it
+      try {
+        return { quick: !!root.store_url_quick_check(DEAD_SYMBOL, 'image'), local: !!root.has_local_copy(DEAD_SYMBOL) };
+      } finally {
+        root.url_cache = cache; root.url_uncache = uncache;
+      }
+    });
+    assert.true(seen.quick, 'the already-saved check sees it');
+    assert.true(seen.local, 'the linked-board check sees it');
+  });
+
+  test('a protected picture is still downloaded with its sign-in token', async function(assert) {
+    var url = 'https://example.com/api/v1/users/1_2/protected_image/lessonpix/123?user_token=abc-1';
+    var res = await fetch_counting_routes(this.target, url, 'image');
+    assert.deepEqual(res.direct, [url + '&cr=1'], 'requested with the token');
+  });
+
+  /* A SAVED PROTECTED PICTURE COUNTS AS SAVED (2026-12-16). The board walk asks with the person's ?user_token= on
+   * (models/image.js personalize_url), a token that changes on every user load (app/models/user.rb
+   * protected_image_token), while every save is keyed without it (normalize_url). So no LessonPix picture ever counted
+   * as saved, and every sync downloaded each one again. The manual Sync button still refreshes them.
+   */
+  var PROTECTED = 'https://app.example.org/api/v1/users/1_1/protected_image/lessonpix/123';
+
+  test('a saved protected picture counts as saved when asked for with a later sign-in token', async function(assert) {
+    var res = await fetch_counting_routes(this.target, PROTECTED + '?user_token=1_1-100-abc', 'image');
+    assert.ok(res.result.local_url, 'saved as a file');
+    assert.true(!!this.target.store_url_quick_check(PROTECTED + '?user_token=1_1-200-def', 'image'), 'the already-saved check sees it');
+    assert.true(!!this.target.has_local_copy(PROTECTED + '?user_token=1_1-200-def'), 'the linked-board check sees it');
+  });
+
+  test('only the sign-in token is ignored: a saved picture asked for with another query does not count as saved', async function(assert) {
+    var res = await fetch_counting_routes(this.target, PROTECTED + '?user_token=1_1-100-abc', 'image');
+    assert.ok(res.result.local_url, 'saved as a file');
+    assert.false(!!this.target.has_local_copy(PROTECTED + '?v=2'), 'another query is another address');
+  });
+
+  test('the second copy of the sync code also counts a saved protected picture as saved', async function(assert) {
+    var seen = await on_utils_copy(function(root) {
+      var cache = root.url_cache, uncache = root.url_uncache;
+      root.url_cache = {}; root.url_uncache = {};
+      root.url_cache[PROTECTED] = 'file:///pictures/123.png'; // saved under the token-free key, as store_url_now keys it
+      try {
+        return { quick: !!root.store_url_quick_check(PROTECTED + '?user_token=1_1-200-def', 'image'), local: !!root.has_local_copy(PROTECTED + '?user_token=1_1-200-def') };
+      } finally {
+        root.url_cache = cache; root.url_uncache = uncache;
+      }
+    });
+    assert.true(seen.quick, 'the already-saved check sees it');
+    assert.true(seen.local, 'the linked-board check sees it');
+  });
+
+  async function protected_in_app(target, force) {
+    var installed = capabilities.installed_app;
+    capabilities.installed_app = true;
+    target.url_cache[PROTECTED] = 'file:///pictures/123.png';
+    try {
+      return await fetch_counting_routes(target, PROTECTED + '?user_token=1_1-200-def', 'image', { row: { content_type: 'image/png', local_url: 'file:///pictures/123.png' }, row_key: PROTECTED, force: force });
+    } finally {
+      capabilities.installed_app = installed;
+    }
+  }
+
+  test('in the installed app, an automatic sync reuses a saved protected picture instead of downloading it', async function(assert) {
+    var res = await protected_in_app(this.target, false);
+    assert.strictEqual(res.direct.length + res.proxied, 0, 'not downloaded');
+  });
+
+  // The board walk sends a saved protected picture here on the Sync button (utils/database_picture.js walk_stores_picture).
+  test('in the installed app, a saved protected picture sent on the Sync button is downloaded again', async function(assert) {
+    var res = await protected_in_app(this.target, true);
+    assert.strictEqual(res.direct.length, 1, 'downloaded again');
+    assert.true(res.direct[0].indexOf('user_token=1_1-200-def') > 0, 'with the sign-in token');
   });
 });

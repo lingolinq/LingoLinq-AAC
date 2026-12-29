@@ -271,7 +271,7 @@ app/components/new-board.js|ember/require-computed-property-dependencies|287|26|
 app/components/new-board.js|ember/require-computed-property-dependencies|291|23|1|cb3b82a4722f
 app/components/new-board.js|ember/require-computed-property-dependencies|297|20|1|cb3b82a4722f
 app/components/new-goal.js|lingolinq/no-orphaned-action|383|5|1|48fdf7587dde
-app/components/new-user.js|ember/require-computed-property-dependencies|183|20|1|8ef1be0a9090
+app/components/new-user.js|ember/require-computed-property-dependencies|195|20|1|8ef1be0a9090
 app/components/note-templates.js|ember/no-runloop|95|7|2|5addc2170315
 app/components/opening-observer.js|ember/no-runloop|10|7|2|5addc2170315
 app/components/opening-observer.js|ember/no-runloop|18|7|2|5addc2170315

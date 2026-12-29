@@ -43,4 +43,42 @@ module('Unit | Utility | sync progress line', function(hooks) {
       persistence.set('sync_progress', prior);
     }
   });
+
+  /* P18 follow-up (2026-12-22): the batch download of boards the device lacks runs before the walk counts anything,
+     and since #1604 it asks for one chunk at a time, so the line said "initializing..." through every chunk. It now
+     says how many boards have been received; not "saved", since their device saves are not waited for. */
+  test('during the batch download it counts the boards received, with no total', function(assert) {
+    assert.strictEqual(sync_progress_line({ pre_total: 60, pre_visited: 25 }), 'Downloading boards: 25 so far.');
+    assert.strictEqual(sync_progress_line({ pre_total: 60, pre_visited: 1 }), 'Downloading boards: 1 so far.');
+  });
+
+  test('before the first chunk answers it still says the sync is starting', function(assert) {
+    assert.strictEqual(sync_progress_line({ pre_total: 60, pre_visited: 0 }), 'initializing...');
+    assert.strictEqual(sync_progress_line({ pre_total: 60 }), 'initializing...');
+  });
+
+  test('once the walk counts, its saved count wins over the batch count', function(assert) {
+    assert.strictEqual(sync_progress_line({ visited: 3, pre_total: 60, pre_visited: 25 }), 'Saved so far: 3 boards.');
+  });
+
+  // The four places that show the line (the drawer, Sync Details, Basic's home card and the classic rail) read it
+  // through a computed; each must recompute when the batch count moves, or they stop agreeing (utils/sync_progress.js).
+  ['component:sync-progress-drawer', 'component:sync-details', 'component:dashboard/authenticated-view', 'component:dashboard/classic-rail'].forEach(function(name) {
+    test(name + ' updates its line as the batch count moves', function(assert) {
+      var persistence = this.owner.lookup('service:persistence');
+      var prior = persistence.get('sync_progress');
+      var component = this.owner.factoryFor(name).create();
+      assert.expect(2);
+      var key = name === 'component:sync-progress-drawer' ? 'progress_line' : 'sync_progress_line';
+      try {
+        persistence.set('sync_progress', { root_user: '1_1', pre_total: 60, pre_visited: 25 });
+        assert.strictEqual(component.get(key), 'Downloading boards: 25 so far.');
+        persistence.set('sync_progress.pre_visited', 50);
+        assert.strictEqual(component.get(key), 'Downloading boards: 50 so far.');
+      } finally {
+        persistence.set('sync_progress', prior);
+        component.destroy();
+      }
+    });
+  });
 });

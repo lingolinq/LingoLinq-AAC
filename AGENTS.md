@@ -16,15 +16,44 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Adding process.** Add a gate, review round, attestation or consent step only when a
   law, a signed contract or a real incident calls for it, and name which.
 - **Diagnose before fixing; never guess.** Trace the real code path, verify the root
-  cause with evidence, and never break working behaviour. Label facts CONFIRMED
-  (`file:line`) or ASSUMED; nothing ASSUMED may carry a fix.
+  cause with evidence, and never break working behaviour. For a fix or behaviour change in
+  data handling, auth, sync and offline, or a dual-review area, label every fact CONFIRMED
+  (`file:line`) or ASSUMED and let nothing ASSUMED carry a fix (`CLAUDE.md` Rule #0 item 12).
+- **If diagnosis is incomplete, do not apply a change.** Report what was verified, what was
+  not, and the next step.
+- **If a correction did not fix the problem, suspect the attempt first.** Revert it before
+  trying again; never stack a second guess on an unreverted first guess.
+- **Keep the code modular.** Smallest sensible unit, one responsibility, reuse existing
+  primitives.
+- **Do not assert anything about a system you have not just checked.** Verify the claim or
+  say it is unverified.
+- **A red test run is not a regression until the run COMPLETED and you have a baseline.**
+- **One coherent change per unit, and stop when the error rate rises.** Two self-inflicted
+  errors close together means commit what is verified, write down what remains, and stop.
+- **Keep your own error rate down** (`CLAUDE.md`, "Keeping your own error rate down"). Design
+  from the current code, not from memory or a context summary; trace a reviewer's suggested
+  fix before adopting it; label every claim you make to the user checked or unchecked, and
+  keep unchecked points as open questions; fetch before reporting anything on GitHub; write
+  a change to a reviewed plan into the task
+  log and leave whether it is reviewed again to `CLAUDE.md` Rule #0 item 12 and `/fix-proposal`
+  section 3; redesign when reviews keep finding new, verified gaps in one mechanism you
+  already patched; one purpose per shell command, and empty
+  output is a failure until explained; falsify every test you add or change, restoring from
+  your own copy, never `git checkout` on uncommitted work.
 - **Stay in scope.** Fix only what the task or issue asks. Fixing the verified root cause is in scope, including shared callers and other defects with that same root cause. Do not add unrelated hardening,
   compliance or privacy changes, refactors or cleanups to the PR, even in files you touch.
   Log anything else you notice as a follow-up issue draft (title and body) in the PR
   description. The one exception: a concrete, proven exposure of real people's personal
   data in code the PR touches, meeting the evidence bar in "Code Review Rules" below.
   A change should do one self-contained thing (Google's code review guide), so the fix
-  ships without waiting on unrelated work.
+  ships without waiting on unrelated work. Before a fix grows beyond the problem the task
+  names, stop, give the user an estimate, and ask (Traci, 2026-12-28).
+- **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
+  shown by evidence. Never build a fix for a hypothetical case or open a low-priority
+  "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
+  names the steps a real user takes in normal use to hit the problem, and without them it
+  is dropped. Where a red test is required, it fails today through those steps, not through
+  a contrived path (Traci, 2026-12-28).
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
@@ -52,7 +81,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   files) and is the automated check; a clean change passes with no label. It sees shapes, not meaning, so your own look comes first.
   Dev and staging logs, dumps and backups are not Tier 1: they hold only fake data,
   unless data was copied into them from prod. If you find real user data there, stop
-  and tell Scot.
+  and tell Scot. This repo is public: never push real user data, since a pushed branch is
+  published whether or not it merges.
 - **Node 22** (`.nvmrc`), **Ruby 3.4.13** (`.ruby-version`). No TypeScript conversion.
 - **Never suppress a deprecation**; fix the root cause. Edit existing SCSS selectors in
   place; never stack overrides. Preserve styling class names.
@@ -66,7 +96,8 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
 - **Never commit secrets.** Reference them by name; values live in 1Password and GCP
   Secret Manager.
 - **Console access** in any deployed environment goes through `bin/audit_console`.
-- No em dashes in user-facing prose.
+- No em dashes in text written to send to people (emails, messages, marketing). Fine in PRs, commits,
+  code and docs; don't change or flag existing ones.
 - **Never add the `synthetic-data` label.** It is a person's statement that they read
   every changed data file and none of it is real, and the `data-bearing-paths` check
   cannot tell an agent from the person whose GitHub account it runs under. Never add it
@@ -96,6 +127,23 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   Stop, name the test and the verified reason it fails, and wait. Rewriting a test is legitimate only when the specification
   it encodes actually changed and the approval you were given says so.
 
+## Optimization requests
+
+Use this process when the task explicitly asks for optimization or redesign.
+Keep routine fixes scoped to the verified cause.
+
+1. Define the user outcome, baseline workload, metric and quality floor. Treat
+   any stretch target (even 10x) as a hypothesis. Identify the limiting step.
+2. Compare a small fix with eliminating repeated work or changing the approach.
+   Check an established technique from another field when relevant. Explain
+   the tradeoffs and stay within the authorized scope.
+3. Test comparable inputs before and after. Preserve communication access,
+   motor patterns, offline recovery, privacy, security and required checks.
+   Reject gains that shift costs to users or skip safeguards.
+4. Report measurements with units, test conditions, regressions and limits.
+   Distinguish predictions from results. If blocked, give a reproducible test
+   and identify what remains unverified. Stop when evidence settles the choice.
+
 ## Before a PR
 
 Work through the checklist in `.claude/skills/pr-preflight/SKILL.md` (claim
@@ -110,11 +158,18 @@ connector's automatic review counts, or one senior-dev pass; a PR from an outsid
 contributor (a fork) also needs a human review from the core team. Dual review (a senior-dev
 pass and an adversarial red-team pass) applies only when the PR touches authentication or
 sessions, consent or account ownership, access to another user's or organization's data,
-billing, AI model routing or the AI client, infra or deploy config, or the
-`data-bearing-paths` gate. Up to two review rounds by default. The responsible senior
-developer may run additional rounds when needed, recording the reason in the PR; an agent
-never decides this itself and runs an extra round only when that developer asked.
-Additional reviews do not authorize merging; existing privacy checks, review requirements,
+billing, AI model routing or the AI client, infra or deploy config, the
+`data-bearing-paths` gate, data handling (migrations included), sync and offline, or core
+communication (boards, speech output, access methods) (Scot, 2026-12-21 and
+2026-12-22); a PR that changes only docs, tests, copy or styling gets one review. The
+red-team pass runs once per PR, when it is ready for review, not on every push. It reviews
+the findings and the proposed fixes as well as the code: each finding is checked at its
+`path:line` before it is posted or acted on, and nitpicks are dropped (Traci, 2026-12-28).
+Up to two review rounds by default; a second round runs only to confirm the fix of a Critical or High
+from the first, and when the first found none the accepted fixes get one senior-dev pass on
+the final head. The responsible senior developer may run additional rounds when needed,
+recording the reason in the PR; an agent never decides this itself and runs an extra round
+only when that developer asked. Additional reviews do not authorize merging; existing privacy checks, review requirements,
 Critical/High blockers, GitHub checks, and merge approvals still apply. A Critical
 or High finding from any review blocks the PR; this is a blocking gate, not advisory.
 Which passes you can run depends on which tool you are, and the three cases differ; do
@@ -149,12 +204,13 @@ CLI has no skill surface and runs neither pass.
 no such skill at all, and while an `adversary-review` file is installed for Antigravity it
 only instructs spawning Claude's `adversary` subagent, which is Claude-only. Name the
 reviewer who owes that pass. There is no CI-side route for the senior-dev pass. The
-required `codex-review-tests` CI job runs the frontend-scope, path-classifier (shell and
-real-repo) and data-bearing-path suites; a green CI run is not a review.
+required `codex-review-tests` CI job runs the repo's own gate and classifier test suites
+(its steps in `.github/workflows/ci.yml` list them); a green CI run is not a review.
 
 The Codex GitHub connector is set to review every PR automatically. That review skips the
 PII pre-flight. It is the one review a normal PR needs, but neither dual-review pass;
-confirm a PR actually got it rather than assuming. A
+confirm a PR actually got it rather than assuming. It reviews a PR once, when it is marked
+ready, and does not re-review later pushes (seen on #1585 and #1617, 2026-12-20). A
 `@codex review` comment requests one and posts under your GitHub account, so ask before
 posting. No repository rule requests Copilot code review.
 
@@ -167,7 +223,15 @@ follow-up issue (Scot, 2026-11-13).
 
 Current stage: beta; adults only (18+); testers are former CoughDrop professionals using fake test communicators; no shared devices until about 2027-01-01.
 
-Change that one line when the stage changes (for example when the first district or
+How people really use it (from Scot; use this to judge who would set a problem off):
+
+- One person at an organization usually handles its licenses, managers and assistants. Two
+  people changing the same account at the same moment is not a practical concern.
+- Anything not listed here is unknown. Don't guess: see "Your call" below.
+
+Agents may propose a line for that list, but only Scot's own answer goes on it.
+
+Change the stage line when the stage changes (for example when the first district or
 clinic brings real student or patient accounts). Anyone on the team may propose a change, in a PR that
 changes nothing else, and it merges only with approval from a senior dev (Scot, Traci or
 Melissa) who did not write it. An agent may draft that PR but never approves or merges it. Reviewers judge against the copy on the PR's base branch, and a
@@ -186,6 +250,12 @@ An issue that was already there in code the PR touches, and that this diff does 
 worse, never blocks the PR, even if it would be fix-before-merge on its own: list it as a
 follow-up (claim level for a security weakness) so it gets its own fix.
 
+For each function, component, service, API field or stored value this diff changes, search
+the repo for everything else that uses it and check that it still works. Report a break
+with the affected `path:line`. No hypothetical breaks. (Scot, 2026-12-22; the
+2026-10-11 highlight-scanner lesson is the incident.) A local `/review-pr` pass still reads
+only its `DIFF_FILE`, so it leaves this check to the other reviewers.
+
 ### Fix before merge (the only findings that block)
 
 Only these may be Critical or High (P0 or P1 on the Codex connector):
@@ -203,6 +273,46 @@ Only these may be Critical or High (P0 or P1 on the Codex connector):
   been false alarms, so show the path or do not use this.
 - A defect this diff introduces that breaks or bypasses one of the safeguards listed under
   "Judge what this diff changes" above, at any stage.
+- A save path this diff adds or changes that does slow work (building a button set, copying
+  boards, a network or S3 call) or writes to the users row inside the save's transaction,
+  including `before_save` and `after_save` callbacks, instead of after commit
+  (`after_commit`, `after_all_transactions_commit` or a background job). It holds the
+  account row locked, so the person's own saves time out (#1542, #1544).
+
+### How likely is it?
+
+Rate by how likely it is at the current stage times how bad it is. A bad outcome with no path
+a current user can reach is Low, however bad it would be.
+
+**Rare timing and rare cases (Scot, 2026-12-27).** Being possible is not enough for Critical or
+High (P0 or P1). For a finding that depends on timing, a retry, or an unusual combination of
+events, answer four questions in the finding:
+1. Who sets it off, and what are they doing?
+2. What ordinary steps get there?
+3. How wide is the window: an instant, seconds, or a state that lasts?
+4. What is left afterward, and can someone put it right with a normal action?
+
+It can be Critical or High only if one of these is true, with the code cited:
+- One person can hit it in ordinary use: a double click, a slow or dropped connection, a second
+  tab or device, or a sync or retry the code really runs today.
+- It does harm a normal action can't undo: data lost or mixed between accounts, or personal data
+  exposed.
+- Someone can set it off on purpose to get access they shouldn't have.
+
+If it needs two people to act on the same record at the same moment and a normal action fixes the
+result, it is Low: one line, no issue draft. This holds for the safeguards above too. For a retry
+or background job, cite the line that sets it off today; if there isn't one, drop the finding.
+Don't guess at percentages. If you can't see enough code to answer, name the open question and
+rate it Medium at most.
+
+**Your call: ask instead of rating.** When a finding is real in the code but its rating depends on
+how people behave, and "How people really use it" above doesn't answer it, list it under "Your call" with no
+Critical or High rating: what would have to happen, what goes wrong, and one question Scot can
+answer yes or no. At most 3 per review. Once Scot answers, propose adding the answer to that list.
+This never covers a path where someone sees another person's data or gets access they shouldn't
+have, by ordinary steps or on purpose: show the steps and rate it normally, and if the steps can't
+be shown it isn't a finding.
+In an `/audit-run`, record a "Your call" finding at Medium at most, with the question in `notes`.
 
 ### Follow-up (never blocks; rate Medium or Low, never P0 or P1)
 
@@ -248,6 +358,8 @@ deploy workflow, `Dockerfile`, `config/environments/production.rb`,
 before touching `spec/**`, `.rspec`, `config/application.rb`, `.env.op.template` or
 `.github/workflows/ci.yml` read `.claude/rules/testing.md` (specs never reach the network; outside services start unconfigured, and a spec that tests one sets fake
 values itself);
+before touching frontend tests, e2e, `app/frontend/app/**` or `.github/workflows/ci.yml` read
+`.claude/rules/testing-frontend.md`;
 before opening or updating a pull request read `.claude/rules/github-pr.md` (ask the user
 first; use `gh` when it is installed and logged in, otherwise the git credential helper's
 OAuth token; never print the credential or write it to a tracked file).
@@ -260,5 +372,8 @@ still welcome).
 Backend architecture and hotspots: `CLAUDE.md`. Frontend: `app/frontend/CLAUDE.md`.
 Infra: `docs/INFRASTRUCTURE.md`. Debugging: `docs/CODE_INVESTIGATION.md`. Durable
 lessons: `docs/task-management/LEARNINGS.md` (curated) and
-`docs/task-management/learnings-archive/`. A PR's task log and its lessons ship in that PR,
-never in a follow-up docs PR (`CLAUDE.md` Rule #0 item 8).
+`docs/task-management/learnings-archive/` (grep it recursively). A PR's task log and its
+lessons ship in that PR, never in a follow-up docs PR. Each lesson is its own new file,
+`learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (underscore after the date); never append
+a lesson to a shared learnings file (promotion into `LEARNINGS.md` excepted), because every PR appending to one monthly file made each merge to develop
+conflict in every other open PR (`CLAUDE.md` Rule #0 item 8).

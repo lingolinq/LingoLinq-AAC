@@ -9,7 +9,8 @@ group :development, :test do
   gem 'guard'
   gem 'guard-rspec'
   gem 'rspec-rails'
-  gem 'simplecov', :require => false
+  # GHSA-v34c-wjr3-v6v9 (report reads files outside the project); bundler-audit minimum
+  gem 'simplecov', '>= 1.3.3', :require => false
   gem 'rack-test'
   gem 'rails-controller-testing'
   # Specs never reach the real network (spec/spec_helper.rb disables it)
@@ -68,7 +69,8 @@ gem 'loofah', '>= 2.25.3'
 gem 'rails-html-sanitizer', '>= 1.7.2'
 # GHSA-3w22-6jfg-527w + GHSA-4p39-36wj-23h4 + GHSA-v995-44v6-5fqm (attribute use-after-free, HTML5
 # noscript mutation XSS); transitive via loofah and rails-html-sanitizer; bundler-audit minimum
-gem 'nokogiri', '>= 1.19.5'
+# GHSA-gqcm-cgjr-rj43 (HTML5 memory use), GHSA-6hw9-9f4r-6qjx and GHSA-m2m9-x8hc-cr69 (JRuby only) need >= 1.19.8
+gem 'nokogiri', '>= 1.19.8'
 # GHSA-6jxj-px6v-747w et al.; GHSA-pq4g-8rxf-4g29 (bad-URL tokenization, CSS sanitizer bypass) needs >= 1.0.8.
 # bundler-audit minimum. crass is required by loofah and sanitize, both direct dependencies
 # (rails-html-sanitizer also pulls in loofah). GHSA-cpc4-vxpc-8mf7 + GHSA-r354-rvfx-wqvc (CSS sanitizer
@@ -97,7 +99,7 @@ gem 'http-2'
 # GHSA-5r7x-x5pm-94xj, GHSA-m39q-9jm7-xp4q, GHSA-r23w-h6cg-h95q, GHSA-r5h4-xh93-f339 (resque-web XSS and
 # CSRF; the dashboard is mounted at /jobby in config/routes.rb); the CSRF fix needs >= 3.2.0
 gem 'resque', '~> 3.2'
-gem 'puma', '~> 7.2', '>= 7.2.3' # >= 7.2.1 clears CVE-2026-47736 / CVE-2026-47737 (PROXY protocol v1 parser); >= 7.2.2 clears the 2026-11 advisories (GHSA-86xc-wrr9-xmmq and six others); >= 7.2.3 clears GHSA-4v6q-hvv7-49h9
+gem 'puma', '~> 7.2', '>= 7.2.5' # >= 7.2.1 clears CVE-2026-47736 / CVE-2026-47737 (PROXY protocol v1 parser); >= 7.2.2 clears the 2026-11 advisories (GHSA-86xc-wrr9-xmmq and six others); >= 7.2.3 clears GHSA-4v6q-hvv7-49h9; >= 7.2.4 clears GHSA-w67v-xw8r-x55m and four others; >= 7.2.5 clears GHSA-g9rf-rjhq-wqqj and GHSA-9qvr-mjr2-xx79
 gem 'paper_trail', '~> 15.0'
 gem 'geokit'
 gem 'obf'
@@ -107,7 +109,8 @@ gem 'obf'
 # callers. What still runs through rubyzip is OBF::Utils.load_zip (Zip::File.open(path))
 # and Zipper's glob/entries/get_input_stream, all unchanged in 3.x.
 # 2.x is unpatchable for CVE-2026-85396 (path traversal, High); the fix is 3.4.0+ only.
-gem 'rubyzip', '>= 3.4'
+# GHSA-52ff-mjh2-chm5, GHSA-8r6w-687c-6m4x (>= 3.7.1), GHSA-fmhr-2h97-2qjq (>= 3.9.0); bundler-audit minimum
+gem 'rubyzip', '>= 3.9.0'
 gem 'zip_kit', '~> 6.3'
 gem 'accessible-books'
 gem 'sentry-ruby'
@@ -130,6 +133,8 @@ gem 'rotp'
 gem 'googleauth', '~> 1.11'
 # CVE-2026-54297; bundler-audit minimum (transitive via googleauth, stripe, etc.)
 gem 'faraday', '>= 2.14.3'
+# GHSA-gp6v-qjfx-hrxc; bundler-audit minimum (transitive via googleauth, signet)
+gem 'jwt', '>= 3.3.1', require: false
 
 gem 'clowne', '~> 1.4' # Declarative model cloning DSL for board copy optimization
 

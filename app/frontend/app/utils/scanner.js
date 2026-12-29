@@ -191,7 +191,7 @@ var scanner = EmberObject.extend({
       return;
     }
     var rows = [];
-    options = options || this.last_options;
+    options = scene_scan_options(options || this.last_options, modal.is_open('activity-viewer'));
     if(!options) { return; }
 
     scanner.started = (new Date()).getTime();
@@ -299,16 +299,16 @@ var scanner = EmberObject.extend({
           row.children.push(menu);
         }
 
-        // TODO: figure out sidebar, when teaser is visible and also when the
-        // whole sidebar is visible, including toggling between the two
-    //     if(scanner.find_elem("#sidebar_tease:visible").length) {
-    //       row.children.push({
-    //         dom: scanner.find_elem("#sidebar_tease")
-    //       });
-    //     }
         rows.push(row);
       }
 
+      /* Sidebar entries sit beside the board and outside the header controls.
+       * Collect the visible sidebar with its own children so the switch user
+       * can select any entry using the same groups as the sentence bar.
+       * Build the group from the rendered sidebar, since panes can be hidden.
+       * Empty sidebars offer no scan stop. */
+      var sidebarRow = scan_sidebar_row();
+      if(sidebarRow) { rows.push(sidebarRow); }
       if(scanner.find_elem("#word_suggestions").length) {
         var row = {
           children: [],
@@ -1324,7 +1324,7 @@ var scanner = EmberObject.extend({
    *
    * Scoped deliberately, because this function runs on EVERY scan step on every surface
    * in the app:
-   *   - only inside `.modal-dialog` — boards and the sidebar are unchanged;
+   *   - only inside a dialog or a sidebar item list;
    *   - only when an ancestor genuinely scrolls (scrollHeight > clientHeight), i.e. when
    *     "vertical scrolling is in play";
    *   - and it adjusts that container's scrollTop DIRECTLY rather than calling
@@ -1335,7 +1335,7 @@ var scanner = EmberObject.extend({
   scroll_into_view: function($elems) {
     var el = $elems && $elems[0];
     if(!el || !el.getBoundingClientRect || !el.closest) { return; }
-    if(!el.closest('.modal-dialog')) { return; }
+    if(!el.closest('.modal-dialog, .md-board-detail-inline-sidebar__scroll, #sidebar')) { return; }
     var box = null;
     var node = el.parentElement;
     while(node && node !== document.body && node !== document.documentElement) {
@@ -1536,3 +1536,33 @@ export function scanner_restart_for(owner) {
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { owner_gone } from './live_service';
 import { fire_select } from './select_event';
+
+function scan_sidebar_row() {
+  var $sidebar = scanner.find_elem('.md-board-detail-inline-sidebar__scroll:visible, #sidebar:visible');
+  if($sidebar && $sidebar.length) {
+    var sidebarRow = {
+      dom: $sidebar,
+      label: i18n.t('sidebar', "Sidebar"),
+      reload_children: function() {
+        var items = [];
+        $sidebar.find('.md-board-detail-inline-sidebar__item:visible, .sidebar_item:visible').each(function() {
+          var $item = scanner.find_elem(this);
+          items.push({ dom: $item, label: $item.text().trim() });
+        });
+        return items;
+      }
+    };
+    sidebarRow.children = sidebarRow.reload_children();
+    if(sidebarRow.children.length) { return sidebarRow; }
+  }
+}
+
+export function scene_scan_options(options, sceneOpen) {
+  if(sceneOpen && options?.scan_mode === 'axes') {
+    return { ...options, scan_mode: 'button', scene_axes_suspended: true };
+  }
+  if(!sceneOpen && options?.scene_axes_suspended) {
+    return { ...options, scan_mode: 'axes', scene_axes_suspended: false };
+  }
+  return options;
+}

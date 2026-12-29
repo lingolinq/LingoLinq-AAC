@@ -2797,6 +2797,32 @@ describe SessionController, :type => :controller do
       allow(GoogleOAuth).to receive(:client_secret).and_return('test-secret')
     end
 
+    it "sends a sign-in whose Google ID token has expired back to login with auth_failed" do
+      key = OpenSSL::PKey::RSA.new(2048)
+      key_info = Google::Auth::IDTokens::KeyInfo.new(id: 'spec-kid', key: key.public_key, algorithm: 'RS256')
+      allow(Google::Auth::IDTokens).to receive(:oidc_key_source).and_return(Google::Auth::IDTokens::StaticKeySource.new([key_info]))
+      allow(GoogleOAuth).to receive(:fetch_state).and_return({
+        'flow' => 'login',
+        'device_id' => 'dev1',
+        'return_origin' => 'http://localhost:8184'
+      })
+      allow(GoogleOAuth).to receive(:clear_state)
+      now = Time.now.to_i
+      id_token = JWT.encode({
+        'iss' => 'https://accounts.google.com',
+        'aud' => 'test-client-id',
+        'sub' => google_profile[:sub],
+        'email' => google_profile[:email],
+        'iat' => now - 7200,
+        'exp' => now - 3600
+      }, key, 'RS256', {kid: 'spec-kid'})
+      token_request = stub_request(:post, 'https://oauth2.googleapis.com/token')
+        .to_return(status: 200, body: {id_token: id_token}.to_json, headers: {'Content-Type' => 'application/json'})
+      get :google_callback, params: { state: 'abc', code: 'xyz' }
+      expect(token_request).to have_been_made.once
+      expect(response).to redirect_to('http://localhost:8184/login?google_error=auth_failed')
+    end
+
     it "stores return_origin and redirects to Google on start" do
       expect(GoogleOAuth).to receive(:store_state) do |_code, config|
         expect(config['return_origin']).to eq('http://localhost:8184')

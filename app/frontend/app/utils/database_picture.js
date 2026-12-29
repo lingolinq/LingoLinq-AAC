@@ -9,7 +9,7 @@
 // answer those with a fallback picture) and not language files.
 export function picture_kept_in_database(url, type) {
   if(type != 'image' && type != 'sound') { return false; }
-  if(typeof url !== 'string' || url.match(/api\/v\d+\/users\/.+\/protected_image/) || url.match(/api\/v\d+\/lang/)) { return false; }
+  if(typeof url !== 'string' || protected_picture(url) || url.match(/api\/v\d+\/lang/)) { return false; }
   return true;
 }
 
@@ -20,4 +20,17 @@ export function usable_database_copy(url, type, row) {
   if(typeof row.data_uri !== 'string' || !row.data_uri.match(/^data:/)) { return false; }
   var kind = type == 'sound' ? /^audio\// : /^image\//;
   return kind.test(row.content_type || '');
+}
+
+// A protected picture (a LessonPix symbol): our server answers it for a user, with a fallback picture when the request
+// carries no valid token (app/controllers/api/users_controller.rb protected_image).
+export function protected_picture(url) {
+  return typeof url === 'string' && !!url.match(/api\/v\d+\/users\/.+\/protected_image/);
+}
+
+// Whether the sync's board walk queues a picture (services/persistence.js and utils/persistence.js, the button
+// images): when no saved copy is known, and on the Sync button (force) for a saved protected picture too, so a
+// picture saved while LessonPix access had lapsed is replaced by pressing Sync. An automatic sync reuses it.
+export function walk_stores_picture(saved, url, force) {
+  return !saved || !!(force && protected_picture(url));
 }
