@@ -44797,8 +44797,11 @@ a.md-goal-nav-action:hover,
 }
 /* A setting sits 12pt inside its card on a phone (2026-12-28, requested with the account pages'
    narrower phone gutters in _classic-home.scss): the row's padding is the whole inset, since
-   `.form-horizontal .form-group`'s -15px margin and the column's 15px padding cancel. */
+   `.form-horizontal .form-group`'s -15px margin and the column's 15px padding cancel.
+   The card's header steps in with it (2026-12-29), so its collapse button starts on the same line
+   as the settings below: at 20px against their 12 it sat 8px further in on every card. */
 @media (max-width: 767px) {
+  .md-pref-box__header,
   .md-pref-box .form-group {
     padding-left: 12px;
     padding-right: 12px;
