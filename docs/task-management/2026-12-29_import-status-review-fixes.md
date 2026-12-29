@@ -45,6 +45,7 @@ are fixed above or in the specs.
 - Server: `spec/controllers/api/boards_controller_spec.rb` and `spec/lib/converters`, 420 examples, 0 failures, 4 pending
   (all four are "Not yet implemented" placeholders). Seven of the nine examples in `repeat_import_links_spec.rb` fail
   on the old code; the other two are guards.
-- Browser: 20 of 20 card, refresh and progress-tracker tests pass, and the new tests fail on the old code. In a wide
-  filter that runs the modal tests first, the existing test "keeps speech clear" fails with "closing due to setup". It
-  fails the same way on the code before these fixes.
+- Browser: the 20 card tests pass on their own. The refresh, progress-tracker and content-grabber tests passed in a wider
+  run (312 tests: 308 passed, 2 skipped, 1 failed). The new tests fail on the old code. The one failure was "keeps speech
+  clear", with "closing due to setup": that hand-picked filter ran it right after a modal test that leaves a promise
+  behind, and it fails the same way on the code before these fixes. It passes in the CI shards and in single-pass order.
