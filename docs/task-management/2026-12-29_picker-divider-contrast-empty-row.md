@@ -46,3 +46,10 @@ Traci asked for one PR with both, red tests first.
 - Mutants: the old color alone fails it ("contrast 2.84:1"); 12px alone fails it ("size 12px").
 - Setup note: `npm ci` in a fresh worktree fails building `sqlite3` (native); `npm ci --ignore-scripts` is enough
   for the Ember test build.
+- Copy fix red: `bound-select empty message` test 1 fails on develop's template (it always says "No options
+  available"); test 2 (no search) passes. Green: 2/2 (normal and `timingStrict=1`); filters `bound-select` 30/30,
+  `BoundSelect` 2/2, `empty-row text size` 2/2, `mut as an invoked` 6/6, `create-board-new language picker` 4/4.
+  Mutant `{{#if true}}` (always the search message) fails only test 2. template-lint clean.
+- Adversarial pass on d599026c5: ship. Two Low doc items, both fixed: this log lacked the copy-fix runs; the lesson's
+  second sentence repeated the 2026-09 "contrast must be MEASURED" entry, so it was dropped. Its follow-up note:
+  neither picker has a live region, so a screen reader hears nothing when a search empties the list.
