@@ -282,6 +282,14 @@ describe "throttling URLs" do
       expect(response.status).to eq(429)
     end
 
+    # The number is the decision itself (Traci, 2026-12-28): a school behind one address signs in together.
+    it "allows 50 password sign-ins per window from one address, and refuses the 51st" do
+      50.times { post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'} }
+      expect(response.status).not_to eq(429)
+      post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'}
+      expect(response.status).to eq(429)
+    end
+
     it "still refuses a strict path once the client passes the general limit" do
       (Throttling::NORMAL_CUTOFF + 1).times { ordinary_request }
       expect(response.status).to eq(429)

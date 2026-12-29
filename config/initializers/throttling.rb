@@ -2,7 +2,9 @@ require 'rack/attack'
 
 module Throttling
   NORMAL_CUTOFF = 150
-  # Relax limits in development to avoid 429 during login testing; test env keeps strict limits for specs
+  # Relax limits in development to avoid 429 during login testing; test env keeps strict limits for specs.
+  # Every request also counts toward NORMAL_CUTOFF, so in development sign-ins are capped at 150 per window.
+  # TOKEN_CUTOFF is 50 so a school behind one address can sign in together (Traci, 2026-12-28, #1640).
   TOKEN_CUTOFF = Rails.env.development? ? 200 : 50
   PROTECTED_CUTOFF = Rails.env.development? ? 100 : 10
 

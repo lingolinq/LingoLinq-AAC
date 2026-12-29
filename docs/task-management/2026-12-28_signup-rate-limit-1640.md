@@ -72,8 +72,9 @@ same moment. The pages then show a generic error because the 429 status is never
    the flood guard, now one limit for all paths). Add `protected`, whose block returns the client key only
    when the path matches `PROTECTED_RE` (nil otherwise, so ordinary requests are not counted in it), with
    limit `TOKEN_CUTOFF` for `^/token` and `PROTECTED_CUTOFF` for the rest. All protected paths share one
-   counter per client, exactly as many protected attempts as today pass in the worst case (a client sending
-   only protected requests), and ordinary traffic no longer uses up the allowance.
+   counter per client, exactly as many protected attempts as develop allowed in the worst case (a client
+   sending only protected requests), and ordinary traffic no longer uses up the allowance. (Superseded for
+   `/token` by Traci's decision to raise `TOKEN_CUTOFF` from 20 to 50; see Progress.)
 2. **One counter per protected path** (key client + which pattern matched). More room for a classroom, but
    it multiplies the guess budget: `^/token` and `oauth2/token` both take passwords, and `forgot_password` +
    `password_reset` together cover the reset flow, so an attacker would get each pattern's allowance on the
@@ -94,7 +95,7 @@ same moment. The pages then show a generic error because the 429 status is never
 
 ### Risks
 
-- A client sending only protected requests sees no change; a client sending a mix gets more protected
+- A client sending only protected requests sees no change (except `/token`, raised from 20 to 50 later); a client sending a mix gets more protected
   attempts per window than today only in the sense that ordinary requests no longer count against them. The
   number of protected attempts per window is never higher than `TOKEN_CUTOFF`/`PROTECTED_CUTOFF`.
 - `general` no longer refuses a protected request at 10 or 20; `protected` does. A request is refused when
@@ -118,8 +119,11 @@ same moment. The pages then show a generic error because the 429 status is never
     protected paths).
   - Mutation: remove the `protected` throttle and restore the per-path `limit_proc` on `general` -> the first
     goes red.
-- QUnit: `isRateLimited` on the wrapper's shapes; the register route and the login form show
-  `request_throttled` for a 429 and their old messages otherwise. Mutation: make `isRateLimited` return false.
+- QUnit: `isRateLimited` on the wrapper's shapes (`tests/unit/utils/rate-limited-test.js`);
+  `session.authenticate` (`tests/utils/session-test.js`); the login form and the register route show
+  `request_throttled` for a 429 and their old messages otherwise
+  (`tests/unit/components/login-form-rate-limited-test.js`, `tests/unit/routes/register-rate-limited-test.js`,
+  added after the code review). Mutation: make `isRateLimited` return false.
 
 ## Progress
 
@@ -158,3 +162,16 @@ today's message; unlock clears the wrong-try counts and is audited; no feature f
   same rule, column, message); Traci approved updating those five line numbers by hand (Rule 14). The 18
   `lingolinq/no-orphaned-action` warnings the gate still reports locally are in untouched files: the rule
   reads the main checkout's templates from a worktree.
+- 2026-12-28: code review. Senior-dev pass (me, this session; anchored, so weaker than an independent read):
+  approve with comments. Adversary pass (independent brief, at de0a402ba): ship with conditions, no
+  Critical/High; it also found the missing page tests. Applied, each verified:
+  - page tests added (login form, register route); 19 of 19 QUnit pass; with `isRateLimited` mutated to
+    `false` the register, helper and session tests fail (the login-form test stubs the session, so it guards
+    the form's branch, not the helper);
+  - `TOKEN_CUTOFF` 50 pinned by an example that fails with 20 (29 of 29 throttling examples pass);
+  - development comment corrected (the general 150 caps sign-ins before 200);
+  - log lines that were wrong at the head corrected.
+  - Not changed, follow-ups for the PR body: SSO sign-ins (`auth/lookup`, `saml/consume`) are strict paths at
+    10 and share the counter with `/token`, so a school past 10 sign-ins in a window has SSO refused for the
+    rest of it; `/auth/google/link` checks a password outside the strict paths (`session_controller.rb:926`,
+    for the lockout PR); `/api/v1/users.xml` misses the sign-up pattern; the two COPPA password endpoints.
