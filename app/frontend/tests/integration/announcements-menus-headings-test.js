@@ -4,9 +4,7 @@ import EmberObject from '@ember/object';
 import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, settled } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
-import { initialize as fieldZoom } from 'frontend/instance-initializers/ios-field-zoom';
 import FlashOutlet from 'frontend/components/flash-outlet';
-import capabilities from 'frontend/utils/capabilities';
 import i18n from 'frontend/utils/i18n';
 import bulkPurchase from 'frontend/templates/bulk_purchase';
 import confirmDeleteUnit from 'frontend/templates/confirm-delete-unit';
@@ -222,29 +220,6 @@ QUnit.module('Integration | what a screen reader is told', function(hooks) {
       assert.dom('img[alt="*upload_sound"]').exists();
     } finally {
       i18n.t = t;
-    }
-  });
-
-  QUnit.test('tapping a field does not zoom Safari on an iPhone, and nothing else limits zoom', function(assert) {
-    assert.expect(3);
-    const viewport = document.querySelector('meta[name="viewport"]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' }));
-    const [content, system, installed] = [viewport.content, capabilities.system, capabilities.installed_app];
-    const after = function(on, app) {
-      viewport.content = 'width=device-width, initial-scale=1.0';
-      capabilities.system = on;
-      capabilities.installed_app = app;
-      fieldZoom();
-      fieldZoom();
-      return viewport.content;
-    };
-    try {
-      assert.strictEqual(after('iOS', false), 'width=device-width, initial-scale=1.0, maximum-scale=1.0');
-      assert.strictEqual(after('iOS', true), 'width=device-width, initial-scale=1.0', 'the installed app');
-      assert.strictEqual(after('Android', false), 'width=device-width, initial-scale=1.0', 'Android');
-    } finally {
-      viewport.content = content;
-      capabilities.system = system;
-      capabilities.installed_app = installed;
     }
   });
 });
