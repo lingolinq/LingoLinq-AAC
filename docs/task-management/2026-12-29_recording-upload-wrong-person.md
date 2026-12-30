@@ -89,7 +89,7 @@ Not in this PR: the recordings list does not check it is still on the same perso
 ## Result (2026-12-29)
 
 - Before the fix: 9 of the first 11 new `sound_grabber-test.js` tests and 5 of the 6 new `sounds_controller_spec.rb` import
-  examples failed. The other 3 guard behaviour that must not change. After: 159 frontend tests (sound grabber, content
+  examples failed. The other 3 guard behaviour that must not change. After: 161 frontend tests (sound grabber, content
   grabbers, batch recording, recordings) and the sound controller, sound model and import guard specs pass. No existing test was changed.
 - Nine deliberate breaks (four client, five server) were each caught by a test.
 - Browser, fixed code: the edit supporter's and view-only supporter's uploads on Ann's page go to Ann; the Ben upload
