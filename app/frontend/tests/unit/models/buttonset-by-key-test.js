@@ -32,6 +32,7 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     this.prior_store = LingoLinq.store;
     LingoLinq.store = this.owner.lookup('service:store');
     LingoLinq.Buttonset.pending_promises = {};
+    LingoLinq.Buttonset.build_requested_at = {};
     this.resident = [];
     this.requested = [];   // ids asked of the store
     this.generated = [];   // addresses POSTed
@@ -56,25 +57,56 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     restoreStubs();
     LingoLinq.store = this.prior_store;
     LingoLinq.Buttonset.pending_promises = {};
+    LingoLinq.Buttonset.build_requested_at = {};
   });
 
   async function outcome(promise) {
     try { return {set: await promise}; } catch(err) { return {err: err || 'refused'}; }
   }
 
-  ['1_23', 'sam/yesno', 'bella/yesno', 'isaac/yesno'].forEach(function(id) {
-    test('a missing set for ' + id + ' is built and loaded', async function(assert) {
-      var res = await outcome(LingoLinq.Buttonset.load_button_set(id));
-      assert.deepEqual(this.generated, ['POST /api/v1/buttonsets/' + id + '/generate'], 'asks for the build once');
-      assert.strictEqual(res.set && res.set.get('id'), id, 'resolves with the built set');
+  test('a missing set for a board id is built, and the caller gets it', async function(assert) {
+    var res = await outcome(LingoLinq.Buttonset.load_button_set('1_23'));
+    assert.deepEqual(this.generated, ['POST /api/v1/buttonsets/1_23/generate']);
+    assert.strictEqual(res.set?.get('id'), '1_23');
+  });
+
+  ['sam/yesno', 'bella/yesno', 'isaac/yesno'].forEach(function(id) {
+    test('a missing set for ' + id + ' is built, and the next load gets it', async function(assert) {
+      var first = await outcome(LingoLinq.Buttonset.load_button_set(id));
+      assert.ok(first.err, 'the caller is answered without the set');
+      assert.deepEqual(this.generated, ['POST /api/v1/buttonsets/' + id + '/generate'], 'the build is asked for');
+      var next = await outcome(LingoLinq.Buttonset.load_button_set(id));
+      assert.strictEqual(next.set?.get('id'), id, 'the next load has it');
+      assert.strictEqual(this.generated.length, 1, 'and asks for nothing more');
     });
+  });
+
+  // Word prediction waits for every sidebar set before it suggests anything.
+  test('a load by key does not wait for the build', async function(assert) {
+    this.generate = function() { return new RSVP.Promise(function() { }); };
+    var late = new RSVP.Promise(function(resolve) { setTimeout(function() { resolve('waited'); }, 1000); });
+    var res = await RSVP.race([outcome(LingoLinq.Buttonset.load_button_set('sam/yesno')), late]);
+    assert.ok(res.err, 'answered while the build is still running');
+    assert.strictEqual(this.generated.length, 1);
+  });
+
+  test('a set still missing is asked for once a minute at most', async function(assert) {
+    this.generate = not_found;
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    assert.strictEqual(this.generated.length, 1, 'the second load does not ask again');
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/other'));
+    assert.strictEqual(this.generated.length, 2, 'another board is asked for on its own');
+    LingoLinq.Buttonset.build_requested_at['sam/yesno'] -= 61 * 1000;
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    assert.strictEqual(this.generated.length, 3, 'a minute later it asks again');
   });
 
   ['bella/yesno', 'isaac/yesno'].forEach(function(id) {
     test('a set that exists loads for ' + id, async function(assert) {
       this.built = true;
       var res = await outcome(LingoLinq.Buttonset.load_button_set(id));
-      assert.strictEqual(res.set && res.set.get('root_url'), 'https://example.com/set.json');
+      assert.strictEqual(res.set?.get('root_url'), 'https://example.com/set.json');
       assert.deepEqual(this.generated, [], 'nothing to build');
     });
   });
@@ -95,14 +127,7 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     assert.deepEqual(this.generated, []);
   });
 
-  test('a failed build rejects, after asking once', async function(assert) {
-    this.generate = not_found;
-    var res = await outcome(LingoLinq.Buttonset.load_button_set('sam/gone'));
-    assert.ok(res.err, 'rejects');
-    assert.strictEqual(this.generated.length, 1);
-  });
-
-  test('a copy already in memory is still used when the build fails', async function(assert) {
+  test('a copy already in memory is still used while the set is missing', async function(assert) {
     var held = built_set('sam/yesno');
     held.set('key', 'sam/yesno');
     this.resident = [held];

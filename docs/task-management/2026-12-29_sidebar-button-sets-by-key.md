@@ -39,7 +39,7 @@ Production: no key-shaped 404 in the 21 days to 2026-12-29. Production has few s
 | Shape | From | Before | After |
 |---|---|---|---|
 | `1_23` (also `1_23-1_4`) | home board, liked boards | asks for the build | same |
-| `sam/yesno` | sidebar, boards opened by address | 404 is final | asks for the build |
+| `sam/yesno` | sidebar, boards opened by address | 404 is final | asks for the build, answers the caller at once |
 | `bella/yesno`, `isaac/yesno` | same | refused, no request | same as any key |
 | `i123`, `b...` | integration, imported file | refused | same |
 | `integrations/x` | integration address | refused | same |
@@ -57,4 +57,30 @@ Production: no key-shaped 404 in the 21 days to 2026-12-29. Production has few s
 Cost of A: up to four more `:priority` jobs on a new account's first sync. The sets are small (staging `downstream_boards`:
 0, 0, 0 and 41). The work is moved earlier rather than added: the later `:slow` job skips a set already built.
 
-Kept on purpose: when the build fails, a copy of the set already in memory is still used, as before.
+## The first version of A was wrong
+
+It returned the build's promise, as the id path does. Modern word prediction runs its lookup only after every sidebar set
+has loaded or failed (`controllers/user/board-detail.js` -> `load_vocabulary_button_sets`), so a new account's suggestions
+would have waited for the server's queue. The final version asks for the build in the background and answers the caller at
+once, as before. The next load gets the set. A set still missing is asked for at most once a minute, because prediction
+repeats the lookup as the person types.
+
+## Tests
+
+- `tests/unit/models/buttonset-by-key-test.js` (15): 7 red before the fix, all green after. Returning the build's promise
+  instead turns 5 red, "a load by key does not wait for the build" among them.
+- `button_sets_controller_spec.rb`: a set for a user name starting with `i` (red before), and a new copy's missing set built
+  when asked by key (green before too: it pins the server behaviour the app now relies on).
+- Related runs on the final code: buttonset 59, prediction 129 (4 existing todo), suggestion 49, persistence-sync 216, no
+  failures. RSpec, button set, starter board and controller files: 131 examples, 0 failures.
+- Not run: the full Ember suite (CI does), and a real browser sync on a new account (the dev check below).
+
+## Dev check after merge
+
+New account, fresh browser, Sync Now at once. For each of `yesno`, `inflections`, `crisis-vocabulary`, `senner-baud`: the GET
+answers 404, one `POST .../generate` follows, and a later GET answers 200. Then go offline and reload: a word found only on a
+sidebar board is still suggested. Repeat with a user name starting with `b` or `i`.
+
+## Seen, not changed
+
+- An id-shaped load (the home board) still waits for its build, so prediction can wait on it. Existing behaviour.
