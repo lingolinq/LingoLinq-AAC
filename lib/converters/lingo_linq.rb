@@ -593,6 +593,8 @@ module Converters::LingoLinq
     end
 
     non_user_params[:key] = (ext_settings['key'] && ext_settings['key'].split(/\//)[-1])
+    # The preload pass already gave this board its key, and other boards may link to it.
+    non_user_params[:key] = nil if opts['private_import'] && opts['boards'] && opts['boards'][obj['id']]
     board = nil
     if opts['boards'] && opts['boards'][obj['id']]
       board = Board.find_by_path(opts['boards'][obj['id']]['id']) || Board.find_by_path(opts['boards'][obj['id']]['key'])

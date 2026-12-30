@@ -765,9 +765,6 @@ class Board < ApplicationRecord
       board.settings['copy_id'] = boards[0].global_id
       board.save
     end
-    # The content pass gives a board a new key when its preload key is taken by its own
-    # placeholder (generate_board_key), so links saved earlier can hold the old one.
-    SystemBoardSources.sync_load_board_keys!(boards)
 
     if dup_targets.any?
       root_old = boards[0].reload
@@ -835,7 +832,6 @@ class Board < ApplicationRecord
         raise e
       end
     end
-    SystemBoardSources.sync_load_board_keys!(boards) # as in Board.import
 
     if dup_targets.any?
       root_old = boards.find { |b| root_key.present? && b.key == root_key } || boards[0]

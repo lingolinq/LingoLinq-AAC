@@ -136,25 +136,25 @@ module SystemBoardSources
   # collisions leave id pointing at keyboard while key still says keyboard_7).
   # Rewrite key to match the board found by id whenever they disagree.
   def self.sync_load_board_keys!(boards)
-    targets = Array(boards).index_by(&:global_id) # most links stay inside the set: no lookup per button
-    stale_links = lambda do |board|
-      ((board.settings && board.settings['buttons']) || []).filter_map do |btn|
+    Array(boards).each do |board|
+      buttons = board.settings && board.settings['buttons']
+      next if buttons.blank?
+
+      changed = false
+      buttons.each do |btn|
         lb = btn['load_board']
         next unless lb.is_a?(Hash) && lb['id'].present?
 
-        targets[lb['id']] = (Board.find_by_global_id(lb['id']) rescue nil) unless targets.key?(lb['id'])
-        target = targets[lb['id']]
-        [lb, target.key] if target && lb['key'] != target.key
-      end
-    end
-    Array(boards).each do |board|
-      next if stale_links.call(board).empty?
+        target = Board.find_by_global_id(lb['id']) rescue nil
+        next unless target
+        next if lb['key'] == target.key
 
-      # Every caller has saved these boards. Take the current row, so that a change made since
-      # (a worker's icon, an edit) is not written back over.
-      board.reload
-      stale_links.call(board).each { |lb, key| lb['key'] = key }
-      board.settings['buttons'] = board.settings['buttons']
+        lb['key'] = target.key
+        changed = true
+      end
+      next unless changed
+
+      board.settings['buttons'] = buttons
       board.generate_stats
       board.save_without_post_processing
     end

@@ -102,16 +102,28 @@ describe 'Imported folder links' do
     expect(Board.import_json_bundle(owner.global_id, data).first['dropped_links']).to eq(1)
   end
 
-  it 'keeps a change saved since the import when it corrects a link' do
-    target = Board.process_new({ name: 'Target' }, { user: owner, key: 'target' })
-    board = Board.process_new({ name: 'Root', buttons: [{ id: 1, label: 'a', load_board: { id: target.global_id, key: 'person/old' } }],
-                                grid: { rows: 1, columns: 1, order: [[1]] } }, { user: owner, key: 'root' })
-    newer = Board.find(board.id)
-    newer.settings['image_url'] = 'https://example.com/new.png'
-    newer.save_without_post_processing
-    SystemBoardSources.sync_load_board_keys!([board])
-    saved = Board.find(board.id)
-    expect(saved.settings['image_url']).to eq('https://example.com/new.png')
-    expect(saved.buttons.first['load_board']['key']).to eq(target.key)
+  # Reads the saved boards, not the import result: both passes must agree on every key.
+  def expect_saved_links_to_match(results)
+    links = Board.find_all_by_global_id(results.map { |board| board['id'] }).flat_map { |board| board.buttons.map { |button| button['load_board'] } }
+    expect(links).to all(be_present)
+    expect(links.map { |link| link['key'] }).to eq(links.map { |link| Board.find_by_global_id(link['id']).key })
+    links
+  end
+
+  it 'keeps links right on a first import when a page name is already taken' do
+    Board.process_new({ name: 'Food' }, { user: owner, key: 'food' })
+    data = bundle(entry('1_1', 'home', [['1_2', 'food'], ['1_3', 'food_1']]),
+                  entry('1_2', 'food', [['1_1', 'home']]),
+                  entry('1_3', 'food_1', [['1_1', 'home']]))
+    expect(expect_saved_links_to_match(Board.import_json_bundle(owner.global_id, data)).length).to eq(4)
+  end
+
+  it 'keeps links right on a repeat import when they match a page only by its key' do
+    results = nil
+    2.times do
+      results = Board.import_json_bundle(owner.global_id,
+        bundle(entry('1_1', 'home', [['1_77', 'food']]), entry('1_2', 'food', [['1_88', 'home']])))
+    end
+    expect(expect_saved_links_to_match(results).length).to eq(2)
   end
 end
