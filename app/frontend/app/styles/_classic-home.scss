@@ -681,7 +681,9 @@ $ch-gentle-identity-verdigris: #388F84;
     padding: 12px 18px 12px 16px;
     border: 1px solid rgba(255, 255, 255, 0.55);
     border-radius: 22px;
-    background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-gentle-identity-verdigris, 0.44) 100%);
+    // Denim into a subtle silver (2026-12-29, requested: keep the left colour, "replace the right
+    // color with a subtle silver"); the silver is the chip ramp's low end (`_chips.scss`).
+    background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-chip-lo, 0.85) 100%);
     color: $la-navy;
     font: inherit;
     text-align: left;
@@ -783,7 +785,10 @@ $ch-gentle-identity-verdigris: #388F84;
   // WCAG AA 4.5:1 floor. The next step up, 0.40/0.32, drops it to 4.27:1 and fails.
   // If this needs to go darker, raise the sub-label's opacity or drop the 0.75 first.
   // (The username itself is full-strength navy at 8.38:1 and is not the constraint.)
-  background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-gentle-identity-verdigris, 0.44) 100%);
+  // The right end is now a subtle silver (2026-12-29, requested, matching the <=900px menu
+  // trigger); the silver is lighter than the verdigris it replaced, so the navy text only
+  // gains contrast and the ceiling above still describes the denim end.
+  background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-chip-lo, 0.85) 100%);
   // Same outline as the Actions tab's My Account tile (`.ch-tile--account`, which
   // takes `ch-tile-tint($brand-teal-blue)`): both are the door to the same page, so
   // they carry the same edge. Kept as the literal rgba the mixin emits rather than
