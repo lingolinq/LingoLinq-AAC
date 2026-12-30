@@ -297,3 +297,25 @@ No Critical or High. Each finding checked by me and fixed:
 Tests added for wink on Android and for a valid expression with no tracker. Preferences controllers 25 and dwell 7
 pass; template lint clean; `lint:js:ci` only develop's 3; in the running app the note shows for "tongue" and not
 for "smile".
+
+## PR #1696 reviews (2026-12-29, all at 4453b46e6)
+
+- **Codex connector:** completed, no findings.
+- **Canonical `/adversary-review`** (PII preflight exit 0; `REVIEWED=PR lingolinq/LingoLinq-AAC#1696 at
+  4453b46e603442f5569fa942d8e18d36be7bc28f`): approve, nothing to fix before merge. Posted on the PR.
+- **`/review-pr` senior-dev pass** (PII preflight exit 0; same REVIEWED line): approve with follow-ups, nothing to fix
+  before merge. Posted on the PR. This is a dual-review PR (core communication: speech output and access methods), so
+  both passes were required; both ran.
+
+Follow-ups, each weighed against its suggested fix; none changed here:
+1. **iPad (and iPhone) Safari external-app buttons open the iOS launch URL, a custom scheme**
+   (`services/app-state.js:4586`, `components/confirm-external-app.js:48,69`, `controllers/confirm-external-app.js:8,22`;
+   schemes from `config/app_schemes.json` via `lib/app_searcher.rb:14`). With the app not installed, Safari shows an
+   error. The suggested "fall back to the web link in Safari" would break the installed case, and a page cannot tell
+   whether the app is installed. The right fix tries the app and opens the web link if the page stays visible. That is
+   new behaviour for both devices, so it is a follow-up.
+2. **The general eye-tracker note in the iOS app names Windows integrations** (`templates/user/preferences.hbs:1774`).
+   The wording was already there; give it iOS wording when native gaze lands.
+3. **`tongue`/`puff` appear in code once** (`expression_needs_choice`); the other mention is a comment. A shared
+   constant only matters if a native tracker ever detects them.
+4. **No render test for the note.** The computed property is unit-tested and the note was checked in the running app.
