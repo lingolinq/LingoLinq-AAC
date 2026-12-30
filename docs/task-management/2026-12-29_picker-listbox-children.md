@@ -88,3 +88,15 @@ no live region for an emptied search.
   the list). VoiceOver and TalkBack in the app WebViews cannot be checked headless: say so in the PR.
 - Alternative raised: when the filtered list is empty, render no listbox at all, only the message and the status
   region. axe-clean, no fake option, no dwell target. Decision for Traci (vs a disabled-option empty row).
+
+## Decisions (Traci, 2026-12-29)
+- 1a: when the filtered list is empty, no listbox at all: the popup shows the message, and a polite status region
+  says it when a search emptied the list.
+- 2b, then (ii): name every picker listbox in this PR. The listbox takes the picker's `<label for>` text or its
+  aria label; the 57 pickers with neither (55 BoundSelect, 2 ModernSelect) get a screen-reader label, reusing an
+  existing visible text and key where there is one; new strings go to Omer's translation issue (#1525).
+
+## Progress
+- Red on develop (a9b186db1): `picker listbox structure` 0/9. Guards `picker listbox layout and keys` 6/6 on
+  develop (they pin develop's geometry and keys: options 7px in from the popup, 13px below the search box, grid
+  gaps 6px, 8px from the page buttons, ModernSelect 6px below the search row; arrows, Home, End, Escape).
