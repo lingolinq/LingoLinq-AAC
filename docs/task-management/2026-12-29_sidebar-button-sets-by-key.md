@@ -1,0 +1,60 @@
+# #1641: a new account's sidebar boards have no button set
+
+Branch `traci/fix/sidebar-sets-by-key` from `develop` `7d8e6ca0d`. Issue: #1641.
+
+## Learnings read first
+
+- `learnings-archive/2026-12.md` 2026-12-16 "P8, the starter copy": a copy's set is built on `:slow` or on first request;
+  data that may never be read is built on first request.
+- `learnings-archive/2026-12.md` 2026-12-12: heavy set builds must not run inside a save.
+
+## Cause (two halves, both confirmed)
+
+1. **The set does not exist yet.** Sign-up copies the boards and queues each set's build on `:slow`
+   (`Board#post_process`, `app/models/board.rb`). There is one worker, and it takes `priority`, `default`, then `slow`.
+   Staging, 2026-12-22: after a lone sign-up at 17:33:24 the first set build ran at 17:39 and builds were still running
+   at 17:46. After 13 sign-ups in a row (17:51 to 17:54) no set build ran between 17:47 and 19:18.
+2. **The app does not ask for the build.** `Buttonset.load_button_set` (`app/frontend/app/models/buttonset.js`) asks the
+   server to build a missing set only when the 404 is for an id starting with a digit. Sidebar boards are loaded by key
+   (`utils/offline_sync_seeds.js`, `User#load_button_sets`), so their 404 was final.
+   Staging, 2026-12-22: `GET buttonsets/1_28289` answered 404 at 18:07:39.860 and `POST .../generate` followed at
+   18:07:39.987, then 200. None of the key-shaped 404s that day was followed by a `generate`.
+
+**Same defect, second place.** `load_button_set` refuses every id starting with `b` or `i`, meant for boards that exist only
+in the browser (`i123` for an integration, `routes/board.js`; `...b<time>x<n>` for an imported file, `utils/obf.js`). A key
+starts with a user name, so `bella/yesno` and `isaac/yesno` were refused before any request, permanently. The server's
+`button_sets#show` had the same `/^i/` check. Found by reading; no such account appears in the December logs.
+
+## What the person loses
+
+- Predicted words and their symbols do not use the sidebar boards (`utils/word_suggestions.js`, `User#load_button_sets`).
+- The sidebar sets are missing from the device after its first sync, until a later sync asks again. Sync does not count this
+  as a failure: the set load is not one of the promises it waits for (`services/persistence.js`).
+- Find a Button is not affected: it builds its own list from the boards (`components/find-button.js`).
+
+Production: no key-shaped 404 in the 21 days to 2026-12-29. Production has few sign-ups, so this is weak evidence.
+
+## Every shape the id can hold
+
+| Shape | From | Before | After |
+|---|---|---|---|
+| `1_23` (also `1_23-1_4`) | home board, liked boards | asks for the build | same |
+| `sam/yesno` | sidebar, boards opened by address | 404 is final | asks for the build |
+| `bella/yesno`, `isaac/yesno` | same | refused, no request | same as any key |
+| `i123`, `b...` | integration, imported file | refused | same |
+| `integrations/x` | integration address | refused | same |
+| `obf/x` | virtual board address | 404 is final | same |
+
+## Candidates
+
+- **A (chosen): treat a board key as a board.** Uses the server's existing `generate`, which accepts keys, checks view
+  permission first and reuses a pending job for the same person and board (`Progress.schedule`). Covers every board loaded
+  by key, not only the four in the issue.
+- **B: build the sidebar sets inside the sign-up job.** Leaves every other board loaded by key broken, and adds work to the
+  sign-up job that #1573 shortened. Rejected.
+- **C: put these builds on a faster queue.** Shortens the wait but does not remove it. Rejected.
+
+Cost of A: up to four more `:priority` jobs on a new account's first sync. The sets are small (staging `downstream_boards`:
+0, 0, 0 and 41). The work is moved earlier rather than added: the later `:slow` job skips a set already built.
+
+Kept on purpose: when the build fails, a copy of the set already in memory is still used, as before.
