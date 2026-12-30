@@ -284,3 +284,80 @@ the stale-folder example's leak above, fixed in the same commit. Also checked an
 later reads the job's temp folder, the reap cannot take Resque's own child, a finished or TERM'd
 import is never marked errored, the guard arms only in the job child, the rake file's early
 require is safe, and the log lines carry ids and numbers only.
+
+## Round 7 (2026-12-29): gaps with the same root cause
+
+A seventh pass reviewed the gaps the PR leaves. Nothing was Critical or High, and every gap was
+pre-existing. Traci folded in the two with this PR's root cause (an uploaded or named file processed
+without limits), as completeness rather than for an expected attacker: she judges a deliberately
+crafted upload against this app very unlikely.
+
+Fact sheet:
+- (a) The log import schedules `Exporter.process_log` with whatever `url` or `content` it is sent
+  (`app/controllers/api/logs_controller.rb:244-248`), and `process_log` fetches the value as a URL
+  when any line starts with `http` (`lib/exporter.rb:530-531`), keeping the whole body in memory. It
+  was not in `ImportGuard::GUARDED`. CONFIRMED.
+- (b) The no-url branch hands out `imports/logs/<gid>/upload-<nonce>.txt`
+  (`logs_controller.rb:251`), the same shape as board and sound uploads. CONFIRMED.
+- (c) A nested import makes one picture record per board that uses an item
+  (`lib/converters/lingo_linq.rb:357-438`, set-wide lists at `:721-723`), each storing the item's
+  data, so the stored bytes are not bounded by the read budget. CONFIRMED by a spec: a set of 4
+  boards sharing one picture makes 4 records.
+- (d) Stored picture data of the 14 public example sets, counted per record made: largest
+  quick-core-112, 4,510 records, 103.5 MiB; no picture over 5 MB. MEASURED 2026-12-29.
+
+Changes:
+1. The log import refuses a URL (any line starting with `http`, in `url` or `content`) unless it is
+   the importer's own log upload (`Uploader.valid_import_upload_url?` with `logs: 'txt'`); inline
+   content works as before. `Exporter.process_log` runs under `ImportGuard`.
+2. `ImportLimits.charge_stored_media!` counts the data each new picture or sound record will store,
+   before the record is made, against 300 MiB per import (about three times the largest real set).
+
+Rejected: one record per item per import (changes how records are shared between boards, a larger
+behaviour change than a budget).
+
+Verification (round 7):
+- Red first: 4 new examples failed on `26112ea78` (log upload URL not accepted for `:logs`; outside
+  log URLs scheduled; log import not guarded; the stored budget not enforced). The two "accepted"
+  examples passed before and after, as they should.
+- After the fix: `uploader_spec`, `import_guard_spec`, `import_limits_spec` and
+  `logs_controller_spec` pass, 347 examples, except `uploader_spec.rb:263`, which fails the same way
+  on `develop` locally.
+- 7 mutations, each turning its own examples red: no URL check; only the `url` parameter checked;
+  start-of-string instead of any-line match; no `:logs` kind; log import not guarded; no charge
+  before a record is made; no budget check. An interrupted first run left one mutation in place; it
+  was restored from the commit before the re-run.
+- Regression, the round-4 set plus `logs_controller_spec`: 1,141 examples, 1 failure; `develop` at
+  `2b09d029b` (this branch's base): 1,088 examples, 1 failure; the same example. The 53 extra
+  examples are this PR's specs.
+
+Not folded, follow-ups: one import can hold the single worker for up to the time ceiling (an import
+lane is infra and cost, Scot's call); outside picture fetches have no timeout (different root cause,
+shared code); grid size on board save (own PR); the import rate-limit entry never matches the import
+routes; the in-app log import fetches its upload unsigned and may fail on production (check on
+staging); the generic refusal message. Release step: the dev environment's worker runs the staging
+image, so the guard is first live on staging; import a large set there and read the
+`[ImportGuard] finished` line.
+
+Reviews of round 7: the eighth pass (on `70b5b600a`) said ship and found four things; a ninth pass
+checked those findings and the proposed fixes. Outcome:
+- The stored-media budget counts only `data:` values (Low after the ninth pass: only a hand-built
+  file reaches it, and no public set has such a record). Not changed; the code comment now says what
+  is counted.
+- The log import fetches its upload unsigned, which the uploads bucket refuses, so log import by
+  file probably fails on deployed environments (pre-existing, confirmed in code and config, not
+  probed live). A separate root cause, so a follow-up. It must land after this PR: signing is safe
+  only because the import now accepts nothing but the user's own upload. It changes one existing
+  spec stub (`spec/lib/exporter_spec.rb`, needs approval), and its error message must leave the
+  signed URL out.
+- The beta JSON-bundle import runs outside the import scope (Low: hand-built bundle only, opt-in
+  beta flags, job ceilings already apply). Not changed.
+- Spec gaps, fixed in `c0020797a`: the stored-media refusal now asserts the exact count (2 records,
+  4,022 bytes each under a 10,000 budget); a picture given inline as a url is counted the same way;
+  a supervisor's log import is checked against the supervisor's own upload key. Mutations: charge
+  after the record is made; no charge on the url branch; checking the supervisee's key. Each turns
+  its own example red.
+- An unrelated example, `logs_controller_spec.rb` "trends should return additional data for admins",
+  failed in 2 of 6 local runs of that file on the branch, and passed alone, with the new supervisor
+  example, and in the other runs. The trends action is not touched by this PR. The cause is not
+  confirmed; other sessions on this machine share the test Redis and database. Left as is.
