@@ -17,6 +17,7 @@ module('Unit | Service | app-state premium reminder before Speak Mode', function
     this.svc = this.owner.lookup('service:app-state');
     this.stashes = this.owner.lookup('service:stashes');
     this.modalService = this.owner.lookup('service:modal');
+    this.savedRoot = this.stashes.get('root_board_state');
     this.savedMode = this.stashes.get('current_mode');
     this.savedRoute = modal.route;
     modal.setup(this.svc); // the modal code finds this app's modal service through its owner
@@ -48,6 +49,7 @@ module('Unit | Service | app-state premium reminder before Speak Mode', function
     restoreStubs();
     modal.route = this.savedRoute;
     this.stashes.persist('current_mode', this.savedMode);
+    this.stashes.persist('root_board_state', this.savedRoot);
   });
 
   var accounts = {
@@ -70,7 +72,8 @@ module('Unit | Service | app-state premium reminder before Speak Mode', function
         await settled();
         assert.true(this.svc.get('speak_mode'), 'Speak Mode opened');
         assert.strictEqual(this.reminders.length, 1, 'the reminder came up once');
-        assert.deepEqual(this.visited, path == 'home_in_speak_mode' ? ['example/home'] : [], 'on the right board');
+        assert.deepEqual(this.visited, path == 'home_in_speak_mode' ? ['example/home'] : [], 'only the home path navigates');
+        assert.strictEqual((this.stashes.get('root_board_state') || {}).key, 'example/home', 'Home is the right board');
       });
     });
   });

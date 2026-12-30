@@ -3124,6 +3124,40 @@ describe('app_state', function() {
     });
   });
 
+  describe('set_speak_mode_user for a free supporter', function() {
+    it('should model on the communicator\'s home with no premium pop-up for a free supporter who is not jumping', function() {
+      app_state.set('currentBoardState', {key: 'trains', id: 'trains-1'});
+      primeSessionUser({ id: '234', subscription: { billing_state: 'modeling_only' }, preferences: { role: 'supporter', home_board: { id: '111', key: 'home/one' } } });
+      queryLog.defineFixture({
+        method: 'GET',
+        type: 'user',
+        response: RSVP.resolve({user: withSpeakModeProgress({
+          id: '2345',
+          user_name: 'modeling_user',
+          preferences: {
+            home_board: {id: '222', key: 'home/two'}
+          }
+        })}),
+        id: '2345'
+      });
+      expect([app_state.get('currentUser.supporter_role'), app_state.get('currentUser.modeling_only')]).toEqual([true, true]);
+      var reminders = 0;
+      stub(modal, 'open', function(type) {
+        if(type == 'premium-required') { reminders++; }
+        return RSVP.resolve(true);
+      });
+      app_state.set_speak_mode_user('2345', false, true);
+      waitsFor(function() { return app_state.get('modeling'); });
+      runs(function() {
+        expect(reminders).toEqual(0);
+        expect(app_state.get('speak_mode')).toEqual(true);
+        expect(stashes.get('root_board_state')).toEqual({id: '222', key: 'home/two'});
+        expect(stashes.get('temporary_root_board_state')).toEqual(null);
+        expect(app_state.get('referenced_speak_mode_user.id')).toEqual('2345');
+      });
+    });
+  });
+
   describe('load_user_badge', function() {
     xit('should have valid specs', function() {
       expect('test').toEqual('todo');

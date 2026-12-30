@@ -1453,7 +1453,7 @@ export default Service.extend({
       this.toggle_mode('speak');
     }
   },
-  toggle_speak_mode: function(decision) {
+  toggle_speak_mode: function(decision, opts) {
     // If we're currently in speak mode and the user is triggering any exit
     // (including 'goHome', 'rememberRealHome', 'goBrowsedHome', 'currentAsHome',
     // or no decision at all), show the loading overlay until the home board
@@ -1498,9 +1498,9 @@ export default Service.extend({
         this.toggle_mode('speak');
       }
     } else if(decision == 'currentAsHome' || !preferred || (preferred && current && preferred.key == current.key)) {
-      this.toggle_mode('speak', {temporary_home: true, override_state: preferred});
+      this.toggle_mode('speak', $.extend({temporary_home: true, override_state: preferred}, opts));
     } else if(decision == 'rememberRealHome') {
-      this.toggle_mode('speak', {override_state: preferred});
+      this.toggle_mode('speak', $.extend({override_state: preferred}, opts));
     } else {
       this.controller.send('pickWhichHome');
     }
@@ -2414,7 +2414,7 @@ export default Service.extend({
                may have written a root" and "nothing wrote one". The guard below needs that. */
             var was_speak_mode = _this.get('speak_mode');
             if(!was_speak_mode) {
-              _this.toggle_speak_mode();
+              _this.toggle_speak_mode(null, {reminded: true}); // no reminder without a jump, as above; it would also run toggle_mode after the writes below
             }
             var user_state = u.get('preferences.home_board');
             /* The communicator's OWN home board is the real root, even though this branch

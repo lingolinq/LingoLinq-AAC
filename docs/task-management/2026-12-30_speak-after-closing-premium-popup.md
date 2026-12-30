@@ -41,3 +41,17 @@ OK and 19 translations.
 
 One effect of `reminded: true`: a free supporter who jumps to a communicator's board to model for them no longer
 gets the pop-up from `toggle_mode`. `home_in_speak_mode` still shows it when that communicator is expired.
+
+## Red-team review, round 1 (head a608defb8): one High, fixed
+
+A free supporter on Basic view who chose "model for" a communicator without jumping got the pop-up from
+`toggle_mode`, while `set_speak_mode_user` went on to store the communicator's home board. Okay then re-ran
+`toggle_mode` and put the supporter's home board back. Before this branch the callback threw, so Speak Mode
+never opened there at all.
+
+Fix: that branch now passes `reminded: true` through `toggle_speak_mode`, as its two sibling branches already
+do without a jump, so entry finishes before the communicator's home is stored. Test: `set_speak_mode_user for
+a free supporter` in `tests/utils/app_state-test.js`; it goes red when `reminded` is dropped.
+
+Follow-up, Low: if someone's copy of a trial board lands while the pop-up is open, that session's Home stays on
+the original board (`utils/home_copy_follow.js:77-83`).
