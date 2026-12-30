@@ -124,3 +124,6 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   shadow and `backdrop-filter` blur, under the existing `.ch-row::before` gloss; the open one is
   the same wash more deeply tinted, with the underline. Ink stays $la-navy. Seen in Gentle and
   Focused at 320, 390 and 440.
+- Divider (2026-12-29, requested: "modern and indented into the page, instead of gradual
+  gradient"): the fading slate line under "Dashboard" sections is now a solid 3px groove, darker
+  along its inside top edge and lit along its bottom, so it reads as cut into the panel.

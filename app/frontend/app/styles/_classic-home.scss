@@ -374,15 +374,22 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   margin-top: 14px;
   padding-top: 18px;
 
+  // AN ENGRAVED GROOVE, not a fading line (2026-12-29, requested: "make the divider on the
+  // dropdown look modern and indented into the page, instead of gradual gradient"). A solid
+  // channel the full width, darker at its top inside edge and lit along its bottom, so it reads
+  // as cut into the panel.
   &::before {
     content: '';
     position: absolute;
     top: 0;
-    left: 4px;
-    right: 4px;
-    height: 2px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, rgba($brand-slate-blue, 0) 0%, rgba($brand-slate-blue, 0.45) 50%, rgba($brand-slate-blue, 0) 100%);
+    left: 2px;
+    right: 2px;
+    height: 3px;
+    border-radius: 3px;
+    background: rgba($la-navy, 0.08);
+    box-shadow:
+      inset 0 1px 2px rgba($la-navy, 0.22),
+      0 1px 0 rgba(255, 255, 255, 0.95);
   }
 }
 
