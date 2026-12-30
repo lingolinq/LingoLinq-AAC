@@ -22,7 +22,7 @@ person who uses a device, including while a supervisor models for a communicator
   - `record_selection` has two callers, `controllers/board/index.js:1718` and
     `controllers/user/board-detail.js:9067`. Neither passes a person.
   - `lookup_with_ai` also merges words the server has saved (`:1216-1235`). Nothing in the app has
-    managed to save any (see (c)); whether production holds rows from elsewhere was not checked.
+    managed to save a row (see (c)); whether production holds rows from elsewhere was not checked.
   - The rail's in-memory result is already keyed by person (`:516`), so a change of person always
     recomputes and re-reads storage.
 - (b) Shapes the person can be in. CONFIRMED.
@@ -36,7 +36,7 @@ person who uses a device, including while a supervisor models for a communicator
   - "Picks are also saved to the account." FALSE. `flush_sync_queue` (`:1279-1294`) sends JSON
     without a content type, so jQuery labels it as a form. Checked with the repo's jQuery in Chromium
     (header `application/x-www-form-urlencoded; charset=UTF-8`) and with a request to the real Rails
-    route: that body gets `200`, `count: 0` and saves no rows; the same body sent as
+    route: that body gets `200`, `count: 0` and saves no rows to the database (the picks are still sent); the same body sent as
     `application/json` saves both rows. The client then empties its queue. Same code on `main`.
   - The five baselined lint rows are above. CONFIRMED (`.eslint-todo:1039-1043`).
 
@@ -91,6 +91,15 @@ not at start-up, so the test covers the real path.
 - Remove the unused upload code and the `prediction_entries` endpoints with their tests, or finish them
   with an owner on each entry, a permission check and the logging preference.
 - Prediction telemetry (`log_prediction_telemetry`) is also sent without a content type, so by reading
-  it saves nothing either. Not tested.
+  it saves no rows either. Not tested.
 - Reloading while modeling: until the communicator's record loads, `referenced_user` is the supervisor,
-  so a pick in that moment joins the supervisor's list. By reading only, not reproduced.
+  so a pick in that moment joins the supervisor's list. If the record fails to load
+  (`services/app-state.js:566-574`), that lasts for the session. By reading only, not reproduced.
+- Nothing removes a person's list after they stop using a device.
+
+## Pull request review (2026-12-30)
+
+- Red-team pass and the Codex connector: nothing to fix.
+- Traci's review: nothing blocks the code. Applied: "no rows saved to the database" instead of broader
+  wording, the longer reload gap above, and the queue check now runs before the rail is read, so a
+  restored upload fails it.

@@ -117,9 +117,10 @@ module('Unit | Utility | word_suggestions learned words belong to one person', f
     assert.expect(3);
     use_as('1_201');
     pick('you', 'can');
-    assert.strictEqual((await rail('can'))[0], 'you', 'guard: the pick was learned');
+    /* Before any look at the rail: reading it removes the old queue, which would hide a new one. */
     assert.strictEqual(localStorage.getItem('lingolinq_prediction_sync_queue'), null, 'nothing is waiting to be sent');
     assert.false(word_suggestions.sync_flush_scheduled(), 'and no send is scheduled');
+    assert.strictEqual((await rail('can'))[0], 'you', 'guard: the pick was learned');
   });
 
   test('a list kept for the whole device is not used for anyone, and is removed', async function(assert) {
