@@ -52,7 +52,7 @@
                  so repeating the tiles adds nothing. --}}
           {{else}}
             {{!-- id=utterance + .button_list carry existing layout rules (app.scss #utterance.button_list). --}}
-            <div id="utterance" class="button_list la-utterance-card__buttons" {{on "click" (this.ctrlAction "vocalize")}}>
+            <div id="utterance" class="button_list la-utterance-card__buttons" role={{if this.model.permissions.reply "button"}} tabindex={{if this.model.permissions.reply "0"}} aria-label={{if this.model.permissions.reply (t "Speak This Sentence" key="speak_this_sentence")}} {{on "click" (this.ctrlAction "vocalize")}}>
               {{#let this.model.button_list as |button_list|}}
                 {{#if button_list}}
                   <ButtonList @buttonList={{button_list}} />

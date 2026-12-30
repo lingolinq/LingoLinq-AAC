@@ -30,7 +30,7 @@
           {{/if}}
           <div class="la-edit-board-icon-options">
             {{#each this.iconUrls as |icon|}}
-              <img src={{icon.url}} {{on "click" (this.ctrlAction "pickImageUrl" icon.url)}} alt={{icon.alt}} class="la-edit-board-icon-option">
+              <img src={{icon.url}} role="button" tabindex="0" {{on "click" (this.ctrlAction "pickImageUrl" icon.url)}} alt={{icon.alt}} class="la-edit-board-icon-option">
             {{/each}}
           </div>
         </div>
