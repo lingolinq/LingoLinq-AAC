@@ -263,6 +263,32 @@ describe Flusher, "records left behind" do
     end
   end
 
+  describe "flush_profile_summaries" do
+    it "touches the user's row only after the link's own save has committed" do
+      user = User.create
+      org = Organization.create!(settings: { 'total_licenses' => 1 })
+      org.add_user(user.user_name, false, false)
+      link = UserLink.where(user_id: user.id).detect { |l| l.data['type'] == 'org_user' }
+      link.data['state']['profile_history'] = [{ 'added' => 1 }]
+      link.save!
+      User.where(id: user.id).update_all(boards_updated_at: 2.days.ago)
+
+      outside = UserLink.connection.open_transactions
+      depths = []
+      watcher = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+        depths << UserLink.connection.open_transactions if payload[:sql].start_with?('UPDATE "users"')
+      end
+      begin
+        Flusher.flush_profile_summaries(user)
+      ensure
+        ActiveSupport::Notifications.unsubscribe(watcher)
+      end
+      expect(depths).to eq([outside])
+      expect(link.reload.data['state']).not_to have_key('profile_history')
+      expect(user.reload.boards_updated_at).to be > 1.minute.ago
+    end
+  end
+
   describe "flush_leftovers" do
     it "removes these rows for accounts deleted earlier, and keeps the rows of live accounts" do
       gone = User.create

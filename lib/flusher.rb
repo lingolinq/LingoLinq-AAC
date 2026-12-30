@@ -601,7 +601,9 @@ module Flusher
     end
     UserLink.order(:id).where(user_id: user.id).each do |link|
       state = link.data && link.data['state']
-      link.save if state && state.delete('profile_history')
+      next unless state && state.delete('profile_history')
+      link.touch_after_save = true
+      link.touch_connections if link.save
     end
   end
 
