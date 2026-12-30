@@ -47,7 +47,7 @@
         <div class="form-group">
           <div class='col-sm-10 col-sm-offset-2'>
             {{#if this.selected_goal.badge_image_url}}
-              <img src={{this.selected_goal.badge_image_url}} style='width: 50px; max-height: 50px; opacity: 0.8;' >
+              <img src={{this.selected_goal.badge_image_url}} alt="" style='width: 50px; max-height: 50px; opacity: 0.8;' >
             {{else}}
               <span class='glyphicon glyphicon-flag' style='margin-top: 10px; font-size: 50px; '></span>
             {{/if}}
@@ -120,7 +120,7 @@
           <div class='well goal' role="button" tabindex="0" {{on "click" (this.ctrlAction "select_goal" goal)}} style='cursor: pointer;'>
             <div style='float: left; width: 50px; height: 65px; overflow: hidden; margin-right: 10px; font-size: 40px; text-align: center; line-height: 20px;'>
               {{#if goal.badge_image_url}}
-                <img src={{goal.badge_image_url}} style='widht: 50px; max-height: 50px; opacity: 0.8;' >
+                <img src={{goal.badge_image_url}} alt="" style='widht: 50px; max-height: 50px; opacity: 0.8;' >
               {{else}}
                 <span class='glyphicon glyphicon-flag' style='margin-top: 0px;'></span>
               {{/if}}
