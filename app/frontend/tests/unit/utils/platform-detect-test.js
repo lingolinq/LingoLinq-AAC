@@ -21,8 +21,23 @@ module('Unit | Utility | platform detect', function() {
   test('an iPad that announces itself as a Mac is a mobile device', function(assert) {
     var ipad = detect({ userAgent: MAC, maxTouchPoints: 5 });
     assert.true(ipad.mobile, 'mobile');
-    assert.strictEqual(ipad.system, 'Mac', 'system still says Mac (#1201: needs a device check before it changes)');
+    assert.strictEqual(ipad.system, 'iOS', 'system says iOS (#1201, the full switch approved 2026-12-29)');
     assert.strictEqual(ipad.browser, 'Safari');
+  });
+
+  // An iPad's Mac agent has no iOS version, and speech on iOS runs at a fifth of its rate without one
+  // (utils/speecher.js adjusted_rate). So the iPad gets Safari's version, or 13: a Mac agent means iPadOS 13 or later.
+  test('an iPad that announces itself as a Mac is iOS, with a version, in Safari, Chrome and the app', function(assert) {
+    var safari = detect({ userAgent: MAC, maxTouchPoints: 5 });
+    assert.deepEqual([safari.mobile, safari.system, safari.browser, safari.system_version], [true, 'iOS', 'Safari', 17], 'Safari');
+    var chrome = detect({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Version/17.5 Safari/605.1.15', maxTouchPoints: 5 });
+    assert.deepEqual([chrome.system, chrome.browser], ['iOS', 'Chrome'], 'Chrome');
+    var IPAD_APP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+    var app = detect({ userAgent: IPAD_APP, maxTouchPoints: 5 }, { Capacitor: { getPlatform: function() { return 'ios'; } } }, { installed_app: true });
+    assert.deepEqual([app.mobile, app.system, app.browser, app.system_version], [true, 'iOS', 'App', 13], 'the app');
+    assert.strictEqual(app.readable_device_name, 'App for iOS');
+    var old_safari = detect({ userAgent: MAC.replace('Version/17.5', 'Version/12.1'), maxTouchPoints: 5 });
+    assert.strictEqual(old_safari.system_version, 13, 'never below 13');
   });
 
   test('a Mac is not a mobile device', function(assert) {
@@ -54,14 +69,14 @@ module('Unit | Utility | platform detect', function() {
     assert.deepEqual([other.mobile, other.system, other.browser], [false, 'Desktop', 'Firefox']);
   });
 
-  // #1201 option B: `system` keeps saying Mac on an iPad (speech and file handling key on it), and these two flags
-  // say what the device and the app really are. `ios_app` decides whether outside links are hidden (no_linky).
+  // #1201: these two flags say what the device and the app really are (an iPad is iOS since the full switch,
+  // 2026-12-29). `ios_app` decides whether outside links are hidden (no_linky).
   test('an iPad or iPhone is an iOS device in the browser and in the app; a Mac is not', function(assert) {
     var IPAD_APP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
     var ipad = detect({ userAgent: MAC, maxTouchPoints: 5 });
     assert.deepEqual([ipad.ios_device, ipad.ios_app], [true, false], 'iPad Safari');
     var ipad_app = detect({ userAgent: IPAD_APP, maxTouchPoints: 5 }, { Capacitor: { getPlatform: function() { return 'ios'; } } }, { installed_app: true });
-    assert.deepEqual([ipad_app.ios_device, ipad_app.ios_app, ipad_app.browser, ipad_app.system], [true, true, 'App', 'Mac'], 'the iPad app');
+    assert.deepEqual([ipad_app.ios_device, ipad_app.ios_app, ipad_app.browser, ipad_app.system], [true, true, 'App', 'iOS'], 'the iPad app');
     var iphone_app = detect({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15', appVersion: '' }, {}, { installed_app: true });
     assert.deepEqual([iphone_app.ios_device, iphone_app.ios_app, iphone_app.browser], [true, true, 'App'], 'the iPhone app');
     var mac = detect({ userAgent: MAC, maxTouchPoints: 0 });

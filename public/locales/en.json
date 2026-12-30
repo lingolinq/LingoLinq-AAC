@@ -9038,5 +9038,6 @@
   "sidebar_speech_prompt": "What should it say?",
   "speak_sentence": "Speak sentence",
   "sidebar_symbol_or_image": "Symbol or image",
-  "sidebar_add_board": "Add Board"
+  "sidebar_add_board": "Add Board",
+  "pick_detectable_expression": "Pick a facial expression the camera can detect. Until one is picked here, selecting by facial expression will not select anything."
 }
