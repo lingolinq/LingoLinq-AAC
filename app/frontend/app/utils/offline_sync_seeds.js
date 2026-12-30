@@ -27,6 +27,15 @@ export function gets_button_set(next) {
   return !!(next && next.button_set === true);
 }
 
+// Whether the sync loads the set again when the device already has one. A sidebar or liked board is visited by key,
+// and its set is refreshed on every sync: an edit to a board under it changes full_set_revision but not
+// current_revision, so the sync keeps its old copy of the board, and comparing that with the old set would find
+// them equal (issue #1641).
+export function reloads_button_set(board_id, stored, local_full_set_revision, safely_cached) {
+  if(String(board_id).match(/\//)) { return true; }
+  return stored.full_set_revision != local_full_set_revision && !stored.buttons && !safely_cached;
+}
+
 export function offline_sync_seeds(user) {
   var seeds = [];
   if(!user || typeof user.get !== 'function') { return seeds; }
@@ -65,4 +74,4 @@ export function offline_sync_seeds(user) {
   return seeds;
 }
 
-export default { seeds: offline_sync_seeds, gets_button_set: gets_button_set };
+export default { seeds: offline_sync_seeds, gets_button_set: gets_button_set, reloads_button_set: reloads_button_set };

@@ -8212,6 +8212,8 @@ describe("persistence-sync", function() {
           }
           return priorFind.apply(target, arguments);
         });
+        var buttonSetLoads = [];
+        stub(LingoLinq.Board.prototype, 'load_button_set', function() { buttonSetLoads.push(this.get('key')); return RSVP.resolve(null); });
         var grid = {rows: 1, columns: 1, order: [['1']]};
         var liked = {id: '1_501', key: 'fred/liked', full_set_revision: 'current', permissions: {}, current_revision: 'current', image_urls: {},
           image_url: 'http://example.com/board.png', buttons: [{id: '1', label: 'more', load_board: {id: '1_502', key: 'fred/linked'}}], grid: grid};
@@ -8254,6 +8256,8 @@ describe("persistence-sync", function() {
           var checked = function(board) { return buttonSetChecks.indexOf(board.id) !== -1 || buttonSetChecks.indexOf(board.key) !== -1; };
           expect(checked(liked)).toEqual(true);
           expect(checked(linked)).toEqual(false);
+          // Loaded by key, its set is loaded again although the device has one (offline_sync_seeds.js reloads_button_set)
+          expect(buttonSetLoads.indexOf(liked.key)).toNotEqual(-1);
           // In this harness the utils copy's sync ends with "unspecified sync error" after the boards are done
           // (the "revoked boards" utils test ends the same way), so only the service run checks the outcome.
           var log = (persistenceTarget() || persistence).get('sync_log') || [];

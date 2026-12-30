@@ -88,4 +88,13 @@ module('Unit | Utility | offline_sync_seeds', function() {
     assert.false(offlineSyncSeeds.gets_button_set({ key: 'me/deeper', depth: 2, visit_source: 'starred board' }));
     assert.false(offlineSyncSeeds.gets_button_set(null));
   });
+
+  test('a set the device has is loaded again for a board visited by key, and by id only when the board changed', function(assert) {
+    const reloads = (id, stored_revision, cached) => offlineSyncSeeds.reloads_button_set(id, { full_set_revision: stored_revision }, 'old', cached);
+    assert.true(reloads('me/yesno', 'old', false), 'by key, nothing seems changed');
+    assert.true(reloads('me/yesno', 'old', true), 'by key, board already cached');
+    assert.false(reloads('1_23', 'old', false), 'by id, nothing changed');
+    assert.true(reloads('1_23', 'new', false), 'by id, the board changed');
+    assert.false(reloads('1_23', 'new', true), 'by id, board already cached');
+  });
 });

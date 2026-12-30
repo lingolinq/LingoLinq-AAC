@@ -78,21 +78,33 @@ Both Mediums confirmed in the code and fixed here:
    table in batches (its `key_id` column is filled only for boards). It has one small row per set. A set asked for by key now
    starts from the device's copy and is refreshed when online, as a set asked for by id already was.
 
+## Second round, on 94a79846e: ship with changes, no Critical or High
+
+1. Medium, new in fix 2 above, fixed. Sync used to refresh a sidebar set every time, because its lookup by key always missed.
+   Once the lookup worked, sync compared the old set with its old copy of the board, found them equal and skipped the
+   refresh: a word added to a board under a sidebar board stayed missing until a page reload and a sync. Sync now always
+   refreshes a set visited by key (`utils/offline_sync_seeds.js` `reloads_button_set`, used by both copies of the sync).
+2. Low, not changed: see the last item under "Seen, not changed".
+3. Low, fixed: the test numbers below were older than the code.
+
 ## Tests
 
 - `tests/unit/models/buttonset-by-key-test.js` (16 now): of the first 15, 7 red before the fix, all green after. Returning the build's promise
   instead turns 5 red, "a load by key does not wait for the build" among them.
 - `button_sets_controller_spec.rb`: a set for a user name starting with `i` (red before), and a new copy's missing set built
   when asked by key (green before too: it pins the server behaviour the app now relies on).
-- Related runs on the final code: buttonset 59, prediction 129 (4 existing todo), suggestion 49, persistence-sync 216, no
-  failures. RSpec, button set, starter board and controller files: 131 examples, 0 failures.
+- `dbman-test.js`, a set found by id and by key: red before. `persistence-sync-test.js`, both copies of the sync load the set
+  of a board visited by key although the device has one: red on 94a79846e. `offline-sync-seeds-test.js`: the rule itself.
+- Related runs on the final code, after merging `develop`: buttonset 60 (4 skipped), dbman 34, prediction 129 (4 existing
+  todo), suggestion 49, offline 298, persistence 452 (9 skipped), no failures. RSpec, button set, starter board and controller files: 131 examples, 0 failures.
 - Not run: the full Ember suite (CI does), and a real browser sync on a new account (the dev check below).
 
 ## Dev check after merge
 
 New account, fresh browser, Sync Now at once. For each of `yesno`, `inflections`, `crisis-vocabulary`, `senner-baud`: the GET
 answers 404, one `POST .../generate` follows, and a later GET answers 200. Then go offline and reload: a word found only on a
-sidebar board is still suggested. Repeat with a user name starting with `b` or `i`.
+sidebar board is still suggested. Back online, without reloading, add a word to a board under a sidebar board and run Sync Now:
+the word is suggested. Repeat with a user name starting with `b` or `i`.
 
 ## Seen, not changed
 
@@ -100,3 +112,5 @@ sidebar board is still suggested. Repeat with a user name starting with `b` or `
   set exists but is out of date (no `root_url`). Existing behaviour.
 - Copy, translate and batch recording on a board loaded by key still fail on the first try when the set is missing. A second
   try now works.
+- A board deleted and copied again can get the same key. Until the new set is built, the old copy's words may be used. Only
+  the person's own earlier copy is involved, and the new set replaces it once stored.
