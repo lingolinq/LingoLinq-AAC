@@ -665,7 +665,7 @@ var capabilities;
         launch: function(key, method) {
           method = method || 'launch';
           var promise = capabilities.mini_promise();
-          if(window.plugins.launcher[method]) {
+          if(window.plugins && window.plugins.launcher && window.plugins.launcher[method]) { // no Cordova launcher in the Capacitor app
             if(key.match(/\/\//)) {
               window.plugins.launcher[method]({uri: key}, function() { promise.resolve(); }, function(err) {
                 promise.reject({error: err});

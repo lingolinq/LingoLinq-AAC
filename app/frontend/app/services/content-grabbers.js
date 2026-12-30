@@ -6,7 +6,7 @@ import { set as emberSet, get as emberGet } from '@ember/object';
 import RSVP from 'rsvp';
 // import $ from 'jquery';
 import i18n from '../utils/i18n';
-import boardImportNotice from '../utils/board_import_notice';
+import boardImportNotice, { lostContactMessage } from '../utils/board_import_notice';
 import LingoLinq from '../app';
 import editManager from '../utils/edit_manager';
 import lingoLinqExtras from '../utils/extras';
@@ -34,10 +34,10 @@ var image_edit_state = function(img) {
 };
 
 var contentGrabbers = Service.extend({
+  boardImportStatus: service('board-import-status'),
   appState: service('app-state'),
   stashes: service('stashes'),
   persistence: service('persistence'),
-
   init() {
     this._super(...arguments);
     appStateService = this.appState;
@@ -393,7 +393,7 @@ var contentGrabbers = Service.extend({
               progressor.set('status', {finished: true});
               resolve(event.result);
             }
-          });
+          }, progressor.get('trackingImport') ? { error_wait: 5000, give_up_after: 10 * 60 * 1000 } : undefined); // the server keeps importing while we are offline
           progressor.set('track_id', trackId);
         });
       } else {
@@ -3151,6 +3151,8 @@ var boardGrabber = EmberObject.extend({
       var progressor = EmberObject.create();
       var error = modal.error;
 
+      const imports = window.cg.boardImportStatus;
+      imports?.begin(progressor);
       modal.open('importing-boards', progressor);
 
       var type = 'obf';
@@ -3169,6 +3171,7 @@ var boardGrabber = EmberObject.extend({
       });
 
       progress.then(function(boards) {
+        if (imports?.finish(progressor, boards)) { return; }
         var dismissBg = progressor.get('import_dismissed_to_background');
         var navigateToImport = function(importKey) {
           var importParts = importKey ? importKey.split('/') : [];
@@ -3228,6 +3231,7 @@ var boardGrabber = EmberObject.extend({
           }
         }
       }, function() {
+        if (imports?.finish(progressor, null)) { return; }
         var dismissBg = progressor.get('import_dismissed_to_background');
         if(modal.is_open('importing-boards')) {
           modal.close();
@@ -3235,7 +3239,7 @@ var boardGrabber = EmberObject.extend({
         if(dismissBg) {
           modal.error(i18n.t('upload_failed', "Upload failed"));
         } else {
-          error(i18n.t('upload_failed', "Upload failed"));
+          error(lostContactMessage(progressor) || i18n.t('upload_failed', "Upload failed"));
         }
       });
     };

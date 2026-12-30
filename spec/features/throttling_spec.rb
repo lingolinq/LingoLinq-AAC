@@ -240,4 +240,61 @@ describe "throttling URLs" do
       expect(response.status).not_to eq(429)
     end
   end
+
+  # #1640: a sign-up was refused because the same client's other requests filled the counter it is compared
+  # against. The strict paths are counted on their own; every request still counts toward the general limit.
+  describe "counting the strict paths apart from other requests" do
+    def ordinary_request
+      get "/api/v1/users/self", {}, {'REMOTE_ADDR' => '1.2.3.4'}
+    end
+
+    def sign_up
+      post "/api/v1/users", {}, {'REMOTE_ADDR' => '1.2.3.4'}
+    end
+
+    def start_code
+      get "/api/v1/start_code", {:code => 'nope'}, {'REMOTE_ADDR' => '1.2.3.4'}
+    end
+
+    before(:each) do
+      allow(Time).to receive(:now).and_return(Time.at(1455925189)) # one throttle window for the whole example
+    end
+
+    it "does not refuse a sign-up because the same client made other requests" do
+      (Throttling::PROTECTED_CUTOFF + 5).times { ordinary_request }
+      expect(response.status).not_to eq(429)
+      sign_up
+      expect(response.status).not_to eq(429)
+      expect(last_request.env['rack.attack.throttle_data']['protected'][:count]).to eq(1)
+    end
+
+    it "counts every strict path in one counter per client" do
+      (Throttling::PROTECTED_CUTOFF / 2 + 1).times { start_code }
+      expect(response.status).not_to eq(429)
+      (Throttling::PROTECTED_CUTOFF / 2 + 1).times { sign_up }
+      expect(response.status).to eq(429)
+    end
+
+    it "counts password sign-ins at /token and /oauth2/token in the same counter" do
+      (Throttling::PROTECTED_CUTOFF + 1).times { post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'} }
+      expect(response.status).not_to eq(429)
+      post "/oauth2/token", {}, {'REMOTE_ADDR' => '1.2.3.4'}
+      expect(response.status).to eq(429)
+    end
+
+    # The number is the decision itself (Traci, 2026-12-28): a school behind one address signs in together.
+    it "allows 50 password sign-ins per window from one address, and refuses the 51st" do
+      50.times { post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'} }
+      expect(response.status).not_to eq(429)
+      post "/token", {}, {'REMOTE_ADDR' => '1.2.3.4'}
+      expect(response.status).to eq(429)
+    end
+
+    it "still refuses a strict path once the client passes the general limit" do
+      (Throttling::NORMAL_CUTOFF + 1).times { ordinary_request }
+      expect(response.status).to eq(429)
+      start_code
+      expect(response.status).to eq(429)
+    end
+  end
 end

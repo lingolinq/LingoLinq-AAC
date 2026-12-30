@@ -49,4 +49,33 @@ class AuditEvent < ApplicationRecord
     end
     event
   end
+
+  # Account-creation audit trail (LL-d35cbdb313): one event for every new account,
+  # however it was made (email signup and Google signup both call this). `author` is
+  # the signed-in creator, nil for a self-signup; `organization` is the organization a
+  # start code actually attached the account to. Moved from Api::UsersController#create.
+  def self.record_user_creation(user, author: nil, via_start_code: false, organization: nil)
+    create!(
+      user_key: user.global_id,
+      data: {
+        'type' => 'user_creation',
+        'author' => author && author.global_id,
+        'via_start_code' => !!via_start_code,
+        'organization_id' => organization && organization.global_id
+      },
+      event_type: 'user_creation',
+      record_id: organization && organization.global_id
+    )
+  rescue => e
+    # Fail-open: the account is already persisted, so a failed audit insert must not
+    # 500 the request or orphan the account. e.message can echo DB input, so it is
+    # PII-scrubbed (guarded, as in log_command).
+    detail = begin
+      PiiScrubber.scrub_log_line(e.message.to_s).truncate(300)
+    rescue ScriptError, StandardError => scrub_err
+      "[unscrubbable:#{scrub_err.class}]"
+    end
+    Rails.logger.error("user_creation audit failed to persist for #{user.global_id}: #{e.class} #{detail}")
+    nil
+  end
 end

@@ -681,7 +681,9 @@ $ch-gentle-identity-verdigris: #388F84;
     padding: 12px 18px 12px 16px;
     border: 1px solid rgba(255, 255, 255, 0.55);
     border-radius: 22px;
-    background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-gentle-identity-verdigris, 0.44) 100%);
+    // Denim into a subtle silver (2026-12-29, requested: keep the left colour, "replace the right
+    // color with a subtle silver"); the silver is the chip ramp's low end (`_chips.scss`).
+    background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-chip-lo, 0.85) 100%);
     color: $la-navy;
     font: inherit;
     text-align: left;
@@ -783,7 +785,10 @@ $ch-gentle-identity-verdigris: #388F84;
   // WCAG AA 4.5:1 floor. The next step up, 0.40/0.32, drops it to 4.27:1 and fails.
   // If this needs to go darker, raise the sub-label's opacity or drop the 0.75 first.
   // (The username itself is full-strength navy at 8.38:1 and is not the constraint.)
-  background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-gentle-identity-verdigris, 0.44) 100%);
+  // The right end is now a subtle silver (2026-12-29, requested, matching the <=900px menu
+  // trigger); the silver is lighter than the verdigris it replaced, so the navy text only
+  // gains contrast and the ceiling above still describes the denim end.
+  background: linear-gradient(150deg, rgba($ch-gentle-identity-denim, 0.52) 0%, rgba($ch-chip-lo, 0.85) 100%);
   // Same outline as the Actions tab's My Account tile (`.ch-tile--account`, which
   // takes `ch-tile-tint($brand-teal-blue)`): both are the door to the same page, so
   // they carry the same edge. Kept as the literal rgba the mixin emits rather than
@@ -2623,16 +2628,14 @@ $ch-gentle-setup-edge:   #296C6C;  // $brand-verdigris-aa      65.1% -> 45.6%
   opacity: 0.85;
 }
 
-.ch-tile--extras {
-  flex-direction: row;
-  gap: 5px;
-  min-height: 0;
-  padding: 9px 14px;
-  border-radius: 999px;
-  font-size: 14px;
-}
-
+// EXTRAS IS A FULL TILE (requested 2026-12-28), the same size, shape and layout as Model,
+// Speak, Reports and Ideas beside it: a "more" icon over the label. It was a content-sized
+// pill, so it has no rule of its own; its width is set on `.ch-comm__extras`. The caret sits
+// INSIDE the label span, inline after the word, so the tile's column layout is untouched.
 .ch-tile__caret {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 5px;
   width: 0;
   height: 0;
   border-left: 4.5px solid transparent;
@@ -2997,9 +3000,10 @@ button.ch-tile--silver:focus-visible {
 }
 
 // Fixed-basis tiles so the card's button row stays on a tidy grid regardless of
-// how long a communicator's name is.
+// how long a communicator's name is. A variable because `.ch-comm__extras` needs it too.
+$ch-comm-tile-basis: 104px;
 .ch-comm__actions .ch-tile {
-  flex: 0 1 104px;
+  flex: 0 1 $ch-comm-tile-basis;
   min-height: 88px;
   font-size: 14px;
 }
@@ -3012,37 +3016,19 @@ button.ch-tile--silver:focus-visible {
   flex-basis: 150px;
 }
 
-.ch-comm__actions .ch-tile--extras {
-  flex: 0 0 auto;
-  min-height: 0;
-  // NO `align-self` HERE. It used to carry `align-self: flex-start`, which was correct while
-  // this button was a direct child of `.ch-comm__actions` -- it opted the pill out of that
-  // row's `stretch` so it did not grow to card height.
-  //
-  // The button is now wrapped in `.ch-comm__extras`, so `align-self` resolves against THAT
-  // wrapper instead, and `flex-start` was pinning the pill to the top of it -- overriding the
-  // wrapper's `align-items: flex-end` (a child's `align-self` always wins). Dropping it lets
-  // the declaration below take effect; `align-self: auto` inherits the wrapper's `flex-end`,
-  // which both bottom-aligns the pill AND keeps it from stretching, doing the old job too.
-}
-
-// The Extras menu is positioned, so the card must not clip it.
-// `position: relative` is gone with the popup — the panel is a sibling of the actions row
-// now and anchors to nothing. This wrapper holds only the Extras button.
-//
-// BOTTOM-ALIGNED. The Extras control is a content-sized pill (`.ch-tile--extras` sets
-// `min-height: 0`), while its neighbours in the row are full tiles, so it has spare vertical
-// room to sit in. It sat at the TOP of that space; the row's baseline is its bottom edge —
-// where the eye tracks along the tiles — so the pill belongs there.
-//
-// Two declarations, because they do different jobs: the wrapper still STRETCHES to the row's
-// height (it inherits `align-items: stretch` from `.ch-comm__actions`), and `flex-end` then
-// places the button at the bottom of that stretched box. Putting `align-self: flex-end` on
-// the wrapper instead would shrink the wrapper to the button and leave nothing to align
-// within.
+// This wrapper holds only the Extras button; the panel is a sibling of the actions row and
+// anchors to nothing. The wrapper STRETCHES to the row's height (it inherits
+// `align-items: stretch` from `.ch-comm__actions`), and `stretch` here passes that height on
+// to the button, so Extras is levelled with the tiles beside it exactly as they level with
+// each other.
+// WIDTH IS SET HERE, not left to the button. The wrapper is the row's flex item, and with no
+// basis of its own it shrank to the button's content width, so Extras came out narrower than
+// its neighbours; the button's own `flex-basis` only applies inside the wrapper. The wrapper
+// takes the tiles' basis, and the button (basis the same) fills it.
 .ch-comm__extras {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
+  flex: 0 1 $ch-comm-tile-basis;
 }
 
 // IN FLOW, INSIDE THE CARD. This was `position: absolute; z-index: 20` hanging below the
@@ -3128,8 +3114,10 @@ button.ch-tile--silver:focus-visible {
 // own (#EAEFF6 -> #D2DAE5, which read too dark for full-width cards — requested "lighter, with
 // less of a gradient effect"); the stops sit close together so the ramp barely reads. The rail
 // icons keep the plain chip. Every ink on these surfaces is navy, so a paler ground only raises
-// contrast. Focused paints the same two elements with its own light panel (_focused-view.scss
-// `ch-focused-light-panel`), scoped under `body.ll-layout-focused`, which outranks this.
+// contrast. Focused paints the same two elements its own way, scoped under
+// `body.ll-layout-focused`, which outranks this: both with its glass (_focused-view.scss
+// `ch-focused-glass-panel`; the Boards panel since 2026-12-28, the Updates cards since
+// 2026-12-29), so in Focused the two match again.
 @mixin ch-light-card-surface {
   @include ch-chip;
   background:
@@ -3163,13 +3151,8 @@ button.ch-tile--silver:focus-visible {
   // Stated once here rather than chased per element.
   a { color: $brand-dusty-denim-ink; }
 
-  // <UserNotification> writes `style="color: #888"` on its timestamp and preview spans
-  // (components/user-notification.hbs). That is 2.52 on the chip, and it was ALREADY under
-  // AA at 3.54 on the near-white card this replaces. An inline style can only be beaten by
-  // `!important`; the alternative is editing that component, which renders on other surfaces
-  // too and is a wider change than this one. Navy at 0.80 reads 5.24 and keeps these spans
-  // quieter than the body text around them, which is what the grey was for.
-  .ch-notes span[style] { color: rgba($la-navy, 0.80) !important; }
+  // The notification date lines are not coloured here: `.user-notification__meta` below
+  // carries this card's ink itself, now that it is a class instead of an inline style.
 }
 
 .ch-card__title {
@@ -3447,6 +3430,22 @@ button.ch-tile--silver:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+// <UserNotification>'s quieter line: the date, plus a board path, note preview or badge level
+// (components/user-notification.hbs). Here because this page is the only one that renders the
+// component (one caller, dashboard/classic-view.hbs, 2026-12-29).
+// Until 2026-12-29 this was an inline `style="color: #888; ..."` that the Updates cards had to
+// beat with `!important`. #888 measured 2.52 on the Gentle card, so it never showed: the cards
+// always painted navy at 0.80 (5.24) over it. That navy is now simply the colour, and Focused
+// re-inks it in _focused-view.scss by specificity alone.
+// `overflow-wrap: break-word` so a long board path breaks onto the next line on a small phone;
+// `break-word`, not `anywhere`, because `anywhere` needs iOS 15.4 and older iPads are in use.
+.user-notification__meta {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: break-word;
+  color: rgba($la-navy, 0.80);
 }
 
 .ch-note {
@@ -4065,8 +4064,15 @@ button.ch-tile--silver:focus-visible {
   // range already resolves to one column at every width, so stating it unconditionally
   // changes nothing there and removes the coupling between a rail state and a grid in the
   // other half of the page.
+  //
+  // `minmax(0, 1fr)`, NOT a bare `1fr` (2026-12-29), the same track the two-column base uses.
+  // A bare `1fr` has an `auto` minimum, so the column refused to shrink below the card's
+  // min-content width -- and the name is `white-space: nowrap`, so a long username set that
+  // width. On a 320px or 360px phone the track came out ~353px in a 276px panel: the card ran
+  // off the right edge and cut the name and the action row instead of ellipsising the name.
+  // A zero minimum lets the track fit the panel, and the name's own ellipsis does the rest.
   .ch-comms {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   // Rail rows tighten from 10px to 8px here. padding-top/bottom rather than the
@@ -4281,7 +4287,7 @@ button.ch-tile--silver:focus-visible {
   // carries down to the narrowest phone, so the stacked rail starts where the side rail did.
   .ch-page { flex-direction: column; }
   .ch-rail, .ch-panel { max-width: none; width: 100%; }
-  .ch-comms { grid-template-columns: 1fr; }
+  .ch-comms { grid-template-columns: minmax(0, 1fr); } // zero minimum: see the 1024px block
 
   // The onboarding callout keeps the three-row shape set in the 1024px block above; only its
   // padding tightens here. The single-column stack and full-width CTA that used to live here
@@ -4704,11 +4710,23 @@ body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main
        which put the stacked rail 32px higher than the side rail). */
   }
 }
-/* Sides narrow with `.ch-page`'s at the same width, for the same reason. */
+/* ON A PHONE THE ACCOUNT PAGES USE THE WIDTH (2026-12-28, requested: "the general preferences
+   page on a small screen needs to have less right and left padding on the page, it should be very
+   little"). Measured at 440pt (iPhone 18 Pro Max, and WebKit at the same width): three layers
+   stacked to 54pt a side before any card began -- this shell's 22, `.md-shell--user > .md-workspace`'s
+   16 (app.scss, <=1200) and `.md-main`'s 16 (app.scss). The shell goes to 8 (it also places the
+   rail, so the Settings Menu card and the page keep one edge) and the other two to 0, here where
+   the rest of this layout is set. The shell narrowed with `.ch-page`'s 22 until now; the home page
+   keeps its own. Plus a sideways phone's notch, as before. */
 @media (max-width: 767px) {
   body.ll-view-basic .md-shell:has(> .ch-rail--account) {
-    padding-left: calc(22px + var(--safe-left)) !important;
-    padding-right: calc(22px + var(--safe-right)) !important;
+    padding-left: calc(8px + var(--safe-left)) !important;
+    padding-right: calc(8px + var(--safe-right)) !important;
+  }
+  body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace,
+  body.ll-view-basic .md-shell:has(> .ch-rail--account) > .md-workspace > .md-main--user {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 }
 

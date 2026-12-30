@@ -534,6 +534,15 @@ describe Flusher do
       Flusher.flush_user_completely(u.global_id, u.user_name)
     end
     
+    it "removes the account's sign-in lock state (#1640)" do
+      u = User.create
+      PasswordAttempts.redis.hset("password_locks:#{u.global_id}", 'some-address', 'lock')
+      PasswordAttempts.redis.set("password_locked:#{u.global_id}", 'lock')
+      Flusher.flush_user_completely(u.global_id, u.user_name)
+      expect(PasswordAttempts.redis.exists?("password_locks:#{u.global_id}")).to eq(false)
+      expect(PasswordAttempts.redis.exists?("password_locked:#{u.global_id}")).to eq(false)
+    end
+
     it "should remove the user's devices, including any versions" do
       u = User.create
       d = Device.create(:user => u)

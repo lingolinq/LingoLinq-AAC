@@ -63,14 +63,8 @@
     </div>
 
     <ul class="ch-rail__list">
-      <li class="ch-rail__item">
-        <LinkTo @route="user.stats" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "stats") "page"}}>
-          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="14" stroke="#46505F"/><line x1="12" y1="20" x2="12" y2="4" stroke="#2A9D8F"/><line x1="18" y1="20" x2="18" y2="10" stroke="#46505F"/></svg></span>
-          <span class="ch-row__short" aria-hidden="true">{{t "Reports" key="classic_short_reports"}}</span>
-          <span class="ch-row__body"><span class="ch-row__title">{{t "Reports" key="reports"}}</span></span>
-          <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
-        </LinkTo>
-      </li>
+      {{!-- ALPHABETICAL by English label (2026-12-29, requested: "these items need be
+           alphabetized in this menu"). Other languages keep this order. --}}
       {{!-- GOALS and LOGS take `is-active` from `activeRow`, not from <LinkTo>: their detail
            routes are siblings in router.js, so the parent row would sit dark on a detail page. --}}
       <li class="ch-rail__item">
@@ -82,24 +76,16 @@
         </LinkTo>
       </li>
       <li class="ch-rail__item">
-        <LinkTo @route="user.lessons" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "lessons") "page"}}>
-          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5-9 4.5Z" stroke="#46505F"/><path d="M7 11v5c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-5" stroke="#2A9D8F"/></svg></span>
-          <span class="ch-row__short" aria-hidden="true">{{t "Training" key="classic_short_trainings"}}</span>
-          <span class="ch-row__body"><span class="ch-row__title">{{t "Trainings" key="trainings"}}</span></span>
+        <LinkTo @route="user.logs" @model={{@user.user_name}} class="ch-row ch-row--minor {{if (is_equal this.activeRow "logs") "is-active"}}" aria-current={{if (is_equal this.activeRow "logs") "page"}}>
+          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#46505F"/><polyline points="14 2 14 8 20 8" stroke="#2A9D8F"/><line x1="16" y1="13" x2="8" y2="13" stroke="#46505F"/><line x1="16" y1="17" x2="8" y2="17" stroke="#46505F"/></svg></span>
+          <span class="ch-row__short" aria-hidden="true">{{t "Logs" key="classic_short_logs"}}</span>
+          <span class="ch-row__body"><span class="ch-row__title">{{t "Logs & Messages" key="logs_and_messages"}}</span></span>
           <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
         </LinkTo>
       </li>
-      <li class="ch-rail__item">
-        <LinkTo @route="user.recordings" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "recordings") "page"}}>
-          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" stroke="#2A9D8F"/><path d="M5 10v2a7 7 0 0 0 14 0v-2" stroke="#46505F"/><line x1="12" y1="19" x2="12" y2="22" stroke="#46505F"/></svg></span>
-          <span class="ch-row__short" aria-hidden="true">{{t "Record" key="classic_short_recordings"}}</span>
-          <span class="ch-row__body"><span class="ch-row__title">{{t "Recordings" key="recordings"}}</span></span>
-          <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
-        </LinkTo>
-      </li>
-      {{!-- PROFILE and SETTINGS carry the same `permissions.edit` gate the Modern rail applies to
-           the same two rows, on the same record. A supporter viewing someone else's account has
-           neither page. --}}
+      {{!-- PROFILE carries the same `permissions.edit` gate the Modern rail applies to the
+           same row, on the same record. A supporter viewing someone else's account has no
+           Profile page. --}}
       {{#if @user.permissions.edit}}
         <li class="ch-rail__item">
           <LinkTo @route="user.edit" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "edit") "page"}}>
@@ -109,6 +95,27 @@
             <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
           </LinkTo>
         </li>
+      {{/if}}
+      <li class="ch-rail__item">
+        <LinkTo @route="user.recordings" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "recordings") "page"}}>
+          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" stroke="#2A9D8F"/><path d="M5 10v2a7 7 0 0 0 14 0v-2" stroke="#46505F"/><line x1="12" y1="19" x2="12" y2="22" stroke="#46505F"/></svg></span>
+          <span class="ch-row__short" aria-hidden="true">{{t "Record" key="classic_short_recordings"}}</span>
+          <span class="ch-row__body"><span class="ch-row__title">{{t "Recordings" key="recordings"}}</span></span>
+          <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
+        </LinkTo>
+      </li>
+      <li class="ch-rail__item">
+        <LinkTo @route="user.stats" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "stats") "page"}}>
+          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="14" stroke="#46505F"/><line x1="12" y1="20" x2="12" y2="4" stroke="#2A9D8F"/><line x1="18" y1="20" x2="18" y2="10" stroke="#46505F"/></svg></span>
+          <span class="ch-row__short" aria-hidden="true">{{t "Reports" key="classic_short_reports"}}</span>
+          <span class="ch-row__body"><span class="ch-row__title">{{t "Reports" key="reports"}}</span></span>
+          <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
+        </LinkTo>
+      </li>
+      {{!-- SETTINGS carries the same `permissions.edit` gate the Modern rail applies to the
+           same row, on the same record. A supporter viewing someone else's account has no
+           Settings page. --}}
+      {{#if @user.permissions.edit}}
         <li class="ch-rail__item">
           <LinkTo @route="user.preferences" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "preferences") "page"}}>
             <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="#2A9D8F"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" stroke="#46505F"/></svg></span>
@@ -142,10 +149,10 @@
         </LinkTo>
       </li>
       <li class="ch-rail__item">
-        <LinkTo @route="user.logs" @model={{@user.user_name}} class="ch-row ch-row--minor {{if (is_equal this.activeRow "logs") "is-active"}}" aria-current={{if (is_equal this.activeRow "logs") "page"}}>
-          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#46505F"/><polyline points="14 2 14 8 20 8" stroke="#2A9D8F"/><line x1="16" y1="13" x2="8" y2="13" stroke="#46505F"/><line x1="16" y1="17" x2="8" y2="17" stroke="#46505F"/></svg></span>
-          <span class="ch-row__short" aria-hidden="true">{{t "Logs" key="classic_short_logs"}}</span>
-          <span class="ch-row__body"><span class="ch-row__title">{{t "Logs & Messages" key="logs_and_messages"}}</span></span>
+        <LinkTo @route="user.lessons" @model={{@user.user_name}} @activeClass="is-active" class="ch-row ch-row--minor" aria-current={{if (is_equal this.activeRow "lessons") "page"}}>
+          <span class="ch-row__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5-9 4.5Z" stroke="#46505F"/><path d="M7 11v5c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-5" stroke="#2A9D8F"/></svg></span>
+          <span class="ch-row__short" aria-hidden="true">{{t "Training" key="classic_short_trainings"}}</span>
+          <span class="ch-row__body"><span class="ch-row__title">{{t "Trainings" key="trainings"}}</span></span>
           <span class="ch-row__arrow" aria-hidden="true">&rarr;</span>
         </LinkTo>
       </li>

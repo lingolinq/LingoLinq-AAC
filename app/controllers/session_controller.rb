@@ -90,7 +90,8 @@ class SessionController < ApplicationController
           redirect_to "/saml/init?org_id=#{auth_org.global_id}&device_id=saml_auth&embed=1&oauth_code=#{params['code']}"
           return
         end
-        user = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'])
+        client_key = Throttling.client_key(request)
+        user = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], client_key: client_key)
         stash_coppa_sentry_user(user) if user
 
         if user && user.valet_mode?
@@ -101,7 +102,8 @@ class SessionController < ApplicationController
           if !device || !device.valid_token?(params['approve_token']) || !device.permission_scopes.include?('full')
             error = 'invalid_token'
           end
-        elsif !user || !user.valid_password?(params['password'])
+        elsif !user || !PasswordAttempts.check(user, params['password'], client_key).ok?
+          # A locked or rate-limited account gets the same answer here; the form has no other message (#1640).
           error = 'invalid_login'
         end
       end
@@ -530,7 +532,8 @@ class SessionController < ApplicationController
   def token
     set_browser_token_header
     if params['grant_type'] == 'password'
-      pending_u = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], true)
+      client_key = Throttling.client_key(request)
+      pending_u = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], true, client_key: client_key)
       auth_org = SamlLoginPolicy.enforced_org_for(params['username'])
       if auth_org
         return render json: {auth_redirect: "#{request.protocol}#{request.host_with_port}/saml/init?org_id=#{auth_org.global_id}&device_id=#{params['device_id']}"}
@@ -542,7 +545,8 @@ class SessionController < ApplicationController
       else
         return api_error 400, { error: "Invalid client_secret for client_id", client_id: params['client_id'] }
       end
-      if u && u.valid_password?(params['password'])
+      attempt = u && PasswordAttempts.check(u, params['password'], client_key)
+      if attempt && attempt.ok?
         if u.coppa_parental_consent_revoked?
           return api_error 400, {error: 'parental consent revoked', coppa_parental_consent_revoked: true}
         end
@@ -570,6 +574,8 @@ class SessionController < ApplicationController
         Rails.logger.info("Token issued for user #{u.global_id}: keys=#{token_json.keys.join(',')}")
         # Rails 7: render json: expects a hash, not a pre-encoded string
         render json: token_json
+      elsif attempt && !attempt.wrong?
+        password_attempt_error(attempt)
       else
         old_key = nil
         begin
@@ -580,10 +586,16 @@ class SessionController < ApplicationController
         end
 
         user = old_key && old_key.record
-        if user && user.valid_password?(params['password'])
+        renamed = user && PasswordAttempts.check(user, params['password'], client_key)
+        if renamed && renamed.ok?
           api_error 400, { error: "User name was changed", user_name: user.user_name}
+        elsif renamed && !renamed.wrong?
+          password_attempt_error(renamed)
         else
-          api_error 400, { error: "Invalid authentication attempt" }
+          json = { error: "Invalid authentication attempt" }
+          # Warn on the last try before the lock (#1640).
+          json[:attempts_left] = attempt.attempts_left if attempt && attempt.attempts_left == 1
+          api_error 400, json
         end
       end
     else
@@ -778,7 +790,9 @@ class SessionController < ApplicationController
       config['registration_type'] = registration_type
       config['user_name'] = params['user_name'].to_s.strip
       config['terms_agree'] = ActiveModel::Type::Boolean.new.cast(params['terms_agree'])
-      country = LingoLinq::Jurisdiction.trusted_country(params['country'])
+      # The signup form no longer asks for a country; fall back to the request's.
+      country = LingoLinq::Jurisdiction.trusted_country(params['country']) ||
+                LingoLinq::Jurisdiction.country_from_request(request)
       under_16 = ActiveModel::Type::Boolean.new.cast(params['under_16'])
       config['country'] = country
       config['under_16'] = under_16
@@ -808,6 +822,18 @@ class SessionController < ApplicationController
       config['product_improvement_opt_in'] = eu_under_16 ? false : pi
       unless config['terms_agree']
         return redirect_to google_frontend_redirect('/register?google_error=terms_required', return_origin.present? ? { 'return_origin' => return_origin } : nil), allow_other_host: true
+      end
+      # A start code, checked here as users#create checks it, so an invalid one is
+      # refused before the person goes to Google. It is applied once the account
+      # exists (google_signup_complete).
+      start_code = params['start_code'].to_s.strip
+      if start_code.present?
+        # Not `code`: that is the OAuth state nonce above, sent to Google.
+        start_check = Organization.parse_activation_code(start_code)
+        if !start_check || start_check[:disabled]
+          return redirect_to google_frontend_redirect('/register?google_error=start_code', return_origin.present? ? { 'return_origin' => return_origin } : nil), allow_other_host: true
+        end
+        config['start_code'] = start_code
       end
     end
     origin = GoogleOAuth.frontend_origin(request, return_origin.present? ? { 'return_origin' => return_origin } : nil)
@@ -923,7 +949,11 @@ class SessionController < ApplicationController
       end
     end
 
-    unless user && user.valid_password?(params['password'].to_s)
+    attempt = user && PasswordAttempts.check(user, params['password'], Throttling.client_key(request))
+    if attempt && !attempt.ok? && !attempt.wrong?
+      return password_attempt_error(attempt)
+    end
+    unless attempt && attempt.ok?
       return api_error 401, {error: 'invalid_password'}
     end
     if user.google_sso_blocked?
@@ -951,17 +981,19 @@ class SessionController < ApplicationController
       link['mode'] = 'signup_complete'
       GoogleOAuth.store_link(params['nonce'], link)
     end
-    country = link['country']
+    # The finish screen follows the signup form: no product-improvement opt-in
+    # for anyone under 16 (the form no longer knows the country, so it cannot
+    # single out EU under-16). google_signup_complete still forces it off for
+    # EU under-16 on its own.
     under_16 = !!link['under_16']
-    eu_under_16 = !!(country && LingoLinq::Jurisdiction.eu?(country) && under_16)
     render json: {
       email: link['email'],
       name: link['name'],
       user_name: link['user_name'],
       registration_type: link['registration_type'] || 'communicator',
       terms_agree: !!link['terms_agree'],
-      product_improvement_opt_in: eu_under_16 ? false : !!link['product_improvement_opt_in'],
-      show_product_improvement_opt_in: !eu_under_16
+      product_improvement_opt_in: under_16 ? false : !!link['product_improvement_opt_in'],
+      show_product_improvement_opt_in: !under_16
     }
   end
 
@@ -1008,10 +1040,19 @@ class SessionController < ApplicationController
       error = e.message == 'user_creation_failed' ? 'registration_failed' : e.message
       return api_error 400, {error: error}
     end
+    # Start code: applied once the account exists, as users#create does.
+    start_code = link['start_code'].to_s.strip
+    start_code_applied = start_code.present? ? Organization.apply_signup_start_code(start_code, user) : nil
+    start_code_org = start_code_applied && start_code_applied[:target].is_a?(Organization) ? start_code_applied[:target] : nil
     UserBoardProvisioner.provision_for(user)
     # AI data-sharing consent (#1136): the Google signup agreed to the terms too. The
-    # version comes from this final request, which the signup page itself sends.
+    # version comes from this final request, which the signup page itself sends. A start
+    # code that seated the account in an organization leaves it to that organization's
+    # authorization: record_registration_ai_consent! declines that case itself, so a
+    # supporter code or a code a person owns (neither covered by an organization) still
+    # records the consent the person agreed to, as in users#create.
     user.record_registration_ai_consent!(shown_version: params['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
+    AuditEvent.record_user_creation(user, via_start_code: start_code.present?, organization: start_code_org)
     unless user.coppa_parental_consent_pending?
       UserMailer.schedule_delivery(:confirm_registration, user.global_id)
       UserMailer.schedule_delivery(:new_user_registration, user.global_id)
@@ -1021,7 +1062,11 @@ class SessionController < ApplicationController
     end
     config = google_link_session_config(link)
     GoogleOAuth.clear_link(params['nonce'])
-    finish_google_link_json(user, config)
+    # The start code's home board copy, as users#create answers with it (start_progress): the page
+    # waits for it before signing in, so a home board picked meanwhile is not overwritten by the copy.
+    start_progress = start_code_applied && start_code_applied[:progress]
+    extra = start_progress ? {start_progress: JsonApi::Progress.as_json(start_progress)} : {}
+    finish_google_link_json(user, config, extra)
   end
 
   def status
@@ -1052,6 +1097,16 @@ class SessionController < ApplicationController
   end
 
   protected
+
+  # A password check refused by PasswordAttempts before the password was tested (#1640).
+  def password_attempt_error(attempt)
+    if attempt.rate_limited?
+      api_error 429, { error: 'rate_limited' }
+    else
+      api_error 400, { error: 'account_locked', password_locked: true }
+    end
+  end
+
   def google_sso_available?
     GoogleOAuth.enabled?
   end
@@ -1120,7 +1175,8 @@ class SessionController < ApplicationController
       'signup_name' => config['signup_name'],
       'locale' => config['locale'],
       'birth_month' => config['birth_month'],
-      'birth_year' => config['birth_year']
+      'birth_year' => config['birth_year'],
+      'start_code' => config['start_code']
     }
     link['single_candidate'] = true if single_candidate
     if unlinked_candidates.any?
@@ -1266,13 +1322,13 @@ class SessionController < ApplicationController
     user
   end
 
-  def finish_google_link_json(user, config)
+  def finish_google_link_json(user, config, extra = {})
     device_key = config['device_id'] || 'default'
     native_app_device = ActiveModel::Type::Boolean.new.cast(config['app'])
     device = Device.find_or_create_by(user_id: user.id, developer_key_id: 0, device_key: device_key)
     device.save! if device.new_record?
     assert_session_device(device, user, native_app_device, force_device_classification: true)
-    render json: {token: JsonApi::Token.as_json(user, device, :include_refresh => true)}
+    render json: {token: JsonApi::Token.as_json(user, device, :include_refresh => true)}.merge(extra)
   end
 
   def google_login_response(user, config)

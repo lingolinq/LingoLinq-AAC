@@ -594,8 +594,8 @@ export default Controller.extend({
       res.push({name: i18n.t('smile', "Smiling"), id: 'smile'});
       res.push({name: i18n.t('mouth_open', "Opening your Mouth"), id: 'mouth_open'});
       res.push({name: i18n.t('kiss', "Puckering your Lips (kiss)"), id: 'kiss'});
-      res.push({name: i18n.t('tongue', "Sticking out your Tongue"), id: 'tongue'});
-      res.push({name: i18n.t('puff', "Puffing up your Cheeks"), id: 'puff'});
+      // No "tongue" or "puff": head tracking always listens through the webcam tracker, which detects neither
+      // (public/weblinger/weblinger.js). A saved one shows `expression_needs_choice` below.
       res.push({name: i18n.t('wink', "Winking One Eye"), id: 'wink'});
       res.push({name: i18n.t('smirk', "Smirking One Side of your Mouth"), id: 'smirk'});
       res.push({name: i18n.t('eyebrows', "Raising Both Eyebrows"), id: 'eyebrows'});
@@ -639,8 +639,8 @@ export default Controller.extend({
     return "Preferences for " + this.get('model.user_name');
   }),
   ios_app: computed(function() {
-    return capabilities.system == 'iOS' && capabilities.installed_app; // gates the Face ID notes only; on one line below, any iOS app incl. iPad (#1201)
-  }), in_ios_app: computed(function() { return !!capabilities.ios_app; }), // the Apple speech notes and no "Windows app" note; an iPad's system reads Mac (utils/platform_detect.js)
+    return capabilities.system == 'iOS' && capabilities.installed_app && !!((capabilities.eye_gaze.available && capabilities.eye_gaze.native) || capabilities.head_tracking.available); // the Face ID notes, only with a native tracker (none yet); below, any iOS app
+  }), in_ios_app: computed(function() { return !!capabilities.ios_app; }), // the Apple speech notes and no "Windows app" note, iPhone and iPad (utils/platform_detect.js)
   raw_core_word_list: computed('core_lists.for_user', function() {
     var list = this.get('core_lists.for_user') || [];
     var div = document.createElement('div');
@@ -1041,6 +1041,13 @@ export default Controller.extend({
       }
     }
   ),
+  // Expression selection with no expression picked, or with "tongue" or "puff" (offered on iOS before; no tracker in the
+  // app detects them), selects nothing. Say so beside the picker rather than switch the person's access method
+  // silently. Not "missing from this device's list": Android leaves out wink, which the webcam tracker does detect.
+  expression_needs_choice: computed('expression_select', 'pending_preferences.device.select_expression', function() {
+    var expression = this.get('pending_preferences.device.select_expression');
+    return !!this.get('expression_select') && (!expression || ['tongue', 'puff'].indexOf(expression) != -1);
+  }),
   audio_target_available: computed(function() {
     return capabilities.installed_app && (capabilities.system == 'iOS' || capabilities.system == 'Android');
   }),

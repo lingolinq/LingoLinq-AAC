@@ -167,6 +167,28 @@ describe('session', function() {
         expect(persisted).toEqual(null);
       });
     });
+
+    // #1640: the server's rate limit answers 429 text/plain, and persistence.ajax passes no error
+    // callback, so the wrapper's rejection has no responseJSON (utils/extras.js ajax_reject).
+    it("should reject a rate-limited sign-in as rate_limited", function() {
+      stub(sessionTarget(), 'hashed_password', function(password) {
+        return RSVP.resolve(password);
+      });
+      stub(persistenceTarget(), 'ajax', function(url, args) {
+        return RSVP.reject({fakeXHR: {status: 429, responseText: "Retry later\n"}, message: 'error', result: ''});
+      });
+      var rejected_with = null;
+      session.authenticate({
+        client_secret: 'aaaaa',
+        identification: 'judy',
+        password: 'nunya',
+        device_id: 'rrrr'
+      }).then(null, function(err) { rejected_with = err; });
+      waitsFor(function() { return rejected_with; });
+      runs(function() {
+        expect(rejected_with.error).toEqual('rate_limited');
+      });
+    });
   });
 
   describe("restore", function() {

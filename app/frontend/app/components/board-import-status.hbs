@@ -1,0 +1,56 @@
+{{#if this.job}}
+  <div data-import-status class="ll-copy-drawer ll-import-status {{if this.appState.toast 'll-copy-drawer--above-toast'}}">
+    {{#if this.job.pending}}
+      <div class="ll-copy-drawer__spinner md-loading-spinner" aria-hidden="true"></div>
+    {{/if}}
+    <div class="ll-copy-drawer__body">
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {{#if this.job.pending}}
+          <p class="ll-copy-drawer__title">{{t "Finishing your board set..." key="board_import_finishing"}}</p>
+          <p class="ll-copy-drawer__hint">{{t "Boards may appear separately while they connect. Keep this tab open and we'll let you know when they're ready." key="board_import_connecting"}}</p>
+        {{else if this.job.error}}
+          <p class="ll-copy-drawer__title">{{this.job.error}}</p>
+        {{else}}
+          {{#if this.job.ready}}
+            {{#if this.job.single}}
+              <p class="ll-copy-drawer__title">{{t "Your board is ready to use." key="board_import_single_ready"}}</p>
+            {{else}}
+              <p class="ll-copy-drawer__title">{{t "Your board set is ready to use." key="board_import_set_ready"}}</p>
+              <p class="ll-copy-drawer__hint">{{t "%{total} boards connected." key="board_import_connected" total=this.job.total}}</p>
+            {{/if}}
+          {{else}}
+            {{#if this.job.single}}
+              <p class="ll-copy-drawer__title">{{t "Check your board" key="board_import_check_single"}}</p>
+            {{else}}
+              <p class="ll-copy-drawer__title">{{t "Check your board set" key="board_import_check"}}</p>
+            {{/if}}
+            {{#if this.job.checkLinks}}
+              <p class="ll-copy-drawer__hint">{{t "We could reach every board, but could not verify every link. Check the buttons before using this set." key="board_import_link_conflict"}}</p>
+            {{else if this.job.unconnected}}
+              <p class="ll-copy-drawer__hint">{{t "We could confirm connections for %{count} of %{total} boards. Check the links from your home board." key="board_import_check_links" count=this.job.connected total=this.job.total}}</p>
+            {{/if}}
+          {{/if}}
+          {{#if this.job.detail}}<p class="ll-copy-drawer__hint">{{this.job.detail}}</p>{{/if}}
+        {{/if}}
+      </div>
+      {{#if this.job.pending}}
+        <div class="ll-copy-drawer__actions">
+          <button type="button" class="ll-copy-drawer__btn" data-hide-import {{on "click" this.hide}}>{{t "Hide" key="board_import_hide"}}</button>
+        </div>
+      {{else}}
+        <div class="ll-copy-drawer__actions">
+          {{#if this.job.key}}
+            <button type="button" class="ll-copy-drawer__btn" data-open-import {{on "click" this.open}}>
+              {{#if this.job.single}}
+                {{t "Open board" key="open_imported_board"}}
+              {{else}}
+                {{t "Open board set" key="board_import_open_set"}}
+              {{/if}}
+            </button>
+          {{/if}}
+          <button type="button" class="ll-copy-drawer__btn" data-dismiss-import {{on "click" this.dismiss}}>{{t "Dismiss" key="board_import_dismiss"}}</button>
+        </div>
+      {{/if}}
+    </div>
+  </div>
+{{/if}}

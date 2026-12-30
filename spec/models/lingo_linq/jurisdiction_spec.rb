@@ -64,6 +64,31 @@ describe LingoLinq::Jurisdiction do
     end
   end
 
+  describe ".country_from_request" do
+    def fake_request(headers)
+      double('request', headers: headers)
+    end
+
+    it "prefers the load balancer's client-region header" do
+      req = fake_request('X-Client-Region' => 'DE', 'Accept-Language' => 'en-US,en;q=0.9')
+      expect(LingoLinq::Jurisdiction.country_from_request(req)).to eq('DE')
+    end
+
+    it "falls back to the Accept-Language region subtag" do
+      req = fake_request('X-Client-Region' => nil, 'Accept-Language' => 'pl-PL,pl;q=0.9')
+      expect(LingoLinq::Jurisdiction.country_from_request(req)).to eq('PL')
+    end
+
+    it "ignores an unusable header value and a bare language" do
+      req = fake_request('X-Client-Region' => 'not-a-country', 'Accept-Language' => 'fr')
+      expect(LingoLinq::Jurisdiction.country_from_request(req)).to eq(nil)
+    end
+
+    it "returns nil without a request" do
+      expect(LingoLinq::Jurisdiction.country_from_request(nil)).to eq(nil)
+    end
+  end
+
   describe ".eu?" do
     it "is true for an EU member state (Poland)" do
       expect(LingoLinq::Jurisdiction.eu?('PL')).to eq(true)

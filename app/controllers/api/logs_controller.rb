@@ -243,6 +243,13 @@ class Api::LogsController < ApplicationController
     return unless exists?(user, params['user_id'])
     return unless allowed?(user, 'supervise')
     if params['url'] || params['content']
+      data = params['url'] || params['content']
+      # Exporter.process_log fetches the data as a URL when any line starts with http
+      # (lib/exporter.rb:530), so only the importer's own log upload (the URL the no-url branch below
+      # hands out) may be one, as for board and sound import.
+      if data.to_s.match?(/^http/) && !Uploader.valid_import_upload_url?(data.to_s, @api_user.global_id, :logs)
+        return api_error(400, { error: 'invalid import URL' })
+      end
       type = 'unspecified'
       type = 'obl' if params['type'] == 'obl'
       type = 'lam' if params['type'] == 'lam'
