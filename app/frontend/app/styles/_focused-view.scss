@@ -5209,12 +5209,10 @@ body.ll-layout-focused {
     .ch-note a,
     .ch-notes a { color: $ch-focused-ink-sub; }
 
-    // <UserNotification> writes `style="color: #888"` on its timestamp/preview spans
-    // (components/user-notification.hbs). That is 1.02:1 here — effectively invisible — and
-    // it was already failing at 3.28 on the dark navy card. An inline style can only be beaten
-    // by `!important`; there is no other way to reach it short of editing that component,
-    // which renders on other surfaces too and is a wider change than this one.
-    .ch-notes span[style] { color: $ch-focused-ink-on-tint !important; }
+    // The notification date lines, near-black like every other ink on this card. A class
+    // since 2026-12-29 (it was an inline `color: #888` beaten with `!important`); this rule
+    // outranks the base in _classic-home.scss on specificity, with no `!important`.
+    .user-notification__meta { color: $ch-focused-ink-on-tint; }
 
     // The "?" affordance and the session divider, both drawn for a dark card.
     .ch-explain {
