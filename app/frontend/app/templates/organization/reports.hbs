@@ -78,7 +78,7 @@
               {{/if}}
               {{#if this.model.premium}}
                 {{#if item.org_status_class}}
-                  <button type="button" class="md-org-report-row__status" {{on "click" (this.ctrlAction "set_status" item)}}>
+                  <button type="button" class="md-org-report-row__status" aria-label="{{item.user_name}}, {{if item.org_status_label item.org_status_label (t "Status" key="status")}}" {{on "click" (this.ctrlAction "set_status" item)}}>
                     <span class={{item.org_status_class}} style="font-size: 18px;"></span>
                   </button>
                 {{/if}}

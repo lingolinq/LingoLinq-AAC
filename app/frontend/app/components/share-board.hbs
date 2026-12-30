@@ -40,7 +40,7 @@
         {{#if this.show_embed}}
           <div class="md-modal-field">
             <p class="md-modal-hint">{{t "You can embed your %app_name% boards in other web sites like blogs or how-to's so people can try them out more easily. Just copy and paste the code below into your web site:" key="copy_html_embed_code"}}</p>
-            <FocusInput @type="text" @value={{this.board.embed_code}} readonly class="md-modal-input" />
+            <FocusInput @type="text" @value={{this.board.embed_code}} aria-label={{t "Embed code" key="embed_code"}} readonly class="md-modal-input" />
           </div>
         {{/if}}
       </div>
@@ -103,7 +103,7 @@
                     {{/if}}
                   </div>
                 </div>
-                <button type="button" class="md-modal-shared-user__remove" {{on "click" (this.ctrlAction "unshare" user.id)}} disabled={{this.board.reloading_detail}} title="Remove">
+                <button type="button" class="md-modal-shared-user__remove" {{on "click" (this.ctrlAction "unshare" user.id)}} disabled={{this.board.reloading_detail}} title={{t "Remove" key="remove"}} aria-label={{t "Stop sharing with %{un}" un=user.user_name key="stop_sharing_with_user"}}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
               </div>

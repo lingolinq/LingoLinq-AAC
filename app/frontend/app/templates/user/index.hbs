@@ -556,11 +556,11 @@
               <div style='float: left; padding: 5px; width: 25%; text-align: center;'>
                 {{#if badge.global}}
                   <a href="#" {{on "click" (this.ctrlAction "badge_popup" badge)}}>
-                    <img src={{badge.image_url}} style='width: 70%;' onerror='button_broken_image(this)' data-fallback={{path "images/badge-fallback.png"}} >
+                    <img src={{badge.image_url}} alt={{badge.name}} style='width: 70%;' onerror='button_broken_image(this)' data-fallback={{path "images/badge-fallback.png"}} >
                   </a>
                 {{else}}
                   <a href="#" {{on "click" (this.ctrlAction "badge_popup" badge)}}>
-                    <img src={{badge.image_url}} style='width: 70%;' onerror='button_broken_image(this)' data-fallback={{path "images/badge-fallback.png"}} >
+                    <img src={{badge.image_url}} alt={{badge.name}} style='width: 70%;' onerror='button_broken_image(this)' data-fallback={{path "images/badge-fallback.png"}} >
                   </a>
                 {{/if}}
                 <div style='height: 30px; overflow: hidden; line-height: 14px;'>

@@ -33,7 +33,7 @@
       <div class="row" style="max-height: 200px; max-height: calc(100vh - 315px); overflow: auto;">
       {{#each this.avatar_options as |option|}}
         <div class="col-xs-3 col-sm-2" style="padding: 2px;">
-            <button class={{if option.selected "btn btn-primary" "btn btn-default"}} style="width: 100%;" {{on "click" (this.ctrlAction "pick" option)}}>
+            <button class={{if option.selected "btn btn-primary" "btn btn-default"}} style="width: 100%;" aria-label={{option.alt}} aria-pressed={{if option.selected "true" "false"}} {{on "click" (this.ctrlAction "pick" option)}}>
               <div style={{option.div_style}}>
               </div>
             </button>

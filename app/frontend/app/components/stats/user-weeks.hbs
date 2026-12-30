@@ -25,22 +25,22 @@
             {{#if this.show_profiles}}
               <div class='profile_box' title={{t "Communication Profiles (%{state})" state=user.profile_state key="communication_profiles"}} data-toggle="tooltip" data-placement="top" style='display: inline-block;'>
                 {{#if user.second_profile_history}}
-                  <button class='btn btn-default' {{on "click" (this.ctrlAction "user_profile" user)}} style='position: absolute; margin-left: -3px; margin-top: -3px;'>
+                  <button class='btn btn-default' aria-label="{{t "Communication Profiles for %{un}" un=user.user_name key="communication_profiles_for"}}, {{user.profile_state}}" {{on "click" (this.ctrlAction "user_profile" user)}} style='position: absolute; margin-left: -3px; margin-top: -3px;'>
                     <span class='glyphicon glyphicon-lamp'></span>
                   </button>
                 {{/if}}
                 {{#if user.first_profile_history}}
-                  <button class='btn btn-default' {{on "click" (this.ctrlAction "user_profile" user)}} style='position: absolute; margin-left: 0px; margin-top: 0px;'>
+                  <button class='btn btn-default' aria-label="{{t "Communication Profiles for %{un}" un=user.user_name key="communication_profiles_for"}}, {{user.profile_state}}" {{on "click" (this.ctrlAction "user_profile" user)}} style='position: absolute; margin-left: 0px; margin-top: 0px;'>
                     <span class='glyphicon glyphicon-lamp'></span>
                   </button>
                 {{/if}}
-                <button class={{if user.profile_class user.profile_class "weeks_profile btn btn-default"}} {{on "click" (this.ctrlAction "user_profile" user)}} style={{if user.first_profile_history "margin-left: 3px; margin-top: 3px;"}}>
+                <button class={{if user.profile_class user.profile_class "weeks_profile btn btn-default"}} aria-label="{{t "Communication Profiles for %{un}" un=user.user_name key="communication_profiles_for"}}, {{user.profile_state}}" {{on "click" (this.ctrlAction "user_profile" user)}} style={{if user.first_profile_history "margin-left: 3px; margin-top: 3px;"}}>
                   <span class='glyphicon glyphicon-lamp'></span>
                 </button>
               </div>
               <div class='profile_box' title={{user.org_status_state}} data-toggle="tooltip" data-placement="top" style='display: inline-block;'>
                 {{#if user.org_status_class}}
-                  <button class='btn btn-default org_state' {{on "click" (this.ctrlAction "user_status" user)}} style='padding-top: 3px; padding-bottom: 9px;'>
+                  <button class='btn btn-default org_state' aria-label="{{user.user_name}}, {{if user.org_status_state user.org_status_state (t "Status" key="status")}}" {{on "click" (this.ctrlAction "user_status" user)}} style='padding-top: 3px; padding-bottom: 9px;'>
                     <span class={{user.org_status_class}} style='font-size: 20px; line-height: 10px; vertical-align: middle;'></span>
                     {{#if user.unit_lesson_complete}}
                       <span class='glyphicon glyphicon-education sub_state'></span>

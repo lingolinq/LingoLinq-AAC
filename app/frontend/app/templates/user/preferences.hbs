@@ -148,11 +148,11 @@
     </div>
     {{#if (get this "app_state.feature_flags.skin_tones")}}
       <div class="form-group">
-        <label for="preferred_skin" class="col-sm-3 control-label">{{t "Preferred Skin Tone" key='preferred_skin_tone'}}</label>
+        <label id="preferred_skin_label" for="preferred_skin" class="col-sm-3 control-label">{{t "Preferred Skin Tone" key='preferred_skin_tone'}}</label>
         <div class="col-sm-5">
           <span class="dropdown dropup" style="display: inline-block; width: 100%;">
-            <button class='btn btn-default symbol_target small' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
-              <span class='text'>
+            <button type='button' id="preferred_skin" aria-labelledby="preferred_skin_label preferred_skin_value" class='btn btn-default symbol_target small' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
+              <span class='text' id="preferred_skin_value">
                 {{#each this.current_skin.image_urls as |url|}}
                   <img src={{url}} >
                 {{/each}}
@@ -160,7 +160,7 @@
               </span>
               <span class='caret' style='position: absolute; right: 5px; top: 15px;'></span>
             </button>
-            <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style='max-height: 225px; overflow: auto;'>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="preferred_skin_label" style='max-height: 225px; overflow: auto;'>
               {{#each this.skin_options as |option|}}
                 <li role="presentation">
                   <a role="menuitem" class='symbol_target' href="#" tabindex="-1" {{on "click" (this.ctrlAction "choose_skin" option.id)}}>
@@ -1259,9 +1259,9 @@
                 <li class="list-group-item" style="height: 60px;">
                   <img src={{option.image}} style="float: left; height: 40px; max-width: 40px;"  {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
                   <span style="float: right; margin-top: 5px;">
-                    <button type="button" class='btn btn-default btn-sm' title={{t "move up" key='move_up'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "up")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
-                    <button type="button" class='btn btn-default btn-sm' title={{t "move down" key='move_down'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "down")}}style={{if option.bottom 'visibility:hidden;' ''}}><span class='glyphicon glyphicon-arrow-down'></span></button>
-                    <button type="button" class='btn btn-default btn-sm' title={{t "remove" key='remove_lower'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "delete")}}><span class='glyphicon glyphicon-trash'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "move up" key='move_up'}} aria-label="{{t "move up" key='move_up'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "up")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "move down" key='move_down'}} aria-label="{{t "move down" key='move_down'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "down")}}style={{if option.bottom 'visibility:hidden;' ''}}><span class='glyphicon glyphicon-arrow-down'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "remove" key='remove_lower'}} aria-label="{{t "remove" key='remove_lower'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "delete")}}><span class='glyphicon glyphicon-trash'></span></button>
                   </span>
                   <span style="cursor: pointer; margin-top: 10px; display: inline-block; margin-left: 5px;" {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
                     {{#if option.alert}}
