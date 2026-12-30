@@ -10,9 +10,9 @@
         <AppLogo @size="auto" @imgClass="subscribe-modal-header__logo" @imgAlt="" />
       {{/unless}}
       {{#if this.model.user.really_expired}}
-        <h3 class="subscribe-modal-header__title">{{t "Purchase Update" key="subscription_update"}}</h3>
+        <h3 id="subscribe-title" class="subscribe-modal-header__title">{{t "Purchase Update" key="subscription_update"}}</h3>
       {{else}}
-        <h3 class="subscribe-modal-header__title">{{t "Welcome to %app_name%!" key="welcome_to_app"}}</h3>
+        <h3 id="subscribe-title" class="subscribe-modal-header__title">{{t "Welcome to %app_name%!" key="welcome_to_app"}}</h3>
       {{/if}}
     </div>
     {{#unless this.model.user.really_expired}}

@@ -2,9 +2,9 @@
   <div class="modal-header">
     <button type="button" class="close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>&times;</button>
     {{#if this.model.lesson}}
-      <h3>{{t "Remove Training" key="remove_training"}}</h3>
+      <h3 id="confirm-delete-unit-title">{{t "Remove Training" key="remove_training"}}</h3>
     {{else}}
-      <h3>{{t "Delete this Room" key="delete_this_room"}}</h3>
+      <h3 id="confirm-delete-unit-title">{{t "Delete this Room" key="delete_this_room"}}</h3>
     {{/if}}
   </div>
   <div class="modal-body">

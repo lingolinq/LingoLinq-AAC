@@ -701,19 +701,19 @@
           @selection={{this.boardsSectionSelection}}
           @action={{this.onBoardsSectionChoose}}
           @ariaLabel={{t "Boards section" key="boards_section_picker"}} />
-        <ul class="ub-boards-page__tabs ub-boards-page__tabs--boards" role="tablist">
+        <ul class="ub-boards-page__tabs ub-boards-page__tabs--boards" aria-label={{t "Boards section" key="boards_section_picker"}}>
           {{#if this.boardsCtrl.model.permissions.edit}}
-            <li role="presentation" class={{if this.boardsCtrl.mine_selected "is-active"}}><a href="#" {{on "click" (this.ctrlAction "set_selected" "mine")}}>{{t "My Boards" key="my_boards"}}</a></li>
+            <li class={{if this.boardsCtrl.mine_selected "is-active"}}><a href="#" aria-current={{if this.boardsCtrl.mine_selected "true"}} {{on "click" (this.ctrlAction "set_selected" "mine")}}>{{t "My Boards" key="my_boards"}}</a></li>
           {{else if this.boardsCtrl.model.permissions.model}}
-            <li role="presentation" class={{if this.boardsCtrl.mine_selected "is-active"}}><a href="#" {{on "click" (this.ctrlAction "set_selected" "mine")}}>{{t "My Boards" key="my_boards"}}</a></li>
+            <li class={{if this.boardsCtrl.mine_selected "is-active"}}><a href="#" aria-current={{if this.boardsCtrl.mine_selected "true"}} {{on "click" (this.ctrlAction "set_selected" "mine")}}>{{t "My Boards" key="my_boards"}}</a></li>
           {{/if}}
           {{#unless this.appState.currentUser.modeling_only}}
-            <li role="presentation" class={{if this.boardsCtrl.public_selected "is-active"}}><a href="#" {{on "click" (this.ctrlAction "set_selected" "public")}}>{{t "Public Boards" key="public_boards"}}</a></li>
+            <li class={{if this.boardsCtrl.public_selected "is-active"}}><a href="#" aria-current={{if this.boardsCtrl.public_selected "true"}} {{on "click" (this.ctrlAction "set_selected" "public")}}>{{t "Public Boards" key="public_boards"}}</a></li>
           {{/unless}}
           {{#unless this.appState.currentUser.modeling_only}}
             {{#if this.boardsCtrl.model.permissions.model}}
-              <li role="presentation" class="dropdown {{if this.boardsCtrl.other_selected "is-active"}}">
-                <a class="dropdown-toggle" data-toggle="dropdown" href="#" role="button" aria-haspopup="true" aria-expanded="false">
+              <li class="dropdown {{if this.boardsCtrl.other_selected "is-active"}}">
+                <a class="dropdown-toggle" data-toggle="dropdown" href="#" role="button" aria-current={{if this.boardsCtrl.other_selected "true"}} aria-expanded="false">
                   {{this.boardsCtrl.more_label}} <span class="caret"></span>
                 </a>
                 <ul class="dropdown-menu">

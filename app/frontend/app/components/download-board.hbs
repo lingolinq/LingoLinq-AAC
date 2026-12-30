@@ -28,7 +28,7 @@
 
     {{#if (persistence-online)}}
       {{#if this.finished}}
-        <div class="md-modal-status md-modal-status--success">{{this.status_message}}</div>
+        <div class="md-modal-status md-modal-status--success" role="status">{{this.status_message}}</div>
         <p class="md-modal-message" style="margin-top: 14px;">
         {{#if this.pdf_download}}
           <a target="_blank" href={{this.progress.result.download_url}} rel="noopener" class="md-modal-link">{{t "Open board(s) for printing" key="open_board_for_printing"}}</a>
@@ -38,7 +38,7 @@
         </p>
       {{else}}
         {{#if this.errored}}
-          <div class="md-modal-status md-modal-status--error">{{this.status_message}}{{#if this.error_detail}}<br><br>{{this.error_detail}}{{/if}}</div>
+          <div class="md-modal-status md-modal-status--error" role="alert">{{this.status_message}}{{#if this.error_detail}}<br><br>{{this.error_detail}}{{/if}}</div>
         {{else}}
           {{#if this.progress}}
             <p class="md-modal-message">
@@ -48,7 +48,7 @@
                 {{t "Generating file for download. This could take around %{n} minutes." n=this.minutes_estimate key="download_board_generating"}}
               {{/if}}
             </p>
-            <div class="md-modal-status md-modal-status--info">{{this.status_message}}</div>
+            <div class="md-modal-status md-modal-status--info" role="status">{{this.status_message}}</div>
             {{#if this.progress.percent}}
               <div class="md-modal-progress">
                 <div class="md-modal-progress__bar" role="progressbar" aria-valuenow={{this.num_percent}} aria-valuemin="0" aria-valuemax="100" style={{this.num_style}}>

@@ -44,15 +44,15 @@
                 {{#unless phrase.stash}}
                   {{#if this.recent_category}}
                   {{else}}
-                    <button class="la-phrases-action-btn" {{on "click" (this.ctrlAction "shift" phrase "up")}} aria-label="Move up">
+                    <button class="la-phrases-action-btn" {{on "click" (this.ctrlAction "shift" phrase "up")}} aria-label={{t "Move up" key="phrase_move_up"}}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
                     </button>
-                    <button class="la-phrases-action-btn" {{on "click" (this.ctrlAction "shift" phrase "down")}} aria-label="Move down">
+                    <button class="la-phrases-action-btn" {{on "click" (this.ctrlAction "shift" phrase "down")}} aria-label={{t "Move down" key="phrase_move_down"}}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
                   {{/if}}
                 {{/unless}}
-                <button class="la-phrases-action-btn la-phrases-action-btn--remove" {{on "click" (this.ctrlAction "remove" phrase)}} aria-label="Remove">
+                <button class="la-phrases-action-btn la-phrases-action-btn--remove" {{on "click" (this.ctrlAction "remove" phrase)}} aria-label={{t "Remove" key="remove"}}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
               </div>

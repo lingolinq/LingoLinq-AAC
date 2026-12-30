@@ -1395,11 +1395,11 @@
         <input value={{this.model.vocalization}} class="form-control inline" id="vocalization" placeholder={{this.label}} {{on "input" (set-field this "model.vocalization")}} />
       </span>
       <button type="button" {{on "click" (this.ctrlAction "record_sound")}} disabled={{this.recorder_unavailable}} class="btn btn-default">
-        <img src={{path "images/microphone.svg"}} style="height: 20px; margin: -15px -3px -13px -3px;" alt="record_a_sound">
+        <img src={{path "images/microphone.svg"}} style="height: 20px; margin: -15px -3px -13px -3px;" alt={{t "Record Sound" key="record_sound"}}>
       </button>
       <span class="file_select_holder">
         <button type="button" class='btn btn-default'>
-          <img src={{path "images/upload.svg"}} style="height: 30px; margin: -10px -6px -6px;" alt="upload">
+          <img src={{path "images/upload.svg"}} style="height: 30px; margin: -10px -6px -6px;" alt={{t "Upload Sound" key="upload_sound"}}>
         </button>
         <input type="file" name="sound_upload" id="sound_upload" accept="audio/*" tabindex="-1" aria-label={{t "Upload Sound" key="upload_sound"}}>
       </span>
