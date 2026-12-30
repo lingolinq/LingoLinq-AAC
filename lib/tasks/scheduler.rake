@@ -291,6 +291,17 @@ task "scheduler:dispatch" => :environment do
       end
     end
 
+    # TelemetryEvent retention: usage events are deleted 6 months after they happened.
+    run_task.call("purge_old_telemetry_events") do
+      require_relative '../retention_purge_pause' # loaded here, not at rake-file load (see enforce_data_retention_policies)
+      if RetentionPurgePause.paused?('telemetry_events')
+        "paused (RetentionPurgePause 'telemetry_events'); no usage events purged"
+      else
+        count = TelemetryEvent.flush
+        "#{count} usage events purged (6-month retention)"
+      end
+    end
+
     # ApiCall retention: request records (user id, method, route, status, time) are deleted
     # 2 months after creation. Last in the daily block: its first run on a table that was never
     # purged deletes the most rows. See ApiCall.purge_old_calls!.
