@@ -292,3 +292,9 @@ No Critical or High. Re-check of a2c630667: clean.
   attach (`user_board_provisioner.rb:39`): the rescue now reloads it.
 - **Low, CONFIRMED, open.** A signed-in creator whose code could not be applied gets a
   success with no attachment and no flag in the response. Before, they got an error.
+
+## 2026-12-29: Codex review finding (P2), Google finish did not wait for the start code's home board
+
+- **Verified real.** `Organization.parse_activation_code` schedules a shallow home board copy for a code with a home board and no library, and hands back its `:progress` (`app/models/organization.rb`, the `else` of `if full_library`). That copy sets the home board without `only_if_unset` (`User#store_home_board_pref`). Email signup returns it as `start_progress` and waits for it (`routes/register.js`). `session#google_signup_complete` discarded it and signed in at once, so a board picked during the copy could be overwritten. This only became reachable in this PR, because Google signup now carries start codes.
+- **Fix.** `google_signup_complete` returns `start_progress` next to `token` (through `finish_google_link_json`'s new `extra`). `saveGoogleSignup` tracks it and shows "Handling Start Code...", then signs in. Unlike the email path, a failed copy still signs in: the account and token already exist, and a stuck page would be worse than a missing home board.
+- **Red first.** The spec `hands the Google finish the start code's home board job` and the controller test `waits for a start code's home board copy` both failed before the fix and pass after it. The full-library case (no wait, decision H3) is pinned as a characterization spec.

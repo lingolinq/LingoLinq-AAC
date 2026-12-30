@@ -4,6 +4,7 @@ import LingoLinq from '../app';
 import { computed, observer } from '@ember/object';
 import persistence from '../utils/persistence';
 import capabilities from '../utils/capabilities';
+import progress_tracker from '../utils/progress_tracker';
 import i18n from '../utils/i18n';
 import { AI_CONSENT_REGISTRATION_VERSION } from '../utils/article50_gate';
 
@@ -35,6 +36,7 @@ export default Controller.extend({
   productImprovementOptIn: false,
   googleSignupProfile: null,
   googleSignupBusy: false,
+  googleSignupInitializing: false,
   googleSignupError: null,
   googleSignupUserName: '',
   googleSignupRegistrationType: 'communicator',
@@ -566,8 +568,13 @@ export default Controller.extend({
         }
       }).then(function(res) {
         if(_this.isDestroyed || _this.isDestroying) { return; }
-        _this.set('googleSignupBusy', false);
-        if(res.token) {
+        if(!res.token) {
+          _this.set('googleSignupBusy', false);
+          return;
+        }
+        var signIn = function() {
+          _this.set('googleSignupBusy', false);
+          _this.set('googleSignupInitializing', false);
           try {
             sessionStorage.setItem('ll_pending_beta_welcome', '1');
           } catch (e) { /* sessionStorage unavailable */ }
@@ -576,7 +583,20 @@ export default Controller.extend({
           }, function() {
             _this.set('googleSignupError', true);
           });
-        }
+        };
+        if(!res.start_progress) { signIn(); return; }
+        // The start code's home board copy (start_progress, as users#create answers): wait for it
+        // before signing in, as email signup does (routes/register.js), so a home board picked
+        // meanwhile is not overwritten. The account exists either way, so a failed copy still
+        // signs in and leaves the home board to be picked.
+        _this.set('googleSignupInitializing', true);
+        var done = false;
+        progress_tracker.track(res.start_progress, function(event) {
+          if(done || !progress_tracker.is_terminal(event)) { return; }
+          done = true;
+          if(_this.isDestroyed || _this.isDestroying) { return; }
+          signIn();
+        });
       }, function(xhr) {
         if(_this.isDestroyed || _this.isDestroying) { return; }
         _this.set('googleSignupBusy', false);

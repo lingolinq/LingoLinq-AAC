@@ -9,6 +9,7 @@ import {
   stub
 } from 'frontend/tests/helpers/jasmine';
 import EmberObject from '@ember/object';
+import progress_tracker from 'frontend/utils/progress_tracker';
 
 describe('RegisterController', 'controller:register', function() {
   var testOwner;
@@ -426,6 +427,69 @@ describe('RegisterController', 'controller:register', function() {
     expect(controller.get('googleSignupSubmitDisabled')).toEqual(true);
     model.set('user_name_check', { exists: false });
     expect(controller.get('googleSignupSubmitDisabled')).toEqual(false);
+  });
+
+  // Codex review of #1682: a start code's home board copy comes back as start_progress, and the
+  // Google finish waits for it before signing in, as email signup does (routes/register.js).
+  function googleFinish(controller, reply) {
+    var model = EmberObject.create({ preferences: {} });
+    controller.set('model', model);
+    controller.set('user', model);
+    controller.set('google_signup', 'nonce-1');
+    controller.set('googleSignupTerms', true);
+    controller.set('age_attested', true);
+    controller.send('set_google_user_name', 'chosen-name');
+    model.set('user_name_check', { exists: false });
+    var signedIn = [];
+    controller.set('session', { confirm_authentication: function(token) {
+      signedIn.push(token);
+      return { then: function() {} };
+    } });
+    controller.set('persistence', { ajax: function() {
+      return { then: function(ok) { ok(reply); } };
+    } });
+    controller.send('saveGoogleSignup');
+    return signedIn;
+  }
+
+  it("waits for a start code's home board copy before the Google finish signs in", function() {
+    var controller = testOwner.lookup('controller:register');
+    var tracked = [];
+    var callback = null;
+    stub(progress_tracker, 'track', function(progress, cb) { tracked.push(progress.status_url); callback = cb; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' }, start_progress: { id: 'p1', status_url: '/api/v1/progress/p1' } });
+
+    expect(tracked).toEqual(['/api/v1/progress/p1']);
+    expect(signedIn.length).toEqual(0);
+    expect(controller.get('googleSignupBusy')).toEqual(true);
+    expect(controller.get('googleSignupInitializing')).toEqual(true);
+
+    callback({ status: 'started' });
+    expect(signedIn.length).toEqual(0);
+    callback({ status: 'finished' });
+    expect(signedIn.length).toEqual(1);
+    expect(controller.get('googleSignupInitializing')).toEqual(false);
+  });
+
+  // The account and its sign-in exist either way, so a failed copy still signs the person in
+  // (they can pick a home board) rather than leaving them on a stuck page.
+  it("still signs in when the start code's home board copy fails", function() {
+    var controller = testOwner.lookup('controller:register');
+    var callback = null;
+    stub(progress_tracker, 'track', function(progress, cb) { callback = cb; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' }, start_progress: { id: 'p1', status_url: '/api/v1/progress/p1' } });
+    callback({ status: 'errored' });
+    callback({ status: 'errored' });
+    expect(signedIn.length).toEqual(1);
+  });
+
+  it("signs in at once when the Google finish has no start code job", function() {
+    var controller = testOwner.lookup('controller:register');
+    var tracked = 0;
+    stub(progress_tracker, 'track', function() { tracked++; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' } });
+    expect(tracked).toEqual(0);
+    expect(signedIn.length).toEqual(1);
   });
 
   it("does not carry a suggested Google username into the email form after a restart", function() {

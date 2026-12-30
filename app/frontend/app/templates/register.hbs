@@ -79,7 +79,9 @@
         </div>
         <div class="register-btn-wrap">
           <button type="button" disabled={{this.googleSignupSubmitDisabled}} class="register-btn" {{on "click" (this.ctrlAction "saveGoogleSignup")}}>
-            {{#if this.googleSignupBusy}}
+            {{#if this.googleSignupInitializing}}
+              {{t "Handling Start Code..." key="processing_start_code"}}
+            {{else if this.googleSignupBusy}}
               {{t "Signing Up..." key="signing_up"}}
             {{else}}
               {{t "Create Account" key="google_signup_create_account"}}

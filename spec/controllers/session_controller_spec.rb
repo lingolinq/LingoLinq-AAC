@@ -3378,6 +3378,34 @@ describe SessionController, :type => :controller do
         expect(ev.data['organization_id']).to eq(nil)
       end
 
+      # Codex review of #1682: a code with a home board and no library schedules a shallow copy and
+      # hands back its Progress. Email signup waits on it (routes/register.js, start_progress); the
+      # Google finish dropped it, so the person could land before the copy, pick a board, and have the
+      # copy overwrite it. RED before the fix.
+      it "hands the Google finish the start code's home board job, as email signup gets it" do
+        s = User.create
+        b = Board.create(user: s, public: true)
+        start_org.process({:home_board_key => b.key}, {updater: s})
+        code = Organization.activation_code(start_org, {'user_type' => 'communicator', 'home_board_key' => b.key})
+        google_complete_with_code(code, 'google_code_home_board')
+        json = assert_success_json
+        expect(json['token']).not_to eq(nil)
+        expect(json['start_progress']).not_to eq(nil)
+        expect(json['start_progress']['status_url']).not_to eq(nil)
+      end
+
+      # A full-library copy does not hold signup (decision H3, as users#create): no start_progress.
+      it "does not hold the Google finish for a start code's full-library copy" do
+        s = User.create
+        b = Board.create(user: s, public: true)
+        start_org.process({:home_board_key => b.key}, {updater: s})
+        code = Organization.activation_code(start_org, {'user_type' => 'communicator', 'symbol_library' => 'arasaac', 'home_board_key' => b.key})
+        google_complete_with_code(code, 'google_code_full_copy')
+        json = assert_success_json
+        expect(json['token']).not_to eq(nil)
+        expect(json['start_progress']).to eq(nil)
+      end
+
       it "still finishes the Google signup when the code cannot be applied (no seats left)" do
         premium_code = Organization.activation_code(start_org, {'user_type' => 'communicator', 'premium' => true})
         start_org.settings['total_licenses'] = 0

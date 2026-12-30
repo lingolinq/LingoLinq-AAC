@@ -1062,7 +1062,11 @@ class SessionController < ApplicationController
     end
     config = google_link_session_config(link)
     GoogleOAuth.clear_link(params['nonce'])
-    finish_google_link_json(user, config)
+    # The start code's home board copy, as users#create answers with it (start_progress): the page
+    # waits for it before signing in, so a home board picked meanwhile is not overwritten by the copy.
+    start_progress = start_code_applied && start_code_applied[:progress]
+    extra = start_progress ? {start_progress: JsonApi::Progress.as_json(start_progress)} : {}
+    finish_google_link_json(user, config, extra)
   end
 
   def status
@@ -1318,13 +1322,13 @@ class SessionController < ApplicationController
     user
   end
 
-  def finish_google_link_json(user, config)
+  def finish_google_link_json(user, config, extra = {})
     device_key = config['device_id'] || 'default'
     native_app_device = ActiveModel::Type::Boolean.new.cast(config['app'])
     device = Device.find_or_create_by(user_id: user.id, developer_key_id: 0, device_key: device_key)
     device.save! if device.new_record?
     assert_session_device(device, user, native_app_device, force_device_classification: true)
-    render json: {token: JsonApi::Token.as_json(user, device, :include_refresh => true)}
+    render json: {token: JsonApi::Token.as_json(user, device, :include_refresh => true)}.merge(extra)
   end
 
   def google_login_response(user, config)
