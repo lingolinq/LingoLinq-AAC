@@ -298,3 +298,19 @@ No Critical or High. Re-check of a2c630667: clean.
 - **Verified real.** `Organization.parse_activation_code` schedules a shallow home board copy for a code with a home board and no library, and hands back its `:progress` (`app/models/organization.rb`, the `else` of `if full_library`). That copy sets the home board without `only_if_unset` (`User#store_home_board_pref`). Email signup returns it as `start_progress` and waits for it (`routes/register.js`). `session#google_signup_complete` discarded it and signed in at once, so a board picked during the copy could be overwritten. This only became reachable in this PR, because Google signup now carries start codes.
 - **Fix.** `google_signup_complete` returns `start_progress` next to `token` (through `finish_google_link_json`'s new `extra`). `saveGoogleSignup` tracks it and shows "Handling Start Code...", then signs in. Unlike the email path, a failed copy still signs in: the account and token already exist, and a stuck page would be worse than a missing home board.
 - **Red first.** The spec `hands the Google finish the start code's home board job` and the controller test `waits for a start code's home board copy` both failed before the fix and pass after it. The full-library case (no wait, decision H3) is pinned as a characterization spec.
+
+## 2026-12-29: canonical dual review (both passes on fdb9cb4cb)
+
+Preflight: `review-preflight.sh pr 1682` exited 0 (`REVIEWED=PR lingolinq/LingoLinq-AAC#1682 at fdb9cb4cb3c89691e0e2cea25332f3ddf9966f20`).
+
+- **`/review-pr` (senior-dev): Approve with follow-ups, no fix-before-merge.** I checked each of its PLAUSIBLE findings:
+  - **Progress wait could hang: partly true.** A failed poll ends after six tries with `errored` (`utils/progress_tracker.js` `check`), which is terminal, so the page signs in. Only a job that never leaves `pending` (queue down) waits indefinitely. This is a Low follow-up, the same as the email path.
+  - **Username check stuck on `checking`: false.** The error branch sets `{exists: false}` (`models/user.js` `check_user_name`).
+  - **`signupError` loses `err.errors`: false.** The adapter's `ajax` returns the patched `$.ajax` (`adapters/application.js:45-46`), so the rejection is the `{fakeXHR, result}` shape.
+  - **`google_auth_failed` missing: false.** It is in `public/locales/en.json`.
+  - **User-owned code skips consent:** the same as the adversary's Medium below.
+- **`/adversary-review`: ship with follow-ups, no fix-before-merge.** Its findings:
+  - **Medium, CONFIRMED, follow-up.** A supporter start code, or a start code owned by a user, records no registration AI consent, and no organization covers that account: `Organization.ai_consent_orgs_for` excludes supervisor attachments, and `organization.rb:2244`. This fails closed: AI stays off, and the person can turn it on in the app. On develop, email signup already skipped consent for any start code (`users_controller.rb:295`); this PR narrows that. On Google it is new. The fix would drop the outer `start_code_applied` gate and let `record_registration_ai_consent!`'s own attached-org guard (`user.rb:1729`) decide. It is not applied: it reverses a spec written in this PR ("records no self-signup consent when a supporter start code attached the account") and changes consent behaviour, so it waits for Traci's OK.
+  - **Low:** a partial start-code apply does not save the code's `user_ids` counter or apply the role, locale and home board. This existed before; it used to be a 500.
+  - **Low:** the Google finish wait has no timeout (above).
+- **Your call (senior-dev pass), for Scot:** unknown country + under 16 is treated as non-EU. This is unreachable at the adults-only stage.
