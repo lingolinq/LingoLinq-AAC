@@ -1,0 +1,19 @@
+# School reconnection and later saves
+
+Scope is the two High findings in the December 29 review of PR 1615 at 42c0e0e66. The product decision is to require the family to approve again when either side ends the connection. A license expiring during ordinary renewal must not have that effect.
+
+## Findings before editing
+
+- CONFIRMED in app/frontend/app/components/add-supervisor.js:166-205 and components/supervision-settings.js:131-153. The modal sets a supervisor command on a user and saves that record. app/frontend/app/models/user.js:179 makes the command a persistent attribute. models/base.js:59-85 forwards save options. Neither removes a handled key. Both accepted and rejected attempts matter.
+- CONFIRMED in app/frontend/app/services/persistence.js:3505-3564,3638,4660-4690. A queued user copy is written through the serializer. Sync puts its fields back on the record and calls save. Preference lists belong to a single save in serializers/user.js:90-100.
+- CONFIRMED in app/controllers/api/users_controller.rb:206-218,256 and app/services/supervisor_key_processor.rb:9-13,73-86,104-112. A full account session can answer one pending link by the older command. The guard conflates no pending links with several or a reserved seat. Its early return precedes the ordinary save even though app/models/user.rb:3555-3567 tolerates spent commands. A named pending decline and a start code have independent owner checks.
+- CONFIRMED in app/models/user.rb:550-554,2987,3093 and app/models/organization.rb:75-79,201-222,1594-1625,2820-2838. A validated school creation stamps one organization. That fact survives removal. The seat and link invitation paths use it to skip approval. app/models/concerns/subscription.rb:98-104 also turns pending off, and lib/saml_login_policy.rb:96-115 gives an authored account with a pending member link a shortcut.
+- CONFIRMED in app/models/organization.rb:1631-1703, app/services/supervisor_key_processor.rb:104-112, app/models/concerns/subscription.rb:192-210 and app/models/license.rb:97-130,194-225,244-313. School removal releases a seat or removes a link. Family removal of an accepted connection uses only the subscription detach, which records the last org_detach and removes a link. A live license alone still grants management at organization.rb:67-70. Expiry releases the seat and can run the same hand-back as removal.
+
+## Plan and trade-offs
+
+The adversarial review proposed clearing the command for each attempt, ignoring only spent owner replies, and ending the exception on explicit removal. Keep refusals for unauthorized or ambiguous replies. A client-only fix misses older queued records. Permitting any failed key would weaken the existing controls. Exercise the saved payload, a later preference change, the offline path and the account-only start-code choice.
+
+Keep the creation record separate from the right to reconnect. Preserve evidence of an explicit break for the creating school, honor a previous explicit link detach where recorded, and let a fresh accepted connection renew normally. Cover the family and school paths, active seats, link-only accounts, an unrelated sponsor, direct claims and the expiry job. Removing authorship would also change email and compliance decisions. Using every hand-back as a disconnect would break renewal. Do not infer a historical departure from an expiry or a missing link alone.
+
+Test each proposed change on the reviewed code first. Restore the earlier guard, command persistence and creator exception independently on test copies to check that the tests detect each failure. No production lookup, change to school-age attestations, release or review dismissal is requested. The earlier review and the product decision guide the fix. Confirmation on the resulting commit remains a separate review.
