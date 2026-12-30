@@ -148,3 +148,8 @@ no live region for an emptied search.
   `aria-required-children`, `list`, `listitem`, `nested-interactive`, `aria-allowed-role` or `aria-required-parent`
   violation anywhere. `aria-input-field-name` fails only on the 4 layout-guard pickers, which have no label on purpose;
   every labeled picker and every no-match state is clean.
+- Traci approved (2026-12-29) rewriting the two assertions in `tests/integration/bound-select-paging-test.js` ("a page
+  renders only its own items, with a control at each end"): they asserted each page button's `li` had
+  `role="presentation"`; they now assert each button is outside any `[role="listbox"]`, the same intent (not heard as an
+  option). Line-neutral, so its two `.eslint-todo` rows still match. `bound-select` 30/30, `bound-select paging` 7/7;
+  mutant `role="listbox"` back on the popup fails exactly that test.
