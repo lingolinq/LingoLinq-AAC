@@ -52,9 +52,9 @@ class DeletedBoard < ApplicationRecord
     db.board_id = board.id
     db.user_id = board.user_id
     db.settings ||= {}
-    db.settings[:stats] = board.settings['stats']
-    db.settings[:board_ids] ||= []
-    db.settings[:board_ids] << prior_board_id if prior_board_id
+    db.settings['stats'] = board.settings['stats']
+    db.settings['board_ids'] ||= []
+    db.settings['board_ids'] << prior_board_id if prior_board_id
     db.cleared = false
     db.save
     db

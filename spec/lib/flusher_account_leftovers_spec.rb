@@ -119,6 +119,20 @@ describe Flusher, "records left behind" do
       expect(PaperTrail::Version.where(item_type: 'Board', item_id: theirs_deleted.id).count).to be > 0
     end
 
+    it "removes the versions of every board deleted under the same name", versioning: true do
+      PaperTrail.request.whodunnit = 'user:spec'
+      user = User.create
+      ids = Array.new(3) do
+        board = Board.create!(user: user, key: "#{user.user_name}/snacks")
+        board.destroy
+        board.id
+      end
+      expect(DeletedBoard.where(user_id: user.id).count).to eq(1)
+      expect(PaperTrail::Version.where(item_type: 'Board', item_id: ids).pluck(:item_id).uniq).to match_array(ids)
+      delete_account(user)
+      expect(PaperTrail::Version.where(item_type: 'Board', item_id: ids).count).to eq(0)
+    end
+
     it "keeps the versions of a deleted board that was restored and now belongs to someone else", versioning: true do
       PaperTrail.request.whodunnit = 'user:spec'
       user = User.create
@@ -189,6 +203,16 @@ describe Flusher, "records left behind" do
       delete_account(user)
       expect(ButtonImage.pluck(:id)).to match_array([icon.id, logo.id, badge.id, avatar.id])
       expect(ButtonImage.where(id: unused.id).count).to eq(0)
+    end
+
+    it "keeps a picture in a sentence another person shared, after their board is gone" do
+      user = User.create
+      other = User.create
+      shared, own = %w[shared own].map { |name| picture(user, name) }
+      Utterance.create!(user: other, data: { 'button_list' => [{ 'label' => 'park', 'image' => shared.url }], 'sentence' => 'park' })
+      Utterance.create!(user: user, data: { 'button_list' => [{ 'label' => 'home', 'image' => own.url }], 'sentence' => 'home' })
+      delete_account(user)
+      expect(ButtonImage.pluck(:id)).to eq([shared.id])
     end
 
     it "removes only pictures older than the given time" do

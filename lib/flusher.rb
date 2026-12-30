@@ -691,6 +691,8 @@ module Flusher
       klass.find_each(batch_size: IMAGE_SWEEP_BATCH) { |record| note_urls.call(record.settings) }
     end
     UserBadge.find_each(batch_size: IMAGE_SWEEP_BATCH) { |badge| note_urls.call(badge.data) }
+    # sentences other people shared: each button in one carries its picture's address
+    Utterance.where('user_id IS NULL OR user_id != ?', except_user_db_id).find_each(batch_size: IMAGE_SWEEP_BATCH) { |utterance| note_urls.call(utterance.data) }
     User.where.not(id: except_user_db_id).find_each(batch_size: IMAGE_SWEEP_BATCH) { |user| note_urls.call(user.settings) }
     used.keys
   end

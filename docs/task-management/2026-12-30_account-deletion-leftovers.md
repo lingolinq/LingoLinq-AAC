@@ -43,14 +43,23 @@ supervisor deleting their account would blank buttons on the communicator's boar
 encrypted. Chosen: it runs in a background job, only when the account has pictures. The cost
 grows with the number of boards; it was not measured on a production-sized database.
 
+The scan runs inside the deletion job, on the one background worker production has, and once per
+deleted account. A reviewer timed 300 boards of 60 buttons at 0.57 s, so roughly 3 minutes for
+100,000 boards.
+
 **Exports.** (a) Record each export on the account and delete it with the account. An export made for
 a family just before a deletion must outlive the account, so that would need an exception. (b) Expire
-every export after 7 days through the existing deferred-delete rows. Chosen: it covers both.
+every export after 7 days through the existing deferred-delete rows. Chosen: it covers both. The anonymized research bundle
+(`LogSession.anonymous_logs`) uploads by itself and is not included.
 
 **Assessment summaries.** Cleared in `flush_user_logs`, from the user's extras and from the
 organization links. No route deletes a single log, so there is no other caller to cover.
 
 ## Result
+
+Two reviews (senior and red team) found no Critical or High. Fixed from them: pictures in sentences other people
+shared, and `DeletedBoard.process` losing the ids of boards deleted three or more times under one name (it wrote symbol
+keys next to the stored string keys).
 
 New specs: `spec/lib/flusher_account_leftovers_spec.rb`, plus examples in
 `spec/lib/exporter_spec.rb` and `spec/lib/tasks/scheduler_spec.rb`. Against the old code the
@@ -67,5 +76,8 @@ Full suite on this branch: 10,505 examples, 3 failures.
 ## Not covered
 
 - `BoardContent` (shared copies of button data) is kept when the last board using it goes.
-- `DeletedBoard` rows of accounts deleted before this change.
+- `DeletedBoard`, `BoardLocale`, `OldKey`, `UserLink` and `ButtonImage` rows of accounts deleted before this change.
+- A picture only on someone else's deleted board is removed, so that board comes back without it if they restore it.
+- Moving an evaluation account to a person's own account doesn't take their focus words and board folders along
+  (`transfer_user_content` never did), and the reset now deletes the copy left behind.
 - Export files already in storage before this change: they need a lifecycle rule or a one-time delete.
