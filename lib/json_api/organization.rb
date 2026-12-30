@@ -65,10 +65,11 @@ module JsonApi::Organization
       json['allotted_eval_licenses'] = org.settings['total_eval_licenses'] || 0
       json['allotted_supervisor_licenses'] = org.settings['total_supervisor_licenses'] || 0
       json['allotted_extras'] = org.settings['total_extras'] || 0
-      json['used_licenses'] = 0
+      reserved = org.licenses.reservations.unexpired.count
+      json['used_licenses'] = reserved
       json['used_evals'] = 0
       json['used_supervisors'] = 0
-      json['total_users'] = 0
+      json['total_users'] = reserved
       json['total_managers'] = 0
       json['total_premium_supervisors'] = 0
       json['total_supervisors'] = 0

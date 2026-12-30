@@ -134,7 +134,7 @@
               <input value={{this.model.goal_duration_number}} type="number" class="form-control" id="duration_advance" placeholder="##" aria-label={{t "Advance duration" key="goal_advance_duration"}} {{on "input" (set-field this "model.goal_duration_number")}} />
             </div>
             <div class='col-sm-2'>
-              <BoundSelect @aria_label={{t "Advance duration unit" key="goal_advance_duration_unit"}} @select_class="form-control" @select_id="duration_advance_at_unit" @content={{this.advance_unit_options}} @selection={{this.model.goal_duration_unit}} @action={{mut this.model.goal_duration_unit}} />
+              <BoundSelect @ariaLabel={{t "Advance duration unit" key="goal_advance_duration_unit"}} @select_class="form-control" @select_id="duration_advance_at_unit" @content={{this.advance_unit_options}} @selection={{this.model.goal_duration_unit}} @action={{mut this.model.goal_duration_unit}} />
             </div>
           {{/if}}
         </div>
@@ -258,8 +258,8 @@
           {{#each this.mapped_badges as |badge|}}
               <td class={{if badge.user_badge "sparkle_list_item goal_badge" "sparkle_list_item goal_badge dim"}}>
                 <span style='display: inline-block; position: relative;'>
-                  <span {{on "click" (this.ctrlAction "badge_popup" badge)}} style={{if badge.user_badge "cursor: pointer;"}}>
-                    <img src={{badge.image_url}} style='width: 80px;' >
+                  <span role="button" tabindex="0" aria-label={{t "Badge details, level %{level}" level=badge.level key="badge_details_level"}} {{on "click" (this.ctrlAction "badge_popup" badge)}} style={{if badge.user_badge "cursor: pointer;"}}>
+                    <img src={{badge.image_url}} alt="" style='width: 80px;' >
                     {{#if badge.user_badge.earned}}
                       <div class='sparkle'>&#10022;</div>
                     {{/if}}

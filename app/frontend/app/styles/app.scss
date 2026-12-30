@@ -3150,6 +3150,9 @@ header:has(#normal_mode) #inner_header {
   color: $brand-charcoal-dark !important;
   border-color: #d1d5db !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+
+  /* A gap keeps the light ring apart from this white button on the dark header. */
+  &:focus-visible { box-shadow: 0 0 0 2px $brand-charcoal-dark, 0 0 0 5px rgba(255, 255, 255, 0.85) !important; }
 }
 
 /* Tiny header (viewport height < 400px → header_size=='tiny' → header height 50px).
@@ -11808,7 +11811,7 @@ video.button_image {
 }
 #button_settings .nav-pills.nav-stacked > li > a:hover {
   background: rgba($brand-verdigris, 0.08);
-  color: $brand-verdigris;
+  color: $brand-verdigris-aa;
 }
 #button_settings .nav-pills.nav-stacked > li.active > a,
 #button_settings .nav-pills.nav-stacked > li.active > a:hover,
@@ -12760,7 +12763,7 @@ video.button_image {
 }
 .modal-content:has(#button_settings) > .modal-footer > span .btn:hover {
   background: $surface-200;
-  color: $brand-verdigris;
+  color: $brand-verdigris-aa;
 }
 
 /* Tab content spacing */
@@ -20322,6 +20325,9 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   background-image: none !important;
   border: none !important;
   box-shadow: none !important;
+
+  /* This rule outranks the global focus ring, so the ring is set here too. */
+  &:focus-visible { box-shadow: 0 0 0 3px $la-navy !important; }
 }
 #within_ember header:not(.header--unauthenticated) #identity #identity_button::before,
 #within_ember header:not(.header--unauthenticated) #identity #identity_button::after,
@@ -21566,6 +21572,8 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   color: $bento-ink-light !important;
 
+  &:focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85) !important; }
+
 }
 
 #within_ember.bento-midday-mode-active > header:not(.header-index-with-dark-toggle) #identity.identity-with-dark-toggle #identity_button {
@@ -21590,6 +21598,8 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
 
   color: rgba($la-navy, 0.95) !important;
+
+  &:focus-visible { box-shadow: 0 0 0 2px $brand-charcoal-dark, 0 0 0 5px rgba(255, 255, 255, 0.85) !important; }
 
 }
 
@@ -21712,6 +21722,8 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   color: $bento-ink-light !important;
 
+  &:focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85) !important; }
+
 }
 
 #within_ember.bento-dark-mode-active > header:not(.header-index-with-dark-toggle) #identity.identity-with-dark-toggle #identity_button {
@@ -21736,6 +21748,8 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
 
   color: rgba($la-navy, 0.95) !important;
+
+  &:focus-visible { box-shadow: 0 0 0 2px $brand-charcoal-dark, 0 0 0 5px rgba(255, 255, 255, 0.85) !important; }
 
 }
 
@@ -23262,6 +23276,21 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   animation: la-gradient-fluctuate 20s ease-in-out infinite;
   overflow-y: auto;
   font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
+
+  /* The wrapper fills the screen, so the global focus ring around it is off screen. This one is drawn inside, on a
+     layer of its own because the page's content would cover an outline. */
+  #within_ember &:focus-visible {
+    border-radius: 0;
+
+    &::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      border: 3px solid $la-navy;
+      pointer-events: none;
+    }
+  }
 
   .app-shell {
     font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
@@ -60185,6 +60214,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   #inner_header:has(#nav_header) .nav-header__board-bar .btn-default,
   #inner_header:has(#nav_header) .nav-header__board-bar .board-view-modern-btn {
     @include control-glass;
+  }
+  /* control-glass sets a box-shadow that hides the focus ring, so the account button's ring is set here too. */
+  #inner_header:has(#speak) #identity #identity_button.btn:focus-visible {
+    box-shadow: 0 0 0 2px $brand-charcoal-dark, 0 0 0 5px rgba(255, 255, 255, 0.85) !important;
   }
 
   /* SUPPORT: a LIGHT, ROUND button with a DARK icon (2026-10-12, requested: "on basic view board-alt,

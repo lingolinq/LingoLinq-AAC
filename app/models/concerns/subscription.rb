@@ -88,27 +88,45 @@ module Subscription
     end
   end
 
-  def update_subscription_organization(org_id, pending=false, sponsored=true, eval_account=false)
+  def update_subscription_organization(org_id, pending=false, sponsored=true, eval_account=false, retry_on_stale: true)
     # used to pause subscription when the user is adopted by an organization, 
     # and possibly to resume the subscription when the user is dropped by an organization.
     prior_org = self.managing_organization
     link = nil
     if org_id && (!org_id.is_a?(String) || !org_id.match(/^r/))
       new_org = org_id.is_a?(Organization) ? org_id : Organization.find_by_global_id(org_id)
-      if new_org && self.settings['authored_organization_id'] == new_org.global_id && self.created_at > 2.weeks.ago
+      if new_org && creation_allows_attachment?(new_org)
         pending = false
+      end
+      # The link's state once this call is done, worked out before anything is written: an
+      # existing accepted link stays accepted (as UserLink.generate below keeps it), and nil keeps
+      # the stored sponsored or eval flag for callers that omit either value.
+      existing_link = new_org && new_org.org_user_link_state(self)
+      existing_state = existing_link ? (existing_link['state'] || {}) : nil
+      final_pending = !!pending && !(existing_state && !existing_state['pending'])
+      final_sponsored = sponsored.nil? ? !!(existing_state && existing_state['sponsored']) : !!sponsored
+      final_eval = eval_account.nil? ? !!(existing_state && existing_state['eval']) : !!eval_account
+      # The family's approval (sponsored nil) clears only when it accepts a pending invitation. A
+      # repeated approval of an accepted, possibly seated link must not bank the seat's time as the
+      # family's own.
+      clear_sponsorship = if sponsored.nil?
+        final_sponsored && !final_pending && !!(existing_state && existing_state['pending'])
+      else
+        final_sponsored && (!final_pending || !new_org)
       end
       self.settings['subscription'] ||= {}
       if new_org
 #        Organization.detach_user(self, 'user', new_org)
       end
-      if sponsored
+      # Clear the family's own subscription only when the sponsorship is active. A pending
+      # invitation leaves it alone until the family accepts.
+      if clear_sponsorship
         self.clear_existing_subscription(:track_seconds_left => true)
-      elsif org_sponsored? && sponsored == false
+      elsif active_org_sponsorship? && sponsored == false
         # If we are being re-added to the sponsored org as
         # unsponsored, then we need to remove the sponsorship
         links = UserLink.links_for(self)
-        sponsor = links.detect{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] }
+        sponsor = links.detect{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] && !l['state']['pending'] }
         sponsor_id = sponsor && sponsor['record_code'].split(/:/)[1]
         if sponsor_id == new_org.global_id
           RemoteAction.create(path: "#{self.global_id}::#{prior_org && prior_org.global_id}", act_at: 12.hours.from_now, action: 'notify_unassigned')
@@ -124,7 +142,9 @@ module Subscription
         # (User#recent_school_handoff_notice_for?, read by UserMailer#organization_unassigned).
         self.settings['school_authorization_ended'] = ended.except('handoff_notice_at')
       end
-      self.settings['subscription']['eval_account'] = true if eval_account
+      # Set after the clear above, which deletes it, and only once the link is accepted: an eval
+      # flag on a still-paying account would stop the clear from cancelling its subscription.
+      self.settings['subscription']['eval_account'] = true if final_eval && (!final_pending || !new_org)
       self.settings['preferences'] ||= {}
       self.settings['preferences']['role'] = 'communicator'
 
@@ -158,7 +178,11 @@ module Subscription
         end
       end
 
-      self.settings['pending'] = false
+      if link && !link.data.dig('state', 'pending')
+        self.settings['pending'] = false
+        # The accepted connection can renew normally, including after seat expiry.
+        self.settings['creator_approval_required'] = false if created_by_org?(new_org) && creator_approval_required?
+      end
 
       if !prior_org || prior_org != new_org
         UserMailer.schedule_delivery(:organization_assigned, self.global_id, new_org && new_org.global_id)
@@ -169,7 +193,7 @@ module Subscription
       res = self.save_with_sync('org_sub')
       return res
     else
-      was_sponsored = self.org_sponsored?
+      was_sponsored = self.active_org_sponsorship?
       removed_links = []
       if org_id
         org_to_remove = Organization.find_by_global_id(org_id.sub(/^r/, ''))
@@ -185,21 +209,33 @@ module Subscription
         self.reload
       end
       self.settings['subscription'] ||= {}
+      # Preserve a previously recorded creator departure before another organization
+      # replaces org_detach. The creator is a single, validated organization.
+      self.settings['creator_approval_required'] = true if creator_approval_required? || created_by_org?(org_to_remove)
       self.settings['subscription']['org_detach'] = org_id
-      self.clear_existing_subscription(:allow_grace_period => true, removed_org_links: removed_links) if was_sponsored && !self.org_sponsored?
+      self.clear_existing_subscription(:allow_grace_period => true, removed_org_links: removed_links) if was_sponsored && !self.active_org_sponsorship?
       self.save_with_sync('org_sub_cancel')
       # self.schedule(:update_subscription, {'resume' => true})
     end
     self.schedule_audit_protected_sources
   rescue ActiveRecord::StaleObjectError
+    # An invitation response has its own rollback. A job with just the organization ID
+    # would accept it later, even if the account declined or the school withdrew it.
+    unless retry_on_stale
+      @link_to_save = nil
+      raise
+    end
     puts "stale :-/"
     if @link_to_save
       # Ensure user gets linked to org, even if other settings have to be re-processed
       @link_to_save.save
       @link_to_save = nil
     end
-    self.log_subscription_event(:log => 'org stale update', :args => {org_id: org_id, pending: pending, sponsored: sponsored, eval_account: eval_account})
-    self.schedule(:update_subscription_organization, org_id, pending, sponsored, eval_account)
+    # The link is saved above, so on the retry an accepted invitation already reads as accepted:
+    # retry it as a sponsored attach so the family's subscription is still cleared.
+    retry_sponsored = (sponsored.nil? && clear_sponsorship) ? true : sponsored
+    self.log_subscription_event(:log => 'org stale update', :args => {org_id: org_id, pending: pending, sponsored: retry_sponsored, eval_account: eval_account})
+    self.schedule(:update_subscription_organization, org_id, pending, retry_sponsored, eval_account)
   end
   
   def transfer_subscription_to(user, skip_remote_update=false)
@@ -641,6 +677,8 @@ module Subscription
 
     # DON'T flush org links
     Flusher.flush_user_content(self.global_id, self.user_name, current_device, true)
+    # The prior person's pictures. In the background: it reads every board to keep the ones others use.
+    Worker.schedule_for(:slow, Flusher, :flush_user_images, self.id, Time.now.to_i)
     # restore the last home board, in case it's a default (can be changed easily)
     if self.settings['last_preferences']['home_board'] && self.settings['last_preferences']['home_board']['key'] && !self.settings['last_preferences']['home_board']['key'].match(/^#{self.user_name}\/}/)
       self.settings['preferences']['home_board'] = self.settings['last_preferences']['home_board']
@@ -788,6 +826,14 @@ module Subscription
   
   def org_sponsored?
     Organization.sponsored?(self)
+  end
+
+  # Sponsored by an organization through an accepted link. Organization.sponsored? also counts a
+  # pending sponsored invitation, which never cleared the family's subscription, so removing or
+  # changing one must not clear it either.
+  def active_org_sponsorship?
+    links = UserLink.links_for(self).select{|l| l['type'] == 'org_user' && l['user_id'] == self.global_id && l['state']['sponsored'] && !l['state']['pending'] }
+    Organization.existing_record_codes(links.map{|l| l['record_code'] }).any?
   end
 
   def org_supporter?(premium=false)

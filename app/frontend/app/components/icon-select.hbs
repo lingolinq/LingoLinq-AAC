@@ -7,10 +7,10 @@
 </div>
 <div class="icon_urls">
   {{#each this.iconUrls as |icon|}}
-    <img src={{icon.url}} {{on "click" (this.ctrlAction "pick" icon.url)}} alt={{icon.alt}} >
+    <img src={{icon.url}} role="button" tabindex="0" {{on "click" (this.ctrlAction "pick" icon.url)}} alt={{icon.alt}} >
   {{/each}}
   {{#each this.included_icon_urls as |url|}}
-    <img src={{url}} {{on "click" (this.ctrlAction "pick" url)}} alt={{t "original" key="alternate"}} >
+    <img src={{url}} role="button" tabindex="0" {{on "click" (this.ctrlAction "pick" url)}} alt={{t "original" key="alternate"}} >
   {{/each}}
 </div>
 <div style="clear: left;"></div>

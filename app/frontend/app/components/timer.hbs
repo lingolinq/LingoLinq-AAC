@@ -1,9 +1,9 @@
-<ModalDialog @desired_width={{850}} @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}}>
+<ModalDialog @ariaLabel={{t "Time's Up!" key="times_up"}} @desired_width={{850}} @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}}>
   <div class="modal-body advanced_selection modal_targets" style='padding-top: 5px; padding-bottom: 5px;'>
     <div class='cursor_holder'>
       <div class='row cursor_area any_size' style='padding: 10px;'>
         <button class='btn btn-default big_btn' {{on "click" (this.ctrlAction "speak")}} id='full_button'>
-          <img src={{path "images/alarm.svg"}} style='height: calc(100vh / 4);'><br>
+          <img src={{path "images/alarm.svg"}} alt="" style='height: calc(100vh / 4);'><br>
           <span class="normal">
             {{t "Time's Up!" key="times_up"}}
           </span>

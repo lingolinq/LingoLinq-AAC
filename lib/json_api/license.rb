@@ -17,7 +17,7 @@ module JsonApi::License
       json['user_id'] = license.related_global_id(license.user_id)
       json['user_name'] = license.user&.user_name
     end
-    json['metadata'] = license.metadata if license.metadata.present?
+    json['metadata'] = license.metadata if license.status != 'reserved' && license.metadata.present?
     json
   end
 end

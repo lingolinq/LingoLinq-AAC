@@ -67,10 +67,10 @@
                     <div style='clear: right;'></div>
                   </td>
                   <td style='width: 150px;'>
-                    <a href={{sound.url}} class='btn btn-default' title={{t "download" key="download"}}><span class='glyphicon glyphicon-cloud-download'></span></a>
+                    <a href={{sound.url}} class='btn btn-default' title={{t "download" key="download"}} aria-label="{{t "download" key="download"}}, {{sound.name}}"><span class='glyphicon glyphicon-cloud-download'></span></a>
                     {{#if this.model.permissions.edit}}
-                      <button {{on "click" (this.ctrlAction "edit_sound" sound)}} class='btn btn-default' title={{t "edit" key="edit_lower"}}><span class='glyphicon glyphicon-pencil'></span></button>
-                      <button {{on "click" (this.ctrlAction "delete_sound" sound)}} class='btn btn-default' title={{t "delete" key="delete_lower"}}><span class='glyphicon glyphicon-trash'></span></button>
+                      <button {{on "click" (this.ctrlAction "edit_sound" sound)}} class='btn btn-default' title={{t "edit" key="edit_lower"}} aria-label="{{t "edit" key="edit_lower"}}, {{sound.name}}"><span class='glyphicon glyphicon-pencil'></span></button>
+                      <button {{on "click" (this.ctrlAction "delete_sound" sound)}} class='btn btn-default' title={{t "delete" key="delete_lower"}} aria-label="{{t "delete" key="delete_lower"}}, {{sound.name}}"><span class='glyphicon glyphicon-trash'></span></button>
                     {{/if}}
                   </td>
                 </tr>

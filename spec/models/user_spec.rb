@@ -4477,12 +4477,41 @@ describe User, :type => :model do
   end
   
   describe "pending" do
-    it "should unpend the user when they are added to an org" do
-      u = User.create(:settings => {'pending' => true})
-      expect(u.settings['pending']).to eq(true)
-      o = Organization.create
-      o.add_user(u.user_name, true, false)
-      expect(u.reload.settings['pending']).to eq(false)
+    it "keeps registration pending until the user accepts an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => true})
+      org = Organization.create!
+      expect(user.settings['pending']).to eq(true)
+
+      org.add_user(user.user_name, true, false)
+      expect(user.reload.settings['pending']).to eq(true)
+      expect(org.pending_user?(user)).to eq(true)
+
+      expect(SupervisorKeyProcessor.new(user, 'approve-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(false)
+      expect(org.approved_users(false)).to include(user)
+    end
+
+    it "leaves registration pending when the user declines an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => true})
+      org = Organization.create!
+      org.add_user(user.user_name, true, false)
+      expect(org.pending_user?(user.reload)).to eq(true)
+
+      expect(SupervisorKeyProcessor.new(user, 'remove_supervisor-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(true)
+      expect(org.managed_user?(user)).to eq(false)
+    end
+
+    it "keeps an already confirmed registration confirmed during an unsponsored organization invitation" do
+      user = User.create!(settings: {'pending' => false})
+      org = Organization.create!
+      org.add_user(user.user_name, true, false)
+      expect(org.pending_user?(user.reload)).to eq(true)
+      expect(user.settings['pending']).to eq(false)
+
+      expect(SupervisorKeyProcessor.new(user, 'remove_supervisor-org').call).to eq(true)
+      expect(user.reload.settings['pending']).to eq(false)
+      expect(org.managed_user?(user)).to eq(false)
     end
     
     it "should unpend a user when they add a paid subscription" do
@@ -7291,8 +7320,8 @@ describe User, :type => :model do
       License.create!(organization: hospital, seat_type: 'student', status: 'active')
       License.create!(organization: district, seat_type: 'student', status: 'active')
 
-      hospital.claim_user(u)
-      district.claim_user(u.reload)
+      hospital.claim_user(u, 'student', family_approved: true)
+      district.claim_user(u.reload, 'student', family_approved: true)
       u.reload
 
       expect(u.policy_governing_organizations.map(&:id).sort).to eq([hospital.id, district.id].sort)
@@ -7353,7 +7382,7 @@ describe User, :type => :model do
       clinic.reload.update_data_policy({'logging_allowed' => false, 'retention_months' => 6}, clinic_manager)
       clinic.save!
 
-      district.claim_user(u)
+      district.claim_user(u, 'student', family_approved: true)
       # Unsponsored, accepted attachment: pending = false, sponsored = false.
       clinic.add_user(u.reload.user_name, false, false, false)
       u.reload
@@ -7379,7 +7408,7 @@ describe User, :type => :model do
       org.save!
       License.create!(organization: org, seat_type: 'student', status: 'active')
 
-      org.claim_user(u)
+      org.claim_user(u, 'student', family_approved: true)
       u.reload
 
       expect(u.effective_data_policy['retention_months']).to eq(24)

@@ -29,6 +29,8 @@ export function initialize(appInstance) {
         tag === 'TEXTAREA' || el.isContentEditable) {
       return false;
     }
+    // A scrolling region or group takes focus only so the keyboard can scroll it: Space has to page down, not click.
+    if (el.getAttribute('role') === 'region' || el.getAttribute('role') === 'group') { return false; }
     return (tag === 'A' && el.hasAttribute('href')) ||
            el.getAttribute('role') === 'button' ||
            el.getAttribute('role') === 'link' ||

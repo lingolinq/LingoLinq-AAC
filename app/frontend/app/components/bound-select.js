@@ -494,28 +494,15 @@ export default Component.extend({
     }
   },
 
-  /* THE LISTBOX HAS A NAME (#1684, 2026-12-29). axe `aria-input-field-name` fails an unnamed listbox. The name is the
-     picker's `@aria_label`, or else the text of the page's `<label for={{select_id}}>` (which already names the trigger
-     button). Read when the list opens, so a label rendered after the picker still counts. Added at the end so the
-     .eslint-todo rows above stay put. */
-  listboxLabel: computed('aria_label', 'select_id', 'isOpen', function() {
-    var own = this.get('aria_label');
-    if (own) { return own; }
-    var id = this.get('select_id');
-    if (!id || !this.get('isOpen') || typeof document === 'undefined') { return null; }
-    var label = document.querySelector('label[for="' + String(id).replace(/["\\]/g, '\\$&') + '"]');
-    var text = label ? label.textContent.replace(/\s+/g, ' ').trim() : '';
-    return text || null;
+  /* For a dropdown with no visible <label for>. Same meaning as ModernSelect's @ariaLabel: the trigger is named
+     "<label>, <current choice>" and the open list "<label>". Without it the list is named by its trigger. */
+  ariaLabel: '',
+  accessibleName: computed('ariaLabel', 'triggerLabel', function() {
+    const label = this.get('ariaLabel');
+    return label ? label + ', ' + this.get('triggerLabel') : null;
   }),
-
-  /* With `@aria_label` and no `<label for>`, the trigger's name is "<label>, <current choice or prompt>", as ModernSelect
-     does (`aria-label` on a button replaces its text, so the value has to be in it). With no `@aria_label` the
-     attribute is left off and the label or the button's text names it, as before. */
-  accessibleName: computed('aria_label', 'triggerLabel', function() {
-    var label = this.get('aria_label');
-    if (!label) { return null; }
-    var value = this.get('triggerLabel');
-    return value ? label + ', ' + value : label;
+  triggerId: computed('select_id', function() {
+    return this.get('select_id') || (guidFor(this) + '-trigger');
   }),
 
   /* The status region speaks only when a search emptied the list; an empty list with no search shows its message. */
@@ -523,3 +510,4 @@ export default Component.extend({
     return !!this.get('searchQuery') && !this.get('renderContent.length');
   }),
 });
+import { guidFor } from '@ember/object/internals';

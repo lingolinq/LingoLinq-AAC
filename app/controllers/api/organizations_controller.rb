@@ -17,7 +17,9 @@ class Api::OrganizationsController < ApplicationController
   
   def users
     return unless allowed?(@org, 'edit')
-    users = @org.users
+    reserved_ids = @org.licenses.reservations.unexpired.pluck(:user_id).to_set
+    users = @org.users.or(User.where(id: reserved_ids.to_a))
+    pending_ids = reserved_ids | @org.pending_roster_ids
     filter_str = (params['filter'] || params['q'] || '').to_s.strip
     if filter_str.present?
       users = users.where('user_name ILIKE ?', "%#{ActiveRecord::Base.sanitize_sql_like(filter_str)}%")
@@ -34,7 +36,11 @@ class Api::OrganizationsController < ApplicationController
     end
     prefix = "/organizations/#{@org.global_id}/users"
     org_manager = @org.allows?(@api_user, 'manage')
-    render json: JsonApi::User.paginate(params, users, {:limited_identity => true, :supervisor => @api_user, :viewer => @api_user, :include_email => true, :organization => @org, :prefix => prefix, :organization_manager => org_manager, :profile_type => 'supervisor'})
+    render json: JsonApi::User.paginate(params, users, {
+      limited_identity: true, supervisor: @api_user, viewer: @api_user, include_email: true,
+      organization: @org, pending_ids: pending_ids, prefix: prefix,
+      organization_manager: org_manager, profile_type: 'supervisor'
+    })
   end
 
   def set_status
@@ -176,7 +182,10 @@ class Api::OrganizationsController < ApplicationController
     return unless allowed?(@org, 'edit')
     users = @org.extras_users(true).sort_by(&:user_name)
     prefix = "/organizations/#{@org.global_id}/extras"
-    render json: JsonApi::User.paginate(params, users, {:limited_identity => true, :include_email => true, :organization => @org, :prefix => prefix, :per_page => 500})
+    render json: JsonApi::User.paginate(params, users, {
+      limited_identity: true, include_email: true, organization: @org, prefix: prefix, per_page: 500,
+      pending_ids: @org.pending_roster_ids | @org.pending_roster_ids('org_supervisor')
+    })
   end
   
   def supervisors
@@ -195,7 +204,10 @@ class Api::OrganizationsController < ApplicationController
       users = users.order("user_name #{sort_order == 'asc' ? 'ASC' : 'DESC'}")
     end
     prefix = "/organizations/#{@org.global_id}/supervisors"
-    render json: JsonApi::User.paginate(params, users, {:limited_identity => true, :include_email => true, :organization => @org, :prefix => prefix, :profile_type => 'supervisor'})
+    render json: JsonApi::User.paginate(params, users, {
+      limited_identity: true, include_email: true, organization: @org, prefix: prefix, profile_type: 'supervisor',
+      pending_ids: @org.pending_roster_ids('org_supervisor'), pending_supervisors: true
+    })
   end
 
   def managers
@@ -221,7 +233,9 @@ class Api::OrganizationsController < ApplicationController
       users = users.order("user_name #{sort_order == 'asc' ? 'ASC' : 'DESC'}")
     end
     prefix = "/organizations/#{@org.global_id}/evals"
-    render json: JsonApi::User.paginate(params, users, {:limited_identity => true, :include_email => true, :organization => @org, :prefix => prefix})
+    render json: JsonApi::User.paginate(params, users, {
+      limited_identity: true, include_email: true, organization: @org, prefix: prefix, pending_ids: @org.pending_roster_ids
+    })
   end
   
   def licenses

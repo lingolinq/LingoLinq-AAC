@@ -357,7 +357,6 @@ class SessionController < ApplicationController
     # Always boolean in Redis; cast so app=false is not truthy (Ruby strings are truthy).
     return_params['app'] = ActiveModel::Type::Boolean.new.cast(params['app'] || false)
     return_params['embed'] = true if params['embed']
-    return_params['popout_id'] = params['popout_id'] if params['popout_id']
 
     code = GoSecure.nonce('saml_session_code')
 
@@ -461,16 +460,6 @@ class SessionController < ApplicationController
         @saml_data = data
         @authenticated_user = authenticated_user
         render
-      elsif config['popout_id']
-        # For popout flow, where a browser window opens to perform the auth,
-        # show a success message and direct the user to return to the app
-        device.settings['used_for_saml'] = true
-        Permissions.setex(RedisInit.default, "token_popout_#{config['popout_id']}", 30.minutes.to_i, {user_id: authenticated_user.global_id, device_id: device.global_id}.to_json, true)
-        assert_session_device(device, authenticated_user, native_app_device, force_device_classification: true)
-        @saml_data = data
-        @authenticated_user = authenticated_user
-        @no_parent = true
-        render
       else
         device.settings['used_for_saml'] = true
         # For standard flow, redirect to login page with temporary auth token
@@ -509,24 +498,6 @@ class SessionController < ApplicationController
     logout_request_id = logout_request.id
     logout_response = OneLogin::RubySaml::SloLogoutresponse.new.create(settings, logout_request_id, nil, :RelayState => params[:RelayState])
     redirect_to logout_response, allow_other_host: true
-  end
-
-  def token_wait
-    if params['popout_id']
-      json = RedisInit.default.get("token_popout_#{params['popout_id']}")
-      auth = JSON.parse(json) rescue nil
-      user = auth && User.find_by_global_id(auth['user_id'])
-      device = auth && Device.find_by_global_id(auth['device_id'])
-      if user && device && user == device.user
-        RedisInit.default.del("token_popout_#{params['popout_id']}")
-        # Rails 7: render json: expects a hash, not a pre-encoded string
-        render json: JsonApi::Token.as_json(user, device)
-      else
-        return render json: {error: 'not found'}
-      end
-    else
-      api_error 400, {error: 'popout_id required'}
-    end
   end
 
   def token
@@ -779,8 +750,10 @@ class SessionController < ApplicationController
     config = {
       'flow' => flow,
       'device_id' => params['device_id'] || request.headers['X-Device-Id'] || 'default',
-      'popout_id' => params['popout_id'],
-      'app' => ActiveModel::Type::Boolean.new.cast(params['app'] || false)
+      # Not from params: a plain link could otherwise give a web browser an installed-app device, kept signed in
+      # through 14 months idle instead of 12 hours (device.rb inactivity_timeout). The installed app's Google
+      # sign-in needs its own hand-back first (#1198).
+      'app' => false
     }
     return_origin = params['return_origin'].to_s.strip
     if flow == 'register'
@@ -1143,9 +1116,6 @@ class SessionController < ApplicationController
       return redirect_to google_auth_error_redirect('org_sso_required', config), allow_other_host: true
     end
     data = google_login_response(user, config)
-    if data[:popout_id]
-      return redirect_to google_frontend_redirect("/login?google_popout=#{data[:popout_id]}", config), allow_other_host: true
-    end
     redirect_to google_frontend_redirect(data[:redirect], config), allow_other_host: true
   end
 
@@ -1163,7 +1133,6 @@ class SessionController < ApplicationController
       'candidates' => candidates.map { |u| google_link_user_candidate(u, include_user_id: true).stringify_keys },
       'flow' => config['flow'],
       'device_id' => config['device_id'],
-      'popout_id' => config['popout_id'],
       'app' => config['app'],
       'return_origin' => config['return_origin'],
       'registration_type' => config['registration_type'],
@@ -1266,7 +1235,6 @@ class SessionController < ApplicationController
     {
       'flow' => link['flow'],
       'device_id' => link['device_id'],
-      'popout_id' => link['popout_id'],
       'app' => link['app'],
       'return_origin' => link['return_origin']
     }
@@ -1337,17 +1305,6 @@ class SessionController < ApplicationController
     device = Device.find_or_create_by(user_id: user.id, developer_key_id: 0, device_key: device_key)
     device.save! if device.new_record?
     assert_session_device(device, user, native_app_device, force_device_classification: true)
-
-    if config['popout_id'].present?
-      Permissions.setex(
-        RedisInit.default,
-        "token_popout_#{config['popout_id']}",
-        30.minutes.to_i,
-        {user_id: user.global_id, device_id: device.global_id}.to_json,
-        true
-      )
-      return {popout_id: config['popout_id']}
-    end
 
     nonce = GoSecure.nonce('google_tmp_token')
     access, _refresh = device.tokens

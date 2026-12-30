@@ -78,7 +78,7 @@
         {{!-- Category detail view --}}
         {{#if this.list.name}}
           <div class="la-board-ideas-nav">
-            <button class='la-board-ideas-back-btn' {{on "click" (this.ctrlAction "select_category")}}>
+            <button class='la-board-ideas-back-btn' aria-label={{t "Back" key="back"}} {{on "click" (this.ctrlAction "select_category")}}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
             <div>

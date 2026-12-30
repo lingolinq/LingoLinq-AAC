@@ -66,8 +66,9 @@ module DataPolicyEnforcer
   # takes the whole nightly dispatch down with it.
   def self.sponsorship_stamps_for(org)
     stamps = {}
-    UserLink.links_for(org).each do |l|
+    UserLink.links_for(org, true).each do |l|
       next unless l['type'] == 'org_user'
+      next if l.dig('state', 'pending')
 
       stamps[l['user_id']] = l['state'] && l['state']['added']
     end
@@ -125,6 +126,11 @@ module DataPolicyEnforcer
       stamps = sponsorship_stamps_for(org)
 
       org.sponsored_users.find_each do |user|
+        # Older plans count invitations toward capacity. Only process a relationship
+        # accepted at the start of this run, even if someone accepts during the sweep.
+        # A present key with a nil date still gets the existing seat-date fallback.
+        next unless stamps.key?(user.global_id)
+
         started = sponsorship_started_at(org, user, stamps[user.global_id])
         if started.nil?
           Rails.logger.warn(

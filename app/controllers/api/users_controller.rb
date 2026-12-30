@@ -203,6 +203,26 @@ class Api::UsersController < ApplicationController
     user_data = params['user'] || {}
     user_data = user_data.permit! if user_data.is_a?(ActionController::Parameters)
     user_data = user_data.to_h if user_data.respond_to?(:to_h) && !user_data.is_a?(Hash)
+    command, target = user_data['supervisor_key'].to_s.split('-', 2)
+    action = command.to_s.split('_').first
+    unnamed_response = target == 'org' && (action == 'approve' || command == 'remove_supervisor')
+    named_removal = command == 'remove_supervisor' && target&.start_with?('org-')
+    if unnamed_response || named_removal || action == 'start'
+      return unless allowed?(user, 'delete')
+      unless user == @api_user && !@true_user && full_sign_in?
+        return api_error 400, {error: 'invalid organization invitation'}
+      end
+      if unnamed_response
+        # Older tabs and offline copies can send an already-used reply with an unrelated edit.
+        # Only the two exact owner replies are safe to drop when there is nothing to answer.
+        pending = SupervisorKeyProcessor.unnamed_reply_options(user)
+        if pending == [] && %w[approve-org remove_supervisor-org].include?(user_data['supervisor_key'])
+          user_data.delete('supervisor_key')
+        elsif !pending&.one?
+          return api_error 400, {error: 'invalid organization invitation'}
+        end
+      end
+    end
     if params['reset_token'] && user.valid_reset_token?(params['reset_token'])
       user_data = user_data.slice('password')
       options[:allow_password_change] = true
@@ -240,7 +260,11 @@ class Api::UsersController < ApplicationController
     # The person acting for this account (organization or site admin), if any.
     options['operator'] = @true_user if @true_user
 
+    # A school reply reloads the account. Save the authorized edits first so a
+    # disconnect or decision queued with a preference cannot erase that edit.
+    school_reply = user_data.delete('supervisor_key') if unnamed_response || named_removal
     if user.process(user_data, options)
+      user.apply_supervisor_key(school_reply) if school_reply
       start_code_progress = user.instance_variable_get('@start_code_progress')
       json = JsonApi::User.as_json(user, :wrapper => true, :permissions => @api_user, :device => user_device)
       if start_code_progress
@@ -528,6 +552,35 @@ class Api::UsersController < ApplicationController
       return api_error 400, {error: 'not allowed'}
     end
     render json: user.sign_out_other_devices!(Device.find_by_global_id(@api_device_id), @token)
+  end
+
+  def respond_to_organization
+    user = User.find_by_path(params['user_id'])
+    return unless exists?(user)
+    return unless allowed?(user, 'delete')
+    unless user == @api_user && !@true_user && full_sign_in?
+      return api_error 400, {error: 'not allowed'}
+    end
+
+    org = Organization.find_by_global_id(params['organization_id'])
+    invitation_id = params['invitation_id']
+    decision = params['decision']
+    unless org && invitation_id.is_a?(String) && invitation_id.present? && %w[approve decline].include?(decision)
+      raise Organization::InvalidInvitation
+    end
+    if invitation_id.start_with?('legacy:')
+      org.answer_legacy_invitation(user, invitation_id, decision == 'approve')
+    elsif decision == 'approve'
+      org.claim_user(user, invitation_id: invitation_id)
+    else
+      org.withdraw_reservation(user, invitation_id: invitation_id)
+    end
+    AuditEvent.log_command(user.global_id, {
+      'type' => 'license_invitation_response', 'organization_id' => org.global_id, 'decision' => decision
+    })
+    render json: {success: true}
+  rescue Organization::InvalidInvitation
+    api_error 400, {error: 'invalid organization invitation'}
   end
 
   def rename_device

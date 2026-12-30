@@ -221,21 +221,21 @@
         {{#if this.model.adding_users}}
           <div class='col-sm-6' style='margin-bottom: 20px;'>
             <span style="display: inline-block; width: 150px;">
-              <BoundSelect @aria_label={{t "Supervisor" key="supervisor"}} @select_class="form-control" @content={{this.organization.supervisor_options}} @selection={{this.model.supervisor_user_name}} @action={{mut this.model.supervisor_user_name}} />
+              <BoundSelect @ariaLabel={{t "Supervisor" key="supervisor"}} @select_class="form-control" @content={{this.organization.supervisor_options}} @selection={{this.model.supervisor_user_name}} @action={{mut this.model.supervisor_user_name}} />
             </span>
             <div class="btn-group dropdown">
               <button class='btn btn-default dropdown-toggle' data-toggle="dropdown" aria-expanded="false">
                 {{t "Add Supervisor" key="add_supervisor"}} <span class="caret"></span>
               </button>
               <ul class="dropdown-menu" role="menu">
-                <li><a href="#" {{on "click" (this.ctrlAction "add_unit_user" "edit_supervisor")}}>{{t "Add With Edit Permission" key="add_with_edit_permission"}}</a></li>
-                <li><a href="#" {{on "click" (this.ctrlAction "add_unit_user" "supervisor")}}>{{t "Add As View Only" key="add_as_read_only"}}</a></li>
+                <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "add_unit_user" "edit_supervisor")}}>{{t "Add With Edit Permission" key="add_with_edit_permission"}}</a></li>
+                <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "add_unit_user" "supervisor")}}>{{t "Add As View Only" key="add_as_read_only"}}</a></li>
               </ul>
             </div>
           </div>
           <div class='col-sm-6' style='margin-bottom: 20px;'>
             <span style="display: inline-block; width: 150px;">
-              <BoundSelect @aria_label={{t "Communicator" key="communicator"}} @select_class="form-control" @content={{this.organization.communicator_options}} @selection={{this.model.communicator_user_name}} @action={{mut this.model.communicator_user_name}} />
+              <BoundSelect @ariaLabel={{t "Communicator" key="communicator"}} @select_class="form-control" @content={{this.organization.communicator_options}} @selection={{this.model.communicator_user_name}} @action={{mut this.model.communicator_user_name}} />
             </span>
             <button class='btn btn-default' {{on "click" (this.ctrlAction "add_unit_user" "communicator")}}>{{t "Add Communicator" key="add_communicator"}}</button>
           </div>

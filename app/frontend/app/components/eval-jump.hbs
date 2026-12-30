@@ -9,13 +9,13 @@
     <form class="form-horizontal" {{on "submit" (this.ctrlAction "nothing")}}>
       <div class="form-group">
         <div class="col-sm-2">
-          <button type='button' {{on "click" (this.ctrlAction "move" "back")}} class='btn btn-default btn-lg' style='width: 100%;'><span class='glyphicon glyphicon-chevron-left'></span></button>
+          <button type='button' {{on "click" (this.ctrlAction "move" "back")}} aria-label={{t "Previous Section" key="previous_section"}} class='btn btn-default btn-lg' style='width: 100%;'><span class='glyphicon glyphicon-chevron-left'></span></button>
         </div>
         <div class="col-sm-8">
-          <BoundSelect @aria_label={{t "Jump to Eval Section" key="jump_to_eval_section"}} @select_class="form-control select-lg" @select_id="privacy_level" @content={{this.sections}} @selection={{this.current_section_id}} @action={{mut this.current_section_id}} />
+          <BoundSelect @ariaLabel={{t "Evaluation section" key="evaluation_section"}} @select_class="form-control select-lg" @select_id="privacy_level" @content={{this.sections}} @selection={{this.current_section_id}} @action={{mut this.current_section_id}} />
         </div>
         <div class="col-sm-2">
-          <button type='button' {{on "click" (this.ctrlAction "move" "forward")}} class='btn btn-default btn-lg' style='width: 100%;'><span class='glyphicon glyphicon-chevron-right'></span></button>
+          <button type='button' {{on "click" (this.ctrlAction "move" "forward")}} aria-label={{t "Next Section" key="next_section"}} class='btn btn-default btn-lg' style='width: 100%;'><span class='glyphicon glyphicon-chevron-right'></span></button>
         </div>
       </div>
       <div class="form-group">

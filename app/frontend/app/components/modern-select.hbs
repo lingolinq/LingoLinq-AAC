@@ -1,7 +1,7 @@
 <div class="modern-select {{if this.isOpen "modern-select--open"}} {{this.class}}">
   {{#let (unique-id) as |valueId|}}
     <button
-      id={{this.selectId}}
+      id={{this.triggerId}}
       type="button"
       class="modern-select__trigger"
       aria-haspopup="listbox"
@@ -34,7 +34,7 @@
         </div>
       {{/if}}
       {{#if this.filteredContent.length}}
-        <ul class="modern-select__listbox" role="listbox" aria-label={{this.listboxLabel}}>
+        <ul class="modern-select__listbox" role="listbox" aria-label={{if this.ariaLabel this.ariaLabel}} aria-labelledby={{unless this.ariaLabel this.triggerId}}>
           {{#each this.filteredContent as |item|}}
             {{#if item.heading}}
               {{!-- Group heading (the custom-list equivalent of <optgroup label>).

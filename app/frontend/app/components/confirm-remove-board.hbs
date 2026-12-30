@@ -37,9 +37,9 @@
     </div>
 
     {{#if this.loading}}
-      <p class="md-modal-status md-modal-status--info">{{t "Removing board..." key="removing board"}}</p>
+      <p class="md-modal-status md-modal-status--info" role="status">{{t "Removing board..." key="removing board"}}</p>
     {{else if this.error}}
-      <p class="md-modal-status md-modal-status--error">{{t "There was an unexpected error trying to remove this board, please try again" key="error_removing_board"}}</p>
+      <p class="md-modal-status md-modal-status--error" role="alert">{{t "There was an unexpected error trying to remove this board, please try again" key="error_removing_board"}}</p>
     {{else}}
       <p class="md-modal-message">
         {{#if this.delete_action}}

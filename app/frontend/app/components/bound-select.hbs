@@ -1,6 +1,6 @@
 <div class="bound-select {{if this.isOpen "bound-select--open"}} {{if this.short "bound-select--short"}} {{if this._flipped "bound-select--up"}} {{if this.paged "bound-select--paged"}} {{if this.isGrid "bound-select--grid"}} {{this.gridColsClass}} {{this.select_class}}">
   <button
-    id={{this.select_id}}
+    id={{this.triggerId}}
     type="button"
     class="bound-select__trigger"
     aria-haspopup="listbox"
@@ -31,7 +31,7 @@
         </div>
       {{/if}}
       {{#if this.renderContent.length}}
-        <ul class="bound-select__listbox" role="listbox" aria-label={{this.listboxLabel}}>
+        <ul class="bound-select__listbox" role="listbox" aria-label={{if this.ariaLabel this.ariaLabel}} aria-labelledby={{unless this.ariaLabel this.triggerId}}>
           {{#each this.pagedContent as |item|}}
             {{#if item._isDivider}}
               <li class="bound-select__divider" role="presentation">{{item.label}}</li>

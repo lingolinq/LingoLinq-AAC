@@ -111,8 +111,7 @@ module SamlLoginPolicy
   end
 
   def self.org_created?(org, user)
-    authored = user.settings && user.settings['authored_organization_id']
-    authored.present? && authored == org.global_id
+    user.creation_allows_attachment?(org)
   end
 
   def self.member_links(org, user)

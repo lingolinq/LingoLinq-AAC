@@ -167,3 +167,16 @@ no live region for an emptied search.
 - Low: the 10 new strings are not yet on Omer's #1525 (ask first); a lesson file now ships with the branch.
 - Merged develop (f96f22c92) first: conflicts in `register.hbs` (develop rewrote the form; took theirs and re-applied
   "Birth month" / "Birth year") and `en.json` (kept both additions).
+
+## Second develop merge (2026-12-30): Scot's #1707 / #1709 already name the pickers
+- develop (532347e75) added, in both components, `@ariaLabel` (BoundSelect too), `accessibleName` ("label, value"),
+  `triggerId` (select id or a guid), and on the list `aria-label={{if ariaLabel}}` else `aria-labelledby={{triggerId}}`,
+  pinned by `tests/integration/controls-have-names-test.js` ("an open dropdown list has a name"). Only one call site
+  (`eval-jump.hbs`) got a label.
+- Resolved onto Scot's API (his merged code wins): kept his `ariaLabel` / `accessibleName` / `triggerId` and his list
+  naming, now on the inner `ul.__listbox`; dropped this branch's `@aria_label`, `listboxLabel` and duplicate
+  `accessibleName`; kept the structure split, the status region and the value description. All call sites renamed
+  `@aria_label` -> `@ariaLabel`; `eval-jump` keeps his "Evaluation section".
+- Result: `controls have names` 34/34, every suite above green, eslint gate new=0, template-lint clean. Six of this
+  branch's own structure tests fail only because they assert the list's `aria-label` and use `@aria_label`; adapting
+  them waits on Traci (Rule 14).

@@ -51,14 +51,14 @@
           <div class="form-group">
             <label class="control-label col-sm-3">{{t "Target Users" key="target_users"}}</label>
             <div class="col-sm-9">
-              <BoundSelect @aria_label={{t "Target Users" key="target_users"}} @select_class="form-control" @content={{this.target_types}} @selection={{this.target_type}} @action={{mut this.target_type}} />
+              <BoundSelect @ariaLabel={{t "Target Users" key="target_users"}} @select_class="form-control" @content={{this.target_types}} @selection={{this.target_type}} @action={{mut this.target_type}} />
             </div>
           </div>
         {{else if this.model.unit}}
           <div class="form-group">
             <label class="control-label col-sm-3">{{t "Target Users" key="target_users"}}</label>
             <div class="col-sm-9">
-              <BoundSelect @aria_label={{t "Target Users" key="target_users"}} @select_class="form-control" @content={{this.target_types}} @selection={{this.target_type}} @action={{mut this.target_type}} />
+              <BoundSelect @ariaLabel={{t "Target Users" key="target_users"}} @select_class="form-control" @content={{this.target_types}} @selection={{this.target_type}} @action={{mut this.target_type}} />
             </div>
           </div>
         {{/if}}

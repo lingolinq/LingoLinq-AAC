@@ -550,6 +550,25 @@ class User < ApplicationRecord
     org
   end
 
+  # True when this organization created the account (a validated school-official create stamps
+  # authored_organization_id, see process_params). Authorship survives a disconnect.
+  def created_by_org?(org)
+    !!org && self.settings['authored_organization_id'].present? && self.settings['authored_organization_id'] == org.global_id
+  end
+
+  # Before explicit disconnects were tracked separately, a link-only removal
+  # recorded the last departing organization here. Expiry alone is not a break.
+  def creator_approval_required?
+    creator = settings['authored_organization_id']
+    creator.present? && settings.fetch('creator_approval_required') do
+      settings.dig('subscription', 'org_detach') == "r#{creator}"
+    end
+  end
+
+  def creation_allows_attachment?(org)
+    created_by_org?(org) && !creator_approval_required?
+  end
+
   # Manager-attested birth month/year (same ambiguity rule as register.js):
   # cutoff month counts as still under the threshold.
   # Returns true / false / nil (nil when month/year incomplete).
@@ -2890,6 +2909,16 @@ class User < ApplicationRecord
     reduced
   end
 
+  # A stale key must not prevent unrelated edits. School responses use this
+  # same handling after the controller has saved the rest of the update.
+  def apply_supervisor_key(key)
+    unless process_supervisor_key(key)
+      Rails.logger.warn("Supervisor key processing failed for user #{global_id} (key invalid, or references a deleted/ineligible user)")
+    end
+  rescue StandardError => e
+    Rails.logger.error("Error processing supervisor_key for user #{global_id}: #{e.message}")
+  end
+
   def process_params(params, non_user_params)
     # Defensive guard: `settings['admin']` may only be set via
     # non_user_params['admin'] (see ~line 1485 below). Strip any
@@ -3549,19 +3578,7 @@ class User < ApplicationRecord
         add_processing_error("can't modify supervisors on create") 
         return false
       end
-      # Try to process supervisor_key, but don't fail the entire update if it fails
-      # This can happen if the key is invalid, references a deleted user, etc.
-      begin
-        unless self.process_supervisor_key(params['supervisor_key'])
-          # Processing failed - log but don't block the update
-          # This is likely a stale key from a previous session or deleted user
-          Rails.logger.warn("Supervisor key processing failed for user #{self.global_id} (key invalid, or references a deleted/ineligible user)")
-          # Don't fail the update - just skip the supervisor key processing
-        end
-      rescue => e
-        # If anything goes wrong, log it but don't fail the update
-        Rails.logger.error("Error processing supervisor_key for user #{self.global_id}: #{e.message}")
-      end
+      apply_supervisor_key(params['supervisor_key'])
     end
     
     self.settings['pending'] = non_user_params[:pending] if self.settings['pending'] != false && non_user_params[:pending] != nil

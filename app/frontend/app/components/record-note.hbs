@@ -52,7 +52,7 @@
               </button>
               <ul class="dropdown-menu md-record-note-template-list" role="menu">
                 {{#each this.all_note_templates as |template|}}
-                  <li><a href="#" {{on "click" (this.ctrlAction "pick_template" template)}}>{{template.title}}</a></li>
+                  <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "pick_template" template)}}>{{template.title}}</a></li>
                 {{/each}}
               </ul>
             </div>

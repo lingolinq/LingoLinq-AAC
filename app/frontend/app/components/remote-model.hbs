@@ -27,7 +27,7 @@
   <div class="modal-body md-modal-body">
     <p>
       {{#if this.model.user.avatar_url_with_fallback}}
-        <img src={{this.model.user.avatar_url_with_fallback}} style='float: left; width: 50px; margin: 0 10px 5px 0;'>
+        <img src={{this.model.user.avatar_url_with_fallback}} alt={{this.model.user.user_name}} style='float: left; width: 50px; margin: 0 10px 5px 0;'>
       {{else}}
         <span class='glyphicon glyphicon-search' style='float: left; font-size: 50px; margin: 0 10px 5px 0;'></span>
       {{/if}}
@@ -55,7 +55,7 @@
           <div style='clear: left;'></div>
           <div class='reactions'>
             {{#each this.reactions as |reaction|}}
-              <img class={{if reaction.sending "sending" ""}} src={{reaction.url}} alt={{reaction.text}} {{on "click" (this.ctrlAction "send_reaction" reaction)}} >
+              <img class={{if reaction.sending "sending" ""}} src={{reaction.url}} alt={{reaction.text}} role="button" tabindex="0" {{on "click" (this.ctrlAction "send_reaction" reaction)}} >
             {{/each}}
           </div>
           <div style='display: none;'>
