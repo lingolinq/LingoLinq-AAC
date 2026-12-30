@@ -56,10 +56,9 @@ Changes that reach those calls:
   `app/models/progress.rb:257` and the import fails like any corrupt file. (An earlier draft
   said `obf` rescues it; it only does in `identify_file` and the validator, which import
   does not call.)
-- What 3.9.0 does NOT stop: an archive that states its true, huge size. obf's
-  `Zipper#read` never checks `entry.size` before reading, so an honestly declared 50 MB
-  entry in a ~49 KB OBZ still reads in full (adversarial review reproduced it on 3.9.0).
-  Pre-existing; listed as a follow-up in the PR.
+- The review also found that board and sound import lacked resource limits, a pre-existing
+  gap this bump does not close. Details went to the maintainers privately; fixed in
+  `2026-12-22_import-resource-limits.md`.
 - 3.9.0 skips extracting entries with a NULL byte in their name. We do not call
   `extract`.
 - 3.8.0 raises `Zip::Error` for a truncated or damaged end-of-central-directory record;
@@ -100,7 +99,7 @@ reaches staging through the next freeze branch.
 ## Adversarial review (2026-12-21, head `cfc0b1e10`)
 
 Ship with conditions; no Critical or High. Five findings, each checked against the code
-before acting: the two wrong claims above (corrected), the honest-size zip bomb and the
+before acting: the two wrong claims above (corrected), the import resource-limits gap and the
 release note (both in the PR body as follow-ups), and a missing lessons entry (added to
 `learnings-archive/2026-12.md`). It built 13 archives (zip_kit, rubyzip 3.6 and 3.9, Python
 with data descriptors, stored and zip64, Info-ZIP) and read every entry under 3.6.0 and

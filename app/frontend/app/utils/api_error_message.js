@@ -11,3 +11,14 @@ export default function apiErrorMessage(err, fallback) {
   if (typeof err.error === 'string' && err.error) { return err.error; }
   return fallback;
 }
+
+// The whole error body from the same rejection shapes, for a caller that needs more
+// than the message (flags such as start_code_error, or an errors list). null when
+// there is none.
+export function apiErrorBody(err) {
+  if (!err) { return null; }
+  var json = err.fakeXHR && err.fakeXHR.responseJSON;
+  if (json && typeof json === 'object') { return json; }
+  if (err.result && typeof err.result === 'object') { return err.result; }
+  return null;
+}

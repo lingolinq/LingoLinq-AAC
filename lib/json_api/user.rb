@@ -93,6 +93,7 @@ module JsonApi::User
         json['vocalizations'] = json['vocalizations'].select{|v| v['category'] != 'journal' }
       end
       if json['permissions']['supervise']
+        json['sign_in_locked'] = PasswordAttempts.locked?(user)
         json['state_2fa'] = user.state_2fa
         json['external_nonce'] = ExternalNonce.for_user(user)
       end

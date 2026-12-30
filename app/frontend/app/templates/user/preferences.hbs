@@ -1868,6 +1868,11 @@
             <div class="col-sm-3">
               <BoundSelect @select_class="form-control" @select_id="select_expression" @content={{this.expressionList}} @selection={{this.pending_preferences.device.select_expression}} @action={{mut this.pending_preferences.device.select_expression}} />
             </div>
+            <div class="col-sm-5 col-sm-offset-3" role="status">
+              {{#if this.expression_needs_choice}}
+                <p class="form-control-static text-warning"><em>{{t "Pick a facial expression the camera can detect. Until one is picked here, selecting by facial expression will not select anything." key='pick_detectable_expression'}}</em></p>
+              {{/if}}
+            </div>
           </div>
         {{else}}
           <div class="form-group">

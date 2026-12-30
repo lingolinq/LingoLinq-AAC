@@ -24585,6 +24585,7 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 /* Logo to nav 32px when nav is inside .app-navbar (no .la-topbar gap) */
 .app-navbar .la-topbar-nav {
   margin-left: 31px; /* 31px + 1px separator = 32px to first link */
+  white-space: nowrap; /* one row at every width; modifiers/fit-or-menu.js moves it, or swaps in the menu button, when it does not fit */
   /* 1025-1219px (2026-10-02). With Basic Access as a fifth link the window-centred row wrapped to two
      rows here, and kept on one row (no-wrap) it ran under Try Free / Sign In: the logo side is
      narrower than the buttons side, so the row sits 120px nearer the buttons than the logo at every
@@ -24594,7 +24595,6 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
      1025px the hamburger takes over ($aac-breakpoint-lg); from 1220px nothing changes. */
   @media (min-width: 1025px) and (max-width: 1219px) {
     left: calc(50% - 60px);
-    white-space: nowrap;
   }
 }
 
@@ -24668,6 +24668,24 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
 
   & + & {
     margin-top: 4px;
+  }
+}
+
+/* The signed-out links do not fit (modifiers/fit-or-menu.js): show the menu button instead. The links
+   stay measurable. The header is light, so the bars are dark, as they are at 1024px and below. */
+.app-navbar__inner.is-nav-squeezed {
+  .la-topbar-nav {
+    visibility: hidden;
+  }
+
+  .la-topbar-hamburger {
+    display: flex;
+    background: transparent;
+    border: none;
+  }
+
+  .la-topbar-hamburger__bar {
+    background: $brand-charcoal-dark;
   }
 }
 
@@ -36333,7 +36351,114 @@ $la-sync-ready-tint: #e3f4f1;
   z-index: 1;
   margin: 0 auto;
   width: 100%;
-  max-width: 560px;
+  /* Wide enough for the two-column field rows on the two-step signup. */
+  max-width: 640px;
+}
+
+/* Two-step signup progress: "1 About you — 2 Your account". */
+.register-steps {
+  display: flex;
+  align-items: center;
+  gap: $aac-spacing-12;
+  margin: 0 0 $aac-spacing-20;
+  padding: 0;
+  list-style: none;
+}
+.register-steps__item {
+  display: flex;
+  align-items: center;
+  gap: $aac-spacing-8;
+  color: #5a6578;
+  font-size: 14px;
+  font-weight: 600;
+
+  & + &::before {
+    content: '';
+    display: block;
+    width: 32px;
+    height: 2px;
+    margin-right: $aac-spacing-4;
+    border-radius: 2px;
+    background: rgba($la-navy, 0.16);
+  }
+}
+.register-steps__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba($la-navy, 0.3);
+  background: #fff;
+  font-size: 13px;
+  line-height: 1;
+}
+.register-steps__item--current {
+  color: $la-navy;
+
+  .register-steps__dot {
+    border-color: $brand-smart-blue;
+    background: $brand-smart-blue;
+    color: #fff;
+  }
+}
+.register-steps__item--done .register-steps__dot {
+  border-color: $brand-smart-blue;
+  color: $brand-smart-blue;
+}
+
+/* Two columns of fields from tablet width up; one column on phones. */
+.register-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: $aac-spacing-16;
+
+  @media (min-width: 600px) {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* A tinted, rounded surface that groups one set of related choices: the
+   "Who is this account for?" options on step 1 and the agreement block on
+   step 2. */
+.register-panel {
+  margin: 0 0 $aac-spacing-20;
+  padding: $aac-spacing-14 $aac-spacing-16 $aac-spacing-16;
+  border-radius: 14px;
+  background: rgba($brand-smart-blue, 0.05);
+  border: 1px solid rgba($brand-smart-blue, 0.14);
+}
+
+.register-fieldset {
+  min-width: 0;
+}
+.register-legend {
+  /* Floated so the browser draws it inside the panel, not in its top border. */
+  float: left;
+  width: 100%;
+  margin: 0 0 $aac-spacing-8;
+  padding: 0;
+  border: 0;
+  color: $la-navy;
+  font-size: $aac-font-size-sm;
+  font-weight: $aac-font-weight-semi;
+  letter-spacing: 0.01em;
+}
+.register-role-caption {
+  grid-column: 1 / -1;
+  margin: $aac-spacing-4 0 0;
+  color: #5a6578;
+  font-size: 14px;
+}
+.register-field-error {
+  display: block;
+  margin-top: $aac-spacing-4;
+  font-size: 14px;
+}
+
+.register-account-head {
+  margin-bottom: $aac-spacing-12;
 }
 
 .register-step-copy {
@@ -36349,43 +36474,6 @@ $la-sync-ready-tint: #e3f4f1;
   font-size: 22px;
   line-height: 1.25;
   font-weight: 700;
-}
-
-.register-role-options {
-  display: grid;
-  gap: $aac-spacing-12;
-  margin-bottom: $aac-spacing-16;
-}
-
-.register-choice-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 64px;
-  padding: $aac-spacing-16 $aac-spacing-20;
-  border-radius: 14px;
-  border: 1px solid rgba($brand-smart-blue, 0.22);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 246, 255, 0.9) 100%);
-  color: $brand-smart-blue;
-  font-size: 18px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    0 2px 8px rgba($la-navy, 0.12);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-
-  &:hover,
-  &:focus-visible {
-    border-color: rgba($brand-smart-blue, 0.55);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.78),
-      0 4px 14px rgba($la-navy, 0.16);
-    transform: translateY(-1px);
-    outline: none;
-  }
 }
 
 .register-date-row {
@@ -36414,16 +36502,42 @@ $la-sync-ready-tint: #e3f4f1;
   }
 }
 
-/* Supporter sub-type radios — one labelled row per type, large tap
-   target, brand-smart-blue active state for the chosen type. */
-.register-supporter-types {
-  display: flex;
-  flex-direction: column;
+/* "Who is this account for?" radios: communicator across the full width,
+   then the four supporter types one per row on small phones, two to a row
+   from 420px, four across once the card is at full width. Large tap targets,
+   brand-smart-blue active state for the chosen one. minmax(0, 1fr) keeps a
+   long word from widening a column past the panel; the title wraps instead. */
+.register-role-grid {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 4px;
   margin-bottom: $aac-spacing-8;
+
+  @media (min-width: 420px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 720px) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
-.register-supporter-type {
+.register-role-option--primary {
+  grid-column: 1 / -1;
+}
+.register-role-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.register-role-option__hint {
+  color: #5a6578;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+.register-role-option {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -36432,14 +36546,15 @@ $la-sync-ready-tint: #e3f4f1;
   padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid rgba($la-navy, 0.14);
-  background: rgba($la-navy, 0.03);
+  /* White on the tinted .register-panel behind the group. */
+  background: #fff;
   color: $la-navy;
   font-size: 16px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.register-supporter-type input[type="radio"] {
+.register-role-option input[type="radio"] {
   appearance: none;
   -webkit-appearance: none;
   flex: 0 0 22px;
@@ -36452,23 +36567,27 @@ $la-sync-ready-tint: #e3f4f1;
   cursor: pointer;
   align-self: center;
 }
-.register-supporter-type input[type="radio"]:checked {
+.register-role-option input[type="radio"]:checked {
   border-color: $brand-smart-blue;
   background: radial-gradient(circle, $brand-smart-blue 0 5px, #fff 6px);
 }
-.register-supporter-type input[type="radio"]:focus-visible {
+.register-role-option input[type="radio"]:focus-visible {
   outline: 2px solid $brand-smart-blue;
   outline-offset: 2px;
 }
-.register-supporter-type span {
-  line-height: 1;
+.register-role-option__title {
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
-.register-supporter-type:hover,
-.register-supporter-type:focus-within {
+/* Not on the chosen option: its --active styling must hold while focused. */
+.register-role-option:not(.register-role-option--active):hover,
+.register-role-option:not(.register-role-option--active):focus-within {
   border-color: rgba($brand-smart-blue, 0.5);
   background: rgba($brand-smart-blue, 0.06);
 }
-.register-supporter-type--active {
+.register-role-option--active {
   background: rgba($brand-smart-blue, 0.10);
   border-color: $brand-smart-blue;
 }
@@ -36492,6 +36611,13 @@ $la-sync-ready-tint: #e3f4f1;
   font-size: 14px;
   line-height: 1.4;
   text-align: center;
+
+  /* Under the consent checkbox: aligned with the checkbox text, not centered. */
+  &.register-help-text--start {
+    margin: $aac-spacing-6 0 0;
+    padding-left: 28px;
+    text-align: left;
+  }
 }
 
 .register-card {
@@ -36555,9 +36681,9 @@ $la-sync-ready-tint: #e3f4f1;
   .form-group {
     margin-bottom: $aac-spacing-14;
 
-    /* Field captions only. Radio option rows (.register-supporter-type)
-       are also <label>s and need flex + their own type size. */
-    label:not(.register-supporter-type) {
+    /* Field captions only. Radio options (.register-role-option) are also
+       <label>s and need flex + their own type size. */
+    label:not(.register-role-option) {
       display: block;
       font-size: $aac-font-size-sm;
       font-weight: $aac-font-weight-semi;
@@ -36696,6 +36822,13 @@ $la-sync-ready-tint: #e3f4f1;
 
 .register-checkboxes {
   margin-bottom: $aac-spacing-16;
+
+  /* The account step's agreement block (a .register-panel), above both ways
+     to sign up. The first checkbox brings its own top margin. */
+  &.register-checkboxes--lead {
+    margin-bottom: $aac-spacing-20;
+    padding-top: $aac-spacing-4;
+  }
 
   /* Modern checkbox styling — filled $brand-slate-blue background
      with a white tick when checked (light mode). 18×18 box, hairline
@@ -36982,6 +37115,17 @@ $la-sync-ready-tint: #e3f4f1;
 
 .register-error {
   margin-top: $aac-spacing-12;
+
+  /* At the top of step 1 (why Google sign-up was refused), above the fields. */
+  &.register-error--lead {
+    margin: 0 0 $aac-spacing-16;
+  }
+
+  /* "Edit start code" after the start-code error: inline, not a new line. */
+  .register-error__action {
+    display: inline;
+    margin: 0 0 0 $aac-spacing-4;
+  }
   padding: $aac-spacing-10 $aac-spacing-12;
   background: #fef2f2;
   border: 1px solid #f8d7d7;
@@ -44777,6 +44921,18 @@ a.md-goal-nav-action:hover,
   padding-left: 20px;
   padding-right: 20px;
 }
+/* A setting sits 12pt inside its card on a phone (2026-12-28, requested with the account pages'
+   narrower phone gutters in _classic-home.scss): the row's padding is the whole inset, since
+   `.form-horizontal .form-group`'s -15px margin and the column's 15px padding cancel.
+   The card's header steps in with it (2026-12-29), so its collapse button starts on the same line
+   as the settings below: at 20px against their 12 it sat 8px further in on every card. */
+@media (max-width: 767px) {
+  .md-pref-box__header,
+  .md-pref-box .form-group {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
 .md-pref-box__header + .form-group,
 .md-pref-box__header + span + .form-group,
 .md-pref-box > .form-group:nth-of-type(1) {
@@ -45084,8 +45240,18 @@ a.md-goal-nav-action:hover,
 
 @media (max-width: 640px) {
   .md-edit-profile__form {
-    padding: 20px 18px;
+    /* No side padding (2026-12-28): the form is no longer a card (its base rule above takes the card
+       look away), so these 18px only pushed its cards in from the account pages' 8px phone gutter
+       (_classic-home.scss). Top and bottom kept. */
+    padding: 20px 0;
     border-radius: 16px;
+  }
+  /* Each label on its own line above its field, as on General Preferences. The row wraps by width
+     (label 180px + 16px gap + field min 200px, above), and these phone cards are now wide enough
+     for both on one line, which left 200px fields beside right-aligned labels. */
+  .md-edit-profile__form .form-group > .control-label {
+    flex-basis: 100%;
+    text-align: left;
   }
   .md-edit-profile__form .control-label {
     font-size: 14px;
@@ -87234,6 +87400,15 @@ span.md-board-detail-modeling-btn--badge {
   color: $la-navy;
   z-index: 10000;
   animation: ll-copy-drawer-slide-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ll-import-status {
+  max-height: 65vh;
+  overflow-y: auto;
+  .ll-copy-drawer__hint { color: $la-navy; }
+  .ll-copy-drawer__btn { min-height: 44px; min-width: 44px; }
+  @media (prefers-reduced-motion: reduce) {
+    &, .md-loading-spinner { animation: none; }
+  }
 }
 /* Smaller than the modal's 32px spinner — this is a status badge, not the
    main event. */

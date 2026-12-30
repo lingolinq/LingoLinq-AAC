@@ -505,6 +505,12 @@ module Flusher
     flush_user_contact_messages(user)
     gid = user.global_id
     flush_record(user, user.id, 'User')
+    # Sign-in lock state is kept without an expiry (lib/password_attempts.rb); it goes with the account (#1640).
+    begin
+      PasswordAttempts.forget(gid)
+    rescue Redis::BaseError => e
+      Rails.logger.error("Flusher: could not clear sign-in locks for #{gid}: #{e.class}")
+    end
     # #384: remove the HubSpot contact, only for addresses this app actually sent, and
     # only now that the account is gone. Scheduled after the destroy so a deletion
     # that fails part way leaves the contact of a surviving account alone. A failure

@@ -31,6 +31,21 @@ QUnit.module('Integration | big-button nested open', function(hooks) {
     if (svc && svc.set) { svc.set('currentTemplate', null); }
   });
 
+  // The next module must not inherit an open modal either: a leftover
+  // `_component_based_template` makes modal.is_open() true, so Visual Scenes
+  // refuses to launch, and a leftover `last_promise` is rejected by the next setup().
+  hooks.beforeEach(function() {
+    const { route, settings_for, controller_for, last_any_template, resume_scanning } = modalUtil;
+    this.modalState = { route, settings_for, controller_for, last_any_template, resume_scanning };
+  });
+
+  hooks.afterEach(async function(assert) {
+    this.owner.lookup('service:modal').close();
+    await settled(); // close() also schedules highlight cleanup
+    Object.assign(modalUtil, this.modalState, { last_template: null, last_promise: null });
+    assert.false(modalUtil.is_open(), 'no modal is left open for the next test');
+  });
+
   QUnit.test('service reaches modals/big-button when opened directly', async function(assert) {
     const service = this.owner.lookup('service:modal');
     service.open('modals/big-button', { text: 'hello there', text_only: true });

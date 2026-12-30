@@ -40,6 +40,11 @@ class Api::SoundsController < ApplicationController
   
   def import
     if params['url']
+      # Only the importer's own upload (the URL the no-url branch below hands out): the worker
+      # downloads and unpacks whatever this names.
+      unless Uploader.valid_import_upload_url?(params['url'].to_s, @api_user.global_id, :sounds)
+        return api_error(400, { error: 'invalid import URL' })
+      end
       progress = Progress.schedule(ButtonSound, :import_for, @api_user.global_id, params['url'], for_user: @api_user)
       render json: JsonApi::Progress.as_json(progress, :wrapper => true).to_json
     else

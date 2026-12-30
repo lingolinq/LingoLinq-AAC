@@ -1026,6 +1026,24 @@ describe("contentGrabbers", function() {
   });
 
   describe("upload_for_processing", function() {
+    [[true, 600000], [undefined, undefined]].forEach(function(row) {
+      it('waits longer for the server only while a tracked import runs: ' + row[0], function() {
+        stub(contentGrabbers, 'read_file', function() { return RSVP.resolve({target: {result: 'asdf'}}); });
+        stub(persistence, 'ajax', function() { return RSVP.resolve({remote_upload: {}}); });
+        stub(contentGrabbers, 'upload_to_remote', function() { return RSVP.resolve({progress: {status_url: '/status'}}); });
+        var tracked = null;
+        stub(progress_tracker, 'track', function(progress, callback, opts) {
+          tracked = {opts: opts};
+          callback({status: 'finished', result: []});
+        });
+        contentGrabbers.upload_for_processing({name: 'a.obz'}, 'api/url', {}, EmberObject.create({trackingImport: row[0]}));
+        waitsFor(function() { return tracked; });
+        runs(function() {
+          expect(tracked.opts && tracked.opts.give_up_after).toEqual(row[1]);
+        });
+      });
+    });
+
     it('should read the file', function() {
       var f = {name: 'file.txt', type: 'text/zip'};
       stub(contentGrabbers, 'read_file', function(file) {
