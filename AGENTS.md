@@ -46,10 +46,14 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   description. The one exception: a concrete, proven exposure of real people's personal
   data in code the PR touches, meeting the evidence bar in "Code Review Rules" below.
   A change should do one self-contained thing (Google's code review guide), so the fix
-  ships without waiting on unrelated work.
+  ships without waiting on unrelated work. Before a fix grows beyond the problem the task
+  names, stop, give the user an estimate, and ask (Traci, 2026-12-28).
 - **No "what if" fixes** (Scot, 2026-11-15). Fix only problems that are real today and
   shown by evidence. Never build a fix for a hypothetical case or open a low-priority
-  "what if" issue.
+  "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
+  names the steps a real user takes in normal use to hit the problem, and without them it
+  is dropped. Where a red test is required, it fails today through those steps, not through
+  a contrived path (Traci, 2026-12-28).
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
@@ -158,8 +162,10 @@ billing, AI model routing or the AI client, infra or deploy config, the
 `data-bearing-paths` gate, data handling (migrations included), sync and offline, or core
 communication (boards, speech output, access methods) (Scot, 2026-12-21 and
 2026-12-22); a PR that changes only docs, tests, copy or styling gets one review. The
-red-team pass runs once per PR, when it is ready for review, not on every push. Up to two
-review rounds by default; a second round runs only to confirm the fix of a Critical or High
+red-team pass runs once per PR, when it is ready for review, not on every push. It reviews
+the findings and the proposed fixes as well as the code: each finding is checked at its
+`path:line` before it is posted or acted on, and nitpicks are dropped (Traci, 2026-12-28).
+Up to two review rounds by default; a second round runs only to confirm the fix of a Critical or High
 from the first, and when the first found none the accepted fixes get one senior-dev pass on
 the final head. The responsible senior developer may run additional rounds when needed,
 recording the reason in the PR; an agent never decides this itself and runs an extra round

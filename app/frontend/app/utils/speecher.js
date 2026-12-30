@@ -156,9 +156,9 @@ var speecher = EmberObject.extend({
   device_voices: function() {
     var list = [];
     var voices = speecher.scope.speechSynthesis.getVoices() || [];
-    if(capabilities.system == 'iOS' && capabilities.installed_app) {
-      // iOS has such strict rules around not abusing speechSynthesis
-      // that is basically unusable, despite my best efforts.
+    if(capabilities.system == 'iOS' && capabilities.installed_app && !speecher.scope.speechSynthesis.capacitor) {
+      // iOS has such strict rules around not abusing speechSynthesis that is basically unusable, despite my best
+      // efforts. Not the Capacitor shell's bridge (lingolinq_mobile www/tts_bridge.js): it speaks the phone's voices.
       voices = [];
     }
     for(var idx = 0; idx < voices.length; idx++) {

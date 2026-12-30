@@ -3,6 +3,7 @@ import LingoLinq from '../app';
 import progress_tracker from '../utils/progress_tracker';
 import { inject as service } from '@ember/service';
 import { AI_CONSENT_REGISTRATION_VERSION } from '../utils/article50_gate';
+import isRateLimited from '../utils/rate_limited';
 
 export default Route.extend({
   router: service(),
@@ -135,7 +136,9 @@ export default Route.extend({
         }
       }, function(err) {
         controller.set('registering', {error: true});
-        if(err.errors && err.errors[0] == 'blocked email address') {
+        if(isRateLimited(err)) {
+          controller.set('registering', {error: {rate_limited: true}});
+        } else if(err.errors && err.errors[0] == 'blocked email address') {
           controller.set('registering', {error: {email_blocked: true}});
         } else if(err.errors && err.errors[0] && err.errors[0].start_code_error) {
           controller.set('registering', {error: {start_code: true}});

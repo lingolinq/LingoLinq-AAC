@@ -107,6 +107,7 @@ LingoLinq.User = BaseModel.extend({
   permissions: attr('raw'),
   external_nonce: attr('raw'),
   state_2fa: attr('raw'),
+  sign_in_locked: attr('boolean'), // #1640: a network is locked out by wrong passwords; sent to people who supervise the account
   board_tags: attr('raw'),
   /** Tag name -> global_id[] for folder UI (same as server user_extra.board_tags). */
   board_tag_map: attr('raw'),

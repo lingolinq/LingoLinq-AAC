@@ -7570,11 +7570,14 @@ describe("persistence-sync", function() {
           state.in_flight++;
           state.max_in_flight = Math.max(state.max_in_flight, state.in_flight);
           var promise = new RSVP.Promise(function(resolve) { chunk.resolve = resolve; });
-          if(opts.auto) { setTimeout(function() { answer_chunk(chunk); }, 50); }
+          if(opts.auto || (opts.auto_upto && state.chunks.length <= opts.auto_upto)) { setTimeout(function() { answer_chunk(chunk); }, 50); } // opts.auto_upto: only the first n chunks answer by themselves
           return promise;
         }
       });
-      stubOnPersistence('find_changed', function() { return RSVP.resolve([]); });
+      stubOnPersistence('find_changed', function() {
+        if(opts.hold_changed) { return new RSVP.Promise(function(resolve) { state.changed = state.changed || []; state.changed.push(function() { resolve([]); }); }); } // opts.hold_changed: each sync's changed-records step waits until state.changed[i]() releases it
+        return RSVP.resolve([]);
+      });
       var local_store = lingoLinqExtras.storage.store;
       state.release_saves = function() { var held = state.held; state.held = []; held.forEach(function(go) { go(); }); };
       stub(lingoLinqExtras.storage, 'store', function(store, record, key) {
@@ -7591,7 +7594,11 @@ describe("persistence-sync", function() {
       stub(window.$, 'realAjax', function(options) {
         if(isCrisisVocabularyRequest(options.url)) { return RSVP.resolve({board: crisisVocabularyBoard()}); }
         if(options.url === '/api/v1/users/1340') {
-          return RSVP.resolve({user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}});
+          var user_json = {user: {id: '1340', user_name: 'fred', avatar_url: 'http://example.com/pic.png', preferences: {home_board: {id: '1_145'}}}};
+          if(opts.hold_user && !state.user_held) { // opts.hold_user: the first user reload waits until state.release_user()
+            return new RSVP.Promise(function(resolve) { state.user_held = true; state.release_user = function() { resolve(user_json); }; });
+          }
+          return RSVP.resolve(user_json);
         } else if(options.url == '/api/v1/boards/1_145') {
           state.home_requests++;
           return RSVP.resolve({board: board_for('1_145')});
@@ -7841,6 +7848,142 @@ describe("persistence-sync", function() {
         runs(function() {
           expect([state.done, state.chunks.length].join(' ')).toEqual('true 1'); // sync finished, chunks asked for
           endWholeSync();
+        });
+      });
+    });
+
+    // No-reload sign-out (auth_spa_transition): services/app-state.js clear_user_state stops the running sync
+    // (stop_sync_for_sign_out). It used to keep running for the previous person: it fetched boards with the next
+    // person's token and, at its end, logged "Finished syncing <them>" with their boards, which the next person's
+    // Sync Details lists. What the sign-out leaves must not be read as the person's own: no log entry, no status, no
+    // pause of automatic syncing (public cancel_sync pauses it), no stored last status.
+    var sign_out = function() { try { app_state.clear_user_state(); } catch(e) { /* teardown unrelated to the sync, in a bare test owner */ } };
+    var leftovers = function(target) {
+      return [(target.get('sync_log') || []).length, target.get('sync_status') || null, target.get('auto_sync_backoff_until') || null, stashes.get('last_sync_status') || null];
+    };
+    it("stops the sync at sign-out while a chunk is downloading, and records nothing", function() {
+      db_wait(function() {
+        var state = syncInChunks({});
+        waitsFor(function() { return state.chunks.length === 1; }, 5000);
+        runs(function() {
+          var target = persistenceTarget() || persistence;
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the sign-out shows
+          sign_out();
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.done); }, 5000); // ends before the chunk answers
+          runs(function() {
+            state.answer(0);
+            var until = Date.now() + 300;
+            waitsFor(function() { return Date.now() >= until; });
+            runs(function() {
+              expect(JSON.stringify([state.chunks.length].concat(leftovers(target)))).toEqual('[1,0,null,null,null]'); // chunks asked for, log entries, status, pause of automatic sync, stored last status
+              endWholeSync();
+            });
+          });
+        });
+      });
+    });
+
+    // Clearing sync_progress alone did not stop a sync whose user reload was still out: the step after it rebuilt
+    // sync_progress without the sync's id, and the walk and its end ran as usual. The person who signs in next (here
+    // the same one again) syncs on their own; the old sync's reload answers while that sync is downloading, and the
+    // old sync touches nothing of it (it used to take over its sync_progress, or end it and log it as its own).
+    it("stops a sync at sign-out while its user reloads, and leaves the next sync alone", function() {
+      db_wait(function() {
+        var state = syncInChunks({hold_user: true});
+        waitsFor(function() { return state.user_held; }, 5000);
+        runs(function() {
+          var target = persistenceTarget() || persistence;
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the old sync shows
+          sign_out();
+          var next = { done: false }; var next_done = function() { next.done = true; };
+          persistence.sync(1340).then(next_done, next_done);
+          waitsFor(function() { return state.chunks.length === 1; }, 15000); // the next sync's first chunk is out
+          runs(function() {
+            var next_sync_id = target.get('sync_progress.sync_id');
+            state.release_user();
+            waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one downloads
+            runs(function() {
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length, target.get('auto_sync_backoff_until') || 'none', stashes.get('last_sync_status') || 'none'].join(' ');
+              state.answer(0);
+              waitsFor(function() { return state.chunks.length === 2; }, 5000);
+              runs(function() {
+                state.answer(1);
+                waitsFor(function() { return state.chunks.length === 3; }, 5000);
+                runs(function() {
+                  state.answer(2);
+                  waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
+                  runs(function() {
+                    expect([during, state.chunks.length, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null, homeStatus()].join(' ')).toEqual('true 0 none none 3 1 succeeded  downloaded'); // while the next sync ran: its progress kept, nothing logged, no pause of automatic sync, no stored status; then chunks, log entries, status, progress left, home board
+                    endWholeSync();
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // The same person signs out after the walk, while one of the sync's later steps is still out (here its
+    // changed-records step), and signs back in. The old sync ends when that step answers, while the new sync is still
+    // running: it must not end the new sync or log itself (it used to null the new sync's progress and log
+    // "succeeded", moving the stamps).
+    it("stops a sync at sign-out whose later step answers during the same person's next sync", function() {
+      db_wait(function() {
+        var state = syncInChunks({auto: true, hold_changed: true});
+        var target = persistenceTarget() || persistence;
+        waitsFor(function() { var progress = target.get('sync_progress'); return (state.changed || []).length === 1 && !!(progress && progress.board_roots && progress.board_roots['1_145']); }, 15000);
+        runs(function() {
+          var old_sync_id = target.get('sync_progress.sync_id');
+          stashes.persist('last_sync_status', null); target.set('auto_sync_backoff_until', null); // so a pause or a stored status set by the old sync shows
+          sign_out();
+          var next = { done: false }; var next_done = function() { next.done = true; };
+          persistence.sync(1340).then(next_done, next_done);
+          waitsFor(function() { return state.changed.length === 2 && target.get('sync_progress.root_user') == '1340' && target.get('sync_progress.sync_id') !== old_sync_id; }, 15000); // the next sync is running
+          runs(function() {
+            var next_sync_id = target.get('sync_progress.sync_id');
+            state.changed[0]();
+            waitsFor(function() { return state.done; }, 15000); // the old sync ended, while the next one runs
+            runs(function() {
+              var during = [target.get('sync_progress.sync_id') === next_sync_id, (target.get('sync_log') || []).length, target.get('auto_sync_backoff_until') || 'none', stashes.get('last_sync_status') || 'none'].join(' ');
+              state.changed[1]();
+              waitsFor(function() { return waitForSyncDoneAndSettled(next.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect([during, (target.get('sync_log') || []).length, target.get('sync_status'), target.get('sync_progress') || null].join(' ')).toEqual('true 0 none none 1 succeeded '); // while the next sync ran: its progress kept, nothing logged, no pause of automatic sync, no stored status; then log entries, status, progress left
+                endWholeSync();
+              });
+            });
+          });
+        });
+      });
+    });
+
+    // The drawer's "Downloading boards: n so far." reads pre_visited (utils/sync_progress.js). It counts the boards each
+    // chunk brought back, so a chunk that leaves boards out does not count them (it used to read asked minus left).
+    it("counts the boards each chunk of the batch download brought back", function() {
+      db_wait(function() {
+        var state = syncInChunks({answer_ids: function(i, ids) { return i === 1 ? ids.slice(0, 10) : ids; }});
+        var target = persistenceTarget() || persistence;
+        var counts = [];
+        waitsFor(function() { return state.chunks.length === 1; }, 15000);
+        runs(function() {
+          counts.push(target.get('sync_progress.pre_visited'));
+          state.answer(0);
+          waitsFor(function() { return state.chunks.length === 2; }, 5000);
+          runs(function() {
+            counts.push(target.get('sync_progress.pre_visited'));
+            state.answer(1);
+            waitsFor(function() { return state.chunks.length === 3; }, 5000);
+            runs(function() {
+              counts.push(target.get('sync_progress.pre_visited'));
+              state.answer(2);
+              waitsFor(function() { return waitForSyncDoneAndSettled(state.done) && state.tailDone; }, 15000);
+              runs(function() {
+                expect(counts.join(' ')).toEqual('0 25 35'); // before any answer, after 25 boards, after a chunk of 25 that brought back 10
+                endWholeSync();
+              });
+            });
+          });
         });
       });
     });

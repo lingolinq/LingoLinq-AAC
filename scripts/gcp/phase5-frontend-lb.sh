@@ -877,14 +877,20 @@ fi
 #
 # COUPLING WITH THE DEPLOY PIPELINE -- READ BEFORE RUNNING THIS STEP.
 # `.github/workflows/deploy-cloudrun.yml` health-gates every production deploy by probing the
-# new revision through its `candidate---*` TAG URL, from a GitHub-hosted runner on the public
-# internet. Cloud Run ingress restrictions apply to tag URLs, not just the main service URL.
-# So the moment this lockdown lands, that probe fails on every attempt, and the gate is
-# fail-closed: each deploy will apply its migration, leave traffic PINNED to the old revision,
-# never update the worker pool, and go red. Every deploy, until someone connects the two.
-# Before running this step, either move the probe behind the LB (a tag-targeted serverless NEG)
-# or run it from inside the VPC, and update the comment above the probe step in that workflow.
-# Do not treat a red deploy after lockdown as a deploy-pipeline bug; it is this line.
+# new revision through its `candidate---*` TAG URL, and Cloud Run ingress restrictions apply to
+# tag URLs, not just the main service URL. The probe runs as the `lingolinq-probe` Cloud Run Job
+# inside the VPC so that it still gets through after this lockdown. If it does not get through,
+# the gate is fail-closed: each deploy applies its migration, leaves traffic PINNED to the old
+# revision, never updates the worker pool, and goes red.
+# Before running this step, confirm all three:
+#   1. The probe Job is what `main` deploys with, and a real production deploy has passed on it.
+#   2. That probe reached the service as internal traffic. Its /api/v1/health entry in the
+#      lingolinq-web request log shows remoteIp 0.0.0.0, which is what Google documents for calls
+#      that arrive through Private Google Access. A public address there means the probe still
+#      goes out over the internet and will fail after the lockdown:
+#        gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="lingolinq-web" AND httpRequest.requestUrl:"candidate---" AND httpRequest.requestUrl:"/api/v1/health"' --project=lingolinq-prod --freshness=1d --limit=5 --format='value(timestamp,httpRequest.status,httpRequest.remoteIp)'
+#   3. Private Google Access is still on for the subnet the Job uses:
+#        gcloud compute networks subnets describe lingolinq-subnet --region=us-central1 --project=lingolinq-prod --format='value(privateIpGoogleAccess)'
 if [ "$CONFIRM_INGRESS_LOCKDOWN" = "1" ]; then
   # Refuse to lock down ingress in the SAME run that builds the LB: lockdown must come only AFTER
   # the LB path is validated in the rehearsal, otherwise the service goes LB-only while the managed
