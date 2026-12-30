@@ -27,7 +27,7 @@
       {{!-- The labels are <p>, not <h2>: app.scss gives every <h2> `font-size: 25px !important`.
            The list takes its name from its label (`aria-labelledby`). --}}
       <div class="ch-rail__sections">
-        <p class="ch-rail__menu-heading" id="ch_rail_sections_label">{{t "Dashboard sections" key="classic_dashboard_sections"}}</p>
+        <p class="ch-rail__menu-heading" id="ch_rail_sections_label">{{t "Dashboard" key="dashboard"}}</p>
         <ul class="ch-rail__list" aria-labelledby="ch_rail_sections_label">
           {{#each this.sectionMenuItems as |item|}}
             <li class="ch-rail__item">

@@ -386,10 +386,51 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   }
 }
 
-// "You are here": the open section, the same edge and weight the account and org rails use for
-// their current page (the `.ch-rail--account .ch-row.is-active` rule further down).
+// THE SECTIONS IN ONE ROW (2026-12-29, requested: "is it possible to show those all on one row in
+// the dropdown?"). Side by side, sharing the width, the names centred. Two classes, so this beats
+// the <=900px rule that makes every `.ch-rail__list` a 230px-column grid, and `flex-direction`
+// is restated because the base `.ch-rail__list` rule stacks it as a column. `flex-wrap` is the
+// fallback for a screen too narrow for all four names (Communicators is the long one): the row
+// wraps instead of cutting a name off. 44px tall, the WCAG 2.5.5 target.
+.ch-rail__sections {
+  container-type: inline-size;
+}
+
+.ch-rail__sections .ch-rail__list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ch-rail__sections .ch-rail__item {
+  flex: 1 1 auto;
+}
+
+.ch-rail__sections .ch-row {
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px;
+  text-align: center;
+}
+
+// FOUR SECTIONS THAT DO NOT FIT ONE ROW GO TWO BY TWO, rather than three and one with the last
+// stretched across the panel. Only someone with a caseload has four (Communicators); three fit one
+// row at every phone width. 330px is measured: the four names need about 325px of panel in one row.
+// Where `:has()` or container queries are missing (iOS 15 and older), the row simply wraps.
+@container (max-width: 330px) {
+  .ch-rail__list:has(> .ch-rail__item:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+// "You are here": the open section, a verdigris underline like a selected tab (the strip these
+// sections stand in for), and the bolder weight the account and org rails use for their current
+// page (`.ch-rail--account .ch-row.is-active` further down). Was a 4px left edge while the
+// sections were stacked rows.
 .ch-rail__sections .ch-row.is-active {
-  border-left: 4px solid $brand-verdigris;
+  box-shadow: inset 0 -3px 0 $brand-verdigris;
 
   .ch-row__title { font-weight: 700; }
 }

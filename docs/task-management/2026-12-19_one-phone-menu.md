@@ -104,3 +104,18 @@ where it doesn't fit with the arrow".
 - Measured in WebKit, Gentle and Focused, at 320/360/390/440/500/501/520/539/540/800: every name
   on one line, arrow vertically centred on the name, no page errors. Seen on the iPhone 18 Pro Max
   (440pt, Focused).
+
+## Basic home menu: sections in one row, label "Dashboard" (2026-12-29)
+
+Requests: "on the dashboard sections, is it possible to show those all on one row in the
+dropdown?" and "change the header label to just DASHBOARD on the dropdown".
+
+- The label is now `{{t "Dashboard" key="dashboard"}}` (an existing key).
+- `.ch-rail__sections .ch-rail__list` is a wrapping flex row (`flex-direction: row` restated: the
+  base `.ch-rail__list` rule is a column). Names centred, 44px tall, 6px padding, 4px gap. The open
+  section is a verdigris underline, like a selected tab, instead of the left edge stacked rows had.
+- Three sections (no caseload) fit one row at every width down to 320px. Four (Communicators)
+  need about 325px of panel; below that a container query on `.ch-rail__sections`, with
+  `:has(> .ch-rail__item:nth-child(4))`, makes them two by two instead of three and one. Measured
+  in Gentle and Focused at 320-440: one row at 414 and up, 2x2 at 400 and below. Without `:has()`
+  or container queries (iOS 15 and older) the row just wraps.
