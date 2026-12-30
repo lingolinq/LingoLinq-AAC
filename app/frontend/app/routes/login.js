@@ -37,7 +37,6 @@ export default Route.extend({
     controller.set('tmp_token', null);
     controller.set('google_link_nonce', null);
     controller.set('google_error', null);
-    controller.set('google_popout_id', null);
     if(location.search && location.search.match(/^\?model-/)) {
       var parts = decodeURIComponent(location.search.replace(/^\?/, '')).split(/:/);
       if(parts[0] && parts[1]) {
@@ -55,7 +54,6 @@ export default Route.extend({
     } else {
       var googleLink = searchParams.get('google_link');
       var googleError = searchParams.get('google_error');
-      var googlePopout = searchParams.get('google_popout');
       if(googleLink) {
         controller.set('google_link_nonce', googleLink);
         try { sessionStorage.setItem('google_link_nonce', googleLink); } catch (e) { /* ignore */ }
@@ -63,9 +61,6 @@ export default Route.extend({
       } else if(googleError) {
         controller.set('google_error', googleError);
         try { sessionStorage.removeItem('google_link_nonce'); } catch (e) { /* ignore */ }
-        history.replaceState({}, null, "/login");
-      } else if(googlePopout) {
-        controller.set('google_popout_id', googlePopout);
         history.replaceState({}, null, "/login");
       } else {
         try {

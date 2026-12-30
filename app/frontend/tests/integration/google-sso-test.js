@@ -2,9 +2,11 @@ import {
   describe,
   it,
   expect,
-  beforeEach
+  beforeEach,
+  stub
 } from 'frontend/tests/helpers/jasmine';
 import EmberObject from '@ember/object';
+import capabilities from 'frontend/utils/capabilities';
 
 describe('login-form google SSO', function() {
   var component;
@@ -137,5 +139,15 @@ describe('login-form google SSO', function() {
     } finally {
       window.history.replaceState({}, '', prev);
     }
+  });
+
+  // The pop-out hand-back is gone (#1644): a sign-in's token reaches only the browser that finished it, so the
+  // installed app must not name a hand-back slot or ask for a five-year app device from Google start.
+  it('starts Google sign-in in the installed app without a popout_id or app flag', function() {
+    stub(capabilities, 'installed_app', true);
+    var url = component.googleLoginStartUrl('login');
+    expect(url.indexOf('/auth/google/start?flow=login')).toEqual(0);
+    expect(/popout_id=/.test(url)).toEqual(false);
+    expect(/app=true/.test(url)).toEqual(false);
   });
 });

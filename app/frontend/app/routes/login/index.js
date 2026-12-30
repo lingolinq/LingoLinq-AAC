@@ -10,7 +10,6 @@ export default Route.extend({
     controller.set('tmp_token', parent.get('tmp_token'));
     controller.set('google_link_nonce', parent.get('google_link_nonce'));
     controller.set('google_error', parent.get('google_error'));
-    controller.set('google_popout_id', parent.get('google_popout_id'));
     this._super(controller, model);
   }
 });
