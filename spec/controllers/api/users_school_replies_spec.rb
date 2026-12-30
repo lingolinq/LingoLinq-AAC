@@ -83,6 +83,32 @@ describe Api::UsersController, type: :controller do
     expect(school.org_user_link_state(@user.reload)).to be_nil
   end
 
+  [false, true].each do |individual|
+    it "saves an edit queued alongside a disconnect on a #{individual ? 'seated' : 'link-only'} account" do
+      seat if individual
+      connect_creator
+      put :update, params: {id: @user.global_id, user: {
+        supervisor_key: "remove_supervisor-org-#{school.global_id}", preferences: {word_suggestions: true}
+      }}
+      expect(response).to be_successful
+      expect(school.org_user_link_state(@user.reload)).to be_nil
+      expect(school.can_manage_user?(@user)).to be(false)
+      expect(@user.settings.dig('preferences', 'word_suggestions')).to be(true)
+      expect(@user.creation_allows_attachment?(school)).to be(false)
+    end
+  end
+
+  %w[approve-org remove_supervisor-org].each do |key|
+    it "saves a listed change accompanying the original #{key} decision" do
+      school.add_user(@user.user_name, true, false)
+      replay(key)
+      expect(response).to be_successful
+      expect(school.pending_user?(@user.reload)).to be(false)
+      expect(school.managed_user?(@user)).to eq(key == 'approve-org')
+      expect(@user.settings.dig('preferences', 'word_suggestions')).to be(true)
+    end
+  end
+
   it 'does not let an editor end an accepted school connection for the family' do
     student = User.create!
     team.add_manager(@user.user_name, true)
