@@ -137,7 +137,7 @@
         {{/if}}
         <span class="caret"></span>
       </a>
-      <ul class="dropdown-menu" role="menu" aria-labelledby="identity_button" style="right: 0; left: auto; text-align: left;">
+      <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style="right: 0; left: auto; text-align: left;">
         <li class="dropdown-header">{{this.appState.currentUser.display_name}}</li>
         <li role="presentation">
           <LinkTo @route="user.account" @model={{this.appState.currentUser.user_name}}>{{t "My Account" key="my_account"}}</LinkTo>

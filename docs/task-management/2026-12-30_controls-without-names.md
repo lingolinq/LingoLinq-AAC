@@ -15,7 +15,7 @@ Every control in the audited list says what it is when a screen reader reaches i
 | Close button that reads "times" | 13 pop-ups | `aria-label` "Close", the wording other pop-ups already use |
 | Name only in a hover tooltip | Recordings, sidebar buttons in Preferences | `aria-label` beside the tooltip. A browser may take the icon font's character as the name before it looks at `title` |
 | Picture as the only content | profile pictures, badges on a profile, partner logos, GIF results | the picture's own words |
-| `aria-labelledby="dLabel"`, an id that is on no page | account menu, More Resources, skin tone, status | points at the menu's button or label |
+| `aria-labelledby="dLabel"`, an id that is on no page | skin tone, status | points at the menu's button or label |
 | Open dropdown list with no name | `BoundSelect`, `ModernSelect` | named by its trigger, or by `@ariaLabel` |
 | Field with no label | embed code, device rename, Button Stash | `aria-label` |
 
@@ -26,11 +26,13 @@ Every control in the audited list says what it is when a screen reader reaches i
 
 ## Checked
 
-- `tests/integration/controls-have-names-test.js` draws the real templates: 35 of 35 fail on develop 3b38c92, 35 of 35
+- `tests/integration/controls-have-names-test.js` draws the real templates: 34 of 34 fail on develop 3b38c92, 34 of 34
   pass with the change.
 
 ## Not covered (seen on the way)
 
+- The account menu and More Resources also pointed at `dLabel`. That fix is in the pull request on announcements and menus,
+  which edits the same lines.
 - The speaking board's own menus (`templates/application.hbs`, `templates/brief.hbs`) also use `dLabel`.
 - 55 dropdowns have no label tied to their trigger, so the trigger says only the current choice.
 - The names of the stock profile pictures (`app.js`) are English in every language.

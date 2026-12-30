@@ -91,12 +91,6 @@ QUnit.module('Integration | controls have names', function(hooks) {
   QUnit.test('the account menu and its button', async function(assert) {
     await this.draw('app-navbar-authenticated-inner', { appState: { currentUser: { user_name: 'sam', unread_messages: 3 } }, application: { session: {} } });
     assert.deepEqual(this.names('#identity_button'), ['Account menu 3'], 'the unread count is still read');
-    assert.strictEqual(nameOf(this.element.querySelector('#identity_button + ul[role="menu"]')), 'Account menu 3');
-  });
-
-  QUnit.test('the More Resources menu', async function(assert) {
-    await this.draw('page-footer', { app_state: { index_or_landing_view: true } });
-    assert.deepEqual(this.names('.skinny_links ul[role="menu"]'), ['More Resources']);
   });
 
   QUnit.test('removing a section of a board intro', async function(assert) {
