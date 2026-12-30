@@ -10,7 +10,8 @@ import * as QUnit from 'qunit';
  * checks the same rules on the DOM:
  *   - no interactive element inside a listbox unless it is, or is inside, an option;
  *   - every child of a listbox (looking through role="presentation"/"none") is an option or a group;
- *   - a listbox has at least one option, and a non-empty aria-label.
+ *   - a listbox has at least one option, and a name: its aria-label, or what its aria-labelledby points at (the
+ *     trigger, which a `<label for>` names; #1707 / #1709 chose that mechanism).
  * When a search empties the list there is no listbox at all: the popup shows the message, and a polite status region
  * (outside any listbox) says it. */
 QUnit.module('Integration | Component | picker listbox structure', function(hooks) {
@@ -26,6 +27,18 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     });
   }
 
+  /* The name a screen reader gets, for the ways these pickers give one (as `controls-have-names-test.js` reads it). */
+  function nameOf(el, viaReference) {
+    if (!el) { return ''; }
+    if (!viaReference && el.getAttribute('aria-labelledby')) {
+      return el.getAttribute('aria-labelledby').split(/\s+/).map(function(id) { return nameOf(document.getElementById(id), true); }).join(' ').trim();
+    }
+    if (el.getAttribute('aria-label')) { return el.getAttribute('aria-label').trim(); }
+    var label = el.id && document.querySelector('label[for="' + el.id + '"]');
+    if (label) { return label.textContent.replace(/\s+/g, ' ').trim(); }
+    return viaReference ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+  }
+
   function problems() {
     var out = [];
     var boxes = Array.from(document.querySelectorAll('[role="listbox"]'));
@@ -35,7 +48,7 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
       });
       child_problems(box, out);
       if (!box.querySelector('[role="option"]')) { out.push('no option'); }
-      if (!(box.getAttribute('aria-label') || '').trim()) { out.push('no name'); }
+      if (!nameOf(box)) { out.push('no name'); }
     });
     return out;
   }
@@ -52,7 +65,7 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     await render(hbs`<label for="ls_plain">Language</label><BoundSelect @select_id="ls_plain" @content={{this.content}} @selection="en" />`);
     await click('.bound-select__trigger');
     assert.deepEqual(problems(), []);
-    assert.strictEqual(document.querySelector('.bound-select [role="listbox"]').getAttribute('aria-label'), 'Language');
+    assert.strictEqual(nameOf(document.querySelector('.bound-select [role="listbox"]')), 'Language');
   });
 
   QUnit.test('BoundSelect: a searchable list keeps the search box outside the listbox', async function(assert) {
@@ -96,17 +109,17 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     assert.strictEqual(document.querySelector('.bound-select__empty-text').textContent.trim(), 'No options available');
   });
 
-  QUnit.test('BoundSelect: @aria_label names the listbox and the trigger, and the trigger keeps its value', async function(assert) {
+  QUnit.test('BoundSelect: @ariaLabel names the listbox and the trigger, and the trigger keeps its value', async function(assert) {
     this.set('content', CONTENT);
-    await render(hbs`<BoundSelect @select_id="ls_aria" @aria_label="Skin tone" @content={{this.content}} @selection="es" />`);
+    await render(hbs`<BoundSelect @select_id="ls_aria" @ariaLabel="Skin tone" @content={{this.content}} @selection="es" />`);
     assert.strictEqual(document.querySelector('.bound-select__trigger').getAttribute('aria-label'), 'Skin tone, Spanish');
     await click('.bound-select__trigger');
     assert.deepEqual(problems(), []);
-    assert.strictEqual(document.querySelector('.bound-select [role="listbox"]').getAttribute('aria-label'), 'Skin tone');
+    assert.strictEqual(nameOf(document.querySelector('.bound-select [role="listbox"]')), 'Skin tone');
   });
 
   /* A `<label for>` on a button replaces the button's name, so a labeled trigger was heard as "Dwell Type, button" with
-   * no choice. The trigger describes itself with its own value text; with `@aria_label` the value is already in the
+   * no choice. The trigger describes itself with its own value text; with `@ariaLabel` the value is already in the
    * name ("Skin tone, Spanish"), so there is no description. */
   function description(trigger) {
     var ids = (trigger.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
@@ -123,9 +136,9 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     assert.strictEqual(description(trigger), 'Eye Gaze', 'and follows a new choice');
   });
 
-  QUnit.test('BoundSelect: with @aria_label the value is in the name, so there is no description', async function(assert) {
+  QUnit.test('BoundSelect: with @ariaLabel the value is in the name, so there is no description', async function(assert) {
     this.set('content', CONTENT);
-    await render(hbs`<BoundSelect @select_id="ls_nodesc" @aria_label="Skin tone" @content={{this.content}} @selection="es" />`);
+    await render(hbs`<BoundSelect @select_id="ls_nodesc" @ariaLabel="Skin tone" @content={{this.content}} @selection="es" />`);
     assert.strictEqual(document.querySelector('.bound-select__trigger').getAttribute('aria-describedby'), null);
   });
 
@@ -141,7 +154,7 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     await render(hbs`<ModernSelect @selectId="ms_search" @ariaLabel="Organization" @content={{this.content}} @selection="en" @searchable={{true}} @searchPlaceholder="Search" />`);
     await click('.modern-select__trigger');
     assert.deepEqual(problems(), []);
-    assert.strictEqual(document.querySelector('.modern-select [role="listbox"]').getAttribute('aria-label'), 'Organization');
+    assert.strictEqual(nameOf(document.querySelector('.modern-select [role="listbox"]')), 'Organization');
     assert.ok(document.querySelector('.modern-select__list .modern-select__search-input'), 'the search box is still in the popup');
   });
 

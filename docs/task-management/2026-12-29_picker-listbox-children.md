@@ -180,3 +180,8 @@ no live region for an emptied search.
 - Result: `controls have names` 34/34, every suite above green, eslint gate new=0, template-lint clean. Six of this
   branch's own structure tests fail only because they assert the list's `aria-label` and use `@aria_label`; adapting
   them waits on Traci (Rule 14).
+- Traci approved (2026-12-30) adapting this branch's six structure tests to Scot's mechanism: "has a name" accepts a
+  name via `aria-labelledby` (read as `controls-have-names-test.js` reads it), name assertions read the resolved name
+  (still "Language", "Skin tone", "Organization"), and `@aria_label` -> `@ariaLabel`. Structure 12/12 (normal and
+  `timingStrict=1`), `BoundSelect` 14/14, `controls have names` 34/34; mutant with the list's naming attributes
+  removed fails 5 structure tests.
