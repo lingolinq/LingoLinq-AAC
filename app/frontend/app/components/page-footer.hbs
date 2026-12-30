@@ -41,7 +41,7 @@
       {{/if}}
       <div class='col-sm-4 page-footer__right-links' style="text-align: right;">
         <a href='#' {{on "click" this.languageAction}} style='margin-right: 10px;'>
-          <img src={{path "images/icon-language-new2.png"}} class="page-footer__language-icon" alt="Language">
+          <img src={{path "images/icon-language-new2.png"}} class="page-footer__language-icon" alt={{t "Language" key="language"}}>
           {{this.app_state.current_locale_string}}
         </a>
         {{#if this.app_state.showFooterGithubLinks}}
@@ -60,57 +60,57 @@
       <span class="dropup">
       <a data-toggle="dropdown" href="#">{{t "More Resources" key="more_resources"}} <span class='caret'></span></a>
       <ul class="dropdown-menu dropdown-menu-top top" role="menu" aria-labelledby="dLabel">
-        <li class="page-footer__menu-top-at-sm">
-          <LinkTo @route="about">{{t "About" key="about"}}</LinkTo>
+        <li role="none" class="page-footer__menu-top-at-sm">
+          <LinkTo role="menuitem" @route="about">{{t "About" key="about"}}</LinkTo>
         </li>
-        <li class="page-footer__menu-top-at-sm">
-          <a href="#" {{on "click" this.supportAction}}>{{t "Support" key="support"}}</a>
+        <li role="none" class="page-footer__menu-top-at-sm">
+          <a role="menuitem" href="#" {{on "click" this.supportAction}}>{{t "Support" key="support"}}</a>
         </li>
         {{#unless this.app_state.installed_app}}
           {{#if this.app_state.feature_flags.subscriptions}}
             {{#if this.app_state.domain_settings.full_domain}}
-              <li class="page-footer__menu-top-at-sm">
-                {{!-- <LinkTo @route="pricing">{{t "Pricing" key="pricing"}}</LinkTo> --}}
+              <li role="none" class="page-footer__menu-top-at-sm">
+                {{!-- <LinkTo role="menuitem" @route="pricing">{{t "Pricing" key="pricing"}}</LinkTo> --}}
               </li>
             {{/if}}
           {{/if}}
-          <li class="page-footer__menu-top-at-sm">
-            <LinkTo @route="contact">{{t "Contact Us" key="contact"}}</LinkTo>
+          <li role="none" class="page-footer__menu-top-at-sm">
+            <LinkTo role="menuitem" @route="contact">{{t "Contact Us" key="contact"}}</LinkTo>
           </li>
         {{/unless}}
         {{#unless this.app_state.no_linky}}
-          <li>
-            <a href="https://www.lingolinq.com" target="_blank" rel="noopener noreferrer">{{t "Web Site" key="web_site"}}</a>
+          <li role="none">
+            <a role="menuitem" href="https://www.lingolinq.com" target="_blank" rel="noopener noreferrer">{{t "Web Site" key="web_site"}}</a>
           </li>
         {{/unless}}
-        <li>
-          <LinkTo @route="privacy">{{t "Privacy" key="privacy"}}</LinkTo>
+        <li role="none">
+          <LinkTo role="menuitem" @route="privacy">{{t "Privacy" key="privacy"}}</LinkTo>
         </li>
-        <li>
-          <LinkTo @route="terms">{{t "Terms" key="terms"}}</LinkTo>
+        <li role="none">
+          <LinkTo role="menuitem" @route="terms">{{t "Terms" key="terms"}}</LinkTo>
         </li>
         {{#unless this.app_state.no_linky}}
           {{#if (persistence-online)}}
-            <li>
+            <li role="none">
               <!-- icons found here: https://www.iconfinder.com/icons/104443/feed_rss_subscribe_icon#size=24 -->
-              <span class="icons" style="padding-left: 17px;">
+              <span role="group" class="icons" style="padding-left: 17px;">
                 {{#if this.app_state.domain_settings.blog_url}}
-                  <a href={{this.app_state.domain_settings.blog_url}} target="_blank" rel="noopener noreferrer"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACXklEQVRIS7WVTUhWQRSGtTKoNloR0Q9oYRJBBWJKixZKJBhFi4xQsRDMEAURFTIpopBAXFhoYVCLggraVIukXIkVJUFkSm0qiKiwRRYZhdbzfsyVYZzvXq/gwMO9c+45887fOTc1ZZ5b6jyPnxIlsIAJ7ID9sAVWwRR8hedwF16FTTJMYBeBnZAbscqHfG9MJuQTWGgGro+xfZP4tsJ5N8YncAWnqhiD264n6LTbBlegwcx+juMnzueAOZvEGLbAOvpvYYk1egXvfZAJe+EwZEeof+R7DvxyBXow1DjB1fR7Ldsi3o+abVgRItTEtw5bQAf7GVZ6giawPYM7Ruw3z41wDzYnERnCnmcL5NN56nG+he0TFMI2eAdl8ARWg3JBW+u2fxiUM2PBGRykc9vjqDO4buy7eV6CtVAKSjJN7DEoId2m/HkRCByn0+1xuo/tEWgl2sLl8AC0NcrwUbgGlZ7YYmx9gcAhOjc9ToHpJy+6ADdgDYzAIJTAJnjjidUZDAUCO02A6/cDg26RtqIA9kA/tMEZyIL3MAyqVXbTGX0JBNLoqIClO06qMapHy+AbqLBpZsoF5YxWdRl0Nses2Je8b1ffTrSr9I84AjqXWtCevzbfMniOgxLpAjRDsKIg/CQv51yBDRh0aIsdEc1UV3GpsWsVf2ArfIcPoCu53nzXTmiFmsSM/8FpbKccgbjdcgJ0GRLNLXa6z7rfuh1zaRcJqrMDfeVa9eYstMRQ+Iuv6k8XKIunW9gfbR9eKlhR1VPlQmVeeTGjRf2TdeBFEPZPHnBnPdsVxNih5K7/AWkxbhmNkzfzAAAAAElFTkSuQmCC" alt={{t "Blog" key="blog"}}></a>
+                  <a role="menuitem" href={{this.app_state.domain_settings.blog_url}} target="_blank" rel="noopener noreferrer"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACXklEQVRIS7WVTUhWQRSGtTKoNloR0Q9oYRJBBWJKixZKJBhFi4xQsRDMEAURFTIpopBAXFhoYVCLggraVIukXIkVJUFkSm0qiKiwRRYZhdbzfsyVYZzvXq/gwMO9c+45887fOTc1ZZ5b6jyPnxIlsIAJ7ID9sAVWwRR8hedwF16FTTJMYBeBnZAbscqHfG9MJuQTWGgGro+xfZP4tsJ5N8YncAWnqhiD264n6LTbBlegwcx+juMnzueAOZvEGLbAOvpvYYk1egXvfZAJe+EwZEeof+R7DvxyBXow1DjB1fR7Ldsi3o+abVgRItTEtw5bQAf7GVZ6giawPYM7Ruw3z41wDzYnERnCnmcL5NN56nG+he0TFMI2eAdl8ARWg3JBW+u2fxiUM2PBGRykc9vjqDO4buy7eV6CtVAKSjJN7DEoId2m/HkRCByn0+1xuo/tEWgl2sLl8AC0NcrwUbgGlZ7YYmx9gcAhOjc9ToHpJy+6ADdgDYzAIJTAJnjjidUZDAUCO02A6/cDg26RtqIA9kA/tMEZyIL3MAyqVXbTGX0JBNLoqIClO06qMapHy+AbqLBpZsoF5YxWdRl0Nses2Je8b1ffTrSr9I84AjqXWtCevzbfMniOgxLpAjRDsKIg/CQv51yBDRh0aIsdEc1UV3GpsWsVf2ArfIcPoCu53nzXTmiFmsSM/8FpbKccgbjdcgJ0GRLNLXa6z7rfuh1zaRcJqrMDfeVa9eYstMRQ+Iuv6k8XKIunW9gfbR9eKlhR1VPlQmVeeTGjRf2TdeBFEPZPHnBnPdsVxNih5K7/AWkxbhmNkzfzAAAAAElFTkSuQmCC" alt={{t "Blog" key="blog"}}></a>
                 {{/if}}
                 {{#if this.app_state.domain_settings.twitter_url}}
-                  <a href={{this.app_state.domain_settings.twitter_url}} target="_blank" rel="noopener noreferrer"><img src={{path "images/logos/x.svg"}} alt={{t "X" key="x"}}></a>
+                  <a role="menuitem" href={{this.app_state.domain_settings.twitter_url}} target="_blank" rel="noopener noreferrer"><img src={{path "images/logos/x.svg"}} alt={{t "X" key="x"}}></a>
                 {{/if}}
                 {{#if this.app_state.domain_settings.facebook_url}}
-                  <a href={{this.app_state.domain_settings.facebook_url}} target="_blank" rel="noopener noreferrer"><img src={{path "images/logos/facebook.png"}} alt={{t "Facebook" key="facebook"}}></a>
+                  <a role="menuitem" href={{this.app_state.domain_settings.facebook_url}} target="_blank" rel="noopener noreferrer"><img src={{path "images/logos/facebook.png"}} alt={{t "Facebook" key="facebook"}}></a>
                 {{/if}}
               </span>
             </li>
           {{/if}}
         {{/unless}}
         <li class="divider" role="separator"></li>
-        <li class="page-footer__menu-lang-at-bottom">
-          <a href='#' {{on "click" this.languageAction}}>
-            <img src={{path "images/icon-language-new2.png"}} class="page-footer__language-icon page-footer__language-icon--dropdown" alt="Language">
+        <li role="none" class="page-footer__menu-lang-at-bottom">
+          <a role="menuitem" href='#' {{on "click" this.languageAction}}>
+            <img src={{path "images/icon-language-new2.png"}} class="page-footer__language-icon page-footer__language-icon--dropdown" alt={{t "Language" key="language"}}>
             {{this.app_state.current_locale_string}}
           </a>
         </li>

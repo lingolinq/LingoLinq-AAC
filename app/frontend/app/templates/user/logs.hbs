@@ -147,12 +147,12 @@
           </button>
           <ul class="dropdown-menu" role="menu">
             {{#unless this.model.supporter_role}}
-              <li><a href="#" {{on "click" (this.ctrlAction "recordNote")}}><strong>{{t "New Note" key="new_note"}}</strong></a></li>
-              <li><a href="#" {{on "click" (this.ctrlAction "quick_assessment")}}>{{t "Quick Assessment" key="quick_assessment"}}</a></li>
+              <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "recordNote")}}><strong>{{t "New Note" key="new_note"}}</strong></a></li>
+              <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "quick_assessment")}}>{{t "Quick Assessment" key="quick_assessment"}}</a></li>
             {{/unless}}
-            <li><a href="#" {{on "click" (this.ctrlAction "generate")}}>{{t "Manually Add Session" key="manually_add_session"}}</a></li>
-            <li style='position: relative;'>
-              <a href="#" {{on "click" (this.ctrlAction "import_session")}}>
+            <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "generate")}}>{{t "Manually Add Session" key="manually_add_session"}}</a></li>
+            <li role="none" style='position: relative;'>
+              <a role="menuitem" href="#" {{on "click" (this.ctrlAction "import_session")}}>
                 {{t "Import Session(s)" key="import_sessions"}}
               </a>
               <input type='file' style='opacity: 0; position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; cursor: pointer;' id='log_upload' aria-label={{t "Import Session(s)" key="import_sessions"}}>

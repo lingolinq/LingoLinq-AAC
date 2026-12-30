@@ -11808,7 +11808,7 @@ video.button_image {
 }
 #button_settings .nav-pills.nav-stacked > li > a:hover {
   background: rgba($brand-verdigris, 0.08);
-  color: $brand-verdigris;
+  color: $brand-verdigris-aa;
 }
 #button_settings .nav-pills.nav-stacked > li.active > a,
 #button_settings .nav-pills.nav-stacked > li.active > a:hover,
@@ -12760,7 +12760,7 @@ video.button_image {
 }
 .modal-content:has(#button_settings) > .modal-footer > span .btn:hover {
   background: $surface-200;
-  color: $brand-verdigris;
+  color: $brand-verdigris-aa;
 }
 
 /* Tab content spacing */

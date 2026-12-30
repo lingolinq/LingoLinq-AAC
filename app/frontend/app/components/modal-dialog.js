@@ -7,11 +7,11 @@ import modal from '../utils/modal';
 import { observer } from '@ember/object';
 
 export default Component.extend({
-  // Optional ARIA wiring (additive, opt-in only -- see 03-UI-SPEC.md 6.4). When a
-  // caller passes labelledBy/describedBy string ids, modal-dialog.hbs binds them as
-  // aria-labelledby/aria-describedby on the outer .modal div. Left undefined here so
-  // Ember omits the attribute entirely for the ~140 existing callers that don't pass
-  // either -- zero behavior change for every modal that predates this.
+  // Optional ARIA wiring (see 03-UI-SPEC.md 6.4). labelledBy/describedBy are string ids,
+  // bound as aria-labelledby/aria-describedby on the outer .modal div; ariaLabel is a name
+  // for a dialog that shows no title. With no labelledBy or ariaLabel, name_from_title
+  // (below) names the dialog after its own first heading when it opens.
+  ariaLabel: undefined,
   labelledBy: undefined,
   describedBy: undefined,
   // Optional opt-in override for clicking the backdrop (additive, same pattern as
@@ -66,8 +66,8 @@ export default Component.extend({
       // tabbable element, or the modal container.
       runLater(() => {
         if (this.isDestroyed || this.isDestroying || !this.element) { return; }
-        const explicit = Array.prototype.slice.call(this.element.querySelectorAll('[data-autofocus]'))
-          .find((el) => el.getClientRects().length > 0);
+        this.name_from_title(); // before the focus moves, which is when the name is read out
+        const explicit = Array.prototype.slice.call(this.element.querySelectorAll('[data-autofocus]')).find((el) => el.getClientRects().length > 0);
         if (explicit) {
           if (explicit.getAttribute('tabindex') == null) { explicit.setAttribute('tabindex', '-1'); }
           explicit.focus();
@@ -309,8 +309,21 @@ export default Component.extend({
       target.focus();
       event.preventDefault();
     }
+  },
+
+  // A screen reader says a dialog's name when the focus moves into it. A title that swaps with another one while the
+  // dialog is open needs the same id on both, so the name still points at something.
+  name_from_title() {
+    const dialog = this.element.querySelector('.modal[role="dialog"]');
+    if (!dialog || this.labelledBy || this.ariaLabel) { return; }
+    const title = dialog.querySelector(TITLE);
+    if (!title) { return; }
+    title.id = title.id || `${this.elementId}-title`;
+    dialog.setAttribute('aria-labelledby', title.id);
   }
 });
+
+const TITLE = 'h1, h2, h3, h4, h5, h6, [role="heading"], .modal-title, .md-modal-title, .la-modal-header-label';
 
 const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
