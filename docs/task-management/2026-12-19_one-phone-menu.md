@@ -208,3 +208,13 @@ Not changed:
 - Focus after an account row in the merged menu navigates away and re-renders; roughly the same
   as develop (PLAUSIBLE, pre-existing class).
 - No e2e case yet for the Modern merged menu at 390/800px (follow-up).
+- `e2e/menu-positions.spec.js` (Traci approved changing it, 2026-12-29): its 640px "top menu is at
+  the home page's height" case measured the page title under `#acct_rail_nav`, which this branch
+  no longer draws on the Organizations page at <=640px (the rows are in the top dropdown). The
+  helper now measures from the LOWEST visible of `#acct_rail_nav` and `.md-pillnav-dropdown--primary`:
+  on an org page both are drawn and the rail is lower, as before; on the Organizations page the
+  dropdown is the only one. A first try took the first match in DOM order and measured the org page
+  from the dropdown (85px, over the 60px limit), which was the wrong menu, not a layout fault.
+  All six height cases pass on this branch. The other nine menu-positions failures (Goals,
+  Recordings and Stats content positions; the org member cases) fail identically on develop's
+  baseline (the short-screens server, develop plus board-only CSS): 9 failed, 8 passed there.
