@@ -1,6 +1,8 @@
 import { module, test } from 'qunit';
 import RSVP from 'rsvp';
 import $ from 'jquery';
+import LingoLinq from 'frontend/app';
+import capabilities from 'frontend/utils/capabilities';
 import { setupTest } from '../../helpers';
 import { queryLog } from 'frontend/tests/helpers/ember_helper';
 import { keep_queued_keys, replay_save_options, save_listed_preferences } from 'frontend/utils/preference_save';
@@ -138,6 +140,55 @@ module('Unit | Model | one-time supervisor command', function(hooks) {
       assert.notOk(bodies[1].supervisor_key, 'later online saves do not disconnect again');
     } finally {
       await clear();
+    }
+  });
+
+  test('two actual syncs only submit the self row once when the server returns the account ID', async function(assert) {
+    assert.expect(8);
+    let storage = window.lingoLinqExtras.storage;
+    let clear = id => RSVP.resolve(storage.remove('user', id)).catch(() => {});
+    let previous = this.persistence.get('sync_progress');
+    let originalToken = capabilities.access_token;
+    let testing = Object.getOwnPropertyDescriptor(LingoLinq, 'sync_testing');
+    await clear('self');
+    try {
+      capabilities.access_token = 'local-test-only';
+      let user = account(this.owner, 'self');
+      user.set('_actual_id', '1_77');
+      let command = 'remove_supervisor-org-1_23';
+      let bodies = [];
+      $.realAjax = function(options) {
+        if (options.type === 'PUT') {
+          bodies.push((typeof options.data === 'string' ? JSON.parse(options.data) : options.data).user);
+        }
+        return RSVP.resolve({ user: { id: '1_77', user_name: 'commands', preferences: { word_suggestions: true } } });
+      };
+      setOnline(this.persistence, false);
+      user.set('supervisor_key', command);
+      await user.save();
+      user.set('preferences', { word_suggestions: true });
+      await save_listed_preferences(user, ['word_suggestions']);
+      assert.strictEqual(bodies.length, 0);
+      setOnline(this.persistence, true);
+      LingoLinq.sync_testing = true;
+      this.persistence.set('sync_progress', { sync_id: 'one-command' });
+      await this.persistence.sync_changed();
+      assert.strictEqual(bodies.length, 1);
+      assert.strictEqual(bodies[0].supervisor_key, command);
+      assert.true(bodies[0].preferences.word_suggestions);
+      let waiting = await this.persistence.find_changed();
+      assert.notOk(waiting.some(item => item.store === 'user' && item.data.id === 'self'));
+      await this.persistence.sync_changed();
+      assert.strictEqual(bodies.length, 1, 'the second sync has nothing left to send');
+      await user.save();
+      assert.strictEqual(bodies.length, 2);
+      assert.notOk(bodies[1].supervisor_key);
+    } finally {
+      this.persistence.set('sync_progress', previous);
+      if (testing) { Object.defineProperty(LingoLinq, 'sync_testing', testing); } else { delete LingoLinq.sync_testing; }
+      capabilities.access_token = originalToken;
+      await clear('self');
+      await clear('1_77');
     }
   });
 
