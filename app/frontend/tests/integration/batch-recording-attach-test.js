@@ -562,6 +562,27 @@ QUnit.module('Integration | batch-recording attaches a board recording', functio
     assert.strictEqual(contentGrabbersTarget().soundGrabber.controller.get('user_id'), '1_2');
   });
 
+  // KAN-168: Record Message has no phrase, so the saved recording has no phrase to go on. Writing it to one raised an
+  // error that cut the grabber's save short (services/content-grabbers.js select_sound_preview).
+  QUnit.test('Record Message, which has no phrase, closes on save without an error', async function(assert) {
+    as_supporter(this.owner, {});
+    ready_recorder();
+    await open_for(this.owner, {user: ann(), recordings: null, single: true});
+    var recorder = contentGrabbersTarget().soundGrabber.controller;
+    var raised = null, closed = [];
+    swap(modalUtil, 'close', function(name) { closed.push(name); });
+    assert.ok(button_by_text('Start Recording'), 'the recorder is open');
+    recorder.set('model.pending_sound', true);
+    try {
+      recorder.set('model.sound', fake_sound('s40'));
+    } catch(e) { raised = e.message; }
+    assert.strictEqual(raised, null, 'saving raises nothing');
+    assert.strictEqual(recorder.get('sound_recording'), null, 'the recorder is cleared');
+    recorder.set('model.pending_sound', false);
+    await settled();
+    assert.deepEqual(closed, ['batch-recording'], 'the dialog closes, once');
+  });
+
   QUnit.test('changing the person goes back to the list, so the recorder never covers their recording', async function(assert) {
     view_mode();
     as_supporter(this.owner, {'1_1': sams(), '1_2': [saved_recording('s32', 'cat', 'https://example.com/s32.mp3', ['board_buttons:tester/home:3'])]});
