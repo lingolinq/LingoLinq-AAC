@@ -417,7 +417,7 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 // GLASS, NOT BLANK (2026-12-29, requested: "they need to have more style to them, a visual
 // dimension to them instead of just blank -> make them glassmorphic"). The plain `.ch-row` white
 // read as flat on the menu's near-white panel. A translucent wash of the identity trigger's two
-// hues (denim to verdigris, as `.ch-rail__menu-trigger` above them), a denim rim, a lit
+// hues (denim to verdigris, as `.ch-rail__menu-trigger` above them), a slate rim, a lit
 // top edge and a soft drop shadow; the existing `.ch-row::before` gloss sits over the top half.
 // `backdrop-filter` blurs whatever is behind each pill. The ink stays $la-navy, well over 4.5:1
 // on a wash this light.
@@ -428,10 +428,12 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   text-align: center;
   // THE EDGE CARRIES THE CONTRAST (2026-12-29, requested: the white rim made an inactive section
   // "lose its integrity ... so the buttons don't look hidden on the page"). A white rim on the
-  // near-white panel left the pill with no visible boundary. The rim is now the AA denim at 0.72,
-  // 3.15:1 against the panel (rgb(250, 251, 253)), over WCAG 1.4.11's 3:1 for a control's edge; the
-  // glass stays in the wash, the lit inner top edge and the gloss.
-  border: 1px solid rgba($brand-dusty-denim-aa, 0.72);
+  // near-white panel left the pill with no visible boundary. The rim is now brand slate, 0.75px
+  // (requested 2026-12-29: "make the outline slate and slightly thinner"; it was a 1px denim), at
+  // 0.9: 4.31:1 against the panel (rgb(250, 251, 253)). WCAG 1.4.11 asks 3:1 of a control's edge
+  // (0.8 would give 3.51); the extra is for the thinner line, which phones draw as 1.5-2 device
+  // pixels. The glass stays in the wash, the lit inner top edge and the gloss.
+  border: 0.75px solid rgba($brand-slate-blue, 0.9);
   background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%);
   backdrop-filter: blur(10px) saturate(140%);
   -webkit-backdrop-filter: blur(10px) saturate(140%);

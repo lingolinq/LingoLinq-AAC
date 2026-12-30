@@ -131,3 +131,6 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   is `rgba($brand-dusty-denim-aa, 0.72)`, 3.15:1 against the panel (WCAG 1.4.11 needs 3:1 for a
   control's boundary); white at 0.85 was about 1:1. Navy would need 0.55 (3.18:1); the denim keeps
   the glass hue. The wash went from 0.16/0.12 to 0.18/0.14.
+- Outline (2026-12-29, requested: "make the outline slate and slightly thinner"): 0.75px brand
+  slate at 0.9, 4.31:1 against the panel. 0.8 would meet 3:1 (3.51); the margin is for the
+  thinner line.
