@@ -3110,9 +3110,9 @@ $ch-comm-tile-basis: 104px;
 // less of a gradient effect"); the stops sit close together so the ramp barely reads. The rail
 // icons keep the plain chip. Every ink on these surfaces is navy, so a paler ground only raises
 // contrast. Focused paints the same two elements its own way, scoped under
-// `body.ll-layout-focused`, which outranks this: the Updates cards with its light panel
-// (_focused-view.scss `ch-focused-light-panel`) and, since 2026-12-28, the Boards panel with
-// its glass (`ch-focused-glass-panel`), so in Focused the two no longer match.
+// `body.ll-layout-focused`, which outranks this: both with its glass (_focused-view.scss
+// `ch-focused-glass-panel`; the Boards panel since 2026-12-28, the Updates cards since
+// 2026-12-29), so in Focused the two match again.
 @mixin ch-light-card-surface {
   @include ch-chip;
   background:

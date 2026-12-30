@@ -3975,13 +3975,9 @@ $ch-focused-extras-hero-edge:   color-mix(in oklch, $ch-focused-extras-hero-base
 // later nudge downward would have failed. At #88909F they read 5.58 and 5.32.
 $ch-focused-panel-start:   #A8AEB9;
 $ch-focused-panel-end:     #969EAC;
-// THE LIGHT PANEL (requested 2026-10-10: the Updates cards and then the Boards panel, "lighter,
-// with less of a gradient effect"). Paler steel with the two stops close together, so the ramp
-// barely reads. The pair above stays for the communicator cards (`.ch-comm`, flat
-// $ch-focused-panel-end by its own request). Every ink drawn on this panel is near-black
-// ($ch-focused-ink-on-tint) or the dark link indigo, so a paler ground only raises contrast.
-$ch-focused-light-panel-start: #DCE0E7;
-$ch-focused-light-panel-end:   #CED4DD;
+// The light panel's pair (#DCE0E7 -> #CED4DD, requested 2026-10-10 for the Updates cards and the
+// Boards panel) was removed on 2026-12-29: all three surfaces that wore it now take
+// `ch-focused-glass-panel`.
 
 // Ink for the mid-tone tinted surfaces. Measured on the gradient ENDS, which are the darker
 // stop and therefore the worst case for a dark ink: label and sub 4.61-6.92, cue at 0.70
@@ -4241,19 +4237,12 @@ $ch-focused-hero-more-ink: #E5E5E5;
   );
 }
 
-// The light twin: the two Updates cards (see the tokens above). The Boards panel used it
-// until 2026-12-28 and now takes `ch-focused-glass-panel` below.
-@mixin ch-focused-light-panel($hover: true) {
-  @include ch-focused-glass-tile(
-    linear-gradient(155deg, $ch-focused-light-panel-start 0%, $ch-focused-light-panel-end 100%),
-    $hover: $hover
-  );
-}
-
 // THE GLASS PANEL (requested 2026-12-28): the communicator cards and the Boards panel, after a
-// glassmorphism reference. Translucent cool-white layers let the page gradient through, a
-// white rim and top highlight give the edge, and a soft drop shadow keeps the panel apart
-// from the pale page. One mixin so the two cannot drift; retune it here.
+// glassmorphism reference, and the Updates cards from 2026-12-29 so the tabs match.
+// It replaced the light panel (`ch-focused-light-panel`), which had no callers left.
+// Translucent cool-white layers let the page gradient through, a white rim and top highlight
+// give the edge, and a soft drop shadow keeps the panel apart from the pale page. One mixin so
+// the three cannot drift; retune it here.
 //
 // NOT built on `ch-focused-glass-tile`: that mixin paints a mid-tone material, and its
 // border, shadow and hover all assume one. This owns the whole surface instead.
@@ -5162,7 +5151,8 @@ body.ll-layout-focused {
   }
 
   // ---------------------------------------------------------------------------
-  // THE UPDATES TAB — the same surface as the boards container (requested 2026-09-14)
+  // THE UPDATES TAB — the same surface as the boards container (requested 2026-09-14; glass
+  // since 2026-12-29)
   // ---------------------------------------------------------------------------
   // `--list` (Notifications, Recent Sessions) and `--install` (Try the App) are the only
   // two cards in that panel and appear nowhere else in classic-view.hbs, so naming the two
@@ -5182,9 +5172,11 @@ body.ll-layout-focused {
 
   .ch-card--list,
   .ch-card--install {
-    // LIGHTER, LESS GRADIENT (requested 2026-10-10, twice: "a bit lighter", then "still a bit too
-    // dark"). The light panel the Boards container also wears, so the two stay one material.
-    @include ch-focused-light-panel($hover: false);
+    // THE GLASS THE BOARDS CONTAINER WEARS (requested 2026-12-29), so the Updates and Boards tabs
+    // are one material again. It replaced the light panel ("a bit lighter", "still a bit too
+    // dark", 2026-10-10), which this glass is lighter than. No hover: the pointer passes
+    // through these cards to the links inside, as it does on the Boards panel.
+    @include ch-focused-glass-panel($hover: false);
 
     // The shared gloss is suppressed so this ground is EXACTLY the boards container's. The
     // mixin already lays a specular and a raking band; `.ch-card::before` adds a third white
