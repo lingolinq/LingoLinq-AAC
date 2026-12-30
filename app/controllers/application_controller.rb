@@ -1,6 +1,7 @@
 class ApplicationController < ActionController::Base
   # API-style auth endpoints (token, saml, oauth) are called via AJAX without CSRF token
   protect_from_forgery with: :null_session
+  before_action :keep_out_of_search
   before_action :set_host
   before_action :check_api_token
   before_action :replace_helper_params
@@ -26,6 +27,16 @@ class ApplicationController < ActionController::Base
     yield
   ensure
     Worker.clear_request_thread_caches
+  end
+
+  # Search engines list nothing by default; lib/search_listing.rb names the exceptions.
+  def keep_out_of_search
+    response.headers['X-Robots-Tag'] = 'noindex'
+  end
+
+  # Dev and Staging stay out of search entirely.
+  def allow_search_listing
+    response.headers.delete('X-Robots-Tag') unless helpers.environment_tab_label
   end
 
   def set_host

@@ -65,7 +65,7 @@ export default Component.extend({
     return !!this.get('sync_notice.status') && !this.get('hidden');
   }),
 
-  progress_line: computed('persistence.sync_progress.{visited,errored,total}', function() {
+  progress_line: computed('persistence.sync_progress.{visited,errored,total,pre_visited}', function() {
     return sync_progress_line(this.get('persistence.sync_progress'));
   }),
 

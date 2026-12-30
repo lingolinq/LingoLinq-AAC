@@ -8,7 +8,7 @@ class Api::SoundsController < ApplicationController
     return unless allowed?(user, 'supervise')
     # TODO: sharding
     sounds = ButtonSound.where(:user_id => user.id).order('id DESC')
-    render json: JsonApi::Sound.paginate(params, sounds)
+    render json: JsonApi::Sound.paginate(params, sounds, :transcription_blocked => !!ButtonSound.transcription_block(user))
   end
   
   def create
@@ -56,7 +56,11 @@ class Api::SoundsController < ApplicationController
     sound = ButtonSound.find_by_path(params['id'])
     return unless exists?(sound, params['id'])
     return unless allowed?(sound, 'view')
-    render json: JsonApi::Sound.as_json(sound, :wrapper => true, :permissions => @api_user).to_json
+    # Anyone may view a sound by id; only someone who can supervise its owner learns that the
+    # owner's account blocks transcription (the same permission index requires).
+    owner = sound.user
+    blocked = !!(owner && owner.allows?(@api_user, 'supervise', api_permission_scopes) && ButtonSound.transcription_block(owner))
+    render json: JsonApi::Sound.as_json(sound, :wrapper => true, :permissions => @api_user, :transcription_blocked => blocked).to_json
   end
   
   def update

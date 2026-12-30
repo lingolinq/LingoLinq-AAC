@@ -13,7 +13,15 @@ module JsonApi::Sound
     ['pending', 'content_type', 'duration', 'name', 'transcription', 'tags'].each do |key|
       json[key] = sound.settings[key]
     end
-    json['untranscribable'] = true if sound.settings['transcription_uncertain']
+    # No transcript is coming, so the page stops polling. The cause is never sent.
+    outcome = sound.transcription_outcome(args[:transcription_blocked])
+    json['untranscribable'] = true if outcome
+    json['transcription_skipped'] = true if outcome == :skipped
+    if args.key?(:transcription_blocked)
+      # The recordings page asked: say false too, since the browser keeps an old value when a key is missing.
+      json['untranscribable'] ||= false
+      json['transcription_skipped'] ||= false
+    end
     json['name'] ||= 'Sound'
     json['protected'] = !!sound.protected?
     json['license'] = OBF::Utils.parse_license(sound.settings['license'])

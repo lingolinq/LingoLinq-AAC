@@ -1960,7 +1960,7 @@ AuthenticatedView.reopen({
   }),
   // How the running sync is doing (item 8): Basic's home card shares this line (classic-view extends this
   // component); the Modern page shows the sync in the app-wide drawer instead (components/sync-progress-drawer).
-  sync_progress_line: computed('persistence.sync_progress.{visited,errored,total}', function() {
+  sync_progress_line: computed('persistence.sync_progress.{visited,errored,total,pre_visited}', function() {
     return sync_progress_line(this.get('persistence.sync_progress'));
   })
 });

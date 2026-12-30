@@ -1820,6 +1820,17 @@ var UserIndexController = Controller.extend({
         });
       }
     },
+    // #1640: lets the account sign in again from networks locked out by wrong passwords (users#unlock_sign_in).
+    unlock_sign_in: function() {
+      var _this = this;
+      _this.set('unlock_sign_in_state', {loading: true});
+      this.persistence.ajax('/api/v1/users/' + this.get('model.user_name') + '/unlock_sign_in', {type: 'POST'}).then(function() {
+        _this.set('unlock_sign_in_state', null);
+        _this.set('model.sign_in_locked', false);
+      }, function() {
+        _this.set('unlock_sign_in_state', {error: true});
+      });
+    },
     reset_password: function(confirm) {
       if(confirm === undefined) {
         this.set('password', {});
