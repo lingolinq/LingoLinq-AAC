@@ -1,3 +1,5 @@
+require_relative '../../lib/import_guard'
+
 class Progress < ApplicationRecord
   include GlobalId
   include SecureSerialize
@@ -247,7 +249,10 @@ class Progress < ApplicationRecord
     end
     begin
       Progress.as_percent(0, 1.0) do
-        res = obj.send(progress.settings['method'], *progress.settings['arguments'])
+        run = -> { obj.send(progress.settings['method'], *progress.settings['arguments']) }
+        # Imports run under memory and time ceilings in a Resque job child (lib/import_guard.rb).
+        guard = ImportGuard.armed? && ImportGuard.guarded?(progress.settings['class'], progress.settings['method'])
+        res = guard ? ImportGuard.watch(progress.id, &run) : run.call
         progress.settings['result'] = res
         progress.finish!
       end
