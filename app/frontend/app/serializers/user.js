@@ -90,6 +90,8 @@ export default ApplicationSerializer.extend({
     // Include the command only on the save that requested it (including a queued save).
     if (snapshot.adapterOptions && snapshot.adapterOptions.supervisor_key) {
       json.supervisor_key = snapshot.adapterOptions.supervisor_key;
+      // Only the offline copy can carry an unsent command into another edit.
+      if (options && options.localCopy) { json.supervisor_command_queued = true; }
     }
     // The keys a save changed, from `save({adapterOptions: {preference_keys}})` (utils/preference_save.js).
     // Per save: adapterOptions belong to this snapshot only, so the list never reaches a later save.

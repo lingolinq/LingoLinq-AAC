@@ -1,4 +1,5 @@
 import RSVP from 'rsvp';
+import { same_person } from './backend_user_id';
 
 /* SAVE ONE SMALL PREFERENCE CHANGE WITHOUT WRITING BACK THE REST (Scot's review of #1141, 2026-10-15;
    issue #1134). `user.save()` sends the whole record, so a device holding an old copy of the account
@@ -62,7 +63,9 @@ export function replay_save_options(object) {
 // A lookup that fails keeps the replay whole, as before this change.
 export function keep_queued_keys(modelName, record) {
   var raw = record && record[modelName];
-  if (modelName !== 'user' || !raw || !Array.isArray(raw.preference_keys)) { return RSVP.resolve(); }
+  if (modelName !== 'user' || !raw) { return RSVP.resolve(); }
+  var listed = Array.isArray(raw.preference_keys);
+  if (!listed && raw.supervisor_key) { return RSVP.resolve(); }
   var storage = window.lingoLinqExtras && window.lingoLinqExtras.storage;
   var waiting = (storage && raw.id) ? RSVP.resolve(storage.find_all('user', [raw.id])).then(function(list) {
     var item = (list || [])[0];
@@ -72,6 +75,16 @@ export function keep_queued_keys(modelName, record) {
     return { failed: true };
   }) : RSVP.resolve({ failed: true });
   return waiting.then(function(res) {
+    // Both listed and whole saves replace the offline row. Carry forward only an
+    // unsent command for this account. Older clients also stored spent commands,
+    // and two users of the same device can each have a row keyed 'self'.
+    var previous = res.existing && (res.existing.user || res.existing);
+    if (!raw.supervisor_key && previous && previous.changed && previous.supervisor_command_queued &&
+        previous.supervisor_key && same_person(raw, previous)) {
+      raw.supervisor_key = previous.supervisor_key;
+      raw.supervisor_command_queued = true;
+    }
+    if (!listed) { return; }
     var keys = res.failed ? null : queued_preference_keys(res.existing, raw.preference_keys);
     if (keys) { raw.preference_keys = keys; } else { delete raw.preference_keys; }
   });
