@@ -119,3 +119,8 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   `:has(> .ch-rail__item:nth-child(4))`, makes them two by two instead of three and one. Measured
   in Gentle and Focused at 320-440: one row at 414 and up, 2x2 at 400 and below. Without `:has()`
   or container queries (iOS 15 and older) the row just wraps.
+- Glass (2026-12-29, requested: "make them glassmorphic"): each section is a translucent
+  denim-to-verdigris wash (the menu trigger's hues), a frosted white rim, a lit top edge, a soft
+  shadow and `backdrop-filter` blur, under the existing `.ch-row::before` gloss; the open one is
+  the same wash more deeply tinted, with the underline. Ink stays $la-navy. Seen in Gentle and
+  Focused at 320, 390 and 440.

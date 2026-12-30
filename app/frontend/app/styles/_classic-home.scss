@@ -407,11 +407,27 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   flex: 1 1 auto;
 }
 
+// GLASS, NOT BLANK (2026-12-29, requested: "they need to have more style to them, a visual
+// dimension to them instead of just blank -> make them glassmorphic"). The plain `.ch-row` white
+// read as flat on the menu's near-white panel. A translucent wash of the identity trigger's two
+// hues (denim to verdigris, as `.ch-rail__menu-trigger` above them), a frosted white rim, a lit
+// top edge and a soft drop shadow; the existing `.ch-row::before` gloss sits over the top half.
+// `backdrop-filter` blurs whatever is behind each pill. The ink stays $la-navy, well over 4.5:1
+// on a wash this light.
 .ch-rail__sections .ch-row {
   justify-content: center;
   min-height: 44px;
   padding: 6px;
   text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.16) 0%, rgba($brand-verdigris, 0.12) 100%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  box-shadow:
+    0 4px 12px rgba($brand-blue-black, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba($brand-dusty-denim, 0.12);
+  color: $la-navy;
 }
 
 // FOUR SECTIONS THAT DO NOT FIT ONE ROW GO TWO BY TWO, rather than three and one with the last
@@ -429,8 +445,13 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 // sections stand in for), and the bolder weight the account and org rails use for their current
 // page (`.ch-rail--account .ch-row.is-active` further down). Was a 4px left edge while the
 // sections were stacked rows.
+// The open one is the same glass more deeply tinted, so it reads as pressed in, with the underline.
 .ch-rail__sections .ch-row.is-active {
-  box-shadow: inset 0 -3px 0 $brand-verdigris;
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.30) 0%, rgba($brand-verdigris, 0.26) 100%);
+  box-shadow:
+    inset 0 -3px 0 $brand-verdigris,
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 6px rgba($brand-blue-black, 0.08);
 
   .ch-row__title { font-weight: 700; }
 }
