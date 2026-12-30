@@ -95,7 +95,7 @@ fallback, and test several loads together through the real adapter.
   instead turns 5 red, "a load by key does not wait for the build" among them.
 - `button_sets_controller_spec.rb`: a set for a user name starting with `i` (red before), and a new copy's missing set built
   when asked by key (green before too: it pins the server behaviour the app now relies on).
-- Related runs on the final code, after merging `develop`: buttonset 59 (4 skipped), prediction 129 (4 existing todo),
+- Related runs on the final code, after merging `develop`: buttonset 60 (4 skipped), prediction 129 (4 existing todo),
   suggestion 49, persistence 452 (9 skipped), no failures.
   RSpec, button set, starter board and controller files: 131 examples, 0 failures.
 - Not run: the full Ember suite (CI does), and a real browser sync on a new account (the dev check below).
