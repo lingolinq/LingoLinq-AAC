@@ -50,6 +50,19 @@ describe('progress_tracker', function() {
       waitsFor(function() { return called; });
       runs();
     });
+    // [option, status, whether it keeps trying]; the rejection is the shape the app's $.ajax gives (utils/extras.js)
+    [[undefined, 0, false], [150, 0, true], [150, 503, true], [150, 404, false]].forEach(function(row) {
+      it("status " + row[1] + " with give_up_after " + row[0] + (row[2] ? " keeps trying for that long" : " stops after 7 misses"), function() {
+        var calls = 0, last = null, started = Date.now(), took = null;
+        stub(persistence, 'ajax', function() { calls++; return RSVP.reject({fakeXHR: {status: row[1]}, message: 'error', result: ''}); });
+        progress_tracker.track({status_url: "/status"}, function(data) { last = data; took = Date.now() - started; }, {give_up_after: row[0]});
+        waitsFor(function() { return last; });
+        runs(function() {
+          expect(last.sub_status).toEqual('server_unresponsive');
+          expect(row[2] ? (calls > 7 && took >= 145) : calls === 7).toEqual(true);
+        });
+      });
+    });
     it("should try more than once on a failed attempt", function() {
       var calls = [], statuses = [];
       stub(persistence, 'ajax', function(url, opts) {

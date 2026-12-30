@@ -75,7 +75,7 @@ var progress_tracker = EmberObject.extend({
     opts.error_wait = opts.error_wait || progress_tracker.error_wait;
     error_count = error_count || 0;
     var _this = this;
-    this.persistence.ajax(url, {type: 'GET'}).then(function(data) {
+    this.persistence.ajax(url, {type: 'GET'}).then(function(data) { opts.first_miss = null;
       try {
         var prog = data && data.progress;
         if(!prog) {
@@ -103,7 +103,11 @@ var progress_tracker = EmberObject.extend({
 //         status: (started|pending|finished|errored)
 //       }
     }, function(err) {
-      if(error_count > 5) {
+      // opts.give_up_after: keep trying for this many ms after the first miss. A refusal (4xx) does not get the extra time.
+      var status = err && err.fakeXHR && err.fakeXHR.status; // the app's $.ajax rejects with this shape (utils/extras.js)
+      opts.first_miss = opts.first_miss || Date.now();
+      var keep_trying = !(status >= 400 && status < 500) && Date.now() - opts.first_miss < (opts.give_up_after || 0);
+      if(error_count > 5 && !keep_trying) {
         status_callback({
           status: 'errored',
           sub_status: 'server_unresponsive'
