@@ -397,7 +397,8 @@ describe Api::SoundsController, :type => :controller do
 
     describe "for someone else" do
       # the signed-in person's own upload, so only the person named can be what is refused
-      let(:url) { "https://#{ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'}.s3.amazonaws.com/imports/sounds/#{@user.global_id}/upload-abc123.zip" }
+      let(:uploads) { "https://#{ENV['UPLOADS_S3_BUCKET'] || 'lingolinq-dev-uploads'}.s3.amazonaws.com/" }
+      let(:url) { "#{uploads}imports/sounds/#{@user.global_id}/upload-abc123.zip" }
       let(:communicator) { User.create }
 
       def link(edit)
@@ -409,6 +410,8 @@ describe Api::SoundsController, :type => :controller do
       it "should carry the person from the first request to the import job" do
         token_user
         link(true)
+        # spec_helper's stand-in form points at example.com, which the second request refuses
+        allow(Uploader).to receive(:remote_upload_params).and_return(upload_url: uploads, upload_params: {})
         post :import, params: {:user_id => communicator.global_id}
         expect(response).to be_successful
         remote = JSON.parse(response.body)['remote_upload']
