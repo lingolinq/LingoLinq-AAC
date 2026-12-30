@@ -66,6 +66,16 @@ export default AuthenticatedView.extend({
        the same action the tab strip sends. */
     this.selectSection = function(id) {
       self.send('set_index_nav', id);
+      /* FOCUS BACK ON THE MENU'S TRIGGER (review 2026-12-29). ClassicRailDropdown closes on the
+         choice, which hides the chosen button, so focus would fall to <body> and a keyboard or
+         switch user would start again from the top of the page. The section menu this replaced
+         (components/dashboard/section-menu, removed 2026-12-29) did the same. A section is a choice
+         on this page, unlike the rail's other rows, which navigate away. Only while the trigger is
+         shown (900px and below), which is where the sections are. */
+      var trigger = document.querySelector('.ch-page .ch-rail__menu-trigger');
+      if (trigger && trigger.offsetParent && typeof trigger.focus === 'function') {
+        try { trigger.focus(); } catch (e) { /* not focusable */ }
+      }
     };
     this.ctrlAction = function(actionName) {
       var bound = Array.prototype.slice.call(arguments, 1);

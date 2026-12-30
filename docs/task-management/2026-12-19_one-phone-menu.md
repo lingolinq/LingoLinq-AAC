@@ -168,3 +168,43 @@ Community / Recent `.ch-subtab` buttons, every width).
   (white label 4.58:1; any white sheen would drop it under 4.5), with a lit edge and deeper shadow,
   and no gloss. Edge was navy 0.16, now slate 0.9.
 - Checked in WebKit at 440 in Gentle and Focused: all four 44px tall, no page errors.
+
+## Review (2026-12-29)
+
+Senior-dev pass (`/review-pr`, REVIEWED=range origin/develop (4ba1f103) ... b7ec427d) and two local
+red-team slices (Modern, Basic). No Critical or High. Each finding was checked before acting.
+
+Fixed:
+- Choosing a section dropped keyboard focus to `<body>` (the chosen button hides as the menu
+  closes; the removed SectionMenu returned focus to its toggle). `selectSection` now focuses
+  `.ch-rail__menu-trigger`; the 390px e2e case asserts it.
+- On hover and keyboard focus the section buttons lost their glass and the open one its underline:
+  `.ch-rail button.ch-row:hover, :focus-visible` (0,3,1, `_focused-view.scss`, both layouts) beat
+  them. That rule now skips `.ch-row--section`, inside `:where()` so its weight is unchanged for
+  every other row.
+- In the merged Modern menu on Boards, Extras, Updates and Caseload, the Home Page row was lit and
+  `aria-current="page"` (`activeRow` is 'home' across the home section) beside the menu's own lit
+  option. In the phone menu the row is never marked; it is only the way home.
+- "Account menu" was read twice (an exposed list item and the group's label) while "Main menu" was
+  hidden. Both headings are now `aria-hidden`; the group still takes its name from the heading.
+- `.ch-subtab`'s gloss painted over the bare-text label. `isolation: isolate` plus `z-index: -1`
+  puts it behind the text.
+- The Gentle selected filter differed from the rest by tint alone (about 1.2:1): it now has the
+  sections' verdigris underline and a 700 weight.
+- `backdrop-filter` dropped from the section and filter buttons: nothing visible behind them to
+  blur, and a GPU cost on old devices. A comment claiming the sections carry a gloss corrected
+  (the rail turns `.ch-row::before` off).
+- Tests: `tests/integration/register-element-test.js` (insert, removal, replacement; falsified by
+  removing the modifier's teardown call, which fails the removal test). The 800px e2e case now
+  asserts the section rows exist before asserting they are hidden, so it fails on develop.
+
+Refuted:
+- "Rows move into a pill dropdown that CSS hides at 375px": `.md-pillnav-dropdown--primary`
+  (two classes, `!important`) outranks the one-class hides at 375 and 550.
+- "The rail's click and Escape handlers read a missing `#acct_rail_nav`": both return on
+  `menuOpen` first and null-check the element.
+
+Not changed:
+- Focus after an account row in the merged menu navigates away and re-renders; roughly the same
+  as develop (PLAUSIBLE, pre-existing class).
+- No e2e case yet for the Modern merged menu at 390/800px (follow-up).

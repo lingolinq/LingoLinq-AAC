@@ -31,7 +31,7 @@
         <ul class="ch-rail__list" aria-labelledby="ch_rail_sections_label">
           {{#each this.sectionMenuItems as |item|}}
             <li class="ch-rail__item">
-              <button type="button" class="ch-row ch-row--minor {{if (is-equal item.id this.currentTab) "is-active"}}" aria-current={{if (is-equal item.id this.currentTab) "page"}} {{on "click" (fn this.selectSection item.id)}}>
+              <button type="button" class="ch-row ch-row--minor ch-row--section {{if (is-equal item.id this.currentTab) "is-active"}}" aria-current={{if (is-equal item.id this.currentTab) "page"}} {{on "click" (fn this.selectSection item.id)}}>
                 <span class="ch-row__body">
                   <span class="ch-row__title">{{item.label}}</span>
                 </span>

@@ -420,9 +420,10 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 // dimension to them instead of just blank -> make them glassmorphic"). The plain `.ch-row` white
 // read as flat on the menu's near-white panel. A translucent wash of the identity trigger's two
 // hues (denim to verdigris, as `.ch-rail__menu-trigger` above them), a slate rim, a lit
-// top edge and a soft drop shadow; the existing `.ch-row::before` gloss sits over the top half.
-// `backdrop-filter` blurs whatever is behind each pill. The ink stays $la-navy, well over 4.5:1
-// on a wash this light.
+// top edge and a soft drop shadow. No gloss: `.ch-rail .ch-row::before` is off in the rail
+// (_focused-view.scss, both layouts). No `backdrop-filter` either (review 2026-12-29): over the
+// menu's near-opaque panel it blurred nothing visible, and it costs GPU time on old devices. The
+// ink stays $la-navy, well over 4.5:1 on a wash this light.
 .ch-rail__sections .ch-row {
   justify-content: center;
   min-height: 44px;
@@ -437,8 +438,6 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   // pixels. The glass stays in the wash, the lit inner top edge and the gloss.
   border: 0.75px solid rgba($brand-slate-blue, 0.9);
   background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%);
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
   box-shadow:
     0 4px 12px rgba($brand-blue-black, 0.10),
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
@@ -2164,7 +2163,12 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
 // and the same glass as the phone menu's section buttons (`.ch-rail__sections .ch-row`): a light
 // denim-to-verdigris wash, a slate rim (0.75px at 0.9, 4.31:1 against a near-white ground), a lit
 // inner top edge, a gloss over the top half and a soft shadow. Focused lays the same wash over its
-// own opaque fills (_focused-view.scss).
+// own opaque fills (_focused-view.scss). No `backdrop-filter` (review 2026-12-29): over these fills
+// it blurred nothing visible and costs GPU time on old devices.
+// THE GLOSS SITS BEHIND THE LABEL: the label is a bare text node, and an absolutely placed
+// `::before` paints over in-flow text, lightening the top of the letters. `isolation: isolate`
+// gives the button its own stacking context, so `z-index: -1` puts the gloss above the button's
+// background and below its text.
 .ch-subtab {
   // Same 44px floor as `.ch-tab` above — 6px padding plus a 1px border computed to ~34px.
   // `inline-flex` + centring so the taller box does not leave the label top-aligned.
@@ -2176,9 +2180,8 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
   padding: 6px 14px;
   border: 0.75px solid rgba($brand-slate-blue, 0.9);
   border-radius: 12px;
+  isolation: isolate;
   background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%), rgba(255, 255, 255, 0.8);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
   box-shadow:
     0 3px 10px rgba($brand-blue-black, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
@@ -2189,7 +2192,10 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 
-  &::before { @include ch-gloss(0.55); }
+  &::before {
+    @include ch-gloss(0.55);
+    z-index: -1;
+  }
 }
 
 .ch-subtab:hover {
@@ -2197,10 +2203,18 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
   color: $la-navy;
 }
 
+// The selected filter is marked by more than a deeper tint (review 2026-12-29: with every button now
+// tinted, tint alone set it apart by about 1.2:1): the sections' verdigris underline and a bolder
+// label, as in the phone menu (`.ch-rail__sections .ch-row.is-active`).
 .ch-subtab.is-active {
   background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.34) 0%, rgba($brand-verdigris, 0.28) 100%), #fff;
   border-color: rgba($brand-dusty-denim-aa, 0.72);
+  box-shadow:
+    inset 0 -3px 0 $brand-verdigris,
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba($brand-blue-black, 0.08);
   color: $la-navy;
+  font-weight: 700;
 }
 
 // -----------------------------------------------------------------------------

@@ -9,9 +9,13 @@
        "Dashboard" option already marks the home page, so a lit Home Page row under it named the
        same place twice. Only on the home page itself (`onHomePage`, account-rail.js): on Boards or
        Extras the row stays, as the way home. `@inPillNav` is set only by account-rail.hbs's
-       phone-menu call; the rail on wider screens keeps the row, lit, as its "you are here". --}}
+       phone-menu call; the rail on wider screens keeps the row, lit, as its "you are here".
+       NEVER LIT IN THE PHONE MENU (review 2026-12-29): `activeRow` is 'home' on every page of the
+       home section, so on Boards the menu lit Boards and Home Page both and told a screen reader
+       "Home Page, current page". The menu's own option marks where you are; here the row is only
+       the way home. --}}
   {{#unless (and @inPillNav @rail.onHomePage)}}
-  <LinkTo @route="index" class="md-acct-rail__row md-acct-rail__row--home {{if (is_equal @rail.activeRow "home") "is-active"}}" aria-current={{if (is_equal @rail.activeRow "home") "page"}}>
+  <LinkTo @route="index" class="md-acct-rail__row md-acct-rail__row--home {{if (and (not @inPillNav) (is_equal @rail.activeRow "home")) "is-active"}}" aria-current={{if (and (not @inPillNav) (is_equal @rail.activeRow "home")) "page"}}>
   <span class="md-acct-rail__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5" stroke="#4C86D8"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" stroke="#46505F"/></svg></span>
   <span class="md-acct-rail__label">{{t "Home Page" key="home_page"}}</span>
   </LinkTo>

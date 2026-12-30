@@ -8,7 +8,10 @@
      active-row reading stay this component's, so the two menus cannot drift apart. --}}
 {{#if this.pillNavSlot}}
   {{#in-element this.pillNavSlot insertBefore=null}}
-    <li class="md-pillnav-dropdown__heading md-pillnav-dropdown__heading--account" id="pillnav_account_heading">{{this.menuName}}</li>
+    {{!-- `aria-hidden`, as the menu's "Main menu" heading is (user-pill-nav.hbs), so a screen reader
+         hears the section's name once, from the group's `aria-labelledby` below (a hidden element
+         still names what it labels), not again as a list item (review 2026-12-29). --}}
+    <li class="md-pillnav-dropdown__heading md-pillnav-dropdown__heading--account" id="pillnav_account_heading" aria-hidden="true">{{this.menuName}}</li>
     <li class="md-pillnav-dropdown__section">
       <div class="md-pillnav-dropdown__account-rows" role="group" aria-labelledby="pillnav_account_heading">
         <AccountRailRows @rail={{this}} @inPillNav={{true}} />

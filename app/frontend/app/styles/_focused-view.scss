@@ -4853,8 +4853,14 @@ $ch-focused-identity-end:   #88B3AD;   // #82B9B2 -> -15% -> #86B5AF -> -10%; wa
   // would have left an 0.08 step that is not perceptible. 0.52 keeps roughly the same delta
   // the pair had before the resting veil was raised.
   // The edge IS the other half of the signal: resting is transparent, so hover paints one in.
+  //
+  // NOT THE HOME PAGE MENU'S SECTION BUTTONS (`.ch-row--section`, 2026-12-29 review): they are glass
+  // with a selected underline (`.ch-rail__sections .ch-row`, _classic-home.scss), and at (0,3,1) this
+  // rule replaced both with the veil on hover and on keyboard focus, so the open section lost its
+  // marker. They keep the shared `.ch-row` hover lift instead. In `:where()`, so the rule keeps
+  // its (0,3,1) for every other row.
   a.ch-row:hover, a.ch-row:focus-visible,
-  button.ch-row:hover, button.ch-row:focus-visible {
+  button.ch-row:where(:not(.ch-row--section)):hover, button.ch-row:where(:not(.ch-row--section)):focus-visible {
     background: rgba(255, 255, 255, 0.52);
     // Both edge and shadow step UP from the resting pair rather than being switched off —
     // the resting row now carries its own silver hairline and ambient shadow, so removing

@@ -205,6 +205,8 @@ test.describe('Basic view', () => {
     await expect(rail(page).locator('.ch-rail__sections button.ch-row.is-active')).toHaveText(openTab);
     await boards.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    // Focus back on the trigger, not dropped to the page, once the chosen button is hidden.
+    await expect(trigger).toBeFocused();
     await expect(page.locator('.ch-tabs [role="tab"][aria-selected="true"]')).toHaveText(/boards/i, SLOW);
   });
 
@@ -213,6 +215,8 @@ test.describe('Basic view', () => {
     await openBasic(page);
     await page.goto('/');
     await expect(page.locator('.ch-tabs')).toBeVisible(SLOW);
+    // Present but not shown: toBeHidden alone would also pass where the rows do not exist at all.
+    await expect(rail(page).locator('.ch-rail__sections')).toHaveCount(1);
     await expect(rail(page).locator('.ch-rail__sections')).toBeHidden();
   });
 
