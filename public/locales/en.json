@@ -1149,7 +1149,7 @@
   "retire_goal": "Retire Goal",
   "delete_goal": "Delete Goal",
   "badge_details_level": "Badge details, level %{level}",
-  "rename_named_item": "Rename %{name}",
+  "rename": "Rename",
   "created_lower": "created",
   "no_transcription": "no transcription",
   "board_detail_go_back": "Go back to previous board",

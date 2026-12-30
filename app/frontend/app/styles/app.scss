@@ -23277,6 +23277,21 @@ header:has(#nav_header) .ll-header-settings-btn:focus,
   overflow-y: auto;
   font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
 
+  /* The wrapper fills the screen, so the global focus ring around it is off screen. This one is drawn inside, on a
+     layer of its own because the page's content would cover an outline. */
+  #within_ember &:focus-visible {
+    border-radius: 0;
+
+    &::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      border: 3px solid $la-navy;
+      pointer-events: none;
+    }
+  }
+
   .app-shell {
     font-family: 'Lexend', 'Nunito Sans', system-ui, sans-serif;
     display: block;
@@ -60199,6 +60214,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   #inner_header:has(#nav_header) .nav-header__board-bar .btn-default,
   #inner_header:has(#nav_header) .nav-header__board-bar .board-view-modern-btn {
     @include control-glass;
+  }
+  /* control-glass sets a box-shadow that hides the focus ring, so the account button's ring is set here too. */
+  #inner_header:has(#speak) #identity #identity_button.btn:focus-visible {
+    box-shadow: 0 0 0 2px $brand-charcoal-dark, 0 0 0 5px rgba(255, 255, 255, 0.85) !important;
   }
 
   /* SUPPORT: a LIGHT, ROUND button with a DARK icon (2026-10-12, requested: "on basic view board-alt,

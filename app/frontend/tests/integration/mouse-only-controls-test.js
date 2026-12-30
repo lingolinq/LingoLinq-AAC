@@ -110,9 +110,9 @@ QUnit.module('Integration | mouse-only controls work from the keyboard', functio
   });
 
   QUnit.test('renaming a device', async function(assert) {
-    await this.draw('device-settings', { model: { devices: [{ id: '1_1', name: 'iPad' }] } });
+    await this.draw('device-settings', { model: { devices: [{ id: '1_1', name: 'Sam\'s iPad' }] } });
     await this.check_keys('.la-devices-item__name', ['rename_device', '1_1']);
-    assert.dom('.la-devices-item__name').hasAttribute('aria-label', 'Rename iPad');
+    assert.dom('.la-devices-item__name').hasAttribute('aria-label', 'Rename, Sam\'s iPad');
   });
 
   QUnit.test('a suggested icon, in board details and in the icon picker', async function(assert) {

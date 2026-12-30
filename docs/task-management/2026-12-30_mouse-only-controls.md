@@ -20,6 +20,7 @@ account menu button shows when it has focus (WCAG 2.1 AA 2.1.1, 2.4.7). No chang
   `box-shadow: none !important` with three ids, so it beats the global ring (one id). The ring is now set inside that
   same rule, and inside the dark, midday and Speak Mode versions of it, which are more specific again. Dark headers get
   the white ring already used on other dark surfaces.
+- The Features page fills the screen, so the global ring around it was off screen. Its ring is drawn inside the edges.
 
 ## Choices
 
@@ -31,3 +32,9 @@ account menu button shows when it has focus (WCAG 2.1 AA 2.1.1, 2.4.7). No chang
 
 - `tests/integration/mouse-only-controls-test.js` draws the real templates: 12 of 12 fail on develop 3b38c92, 12 of 12
   pass with the change.
+- Seen in Chromium: the account button's ring in the light theme, the ring on the Features page, and the Basic view's
+  Speak Mode ring on a stand-in header drawn with the app's own styles. Not seen: the dark and midday themes, and a real screen reader.
+
+## Not covered (seen on the way)
+
+- The signed-out "Sign In" button in the header hides its focus ring in the same way.
