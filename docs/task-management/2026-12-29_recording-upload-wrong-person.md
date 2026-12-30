@@ -2,7 +2,7 @@
 
 Found in the review of #1683. Branch `traci/fix/recording-upload-person` from develop 7d8e6ca0d. Made-up accounts only.
 
-## Reproduced on unmodified code (local stack, Playwright, 2026-12-30)
+## Reproduced on unmodified code (local stack, Playwright, 2026-12-29)
 
 | Steps | Saved to |
 |---|---|
@@ -65,7 +65,7 @@ Found in the review of #1683. Branch `traci/fix/recording-upload-person` from de
 - Zip request carries the person. Server: schedules for that person with `edit`; refuses `supervise` only and strangers, on
   both requests; success address carries the person; no `user_id` still means the signed-in person.
 
-## Proposal review (adversary, 2026-12-30): go, with changes
+## Proposal review (adversary, 2026-12-29): go, with changes
 
 Each point checked against the code before it was accepted.
 
@@ -88,8 +88,8 @@ Not in this PR: the recordings list does not check it is still on the same perso
 
 ## Result (2026-12-29)
 
-- Before the fix: 9 of the 11 new `sound_grabber-test.js` tests and 5 of the 6 new `sounds_controller_spec.rb` import
-  examples failed. The other 3 guard behaviour that must not change. After: 158 frontend tests (sound grabber, content
+- Before the fix: 9 of the first 11 new `sound_grabber-test.js` tests and 5 of the 6 new `sounds_controller_spec.rb` import
+  examples failed. The other 3 guard behaviour that must not change. After: 159 frontend tests (sound grabber, content
   grabbers, batch recording, recordings) and the sound controller, sound model and import guard specs pass. No existing test was changed.
 - Nine deliberate breaks (four client, five server) were each caught by a test.
 - Browser, fixed code: the edit supporter's and view-only supporter's uploads on Ann's page go to Ann; the Ben upload
@@ -100,3 +100,15 @@ Not in this PR: the recordings list does not check it is still on the same perso
 - One new string, `recordings_import_needs_edit`, needs translating.
 - Merged with develop after #1645 (import address check) landed: both rules apply, and the zip stays under the uploader's
   own id. The browser cases were run again on the merged production build.
+
+## Code review (adversary, 2026-12-29): ship with changes
+
+No path found that puts a recording in the wrong account. Taken: an import that failed after its dialog was closed said
+nothing (now it says so, and never closes another dialog; new test); the new string is in `public/locales/en.json`.
+
+Follow-ups, all there before this change and not in this PR:
+- A finished import closes whatever dialog is open (`recording_selected`, zip success), which can end an unsaved recording.
+- After "Upload failed", choosing the same file again probably does nothing, because the file input is never cleared.
+- The recordings list does not check it is still on the same person when a long list finishes loading.
+
+A view-only supporter cannot remove a recording they uploaded for someone, because delete needs `edit`.

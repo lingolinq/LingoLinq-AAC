@@ -2917,9 +2917,11 @@ var soundGrabber = EmberObject.extend({
     return (owner && owner.user_id) ? {user_id: owner.user_id} : {};
   },
   recordings_import_failed: function(progressor) {
-    // An import that ran and failed is already reported in the dialog (importing-recordings.hbs).
-    if(progressor.get('status.errored')) { return; }
-    if(modal.is_open('importing-recordings')) { modal.close(); }
+    // The person may have closed the import dialog and opened another: only the import's own is closed.
+    var dialog_open = modal.is_open('importing-recordings');
+    // Still open, it already shows that the import ran and failed (importing-recordings.hbs).
+    if(dialog_open && progressor.get('status.errored')) { return; }
+    if(dialog_open) { modal.close(); }
     media_failure_notice(i18n.t('upload_failed', "Upload failed"));
   },
   save_pending: function() {

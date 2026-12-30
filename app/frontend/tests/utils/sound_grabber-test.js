@@ -913,6 +913,24 @@ describe('soundGrabber', function() {
       });
     });
 
+    // The person closed the import, so its own failure text is off screen, and may have another dialog open.
+    it('should say a dismissed import failed without closing another dialog', function() {
+      var closed = 0;
+      stub(modal, 'open', function() { });
+      stub(modal, 'is_open', function(name) { return !name || name == 'batch-recording'; });
+      stub(modal, 'close', function() { closed++; });
+      stub(contentGrabbers, 'upload_for_processing', function(file, url, opts, progressor) {
+        progressor.set('status', {errored: true});
+        return RSVP.reject({error: 'processing failed'});
+      });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(closed).toEqual(0);
+        expect(messages).toEqual(['Upload failed']);
+      });
+    });
+
     it('should leave the import open when it is already showing that the import failed', function() {
       var closed = 0, handled = false;
       stub(modal, 'open', function() { });

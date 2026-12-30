@@ -4867,6 +4867,7 @@
   "loading_data": "Loading data...",
   "core_explainer": "Core words are frequently-used words that often have multiple meanings or intents. They are useful in lots of different settings, and are valuable high-frequency words for many communicators. Browse the list for any core words that might make sense for the current board.",
   "fringe_explainer": "Fringe words are specialized or specific words, like people or types of food. Communicators should have access to fringe words that represent their interests, connections, and things they are learning about. Browse the categories to find words or get ideas for words that could be added to the current board.",
+  "recordings_import_needs_edit": "You need permission to edit this person's account to import a zip file for them.",
   "recordings_explainer": "It can be useful for some communicators to record words or phrases that they will want to use more easily in the future. You can select phrases from the list of recordings to have them quickly added to the current board.",
   "requests_explainer": "Communicators and supervisors can request to have words added to their vocabulary set. This list includes all the words that have been requested for a communicator. You can select any to have them added to the current board.",
   "n_out_of_m_already_used": "%{used} out of %{total} already used",
