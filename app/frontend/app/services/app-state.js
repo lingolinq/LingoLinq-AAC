@@ -1806,15 +1806,15 @@ export default Service.extend({
         // when entering speak mode, if the user is expired,
         // or modeling-only w/o hany premium supervisees,
         // pop up a closeable notice about purchasing the app
-        // (the speak mode session will time out on its own)
+        // (it's only a reminder: closing it opens Speak Mode)
         // NOTE: For a paid supporter, it seems out of place
         // to pester them every time they enter Speak Mode
-        // w/o supervisees, so we'll just tell them when it times out instead
+        // w/o supervisees, so they don't get the notice
         var speaking_user = (this.get('speakModeUser') || this.get('currentUser'))
         var communicator_limited = speaking_user && speaking_user.get('expired');
         var supervisor_limited = this.get('currentUser.supporter_role') && this.get('currentUser.modeling_only') && !this.get('speakModeUser') && !this.session.get('modeling_session');
         if(this.get('currentUser') && !opts.reminded && (communicator_limited || supervisor_limited) && !already_speaking_as_someone_else) {
-          return modal.open('premium-required', {user_name: this.get('currentUser.user_name'), user: this.get('currentUser'), remind_to_upgrade: true, reason: (communicator_limited ? 'communicator_limited' : 'supervisor_limited'), limited_supervisor: (!communicator_limited && supervisor_limited), action: 'app_speak_mode'}).then(function() {
+          return this.after_speak_reminder(modal.open('premium-required', {user_name: this.get('currentUser.user_name'), user: this.get('currentUser'), remind_to_upgrade: true, reason: (communicator_limited ? 'communicator_limited' : 'supervisor_limited'), limited_supervisor: (!communicator_limited && supervisor_limited), action: 'app_speak_mode'}), () => {
             opts.reminded = true;
             this.toggle_mode(mode, opts);
           });
@@ -1952,7 +1952,7 @@ export default Service.extend({
     var communicator_limited = speak_mode_user && speak_mode_user.get('expired');
     var supervisor_limited = speak_mode_user && speak_mode_user.get('supporter_role') && speak_mode_user.get('modeling_only') && !this.session.get('modeling_session');
     if(speak_mode_user && !opts.reminded && (communicator_limited || supervisor_limited)) {
-      return modal.open('premium-required', {user_name: speak_mode_user.get('user_name'), user: speak_mode_user, reason: (communicator_limited ? 'communicator_limited' : 'supervisor_limited'), remind_to_upgrade: true, limited_supervisor: (!communicator_limited && supervisor_limited), action: 'app_speak_mode'}).then(function() {
+      return this.after_speak_reminder(modal.open('premium-required', {user_name: speak_mode_user.get('user_name'), user: speak_mode_user, reason: (communicator_limited ? 'communicator_limited' : 'supervisor_limited'), remind_to_upgrade: true, limited_supervisor: (!communicator_limited && supervisor_limited), action: 'app_speak_mode'}), () => {
         opts.reminded = true;
         this.home_in_speak_mode(opts);
       });
@@ -2026,7 +2026,7 @@ export default Service.extend({
       console.warn('[APP-STATE] Cannot transition to board route: router and controller not available');
     }
     // NOTE: text-direction is updated on board load, so it's ok that it's not known here
-    this.toggle_mode('speak', {force: true, override_state: preferred});
+    this.toggle_mode('speak', {force: true, override_state: preferred, reminded: true}); // any reminder was shown above
     this.set('referenced_board', preferred);
     if(speak_mode_user && speak_mode_user == this.get('sessionUser') && speak_mode_user.get('communicator_in_supporter_view')) {
       // Supporter devices for communicators should start in modeling mode
@@ -5510,6 +5510,12 @@ export default Service.extend({
     this._activityOpener = null;
     if(modal.is_open('activity-viewer')) { modal.close(); }
   }),
+  // The premium pop-up before Speak Mode is a reminder, so closing it goes on to `enter`. Its X and Okay
+  // close it with true. A link out of it closes it with nothing (global_transition), and another pop-up
+  // taking its place closes it with {replaced: true}: the person went elsewhere, so neither goes on.
+  after_speak_reminder: function(reminder, enter) {
+    return reminder.then(function(closed) { if(closed === true) { return enter(); } });
+  },
   open_visual_scene: function(id, resuming) {
     if(!this.get('speak_mode') || !this.get('feature_flags.visual_scenes') || modal.is_open()) {
       return false;

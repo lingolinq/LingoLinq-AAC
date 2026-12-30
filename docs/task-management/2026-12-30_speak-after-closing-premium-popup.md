@@ -38,3 +38,6 @@ Mutations that must turn it red: restore the old callbacks; accept any result; d
 The pop-up tells free supporters they have limited access to "this feature"
 (`components/premium-required.hbs:23,25`), which is no longer true of Speak Mode. New wording needs Scot's
 OK and 19 translations.
+
+One effect of `reminded: true`: a free supporter who jumps to a communicator's board to model for them no longer
+gets the pop-up from `toggle_mode`. `home_in_speak_mode` still shows it when that communicator is expired.
