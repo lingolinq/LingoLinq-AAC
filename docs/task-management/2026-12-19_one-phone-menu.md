@@ -150,3 +150,6 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   divider, Apple's menu separators "a horizontal line or a short gap", shadcn/Radix 1px border
   colour), Traci chose a flat hairline: 1px brand slate at 0.25 (then 0.4, "a little darker"), aligned with the section buttons,
   14px above and below. It replaces the sunken lens above.
+- Divider width, final (2026-12-29): full width of the open menu panel (`left/right: -12px`),
+  as dropdown menus do (iOS menus, shadcn/Radix menu separator); aligned-with-content is the
+  list pattern. Requested after comparing the two.

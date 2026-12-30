@@ -384,8 +384,12 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
     content: '';
     position: absolute;
     top: 0;
-    left: 0;
-    right: 0;
+    // FULL WIDTH of the menu panel, through its 12px padding (`.ch-rail__rows.is-open`): dropdown
+    // menus run their separators edge to edge (iOS menus, shadcn/Radix's menu separator); a
+    // separator lined up with the content is the list and settings-page pattern. Was aligned with
+    // the section buttons; switched on request the same day.
+    left: -12px;
+    right: -12px;
     height: 1px;
     background: rgba($brand-slate-blue, 0.4); // 0.25 at first; "a little darker" the same day
   }
