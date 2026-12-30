@@ -181,6 +181,16 @@
     </div>
   </header>
   <hr class="md-user-summary__page-divider" aria-hidden="true">
+  {{#if (and this.model.permissions.supervise this.model.sign_in_locked)}}
+    <div class='alert alert-warning'>
+      {{t "Sign-in to this account is locked on at least one network after too many wrong passwords." key="sign_in_locked_notice"}}
+      {{#if this.unlock_sign_in_state.error}}
+        {{t "Unlocking failed, please try again." key="unlock_sign_in_failed"}}
+      {{/if}}
+      <br><br>
+      <button class="btn btn-default" type="button" disabled={{this.unlock_sign_in_state.loading}} {{on "click" (this.ctrlAction "unlock_sign_in")}}>{{t "Unlock Sign-in" key="unlock_sign_in"}}</button>
+    </div>
+  {{/if}}
   {{!-- The four quick pills that sat here moved into `.md-acct-rail` above (2026-09-14) —
        same four destinations, same four keys, now in the page's one menu instead of a second
        row of their own. --}}

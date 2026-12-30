@@ -90,7 +90,8 @@ class SessionController < ApplicationController
           redirect_to "/saml/init?org_id=#{auth_org.global_id}&device_id=saml_auth&embed=1&oauth_code=#{params['code']}"
           return
         end
-        user = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'])
+        client_key = Throttling.client_key(request)
+        user = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], client_key: client_key)
         stash_coppa_sentry_user(user) if user
 
         if user && user.valet_mode?
@@ -101,7 +102,8 @@ class SessionController < ApplicationController
           if !device || !device.valid_token?(params['approve_token']) || !device.permission_scopes.include?('full')
             error = 'invalid_token'
           end
-        elsif !user || !user.valid_password?(params['password'])
+        elsif !user || !PasswordAttempts.check(user, params['password'], client_key).ok?
+          # A locked or rate-limited account gets the same answer here; the form has no other message (#1640).
           error = 'invalid_login'
         end
       end
@@ -530,7 +532,8 @@ class SessionController < ApplicationController
   def token
     set_browser_token_header
     if params['grant_type'] == 'password'
-      pending_u = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], true)
+      client_key = Throttling.client_key(request)
+      pending_u = User.find_for_login(params['username'], (@domain_overrides || {})['org_id'], params['password'], true, client_key: client_key)
       auth_org = SamlLoginPolicy.enforced_org_for(params['username'])
       if auth_org
         return render json: {auth_redirect: "#{request.protocol}#{request.host_with_port}/saml/init?org_id=#{auth_org.global_id}&device_id=#{params['device_id']}"}
@@ -542,7 +545,8 @@ class SessionController < ApplicationController
       else
         return api_error 400, { error: "Invalid client_secret for client_id", client_id: params['client_id'] }
       end
-      if u && u.valid_password?(params['password'])
+      attempt = u && PasswordAttempts.check(u, params['password'], client_key)
+      if attempt && attempt.ok?
         if u.coppa_parental_consent_revoked?
           return api_error 400, {error: 'parental consent revoked', coppa_parental_consent_revoked: true}
         end
@@ -570,6 +574,8 @@ class SessionController < ApplicationController
         Rails.logger.info("Token issued for user #{u.global_id}: keys=#{token_json.keys.join(',')}")
         # Rails 7: render json: expects a hash, not a pre-encoded string
         render json: token_json
+      elsif attempt && !attempt.wrong?
+        password_attempt_error(attempt)
       else
         old_key = nil
         begin
@@ -580,10 +586,16 @@ class SessionController < ApplicationController
         end
 
         user = old_key && old_key.record
-        if user && user.valid_password?(params['password'])
+        renamed = user && PasswordAttempts.check(user, params['password'], client_key)
+        if renamed && renamed.ok?
           api_error 400, { error: "User name was changed", user_name: user.user_name}
+        elsif renamed && !renamed.wrong?
+          password_attempt_error(renamed)
         else
-          api_error 400, { error: "Invalid authentication attempt" }
+          json = { error: "Invalid authentication attempt" }
+          # Warn on the last try before the lock (#1640).
+          json[:attempts_left] = attempt.attempts_left if attempt && attempt.attempts_left == 1
+          api_error 400, json
         end
       end
     else
@@ -937,7 +949,11 @@ class SessionController < ApplicationController
       end
     end
 
-    unless user && user.valid_password?(params['password'].to_s)
+    attempt = user && PasswordAttempts.check(user, params['password'], Throttling.client_key(request))
+    if attempt && !attempt.ok? && !attempt.wrong?
+      return password_attempt_error(attempt)
+    end
+    unless attempt && attempt.ok?
       return api_error 401, {error: 'invalid_password'}
     end
     if user.google_sso_blocked?
@@ -1077,6 +1093,16 @@ class SessionController < ApplicationController
   end
 
   protected
+
+  # A password check refused by PasswordAttempts before the password was tested (#1640).
+  def password_attempt_error(attempt)
+    if attempt.rate_limited?
+      api_error 429, { error: 'rate_limited' }
+    else
+      api_error 400, { error: 'account_locked', password_locked: true }
+    end
+  end
+
   def google_sso_available?
     GoogleOAuth.enabled?
   end

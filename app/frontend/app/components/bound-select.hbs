@@ -57,7 +57,7 @@
               <line x1="12" y1="16" x2="12.01" y2="16"/>
             </svg>
           </span>
-          <span class="bound-select__empty-text">{{t "No options available" key="bound_select_no_options"}}</span>
+          <span class="bound-select__empty-text">{{#if this.searchQuery}}{{t "No matches for your search" key="modern_select_no_matches"}}{{else}}{{t "No options available" key="bound_select_no_options"}}{{/if}}</span>
         </li>
       {{/if}}
       {{#if this.paged}}
