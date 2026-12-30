@@ -3151,13 +3151,8 @@ $ch-comm-tile-basis: 104px;
   // Stated once here rather than chased per element.
   a { color: $brand-dusty-denim-ink; }
 
-  // <UserNotification> writes `style="color: #888"` on its timestamp and preview spans
-  // (components/user-notification.hbs). That is 2.52 on the chip, and it was ALREADY under
-  // AA at 3.54 on the near-white card this replaces. An inline style can only be beaten by
-  // `!important`; the alternative is editing that component, which renders on other surfaces
-  // too and is a wider change than this one. Navy at 0.80 reads 5.24 and keeps these spans
-  // quieter than the body text around them, which is what the grey was for.
-  .ch-notes span[style] { color: rgba($la-navy, 0.80) !important; }
+  // The notification date lines are not coloured here: `.user-notification__meta` below
+  // carries this card's ink itself, now that it is a class instead of an inline style.
 }
 
 .ch-card__title {
@@ -3435,6 +3430,22 @@ $ch-comm-tile-basis: 104px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+// <UserNotification>'s quieter line: the date, plus a board path, note preview or badge level
+// (components/user-notification.hbs). Here because this page is the only one that renders the
+// component (one caller, dashboard/classic-view.hbs, 2026-12-29).
+// Until 2026-12-29 this was an inline `style="color: #888; ..."` that the Updates cards had to
+// beat with `!important`. #888 measured 2.52 on the Gentle card, so it never showed: the cards
+// always painted navy at 0.80 (5.24) over it. That navy is now simply the colour, and Focused
+// re-inks it in _focused-view.scss by specificity alone.
+// `overflow-wrap: break-word` so a long board path breaks onto the next line on a small phone;
+// `break-word`, not `anywhere`, because `anywhere` needs iOS 15.4 and older iPads are in use.
+.user-notification__meta {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: break-word;
+  color: rgba($la-navy, 0.80);
 }
 
 .ch-note {

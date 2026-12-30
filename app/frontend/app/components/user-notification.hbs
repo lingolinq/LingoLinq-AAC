@@ -1,17 +1,16 @@
-{{!-- The grey date line under each notification WRAPS (2026-12-29). It was
-  `white-space: nowrap; overflow: hidden`, which clipped anything past one line with no
-  ellipsis: on a 320px phone a board path such as "user/board-key" was cut off at the
-  card's edge. `overflow-wrap: break-word` lets a long unbroken path break onto the next
-  line; `break-word`, not `anywhere`, because `anywhere` needs iOS 15.4 and older iPads
-  are still in use. The inline `style` stays: the Updates cards re-colour these spans
-  through `.ch-notes span[style]`. --}}
+{{!-- `.user-notification__meta` is the quieter line under each notification (the date,
+  plus a board path, a note preview or a badge level). Its styles live in _classic-home.scss,
+  the only page that renders this component; Focused re-inks it in _focused-view.scss. It
+  was an inline `style` until 2026-12-29, which the cards could only re-colour with
+  `!important`. It WRAPS (`overflow-wrap: break-word`), so a long board path breaks onto the
+  next line instead of being cut off on a small phone. --}}
 <p>
   {{#if @notification.push_message}}
     <LinkTo @route="user" @model={{@notification.user_name}}>
       {{@notification.user_name}}
     </LinkTo>
     {{t " - new note by %{user_name}" key="user_new_message" user_name=@notification.author_user_name}}
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
@@ -26,7 +25,7 @@
     <LinkTo @route="utterance" @model={{@notification.id}}>
       {{@notification.text}}
     </LinkTo>
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
@@ -36,7 +35,7 @@
       {{@notification.user_name}}
     </LinkTo>
     {{t " - home board was changed" key="home_board_changed"}}
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
@@ -46,7 +45,7 @@
     </span>
   {{else if @notification.org_removed}}
     {{t "You have been removed as a %{role} for the organization %{org_name}" key="removed_from_org" role=@notification.user_type org_name=@notification.org_name}}
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
@@ -58,7 +57,7 @@
     {{t " - new badge," key="new_badge_awarded"}}
     <LinkTo @route="user.badges" @model={{@notification.user_name}}>{{@notification.badge_name}}</LinkTo>
 
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
@@ -73,7 +72,7 @@
     <span style='font-size: 14px;'>
       <LinkTo @route="board.history" @model={{@notification.key}}>{{t "history" key="history"}}</LinkTo>
     </span>
-    <span style="color: #888; font-size: 14px; overflow-wrap: break-word; display: block;">
+    <span class="user-notification__meta">
       <span title={{date @notification.occurred_at}}>
         {{date_ago @notification.occurred_at}}
       </span>
