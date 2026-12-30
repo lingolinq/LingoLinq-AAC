@@ -387,7 +387,7 @@
       <div class="form-group">
         <div class="col-sm-8">
           {{#each this.tools as |tool|}}
-            <div style='float: left; cursor: pointer;' {{on "click" (this.ctrlAction "integration_details" tool)}}>
+            <div role="button" tabindex="0" style='float: left; cursor: pointer;' {{on "click" (this.ctrlAction "integration_details" tool)}}>
               <img src={{tool.icon_url}} alt={{tool.name}} title={{tool.name}} style='height: 50px; width: 50px; object-fit: contain; border: 1px solid #ccc; border-radius: 3px; padding: 5px; margin-right: 5px;'>
             </div>
           {{/each}}
@@ -431,7 +431,7 @@
             <ul class="md-edit-profile__conn-list">
               {{#each this.model.integrations as |integration|}}
                 <li class="md-edit-profile__conn-item" {{on "click" (this.ctrlAction "integration_details" integration)}}>
-                  <div class="md-edit-profile__conn-item-info">
+                  <div class="md-edit-profile__conn-item-info" role="button" tabindex="0">
                     {{#if integration.icon_url}}
                       <img src={{integration.icon_url}} class="md-edit-profile__conn-item-icon">
                     {{else}}

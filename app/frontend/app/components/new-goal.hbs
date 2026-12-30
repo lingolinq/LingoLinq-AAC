@@ -117,7 +117,7 @@
     {{else if this.browse_goals}}
       {{#if this.goals}}
         {{#each this.goals as |goal|}}
-          <div class='well goal' {{on "click" (this.ctrlAction "select_goal" goal)}} style='cursor: pointer;'>
+          <div class='well goal' role="button" tabindex="0" {{on "click" (this.ctrlAction "select_goal" goal)}} style='cursor: pointer;'>
             <div style='float: left; width: 50px; height: 65px; overflow: hidden; margin-right: 10px; font-size: 40px; text-align: center; line-height: 20px;'>
               {{#if goal.badge_image_url}}
                 <img src={{goal.badge_image_url}} style='widht: 50px; max-height: 50px; opacity: 0.8;' >

@@ -7,3 +7,25 @@ Date: 2026-12-30. Branch: `claude/project-thread-6haqyu-keyboard`. Author-Model:
 Every control in the audited list can be reached with Tab and used with Enter or Space, and the
 account menu button shows when it has focus (WCAG 2.1 AA 2.1.1, 2.4.7). No change for mouse or touch.
 
+
+## What was wrong
+
+- Pictures, tiles and list items with a click handler and no `role`/`tabindex`. `keyboard-activation.js` already turns
+  Enter and Space on a focused `role="button"` into a click, so those needed only `role="button" tabindex="0"` (and a
+  name where the content has none). `<a>` without `href` is the same case.
+- The Features and Download pages scroll inside a box that can't take focus, so arrow keys did nothing. The box is now a
+  named region with `tabindex="0"`. `keyboard-activation.js` skips `role="region"`, or Space would click instead of scroll.
+- The account menu button: `#within_ember header ... #identity #identity_button:focus-visible` in `app.scss` sets
+  `box-shadow: none !important` with three ids, so it beats the global ring (one id). The ring is now set inside that
+  same rule, and inside the dark, midday and Speak Mode versions of it, which are more specific again. Dark headers get
+  the white ring already used on other dark surfaces.
+
+## Choices
+
+- Profile answers are toggle buttons in a named group (`aria-pressed`), not radios: a second press clears the answer.
+- The goal badge says its level, since the picture was the whole control.
+
+## Checked
+
+- `tests/integration/mouse-only-controls-test.js` draws the real templates: 12 of 12 fail on develop 3b38c92, 12 of 12
+  pass with the change.

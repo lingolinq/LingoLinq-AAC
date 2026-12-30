@@ -55,7 +55,7 @@
           <div style='clear: left;'></div>
           <div class='reactions'>
             {{#each this.reactions as |reaction|}}
-              <img class={{if reaction.sending "sending" ""}} src={{reaction.url}} alt={{reaction.text}} {{on "click" (this.ctrlAction "send_reaction" reaction)}} >
+              <img class={{if reaction.sending "sending" ""}} src={{reaction.url}} alt={{reaction.text}} role="button" tabindex="0" {{on "click" (this.ctrlAction "send_reaction" reaction)}} >
             {{/each}}
           </div>
           <div style='display: none;'>

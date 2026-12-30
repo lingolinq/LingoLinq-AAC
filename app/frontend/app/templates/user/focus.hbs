@@ -65,7 +65,7 @@
         <p>
           <em>{{t "Plus %{n} more:" n=this.analysis_extras.length key="plus_n_more"}}</em>
           {{#each this.analysis_extras as |btn|}}
-            <span class='analysis_extra' style={{btn.mini_style}} {{on "click" (this.ctrlAction "toggle" btn)}}>
+            <span class='analysis_extra' role="button" tabindex="0" style={{btn.mini_style}} {{on "click" (this.ctrlAction "toggle" btn)}}>
               <div style={{btn.print_style}}></div>
               <div style='position: absolute; top: 0; right: 0; left: 0; bottom: 0;'>
                 {{btn.label}}

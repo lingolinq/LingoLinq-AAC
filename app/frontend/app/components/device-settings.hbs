@@ -27,7 +27,7 @@
                   </div>
                 {{else}}
                   {{#if (persistence-online)}}
-                    <div class="la-devices-item__name" {{on "click" (this.ctrlAction "rename_device" device.id)}}>
+                    <div class="la-devices-item__name" role="button" tabindex="0" aria-label={{t "Rename %{name}" name=device.name key="rename_named_item"}} {{on "click" (this.ctrlAction "rename_device" device.id)}}>
                       {{device.name}}
                       <svg class="la-devices-item__edit-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" stroke="#46505F"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="#7693B9"/></svg>
                     </div>

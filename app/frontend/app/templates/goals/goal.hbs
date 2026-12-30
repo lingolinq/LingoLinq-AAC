@@ -258,7 +258,7 @@
           {{#each this.mapped_badges as |badge|}}
               <td class={{if badge.user_badge "sparkle_list_item goal_badge" "sparkle_list_item goal_badge dim"}}>
                 <span style='display: inline-block; position: relative;'>
-                  <span {{on "click" (this.ctrlAction "badge_popup" badge)}} style={{if badge.user_badge "cursor: pointer;"}}>
+                  <span role="button" tabindex="0" aria-label={{t "Badge details, level %{level}" level=badge.level key="badge_details_level"}} {{on "click" (this.ctrlAction "badge_popup" badge)}} style={{if badge.user_badge "cursor: pointer;"}}>
                     <img src={{badge.image_url}} style='width: 80px;' >
                     {{#if badge.user_badge.earned}}
                       <div class='sparkle'>&#10022;</div>
