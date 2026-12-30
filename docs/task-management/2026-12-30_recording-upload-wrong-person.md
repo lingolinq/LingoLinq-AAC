@@ -85,3 +85,16 @@ Each point checked against the code before it was accepted.
 
 Not in this PR: the recordings list does not check it is still on the same person when a long list finishes loading
 (`controllers/user/recordings.js:17`), a different cause. Recordings already saved to the wrong account stay there.
+
+## Result (2026-12-29)
+
+- Before the fix: 9 of the 11 new `sound_grabber-test.js` tests and 5 of the 6 new `sounds_controller_spec.rb` import
+  examples failed. The other 3 guard behaviour that must not change. After: 158 frontend tests (sound grabber, content
+  grabbers, batch recording, recordings) and 105 backend examples pass. No existing test was changed.
+- Nine deliberate breaks (four client, five server) were each caught by a test.
+- Browser, fixed code: the edit supporter's and view-only supporter's uploads on Ann's page go to Ann; the Ben upload
+  after Record Message on Ann's page goes to Ben (production build); an upload on the supporter's own page stays theirs;
+  a zip names Ann on both requests; a view-only zip is refused with a message and sends nothing; a zip that does not
+  upload closes the import dialog and says so.
+- Not run: a real zip import from S3 for another person (local uploads are faked). `ButtonSound.import_for` is unchanged.
+- One new string, `recordings_import_needs_edit`, needs translating.
