@@ -6,9 +6,10 @@
     aria-haspopup="listbox"
     aria-expanded={{this.isOpen}}
     aria-label={{this.accessibleName}}
+    aria-describedby={{unless this.accessibleName (concat this.elementId "-value")}}
     {{on "click" (this.ctrlAction "toggle")}}
   >
-    <span class="bound-select__trigger-text {{if this.showPlaceholder "bound-select__trigger-text--placeholder"}}">{{this.triggerLabel}}</span>
+    <span id="{{this.elementId}}-value" class="bound-select__trigger-text {{if this.showPlaceholder "bound-select__trigger-text--placeholder"}}">{{this.triggerLabel}}</span>
   </button>
   {{#if this.isOpen}}
     {{!-- The popup is `.bound-select__list` (positioned, scrolled, measured for flipping, and restyled by contextual

@@ -153,3 +153,17 @@ no live region for an emptied search.
   `role="presentation"`; they now assert each button is outside any `[role="listbox"]`, the same intent (not heard as an
   option). Line-neutral, so its two `.eslint-todo` rows still match. `bound-select` 30/30, `bound-select paging` 7/7;
   mutant `role="listbox"` back on the popup fails exactly that test.
+
+## Adversarial review of the branch (551d7565a): no Critical/High; one Medium fixed
+- Medium, CONFIRMED (Chromium accessibility tree; HTML-AAM names a labeled `<button>` by its label): a `<label for>`
+  on a picker trigger replaces its name, so the ~20 triggers whose labels this PR pointed at them were heard as
+  "Dwell Type, button" with no choice (before: the choice, no label). The ~104 already-labeled pickers had the same
+  gap. Fixed in both components: the trigger's `aria-describedby` points at its own value text ("Dwell Type, button,
+  Mouse Dwell"); left off when `@aria_label` / `@ariaLabel` already puts the value in the name. ModernSelect is tagless,
+  so its value id comes from `(unique-id)`. Red first: 2 of 3 new tests failed on the previous head; green after
+  (structure 12/12; all suites above re-run green on the merged build).
+- Low, PLAUSIBLE, follow-up only: clicking a label while its picker is open closes it (capture-phase click-outside)
+  and reopens it (the label's click reaches the trigger). Already true for the ~104 labeled pickers.
+- Low: the 10 new strings are not yet on Omer's #1525 (ask first); a lesson file now ships with the branch.
+- Merged develop (f96f22c92) first: conflicts in `register.hbs` (develop rewrote the form; took theirs and re-applied
+  "Birth month" / "Birth year") and `en.json` (kept both additions).

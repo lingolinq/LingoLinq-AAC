@@ -1,15 +1,18 @@
 <div class="modern-select {{if this.isOpen "modern-select--open"}} {{this.class}}">
-  <button
-    id={{this.selectId}}
-    type="button"
-    class="modern-select__trigger"
-    aria-haspopup="listbox"
-    aria-expanded={{this.isOpen}}
-    aria-label={{this.accessibleName}}
-    {{on "click" this.onToggle}}
-  >
-    <span class="modern-select__trigger-text {{unless this.selectedItem 'modern-select__trigger-text--placeholder'}}">{{this.triggerLabel}}</span>
-  </button>
+  {{#let (unique-id) as |valueId|}}
+    <button
+      id={{this.selectId}}
+      type="button"
+      class="modern-select__trigger"
+      aria-haspopup="listbox"
+      aria-expanded={{this.isOpen}}
+      aria-label={{this.accessibleName}}
+      aria-describedby={{unless this.accessibleName valueId}}
+      {{on "click" this.onToggle}}
+    >
+      <span id={{valueId}} class="modern-select__trigger-text {{unless this.selectedItem 'modern-select__trigger-text--placeholder'}}">{{this.triggerLabel}}</span>
+    </button>
+  {{/let}}
   {{#if this.isOpen}}
     {{!-- The popup is `.modern-select__list` (positioned and scrolled; the search row is sticky inside it); the
          listbox is the inner `ul.modern-select__listbox`, holding only options and group headings (#1684). axe fails
