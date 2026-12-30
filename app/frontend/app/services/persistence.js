@@ -3109,7 +3109,7 @@ var persistence = Service.extend({
               if(offlineSyncSeeds.gets_button_set(next)) { // every board the sync starts from (utils/offline_sync_seeds.js)
                 // Confirm if the button set is stored locally
                 _sync.find('buttonset', board.get('id')).then(function(bs) {
-                  if(offlineSyncSeeds.reloads_button_set(board.get('id'), bs, local_full_set_revision, safely_cached)) {
+                  if(bs.full_set_revision != local_full_set_revision && !bs.buttons && !safely_cached) {
                     board.load_button_set(!safely_cached);
                   }
                 }, function(err) {
