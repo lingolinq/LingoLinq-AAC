@@ -8,7 +8,7 @@ When an account is deleted, every record that belongs only to that person goes w
 holds for the "delete logs" action where a second copy of log-derived data exists.
 
 Finding ids in scope: LL-09ac4107c4, LL-20e90250ec, LL-dbc950d96d, LL-cb9f9c865a, LL-7ba0a698f4,
-LL-dfdd44bcfe, LL-caf2528468, LL-c740766308.
+LL-caf2528468, LL-c740766308.
 
 ## Map of the current code (develop 3b38c92, before the change)
 
