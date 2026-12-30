@@ -405,7 +405,7 @@
         </button>
         {{#if this.show_library_options}}
           <div class="md-bs-picture__options-body">
-            <BoundSelect @select_class="form-control skip_select" @select_id="skin_preference" @short={{true}} @content={{this.skin_options}} @selection={{this.skin_preference}} @action={{this.ctrlAction "updateSkinPreference"}} />
+            <BoundSelect @aria_label={{t "Skin tone" key="board_detail_prefs_skin"}} @select_class="form-control skip_select" @select_id="skin_preference" @short={{true}} @content={{this.skin_options}} @selection={{this.skin_preference}} @action={{this.ctrlAction "updateSkinPreference"}} />
             <label class="md-bs-picture__checkbox"><input type="checkbox" checked={{this.safe_search}} {{on "change" (set-field this "safe_search" "checkbox")}} /> {{t "safe search" key="safe_search"}}</label>
           </div>
         {{/if}}
@@ -465,7 +465,7 @@
     <div class="md-bs-card__eyebrow">{{t "Action" key="action"}}</div>
     <div class="md-bs-card__sep" aria-hidden="true"></div>
     <p class="md-bs-card__hint">{{t "Choose what should happen when this item is selected." key="action_hint"}}</p>
-    <BoundSelect @select_class="form-control md-bs-select" @select_id="action" @content={{this.buttonActions}} @selection={{this.model.buttonAction}} @action={{this.ctrlAction "updateModelButtonAction"}} />
+    <BoundSelect @aria_label={{t "Action" key="action"}} @select_class="form-control md-bs-select" @select_id="action" @content={{this.buttonActions}} @selection={{this.model.buttonAction}} @action={{this.ctrlAction "updateModelButtonAction"}} />
   </section>
   {{#if this.model.folderAction}}
     {{#unless this.pending_board}}
@@ -748,7 +748,7 @@
       </div>
     {{/if}}
     <div class="form-group">
-      <label for="tool" class="col-sm-2 control-label">{{t "Tool" key="tool"}}</label>
+      <label for="integration" class="col-sm-2 control-label">{{t "Tool" key="tool"}}</label>
       <div class="col-sm-10">
         {{#if this.user_integrations.loading}}
           <p class='form-control-static'>{{t "Loading tools..." key="loading_tools"}}</p>
@@ -766,7 +766,7 @@
     {{#if this.integration}}
       {{#if this.integration.has_accounts}}
         <div class="form-group">
-          <label for="account" class="col-sm-2 control-label">{{t "Account" key="account"}}</label>
+          <label for="integration_account" class="col-sm-2 control-label">{{t "Account" key="account"}}</label>
           <div class="col-sm-10">
             {{#if this.integration.accounts}}
               <div class="row">
@@ -809,7 +809,7 @@
                     </label>
                   </div>
                 {{else if field.preferred_languages}}
-                  <BoundSelect @select_class="form-control" @select_id="pref_langs" @content={{field.preferred_languages}} @selection={{field.value}} @action={{this.ctrlAction "updateIntegrationFieldValue" field}} @optionValuePath="content.id" @optionLabelPath="content.label" />
+                  <BoundSelect @aria_label={{field.label}} @select_class="form-control" @select_id="pref_langs" @content={{field.preferred_languages}} @selection={{field.value}} @action={{this.ctrlAction "updateIntegrationFieldValue" field}} @optionValuePath="content.id" @optionLabelPath="content.label" />
                 {{else if field.field_type_key}}
                   {{#if field.field_type_key.is_locale}}
                     <div class="row">
@@ -817,7 +817,7 @@
                         <input value={{field.value}} class="form-control" id={{field.name}} placeholder={{field.placeholder}}  {{on "input" (set-field field "value")}}/>
                       </div>
                       <div class="col-sm-3">
-                        <BoundSelect @select_class="form-control" @select_id="pref_langs_for_locale" @content={{field.locales}} @selection={{field.locale}} @action={{this.ctrlAction "updateIntegrationFieldLocale" field}} @optionValuePath="content.code" @optionLabelPath="content.label" />
+                        <BoundSelect @aria_label={{t "Language" key="language"}} @select_class="form-control" @select_id="pref_langs_for_locale" @content={{field.locales}} @selection={{field.locale}} @action={{this.ctrlAction "updateIntegrationFieldLocale" field}} @optionValuePath="content.code" @optionLabelPath="content.label" />
                       </div>
                     </div>
                   {{/if}}
@@ -835,7 +835,7 @@
       {{/if}}
       {{#if this.integration.has_groups}}
         <div class="form-group">
-          <label for="group" class="col-sm-2 control-label">{{t "Group" key="group"}}</label>
+          <label for="integration_group" class="col-sm-2 control-label">{{t "Group" key="group"}}</label>
           <div class="col-sm-10">
             {{#if this.integration.groups}}
               <div class="row">
@@ -905,7 +905,7 @@
     </div>
   {{else if this.model.enunciateAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Audio Delay" key="audio_delay"}}</label>
+      <label for="audio_delay" class="col-sm-2 control-label">{{t "Audio Delay" key="audio_delay"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="audio_delay" @content={{this.audio_delay_options}} @selection={{this.model.audio_delay}} @action={{this.ctrlAction "updateModelAudioDelay"}} />
         <p class='text-muted'>{{t "When enabled, audio will play without waiting for other sounds to finish." key="audio_delay_info"}}</p>
@@ -913,7 +913,7 @@
     </div>
   {{else if this.model.integrationUserAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Action" key="action"}}</label>
+      <label for="integration_user_action" class="col-sm-2 control-label">{{t "Action" key="action"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="integration_user_action" @content={{this.integration_user_actions}} @selection={{this.model.integration_user_action_key}} @action={{this.ctrlAction "updateModelIntegrationUserActionKey"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
         <p class='text-muted'>{{t "Actions configure commands for the user; these are set up on the web." key="integration_user_action_info"}}</p>
@@ -921,7 +921,7 @@
     </div>
   {{else if this.model.toggleFeatureAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Feature" key="feature"}}</label>
+      <label for="feature_toggle" class="col-sm-2 control-label">{{t "Feature" key="feature"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="feature_toggle" @content={{this.feature_toggle_options}} @selection={{this.model.feature_toggle_key}} @action={{this.ctrlAction "updateModelFeatureToggleKey"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
@@ -952,7 +952,7 @@
     </div>
   {{else if this.model.toggleAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Toggle" key="toggle"}}</label>
+      <label for="toggle" class="col-sm-2 control-label">{{t "Toggle" key="toggle"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="toggle" @content={{this.toggle_options}} @selection={{this.model.toggle_action}} @action={{this.ctrlAction "updateModelToggleAction"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
@@ -1211,21 +1211,21 @@
     </div>
   {{else if this.model.toggleBlockAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Block" key="block"}}</label>
+      <label for="block_toggle" class="col-sm-2 control-label">{{t "Block" key="block"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="block_toggle" @content={{this.block_toggle_options}} @selection={{this.model.block_action}} @action={{this.ctrlAction "updateModelBlockAction"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
     </div>
   {{else if this.model.randomBoardAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Source" key="source"}}</label>
+      <label for="random_source" class="col-sm-2 control-label">{{t "Source" key="source"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="random_source" @content={{this.random_sources}} @selection={{this.model.random_source}} @action={{this.ctrlAction "updateModelRandomSource"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
     </div>
   {{else if this.model.randomAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Random" key="random"}}</label>
+      <label for="random_action" class="col-sm-2 control-label">{{t "Random" key="random"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="random_action" @content={{this.random_actions}} @selection={{this.model.random_action}} @action={{this.ctrlAction "updateModelRandomAction"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
@@ -1297,14 +1297,14 @@
     </div>
   {{else if this.model.toggleSpeakModeAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Toggle" key="toggle"}}</label>
+      <label for="toggle_speak_mode" class="col-sm-2 control-label">{{t "Toggle" key="toggle"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="toggle_speak_mode" @content={{this.toggle_speak_mode_options}} @selection={{this.model.toggle_speak_mode}} @action={{this.ctrlAction "updateModelToggleSpeakMode"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>
     </div>
   {{else if this.model.setGazeAction}}
     <div class="form-group">
-      <label class="col-sm-2 control-label">{{t "Gaze" key="gaze"}}</label>
+      <label for="gaze" class="col-sm-2 control-label">{{t "Gaze" key="gaze"}}</label>
       <div class="col-sm-10">
         <BoundSelect @select_class="form-control" @select_id="gaze" @content={{this.gaze_options}} @selection={{this.model.gaze_action}} @action={{this.ctrlAction "updateModelGazeAction"}} @optionValuePath="content.id" @optionLabelPath="content.name" />
       </div>

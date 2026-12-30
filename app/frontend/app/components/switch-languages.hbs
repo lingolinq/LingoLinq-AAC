@@ -54,7 +54,7 @@
                 {{/each}}
               </div>
             {{else}}
-              <BoundSelect @select_class="la-languages-select" @select_id="vocalization_locale" @content={{this.locales}} @selection={{this.vocalization_locale}} @action={{this.ctrlAction "set_locale" "vocalization"}} />
+              <BoundSelect @aria_label={{if this.same_locale (t "Language" key="language") (t "Spoken Language" key="speech_generation")}} @select_class="la-languages-select" @select_id="vocalization_locale" @content={{this.locales}} @selection={{this.vocalization_locale}} @action={{this.ctrlAction "set_locale" "vocalization"}} />
             {{/if}}
           </div>
         </div>
@@ -80,7 +80,7 @@
                   {{/each}}
                 </div>
               {{else}}
-                <BoundSelect @select_class="la-languages-select" @select_id="label_locale" @content={{this.locales}} @selection={{this.label_locale}} @action={{this.ctrlAction "set_locale" "label"}} />
+                <BoundSelect @aria_label={{t "Text Language" key="text_language"}} @select_class="la-languages-select" @select_id="label_locale" @content={{this.locales}} @selection={{this.label_locale}} @action={{this.ctrlAction "set_locale" "label"}} />
               {{/if}}
             </div>
           </div>

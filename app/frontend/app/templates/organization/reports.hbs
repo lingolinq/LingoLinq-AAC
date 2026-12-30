@@ -2,7 +2,7 @@
   {{#if this.available_reports}}
     <div class="md-org-report-controls">
       <div class="md-org-report-field">
-        <BoundSelect @select_class="md-org-report-select" @select_id="report_type" @content={{this.available_reports}} @selection={{this.current_report}} @action={{mut this.current_report}} />
+        <BoundSelect @aria_label={{t "Report type" key="full_report_mode_group"}} @select_class="md-org-report-select" @select_id="report_type" @content={{this.available_reports}} @selection={{this.current_report}} @action={{mut this.current_report}} />
       </div>
       {{#if this.custom_report}}
         <span class="md-org-report-custom-label">{{this.custom_report}}</span>
@@ -37,7 +37,7 @@
             {{#if this.show_sort_by}}
               <BoundSelect @select_class="md-org-report-select md-org-report-select--sm" @select_id="report_sort_by" @content={{this.sort_by_options}} @selection={{this.sort_by}} @action={{mut this.sort_by}} />
             {{/if}}
-            <BoundSelect @select_class="md-org-report-select md-org-report-select--sm" @select_id="report_sort_order" @content={{this.sort_order_options}} @selection={{this.sort_order}} @action={{mut this.sort_order}} />
+            <BoundSelect @aria_label={{t "Sort order" key="report_sort_order_label"}} @select_class="md-org-report-select md-org-report-select--sm" @select_id="report_sort_order" @content={{this.sort_order_options}} @selection={{this.sort_order}} @action={{mut this.sort_order}} />
           </div>
           {{#if this.show_filter}}
             <div class="md-org-report-field md-org-report-field--inline">

@@ -9008,5 +9008,15 @@
   "sidebar_speech_prompt": "What should it say?",
   "speak_sentence": "Speak sentence",
   "sidebar_symbol_or_image": "Symbol or image",
-  "sidebar_add_board": "Add Board"
+  "sidebar_add_board": "Add Board",
+  "birth_month_label": "Birth month",
+  "birth_year_label": "Birth year",
+  "goal_advance_duration_unit": "Advance duration unit",
+  "sidebar_action_picker_label": "Sidebar action",
+  "report_sort_order_label": "Sort order",
+  "badge_tracking_type": "Tracking type",
+  "badge_watchlist_type": "Word type",
+  "badge_time_period": "Time period",
+  "badge_metric": "Metric",
+  "badge_criteria_type": "Criteria"
 }

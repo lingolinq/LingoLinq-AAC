@@ -46,7 +46,7 @@
         </div>
         {{#if this.board_will_copy}}
           <div class="form-group">
-            <label for="symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
+            <label for="preferred_symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
             <div class="col-sm-6">
               <BoundSelect @select_class="form-control" @select_id="preferred_symbols" @content={{this.symbols_list}} @selection={{this.preferred_symbols}} @action={{mut this.preferred_symbols}} />
               {{#if this.premium_symbol_library}}
@@ -87,7 +87,7 @@
                   <BoundSelect @select_class="form-control" @select_id="offboarding_birth_month" @content={{this.birthMonths}} @selection={{this.birth_month}} @action={{mut this.birth_month}} />
                 </div>
                 <div class="col-xs-6" style="padding-right: 0;">
-                  <BoundSelect @select_class="form-control" @select_id="offboarding_birth_year" @content={{this.birthYears}} @selection={{this.birth_year}} @action={{mut this.birth_year}} />
+                  <BoundSelect @aria_label={{t "Birth year" key="birth_year_label"}} @select_class="form-control" @select_id="offboarding_birth_year" @content={{this.birthYears}} @selection={{this.birth_year}} @action={{mut this.birth_year}} />
                 </div>
               </div>
             </div>

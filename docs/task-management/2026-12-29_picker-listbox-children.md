@@ -111,3 +111,23 @@ no live region for an emptied search.
 - The one red: `tests/integration/bound-select-paging-test.js:58-59` asserts each page button's `li` has
   `role="presentation"` (so a screen reader walking the listbox does not hear them as options). The buttons are now
   outside the listbox, a `div`. The spec it encodes changed; rewriting it waits on Traci (Rule 14).
+- Labels (176 pickers, all named; scan re-run clean, only user-select's dynamic id left, and every UserSelect caller
+  that renders a picker has a `<label for>`):
+  - Where a visible `<label>` sat beside the picker with a `for` pointing at nothing, or no `for`, it now points at the
+    picker (no new string): button-settings (Tool, Account, Group, Audio Delay, Action, Feature, Toggle x2, Block,
+    Source, Random, Gaze), confirm-org-action and new-user (Preferred Symbols), assign-lesson (Required),
+    preferences (Dwell Selection), batch-recording and button-suggestions (the user picker).
+  - Elsewhere `@aria_label` / `@ariaLabel`, reusing the visible text's key where one exists.
+  - Duplicate ids that would have named a list wrongly: preferences had three pickers with id `scanning_mode`
+    (Scanning Mode, Dwell Type, Dwell Targeting); the last two now use the ids their labels already pointed at
+    (`dwell_type`, `dwell_targeting`). The Logging Cutoff picker had id `external_links` (the External Links label
+    could attach to it): now `logging_cutoff`, its own label's target. The basic-view voice picker shared `voiceURI`
+    and its label pointed at the pitch input: now `voice_uri_basic` for both. Nothing else reads these ids.
+  - 10 new strings, added to `en.json` only (precedent #1674; other locales fall back to the English default,
+    `utils/i18n.js:447-448`): Birth month, Birth year, Advance duration unit, Sidebar action, Sort order, and the
+    badge form's Tracking type, Word type, Time period, Metric, Criteria. Jurisdiction reuses "Organization
+    location" (`org_jurisdiction_label`, the same field's label in organization settings).
+  - `ruby i18n_generator.rb --generate` was NOT used: it rewrote en.json wholesale (reordered, dropped about 40 keys
+    used only from JS). en.json was restored and the keys added by a round-trip-exact edit.
+  - template-lint clean on all 21 changed templates (edits are line-neutral); `i18n_key_completeness_spec` and
+    `i18n_mixed_quote_desync_spec` pass (3 examples).
