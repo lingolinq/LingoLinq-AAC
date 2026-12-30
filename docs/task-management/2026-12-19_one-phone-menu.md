@@ -139,3 +139,5 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   5px (now 4px, "a little less deep") at the centre (`clip-path`), shaded on its top inside and lit along its bottom lip, darkest
   at the centre. Asked whether a border would do it: a border is one width along its length, so it
   cannot taper; two borders (dark over light) give the even etched groove this replaced.
+- Divider width (2026-12-29, requested: "make the left and right edges stretch out further"): it
+  runs into the open panel's 12px padding, `left/right: -10px`, 2px short of the panel edge.

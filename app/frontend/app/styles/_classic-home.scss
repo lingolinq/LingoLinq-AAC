@@ -385,8 +385,10 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
     content: '';
     position: absolute;
     top: 0;
-    left: 2px;
-    right: 2px;
+    // Out into the panel's 12px padding (`.ch-rail__rows.is-open`), 2px short of its edge, so the
+    // taper runs nearly the menu's full width ("make the left and right edges stretch out further").
+    left: -10px;
+    right: -10px;
     height: 4px;
     clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
     background:
