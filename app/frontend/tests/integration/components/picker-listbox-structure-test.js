@@ -105,6 +105,37 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     assert.strictEqual(document.querySelector('.bound-select [role="listbox"]').getAttribute('aria-label'), 'Skin tone');
   });
 
+  /* A `<label for>` on a button replaces the button's name, so a labeled trigger was heard as "Dwell Type, button" with
+   * no choice. The trigger describes itself with its own value text; with `@aria_label` the value is already in the
+   * name ("Skin tone, Spanish"), so there is no description. */
+  function description(trigger) {
+    var ids = (trigger.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    return ids.map(function(id) { var el = document.getElementById(id); return el ? el.textContent.trim() : '#missing'; }).join(' ');
+  }
+
+  QUnit.test('BoundSelect: a labeled trigger is described by its current value', async function(assert) {
+    this.set('content', [{ id: 'mouse', name: 'Mouse Dwell' }, { id: 'eyes', name: 'Eye Gaze' }]);
+    this.set('sel', 'mouse');
+    await render(hbs`<label for="ls_desc">Dwell Type</label><BoundSelect @select_id="ls_desc" @content={{this.content}} @selection={{this.sel}} @action={{fn (mut this.sel)}} />`);
+    var trigger = document.querySelector('.bound-select__trigger');
+    assert.strictEqual(description(trigger), 'Mouse Dwell');
+    this.set('sel', 'eyes');
+    assert.strictEqual(description(trigger), 'Eye Gaze', 'and follows a new choice');
+  });
+
+  QUnit.test('BoundSelect: with @aria_label the value is in the name, so there is no description', async function(assert) {
+    this.set('content', CONTENT);
+    await render(hbs`<BoundSelect @select_id="ls_nodesc" @aria_label="Skin tone" @content={{this.content}} @selection="es" />`);
+    assert.strictEqual(document.querySelector('.bound-select__trigger').getAttribute('aria-describedby'), null);
+  });
+
+  QUnit.test('ModernSelect: a labeled trigger is described by its current value; with @ariaLabel it is not', async function(assert) {
+    this.set('content', CONTENT);
+    await render(hbs`<label for="ms_desc">Login Role</label><ModernSelect @selectId="ms_desc" @content={{this.content}} @selection="fr" /><ModernSelect @selectId="ms_nodesc" @ariaLabel="Organization" @content={{this.content}} @selection="fr" />`);
+    assert.strictEqual(description(document.getElementById('ms_desc')), 'French');
+    assert.strictEqual(document.getElementById('ms_nodesc').getAttribute('aria-describedby'), null);
+  });
+
   QUnit.test('ModernSelect: a searchable list keeps the search box outside the listbox', async function(assert) {
     this.set('content', CONTENT);
     await render(hbs`<ModernSelect @selectId="ms_search" @ariaLabel="Organization" @content={{this.content}} @selection="en" @searchable={{true}} @searchPlaceholder="Search" />`);
