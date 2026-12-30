@@ -23,7 +23,8 @@ account menu button shows when it has focus (WCAG 2.1 AA 2.1.1, 2.4.7). No chang
 ## Choices
 
 - Profile answers are toggle buttons in a named group (`aria-pressed`), not radios: a second press clears the answer.
-- The goal badge says its level, since the picture was the whole control.
+- The goal badge says its level, since the picture was the whole control. That picture and the tool icon in Add Tool are
+  now marked as decoration (`alt=""`), because the control around each one has the words.
 
 ## Checked
 

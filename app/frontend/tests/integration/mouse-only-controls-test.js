@@ -71,6 +71,7 @@ QUnit.module('Integration | mouse-only controls work from the keyboard', functio
   QUnit.test('picking a tool to add', async function(assert) {
     const tool = { name: 'IFTTT', icon_url: 'data:,', description: 'Connects things' };
     await this.draw('add-tool', { model: { user: {} }, tools: [tool] });
+    assert.dom('.well [role="button"] img').hasAttribute('alt', '', 'the name beside the icon says it');
     await this.check_keys('.well [role="button"]', ['select_tool', tool]);
     assert.dom('.well [role="button"]').hasText('IFTTT');
   });
@@ -134,6 +135,7 @@ QUnit.module('Integration | mouse-only controls work from the keyboard', functio
     await this.draw(goal, { model: { template_or_unit: true, badges: [badge], permissions: {} }, mapped_badges: [badge] });
     await this.check_keys('.goal_badge [role="button"]', ['badge_popup', badge]);
     assert.dom('.goal_badge [role="button"]').hasAttribute('aria-label', 'Badge details, level 2');
+    assert.dom('.goal_badge img').hasAttribute('alt', '');
   });
 
   QUnit.test('the Features and Download pages can take the focus, and Space still scrolls them', async function(assert) {
