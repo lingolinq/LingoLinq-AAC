@@ -6,7 +6,7 @@ describe Organization, 'a school reconnecting an account it created' do
   let(:student) do
     user = User.create!
     user.settings['authored_organization_id'] = school.global_id
-    user.settings['school_authorization'] = {'org_id' => school.global_id}
+    user.settings['school_authorization'] = {'basis' => 'school_official', 'organization_id' => school.global_id}
     user.save!
     user.update_column(:created_at, 3.weeks.ago)
     user.reload
@@ -26,10 +26,12 @@ describe Organization, 'a school reconnecting an account it created' do
   end
 
   it 'withholds manager access on a link-only re-invitation after a school hand-back' do
+    allow(JsonApi::Json).to receive(:coppa_parental_consent_enabled?).and_return(true)
     school.add_manager(manager.user_name, true)
     enroll
     expect(student.permissions_for(manager.reload)['edit']).to eq(true)
     disconnect
+    expect(student.settings.dig('school_authorization_ended', 'ended_org_id')).to eq(school.global_id)
     school.add_user(student.user_name, true)
     expect(school.pending_user?(student.reload)).to eq(true)
     expect(student.permissions_for(manager.reload)['edit']).not_to eq(true)
@@ -110,6 +112,17 @@ describe Organization, 'a school reconnecting an account it created' do
     seat
     enroll
     expire_and_renew
+  end
+
+  it 'releases every student seat for the departing school when older rows overlap' do
+    seat
+    enroll
+    second = License.create!(organization: school, user: student, expires_at: 7.months.from_now)
+    disconnect
+    expect(school.can_manage_user?(student)).to eq(false)
+    expect([seat.reload, second.reload].map(&:user_id)).to eq([nil, nil])
+    school.add_user(student.user_name, true)
+    expect(school.licenses.reservations.where(user_id: student.id).count).to eq(1)
   end
 
   it 'keeps another sponsor active while waiting for a fresh decision' do
