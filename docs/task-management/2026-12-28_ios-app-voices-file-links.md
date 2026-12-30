@@ -160,3 +160,28 @@ link for `probe%20pct.png` loads.
 
 Heard on the phone by Traci (2026-12-29): she picked a voice in Preferences, Voice Settings; Test Voice spoke in it,
 and after Save Preferences, Speak Mode spoke in it too.
+
+## Local adversary review of the PR (2026-12-29, /adversary-review-local on #1688 at 77dac4085; not the canonical /adversary-review)
+
+Two slices (voices; file links), each with its tests. No Critical, High or Medium. Each finding checked:
+
+- **Low, CONFIRMED, test cost only:** the second and third file-link tests take about 10.1 s each (timed:
+  165 ms, 10075 ms, 10079 ms). `prime_caches` schedules a 10 s `runLater` (`services/persistence.js` ~1307), and
+  the `afterEach` `settled()` waits for it, as the testing rules require. `QUnit.config.testTimeout` is 15000
+  (`tests/test-helper.js:18`), so about 5 s of margin. The timer is fixed, so a slow machine does not shrink it.
+  Possible later trim: stub that one timer, as `tests/utils/filesystem-test.js:1337` does. Not needed to merge.
+- **Low, PLAUSIBLE, pre-existing:** a link an older build already saved double-encoded (through `store_url`'s
+  `!persisted` write-back, `services/persistence.js` ~1764) stays broken; the old code would have added one more layer
+  on every read, so this is no worse, and the write-back now saves the correct link. Rare: every file write sets
+  `persisted`.
+- **Low, CONFIRMED mechanism, pre-existing:** a voice saved before this change that the iPhone app no longer lists
+  (a cloud `remote:` voice) is reset by `update_voice_uri` (`models/user.js:350-358`) and saved on the next
+  preference save. Same as Android.
+- **Low, CONFIRMED mechanism, pre-existing:** app-state's 500 ms voice retry (`services/app-state.js:3153`) needs a
+  list of exactly one empty voice, so it never fires under the bridge; a bridge slower than the first
+  `refresh_voices` waits for a later call. This is the recorded "no addEventListener" Low; not seen on the iPhone.
+
+Checked clean by the reviewers: speech still routes through the bridge (no `window.TTS` in the shell); the Cordova app
+and Android are unchanged (no `capacitor` flag; the file sites are iOS-gated); every `/_capacitor_file_/` link comes
+from `convertFileSrc(getUri())`, already encoded; no cache key, dedupe or delete compares `local_url`; tests run the
+real paths and restore their state; no existing test touched; `.eslint-todo` line-neutral.
