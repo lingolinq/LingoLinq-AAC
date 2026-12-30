@@ -127,3 +127,7 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
 - Divider (2026-12-29, requested: "modern and indented into the page, instead of gradual
   gradient"): the fading slate line under "Dashboard" sections is now a solid 3px groove, darker
   along its inside top edge and lit along its bottom, so it reads as cut into the panel.
+- Edge contrast (2026-12-29, requested: the white rim made inactive sections look hidden): the rim
+  is `rgba($brand-dusty-denim-aa, 0.72)`, 3.15:1 against the panel (WCAG 1.4.11 needs 3:1 for a
+  control's boundary); white at 0.85 was about 1:1. Navy would need 0.55 (3.18:1); the denim keeps
+  the glass hue. The wash went from 0.16/0.12 to 0.18/0.14.
