@@ -48,6 +48,7 @@ Cloud Run service lingolinq-web
 
 Cloud Run worker pool lingolinq-worker  (Resque: priority, default, slow, whenever)
 Cloud Run job lingolinq-migrate         (db:migrate before each web rollout)
+Cloud Run job lingolinq-probe           (health-checks each new web revision before it takes traffic)
 Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 ```
 
@@ -56,7 +57,8 @@ Cloud Run job lingolinq-scheduler       (scheduled rake tasks; see below)
 | `lingolinq-web` | Cloud Run service | Rails web app behind the load balancer |
 | `lingolinq-worker` | Cloud Run worker pool | Resque workers |
 | `lingolinq-migrate` | Cloud Run job | runs migrations; also the recipe for one-off `rails runner` work (override args, `USER_KEY` required) |
-| `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below |
+| `lingolinq-probe` | Cloud Run job | deploy health check (`bin/deploy-health-probe`). Runs inside the VPC so it can still reach the new revision's tagged `run.app` URL once public ingress is closed. Needs `--vpc-egress all-traffic` on the job and Private Google Access on `lingolinq-subnet`; no secrets or database connection |
+| `lingolinq-scheduler` | Cloud Run job | scheduled rake tasks. The job is deployed on every release; whether Cloud Scheduler triggers are attached must be verified live (`gcloud scheduler jobs list`) before assuming the tasks run. Missed-run detection: see "Scheduler liveness" below. Staging's copy, `lingolinq-scheduler-staging` in `lingolinq-nonprod`, runs once a day; see the Staging bullet under "COPPA offboarding sweep" |
 | `lingolinq-prod-pg` | Cloud SQL PostgreSQL | private-IP only |
 | `lingolinq-prod-redis` | Memorystore Redis | TLS; app connects with `rediss://` |
 | `lingolinq-lb-ip` | global address | `136.68.41.122`; trusted as a proxy in `config/application.rb` (`trusted_proxies`). If it changes, change it there too, or every client shares one rate-limit bucket. Never release it while that line names it. |
@@ -152,8 +154,8 @@ that runs the staging image. Resources carry a `-staging` or `-dev` suffix. Cons
 `.github/workflows/deploy-cloudrun.yml` runs on push to `main`, `staging`, and
 `develop`. A push to `main` creates a production deployment that proceeds once a
 reviewer approves it in the `production` GitHub environment. Order: migrate Job, then a
-new web revision with no traffic, two consecutive health probes on its tagged URL,
-traffic pinned to that revision by name, then the worker pool is replaced. Rollback is a
+new web revision with no traffic, two consecutive health probes on its tagged URL (sent by
+the `lingolinq-probe` job from inside the VPC), traffic pinned to that revision by name, then the worker pool is replaced. Rollback is a
 `gcloud run services update-traffic ... --to-revisions <name>=100` (see the PR
 template); it never rolls the schema back, which is why migrations are expand-contract.
 
@@ -199,9 +201,22 @@ head SHA and run URL with the rollout evidence.
 - Buckets: `lingolinq-prod-uploads`, `lingolinq-dev-uploads`,
   `lingolinq-staging-uploads`, `lingolinq-uploads` (legacy), `lingolinq-*-static`,
   `lingolinq-logs-*`. Upload buckets: ACLs disabled (BucketOwnerEnforced; the app's
-  `acl: public-read` is ignored), public read policy on `*`, versioning on. CORS is
-  pinned to the app hostnames of the cutover; re-check every bucket whenever a hostname
-  changes.
+  `acl: public-read` is ignored), versioning on. CORS is pinned to the app hostnames of
+  the cutover; re-check every bucket whenever a hostname changes.
+- `lingolinq-prod-uploads` also has Block Public Access: it is read through CloudFront
+  (Origin Access Control) or presigned GETs, never public object URLs (the
+  `UPLOADS_S3_NO_ACL` comment in `.github/workflows/deploy-cloudrun.yml`).
+- `lingolinq-dev-uploads` (dev and staging both use it) allows anonymous reads on `*`
+  except session logs (`extras*/LogSession/*`), `extras-cache*`, and the import,
+  download and feedback-recording prefixes, which it refuses without a signature
+  (Scot, 2026-12-18). Nonprod has no `UPLOADS_S3_CDN`, so the app hands out raw bucket
+  URLs and reads two kinds of button list unsigned: the set's list
+  (`extras*/BoardDownstreamButtonSet/*`) and, for a viewer who cannot see every board in
+  the set, a per-viewer list (`extras-cache*/button_set_cache/*`). A deny over either
+  breaks Find a Button and word prediction there. The deny still covers `extras-cache*`,
+  so on dev and staging Find a Button fails for a viewer who cannot see every board in a
+  set; left as is (Scot, 2026-12-21: an unlikely case, and production is not affected).
+  The other buckets' policies are not recorded here.
 - Prefixes: `images/*`, `sounds/*`, `downloads/*`, `extras*/*`, `imports/*`.
 - CloudFront (`UPLOADS_S3_CDN`) fronts production uploads.
 - Other AWS integrations: SES (email), SNS (notifications), MediaConvert (media; Elastic Transcoder was discontinued 2025-11-13),
@@ -476,9 +491,14 @@ deletion 36 hours later. Deletion cannot be undone, so the sweep is off unless t
 - **Turning it on:** set `<env>:true` and deploy. Not before a retry cap exists: an account whose
   export keeps failing is claimed and released, and so rewritten, on every daily run with no limit,
   which also keeps it out of the 12-month inactivity purge (that purge selects on `updated_at`).
-- **Staging:** it has no Cloud Scheduler trigger, so its scheduler Job only runs when started by
-  hand, and the daily tasks, the sweep included, run only when it starts between 06:00 and 06:59
-  UTC (`lib/tasks/scheduler.rake`, `hour == 6`). Started at any other hour it prints no sweep line.
+- **Staging:** since 2026-12-28 the Cloud Scheduler trigger `lingolinq-scheduler-staging-daily`
+  (`lingolinq-nonprod`, `us-central1`, `5 6 * * *` UTC) starts its scheduler Job once a day, so the
+  hourly and daily tasks both run at 06:05 UTC, on the database and queue staging shares with dev.
+  The deploy workflow does not manage the trigger. The daily tasks, the sweep included, run only
+  when the Job starts between 06:00 and 06:59 UTC (`lib/tasks/scheduler.rake`, `hour == 6`).
+  Started by hand at any other hour it runs only the hourly tasks and prints no sweep line. To stop
+  the daily run: `gcloud scheduler jobs pause lingolinq-scheduler-staging-daily --project
+  lingolinq-nonprod --location us-central1` (`resume` turns it back on).
 - **Turning it off:** delete the variable and deploy. Removing the value from the Job by hand
   (`gcloud run jobs update --remove-env-vars`) stops it until the next deploy, which puts it back
   while the variable still exists, so always delete the variable too. A run already in progress

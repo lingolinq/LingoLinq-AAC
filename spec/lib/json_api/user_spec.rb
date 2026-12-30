@@ -1481,5 +1481,84 @@ describe JsonApi::User do
         end
       end
     end
+
+    describe "contact and registration fields" do
+      # eu_ai_parental_consent_active is the other state of the same consent, checked on its own below.
+      def registration_fields
+        %w(country under_16 eu_under_16 eu_ai_parental_consent_pending
+           coppa_parental_consent_pending coppa_parental_consent_revoked)
+      end
+
+      # A public account with every registration field set, so each one is sent when allowed.
+      def public_account
+        u = User.create(:settings => {'email' => 'test-profile@example.com', 'public' => true})
+        u.settings['registration'] = {'country' => 'DE', 'under_16' => true, 'eu_under_16' => true}
+        u.settings['coppa'] = {'pending_parent_consent' => true, 'parent_consent_revoked_at' => Time.now.iso8601}
+        u.settings['eu_ai_parental_consent'] = {'pending_parent_consent' => true}
+        u.save
+        u.reload
+      end
+
+      def expect_fields(json, present)
+        expect(json['email']).to eq(present ? 'test-profile@example.com' : nil)
+        registration_fields.each do |key|
+          expect(json.key?(key)).to eq(present), "#{key} #{present ? 'missing' : 'sent'}"
+        end
+      end
+
+      it "sends them to nobody who sees the account only because it is public" do
+        u = public_account
+        signed_out = JsonApi::User.build_json(u, permissions: nil)
+        expect(signed_out['permissions']['view_detailed']).to eq(true)
+        expect(signed_out['name']).to eq(u.settings['name'])
+        expect(signed_out['joined']).not_to eq(nil)
+        expect_fields(signed_out, false)
+
+        unrelated = JsonApi::User.build_json(u, permissions: User.create)
+        expect(unrelated['permissions']['view_detailed']).to eq(true)
+        expect_fields(unrelated, false)
+      end
+
+      it "does not send registration fields on a private account to someone with no link" do
+        u = public_account
+        u.settings['public'] = false
+        u.save
+        expect_fields(JsonApi::User.build_json(u.reload, permissions: nil), false)
+        expect_fields(JsonApi::User.build_json(u, permissions: User.create), false)
+      end
+
+      it "sends them to the account itself" do
+        u = public_account
+        expect_fields(JsonApi::User.build_json(u, permissions: u), true)
+      end
+
+      it "sends them to a supervisor" do
+        u = public_account
+        sup = User.create
+        User.link_supervisor_to_user(sup, u, nil, true)
+        expect_fields(JsonApi::User.build_json(u.reload, permissions: sup.reload), true)
+
+        u.settings['public'] = false
+        u.save
+        expect_fields(JsonApi::User.build_json(u.reload, permissions: sup), true)
+      end
+
+      it "sends an active EU consent only to a linked viewer" do
+        u = public_account
+        u.settings['eu_ai_parental_consent'] = {'parent_consent_granted_at' => Time.now.iso8601}
+        u.save
+        expect(JsonApi::User.build_json(u.reload, permissions: u)['eu_ai_parental_consent_active']).to eq(true)
+        expect(JsonApi::User.build_json(u, permissions: nil).key?('eu_ai_parental_consent_active')).to eq(false)
+      end
+
+      it "sends the registration fields to a modeling-only supporter, who reads them in speak mode" do
+        u = public_account
+        sup = User.create
+        User.link_supervisor_to_user(sup, u, nil, 'modeling_only')
+        json = JsonApi::User.build_json(u.reload, permissions: sup.reload)
+        expect(json['permissions']['model']).to eq(true)
+        registration_fields.each{|key| expect(json.key?(key)).to eq(true), key }
+      end
+    end
   end
 end

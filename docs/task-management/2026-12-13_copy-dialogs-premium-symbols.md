@@ -346,3 +346,32 @@ follow-ups; nothing to fix before merge. Both findings were checked and fixed in
   Enter on Try Again. It fails with develop's `modal-dialog.js` too. Not traced: whether this is real for a person
   or comes from how the test holds the lookup (`copy-board.js` `onRetryLookup` focuses Cancel right after starting
   the retry).
+
+## The Try Again e2e test in Firefox and WebKit: a race with the dialog's initial focus (2026-12-18)
+
+The #1552 Try Again test failed in Firefox and WebKit (found while reviewing #1595). It is a test problem, not an
+app bug.
+
+- **Cause, traced with focus and `focus()` logging:** `modal-dialog.js` `didRender` focuses the dialog's first
+  control (the X) 100 ms after the dialog opens. The test opened the dialog, picked the communicator, got the
+  failure and pressed Enter on Try Again in less than that, so the timer fired in the middle of the test:
+  - Chrome: it fired about 20 ms after Try Again had moved focus to Cancel. The test passed only because it checked
+    Cancel in that gap.
+  - Firefox: it fired just before Enter, so Enter pressed the X and closed the dialog.
+  - It was the same dialog throughout (same X element, `already_opened` stayed true); nothing was rebuilt.
+- **Real users:** not affected. With a 1 s pause after opening, focus ends on Cancel in Chromium, Firefox and WebKit,
+  every run. A person cannot act within 100 ms of the dialog appearing.
+- **The same race weakened the Tab tests.** Focus put back on X by the timer is inside the dialog, so a Tab test could
+  pass without its fix.
+- **Fix:** `openFromMoreMenu` in `e2e/copy-dialog-premium.spec.js` now waits until the dialog's first control has
+  focus, as a person always does.
+- **Runs:**
+  - Chromium (the committed project): 14 of 14 with `--repeat-each=2`.
+  - Firefox (ad hoc): 7 of 7, including Try Again.
+  - WebKit (ad hoc): 6 of 7.
+- **The WebKit failure is not from this change.** The waiting-state test ("... and Tab stays in the dialog") fails the
+  same way with develop's spec. Playwright's WebKit uses Safari's default keyboard setting, so Tab stops only on text
+  fields, not on buttons or links (a plain-page check: Chromium goes X, field, link, Cancel, next button; WebKit goes
+  field, body, field). The 25 Tabs from Cancel therefore leave the dialog. Safari users who navigate by keyboard turn
+  on "Press Tab to highlight each item" (or use Option+Tab), which makes buttons Tab stops. No change made; the
+  committed project is Chrome only.

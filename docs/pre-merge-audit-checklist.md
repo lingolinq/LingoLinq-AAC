@@ -728,7 +728,7 @@ git diff develop...HEAD | grep '<flag-name>'
 
 ### 4.4 Task-management log exists
 
-**🟡 WARN** — Per CLAUDE.md Rule #0.8, any researched task gets a live working log at `docs/task-management/YYYY-MM-DD-<slug>.md`. Check the log exists and has:
+**🟡 WARN** — Per CLAUDE.md Rule #0.8, any researched task gets a live working log at `docs/task-management/YYYY-MM-DD_<slug>.md` (underscore after the date; the dash form is gitignored). Check the log exists and has:
 
 - `## Prior LEARNINGS consulted` section (per the workflow rule above)
 - Diagnosis section with file:line evidence
@@ -737,7 +737,7 @@ git diff develop...HEAD | grep '<flag-name>'
 
 ### 4.5 LEARNINGS.md updated
 
-**🟡 WARN** — If the work produced a durable lesson, it should be added to [`LEARNINGS.md`](task-management/LEARNINGS.md). New pattern gets a `## Pattern: …` entry with `**First seen in:**` link back to the task log; refinement edits the existing entry in place (no near-duplicate stacking).
+**🟡 WARN** — If the work produced a durable lesson, it should be its own new file at `docs/task-management/learnings-archive/YYYY-MM/YYYY-MM-DD_<slug>.md` (see [`learnings-archive/README.md`](task-management/learnings-archive/README.md)). Promotion into the curated [`LEARNINGS.md`](task-management/LEARNINGS.md) is a separate, reviewed edit.
 
 ### 4.6 Dual review for sensitive paths
 

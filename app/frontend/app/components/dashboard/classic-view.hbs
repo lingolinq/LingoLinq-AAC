@@ -604,8 +604,8 @@
                             aria-controls={{concat "ch-extras-" supervisee.id}}
                             aria-label={{concat (t "Extras for" key="classic_extras_for") " " supervisee.user_name}}
                             {{on "click" (this.ctrlAction "toggle_supervisee_menu" supervisee.id)}}>
-                      <span class="ch-tile__label">{{t "Extras" key="extras"}}</span>
-                      <span class="ch-tile__caret" aria-hidden="true"></span>
+                      <svg class="ch-tile__icon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                      <span class="ch-tile__label">{{t "Extras" key="extras"}}<span class="ch-tile__caret" aria-hidden="true"></span></span>
                     </button>
                   </div>
                 </div>

@@ -3,6 +3,7 @@ import LingoLinq from '../app';
 import lingoLinqExtras from './extras';
 import app_state from './app_state';
 import { get as emberGet } from '@ember/object';
+import { SUPERVISEE_CAP } from './supervisee_snapshot';
 
 // Offline copies of boards a synced user can no longer view.
 //
@@ -35,11 +36,10 @@ var INDEX_KEY = 'revokedBoards';
 // Per root user: the supervisees their last settled sync covered, and the user
 // names of supervisees removed since (see removed_owners).
 var SYNCED_KEY = 'revocationSyncedSupervisees';
-// The user JSON carries at most this many supervisees (lib/json_api/user.rb,
-// supervisees[0, 10], sorted by user_name), and a sync reloads the root user
-// from it. A shorter list is the whole list; one at the cap may be cut short,
-// so a supervisee missing from it may still be supervised.
-var SUPERVISEE_CAP = 10;
+// SUPERVISEE_CAP (utils/supervisee_snapshot.js): the user JSON carries at most that
+// many supervisees, so a record list under it is the whole list and one at the cap
+// may be cut short. A sync's snapshot says itself whether it is complete
+// (decision_caseload).
 var deferred_marks = null;
 // The decision guard (see decision_guard) the held-back marks were made under.
 var deferred_guard = null;
@@ -250,9 +250,10 @@ export function settled_decision(progress, root_user_id, errors) {
   var state = progress && progress.revocation;
   if(!state || state.failed || progress.canceled || (errors && errors.length > 0)) { return null; }
   if(!state.root || state.root != root_user_id || !state.expected || state.expected.length === 0) { return null; }
+  var caseload = decision_caseload(progress, state);
   var entries = [];
-  for(var idx = 0; idx < state.expected.length; idx++) {
-    var entry = state.users[state.expected[idx]];
+  for(var idx = 0; idx < caseload.expected.length; idx++) {
+    var entry = state.users[caseload.expected[idx]];
     if(!entry) { return null; }
     entries.push(entry);
   }
@@ -265,7 +266,19 @@ export function settled_decision(progress, root_user_id, errors) {
       return e.viewable[id] || (key && e.viewable[key]) || e.protected[id] || (key && e.protected[key]);
     });
   });
-  return {ids: ids, at: state.decided_at, local: state.local, root: state.root, supervisees: state.supervisees || [], supervisees_complete: !!state.supervisees_complete, entries: entries};
+  return {ids: ids, at: state.decided_at, local: state.local, root: state.root, supervisees: caseload.supervisees, supervisees_complete: caseload.complete, entries: entries};
+}
+
+// The supervisees a decision is about. The sync's snapshot of the whole caseload (sync_progress.supervisee_snapshot,
+// utils/supervisee_snapshot.js, #1606) when it has one: the list step 4 walked, and whether it may be cut short.
+// Otherwise the root record's list as fetch_revisions noted it, complete only under the cap.
+function decision_caseload(progress, state) {
+  var snap = progress && progress.supervisee_snapshot;
+  if(snap && Array.isArray(snap.list)) {
+    var supervisees = snap.list.filter(function(s) { return s && s.id; }).map(function(s) { return {id: s.id, user_name: s.user_name}; });
+    return {supervisees: supervisees, complete: !!snap.complete, expected: [state.root].concat(supervisees.map(function(s) { return s.id; }))};
+  }
+  return {supervisees: state.supervisees || [], complete: !!state.supervisees_complete, expected: state.expected};
 }
 
 // What a settled decision's marks are checked against when they are written:

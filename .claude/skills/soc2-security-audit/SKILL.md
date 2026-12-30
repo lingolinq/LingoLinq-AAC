@@ -33,10 +33,10 @@ Read-only: produce findings, never change code or infrastructure.
 - [ ] GCP/AWS services follow least-privilege (Cloud Run service accounts, Secret Manager
       bindings, Workload Identity Federation in the deploy workflow, S3/SES/SNS IAM).
       `Procfile` is the LOCAL development process definition read by `foreman start`
-      (`README.md`), never the deployed configuration and not Render residue. `render.yaml`
-      and `bin/render-build.sh` no longer exist, deleted in PR #962 after the 2026-09-09
-      decommission. Existing register findings that cite them stay valid: evidence is anchored
-      to a recorded `file@sha`, not to HEAD. Do not raise a NEW finding against either path.
+      (`README.md`), never the deployed configuration and not Render residue. There is no
+      `render.yaml` or `bin/render-build.sh`. Existing register findings that cite them stay
+      valid: evidence is anchored to a recorded `file@sha`, not to HEAD. Do not raise a NEW
+      finding against either path.
 
 ### Change management (CC8)
 - [ ] CI/CD exists; tests run before deploy; branch protection; code review required; rollback.

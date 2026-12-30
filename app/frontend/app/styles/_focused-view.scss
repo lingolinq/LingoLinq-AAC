@@ -4241,12 +4241,48 @@ $ch-focused-hero-more-ink: #E5E5E5;
   );
 }
 
-// The light twin: the Boards panel and the two Updates cards (see the tokens above).
+// The light twin: the two Updates cards (see the tokens above). The Boards panel used it
+// until 2026-12-28 and now takes `ch-focused-glass-panel` below.
 @mixin ch-focused-light-panel($hover: true) {
   @include ch-focused-glass-tile(
     linear-gradient(155deg, $ch-focused-light-panel-start 0%, $ch-focused-light-panel-end 100%),
     $hover: $hover
   );
+}
+
+// THE GLASS PANEL (requested 2026-12-28): the communicator cards and the Boards panel, after a
+// glassmorphism reference. Translucent cool-white layers let the page gradient through, a
+// white rim and top highlight give the edge, and a soft drop shadow keeps the panel apart
+// from the pale page. One mixin so the two cannot drift; retune it here.
+//
+// NOT built on `ch-focused-glass-tile`: that mixin paints a mid-tone material, and its
+// border, shadow and hover all assume one. This owns the whole surface instead.
+// NO backdrop-filter, on purpose: behind these panels is a smooth page gradient, so a blur
+// would look the same while costing every repaint on old devices.
+// Ink: everything drawn on it is near-black or the link indigo, and this composite is far
+// lighter than the mid-tone ramp, so contrast only rises. Re-measure if the fill darkens.
+// `$hover: false` for a container the pointer passes through to reach what is inside.
+@mixin ch-focused-glass-panel($hover: true) {
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(255, 255, 255, 0.70) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.58) 0%, rgba(226, 232, 241, 0.42) 100%);
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 10px 28px rgba($focus-shadow-ink, 0.12),
+    0 1px 3px rgba($focus-shadow-ink, 0.08);
+
+  @if $hover {
+    &:hover,
+    &:focus-visible {
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 1),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+        0 14px 34px rgba($focus-shadow-ink, 0.18),
+        0 2px 5px rgba($focus-shadow-ink, 0.10);
+    }
+  }
 }
 
 // The DARK-GROUND twin of `ch-focused-glass-tile`. Same four layers in the same order —
@@ -5429,34 +5465,21 @@ body.ll-layout-focused {
   // on its darkest point (#7E8797) the old inks measure white 3.64, white-at-0.78 2.87, and
   // the #A8C8F7 link 2.13 — all failing. Every colour on this card flips to dark below, and
   // none of them can be muted (the same no-headroom problem the Actions tiles have).
-  // FLAT, NOT RAMPED (requested 2026-09-24: "Communicator cards: remove the gradient on the
-  // card bgs - just keeping the solid darker color"). The panel fill was
-  // `linear-gradient(155deg, #A8AEB9, #969EAC)`; the solid kept is the DARKER end, `#969EAC`.
-  // THE FILL ARGUMENT WAS NOT ENOUGH, and this is the part worth knowing: passing a solid
-  // colour to `ch-focused-glass-tile` still compiles to a gradient stack, because the mixin
-  // layers a radial white sheen and a top-down white wash OVER whatever fill it is given --
-  // checked in the compiled CSS after the first attempt, which still read
-  // `radial-gradient(...), linear-gradient(...), <fill>`. Those sheen layers ARE the gradient
-  // being complained about. So the mixin still supplies the chrome (border, ring, hover lift,
-  // ink) and the `background` after it replaces every layer with the one flat colour.
-  // `$hover` keeps its default: a communicator card is a control and still lifts.
-  //
-  // THE BOARDS PANEL BELOW STILL RAMPS. Its own note says the two fills are deliberately kept
-  // identical so they cannot drift -- that is now broken, knowingly, because only the cards
-  // were asked about. If the panel should follow, it is one line: give it `$ch-focused-panel-end`
-  // the same way.
+  // LIGHT GLASS (requested 2026-12-28). This replaces the flat `#969EAC` fill of 2026-09-24
+  // ("remove the gradient on the card bgs - just keeping the solid darker color"), which read
+  // as a dark slab. The material and its reasoning are in `ch-focused-glass-panel`. A
+  // communicator card is a control, so it keeps the hover lift.
   .ch-comm {
-    @include ch-focused-glass-tile($ch-focused-panel-end);
-    background: $ch-focused-panel-end;
+    @include ch-focused-glass-panel;
   }
 
   // THE BOARDS PANEL (requested 2026-09-14). The board tiles used to sit loose on the page
   // background; wrapping them gives that collection the same standing as the communicator
   // cards, so the two pages read as the same kind of object.
   //
-  // The FILL is deliberately a copy of the two lines above rather than a new pairing — same
-  // mixin, same two tokens, same angle — so the panel and the communicator cards cannot drift
-  // apart when either is retuned. If you change one, change both.
+  // The FILL is the communicator cards' glass (`ch-focused-glass-panel`, 2026-12-28), from
+  // one mixin so the two cannot drift. (2026-10-10 had moved it to the light panel the
+  // Updates cards still use; the glass replaces that here only.)
   //
   // `$hover: false` is the one difference, and it is the point of that parameter: a
   // communicator card is a control and lifts under the cursor, this is a container the user
@@ -5471,18 +5494,13 @@ body.ll-layout-focused {
     padding: 16px;
     border-radius: 20px;
     border: 1px solid;
-    // LIGHTER, LESS GRADIENT (requested 2026-10-10), the same light panel as the Updates cards.
-    // This ends the fill pairing with `.ch-comm` described above; the communicator cards keep
-    // their flat darker colour, which was its own request.
-    @include ch-focused-light-panel($hover: false);
+    @include ch-focused-glass-panel($hover: false);
 
-    // RE-INK THE EMPTY/ERROR TEXT. `ch-focused-panel` is a mid-tone ramp, and the mixin
-    // header above states the constraint it imposes: nothing drawn on it may be muted
-    // with opacity and nothing may use the navy inks the rest of the page uses. The
-    // scheme-wide `.ch-empty` is `$la-navy` at `opacity: 0.78`, which lands at 3.67:1 on
-    // the panel's top stop and 2.80:1 at its darkest (#88909F) — under the 4.5:1 body
-    // text owes, on precisely the strings that carry all the information when the grid
-    // has nothing to show ("Loading…", "Failed to load", "None found").
+    // RE-INK THE EMPTY/ERROR TEXT. Written when this panel was the mid-tone ramp, where the
+    // scheme-wide `.ch-empty` (`$la-navy` at `opacity: 0.78`) fell to 2.80:1 at its darkest
+    // point. On the glass it would likely pass, but full-strength near-black costs nothing
+    // and keeps these strings ("Loading…", "Failed to load", "None found") at the highest
+    // contrast, since they carry all the information when the grid is empty.
     //
     // Same treatment `.ch-card--list` / `--install` already use for the same reason.
     .ch-empty {

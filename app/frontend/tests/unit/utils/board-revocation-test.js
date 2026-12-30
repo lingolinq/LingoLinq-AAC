@@ -596,4 +596,49 @@ module('Unit | Utility | board_revocation', function(hooks) {
     assert.false(boardRevocation.view_checked(flat), 'flat: not view-checked');
     assert.false(boardRevocation.view_checked(null));
   });
+
+  // #1606: the record holds the first 10 supervisees, the sync's snapshot (sync_progress.supervisee_snapshot,
+  // utils/supervisee_snapshot.js) holds the full list and whether it is complete. The decision uses the snapshot.
+  function names(from, to) { var res = []; for(var n = from; n <= to; n++) { res.push('s' + String(n).padStart(2, '0')); } return res; }
+  async function snapshotSync(root_id, full, complete) {
+    var sups = full.map(function(name) { return {id: 'u_' + name, user_name: name}; });
+    var persist = persistFor(root_id);
+    // The record carries the server's first 10; the snapshot arrives after the root's revisions were asked for.
+    await boardRevocation.fetch_revisions(persist, EmberObject.create({id: root_id, supervisees: sups.slice(0, 10)}), answer({}, []));
+    persist.get('sync_progress').supervisee_snapshot = {list: sups, complete: complete};
+    for(var idx = 0; idx < sups.length; idx++) {
+      await boardRevocation.fetch_revisions(persist, user(sups[idx].id), answer({}, []));
+    }
+    var decision = boardRevocation.settled_decision(persist.get('sync_progress'), root_id, []);
+    await boardRevocation.settle(decision);
+    return decision;
+  }
+
+  test('a complete snapshot of 12 is the decision\'s list: every supervisee is expected, and a child removed later is marked', async function(assert) {
+    ownedBoard(this.db, '3_1', 's12/home');
+    var decision = await snapshotSync('u1', names(1, 12), true);
+    assert.strictEqual(decision.supervisees.length, 12, 'all 12, not the record\'s 10');
+    assert.true(decision.supervisees_complete);
+    await snapshotSync('u1', names(1, 11), true);
+    assert.true(this.db.board['3_1'].raw.revoked, 'removed from a complete list of 12: marked');
+  });
+
+  test('a snapshot that fell back (not complete) after a complete 12 marks no one', async function(assert) {
+    ownedBoard(this.db, '3_1', 's12/home');
+    ownedBoard(this.db, '3_2', 's11/home');
+    await snapshotSync('u1', names(1, 12), true);
+    await snapshotSync('u1', names(1, 10), false);
+    assert.notOk(this.db.board['3_1'].raw.revoked, 'not marked');
+    assert.notOk(this.db.board['3_2'].raw.revoked, 'not marked');
+  });
+
+  test('without a snapshot the decision uses the record, as before', async function(assert) {
+    var persist = persistFor('u1');
+    var sups = names(1, 3).map(function(name) { return {id: 'u_' + name, user_name: name}; });
+    await boardRevocation.fetch_revisions(persist, EmberObject.create({id: 'u1', supervisees: sups}), answer({}, []));
+    for(var idx = 0; idx < sups.length; idx++) { await boardRevocation.fetch_revisions(persist, user(sups[idx].id), answer({}, [])); }
+    var decision = boardRevocation.settled_decision(persist.get('sync_progress'), 'u1', []);
+    assert.strictEqual(decision.supervisees.length, 3);
+    assert.true(decision.supervisees_complete);
+  });
 });

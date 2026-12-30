@@ -1657,6 +1657,9 @@ export default Component.extend({
         user.save();
       }
     },
+    pick_visual_scene() {
+      this.set('model.vocalization', this.get('zoo_scene_selected') ? '' : ':visual-scene(demo-zoo)');
+    },
     disable_auto_help: function() {
       var user = this.get('appState').get('currentUser');
       if(user) {
@@ -1698,6 +1701,9 @@ export default Component.extend({
   /* The Tool row's list is the plain array Utils.all_pages resolves (utils/misc.js), or {loading}/{error} while it
      loads. The template showed the tools only when the list had `.content`, which a plain array never has, so the row
      stayed empty with tools or without (2026-12-16). Placed last for the ESLint baseline. */
+  zoo_scene_selected: computed('model.vocalization', function() {
+    return this.get('model.vocalization') === ':visual-scene(demo-zoo)';
+  }),
   user_integrations_loaded: computed('user_integrations', function() {
     return Array.isArray(this.get('user_integrations'));
   })

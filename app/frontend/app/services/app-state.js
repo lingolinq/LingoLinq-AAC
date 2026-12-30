@@ -242,7 +242,7 @@ export default Service.extend({
     }, 0);
     this.set('geolocation', geolocation);
     this.set('installed_app', capabilities.installed_app);
-    this.set('no_linky', capabilities.installed_app && capabilities.system == 'iOS');
+    this.set('no_linky', !!capabilities.ios_app);
     this.set('licenseOptions', LingoLinq.licenseOptions);
     this.set('device_name', capabilities.readable_device_name);
     var settings = window.domain_settings || {};
@@ -2251,7 +2251,7 @@ export default Service.extend({
 
     // In-memory board JSON / ordered_buttons / image-warm state must not
     // leak across users on SPA sign-out (full reload clears module state).
-    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); p.set('board_verdicts', null); p._board_verdicts_unsaved = false; /* the previous person's sync results and board verdicts, cleared from memory (their saved copies stay in that person's own database: utils/sync_log_store.js, utils/board_verdicts.js) */ } var beta_recording = getOwner(this).lookup('service:beta-feedback-recording'); if(beta_recording) { beta_recording.reset(); /* their beta feedback recording, clip and consent: services/beta-feedback-recording.js */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
+    try { boardDetailCache.clear(); } catch(e) { /* non-critical */ } this.set('device_copy_server_silent_at', null); var p = this.get('persistence'); if(p && typeof p.drop_follow_up_syncs === 'function') { p.drop_follow_up_syncs({error: "signed out"}); } if(p && typeof p.stop_sync_for_sign_out === 'function') { p.stop_sync_for_sign_out(); } /* the running sync stops and records nothing for the next person (after the queued syncs are dropped, so its status falling cannot start one) */ var sync_notice = getOwner(this).lookup('service:sync-notice'); if(sync_notice) { sync_notice.dismiss(); } if(p) { p.set('copy_image_urls', []); p.set('url_cache', {}); p.set('sync_log', []); p.set('board_verdicts', null); p._board_verdicts_unsaved = false; /* the previous person's sync results and board verdicts, cleared from memory (their saved copies stay in that person's own database: utils/sync_log_store.js, utils/board_verdicts.js) */ } var beta_recording = getOwner(this).lookup('service:beta-feedback-recording'); if(beta_recording) { beta_recording.reset(); /* their beta feedback recording, clip and consent: services/beta-feedback-recording.js */ } // a sync the previous person queued must not start in the next session (dropped before the drawer is dismissed, so the flag falling cannot reopen it; services/persistence.js drop_follow_up_syncs); the previous person's pictures held in memory for device copies (utils/board_device_copy.js load_images); the shortened device-copy wait (utils/board_device_copy.js), and the sync drawer's card: its Sync Details opens the signed-out person's log (services/sync-notice.js)
     // Dashboard Boards-card preview cache (names + image urls) is module-scoped and survives the
     // component; drop it so it does not linger in memory on a shared device after sign-out.
     try { previewBoardCache.reset(); } catch(e) { /* non-critical */ }
@@ -4013,13 +4013,13 @@ export default Service.extend({
   sidebar_boards: computed(
     'fenced_sidebar_board',
     'currentUser',
-    'current_sidebar_boards',
+    'current_sidebar_boards', 'feature_flags.sidebar_buttons', 'feature_flags.visual_scenes',
     function() {
       var res = this.get('current_sidebar_boards');
       if(!res && window.user_preferences && window.user_preferences.any_user && window.user_preferences.any_user.default_sidebar_boards) {
         res = window.user_preferences.any_user.default_sidebar_boards;
       }
-      res = res || [];
+      res = visible_sidebar_boards(res || [], this.get('feature_flags'));
       var sb = this.get('fenced_sidebar_board');
       if(!sb) { return res; }
       res = res.filter(function(b) { return b.key != sb.key; });
@@ -4203,7 +4203,8 @@ export default Service.extend({
         return false;
       }
     }
-
+    const sceneId = this.scene_activation_id(button, obj);
+    if(sceneId) { return this.activate_scene_button(button, sceneId); }
     if(this.get('speak_mode') && !modal.is_open()) {
       if(!buttonTracker.check('native_keyboard') && !buttonTracker.check('scanning_enabled')) {
         $(":focus").blur();
@@ -4213,7 +4214,6 @@ export default Service.extend({
       sync.model_button(button, obj);
       return;
     }
-
     // track modeling events correctly
     var now = (new Date()).getTime();
     var skip_navigation = false;
@@ -5529,7 +5529,65 @@ export default Service.extend({
     this._home_copy_resumed_for = person;
     var owner = getOwner(this);
     resume_home_copy({ appState: this, user: user, persistence: this.persistence, session: this.session, router: owner && owner.lookup('service:router') });
-  })
+  }),
+
+  scene_activation_id: function(button, obj) {
+    const id = sceneCommand(obj.vocalization || button.vocalization);
+    if(!id || !this.get('speak_mode') || (this.get('pairing.partner') && this.get('pairing.model'))) { return null; }
+    if(!this.get('feature_flags.visual_scenes') && (button.load_board || button.url || button.apps || button.integration)) {
+      obj.vocalization = obj.label;
+      return null;
+    }
+    return id;
+  },
+  activate_scene_button: function(button, sceneId) {
+    if(button.empty || Button.coerce_level_value('link_disabled', button.link_disabled)) { return false; }
+    return this.open_visual_scene(sceneId);
+  },
+  suspended_activity: null,
+  can_resume_activity: computed('suspended_activity', 'speak_mode', 'feature_flags.visual_scenes', function() {
+    return !!(this.get('suspended_activity') && this.get('speak_mode') && this.get('feature_flags.visual_scenes'));
+  }),
+  reset_activity: observer('speak_mode', 'referenced_user.id', 'currentUser.id', function() {
+    this.set('suspended_activity', null);
+    this._activityOpener = null;
+    if(modal.is_open('activity-viewer')) { modal.close(); }
+  }),
+  open_visual_scene: function(id, resuming) {
+    if(!this.get('speak_mode') || !this.get('feature_flags.visual_scenes') || modal.is_open()) {
+      return false;
+    }
+    const scene = bundledScene(id);
+    if(!scene) {
+      modal.warning(i18n.t('activity_unavailable', "This visual scene is unavailable."), true);
+      return false;
+    }
+
+    const user = this.get('referenced_user');
+    if(!resuming) { this._activityOpener = document.activeElement; }
+    this.set('suspended_activity', null);
+    modal.open('activity-viewer', { scene, scannable: true }).then(result => {
+      if(this.isDestroying || this.isDestroyed || !this.get('speak_mode') ||
+          this.get('referenced_user') !== user || result?.replaced) { return; }
+
+      const opener = this._activityOpener;
+      if(result?.resumeActivity) {
+        this.set('suspended_activity', id);
+      } else {
+        this._activityOpener = null;
+      }
+      if(resuming && !this.get('currentUser.preferences.device.scanning')) {
+        requestAnimationFrame(() => {
+          if(!this.isDestroying && !this.isDestroyed && !modal.is_open() && document.activeElement === document.body) {
+            const target = opener?.isConnected && opener !== document.body ? opener :
+              document.querySelector('#speak button:not([disabled])');
+            target?.focus();
+          }
+        });
+      }
+    }, function() {});
+    return true;
+  }
 });
 
 // ScrollTopRoute exported separately for backward compatibility
@@ -5582,3 +5640,10 @@ import offlineSpeak from '../utils/offline_speak_landing'; // last, so the line-
 import { blocks_basic_edit } from '../utils/old_copy_gate'; // last, so the line-anchored lint baseline holds
 import { resume_home_copy } from '../utils/tours/start_talking'; // last, so the line-anchored lint baseline holds
 import { clear_basic_try } from '../utils/board_picker_landing'; // last, so the line-anchored lint baseline holds
+
+import { bundledScene, sceneCommand } from '../utils/visual-scenes';
+
+function visible_sidebar_boards(entries, flags) {
+  return entries.filter(entry => !entry.sidebar_button_type ||
+    (flags?.sidebar_buttons && (entry.sidebar_button_type !== 'scene' || flags.visual_scenes)));
+}
