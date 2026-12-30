@@ -2051,9 +2051,9 @@ export default Service.extend({
         buttonTracker.cancel_keycode = _this.get('currentUser.preferences.device.scanning_cancel_keycode') || 27; // default: Escape
         buttonTracker.left_screen_action = _this.get('currentUser.preferences.device.scanning_left_screen_action');
         buttonTracker.right_screen_action = _this.get('currentUser.preferences.device.scanning_right_screen_action');
-        if(capabilities.system == 'iOS' && !capabilities.installed_app && !buttonTracker.left_screen_action && !buttonTracker.right_screen_action) {
-          modal.warning(i18n.t('keyboard_may_jump', "NOTE: if you don't have a bluetooth switch installed, the keyboard may keep popping up while trying to scan."));
-        }
+        // (No "the keyboard may keep popping up" warning in iOS Safari any more: the scanner's hidden input is a
+        // checkbox, which brings up no keyboard (utils/scanner.js generate_input), and the warning ran on every board
+        // change. Removed 2026-12-29, #1201.)
         if(modal.is_open() && (!modal.highlight_settings || modal.highlight_settings.highlight_type != 'button_search')) {
           modal.close();
         }
