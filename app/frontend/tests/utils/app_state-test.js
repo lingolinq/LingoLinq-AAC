@@ -3079,108 +3079,22 @@ describe('app_state', function() {
     });
   });
 
-  describe('auto_exit_speak_mode', function() {
-    it('should clear the timeout if not in speak mode', function() {
-      app_state.set('speak_mode_started', 12345);
-      expect(app_state.get('speak_mode')).toEqual(false);
-      app_state.set('medium_refresh_stamp', 1234);
-      expect(app_state.get('speak_mode_started')).toEqual(null);
-    });
-
-    it('should auto-exit speak mode and post a notice if for the current user, who is a limited supervisor', function() {
-      var stamp = (new Date()).getTime() - (20 * 60 *1000);
-      var user = EmberObject.create({id: '12345', any_limited_supervisor: true});
+  describe('no time limit on speak mode', function() {
+    // Someone who has been speaking for 40 minutes when the periodic refresh runs
+    var expect_still_speaking = function(user, referenced_user) {
       app_state.set('sessionUser', user);
       app_state.set('currentUser', user);
       stashesForTests().persist('current_mode', 'speak');
       app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
-      expect(app_state.get('currentUser')).toEqual(app_state.get('sessionUser'));
+      if(referenced_user) {
+        app_state.set('referenced_speak_mode_user', referenced_user);
+      }
       expect(app_state.get('speak_mode')).toEqual(true);
       var noticed = false;
-      stub(modal, 'notice', function(message, under, sticky) {
-        expect(under).toEqual(true);
-        expect(sticky).toEqual(true);
-        expect(!!message.match(/limited to 15 minutes/)).toEqual(true);
+      stub(modal, 'notice', function() {
         noticed = true;
       });
-      expect(app_state.get('speak_mode')).toEqual(true);
-      app_state.set('speak_mode_started', stamp);
-      app_state.set('medium_refresh_stamp', 1234);
-      waitsFor(function() { return noticed; });
-      runs(function() {
-        expect(app_state.get('speak_mode')).toEqual(false);
-        expect(app_state.get('speak_mode_started')).toEqual(null);
-      });
-    });
-
-    it('should auto-exit speak mode and post a notice if supporting a communicator who is expired', function() {
-      var stamp = (new Date()).getTime() - (20 * 60 *1000);
-      var user = EmberObject.create({id: '12345'});
-      app_state.set('sessionUser', user);
-      app_state.set('currentUser', user);
-      stashesForTests().persist('current_mode', 'speak');
-      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
-      app_state.set('referenced_speak_mode_user', EmberObject.create({id: '23456', expired: true}));
-      expect(app_state.get('currentUser')).toEqual(app_state.get('sessionUser'));
-      expect(app_state.get('speak_mode')).toEqual(true);
-      var noticed = false;
-      stub(modal, 'notice', function(message, under, sticky) {
-        expect(under).toEqual(true);
-        expect(sticky).toEqual(true);
-        expect(!!message.match(/limited to 15 minutes/)).toEqual(true);
-        noticed = true;
-      });
-      expect(app_state.get('speak_mode')).toEqual(true);
-      app_state.set('speak_mode_started', stamp);
-      app_state.set('medium_refresh_stamp', 1234);
-      waitsFor(function() { return noticed; });
-      runs(function() {
-        expect(app_state.get('speak_mode')).toEqual(false);
-        expect(app_state.get('speak_mode_started')).toEqual(null);
-      });
-    });
-
-    it('should auto-exit if for a really really expired communicator', function() {
-      var stamp = (new Date()).getTime() - (40 * 60 *1000);
-      var user = EmberObject.create({id: '12345', expired: true, really_really_expired: true});
-      app_state.set('sessionUser', user);
-      app_state.set('currentUser', user);
-      stashesForTests().persist('current_mode', 'speak');
-      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
-      expect(app_state.get('currentUser')).toEqual(app_state.get('sessionUser'));
-      expect(app_state.get('speak_mode')).toEqual(true);
-      var noticed = false;
-      stub(modal, 'notice', function(message, under, sticky) {
-        expect(under).toEqual(true);
-        expect(sticky).toEqual(true);
-        expect(!!message.match(/limited to 15 minutes/)).toEqual(true);
-        noticed = true;
-      });
-      expect(app_state.get('speak_mode')).toEqual(true);
-      app_state.set('speak_mode_started', stamp);
-      app_state.set('medium_refresh_stamp', 1234);
-      waitsFor(function() { return noticed; });
-      runs(function() {
-        expect(app_state.get('speak_mode')).toEqual(false);
-        expect(app_state.get('speak_mode_started')).toEqual(null);
-      });
-    });
-
-    it('should auto-exit speak mode if for an expired communicator', function() {
-      var stamp = (new Date()).getTime() - (40 * 60 *1000);
-      var user = EmberObject.create({id: '12345', expired: true});
-      app_state.set('sessionUser', user);
-      app_state.set('currentUser', user);
-      stashesForTests().persist('current_mode', 'speak');
-      app_state.set('currentBoardState', {key: 'trade', id: '1_1'});
-      expect(app_state.get('currentUser')).toEqual(app_state.get('sessionUser'));
-      expect(app_state.get('speak_mode')).toEqual(true);
-      var noticed = false;
-      stub(modal, 'notice', function(message, under, sticky) {
-        noticed = true;
-      });
-      expect(app_state.get('speak_mode')).toEqual(true);
-      app_state.set('speak_mode_started', stamp);
+      app_state.set('speak_mode_started', (new Date()).getTime() - (40 * 60 * 1000));
       app_state.set('medium_refresh_stamp', 1234);
       var waited = false;
       later(function() {
@@ -3188,12 +3102,26 @@ describe('app_state', function() {
       }, 500);
       waitsFor(function() { return waited && app_state.get('loading_overlay_message') == null; }); // and the overlay's own ~700 ms hide
       runs(function() {
-        expect(noticed).toEqual(true);
-        expect(app_state.get('speak_mode')).toEqual(false);
-        expect(app_state.get('speak_mode_started')).toEqual(null);
+        expect(noticed).toEqual(false);
+        expect(app_state.get('speak_mode')).toEqual(true);
       });
+    };
+
+    it('should stay in speak mode for the current user, who is a limited supervisor', function() {
+      expect_still_speaking(EmberObject.create({id: '12345', any_limited_supervisor: true}));
     });
 
+    it('should stay in speak mode if supporting a communicator who is expired', function() {
+      expect_still_speaking(EmberObject.create({id: '12345'}), EmberObject.create({id: '23456', expired: true}));
+    });
+
+    it('should stay in speak mode for a really really expired communicator', function() {
+      expect_still_speaking(EmberObject.create({id: '12345', expired: true, really_really_expired: true}));
+    });
+
+    it('should stay in speak mode for an expired communicator', function() {
+      expect_still_speaking(EmberObject.create({id: '12345', expired: true}));
+    });
   });
 
   describe('load_user_badge', function() {
