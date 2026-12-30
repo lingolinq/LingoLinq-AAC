@@ -28,15 +28,17 @@ function is_server_board(id) {
   return /^\d/.test(id) || opens_in_view_route(id);
 }
 
-// Prediction looks its sets up again as the person types, so a set still missing is asked for at most
-// once a minute. After that it may be asked for again, in case the build failed.
-var BUILD_REQUEST_INTERVAL_MS = 60 * 1000;
-function may_request_build(id) {
-  var requested_at = LingoLinq.Buttonset.build_requested_at;
-  var now = Date.now();
-  if(requested_at[id] && now - requested_at[id] < BUILD_REQUEST_INTERVAL_MS) { return false; }
-  requested_at[id] = now;
-  return true;
+// Asks for a missing set's build without waiting for it. Prediction looks its sets up again as the person
+// types, so a board is asked for once while its build is running (each request polls the server until the
+// build ends), and after a failure not again for a minute.
+var BUILD_RETRY_MS = 60 * 1000;
+function request_build(id, generate) {
+  var requests = LingoLinq.Buttonset.build_requests;
+  var prior = requests[id];
+  if(prior && (prior.running || Date.now() - prior.at < BUILD_RETRY_MS)) { return; }
+  var request = requests[id] = {at: Date.now(), running: true};
+  var ended = function() { request.running = false; };
+  generate(id).then(ended, ended);
 }
 
 LingoLinq.Buttonset = BaseModel.extend({
@@ -1298,7 +1300,7 @@ LingoLinq.Buttonset.front_image_urls = function(buttons, map) {
     return button;
   });
 };
-LingoLinq.Buttonset.build_requested_at = {};
+LingoLinq.Buttonset.build_requests = {};
 LingoLinq.Buttonset.load_button_set = function(id, force, full_set_revision, skipEmberRecordReload) {
   // use promises to make this call idempotent
   if(!id) { return RSVP.reject({error: 'missing button set id'}); }
@@ -1460,8 +1462,8 @@ LingoLinq.Buttonset.load_button_set = function(id, force, full_set_revision, ski
     // A board loaded by key (a new account's sidebar copies, #1641): ask for the build, but answer now. Word
     // prediction loads every sidebar set before it suggests anything (utils/word_suggestions.js,
     // load_vocabulary_button_sets), so waiting for the server's queue here would hold the suggestions back.
-    if(isNotFound && is_server_board(id) && may_request_build(id)) {
-      generate(id).then(null, function() { });
+    if(isNotFound && is_server_board(id)) {
+      request_build(id, generate);
     }
     if(found) {
       return found.load_buttons(force).then(function() { return found; });

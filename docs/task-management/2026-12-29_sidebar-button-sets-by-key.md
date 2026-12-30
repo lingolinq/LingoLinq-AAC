@@ -25,11 +25,15 @@ in the browser (`i123` for an integration, `routes/board.js`; `...b<time>x<n>` f
 starts with a user name, so `bella/yesno` and `isaac/yesno` were refused before any request, permanently. The server's
 `button_sets#show` had the same `/^i/` check. Found by reading; no such account appears in the December logs.
 
+**Same defect, third place (found by the adversarial review).** The device stores a set under its board's id, and
+`utils/dbman.js` `find` looked a key up by key only for boards. Asked for `sam/yesno`, it missed the stored `1_23`.
+
 ## What the person loses
 
 - Predicted words and their symbols do not use the sidebar boards (`utils/word_suggestions.js`, `User#load_button_sets`).
-- The sidebar sets are missing from the device after its first sync, until a later sync asks again. Sync does not count this
-  as a failure: the set load is not one of the promises it waits for (`services/persistence.js`).
+- The sidebar sets are missing from the device after its first sync. Sync does not count this as a failure: the set load is
+  not one of the promises it waits for (`services/persistence.js`).
+- Offline after a reload, a sidebar set was not found even when an earlier sync had stored it (third place, below).
 - Find a Button is not affected: it builds its own list from the boards (`components/find-button.js`).
 
 Production: no key-shaped 404 in the 21 days to 2026-12-29. Production has few sign-ups, so this is weak evidence.
@@ -62,12 +66,21 @@ Cost of A: up to four more `:priority` jobs on a new account's first sync. The s
 It returned the build's promise, as the id path does. Modern word prediction runs its lookup only after every sidebar set
 has loaded or failed (`controllers/user/board-detail.js` -> `load_vocabulary_button_sets`), so a new account's suggestions
 would have waited for the server's queue. The final version asks for the build in the background and answers the caller at
-once, as before. The next load gets the set. A set still missing is asked for at most once a minute, because prediction
+once, as before. The next load gets the set. A set still missing is not asked for on every lookup, because prediction
 repeats the lookup as the person types.
+
+## Adversarial review of bb336a593 (2026-12-29): ship with changes, no Critical or High
+
+Both Mediums confirmed in the code and fixed here:
+1. Asking again every minute added a poller each time while the job was still queued (each polls every 2.5 s until the job
+   ends). A board is now asked for once while its build is running, and again only a minute after a failure.
+2. The device lookup by key above. No database change: IndexedDB scans the store's rows, and SQLite reads the `buttonset`
+   table in batches (its `key_id` column is filled only for boards). It has one small row per set. A set asked for by key now
+   starts from the device's copy and is refreshed when online, as a set asked for by id already was.
 
 ## Tests
 
-- `tests/unit/models/buttonset-by-key-test.js` (15): 7 red before the fix, all green after. Returning the build's promise
+- `tests/unit/models/buttonset-by-key-test.js` (16 now): of the first 15, 7 red before the fix, all green after. Returning the build's promise
   instead turns 5 red, "a load by key does not wait for the build" among them.
 - `button_sets_controller_spec.rb`: a set for a user name starting with `i` (red before), and a new copy's missing set built
   when asked by key (green before too: it pins the server behaviour the app now relies on).
@@ -83,4 +96,7 @@ sidebar board is still suggested. Repeat with a user name starting with `b` or `
 
 ## Seen, not changed
 
-- An id-shaped load (the home board) still waits for its build, so prediction can wait on it. Existing behaviour.
+- An id-shaped load (the home board) still waits for its build, so prediction can wait on it. So does a load by key when the
+  set exists but is out of date (no `root_url`). Existing behaviour.
+- Copy, translate and batch recording on a board loaded by key still fail on the first try when the set is missing. A second
+  try now works.

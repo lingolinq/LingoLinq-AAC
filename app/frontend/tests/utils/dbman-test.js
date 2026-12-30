@@ -137,6 +137,24 @@ describe('dbman', function() {
       });
     });
 
+    // #1641: a sidebar board is loaded by key, so offline its button set is looked up by key too.
+    it("should find a button set by id and by board key", function() {
+      var id = '1_' + Math.floor(Math.random() * 1e9);
+      var key = 'sam/set-' + id;
+      var by_id = null, by_key = null, missing = null;
+      capabilities.dbman.store('buttonset', {id: id, key: key}, function() {
+        capabilities.dbman.find('buttonset', id, function(res) { by_id = res; }, function() { });
+        capabilities.dbman.find('buttonset', key, function(res) { by_key = res; }, function(err) { by_key = err; });
+        capabilities.dbman.find('buttonset', 'sam/none-' + id, function() { }, function(err) { missing = err; });
+      }, function() { });
+      waitsFor(function() { return by_id && by_key && missing; });
+      runs(function() {
+        expect(by_id.id).toEqual(id);
+        expect(by_key.id).toEqual(id);
+        expect(missing.error).toMatch(/no record found/);
+      });
+    });
+
     it("should return the newest result when finding by key for boards if specified", function() {
       var findKey = 'dbman/newest-board-' + Math.random().toString(36).slice(2);
       var result1 = null, result2 = null, result3 = null;

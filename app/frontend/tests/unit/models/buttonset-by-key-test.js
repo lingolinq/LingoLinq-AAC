@@ -5,6 +5,7 @@ import LingoLinq from 'frontend/app';
 import { setupTest } from '../../helpers';
 import { stubOnPersistence } from '../../helpers/persistence-stub';
 import { stub, restoreStubs } from '../../helpers/jasmine';
+import progress_tracker from 'frontend/utils/progress_tracker';
 
 /* #1641. Sidebar boards are loaded by key ("sam/yesno"), not by id. A new account's copies have no
    button set until a queued job builds it, so the server answers 404, and the app must ask for the
@@ -32,7 +33,7 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     this.prior_store = LingoLinq.store;
     LingoLinq.store = this.owner.lookup('service:store');
     LingoLinq.Buttonset.pending_promises = {};
-    LingoLinq.Buttonset.build_requested_at = {};
+    LingoLinq.Buttonset.build_requests = {};
     this.resident = [];
     this.requested = [];   // ids asked of the store
     this.generated = [];   // addresses POSTed
@@ -57,7 +58,7 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     restoreStubs();
     LingoLinq.store = this.prior_store;
     LingoLinq.Buttonset.pending_promises = {};
-    LingoLinq.Buttonset.build_requested_at = {};
+    LingoLinq.Buttonset.build_requests = {};
   });
 
   async function outcome(promise) {
@@ -90,14 +91,33 @@ module('Unit | Model | buttonset loaded by board key', function(hooks) {
     assert.strictEqual(this.generated.length, 1);
   });
 
-  test('a set still missing is asked for once a minute at most', async function(assert) {
+  // Every request polls the server until its build ends, so asking again would add a poller each time.
+  test('a build still running is not asked for again, however long it takes', async function(assert) {
+    var report = null;
+    var polls = 0;
+    stub(progress_tracker, 'track', function(progress, callback) { polls++; report = callback; return polls; });
+    this.generate = function() { return RSVP.resolve({progress: {status_url: '/api/v1/progress/1_1', status: 'pending'}}); };
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    await RSVP.resolve();
+    LingoLinq.Buttonset.build_requests['sam/yesno'].at -= 10 * 60 * 1000;
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    assert.strictEqual(this.generated.length, 1);
+    assert.strictEqual(polls, 1);
+
+    report({status: 'errored'});
+    await new RSVP.Promise(function(resolve) { setTimeout(resolve, 0); });
+    await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
+    assert.strictEqual(this.generated.length, 2, 'once it has failed, it may be asked for again');
+  });
+
+  test('a set that failed to build is asked for once a minute at most', async function(assert) {
     this.generate = not_found;
     await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
     await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
     assert.strictEqual(this.generated.length, 1, 'the second load does not ask again');
     await outcome(LingoLinq.Buttonset.load_button_set('sam/other'));
     assert.strictEqual(this.generated.length, 2, 'another board is asked for on its own');
-    LingoLinq.Buttonset.build_requested_at['sam/yesno'] -= 61 * 1000;
+    LingoLinq.Buttonset.build_requests['sam/yesno'].at -= 61 * 1000;
     await outcome(LingoLinq.Buttonset.load_button_set('sam/yesno'));
     assert.strictEqual(this.generated.length, 3, 'a minute later it asks again');
   });

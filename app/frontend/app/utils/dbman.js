@@ -68,7 +68,9 @@ var dbman = {
     error = error || capabilities.dbman.error;
 
     var other_index = null;
-    if(store == 'board' && key && key.match(/\//)) {
+    // A button set is stored under its board's id and asked for by board key when the board was loaded by key
+    // (a sidebar board, #1641)
+    if((store == 'board' || store == 'buttonset') && key && key.match(/\//)) {
       other_index = key.match(/^tmp_/) ? 'tmp_key' : 'key';
     } else if(store == 'user' && key && !key.match(/^\d+_\d+$/)) {
       other_index = 'key';
