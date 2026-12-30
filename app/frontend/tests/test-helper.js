@@ -7,6 +7,11 @@ import { start } from 'ember-qunit';
 import { isTesting } from '@ember/debug';
 // First of the local imports: CI shard selection must be in place before any test module registers.
 import './helpers/apply-parallel-pool';
+// Clears utils/modal dialog state a test left (tests/helpers/modal-leftovers.js). It registers its global hooks when
+// imported, and is imported BEFORE the leak check on purpose: global afterEach hooks run in reverse order of
+// registration, so its afterEach runs after the leak check's field survey has seen what the test left, and its
+// beforeEach runs before the survey's snapshot.
+import './helpers/modal-leftovers';
 // Fails a test that leaves state behind for later tests, or uses state an earlier test left behind.
 import './helpers/leak-check';
 import { set_owner_gone_listener } from 'frontend/utils/live_service';
