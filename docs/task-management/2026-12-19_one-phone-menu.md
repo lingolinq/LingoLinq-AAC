@@ -82,3 +82,25 @@ Request: "yes, merge the Basic home page dropdowns too".
 - Checked in WebKit at 390x844, Modern view: one dropdown, with Main menu (Dashboard, Boards, Extras,
   Updates), then Account menu and its rows; no page errors.
 - Not yet done: QUnit tests for the merged menu, and a check on the phone.
+
+## Basic home: smaller main cards on phones (2026-12-29)
+
+Request: "on phones, the four main buttons in basic are large, they don't need to be, make the
+arrows appear on the same row as the words and change Modeling Ideas to Modeling on small devices
+where it doesn't fit with the arrow".
+
+- `_classic-home.scss`, the existing `max-width: 500px` card block, edited in place: the arrow was
+  absolutely placed in the bottom right corner under 34px of padding; it is now the compact row's
+  own last item, and the card drops the compact row's `clamp(91px, 12vh, 125px)` floor. Cards went
+  from 108px to 82px (400-500px wide) and 70px (under 400px).
+- The narrow sub-block moved from `max-width: 389px` to `399px` and tightened the arrow's padding:
+  with the arrow beside the name, a 390px phone came up 7px short and broke "Modeling" mid-word.
+- Under 360px the arrow is hidden: at 320px a card is 132px and icon + name + arrow leave 41px,
+  less than "Speak" needs (44px). The arrow is decoration; the whole card is the button.
+- `classic-view.hbs`: the Modeling Ideas card carries both names; a new `max-width: 539px` rule
+  shows "Modeling". Measured: "Modeling Ideas" needs 107px and wraps from 320 to ~535px wide.
+  It also wraps around 1400px on desktop (four across with the rail beside); not a small device,
+  left alone.
+- Measured in WebKit, Gentle and Focused, at 320/360/390/440/500/501/520/539/540/800: every name
+  on one line, arrow vertically centred on the name, no page errors. Seen on the iPhone 18 Pro Max
+  (440pt, Focused).

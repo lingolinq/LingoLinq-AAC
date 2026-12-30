@@ -2272,6 +2272,9 @@ button.ch-tile:hover .ch-tile__chip {
 // Measured: 26px from 1650px up, ~22.9px at 1280, ~20.7px at 1024, ~19.7px at 900.
 .ch-tile--big .ch-tile__label { font-size: clamp(18px, calc(0.75rem + 0.85vw), 26px); }
 
+// The Modeling Ideas card's short name ("Modeling") shows only where the <=500px block swaps it in.
+.ch-tile__label-short { display: none; }
+
 .ch-tile--big {
   // The gap between the information panel and the action bar, as ONE token: the CTA's
   // `margin-top` opens it and the divider below is centred in it. Two numbers that must
@@ -5143,38 +5146,59 @@ body.ll-view-basic .md-shell--org:not(.md-shell--org-directory) > .md-workspace 
   .ch-grid--extras { grid-template-columns: minmax(0, 1fr); }
 
   .ch-grid:not(.ch-grid--extras) .ch-tile.ch-tile--big {
-    position: relative;
+    // SHORTER, with icon, name and arrow in ONE row (2026-12-29, requested: "the four main buttons
+    // in basic are large, they don't need to be, make the arrows appear on the same row as the
+    // words"). Until then (2026-11-24) the arrow sat alone in the bottom right corner, absolutely
+    // placed under 34px of padding kept clear for it, and the card kept the compact row's
+    // `clamp(91px, 12vh, 125px)` floor. Now the arrow is the compact row's own last item (the
+    // `ch-compact-row` mixin lays `.ch-tile__info` and `.ch-tile__cta` side by side), and the
+    // height is the content's: 44px chip + paddings, about 80px, well clear of the 44px target.
+    min-height: 0;
 
-    align-items: flex-start;
-
-    // Icon then name in one row (2026-11-24, requested), clear of the arrow below. `min-width: 0` lets a
-    // long name wrap beside the icon.
+    // `min-width: 0` lets a long name wrap beside the icon.
     .ch-tile__info {
       gap: 10px;
-      padding: 8px 0 34px;
+      padding: 8px 0;
     }
     .ch-tile__text { min-width: 0; }
     .ch-tile__label { overflow-wrap: anywhere; }
 
-    // The arrow in the bottom right corner.
-    .ch-tile__cta {
-      position: absolute;
-      right: 14px;
-      bottom: 12px;
-      margin: 0;
-      padding: 0;
-    }
+    // The arrow, at the end of the row.
+    .ch-tile__cta { padding: 0 2px 0 6px; }
 
-    // ~132-160px tracks: a smaller icon, so the longest word fits beside it.
-    @media (max-width: 389px) {
+    // ~132-170px tracks: a smaller icon and a tighter arrow, so the longest name ("Modeling",
+    // 65px at 15px) fits beside both. Was `max-width: 389px` while the arrow sat below the name;
+    // with it beside the name (2026-12-29) a 390px phone came up 7px short and broke the word.
+    @media (max-width: 399px) {
       padding: 8px;
       .ch-tile__info { gap: 8px; }
       .ch-tile__chip { width: 36px; height: 36px; border-radius: 11px; }
       .ch-tile__icon { width: 20px; height: 20px; }
+      .ch-tile__cta { padding: 0 0 0 2px; }
+    }
+
+    // UNDER 360px THERE IS NO ROOM FOR THE ARROW (2026-12-29). At 320px a card is 132px: icon,
+    // name and arrow side by side leave 41px for a name, and even "Speak" needs 44. The arrow is
+    // decoration (`.ch-tile__cta` is a span; the whole card is the button), so it goes and the
+    // name keeps one line.
+    @media (max-width: 359px) {
+      .ch-tile__cta { display: none; }
     }
 
     // An odd tile out (Modeling Ideas is conditional) takes the row.
     &:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+}
+
+// "MODELING" IN PLACE OF "MODELING IDEAS" WHERE IT DOES NOT FIT (2026-12-29, requested: "change
+// Modeling Ideas to Modeling on small devices where it doesn't fit with the arrow";
+// classic-view.hbs carries both names). Measured with the arrow beside the name: "Modeling Ideas"
+// needs 107px at 15px and wraps from 320 up to 535px wide; from 540px it fits. 539px, not the
+// 500px card block above, because the 501-539px two-column cards are just as tight.
+@media (max-width: 539px) {
+  .ch-grid:not(.ch-grid--extras) .ch-tile--big {
+    .ch-tile__label-full { display: none; }
+    .ch-tile__label-short { display: inline; }
   }
 }
 
