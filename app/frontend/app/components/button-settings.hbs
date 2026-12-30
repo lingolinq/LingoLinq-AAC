@@ -748,7 +748,7 @@
       </div>
     {{/if}}
     <div class="form-group">
-      <label for="integration" class="col-sm-2 control-label">{{t "Tool" key="tool"}}</label>
+      <label for="tool" class="col-sm-2 control-label">{{t "Tool" key="tool"}}</label>
       <div class="col-sm-10">
         {{#if this.user_integrations.loading}}
           <p class='form-control-static'>{{t "Loading tools..." key="loading_tools"}}</p>
@@ -758,7 +758,7 @@
           {{#unless this.user_integrations.length}}
             <p class='form-control-static'>{{t "You haven't connected any tools yet. Open a web browser and visit your User Profile page to add integrations." key="no_integrations_found"}}</p>
           {{else}}
-            <BoundSelect @select_class="form-control" @select_id="integration" @content={{this.user_integrations}} @selection={{this.integration_id}} @action={{this.ctrlAction "updateIntegrationId"}} />
+            <BoundSelect @aria_label={{t "Tool" key="tool"}} @select_class="form-control" @select_id="integration" @content={{this.user_integrations}} @selection={{this.integration_id}} @action={{this.ctrlAction "updateIntegrationId"}} />
           {{/unless}}
         {{/if}}
       </div>

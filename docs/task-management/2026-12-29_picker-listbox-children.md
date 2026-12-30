@@ -131,3 +131,20 @@ no live region for an emptied search.
     used only from JS). en.json was restored and the keys added by a round-trip-exact edit.
   - template-lint clean on all 21 changed templates (edits are line-neutral); `i18n_key_completeness_spec` and
     `i18n_mixed_quote_desync_spec` pass (3 examples).
+- Regression found and fixed: pointing the Tool label at the picker broke `button-settings Tool row` (the test finds the
+  row by `label[for="tool"]`, `tests/integration/button-settings-tool-row-test.js:53`). Not edited: the label keeps
+  `for="tool"` and the Tool picker gets `@aria_label` "Tool" (same key) instead.
+- Final run (all on one build): structure 9/9 and guards 6/6 (normal and `timingStrict=1`); `button-settings` 50/50,
+  `BoundSelect` 12/12, `modern-select` 3/3, `batch-recording` 40/40, `Contact page Clear` 5/5, `user-select status
+  rows` 8/8, `user/preferences` 18/18, `user/edit` 22/22, and the other touched-template modules (note templates,
+  organization reports, language picker, empty-row size, mut, Visual Scenes editor, sidebar-button-settings,
+  two-factor, goal chart, new-user, subscription-form, edit-board-details, register, organizations, translation-select,
+  hash-link) all green. `bound-select` 29/30: the paging test above, waiting on Traci.
+- Mutants, each its own build, each caught by exactly its tests: BoundSelect reset removed (3 layout guards), ModernSelect
+  reset removed (its guard), grid gap removed (paged-grid guard), BoundSelect listbox name removed (5 structure tests),
+  ModernSelect name removed (2), `role="listbox"` put back on the popup (6), status always speaking (BoundSelect 1,
+  ModernSelect 1).
+- Real axe-core 4.14.1 on the pickers as the tests render them (17 snapshots, the app's CSS): no
+  `aria-required-children`, `list`, `listitem`, `nested-interactive`, `aria-allowed-role` or `aria-required-parent`
+  violation anywhere. `aria-input-field-name` fails only on the 4 layout-guard pickers, which have no label on purpose;
+  every labeled picker and every no-match state is clean.
