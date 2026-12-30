@@ -319,5 +319,23 @@ export default Component.extend({
     if (!label) { return null; }
     var value = this.get('triggerLabel');
     return value ? label + ', ' + value : label;
+  }),
+
+  /* THE LISTBOX HAS A NAME (#1684, 2026-12-29). axe `aria-input-field-name` fails an unnamed listbox. The name is
+     `@ariaLabel`, or else the text of the page's `<label for={{selectId}}>`. Read when the list opens, so a label rendered
+     after the picker still counts. */
+  listboxLabel: computed('ariaLabel', 'selectId', 'isOpen', function() {
+    var own = this.get('ariaLabel');
+    if (own) { return own; }
+    var id = this.get('selectId');
+    if (!id || !this.get('isOpen') || typeof document === 'undefined') { return null; }
+    var label = document.querySelector('label[for="' + String(id).replace(/["\\]/g, '\\$&') + '"]');
+    var text = label ? label.textContent.replace(/\s+/g, ' ').trim() : '';
+    return text || null;
+  }),
+
+  /* The status region speaks only when a search emptied the list; an empty list with no search shows its message. */
+  showNoMatchStatus: computed('searchString', 'filteredContent.length', function() {
+    return !!this.get('searchString') && !this.get('filteredContent.length');
   })
 });

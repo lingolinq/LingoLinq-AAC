@@ -5,51 +5,52 @@
     class="bound-select__trigger"
     aria-haspopup="listbox"
     aria-expanded={{this.isOpen}}
+    aria-label={{this.accessibleName}}
     {{on "click" (this.ctrlAction "toggle")}}
   >
     <span class="bound-select__trigger-text {{if this.showPlaceholder "bound-select__trigger-text--placeholder"}}">{{this.triggerLabel}}</span>
   </button>
   {{#if this.isOpen}}
-    <ul class="bound-select__list" role="listbox" {{on "click" (this.ctrlAction "stopPropagation")}} {{on "keydown" this.onListKeydown}}>
+    {{!-- The popup is `.bound-select__list` (positioned, scrolled, measured for flipping, and restyled by contextual
+         rules); the listbox is the inner `ul.bound-select__listbox`, which holds only options and section labels
+         (#1684). axe fails a listbox with an input or button inside, even under role="presentation", and one with no
+         option, so the search box and page buttons sit in the popup outside the listbox, and an empty result is a
+         message with no listbox at all. The status region says it when a search empties the list. --}}
+    <div class="bound-select__list" {{on "click" (this.ctrlAction "stopPropagation")}} {{on "keydown" this.onListKeydown}}>
       {{#if this.searchable}}
-        <li class="bound-select__search" role="presentation">
+        <div class="bound-select__search">
           <input type="text" value={{this.searchQuery}} class="bound-select__search-input" placeholder={{this.search_placeholder}} aria-label={{this.search_placeholder}} {{on "keydown" this.onSearchKeydown}} {{on "input" (set-field this "searchQuery")}} />
-        </li>
+        </div>
       {{/if}}
       {{#if this.paged}}
-        {{!-- Chrome, not choices: role="presentation" keeps a screen reader walking the
-              listbox from announcing these as two extra options. Same treatment as the
-              search row above. --}}
-        <li class="bound-select__pager bound-select__pager--prev" role="presentation">
+        <div class="bound-select__pager bound-select__pager--prev">
           <button type="button" class="bound-select__pager-btn" disabled={{not this.hasPrevPage}} aria-label={{t "Previous page" key="previous_page"}} {{on "click" (this.ctrlActionNoBubble "page_move" "prev")}}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
           </button>
-        </li>
+        </div>
       {{/if}}
       {{#if this.renderContent.length}}
-        {{#each this.pagedContent as |item|}}
-          {{#if item._isDivider}}
-            <li class="bound-select__divider" role="presentation">{{item.label}}</li>
-          {{else}}
-            <li
-              class="bound-select__option {{if (is-equal this.selection item.id) "bound-select__option--selected"}} {{if item.disabled "bound-select__option--disabled"}}"
-              role="option"
-              tabindex={{if item.disabled "-1" "0"}}
-              aria-selected={{is-equal this.selection item.id}}
-              aria-disabled={{if item.disabled "true" "false"}}
-              {{on "click" (this.ctrlAction "choose" item)}}
-              {{on "keydown" (this.ctrlAction "option_keydown" item)}}
-            >
-              {{item.name}}
-            </li>
-          {{/if}}
-        {{/each}}
+        <ul class="bound-select__listbox" role="listbox" aria-label={{this.listboxLabel}}>
+          {{#each this.pagedContent as |item|}}
+            {{#if item._isDivider}}
+              <li class="bound-select__divider" role="presentation">{{item.label}}</li>
+            {{else}}
+              <li
+                class="bound-select__option {{if (is-equal this.selection item.id) "bound-select__option--selected"}} {{if item.disabled "bound-select__option--disabled"}}"
+                role="option"
+                tabindex={{if item.disabled "-1" "0"}}
+                aria-selected={{is-equal this.selection item.id}}
+                aria-disabled={{if item.disabled "true" "false"}}
+                {{on "click" (this.ctrlAction "choose" item)}}
+                {{on "keydown" (this.ctrlAction "option_keydown" item)}}
+              >
+                {{item.name}}
+              </li>
+            {{/if}}
+          {{/each}}
+        </ul>
       {{else}}
-        {{!-- Empty-state row — modern alternative to a blank dropdown.
-             Shown when renderContent is empty (e.g. the user has no
-             supervisees + no managed orgs, so the "For" picker on the
-             assessment-settings modal has nothing to offer). --}}
-        <li class="bound-select__empty" role="presentation">
+        <div class="bound-select__empty">
           <span class="bound-select__empty-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"/>
@@ -58,15 +59,16 @@
             </svg>
           </span>
           <span class="bound-select__empty-text">{{#if this.searchQuery}}{{t "No matches for your search" key="modern_select_no_matches"}}{{else}}{{t "No options available" key="bound_select_no_options"}}{{/if}}</span>
-        </li>
+        </div>
       {{/if}}
       {{#if this.paged}}
-        <li class="bound-select__pager bound-select__pager--next" role="presentation">
+        <div class="bound-select__pager bound-select__pager--next">
           <button type="button" class="bound-select__pager-btn" disabled={{not this.hasNextPage}} aria-label={{t "Next page" key="next_page"}} {{on "click" (this.ctrlActionNoBubble "page_move" "next")}}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-        </li>
+        </div>
       {{/if}}
-    </ul>
+      <span class="sr-only" role="status" aria-live="polite">{{#if this.showNoMatchStatus}}{{t "No matches for your search" key="modern_select_no_matches"}}{{/if}}</span>
+    </div>
   {{/if}}
 </div>

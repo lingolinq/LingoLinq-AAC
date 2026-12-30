@@ -100,3 +100,14 @@ no live region for an emptied search.
 - Red on develop (a9b186db1): `picker listbox structure` 0/9. Guards `picker listbox layout and keys` 6/6 on
   develop (they pin develop's geometry and keys: options 7px in from the popup, 13px below the search box, grid
   gaps 6px, 8px from the page buttons, ModernSelect 6px below the search row; arrows, Home, End, Escape).
+- Component change (both pickers): popup `div.__list` keeps its class and styling; inner `ul.__listbox role=listbox`
+  named by `@aria_label` / `@ariaLabel` or the page's `<label for>`; search row and pager are `div`s in the popup; an
+  empty result is `div.__empty` with no listbox; `sr-only role=status` speaks "No matches for your search" only when a
+  search emptied the list. BoundSelect trigger gets `aria-label` "label, value" only when `@aria_label` is set. New JS
+  is appended at the end of both files; every eslint finding is still on its `.eslint-todo` row. template-lint clean.
+- Green: structure 9/9 and guards 6/6 (normal and `timingStrict=1`); `Contact page Clear` 5/5, `button-settings Tool
+  row` 2/2, `create-board-new language picker` 4/4, `empty-row text size` 2/2, `batch-recording attaches` 40/40,
+  `mut as an invoked` 6/6, `modern-select accessible name` 3/3, `hash-link` 4/4; `bound-select` 29/30.
+- The one red: `tests/integration/bound-select-paging-test.js:58-59` asserts each page button's `li` has
+  `role="presentation"` (so a screen reader walking the listbox does not hear them as options). The buttons are now
+  outside the listbox, a `div`. The spec it encodes changed; rewriting it waits on Traci (Rule 14).
