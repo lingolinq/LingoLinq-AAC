@@ -53,9 +53,11 @@ include children and clinical patients; FERPA, HIPAA, GDPR and COPPA apply.
   "what if" issue. Extremely unlikely events count as "what if" (Traci, 2026-12-07): a fix
   names the steps a real user takes in normal use to hit the problem, and without them it
   is dropped. Where a red test is required, it fails today through those steps, not through
-  a contrived path (Traci, 2026-12-28). An exploitable security hole names how someone could
-  use it today, and a server, deploy, CI or dependency fix names what fails now or the
-  published advisory, instead of user steps (Scot, 2026-12-29).
+  a contrived path (Traci, 2026-12-28). Instead of user steps, a security hole names how
+  someone could use it today (in this public repo, only the kind of weakness and the area;
+  the steps go to Scot privately), and a server, deploy, CI or dependency fix names what
+  fails now, what will fail on a known date or at the next deploy, or the published advisory
+  (Scot, 2026-12-29; Traci, 2026-12-30).
 - **Branch first.** Never edit on `develop`, `staging` or `main`. Branch from `develop`
   with a developer handle and a type (fix, feat, chore, docs, perf, refactor, test,
   compliance, security). Scot's branches are always `<type>/scot-<kebab-slug>`, the
