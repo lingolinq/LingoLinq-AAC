@@ -44,6 +44,6 @@ then call `this.` inside an unbound callback, so Speak Mode never opens from tho
   include 2350 tests, 2338 pass, 0 fail; exclude 4194 tests, 4164 pass, 0 fail.
 - `npm run lint:js:ci` reports 39 "new" findings. All 39 pair one to one with baselined rows in the two
   edited files on rule, column, severity and message hash; only the line moved (up 1, 2 or 43 lines in
-  `app-state.js`, 86 in `app_state-test.js`). Nothing new was added. Moving those rows in `.eslint-todo`
-  needs approval (Rule #0 item 14), so it is not done here.
+  `app-state.js`, 86 in `app_state-test.js`). Nothing new was added. Scot approved moving those
+  rows (2026-12-30): 39 line numbers changed in `.eslint-todo`, nothing else. The gate then reports new=0.
 - `flash-outlet` still supports the `redirect` notice option; the observer was its only caller. Left alone.
