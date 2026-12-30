@@ -3576,7 +3576,7 @@ var persistence = EmberObject.extend({
                   return time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object));
+                return record.save(replay_save_options(object, item.data));
               }
             });
 
@@ -4498,7 +4498,7 @@ persistence.DSExtend = {
           });
         } else {
           _this._super(store, type, obj).then(function(record) {
-            persistence.store(type.modelName, record).then(function() {
+            store_updated_record(persistence, type.modelName, obj, record).then(function() {
               update_resolve(record);
             }, function() {
               // Server succeeded; local cache failed. Resolve anyway so caller does not see false error.
@@ -4633,7 +4633,7 @@ export function isUtilOnlineCheckRunning() {
 export default persistenceProxy;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from './board_revocation';
-import { keep_queued_keys, replay_save_options } from './preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from './preference_save';
 import offlineSyncSeeds from './offline_sync_seeds';
 import { queue_eventual_store } from './eventual_store_queue';
 import { is_permanent_upload_url } from './permanent_upload';

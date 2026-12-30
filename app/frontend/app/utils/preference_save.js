@@ -50,9 +50,36 @@ export function queued_preference_keys(existing, keys) {
   return all;
 }
 
-export function replay_save_options(object) {
+export function replay_save_options(object, row) {
   var keys = object && object.preference_keys;
-  return Array.isArray(keys) ? { adapterOptions: { preference_keys: keys.slice() } } : undefined;
+  var options = {};
+  if (Array.isArray(keys)) { options.preference_keys = keys.slice(); }
+  if (row && row.persisted && object && object.id === 'self' && object.supervisor_key) {
+    options.queued_supervisor_at = row.persisted;
+  }
+  return Object.keys(options).length ? { adapterOptions: options } : undefined;
+}
+
+// Sync writes 'self' but the server answers with the real account ID. Caching that reply
+// leaves the 'self' row marked for another replay. Only a successful online write can
+// acknowledge it. Never clear a newer edit or a different account on the same device.
+export function store_updated_record(persistence, modelName, snapshot, response) {
+  var stored = persistence.store(modelName, response);
+  var options = snapshot.adapterOptions;
+  if (modelName !== 'user' || !options || !options.queued_supervisor_at) { return stored; }
+  return stored.then(function() {
+    return waiting_user('self');
+  }).then(function(row) {
+    var prior = row.existing && (row.existing.user || row.existing);
+    if (!prior || !prior.changed || row.persisted !== options.queued_supervisor_at ||
+        prior.supervisor_key !== options.supervisor_key || !same_person(prior, response.user || response)) { return; }
+    var clean = Object.assign({}, prior);
+    delete clean.changed;
+    delete clean.supervisor_key;
+    delete clean.supervisor_command_queued;
+    delete clean.preference_keys;
+    return persistence.store('user', { user: clean });
+  });
 }
 
 // Before an offline save of a user stores its local copy: set the copy's list per
@@ -61,20 +88,23 @@ export function replay_save_options(object) {
 // persistence.find redirects 'self' to the real id (settings/selfUserId), and dbman.find looks a
 // non-numeric user key up by user name, so both read a different row (adversary review, 2026-10-22).
 // A lookup that fails keeps the replay whole, as before this change.
+function waiting_user(id) {
+  var storage = window.lingoLinqExtras && window.lingoLinqExtras.storage;
+  return (storage && id) ? RSVP.resolve(storage.find_all('user', [id])).then(function(list) {
+    var item = (list || [])[0];
+    var row = item ? (item.data || item) : null;
+    return { existing: row ? (row.raw || row) : null, persisted: row && row.persisted };
+  }, function() {
+    return { failed: true };
+  }) : RSVP.resolve({ failed: true });
+}
+
 export function keep_queued_keys(modelName, record) {
   var raw = record && record[modelName];
   if (modelName !== 'user' || !raw) { return RSVP.resolve(); }
   var listed = Array.isArray(raw.preference_keys);
   if (!listed && raw.supervisor_key) { return RSVP.resolve(); }
-  var storage = window.lingoLinqExtras && window.lingoLinqExtras.storage;
-  var waiting = (storage && raw.id) ? RSVP.resolve(storage.find_all('user', [raw.id])).then(function(list) {
-    var item = (list || [])[0];
-    var row = item ? (item.data || item) : null;
-    return { existing: row ? (row.raw || row) : null };
-  }, function() {
-    return { failed: true };
-  }) : RSVP.resolve({ failed: true });
-  return waiting.then(function(res) {
+  return waiting_user(raw.id).then(function(res) {
     // Both listed and whole saves replace the offline row. Carry forward only an
     // unsent command for this account. Older clients also stored spent commands,
     // and two users of the same device can each have a row keyed 'self'.

@@ -3554,7 +3554,7 @@ var persistence = Service.extend({
                   return _this.time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object)).then(function(saved) { return forget_refused_preserve(item.store, object, saved || record, LingoLinq.store); });
+                return record.save(replay_save_options(object, item.data)).then(function(saved) { return forget_refused_preserve(item.store, object, saved || record, LingoLinq.store); });
               }
             });
 
@@ -4669,7 +4669,7 @@ persistence.DSExtend = {
           });
         } else {
           _this._super(store, type, obj).then(function(record) {
-            _this.store(type.modelName, record).then(function() {
+            store_updated_record(_this, type.modelName, obj, record).then(function() {
               update_resolve(record);
             }, function() {
               // Server succeeded; local cache failed. Resolve anyway so caller does not see false error.
@@ -4977,7 +4977,7 @@ persistence.reopen({
 export default persistence;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../utils/board_revocation';
-import { keep_queued_keys, replay_save_options } from '../utils/preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from '../utils/preference_save';
 import { note_failed_write, failed_write_count, end_sync_if_storage_failed, writes_failed_since } from '../utils/storage_failures';
 import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';
