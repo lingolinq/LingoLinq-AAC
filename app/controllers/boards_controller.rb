@@ -1,6 +1,7 @@
 class BoardsController < ApplicationController
   before_action :load_chart_scripts_for_ember_shell,
                 only: %i[index about board user lesson utterance]
+  before_action :allow_public_pages_in_search
 
   def index
     @meta_record = OpenStruct.new
@@ -85,6 +86,7 @@ class BoardsController < ApplicationController
       return redirect_to "/#{board.key}"
     end
     @meta_record = board && board.public && board.meta_record
+    allow_search_listing if SearchListing.board?(board) && request.path == "/#{board.key}"
     if request.path.match(/\./)
       return redirect_to "/404"
       #raise ActiveRecord::RecordNotFound.new("Board paths can't have dots, so this is invalid: #{request.path}")
@@ -93,6 +95,13 @@ class BoardsController < ApplicationController
       response.headers.except! 'X-Frame-Options'
     end
     render :index
+  end
+
+  # The free public boards, for search engines (lib/search_listing.rb).
+  def sitemap
+    return head(:not_found) if helpers.environment_tab_label
+    @boards = SearchListing.boards
+    render :formats => [:xml], :layout => false
   end
 
   def lesson
@@ -154,6 +163,10 @@ class BoardsController < ApplicationController
   end
 
   private
+
+  def allow_public_pages_in_search
+    allow_search_listing if SearchListing.page?(request.path)
+  end
 
   def load_chart_scripts_for_ember_shell
     @load_chart_scripts = true
