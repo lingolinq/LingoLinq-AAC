@@ -22,6 +22,8 @@ pinch to zoom; and two sets of small colored text meet 4.5:1 (WCAG 2.1 AA 1.3.1,
   with the arrow keys).
 - **Headings.** Levels are set with `aria-level`, so the look (global `h2` sizing, `.la-feature-card h3`) stays the same.
 - **Words** that were typed in English into `alt` and `aria-label` now go through translation.
+- **Menu names.** The account menu and More Resources pointed at `dLabel`, an id that is on no page. They now point at the
+  button that opens them.
 - **Colors.** The View menu tags measured 3.03:1 and now 5.62:1 or more; the two Button Settings hover colors measured
   3.05:1 and now 4.6:1.
 - **Zoom.** `maximum-scale=1.0, user-scalable=no` is gone from both pages. Safari on iPhone and iPad has ignored it for
@@ -36,7 +38,7 @@ pinch to zoom; and two sets of small colored text meet 4.5:1 (WCAG 2.1 AA 1.3.1,
 
 ## Checked
 
-- `tests/integration/announcements-menus-headings-test.js`: 9 of 9 fail on develop 3b38c92, 9 of 9 pass with the change.
+- `tests/integration/announcements-menus-headings-test.js`: 10 of 10 fail on develop 3b38c92, 10 of 10 pass with the change.
 - `spec/config/page_zoom_spec.rb`: 2 of 2 fail on develop, 2 of 2 pass.
 
 ## Not covered (seen on the way)

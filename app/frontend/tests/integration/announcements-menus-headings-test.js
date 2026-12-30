@@ -178,6 +178,18 @@ QUnit.module('Integration | what a screen reader is told', function(hooks) {
     }
   });
 
+  QUnit.test('the account menu and More Resources point at the button that opens them', async function(assert) {
+    assert.expect(4);
+    for (const [template, data, toggle] of [
+      ['app-navbar-authenticated-inner', { appState: { currentUser: { user_name: 'example' } }, application: {} }, 'identity_button'],
+      ['page-footer', { app_state: { index_or_landing_view: true, domain_settings: {} } }, 'more_resources_toggle']
+    ]) {
+      await this.draw(template, data);
+      assert.dom('[role="menu"]', this.element).hasAttribute('aria-labelledby', toggle);
+      assert.dom('#' + toggle + '[data-toggle="dropdown"]', this.element).exists({ count: 1 });
+    }
+  });
+
   QUnit.test('headings go down one level at a time', async function(assert) {
     assert.expect(12);
     const user = { user_name: 'example', preferences: {}, permissions: {} };
