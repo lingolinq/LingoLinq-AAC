@@ -376,9 +376,10 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 
   // SUNKEN TO A POINT (2026-12-29, requested: "modern and indented into the page, instead of
   // gradual gradient", then "make the divider look more like it comes to a point of depth into the
-  // page (sunken in)"). A lens cut into the panel: hairline at both ends, 5px at the centre
+  // page (sunken in)"). A lens cut into the panel: hairline at both ends, 4px at the centre
   // (`clip-path`), shaded inside along its top and lit along its bottom lip, with the centre the
-  // darkest point, so it reads as deepest in the middle. All in the background, since a shadow
+  // darkest point, so it reads as deepest in the middle (5px and 0.28 at first; "a little less
+  // deep" the same day). All in the background, since a shadow
   // would be cut off by the clip.
   &::before {
     content: '';
@@ -386,10 +387,10 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
     top: 0;
     left: 2px;
     right: 2px;
-    height: 5px;
+    height: 4px;
     clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
     background:
-      radial-gradient(ellipse at center, rgba($la-navy, 0.28) 0%, rgba($la-navy, 0) 72%),
+      radial-gradient(ellipse at center, rgba($la-navy, 0.22) 0%, rgba($la-navy, 0) 72%),
       linear-gradient(to bottom, rgba($la-navy, 0.32) 0%, rgba($la-navy, 0.12) 55%, rgba(255, 255, 255, 0.95) 100%);
   }
 }

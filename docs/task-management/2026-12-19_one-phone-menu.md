@@ -136,6 +136,6 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   thinner line.
 - Divider, sunken to a point (2026-12-29, requested: "look more like it comes to a point of depth
   into the page (sunken in) ... into the central point of it"): a lens, hairline at the ends and
-  5px at the centre (`clip-path`), shaded on its top inside and lit along its bottom lip, darkest
+  5px (now 4px, "a little less deep") at the centre (`clip-path`), shaded on its top inside and lit along its bottom lip, darkest
   at the centre. Asked whether a border would do it: a border is one width along its length, so it
   cannot taper; two borders (dark over light) give the even etched groove this replaced.
