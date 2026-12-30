@@ -953,6 +953,42 @@ describe Api::UsersController, :type => :controller do
       expect(response).to be_successful
     end
 
+    # The signup form no longer asks for a country (#two-step-signup): the server
+    # takes it from the request so the EU under-16 flags still get a country.
+    it "takes the signup country from the request when the form sends none" do
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => {'name' => 'fred', 'birth_month' => 1, 'birth_year' => Time.now.utc.year - 14}}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('DE')
+      expect(user.settings['registration']['eu_under_16']).to eq(true)
+    end
+
+    it "falls back to the browser's language region when there is no region header" do
+      request.headers['Accept-Language'] = 'pl-PL,pl;q=0.9,en;q=0.8'
+      post :create, params: {:user => adult_birth_params('name' => 'fred')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('PL')
+    end
+
+    it "does not take the request's country when a supporter creates the account" do
+      token_user
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => adult_birth_params('name' => 'fred')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq(nil)
+    end
+
+    it "keeps a country the client sends over the request's" do
+      request.headers['X-Client-Region'] = 'DE'
+      post :create, params: {:user => adult_birth_params('name' => 'fred', 'country' => 'US')}
+      expect(response).to be_successful
+      user = User.find_by_global_id(JSON.parse(response.body)['user']['id'])
+      expect(user.settings['country']).to eq('US')
+    end
+
     it "should reject a short password on create (LL-5617f4e17d)" do
       post :create, params: {:user => adult_birth_params('name' => 'fred', 'password' => '1234567')}
       expect(response).not_to be_successful
@@ -1412,6 +1448,80 @@ describe Api::UsersController, :type => :controller do
       expect(u).to_not eq(nil)
       o.reload
       expect(o.user?(u)).to eq(true)
+    end
+
+    it "still creates the account when a start code cannot be applied (no seats left)" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true})
+      o.settings['total_licenses'] = 0
+      o.save
+      post :create, params: {:user => adult_birth_params('name' => 'fred_no_seats', 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(u).not_to eq(nil)
+      expect(o.reload.user?(u)).to eq(false)
+      # Not attached, so the self-signup consent is recorded after all.
+      expect(u.settings['ai_consent']).not_to eq(nil)
+      ev = AuditEvent.where(user_key: u.global_id, event_type: 'user_creation').last
+      expect(ev.data['via_start_code']).to eq(true)
+      expect(ev.data['organization_id']).to eq(nil)
+    end
+
+    # The code half-applies: add_user takes a seat and attaches the account, then
+    # add_extras_to_user raises "no extras available". The account IS the district's, so it
+    # must be recorded as attached, not as a self-signup.
+    it "records a start code that attached the account before failing as attached" do
+      o = Organization.create
+      o.settings['total_licenses'] = 1
+      o.settings['total_extras'] = 0
+      o.save
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_half_applied', 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.user?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).to eq(nil)
+      ev = AuditEvent.where(user_key: u.global_id, event_type: 'user_creation').last
+      expect(ev.data['organization_id']).to eq(o.global_id)
+    end
+
+    # Dual review of #1682: only a seat in an organization is covered by that organization's AI
+    # authorization; record_registration_ai_consent! itself declines that case. A supporter code or
+    # a code a person owns attaches no seat, so the consent agreed to at signup is recorded.
+    def consent_signup_params(name, code)
+      adult_birth_params('name' => name, 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)
+    end
+
+    it "records the self-signup consent when a supporter start code was applied" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'supporter'})
+      post :create, params: {:user => consent_signup_params('fred_supporter_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.supervisor?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).not_to eq(nil)
+    end
+
+    it "records the self-signup consent for a start code a person owns" do
+      owner = User.create
+      code = Organization.activation_code(owner, {'user_type' => 'communicator'})
+      post :create, params: {:user => consent_signup_params('fred_user_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(u.reload.settings['ai_consent']).not_to eq(nil)
+    end
+
+    it "records no self-signup consent when a communicator start code took a seat" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'communicator'})
+      post :create, params: {:user => consent_signup_params('fred_seat_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.user?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).to eq(nil)
     end
 
     it "should error on disabled start code" do

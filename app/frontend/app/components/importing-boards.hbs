@@ -31,6 +31,9 @@
         {{/if}}
       {{/if}}
     </p>
+    {{#if this.model.trackingImport}}
+      <p>{{t "Boards may appear separately while they connect. Keep this tab open and we'll let you know when they're ready." key="board_import_connecting"}}</p>
+    {{/if}}
   </div>
   <div class="modal-footer md-modal-footer md-modal-footer--split">
     {{#if this.model.progress}}
