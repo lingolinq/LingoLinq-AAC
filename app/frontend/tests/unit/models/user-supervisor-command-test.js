@@ -3,7 +3,7 @@ import RSVP from 'rsvp';
 import $ from 'jquery';
 import { setupTest } from '../../helpers';
 import { queryLog } from 'frontend/tests/helpers/ember_helper';
-import { save_listed_preferences } from 'frontend/utils/preference_save';
+import { keep_queued_keys, replay_save_options, save_listed_preferences } from 'frontend/utils/preference_save';
 
 module('Unit | Model | one-time supervisor command', function(hooks) {
   setupTest(hooks);
@@ -73,6 +73,7 @@ module('Unit | Model | one-time supervisor command', function(hooks) {
   }
 
   test('a later offline preference save does not queue a spent command for sync', async function(assert) {
+    assert.expect(3);
     let storage = window.lingoLinqExtras.storage;
     let clear = () => RSVP.resolve(storage.remove('user', 'self')).catch(() => {});
     await clear();
@@ -92,6 +93,76 @@ module('Unit | Model | one-time supervisor command', function(hooks) {
       assert.notOk(queued.supervisor_key, 'there is no old reply on the saved row');
     } finally {
       await clear();
+    }
+  });
+
+  test('an unsent disconnect survives a second offline edit, then sync sends it once', async function(assert) {
+    assert.expect(9);
+    let storage = window.lingoLinqExtras.storage;
+    let clear = () => RSVP.resolve(storage.remove('user', 'self')).catch(() => {});
+    await clear();
+    try {
+      let user = account(this.owner, 'self');
+      user.set('_actual_id', '1_77');
+      let command = 'remove_supervisor-org-1_23';
+      let bodies = [];
+      $.realAjax = function(options) {
+        if (options.type === 'PUT') {
+          bodies.push((typeof options.data === 'string' ? JSON.parse(options.data) : options.data).user);
+        }
+        return RSVP.resolve({ user: { id: 'self', user_name: 'commands', preferences: {} } });
+      };
+      setOnline(this.persistence, false);
+      user.set('supervisor_key', command);
+      await user.save();
+      user.set('preferences', { word_suggestions: true });
+      await save_listed_preferences(user, ['word_suggestions']);
+      await user.save();
+      let [item] = await storage.find_all('user', ['self']);
+      let data = item.data || item;
+      let queued = data.raw || data;
+      assert.ok(queued.changed);
+      assert.strictEqual(queued._actual_id, '1_77');
+      assert.strictEqual(queued.supervisor_key, command);
+      assert.strictEqual(bodies.length, 0);
+      // Replay the stored row as sync_changed does, without any fields left on the live record.
+      setOnline(this.persistence, true);
+      user.set('supervisor_key', null);
+      user.setProperties(queued);
+      await user.save(replay_save_options(queued));
+      await user.save();
+      assert.strictEqual(bodies.length, 2);
+      assert.strictEqual(bodies[0].supervisor_key, command, 'the disconnect reached the server');
+      assert.true(bodies[0].preferences.word_suggestions);
+      assert.notOk('supervisor_command_queued' in bodies[0], 'the queue marker stays local');
+      assert.notOk(bodies[1].supervisor_key, 'later online saves do not disconnect again');
+    } finally {
+      await clear();
+    }
+  });
+
+  test('an older offline row can only carry an explicitly queued command for the same account', async function(assert) {
+    assert.expect(4);
+    let storage = window.lingoLinqExtras.storage;
+    let find = storage.find_all;
+    let prior = {
+      id: 'self', _actual_id: '1_77', changed: true,
+      supervisor_key: 'remove_supervisor-org-1_23', supervisor_command_queued: true
+    };
+    storage.find_all = () => RSVP.resolve([{ data: { raw: prior } }]);
+    async function nextCommand(id) {
+      let record = { user: { id: 'self', _actual_id: id, changed: true, preference_keys: ['skin'] } };
+      await keep_queued_keys('user', record);
+      return record.user.supervisor_key;
+    }
+    try {
+      assert.strictEqual(await nextCommand('1_77'), prior.supervisor_key);
+      assert.notOk(await nextCommand('1_88'), 'different account using this device');
+      assert.notOk(await nextCommand(null), 'unknown account');
+      delete prior.supervisor_command_queued;
+      assert.notOk(await nextCommand('1_77'), 'old tabs left used commands on the record');
+    } finally {
+      storage.find_all = find;
     }
   });
 });
