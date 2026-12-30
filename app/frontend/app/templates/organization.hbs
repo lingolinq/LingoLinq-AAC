@@ -130,9 +130,9 @@
          themed). `<details>` keeps the toggle keyboard-operable and exposes expanded state to
          assistive tech without a custom widget's worth of ARIA and key handling -- the same
          trade `components/user-pill-nav.hbs` makes for its own collapsed menu.
-         It reuses NEITHER `.ch-tabselect` NOR `.md-pillnav-dropdown`: both are `display: none`
-         until 550px, where they stand in for a tab strip, so wearing either would have hidden
-         this control at every normal width.
+         It does not reuse `.md-pillnav-dropdown`: that is `display: none` until 550px, where it
+         stands in for a tab strip, so wearing it would have hidden this control at every normal
+         width.
          Each option is a LinkTo, so choosing one is an ordinary navigation -- no change
          handler, and middle-click and open-in-new-tab work as they should. The trigger shows
          `model.name`, so after the transition it already reads as the newly selected org.

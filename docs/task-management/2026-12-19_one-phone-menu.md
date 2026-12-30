@@ -48,9 +48,11 @@ Request: "yes, merge the Basic home page dropdowns too".
   label, then a divider and a "Menu" label before the existing rows. A choice calls `selectSection`
   (sends `set_index_nav`); ClassicRailDropdown already closes on any button chosen inside it. The
   open section wears `is-active` and `aria-current="page"`.
-- The page no longer renders `Dashboard::SectionMenu`. The component and its test
-  (`tests/integration/section-menu-test.js`) are left in place, now unused: deleting a test needs
-  Traci's approval (Rule #0 item 14).
+- The page no longer renders `Dashboard::SectionMenu`. Confirmed unused (only its own test rendered
+  it), then deleted with Traci's approval ("if it is truly unused then yes"): the component, its
+  test `tests/integration/section-menu-test.js`, the `.ch-tabselect` rule in `_classic-home.scss`,
+  and the three `:where(:not(.ch-tabselect))` exclusions in app.scss. `:where()` adds no
+  specificity, so with no `.ch-tabselect` element left those rules weigh and match exactly as before.
 - `_classic-home.scss`: `.ch-rail__sections` is hidden by default and shown in the existing
   `max-width: 550px` block, in place of the rule that showed `.ch-tabselect` there (edited in place).
   Between 551 and 900px the tab strip shows and the menu has no section rows, as before.

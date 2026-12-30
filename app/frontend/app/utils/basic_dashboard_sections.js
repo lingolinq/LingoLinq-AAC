@@ -1,8 +1,8 @@
 import i18n from './i18n';
 
-/* THE BASIC DASHBOARD'S SECTIONS, AS THE <=550px SECTION MENU OFFERS THEM (2026-11-10). The tab strip
- * in components/dashboard/classic-view.hbs decides which tabs it shows with template gates; the
- * section menu (components/dashboard/section-menu) shows the same sections from this list, so these
+/* THE BASIC DASHBOARD'S SECTIONS, AS THE HOME PAGE MENU OFFERS THEM AT <=550px (2026-11-10; in that menu
+ * since 2026-12-29). The tab strip in components/dashboard/classic-view.hbs decides which tabs it shows
+ * with template gates; the menu's `.ch-rail__sections` rows show the same sections from this list, so these
  * rules must match those gates:
  *   - Actions and Boards always;
  *   - Communicators only for someone with a caseload (`showCommunicators`) who is not modeling-only;

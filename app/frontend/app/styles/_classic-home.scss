@@ -1513,27 +1513,6 @@ button.ch-row--sync:focus-visible {
 // Tab strip
 // -----------------------------------------------------------------------------
 
-// The <=550px tab dropdown (requested 2026-09-03). Hidden by default and swapped in
-// below; `.ch-tabs` is hidden in the same breakpoint, so exactly one of the two is ever
-// visible.
-// SINCE 2026-11-09 IT IS THE APP'S PILL DROPDOWN, not a native <select> (requested: Basic's
-// "select dropdown is not styled with our modern styles"; components/dashboard/classic-view.hbs).
-// `.md-pillnav-dropdown*` styles the trigger and the list, so this class keeps only what is the
-// Basic dashboard's own: when it shows, and its 75% centred width (requested 2026-09-03). The
-// select-only styling that lived here (appearance, a chevron drawn as a background image, height
-// and padding) went with the select.
-// `margin-inline: auto` and not `align-self: center`: the parent (`.ch-panel`) is a flex COLUMN,
-// where `align-items` runs across the inline axis and is already `stretch`.
-.ch-tabselect {
-  display: none;
-  width: 75%;
-  margin-inline: auto;
-  // The anchor for its absolutely-positioned list (`.md-pillnav-dropdown__list`): the shared rule
-  // that makes a pill dropdown `position: relative` skips `--fit`, which the org tabs anchor on
-  // their own wrapper. Without this the open list landed far below, off screen.
-  position: relative;
-}
-
 // TABS OR DROPDOWN BY FIT (2026-10-02): the org strip (templates/organization.hbs) is wrapped in
 // `.ch-tabs-fit`, which modifiers/fit-or-select.js marks `is-squeezed` while the tabs do not fit
 // -- the rail expanded beside them, a narrow window, a longer language -- instead of at a fixed
@@ -1634,8 +1613,6 @@ button.ch-row--sync:focus-visible {
    sits ABOVE the header, outside both, so wearing that class would have styled nothing. They
    are the same gradient, border, radius, padding and lift, so the two read as one family.
 
-   The select does NOT wear `.ch-tabselect`: that class is `display: none` until 550px, where
-   it stands in for the tab strip, so reusing it would hide this control at every normal width.
    Its own look follows the app's modern-select idiom (`appearance: none` plus an inline-SVG
    chevron), the same one `.md-preferences__form select.form-control` uses -- Bootstrap's native
    select chrome is suppressed rather than inherited. */
@@ -1698,9 +1675,8 @@ button.ch-row--sync:focus-visible {
 }
 /* THE DROPDOWN. A <details> rather than a <select>, because the requirement was an on-brand
    OPEN LIST and a native select's popup belongs to the operating system.
-   Its own classes: `.ch-tabselect` and `.md-pillnav-dropdown` are each `display: none` until
-   550px, where they stand in for a tab strip, so reusing either would have hidden this at every
-   normal width -- the same trap twice over. The trigger keeps the modern-select LOOK
+   Its own classes: `.md-pillnav-dropdown` is `display: none` until 550px, where it stands in
+   for a tab strip, so reusing it would have hidden this at every normal width. The trigger keeps the modern-select LOOK
    (white field, hairline border, inline chevron) so it still reads as a select. */
 .ch-org-dropdown {
   position: relative;
@@ -4293,8 +4269,8 @@ button.ch-tile--silver:focus-visible {
 @media (max-width: 550px) {
   .ch-tabs { display: none; }
   /* The sections lead the Home Page Menu instead (2026-12-29, `.ch-rail__sections` above). Until
-     then this block showed a second dropdown, `.ch-tabselect` (components/dashboard/section-menu),
-     which the home page no longer renders. */
+     then this block showed a second dropdown, components/dashboard/section-menu, removed the same
+     day. */
   .ch-rail__sections { display: block; }
 
   // The callout collapses to one centred column and wraps, and needs a gap under the icon now

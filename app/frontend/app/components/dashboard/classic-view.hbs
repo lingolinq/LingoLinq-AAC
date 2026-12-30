@@ -18,7 +18,7 @@
 
       {{!-- ONE MENU ON PHONES (requested 2026-12-29: "merge the Basic home page dropdowns too").
            At <=550px the tab strip below is hidden, and the page used to show a second dropdown
-           for its sections (Dashboard::SectionMenu) under this one. The sections now lead this
+           for its sections (Dashboard::SectionMenu, removed 2026-12-29) under this one. The sections now lead this
            menu instead, so a phone has one menu, as Modern's does (components/user-pill-nav.hbs).
            `.ch-rail__sections` is `display: none` above 550px (_classic-home.scss), where the tab
            strip is showing. The rows are `sectionMenuItems`, the same list, by the same rules as
@@ -503,7 +503,7 @@
     {{!-- At <=550px, where four tabs no longer fit on one row, _classic-home.scss hides this strip
          and the same sections lead the Home Page Menu above (`.ch-rail__sections`, since
          2026-12-29). Until then they were a second dropdown here, components/dashboard/section-menu,
-         which this page no longer renders. --}}
+         removed the same day. --}}
 
     {{!-- ── COMMUNICATORS ── People I Supervise --}}
     {{#if this.index_nav.supervisees}}
