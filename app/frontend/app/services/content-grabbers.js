@@ -2908,7 +2908,7 @@ var soundGrabber = EmberObject.extend({
   can_import_recordings: function() {
     var permissions = this.recordings_controller && this.recordings_controller.get('model.permissions');
     if(!permissions || emberGet(permissions, 'edit')) { return true; }
-    modal.error(i18n.t('recordings_import_needs_edit', "You need permission to edit this person's account to import a zip file for them."));
+    media_failure_notice(i18n.t('recordings_import_needs_edit', "You need permission to edit this person's account to import a zip file for them."));
     return false;
   },
   // No user_id at all, never a blank one, when it is not known: the server refuses a blank.
@@ -2920,7 +2920,7 @@ var soundGrabber = EmberObject.extend({
     // An import that ran and failed is already reported in the dialog (importing-recordings.hbs).
     if(progressor.get('status.errored')) { return; }
     if(modal.is_open('importing-recordings')) { modal.close(); }
-    modal.error(i18n.t('upload_failed', "Upload failed"));
+    media_failure_notice(i18n.t('upload_failed', "Upload failed"));
   },
   save_pending: function() {
     var _this = this;
