@@ -385,14 +385,19 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
     content: '';
     position: absolute;
     top: 0;
-    // Out into the panel's 12px padding (`.ch-rail__rows.is-open`), 2px short of its edge, so the
-    // taper runs nearly the menu's full width ("make the left and right edges stretch out further").
-    left: -10px;
-    right: -10px;
+    // Out through the panel's 12px padding (`.ch-rail__rows.is-open`) to its edge, and a curved
+    // taper that keeps most of its depth out to 15% from each end before narrowing, so the line
+    // SHOWS nearly the menu's full width (asked twice: "make the left and right edges stretch out
+    // further"; a straight taper to a point left its outer fifth too thin to see).
+    left: -12px;
+    right: -12px;
     height: 4px;
-    clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+    clip-path: polygon(0 50%, 15% 22%, 50% 0, 85% 22%, 100% 50%, 85% 78%, 50% 100%, 15% 78%);
     background:
-      radial-gradient(ellipse at center, rgba($la-navy, 0.22) 0%, rgba($la-navy, 0) 72%),
+      // Dark all the way to the ends, only a touch lighter there than at the centre ("darker on
+      // the left and right ends", "make it fade less"; it was a centre glow fading to nothing by
+      // 72% of the half-width).
+      linear-gradient(90deg, rgba($la-navy, 0.22) 0%, rgba($la-navy, 0.26) 50%, rgba($la-navy, 0.22) 100%),
       linear-gradient(to bottom, rgba($la-navy, 0.32) 0%, rgba($la-navy, 0.12) 55%, rgba(255, 255, 255, 0.95) 100%);
   }
 }

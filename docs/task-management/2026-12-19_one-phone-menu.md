@@ -141,3 +141,8 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   cannot taper; two borders (dark over light) give the even etched groove this replaced.
 - Divider width (2026-12-29, requested: "make the left and right edges stretch out further"): it
   runs into the open panel's 12px padding, `left/right: -10px`, 2px short of the panel edge.
+- Divider ends (2026-12-29, requested: "extend left and right further", "darker on the left and
+  right ends", "the fade is too much ... make it fade less"): it runs to the panel edge
+  (`left/right: -12px`); the taper is curved, keeping most of its depth out to 15% from each end;
+  and the shading is navy 0.22 at the ends to 0.26 at the centre instead of a centre glow that
+  faded to nothing.
