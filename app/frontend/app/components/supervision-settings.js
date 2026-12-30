@@ -4,6 +4,7 @@ import EmberObject from '@ember/object';
 import { computed, set as emberSet, get as emberGet } from '@ember/object';
 import modalUtil from '../utils/modal';
 import capabilities from '../utils/capabilities';
+import supervision_owner from '../utils/supervision_owner';
 
 /**
  * Supervision Settings Modal Component
@@ -14,6 +15,8 @@ import capabilities from '../utils/capabilities';
 export default Component.extend({
   modal: service('modal'),
   appState: service('app-state'),
+  session: service('session'),
+  can_disconnect_school: supervision_owner('model'),
   persistence: service('persistence'),
   tagName: '',
   compactInline: false,
@@ -132,6 +135,7 @@ export default Component.extend({
       var user = this.get('model');
       var code = "remove_supervisor-" + id;
       if(type == 'org') {
+        if (!this.get('can_disconnect_school')) { return; }
         code = "remove_supervisor-org-" + id;
       }
       user.set('supervisor_key', code);

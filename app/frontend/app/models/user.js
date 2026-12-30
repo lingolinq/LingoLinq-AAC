@@ -176,7 +176,17 @@ LingoLinq.User = BaseModel.extend({
   purchase_duration: attr('number'),
   feature_flags: attr('raw'),
   prior_home_boards: attr('raw'),
-  supervisor_key: attr('string'),
+  // A command belongs to one attempt, including when the request is refused.
+  // Never commit it as a record attribute that a later save or Cancel could replay.
+  supervisor_key: null,
+  save(options) {
+    const command = this.get('supervisor_key');
+    if (!command) { return this._super(...arguments); }
+
+    this.set('supervisor_key', null);
+    const adapterOptions = Object.assign({}, options && options.adapterOptions, { supervisor_key: command });
+    return this._super(Object.assign({}, options, { adapterOptions }));
+  },
   supervisors: attr('raw'),
   supervisee_code: attr('string'),
   supervised_units: attr('raw'),
