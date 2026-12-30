@@ -4,7 +4,6 @@ import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, click } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import bulkPurchase from 'frontend/templates/bulk_purchase';
-import goal from 'frontend/templates/goals/goal';
 import goalsIndex from 'frontend/templates/goals/index';
 import lesson from 'frontend/templates/lesson';
 import trends from 'frontend/templates/trends';
@@ -64,7 +63,6 @@ QUnit.module('Integration | picture descriptions', function(hooks) {
     ],
     'an icon or heading picture beside its own words': [
       ['add-tool', { selected_tool: { name: 'Calendar', icon_url: pic('tool') } }, { '#tool': [''] }],
-      ['add-tool', { tools: [{ name: 'Calendar', icon_url: pic('tool') }] }, { '#tool': [''] }],
       ['board-intro', { model: {} }, { 'learn.png': [''] }],
       ['timer', { model: {} }, { 'alarm.svg': [''] }],
       ['repairs', { buttons: [{}] }, { 'delete.svg': [''] }],
@@ -119,8 +117,7 @@ QUnit.module('Integration | picture descriptions', function(hooks) {
       ['badge-earned', { badge: { name: 'Star', image_url: pic('star') } }, { '#star': ['Star'] }],
       ['badge-earned', { badge: {} }, { 'badge-fallback.png': ['Badge Awarded!'] }],
     ],
-    'badge pictures beside the goal or level they belong to': [
-      [goal, { model: { template_or_unit: true, badges: [1], permissions: {} }, status: {}, mapped_badges: [{ level: 1, image_url: pic('level') }] }, { '#level': [''] }],
+    'badge pictures beside the goal they belong to': [
       ['new-goal', { model: {}, selected_goal: { badge_image_url: pic('goal'), current_template: {} } }, { '#goal': [''] }],
       ['new-goal', { model: {}, browse_goals: true, goals: [{ badge_image_url: pic('goal') }] }, { '#goal': [''] }],
       [goalsIndex, { app_state: { currentUser: { permissions: { admin_support_actions: true } } }, goals: [{ id: '1', badge_image_url: pic('goal') }], global_goals: [{ id: '2', badge_image_url: pic('goal') }] }, { '#goal': ['', ''] }],

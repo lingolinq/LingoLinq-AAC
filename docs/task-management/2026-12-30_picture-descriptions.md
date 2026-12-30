@@ -31,4 +31,6 @@ the profile page, and the hidden sidebar buttons in Preferences.
 
 ## Not covered
 
+- The tool list in Add Tool and the badges on a goal page: fixed in the pull request on mouse-only controls, which edits
+  the lines around them.
 - Other pictures in the app with no `alt` that the audit did not list.
