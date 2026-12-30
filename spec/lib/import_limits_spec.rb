@@ -291,11 +291,13 @@ describe ImportLimits do
   end
 
   # An OBZ whose root board links to `count` boards; every board has one button using the same
-  # picture file, so the import makes one picture record per board.
-  def obz_sharing_one_picture(dir, picture_bytes, count)
-    image = { 'id' => 'pic', 'path' => 'images/pic.png', 'content_type' => 'image/png', 'width' => 10, 'height' => 10 }
+  # picture, so the import makes one picture record per board. The picture is a file in the zip,
+  # or, with `inline_url`, given inline as the image's url.
+  def obz_sharing_one_picture(dir, picture_bytes, count, inline_url: nil)
+    image = { 'id' => 'pic', 'content_type' => 'image/png', 'width' => 10, 'height' => 10 }
+    inline_url ? image['url'] = inline_url : image['path'] = 'images/pic.png'
     paths = {}
-    entries = [['images/pic.png', 'x' * picture_bytes]]
+    entries = inline_url ? [] : [['images/pic.png', 'x' * picture_bytes]]
     (1..count).each do |i|
       board = OBF::Utils.obf_shell
       board['id'] = i.to_s
@@ -323,7 +325,22 @@ describe ImportLimits do
       expect {
         Converters::Utils.remote_to_boards(user, 'https://example.com/set.obz')
       }.to raise_error(Progress::ProgressError, "the import's pictures and sounds are too large to store")
-      expect(ButtonImage.count - images_before).to be < 4
+      # Each record would store 4,022 bytes (the data URI of a 3,000-byte picture), so the third is
+      # refused before it is made.
+      expect(ButtonImage.count - images_before).to eq(2)
+    end
+
+    it "counts a picture given inline as a url the same way" do
+      stub_const('ImportLimits::MAX_STORED_MEDIA_BYTES', 10_000)
+      user = User.create
+      data_uri = "data:image/png;base64,#{Base64.strict_encode64('x' * 3_000)}"
+      path = obz_sharing_one_picture(@dir, 3_000, 4, inline_url: data_uri)
+      expect(SafeHttp).to receive(:get).and_return(obz_response(path))
+      images_before = ButtonImage.count
+      expect {
+        Converters::Utils.remote_to_boards(user, 'https://example.com/set.obz')
+      }.to raise_error(Progress::ProgressError, "the import's pictures and sounds are too large to store")
+      expect(ButtonImage.count - images_before).to eq(2)
     end
 
     it "imports the same set under a budget it fits" do

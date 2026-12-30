@@ -1163,6 +1163,20 @@ describe Api::LogsController, :type => :controller do
       expect(progress.settings['arguments'][0]).to eq(url)
     end
 
+    it "lets a supervisor import a supervisee's log from the supervisor's own upload, and no other" do
+      token_user
+      comm = User.create
+      User.link_supervisor_to_user(@user, comm, nil, true)
+      host = "https://#{ENV['UPLOADS_S3_BUCKET']}.s3.amazonaws.com"
+      own = "#{host}/imports/logs/#{@user.global_id}/upload-abc123.txt"
+      post 'import', params: {:user_id => comm.global_id, :type => 'obl', :url => own}
+      expect(response).to be_successful
+      progress = Progress.find_by_global_id(JSON.parse(response.body)['progress']['id'])
+      expect(progress.settings['arguments'][0, 4]).to eq([own, 'obl', comm.global_id, @user.global_id])
+      post 'import', params: {:user_id => comm.global_id, :type => 'obl', :url => "#{host}/imports/logs/#{comm.global_id}/upload-abc123.txt"}
+      expect(response.status).to eq(400)
+    end
+
     it "should process the data" do
       token_user
       post 'import', params: {:user_id => @user.global_id, :type => 'lam', :url => "some content"}

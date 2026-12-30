@@ -123,8 +123,9 @@ module ImportLimits
     end
   end
 
-  # Picture or sound data about to be stored in a new record (Converters::LingoLinq.from_external);
-  # only data: URIs are stored, anything else is a link.
+  # Picture or sound data about to be stored in a new record (Converters::LingoLinq.from_external).
+  # Counts data: URIs, which carry the media itself; other values (links) and the record's other
+  # fields are not counted.
   def self.charge_stored_media!(value)
     return unless active? && value.is_a?(String) && value.start_with?('data:')
 
