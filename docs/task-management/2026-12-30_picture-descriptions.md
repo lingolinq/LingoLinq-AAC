@@ -12,7 +12,7 @@ Every picture in the audited list either says what it shows or is marked as deco
 | Picture | `alt` |
 |---|---|
 | Spinner, icon, person, goal, word or skin tone with its own words beside it | empty, so it is skipped |
-| Person in Masquerade, Remote Modeling and Download Log, where the name is missing or appears only in some states | their user name |
+| Person in Masquerade, Remote Modeling, Download Log and a lesson, where the name is missing or appears only in some states | their user name |
 | Badge on a user's goals | "Badge Awarded!" or "Badge In Progress": the sparkle was the only sign that it is earned |
 | Badge link on the dashboard and in the header | the badge's name. Its "Great Job!" text is `display: none` at that size, so the picture is the link's whole name |
 | Button Stash symbol | empty, or the button's label when the button hides its label |

@@ -31,7 +31,7 @@
     <div style='width: 200px; text-align: center; position: absolute; top: 14px; left: calc(50% - 100px);'>
       <button class='btn btn-default btn-lg' {{on "click" (this.ctrlAction "done")}}>
         {{#if this.model.user.avatar_url}}
-          <img src={{this.model.user.avatar_url}} alt="" style='width: 30px; height: 30px; object-fit: contain;' >
+          <img src={{this.model.user.avatar_url}} alt={{this.model.user.user_name}} style='width: 30px; height: 30px; object-fit: contain;' >
         {{/if}}
         {{t "Finished Lesson" key="finished_lesson"}}
       </button>

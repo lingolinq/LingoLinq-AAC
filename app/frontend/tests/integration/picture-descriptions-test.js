@@ -79,12 +79,12 @@ QUnit.module('Integration | picture descriptions', function(hooks) {
       ['user-select', { for_user_image: pic('sam'), users_with_extras: [{ id: '1_1', name: 'sam' }], selection: '1_1' }, { '#sam': [''] }],
       [bulkPurchase, { gift: { gift_types: { multi_code: true }, codes: [{ redeemed: true, receiver: { user_name: 'sam', avatar_url: pic('sam') } }] } }, { '#sam': [''] }],
       [bulkPurchase, { gift: { gift_types: { discount: true }, activations: [{ receiver: { user_name: 'sam', avatar_url: pic('sam') } }] } }, { '#sam': [''] }],
-      [lesson, { model: { user: { avatar_url: pic('sam') } } }, { '#sam': [''] }],
       [userFocus, { focus: { user: { user_name: 'sam', avatar_url_with_fallback: pic('sam') } } }, { '#sam': [''] }],
     ],
     'a person\'s picture that is the only sign of who it is': [
       ['masquerade', { model: { user: { user_name: 'sam', avatar_url_with_fallback: pic('sam') } } }, { '#sam': ['sam'] }],
       ['remote-model', { model: { user: { user_name: 'sam', avatar_url_with_fallback: pic('sam') } }, app_state: {} }, { '#sam': ['sam'] }],
+      [lesson, { model: { user: { user_name: 'sam', avatar_url: pic('sam') } } }, { '#sam': ['sam'] }],
       ['download-log', { model: { user: { user_name: 'sam', avatar_url_with_fallback: pic('sam') } }, status: { downloading: true } }, { '#sam': ['sam'] }],
     ],
     'the current profile picture, and the contacts on the same page': [
