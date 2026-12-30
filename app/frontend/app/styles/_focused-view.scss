@@ -4744,9 +4744,11 @@ $ch-focused-identity-end:   #88B3AD;   // #82B9B2 -> -15% -> #86B5AF -> -10%; wa
     // --- identity -------------------------------------------------------------
     // The <=900px dropdown trigger (Dashboard::ClassicRailDropdown) stands for the same person, so it
     // takes the same fill and ink (2026-10-12).
+    // Both end in a subtle silver (2026-12-29, requested: keep the left colour, "replace the
+    // right color with a subtle silver"); the silver is the chip ramp's low end (`_chips.scss`).
     .ch-rail__identity,
     .ch-rail__menu-trigger {
-      background: linear-gradient(150deg, $ch-focused-identity-start 0%, $ch-focused-identity-end 100%);
+      background: linear-gradient(150deg, $ch-focused-identity-start 0%, $ch-chip-lo 100%);
       // Dark rim: at this lightness the block reads only 1.39:1 against the rail pane, so its
       // edge is what separates the two rather than luminance.
       border-color: rgba($ch-focused-ink-on-tint, 0.32);
