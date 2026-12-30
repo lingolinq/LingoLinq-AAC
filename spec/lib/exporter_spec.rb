@@ -1132,4 +1132,58 @@ describe Exporter do
       expect(File.exist?(tmp_path)).to eq(false)
     end
   end
+
+  describe 'expiry of finished exports' do
+    def expect_expiring_row(key)
+      row = RemoteAction.find_by(action: 'delete_retry', path: key)
+      expect(row).not_to eq(nil)
+      expect(row.act_at).to be_within(1.minute).of(7.days.from_now)
+      expect(Uploader.data_export_key?(key)).to eq(true)
+    end
+
+    it 'schedules the deletion of every kind of export' do
+      u = User.create
+      session = LogSession.create(user: u, author: u, device: Device.create(user: u))
+      keys = []
+      allow(Uploader).to receive(:remote_upload) { |key, *_| keys << key; { url: "https://example.com/#{key}", path: key } }
+      expect(Exporter.export_logs(u.global_id)[:path]).to eq(keys[0])
+      expect(Exporter.export_log(session.global_id)[:path]).to eq(keys[1])
+      expect(Exporter.export_user(u.global_id)[:path]).to eq(keys[2])
+      expect(keys.map { |k| k.split('/')[0, 2].join('/') }).to eq(['downloads/logs', 'downloads/logs', 'downloads/users'])
+      keys.each { |key| expect_expiring_row(key) }
+    end
+
+    it 'schedules nothing when the upload did not happen' do
+      u = User.create
+      LogSession.create(user: u, author: u, device: Device.create(user: u))
+      allow(Uploader).to receive(:remote_upload).and_return(nil)
+      Exporter.export_logs(u.global_id)
+      expect(RemoteAction.where(action: 'delete_retry').count).to eq(0)
+    end
+
+    it 'deletes the file once the wait has passed, and not before' do
+      key = 'downloads/logs/user/2026-12-30T10-00/abcdef0123/aac-logs-spec-user.obl'
+      client = double('s3')
+      allow(Uploader).to receive(:remote_upload_config).and_return(bucket_name: 'spec-uploads', access_key: 'spec', secret: 'spec')
+      allow(Uploader).to receive(:s3_client).and_return(client)
+      row = Uploader.remote_remove_after(key, 7.days)
+      Uploader.remote_remove_batch
+      expect(Worker.scheduled_for?(:slow, Uploader, :retry_remote_delete, 'delete_retry', key, nil, row.created_at.to_i)).to eq(false)
+      expect(RemoteAction.where(id: row.id).count).to eq(1)
+
+      row.update_column(:act_at, 1.minute.ago)
+      expect(client).to receive(:head_object).at_least(:once).with(bucket: 'spec-uploads', key: key)
+      expect(client).to receive(:delete_object).at_least(:once).with(bucket: 'spec-uploads', key: key)
+      Uploader.remote_remove_batch
+      Worker.process_queues
+      expect(RemoteAction.where(id: row.id).count).to eq(0)
+    end
+
+    it 'only accepts the names the exporter writes' do
+      ['downloads/users/x.zip', 'downloads/exports/words-en-1.json', 'downloads/logs/user/../../images/1/2/a.png',
+       "downloads/logs/user/a/b/c.obl\n", 'xdownloads/logs/user/a/b/c.obl', 'images/1/2/c.png'].each do |key|
+        expect(Uploader.data_export_key?(key)).to eq(false), key
+      end
+    end
+  end
 end

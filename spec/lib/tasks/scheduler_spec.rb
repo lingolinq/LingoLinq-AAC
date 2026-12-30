@@ -77,6 +77,25 @@ describe 'scheduler:dispatch rake task' do
       }.to output(/purge_old_api_calls\] done: paused/).to_stdout
     end
 
+    it 'deletes usage events older than 6 months' do
+      old = TelemetryEvent.process_new({ 'event_type' => 'route_visit', 'route' => 'index' })
+      recent = TelemetryEvent.process_new({ 'event_type' => 'route_visit', 'route' => 'index' })
+      old.update_column(:occurred_at, Time.utc(2025, 10, 1))
+      recent.update_column(:occurred_at, Time.utc(2026, 1, 1))
+      expect {
+        Rake::Task['scheduler:dispatch'].invoke
+      }.to output(/purge_old_telemetry_events\] done: 1 usage events purged \(6-month retention\)/).to_stdout
+      expect(TelemetryEvent.pluck(:id)).to eq([recent.id])
+    end
+
+    it 'skips the usage event purge while it is paused' do
+      RetentionPurgePause.pause!('telemetry_events')
+      expect(TelemetryEvent).not_to receive(:flush)
+      expect {
+        Rake::Task['scheduler:dispatch'].invoke
+      }.to output(/purge_old_telemetry_events\] done: paused/).to_stdout
+    end
+
     it 'invokes DemoDistrict.refresh! to roll the demo organization forward' do
       expect(DemoDistrict).to receive(:refresh!).and_return({ skipped_org: true })
       expect { Rake::Task['scheduler:dispatch'].invoke }.not_to raise_error

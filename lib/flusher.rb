@@ -36,6 +36,8 @@ module Flusher
     AiFocusWordSet.where(seed_user_global_id: user.global_id).find_each do |set|
       flush_record(set)
     end
+
+    flush_profile_summaries(user)
   end
   
   def self.flush_record(record, record_db_id=nil, record_class=nil)
@@ -124,6 +126,13 @@ module Flusher
     sms_consent_scope = SmsConsent.left_joins(:user).where(users: { id: nil })
     sms_consent_invite_scope = SmsConsentInvite.left_joins(:user).where(users: { id: nil })
 
+    # The same, for the rows account deletion started removing on 2026-12-30. Not paper-trailed.
+    user_extra_scope = UserExtra.left_joins(:user).where(users: { id: nil })
+    remote_target_scope = RemoteTarget.left_joins(:user).where(users: { id: nil })
+    supervisor_relationship_scope = SupervisorRelationship.where.not(supervisor_user_id: User.select(:id)).or(
+      SupervisorRelationship.where.not(communicator_user_id: User.select(:id))
+    )
+
     # 7. paper trail versions whose item_type no longer maps to any model class
     #    (e.g. a renamed/removed legacy model). REPORT-ONLY, not deleted: per
     #    docs/legal/DATA_RETENTION.md:30, authentication/audit-trail paper_trail
@@ -170,6 +179,9 @@ module Flusher
     prediction_entry_ids = prediction_entry_scope.pluck(:id)
     sms_consent_ids = sms_consent_scope.pluck(:id)
     sms_consent_invite_ids = sms_consent_invite_scope.pluck(:id)
+    user_extra_ids = user_extra_scope.pluck(:id)
+    remote_target_ids = remote_target_scope.pluck(:id)
+    supervisor_relationship_ids = supervisor_relationship_scope.pluck(:id)
 
     planned_counts = {
       'board_button_images' => board_button_image_ids.length,
@@ -180,6 +192,9 @@ module Flusher
       'prediction_entries' => prediction_entry_ids.length,
       'sms_consents' => sms_consent_ids.length,
       'sms_consent_invites' => sms_consent_invite_ids.length,
+      'user_extras' => user_extra_ids.length,
+      'remote_targets' => remote_target_ids.length,
+      'supervisor_relationships' => supervisor_relationship_ids.length,
       'versions_stale_type_detected_not_deleted' => stale_version_count
     }
 
@@ -207,6 +222,9 @@ module Flusher
       'prediction_entries' => delete_and_record_category('prediction_entries', PredictionEntry, prediction_entry_ids),
       'sms_consents' => delete_and_record_category('sms_consents', SmsConsent, sms_consent_ids),
       'sms_consent_invites' => delete_and_record_category('sms_consent_invites', SmsConsentInvite, sms_consent_invite_ids),
+      'user_extras' => delete_and_record_category('user_extras', UserExtra, user_extra_ids),
+      'remote_targets' => delete_and_record_category('remote_targets', RemoteTarget, remote_target_ids),
+      'supervisor_relationships' => delete_and_record_category('supervisor_relationships', SupervisorRelationship, supervisor_relationship_ids),
       # not deleted, see note above -- carried through for visibility only.
       'versions_stale_type_detected_not_deleted' => stale_version_count
     }
@@ -482,6 +500,14 @@ module Flusher
     SmsConsentInvite.where(user_id: user.id).each do |invite|
       flush_record(invite)
     end
+    # Focus words, board folders and assessment summaries; saved phone contacts; usage events.
+    UserExtra.where(user_id: user.id).each do |extra|
+      flush_record(extra)
+    end
+    RemoteTarget.where(user_id: user.id).each do |target|
+      flush_record(target)
+    end
+    TelemetryEvent.where(user_id: user.id).delete_all
     License.where(user_id: user.id).each do |lic|
       lic.detach_for_erasure!
       flush_versions(lic.id, 'License')
@@ -503,6 +529,10 @@ module Flusher
     # removed by anything above (LL-23cb5d8e11). Here, not in flush_user_content, because
     # eval-account reset calls that and keeps the account.
     flush_user_contact_messages(user)
+    # Also only here, because eval-account reset keeps the account's name and relationships.
+    flush_user_relationships(user)
+    flush_user_deleted_boards(user)
+    flush_user_images(user.id)
     gid = user.global_id
     flush_record(user, user.id, 'User')
     # Sign-in lock state is kept without an expiry (lib/password_attempts.rb); it goes with the account (#1640).
@@ -533,6 +563,7 @@ module Flusher
   # characters, so the default 1000-row batch could exhaust the worker's memory and stall every
   # pending deletion. A small batch bounds what is held at once; every row is still read.
   CONTACT_MESSAGE_SWEEP_BATCH = 20
+  IMAGE_SWEEP_BATCH = 100
 
   # A message names its sender only inside its encrypted settings: 'user_id' for the signed-in
   # sender, 'supervisor_id' (whose name and email replace the user's) when a supervisor wrote it
@@ -560,5 +591,107 @@ module Flusher
     rescue => e
       Rails.logger.error("Flusher: beta feedback recording #{recording.global_id} left for the expiry sweep: #{e.class}")
     end
+  end
+
+  # Profile assessments are logs, but their summaries are copied into the user's extras and into the
+  # user's organization links (UserExtra#process_profile), where deleting the logs does not reach them.
+  def self.flush_profile_summaries(user)
+    UserExtra.where(user_id: user.id).each do |extra|
+      extra.save if extra.settings && extra.settings.delete('recent_profiles')
+    end
+    UserLink.order(:id).where(user_id: user.id).each do |link|
+      state = link.data && link.data['state']
+      link.save if state && state.delete('profile_history')
+    end
+  end
+
+  # The search text and old addresses kept for a board. Both contain its owner's user name.
+  def self.flush_board_names(board_db_id)
+    BoardLocale.where(board_id: board_db_id).delete_all
+    OldKey.where(type: 'board', record_id: Board.new(id: board_db_id).global_id).delete_all
+  end
+
+  # Consent records on both sides of a supervision, and links held by other people that name this
+  # user. Called after the user's boards are gone.
+  def self.flush_user_relationships(user)
+    SupervisorRelationship.where(supervisor_user_id: user.id).or(
+      SupervisorRelationship.where(communicator_user_id: user.id)
+    ).each do |relationship|
+      flush_record(relationship)
+    end
+    UserLink.where(record_code: Webhook.get_record_code(user)).each do |link|
+      flush_record(link)
+    end
+    # Shares of this user's boards. A merge moves the boards but leaves this column on the old
+    # account (transfer_user_content), so a share whose board still exists is kept.
+    UserLink.where(secondary_user_id: user.id).each do |link|
+      flush_record(link) unless link.record
+    end
+    OldKey.where(type: 'user', record_id: user.global_id).delete_all
+  end
+
+  # Board#flush_related_records keeps a row for every deleted board so it can be restored, and the
+  # restore reads the board's versions. Called after flush_user_boards, which adds rows of its own.
+  def self.flush_user_deleted_boards(user)
+    DeletedBoard.where(user_id: user.id).each do |deleted_board|
+      board_ids = [deleted_board.board_id] + ((deleted_board.settings || {})['board_ids'] || [])
+      # a restored board has a live row again, and may have moved to another account since
+      board_ids = board_ids.compact.uniq
+      (board_ids - Board.where(id: board_ids).pluck(:id)).each do |board_id|
+        flush_versions(board_id, 'Board')
+        flush_board_names(board_id)
+      end
+      flush_record(deleted_board)
+    end
+  end
+
+  # Pictures the user uploaded. flush_board_by_db_id finds pictures through board_button_images,
+  # which Board#map_images no longer fills, so they are looked up by owner here. A picture that
+  # someone else's board, goal, organization or profile still shows is kept: a supervisor's
+  # uploads sit on the communicator's boards, and deleting them would blank those buttons.
+  # created_before (epoch seconds) is for an account that stays in use, see Subscription#reset_eval.
+  def self.flush_user_images(user_db_id, created_before=nil)
+    images = ButtonImage.where(user_id: user_db_id)
+    images = images.where('created_at < ?', Time.at(created_before)) if created_before
+    urls = images.pluck(:id, :url).to_h
+    return 0 if urls.empty?
+    unused_ids = urls.keys - image_ids_in_use(urls, user_db_id)
+    unused_ids.each_slice(100) do |ids|
+      ButtonImage.where(id: ids).each { |image| flush_record(image) }
+    end
+    unused_ids.length
+  end
+
+  # Which of these pictures ({db id => url}) are still shown. Buttons name a picture by id and
+  # everything else by address, all inside encrypted settings, so every row has to be read.
+  def self.image_ids_in_use(urls, except_user_db_id)
+    ids_by_url = {}
+    urls.each do |id, url|
+      [url, Uploader.fronted_url(url)].compact.uniq.each { |u| (ids_by_url[u] ||= []) << id }
+    end
+    used = {}
+    note_urls = lambda do |value|
+      case value
+      when Hash then value.each_value(&note_urls)
+      when Array then value.each(&note_urls)
+      when String then (ids_by_url[value] || []).each { |id| used[id] = true }
+      end
+    end
+    Board.includes(:board_content).find_in_batches(batch_size: IMAGE_SWEEP_BATCH) do |boards|
+      boards.each do |board|
+        (board.buttons || []).each do |button|
+          id = button['image_id'] && ButtonImage.id_pieces(button['image_id'])[:id].to_i
+          used[id] = true if id && urls.key?(id)
+        end
+        note_urls.call([board.settings, BoardContent.load_content(board, 'background'), BoardContent.load_content(board, 'intro')])
+      end
+      Thread.current[:board_content_cache] = nil
+    end
+    [Organization, UserGoal].each do |klass|
+      klass.find_each(batch_size: IMAGE_SWEEP_BATCH) { |record| note_urls.call(record.settings) }
+    end
+    UserBadge.find_each(batch_size: IMAGE_SWEEP_BATCH) { |badge| note_urls.call(badge.data) }
+    User.where.not(id: except_user_db_id).find_each(batch_size: IMAGE_SWEEP_BATCH) { |user| note_urls.call(user.settings) }
+    used.keys
   end
 end

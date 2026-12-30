@@ -296,6 +296,21 @@ module Uploader
     false
   end
 
+  # Files lib/exporter.rb writes: downloads/logs/user, downloads/logs/log and downloads/users, each
+  # followed by a time, one person's or log's name, and the file name.
+  def self.data_export_key?(remote_path)
+    remote_path.to_s.match?(/\Adownloads\/(logs\/user|logs\/log|users)(\/[\w%.-]+){3}\z/)
+  end
+
+  # Deletes the object once wait has passed. The row uses the deferred-delete action, so
+  # RemoteAction#process_action keeps it until the delete has succeeded.
+  def self.remote_remove_after(path, wait)
+    ra = RemoteAction.find_or_initialize_by(action: 'delete_retry', path: path)
+    ra.act_at = wait.from_now
+    ra.save!
+    ra
+  end
+
   def self.remote_remove_later(path, checksum)
     RemoteAction.where(path: path, action: 'delete', extra: checksum).delete_all if checksum
     RemoteAction.create(path: path, extra: checksum, act_at: 24.hours.from_now, action: 'delete')
@@ -659,7 +674,7 @@ module Uploader
 
   def self.remote_remove(url, checksum=nil)
     remote_path = remote_key_for(url)
-    unless remote_path.match(/\w+\/.+\/\w+-\w+(\.\w+)?$/) || remote_path.match(/^extras/) || transcoded_thumbnail_key?(remote_path) || transcoded_output_chain_key?(remote_path)
+    unless remote_path.match(/\w+\/.+\/\w+-\w+(\.\w+)?$/) || remote_path.match(/^extras/) || transcoded_thumbnail_key?(remote_path) || transcoded_output_chain_key?(remote_path) || data_export_key?(remote_path)
       raise "scary delete, not a path I'm comfortable deleting: #{remote_path}"
     end
 
