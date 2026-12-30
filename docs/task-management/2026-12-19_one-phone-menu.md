@@ -148,5 +148,5 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   faded to nothing.
 - Divider, final (2026-12-29): after comparing design systems (Material's 1px outline-variant
   divider, Apple's menu separators "a horizontal line or a short gap", shadcn/Radix 1px border
-  colour), Traci chose a flat hairline: 1px brand slate at 0.25, aligned with the section buttons,
+  colour), Traci chose a flat hairline: 1px brand slate at 0.25 (then 0.4, "a little darker"), aligned with the section buttons,
   14px above and below. It replaces the sunken lens above.

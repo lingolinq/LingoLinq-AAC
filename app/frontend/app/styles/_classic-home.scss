@@ -376,7 +376,7 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
 
   // A FLAT HAIRLINE, the modern menu separator (2026-12-29, chosen after comparing design systems:
   // Material, Apple's menus and shadcn/Radix all use a plain 1px line in a soft neutral, no
-  // gradient or depth). Brand slate at 0.25, lined up with the section buttons above it (the
+  // gradient or depth). Brand slate at 0.4, lined up with the section buttons above it (the
   // heading spans the same width as their row), with even space above and below. It replaced a
   // sunken, tapered lens built the same day, and before that a line fading at both ends. The
   // "MENU" label under it already marks the new section, so the line is only a quiet boundary.
@@ -387,7 +387,7 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
     left: 0;
     right: 0;
     height: 1px;
-    background: rgba($brand-slate-blue, 0.25);
+    background: rgba($brand-slate-blue, 0.4); // 0.25 at first; "a little darker" the same day
   }
 }
 
