@@ -112,3 +112,9 @@ Follow-ups, all there before this change and not in this PR:
 - The recordings list does not check it is still on the same person when a long list finishes loading.
 
 A view-only supporter cannot remove a recording they uploaded for someone, because delete needs `edit`.
+
+Final reviews (senior-dev pass and adversary, 2026-12-29, head 6eada5016): approve with comments, and ship. The upload
+input exists only in `templates/user/recordings.hbs`, whose route sets the person first, so no other page reaches this
+code; the comment on `recordings_page_owner` now says so. Follow-ups added:
+- After the import dialog is closed, a lost connection also says "Upload failed", though the import may still finish.
+- With two imports running, the failure of the first can close, or stay silent behind, the dialog of the second.

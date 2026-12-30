@@ -2884,8 +2884,9 @@ var soundGrabber = EmberObject.extend({
       return window.cg.save_record(sound);
     });
   },
-  /* Whose recordings page is open, as {user_id}, or null off that page. user_id is null when it is the signed-in
-     person's own page and only 'self' is known: the server then uses the signed-in user. */
+  /* Whose recordings page is open, as {user_id}. Only for that page's own upload: recordings_controller is never
+     cleared, so elsewhere this is still the last person whose page was opened. user_id is null when it is the
+     signed-in person's own page and only 'self' is known: the server then uses the signed-in user. */
   recordings_page_owner: function() {
     var user = this.recordings_controller && this.recordings_controller.get('model');
     if(!user) { return null; }
