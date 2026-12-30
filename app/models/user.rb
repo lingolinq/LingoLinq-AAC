@@ -2905,6 +2905,16 @@ class User < ApplicationRecord
     reduced
   end
 
+  # A stale key must not prevent unrelated edits. School responses use this
+  # same handling after the controller has saved the rest of the update.
+  def apply_supervisor_key(key)
+    unless process_supervisor_key(key)
+      Rails.logger.warn("Supervisor key processing failed for user #{global_id} (key invalid, or references a deleted/ineligible user)")
+    end
+  rescue StandardError => e
+    Rails.logger.error("Error processing supervisor_key for user #{global_id}: #{e.message}")
+  end
+
   def process_params(params, non_user_params)
     # Defensive guard: `settings['admin']` may only be set via
     # non_user_params['admin'] (see ~line 1485 below). Strip any
@@ -3564,19 +3574,7 @@ class User < ApplicationRecord
         add_processing_error("can't modify supervisors on create") 
         return false
       end
-      # Try to process supervisor_key, but don't fail the entire update if it fails
-      # This can happen if the key is invalid, references a deleted user, etc.
-      begin
-        unless self.process_supervisor_key(params['supervisor_key'])
-          # Processing failed - log but don't block the update
-          # This is likely a stale key from a previous session or deleted user
-          Rails.logger.warn("Supervisor key processing failed for user #{self.global_id} (key invalid, or references a deleted/ineligible user)")
-          # Don't fail the update - just skip the supervisor key processing
-        end
-      rescue => e
-        # If anything goes wrong, log it but don't fail the update
-        Rails.logger.error("Error processing supervisor_key for user #{self.global_id}: #{e.message}")
-      end
+      apply_supervisor_key(params['supervisor_key'])
     end
     
     self.settings['pending'] = non_user_params[:pending] if self.settings['pending'] != false && non_user_params[:pending] != nil

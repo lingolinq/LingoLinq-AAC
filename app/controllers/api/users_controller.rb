@@ -260,7 +260,11 @@ class Api::UsersController < ApplicationController
     # The person acting for this account (organization or site admin), if any.
     options['operator'] = @true_user if @true_user
 
+    # A school reply reloads the account. Save the authorized edits first so a
+    # disconnect or decision queued with a preference cannot erase that edit.
+    school_reply = user_data.delete('supervisor_key') if unnamed_response || named_removal
     if user.process(user_data, options)
+      user.apply_supervisor_key(school_reply) if school_reply
       start_code_progress = user.instance_variable_get('@start_code_progress')
       json = JsonApi::User.as_json(user, :wrapper => true, :permissions => @api_user, :device => user_device)
       if start_code_progress
