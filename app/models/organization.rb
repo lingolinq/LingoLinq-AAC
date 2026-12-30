@@ -2048,6 +2048,46 @@ class Organization < ApplicationRecord
     res
   end
 
+  # Applies a start code to an account signup has just created (Api::UsersController#create
+  # and SessionController#google_signup_complete). Returns the activation result when the
+  # code attached the account, else nil, and the account stays a self-signup:
+  # - the code stopped working (its limit or expiry), which can happen between the check
+  #   at google_start and the account being created after Google;
+  # - applying it raised (a premium code with no seats left), after the account exists.
+  #   Logged, not passed on, so signup still finishes. It can raise AFTER attaching the account
+  #   (add_user took a seat, then add_extras_to_user found no extras left): then the account is
+  #   the organization's, so the result says so ({target:, partial: true}) and callers record it
+  #   as attached rather than as a self-signup.
+  def self.apply_signup_start_code(code, user)
+    res = parse_activation_code(code, user)
+    return nil unless res.is_a?(Hash) && !res[:disabled]
+    res
+  rescue StandardError => e
+    detail = begin
+      PiiScrubber.scrub_log_line(e.message.to_s).truncate(200)
+    rescue ScriptError, StandardError => scrub_err
+      "[unscrubbable:#{scrub_err.class}]"
+    end
+    Rails.logger.error("signup start code not fully applied for #{user && user.global_id}: #{e.class} #{detail}")
+    signup_start_code_partial(code, user)
+  end
+
+  # After apply_signup_start_code raised: the organization the code belongs to, if the account
+  # ended up attached to it anyway. The caller's user record is stale (the attach wrote through
+  # another instance), so it is reloaded first.
+  def self.signup_start_code_partial(code, user)
+    return nil unless user
+    user.reload
+    check = parse_activation_code(code)
+    target = check.is_a?(Hash) ? check[:target] : nil
+    return nil unless target.is_a?(Organization)
+    return nil unless target.user?(user) || target.supervisor?(user)
+    {target: target, partial: true, progress: nil}
+  rescue StandardError => e
+    Rails.logger.error("signup start code attachment not checked for #{user.global_id}: #{e.class}")
+    nil
+  end
+
   def self.parse_activation_code(orig_code, activate_for=nil)
     code = orig_code.gsub(/\s+|-/, '')
     org_or_user = nil

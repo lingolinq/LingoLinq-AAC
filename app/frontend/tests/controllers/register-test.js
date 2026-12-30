@@ -9,6 +9,7 @@ import {
   stub
 } from 'frontend/tests/helpers/jasmine';
 import EmberObject from '@ember/object';
+import progress_tracker from 'frontend/utils/progress_tracker';
 
 describe('RegisterController', 'controller:register', function() {
   var testOwner;
@@ -22,79 +23,80 @@ describe('RegisterController', 'controller:register', function() {
     expect(this).not.toEqual(window);
   });
 
-  it("moves communicators through the birthdate step before account details", function() {
+  // Two steps since the two-step signup redesign: 'about' (who the account
+  // is for, birth month/year, language) then 'account'. Country is no longer
+  // asked; the server takes it from the request.
+  function aboutStep(controller, type, yearsOld) {
+    controller.set('model', EmberObject.create({ preferences: {} }));
+    if(type) { controller.send('select_registration_type', type); }
+    if(yearsOld !== null && yearsOld !== undefined) {
+      controller.set('birth_month', '1');
+      controller.set('birth_year', ((new Date()).getFullYear() - yearsOld).toString());
+    }
+  }
+
+  it("starts on the about step and moves communicators to the account step", function() {
     var controller = testOwner.lookup('controller:register');
     controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
+    expect(controller.get('registrationStep')).toEqual('about');
+    expect(controller.get('showAboutStep')).toEqual(true);
 
-    expect(controller.get('registrationStep')).toEqual('communicator_age');
+    controller.send('select_registration_type', 'communicator');
+    expect(controller.get('registrationStep')).toEqual('about');
+    expect(controller.get('registration_role')).toEqual('communicator');
     expect(controller.get('model.preferences.registration_type')).toEqual('communicator');
 
-    controller.set('registration_country', 'US');
     controller.set('birth_month', '1');
     controller.set('birth_year', ((new Date()).getFullYear() - 20).toString());
-    controller.send('continue_communicator_age');
+    controller.send('continue_about');
 
     expect(controller.get('coppa_age_group')).toEqual('over_13');
     expect(controller.get('registrationStep')).toEqual('account');
+    expect(controller.get('isUnder13')).toEqual(false);
   });
 
-  it("routes under-13 communicators to the parent approval step", function() {
+  it("shows the parent approval form on the account step for under-13 communicators", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', (new Date()).getFullYear().toString());
-    controller.send('continue_communicator_age');
+    aboutStep(controller, 'communicator', 0);
+    controller.send('continue_about');
 
     expect(controller.get('coppa_age_group')).toEqual('under_13');
-    expect(controller.get('registrationStep')).toEqual('under_13');
+    expect(controller.get('registrationStep')).toEqual('account');
+    expect(controller.get('isUnder13')).toEqual(true);
     controller.set('triedToSave', true);
     expect(controller.get('coppaParentEmailMissing')).toEqual(true);
   });
 
-  it("does not ask for signup parent email for EU communicators aged 13–15", function() {
+  it("does not ask for signup parent email for communicators aged 13–15", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
-    controller.set('registration_country', 'DE');
-    controller.set('birth_month', '1');
     // Age 14: under 16 (EU AI flag) but over COPPA under-13 signup gate.
-    controller.set('birth_year', ((new Date()).getFullYear() - 14).toString());
-    controller.send('continue_communicator_age');
+    aboutStep(controller, 'communicator', 14);
+    controller.send('continue_about');
 
     expect(controller.get('coppaConsentAge')).toEqual(13);
     expect(controller.get('coppa_age_group')).toEqual('over_13');
     expect(controller.get('registrationStep')).toEqual('account');
+    expect(controller.get('isUnder13')).toEqual(false);
     expect(controller._classifyUnder16()).toEqual(true);
   });
 
-  it("still routes EU under-13 communicators to the COPPA parent approval step", function() {
+  it("still routes under-13 communicators to the COPPA parent approval form", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
-    controller.set('registration_country', 'FR');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 10).toString());
-    controller.send('continue_communicator_age');
+    aboutStep(controller, 'communicator', 10);
+    controller.send('continue_about');
 
     expect(controller.get('coppa_age_group')).toEqual('under_13');
-    expect(controller.get('registrationStep')).toEqual('under_13');
+    expect(controller.get('isUnder13')).toEqual(true);
     expect(controller._classifyUnder16()).toEqual(true);
   });
 
-  it("hides product-improvement opt-in for EU under-16 communicators", function() {
+  it("hides and turns off the product-improvement opt-in for under-16 communicators", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
-    controller.set('registration_country', 'DE');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 14).toString());
+    aboutStep(controller, 'communicator', 14);
     controller.set('productImprovementOptIn', true);
-    controller.send('continue_communicator_age');
+    controller.send('continue_about');
 
-    expect(controller.get('euUnder16Registration')).toEqual(true);
+    expect(controller.get('under16Registration')).toEqual(true);
     expect(controller.get('showProductImprovementOptIn')).toEqual(false);
     expect(controller.get('productImprovementOptIn')).toEqual(false);
     expect(controller.get('model.preferences.cookies')).toEqual(false);
@@ -102,23 +104,18 @@ describe('RegisterController', 'controller:register', function() {
     expect(controller.get('model.preferences.comms_log_opt_in')).toEqual(false);
   });
 
-  it("shows product-improvement opt-in for non-EU under-16 communicators", function() {
+  it("shows the product-improvement opt-in at 16 and over", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 14).toString());
-    controller.send('continue_communicator_age');
+    aboutStep(controller, 'communicator', 20);
+    controller.send('continue_about');
 
-    expect(controller.get('euUnder16Registration')).toEqual(false);
+    expect(controller.get('under16Registration')).toEqual(false);
     expect(controller.get('showProductImprovementOptIn')).toEqual(true);
   });
 
   it("switches the continue label when the birth date is under 13", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'communicator');
+    aboutStep(controller, 'communicator', null);
 
     expect(controller.get('showsParentApprovalContinue')).toEqual(false);
 
@@ -132,111 +129,81 @@ describe('RegisterController', 'controller:register', function() {
 
   it("stores supporter subtypes without persisting the supporter grouping", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
+    aboutStep(controller, null, 30);
+    expect(controller.get('model.preferences.registration_type')).toEqual(undefined);
 
-    expect(controller.get('registrationStep')).toEqual('supporter_type');
-    expect(controller.get('model.preferences.registration_type')).toEqual(null);
-
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 30).toString());
-    controller.send('select_supporter_type', 'teacher');
-    expect(controller.get('registrationStep')).toEqual('supporter_type');
-    controller.send('continue_supporter_type');
+    controller.send('select_registration_type', 'teacher');
+    expect(controller.get('registrationStep')).toEqual('about');
+    controller.send('continue_about');
     expect(controller.get('registrationStep')).toEqual('account');
     expect(controller.get('registration_role')).toEqual('supporter');
     expect(controller.get('model.preferences.registration_type')).toEqual('teacher');
   });
 
-  it("selecting a supporter type does not leave the step", function() {
+  it("ignores an unknown registration type", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 30).toString());
-    controller.send('select_supporter_type', 'teacher');
+    aboutStep(controller, 'parent', 30);
+    controller.send('select_registration_type', 'supporter');
 
-    expect(controller.get('registrationStep')).toEqual('supporter_type');
-    expect(controller.get('model.preferences.registration_type')).toEqual('teacher');
+    expect(controller.get('model.preferences.registration_type')).toEqual('parent');
   });
 
-  it("does not leave the supporter type step without a supporter type", function() {
+  it("does not leave the about step without choosing who the account is for", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 30).toString());
-    controller.send('continue_supporter_type');
+    aboutStep(controller, null, 30);
+    controller.send('continue_about');
 
-    expect(controller.get('registrationStep')).toEqual('supporter_type');
-    expect(controller.get('supporterTypeRequired')).toEqual(true);
-    expect(controller.get('model.preferences.registration_type')).toEqual(null);
+    expect(controller.get('registrationStep')).toEqual('about');
+    expect(controller.get('registrationTypeRequired')).toEqual(true);
   });
 
-  it("does not leave the supporter type step without a birth month and year", function() {
+  it("does not leave the about step without a birth month and year", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'US');
-    controller.send('select_supporter_type', 'teacher');
-    controller.send('continue_supporter_type');
+    aboutStep(controller, 'teacher', null);
+    controller.send('continue_about');
 
-    expect(controller.get('registrationStep')).toEqual('supporter_type');
+    expect(controller.get('registrationStep')).toEqual('about');
     expect(controller.get('communicatorAgeRequired')).toEqual(true);
     expect(controller.get('model.preferences.registration_type')).toEqual('teacher');
   });
 
-  it("routes under-13 supporters to the parent approval step", function() {
+  it("shows the parent approval form for under-13 supporters and keeps Google off", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', (new Date()).getFullYear().toString());
-    controller.send('select_supporter_type', 'parent');
-    controller.send('continue_supporter_type');
+    aboutStep(controller, 'parent', 0);
+    controller.send('continue_about');
 
     expect(controller.get('coppa_age_group')).toEqual('under_13');
-    expect(controller.get('registrationStep')).toEqual('under_13');
+    expect(controller.get('registrationStep')).toEqual('account');
+    expect(controller.get('isUnder13')).toEqual(true);
     expect(controller.get('model.preferences.registration_type')).toEqual('parent');
     controller.set('triedToSave', true);
     expect(controller.get('coppaParentEmailMissing')).toEqual(true);
     expect(controller.get('googleRegisterAllowed')).toEqual(false);
   });
 
-  it("does not ask for signup parent email for EU supporters aged 13–15", function() {
+  it("does not ask for signup parent email for supporters aged 13–15", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'DE');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 14).toString());
-    controller.send('select_supporter_type', 'teacher');
-    controller.send('continue_supporter_type');
+    aboutStep(controller, 'teacher', 14);
+    controller.send('continue_about');
 
     expect(controller.get('coppa_age_group')).toEqual('over_13');
     expect(controller.get('registrationStep')).toEqual('account');
     expect(controller._classifyUnder16()).toEqual(true);
-    expect(controller.get('euUnder16Registration')).toEqual(true);
     expect(controller.get('showProductImprovementOptIn')).toEqual(false);
     expect(controller.get('productImprovementOptIn')).toEqual(false);
   });
 
-  it("shows product-improvement opt-in for non-EU under-16 supporters", function() {
+  it("clears a parent email when the birth date is changed to 13 or older", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {} }));
-    controller.send('select_registration_role', 'supporter');
-    controller.set('registration_country', 'US');
-    controller.set('birth_month', '1');
-    controller.set('birth_year', ((new Date()).getFullYear() - 14).toString());
-    controller.send('select_supporter_type', 'teacher');
-    controller.send('continue_supporter_type');
+    aboutStep(controller, 'communicator', 0);
+    controller.send('continue_about');
+    controller.set('parent_consent_email', 'parent@example.com');
+    controller.send('go_to_step', 'about');
+    controller.set('birth_year', ((new Date()).getFullYear() - 20).toString());
+    controller.send('continue_about');
 
-    expect(controller.get('euUnder16Registration')).toEqual(false);
-    expect(controller.get('showProductImprovementOptIn')).toEqual(true);
+    expect(controller.get('isUnder13')).toEqual(false);
+    expect(controller.get('parent_consent_email')).toEqual('');
   });
 
   it("shows role-specific signup heading copy", function() {
@@ -313,30 +280,30 @@ describe('RegisterController', 'controller:register', function() {
     expect(controller.get('accountStepEmailSignupDisabled')).toEqual(false);
   });
 
-  it("gates the method-chooser buttons on the age/terms attestation", function() {
+  it("ties the age attestation and terms to the one consent checkbox", function() {
     var controller = testOwner.lookup('controller:register');
     controller.set('model', EmberObject.create({ preferences: {}, terms_agree: false }));
-
-    expect(controller.get('emailMethodDisabled')).toEqual(true);
 
     controller.set('combined_consent', true);
     expect(controller.get('model.terms_agree')).toEqual(true);
     expect(controller.get('age_attested')).toEqual(true);
-    expect(controller.get('emailMethodDisabled')).toEqual(false);
+
+    controller.set('combined_consent', false);
+    expect(controller.get('model.terms_agree')).toEqual(false);
+    expect(controller.get('age_attested')).toEqual(false);
   });
 
-  it("advances from the method chooser to the email step only once terms are agreed", function() {
+  it("offers Google on the account step only once terms are agreed", function() {
     var controller = testOwner.lookup('controller:register');
-    controller.set('model', EmberObject.create({ preferences: {}, terms_agree: false }));
-    controller.set('registrationStep', 'account');
+    aboutStep(controller, 'communicator', 20);
+    controller.set('appState', EmberObject.create({ feature_flags: { google_sso: true } }));
+    controller.set('persistence', EmberObject.create({ online: true }));
+    controller.send('continue_about');
+    controller.set('model.terms_agree', false);
 
-    controller.send('continue_with_email');
-    expect(controller.get('registrationStep')).toEqual('account');
-
+    expect(controller.get('googleRegisterAllowed')).toEqual(false);
     controller.set('combined_consent', true);
-    controller.send('continue_with_email');
-    expect(controller.get('registrationStep')).toEqual('email');
-    expect(controller.get('showEmailStep')).toEqual(true);
+    expect(controller.get('googleRegisterAllowed')).toEqual(true);
   });
 
   it("requires username, email, and password before the email step can submit", function() {
@@ -365,7 +332,6 @@ describe('RegisterController', 'controller:register', function() {
     controller.set('coppa_age_group', 'over_13');
     controller.set('birth_month', '1');
     controller.set('birth_year', '2000');
-    controller.set('registration_country', 'US');
     controller.set('appState', EmberObject.create({ feature_flags: { google_sso: true } }));
     controller.set('persistence', { get: function(key) { return key === 'online'; } });
 
@@ -380,7 +346,163 @@ describe('RegisterController', 'controller:register', function() {
     expect(posted.fields.birth_month).toEqual('1');
     expect(posted.fields.birth_year).toEqual('2000');
     expect(posted.fields.terms_agree).toEqual('true');
+    // The server takes the country from the request.
+    expect(posted.fields.country).toEqual(undefined);
     expect(posted.openBlank).toEqual(false);
+  });
+
+  it("sends the start code with Google register start", function() {
+    var controller = testOwner.lookup('controller:register');
+    controller.set('model', EmberObject.create({
+      preferences: { registration_type: 'communicator', locale: 'en' },
+      terms_agree: true,
+      start_code: ' 1101026 1417 726516 '
+    }));
+    controller.set('registrationStep', 'account');
+    controller.set('coppa_age_group', 'over_13');
+    controller.set('birth_month', '1');
+    controller.set('birth_year', '2000');
+    controller.set('appState', EmberObject.create({ feature_flags: { google_sso: true } }));
+    controller.set('persistence', { get: function(key) { return key === 'online'; } });
+    var posted = null;
+    controller._submitGoogleRegisterStart = function(fields) { posted = fields; };
+    controller.send('continue_with_google');
+
+    expect(posted.start_code).toEqual('1101026 1417 726516');
+  });
+
+  it("says why Google sign-up was refused", function() {
+    var controller = testOwner.lookup('controller:register');
+    controller.set('google_error', null);
+    expect(controller.get('googleStartErrorMessage')).toEqual(null);
+    controller.set('google_error', 'start_code');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Please re-check the start code");
+    controller.set('google_error', 'birthdate_required');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Please choose a birth month and year.");
+    controller.set('google_error', 'something_else');
+    expect(controller.get('googleStartErrorMessage')).toEqual("Google sign-in failed. Please try again.");
+
+    // Continuing clears it.
+    controller.set('model', EmberObject.create({ preferences: {} }));
+    controller.send('select_registration_type', 'communicator');
+    controller.set('birth_month', '1');
+    controller.set('birth_year', ((new Date()).getFullYear() - 20).toString());
+    controller.send('continue_about');
+    expect(controller.get('googleStartErrorMessage')).toEqual(null);
+  });
+
+  it("suggests a username from the Google address and checks it like a typed one", function() {
+    var controller = testOwner.lookup('controller:register');
+    var model = EmberObject.create({ preferences: {} });
+    controller.set('model', model);
+    controller.set('user', model);
+    controller.set('google_signup', 'nonce-1');
+    // A synchronous thenable stands in for the GET /auth/google/signup reply.
+    controller.set('persistence', { ajax: function() {
+      return { then: function(ok) { ok({ email: 'Ada.Lovelace+x@example.com', terms_agree: true }); } };
+    } });
+    controller.loadGoogleSignup();
+
+    expect(controller.get('googleSignupTerms')).toEqual(true);
+    expect(controller.get('googleSignupUserName')).toEqual('adalovelacex');
+    expect(controller.get('model.user_name')).toEqual('adalovelacex');
+    expect(controller.get('googleSignupSubmitDisabled')).toEqual(false);
+
+    model.set('user_name_check', { exists: true });
+    expect(controller.get('googleSignupUserNameTaken')).toEqual(true);
+    expect(controller.get('googleSignupSubmitDisabled')).toEqual(true);
+  });
+
+  it("waits for the username check before Google completion can submit", function() {
+    var controller = testOwner.lookup('controller:register');
+    var model = EmberObject.create({ preferences: {} });
+    controller.set('model', model);
+    controller.set('user', model);
+    controller.set('googleSignupBusy', false);
+    controller.set('googleSignupTerms', true);
+    controller.set('age_attested', true);
+    controller.send('set_google_user_name', 'chosen-name');
+
+    model.set('user_name_check', { checking: true });
+    expect(controller.get('googleSignupSubmitDisabled')).toEqual(true);
+    model.set('user_name_check', { exists: false });
+    expect(controller.get('googleSignupSubmitDisabled')).toEqual(false);
+  });
+
+  // Codex review of #1682: a start code's home board copy comes back as start_progress, and the
+  // Google finish waits for it before signing in, as email signup does (routes/register.js).
+  function googleFinish(controller, reply) {
+    var model = EmberObject.create({ preferences: {} });
+    controller.set('model', model);
+    controller.set('user', model);
+    controller.set('google_signup', 'nonce-1');
+    controller.set('googleSignupTerms', true);
+    controller.set('age_attested', true);
+    controller.send('set_google_user_name', 'chosen-name');
+    model.set('user_name_check', { exists: false });
+    var signedIn = [];
+    controller.set('session', { confirm_authentication: function(token) {
+      signedIn.push(token);
+      return { then: function() {} };
+    } });
+    controller.set('persistence', { ajax: function() {
+      return { then: function(ok) { ok(reply); } };
+    } });
+    controller.send('saveGoogleSignup');
+    return signedIn;
+  }
+
+  it("waits for a start code's home board copy before the Google finish signs in", function() {
+    var controller = testOwner.lookup('controller:register');
+    var tracked = [];
+    var callback = null;
+    stub(progress_tracker, 'track', function(progress, cb) { tracked.push(progress.status_url); callback = cb; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' }, start_progress: { id: 'p1', status_url: '/api/v1/progress/p1' } });
+
+    expect(tracked).toEqual(['/api/v1/progress/p1']);
+    expect(signedIn.length).toEqual(0);
+    expect(controller.get('googleSignupBusy')).toEqual(true);
+    expect(controller.get('googleSignupInitializing')).toEqual(true);
+
+    callback({ status: 'started' });
+    expect(signedIn.length).toEqual(0);
+    callback({ status: 'finished' });
+    expect(signedIn.length).toEqual(1);
+    expect(controller.get('googleSignupInitializing')).toEqual(false);
+  });
+
+  // The account and its sign-in exist either way, so a failed copy still signs the person in
+  // (they can pick a home board) rather than leaving them on a stuck page.
+  it("still signs in when the start code's home board copy fails", function() {
+    var controller = testOwner.lookup('controller:register');
+    var callback = null;
+    stub(progress_tracker, 'track', function(progress, cb) { callback = cb; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' }, start_progress: { id: 'p1', status_url: '/api/v1/progress/p1' } });
+    callback({ status: 'errored' });
+    callback({ status: 'errored' });
+    expect(signedIn.length).toEqual(1);
+  });
+
+  it("signs in at once when the Google finish has no start code job", function() {
+    var controller = testOwner.lookup('controller:register');
+    var tracked = 0;
+    stub(progress_tracker, 'track', function() { tracked++; return 1; });
+    var signedIn = googleFinish(controller, { token: { access_token: 'tok' } });
+    expect(tracked).toEqual(0);
+    expect(signedIn.length).toEqual(1);
+  });
+
+  it("does not carry a suggested Google username into the email form after a restart", function() {
+    var controller = testOwner.lookup('controller:register');
+    var model = EmberObject.create({ preferences: {} });
+    controller.set('model', model);
+    controller.set('router', { transitionTo: function() {} });
+    controller.send('set_google_user_name', 'adalovelace');
+    controller.send('restart_google_signup');
+
+    expect(controller.get('googleSignupUserName')).toEqual('');
+    expect(controller.get('model.user_name')).toEqual('');
+    expect(controller.get('registrationStep')).toEqual('about');
   });
 });
 // import Ember from 'ember';
