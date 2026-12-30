@@ -7,7 +7,7 @@
             {{t "room activity" key="room_activity"}}
           {{else}}
             <LinkTo @route="user" @model={{user.user_name}}>
-              <img src={{user.avatar_url}} class='fit_image' style="height: 30px; width: 30px;">
+              <img src={{user.avatar_url}} alt="" class='fit_image' style="height: 30px; width: 30px;">
               {{user.user_name}}
             </LinkTo>
             {{#if user.goal}}

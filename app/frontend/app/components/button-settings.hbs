@@ -330,7 +330,7 @@
         {{else if this.image_preview.editor}}
           <iframe src="https://www.opensymbols.org/editor#embed" style="width: 100%; height: 225px;" frameborder="0" title="Image editor"></iframe>
         {{else}}
-          <img src={{this.image_preview.url}} class="button_image">
+          <img src={{this.image_preview.url}} alt={{or this.image_preview.search_term (t "Preview" key="preview")}} class="button_image">
         {{/if}}
         <div style="margin-top: 10px;">
           <PickLicense @license={{this.image_preview.license}} />
@@ -441,7 +441,7 @@
             {{/each}}
           </div>
           {{#if this.current_library.giphy_asl}}
-            <img src={{path "images/logos/giphy.png"}} style='padding-bottom: 10px; margin-left: -10px;'><br>
+            <img src={{path "images/logos/giphy.png"}} alt={{t "Powered by GIPHY" key="powered_by_giphy"}} style='padding-bottom: 10px; margin-left: -10px;'><br>
           {{/if}}
         </section>
       {{else if this.image_search.previews_loaded}}
@@ -450,7 +450,7 @@
         </div>
       {{else}}
         {{#if this.current_library.giphy_asl}}
-          <img src={{path "images/logos/giphy.png"}} style='padding-bottom: 10px; margin-left: -10px;'><br>
+          <img src={{path "images/logos/giphy.png"}} alt={{t "Powered by GIPHY" key="powered_by_giphy"}} style='padding-bottom: 10px; margin-left: -10px;'><br>
         {{/if}}
       {{/if}}
     </div>

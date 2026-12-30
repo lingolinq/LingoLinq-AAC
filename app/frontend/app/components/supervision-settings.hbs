@@ -39,7 +39,7 @@
         {{#each this.model.supervisors as |supervisor|}}
           <tr>
             <td style="width: 60px;">
-              <img src={{supervisor.avatar_url}} style="height: 50px; width: 50px;">
+              <img src={{supervisor.avatar_url}} alt="" style="height: 50px; width: 50px;">
             </td>
             <td>
               <div style="font-size: 20px;">{{display-name supervisor}}</div>
@@ -148,7 +148,7 @@
           {{#each this.model.known_supervisees as |supervisee|}}
             <tr>
               <td style="width: 60px;">
-                <img src={{supervisee.avatar_url}} style="height: 50px; width: 50px;">
+                <img src={{supervisee.avatar_url}} alt="" style="height: 50px; width: 50px;">
               </td>
               <td>
                 <div style="font-size: 20px;">{{display-name supervisee}}</div>

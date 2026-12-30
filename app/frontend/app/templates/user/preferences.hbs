@@ -154,7 +154,7 @@
             <button class='btn btn-default symbol_target small' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
               <span class='text'>
                 {{#each this.current_skin.image_urls as |url|}}
-                  <img src={{url}} >
+                  <img src={{url}} alt="" >
                 {{/each}}
                 {{this.current_skin.label}}
               </span>
@@ -164,7 +164,7 @@
               {{#each this.skin_options as |option|}}
                 <li role="presentation">
                   <a role="menuitem" class='symbol_target' href="#" tabindex="-1" {{on "click" (this.ctrlAction "choose_skin" option.id)}}>
-                    <img src={{option.image_url}} >
+                    <img src={{option.image_url}} alt="" >
                     {{option.label}}
                   </a>
                 </li>
@@ -178,7 +178,7 @@
                   <div class='checkbox big_checkbox'>
                     <label>
                       <input type="checkbox" checked={{option.checked}}  {{on "change" (set-field option "checked" "checkbox")}}/>
-                      <img src={{option.image_url}} style='width: 30px; height: 30px;'>
+                      <img src={{option.image_url}} alt="" style='width: 30px; height: 30px;'>
                       {{option.label}}
                     </label>
                   </div>
@@ -1257,7 +1257,7 @@
             <ul class="list-group">
               {{#each this.active_sidebar_options as |option|}}
                 <li class="list-group-item" style="height: 60px;">
-                  <img src={{option.image}} style="float: left; height: 40px; max-width: 40px;"  {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
+                  <img src={{option.image}} alt="" style="float: left; height: 40px; max-width: 40px;"  {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
                   <span style="float: right; margin-top: 5px;">
                     <button type="button" class='btn btn-default btn-sm' title={{t "move up" key='move_up'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "up")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
                     <button type="button" class='btn btn-default btn-sm' title={{t "move down" key='move_down'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "down")}}style={{if option.bottom 'visibility:hidden;' ''}}><span class='glyphicon glyphicon-arrow-down'></span></button>
@@ -1285,7 +1285,7 @@
               <ul class="list-group">
                 {{#each this.disabled_sidebar_options as |option|}}
                   <li class="list-group-item" style="height: 60px;">
-                    <img src={{option.image}} style="float: left; height: 40px; max-width: 40px;">
+                    <img src={{option.image}} alt="" style="float: left; height: 40px; max-width: 40px;">
                     <span style="float: right; margin-top: 5px;">
                       <button type="button" class='btn btn-default btn-sm' title={{t "restore" key='restore'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "restore")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
                     </span>

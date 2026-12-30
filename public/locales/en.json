@@ -4682,6 +4682,7 @@
   "choose_this_picture": "Choose this picture",
   "no_image_results_for": "No results found for %{term}",
   "action_hint": "Choose what should happen when this item is selected.",
+  "powered_by_giphy": "Powered by GIPHY",
   "destination_board": "Destination board",
   "board_url_or_key": "Board URL or key",
   "board_url_or_key_placeholder": "e.g. lingolinq/vocal-flair-84-questions",

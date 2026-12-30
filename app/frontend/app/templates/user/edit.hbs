@@ -99,7 +99,7 @@
     <div class="form-group">
       <span class="col-sm-3 control-label">{{t "Avatar" key="avatar"}}</span>
       <div class="col-sm-5">
-        <img src={{this.model.avatar_url_with_fallback}} style="max-height: 30px;">
+        <img src={{this.model.avatar_url_with_fallback}} alt={{t "Current Picture" key="current_picture"}} style="max-height: 30px;">
         <a href="#" {{on "click" (this.ctrlAction "pick_avatar")}}>{{t "Choose a different profile pic" key="choose_a_different_profile_pic"}}</a>
         <a href="https://www.gravatar.com" target="_blank" style="display: none;" rel="noopener">{{t "Change your avatar at Gravatar.com" key="change_at_gravatar"}}</a>
       </div>
@@ -152,7 +152,7 @@
                     <span class='sr-only'>{{t "Remove contact" key="remove_contact"}}</span>
                   </button>
                 </div>
-                <img class='fit_image' style='height: 50px; width: 50px; float: left; margin-top: -5px; padding-right: 5px;' src={{contact.image_url}} >
+                <img class='fit_image' style='height: 50px; width: 50px; float: left; margin-top: -5px; padding-right: 5px;' src={{contact.image_url}} alt="" >
                 {{contact.name}}<br>
                 <span class='text-muted'><em>
                   {{#if contact.email}}{{contact.email}}{{/if}}
@@ -433,7 +433,7 @@
                 <li class="md-edit-profile__conn-item" {{on "click" (this.ctrlAction "integration_details" integration)}}>
                   <div class="md-edit-profile__conn-item-info">
                     {{#if integration.icon_url}}
-                      <img src={{integration.icon_url}} class="md-edit-profile__conn-item-icon">
+                      <img src={{integration.icon_url}} alt="" class="md-edit-profile__conn-item-icon">
                     {{else}}
                       <div class="md-edit-profile__conn-item-icon-placeholder">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#46505F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
