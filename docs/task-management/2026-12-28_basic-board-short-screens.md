@@ -59,3 +59,23 @@ mobile issue #5 on an iPhone 18 Pro Max held sideways (956x440 CSS px, notch ins
   with `.nav-header__brand` at x=-10). Present on develop too.
 - The keyboard add-on (`@capacitor/keyboard` 8.0.6, `Keyboard.m:188`) hides iOS's Done bar, so a
   multi-line box has no Done key. Tapping outside closes the keyboard; Traci chose to leave it.
+
+## Review (2026-12-29)
+
+Senior-dev pass (`/review-pr`, REVIEWED=range origin/develop (4ba1f103) ... db18e1ca) and a local
+red-team pass. No Critical or High. Each finding was checked before acting:
+
+- Fixed: the picture rule joined `.board.text_none a.button` with two `:has()` selectors in one list;
+  a browser without `:has()` (iOS before 15.4) drops the whole list, labels-off case included. Split
+  into two rules.
+- Fixed, then corrected: the five icon rules' `!important` was dropped (Rule #0 item 7) where the
+  icon's own `display: block` has none (Speak, Home, Edit Board). Share and More's own rules carry
+  `!important`, so a plain `display: none` lost to them; theirs is kept. Measured at 956x440: Speak
+  Mode, Edit Board, Share and More show the word only; Like keeps its heart.
+- Refuted: "the transparent header shows through in speak or edit mode". `#inner_header` covers the
+  header's full width and height in normal mode (956x70 inside 956x87) and speak mode (95/95), at
+  956x440 and 1280x800; speak mode's header was already transparent.
+- Not changed, pre-existing: a hide-label button in edit mode still reserves the label band (that
+  template omits the span); a label of only spaces is not `:empty`; `:has()` style-recalc cost on
+  large boards is unmeasured. The header's own faint drop shadow stays under the transparent corners
+  (PLAUSIBLE, cosmetic).
