@@ -374,6 +374,84 @@ describe Api::SoundsController, :type => :controller do
       assert_error('File uploads are not available right now', 503)
       expect(response.body).to_not match(/remote_upload/)
     end
+
+    describe "for someone else" do
+      let(:url) { 'http://www.example.com/sound.zip' }
+      let(:communicator) { User.create }
+
+      def link(edit)
+        User.link_supervisor_to_user(@user, communicator, nil, edit)
+        communicator.reload
+        @user.reload
+      end
+
+      it "should carry the person from the first request to the import job" do
+        token_user
+        link(true)
+        post :import, params: {:user_id => communicator.global_id}
+        expect(response).to be_successful
+        remote = JSON.parse(response.body)['remote_upload']
+        # stored under the uploader, imported for the communicator
+        expect(remote['success_url']).to include(CGI.escape("imports/sounds/#{@user.global_id}/"))
+        carried = Rack::Utils.parse_nested_query(URI.parse(remote['success_url']).query)
+        expect(carried['user_id']).to eq(communicator.global_id)
+
+        p = Progress.create
+        expect(Progress).to receive(:schedule).with(ButtonSound, :import_for, communicator.global_id, carried['url'], for_user: @user).and_return(p)
+        post :import, params: carried
+        expect(response).to be_successful
+        expect(JSON.parse(response.body)['progress']['id']).to eq(p.global_id)
+      end
+
+      it "should import for the signed-in person when they are named" do
+        token_user
+        expect(Progress).to receive(:schedule).with(ButtonSound, :import_for, @user.global_id, url, for_user: @user).and_return(Progress.create)
+        post :import, params: {:url => url, :user_id => 'self'}
+        expect(response).to be_successful
+      end
+
+      it "should refuse a supporter who can view but not edit, on both requests" do
+        token_user
+        link(false)
+        expect(communicator.allows?(@user, 'supervise')).to eq(true)
+        expect(Progress).not_to receive(:schedule)
+        [{}, {:url => url}].each do |extra|
+          post :import, params: {:user_id => communicator.global_id}.merge(extra)
+          assert_unauthorized
+        end
+      end
+
+      it "should refuse someone who may edit but not supervise" do
+        token_user
+        link(true)
+        allow_any_instance_of(User).to receive(:allows?) { |_, _, permission| permission != 'supervise' }
+        expect(Progress).not_to receive(:schedule)
+        [{}, {:url => url}].each do |extra|
+          post :import, params: {:user_id => communicator.global_id}.merge(extra)
+          assert_unauthorized
+        end
+      end
+
+      it "should refuse an unrelated person, on both requests" do
+        token_user
+        expect(Progress).not_to receive(:schedule)
+        [{}, {:url => url}].each do |extra|
+          post :import, params: {:user_id => communicator.global_id}.merge(extra)
+          assert_unauthorized
+        end
+      end
+
+      it "should refuse a blank or unknown person instead of using the signed-in one" do
+        token_user
+        expect(Progress).not_to receive(:schedule)
+        ['', '1_999999'].each do |id|
+          [{}, {:url => url}].each do |extra|
+            post :import, params: {:user_id => id}.merge(extra)
+            assert_not_found(id)
+          end
+        end
+      end
+    end
   end
 
   # No upload form can be issued: a create that needs a client upload must not leave a pending

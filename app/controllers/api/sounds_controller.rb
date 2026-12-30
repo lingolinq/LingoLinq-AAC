@@ -39,15 +39,25 @@ class Api::SoundsController < ApplicationController
   end
   
   def import
+    # Whose recordings the zip is for. Only a request that names no one (older installed apps) means the
+    # signed-in user: a blank or unknown id is refused, or the zip would land in the wrong account.
+    # `edit` as well as create's `supervise`, because the import can overwrite the person's existing sounds
+    # (ButtonSound.import_for). The client repeats user_id on the second request, so both are checked.
+    user = @api_user
+    if params.key?('user_id')
+      user = User.find_by_path(params['user_id'])
+      return unless exists?(user, params['user_id'])
+      return unless allowed?(user, 'supervise') && allowed?(user, 'edit')
+    end
     if params['url']
-      progress = Progress.schedule(ButtonSound, :import_for, @api_user.global_id, params['url'], for_user: @api_user)
+      progress = Progress.schedule(ButtonSound, :import_for, user.global_id, params['url'], for_user: @api_user)
       render json: JsonApi::Progress.as_json(progress, :wrapper => true).to_json
     else
       remote_path = "imports/sounds/#{@api_user.global_id}/upload-#{GoSecure.nonce('filename')}.zip"
       content_type = "application/zip"
       params = Uploader.client_upload_params(remote_path, content_type)
       url = params[:upload_url] + remote_path
-      params[:success_url] = "/api/v1/sounds/imports?url=#{CGI.escape(url)}"
+      params[:success_url] = "/api/v1/sounds/imports?user_id=#{CGI.escape(user.global_id)}&url=#{CGI.escape(url)}"
       render json: {'remote_upload' => params}.to_json
     end
   end
