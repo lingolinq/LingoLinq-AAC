@@ -11,7 +11,6 @@ import confirmDeleteSound from 'frontend/templates/confirm-delete-sound';
 import confirmDeleteUnit from 'frontend/templates/confirm-delete-unit';
 import confirmDeleteWebhook from 'frontend/templates/confirm-delete-webhook';
 import editSound from 'frontend/templates/edit-sound';
-import goal from 'frontend/templates/goals/goal';
 import integrationDetails from 'frontend/templates/integration-details';
 import newSound from 'frontend/templates/new-sound';
 import partners from 'frontend/templates/partners';
@@ -118,8 +117,8 @@ QUnit.module('Integration | controls have names', function(hooks) {
   });
 
   QUnit.test('Focus Words: remove a saved set, and speech recognition', async function(assert) {
-    await this.draw('focus-words', { model: {}, browse: { category: { saved: true }, items: [{ title: 'Snack time' }] } });
-    assert.deepEqual(this.names('button:has(.glyphicon-remove)'), ['Remove Snack time']);
+    await this.draw('focus-words', { model: {}, browse: { category: { saved: true }, items: [{ title: "Mom's visit" }] } });
+    assert.deepEqual(this.names('button:has(.glyphicon-remove)'), ["Remove, Mom's visit"]);
     await this.draw('focus-words', { model: {}, speech: { engine: true } });
     assert.deepEqual(this.names('button:has(img[src*="microphone"])'), ['Speech Recognition']);
   });
@@ -177,9 +176,7 @@ QUnit.module('Integration | controls have names', function(hooks) {
     assert.deepEqual(this.names('.profile_box button'), ['Communication Profiles for sam, overdue', 'Communication Profiles for sam, overdue', 'sam, Status: Waiting for Device']);
   });
 
-  QUnit.test('deleting a goal, and the badges on a profile', async function(assert) {
-    await this.draw(goal, { model: { template_or_unit: true, sequence: true, template_header: true, permissions: { edit: true } }, status: {}, templates: [{ id: '1', summary: 'Two words', related: {} }] });
-    assert.deepEqual(this.names('a:has(.glyphicon-trash)'), ['Delete Two words']);
+  QUnit.test('the badges on a profile', async function(assert) {
     await this.draw(userIndex, { model: { user_name: 'sam', badges: [{ name: 'Star', goal_id: '1', global: true, image_url: 'data:,' }, { name: 'Moon', goal_id: '1', image_url: 'data:,' }], permissions: { view_detailed: true } }, app_state: {} });
     assert.deepEqual(this.names('a:has(> img[data-fallback])'), ['Star', 'Moon']);
   });

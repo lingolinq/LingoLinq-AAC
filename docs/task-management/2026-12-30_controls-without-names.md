@@ -31,6 +31,9 @@ Every control in the audited list says what it is when a screen reader reaches i
 
 ## Not covered (seen on the way)
 
+- The trash link beside each goal in a goal sequence (`goals/goal.hbs`) still has no name. It deletes the sequence's own
+  header goal, whichever row it is on, and doesn't ask first (`controllers/goals/goal.js`, `delete_goal` ignores the goal it is
+  given). A name such as "Delete Two words" would promise the wrong thing, so the link needs fixing first.
 - The account menu and More Resources also pointed at `dLabel`. That fix is in the pull request on announcements and menus,
   which edits the same lines.
 - The speaking board's own menus (`templates/application.hbs`, `templates/brief.hbs`) also use `dLabel`.
