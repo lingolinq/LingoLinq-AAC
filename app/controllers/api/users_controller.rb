@@ -298,10 +298,11 @@ class Api::UsersController < ApplicationController
       start_code_org = start_code_applied[:target] if start_code_applied && start_code_applied[:target].is_a?(Organization)
     end
     # AI data-sharing consent (#1136): a self-signup agrees to it with the terms. Only
-    # for a public signup (nobody signed in) that a start code did not attach: a start
-    # code attaches the account to a district, and that district's authorization is then
-    # what covers it. A code that could not be applied leaves a self-signup.
-    if @api_user.nil? && !start_code_applied
+    # for a public signup (nobody signed in). A start code that seated the account in an
+    # organization leaves it to that organization's authorization, and
+    # record_registration_ai_consent! declines that case itself; a supporter code or a code
+    # a person owns attaches no seat, so the consent is recorded.
+    if @api_user.nil?
       user.record_registration_ai_consent!(shown_version: user_data && user_data['ai_disclosure_version'], ip: request.remote_ip, user_agent: request.user_agent)
     end
     UserBoardProvisioner.provision_for(user)

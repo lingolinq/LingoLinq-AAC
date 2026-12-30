@@ -314,3 +314,14 @@ Preflight: `review-preflight.sh pr 1682` exited 0 (`REVIEWED=PR lingolinq/LingoL
   - **Low:** a partial start-code apply does not save the code's `user_ids` counter or apply the role, locale and home board. This existed before; it used to be a 500.
   - **Low:** the Google finish wait has no timeout (above).
 - **Your call (senior-dev pass), for Scot:** unknown country + under 16 is treated as non-EU. This is unreachable at the adults-only stage.
+
+## 2026-12-29: consent fix for supporter and user-owned start codes (Traci's OK)
+
+- **The fix:** both controllers now call `record_registration_ai_consent!` on every public signup. They no longer skip it whenever a start code applied. The method's own guard declines an account that an organization seat covers (`Organization.attached_orgs(self).any? { |o| o['type'] == 'user' }`, `user.rb:1729`). A supporter code, or a code a person owns, is covered by no organization, so the consent the person agreed to is now recorded.
+- **Specs, red first:**
+  - Reversed with approval: "records no self-signup consent when a supporter start code attached the account" became "records the self-signup consent when a supporter start code attached the account".
+  - Added on both paths: a supporter code and a code a person owns each record consent.
+  - Added on users#create: a seated communicator code records none.
+  - The four new cases failed before the fix.
+  - The seated, half-applied and stale-code specs pass both before and after. The seat is declined by the method guard now, not by the controller.
+- **Run:** session, users, jurisdiction and audit_event specs, 704 examples, 0 failures; user model consent specs, 56 examples, 0 failures.

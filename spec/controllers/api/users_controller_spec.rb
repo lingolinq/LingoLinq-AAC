@@ -1487,6 +1487,43 @@ describe Api::UsersController, :type => :controller do
       expect(ev.data['organization_id']).to eq(o.global_id)
     end
 
+    # Dual review of #1682: only a seat in an organization is covered by that organization's AI
+    # authorization; record_registration_ai_consent! itself declines that case. A supporter code or
+    # a code a person owns attaches no seat, so the consent agreed to at signup is recorded.
+    def consent_signup_params(name, code)
+      adult_birth_params('name' => name, 'start_code' => code, 'terms_agree' => true,
+        'ai_disclosure_version' => LingoLinq::AiConsentDisclosures::CURRENT_VERSION.to_s)
+    end
+
+    it "records the self-signup consent when a supporter start code was applied" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'supporter'})
+      post :create, params: {:user => consent_signup_params('fred_supporter_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.supervisor?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).not_to eq(nil)
+    end
+
+    it "records the self-signup consent for a start code a person owns" do
+      owner = User.create
+      code = Organization.activation_code(owner, {'user_type' => 'communicator'})
+      post :create, params: {:user => consent_signup_params('fred_user_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(u.reload.settings['ai_consent']).not_to eq(nil)
+    end
+
+    it "records no self-signup consent when a communicator start code took a seat" do
+      o = Organization.create
+      code = Organization.activation_code(o, {'user_type' => 'communicator'})
+      post :create, params: {:user => consent_signup_params('fred_seat_code', code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.user?(u)).to eq(true)
+      expect(u.reload.settings['ai_consent']).to eq(nil)
+    end
+
     it "should error on disabled start code" do
       o = Organization.create
       code = Organization.activation_code(o, {'user_type' => 'communicator'})

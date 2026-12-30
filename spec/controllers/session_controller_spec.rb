@@ -3357,14 +3357,25 @@ describe SessionController, :type => :controller do
         expect(ev.data['organization_id']).to eq(start_org.global_id)
       end
 
-      # A supporter code attaches the account as a supervisor, which the consent method does
-      # not see as an attachment, so the controller's own check is what skips it here.
-      it "records no self-signup consent when a supporter start code attached the account" do
+      # A supporter code attaches the account as a supervisor. No organization's authorization
+      # covers a supervisor (Organization.ai_consent_orgs_for: "those adults consent for
+      # themselves"), so the consent the person agreed to at signup is recorded. Spec reversed
+      # 2026-12-29 with Traci's OK, from the dual review of #1682.
+      it "records the self-signup consent when a supporter start code attached the account" do
         code = Organization.activation_code(start_org, {'user_type' => 'supporter'})
         user = google_complete_with_code(code, 'google_supporter_code_user')
         assert_success_json
         expect(start_org.reload.supervisor?(user)).to eq(true)
-        expect(user.settings['ai_consent']).to eq(nil)
+        expect(user.reload.settings['ai_consent']).not_to eq(nil)
+      end
+
+      # A code a person owns links them as a supervisor and attaches no organization.
+      it "records the self-signup consent for a start code a person owns" do
+        owner = User.create
+        code = Organization.activation_code(owner, {'user_type' => 'communicator'})
+        user = google_complete_with_code(code, 'google_user_code_user')
+        assert_success_json
+        expect(user.reload.settings['ai_consent']).not_to eq(nil)
       end
 
       it "records the self-signup consent when the code stopped working before Google returned" do
