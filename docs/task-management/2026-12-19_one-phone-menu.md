@@ -146,3 +146,7 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
   (`left/right: -12px`); the taper is curved, keeping most of its depth out to 15% from each end;
   and the shading is navy 0.22 at the ends to 0.26 at the centre instead of a centre glow that
   faded to nothing.
+- Divider, final (2026-12-29): after comparing design systems (Material's 1px outline-variant
+  divider, Apple's menu separators "a horizontal line or a short gap", shadcn/Radix 1px border
+  colour), Traci chose a flat hairline: 1px brand slate at 0.25, aligned with the section buttons,
+  14px above and below. It replaces the sunken lens above.
