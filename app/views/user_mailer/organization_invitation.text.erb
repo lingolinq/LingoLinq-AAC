@@ -1,0 +1,8 @@
+<%= mailer_t('organization_invitation_mailer.request', org_name: @org.settings['name'], username: @user.user_name) %>
+
+<%= mailer_t('organization_invitation_mailer.access') %>
+
+<%= mailer_t('organization_invitation_mailer.decision') %>
+<%= JsonApi::Json.absolute_host %>/<%= @user.user_name %>
+
+<%= email_signature %>

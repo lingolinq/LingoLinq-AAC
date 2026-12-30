@@ -6,6 +6,24 @@ class SupervisorKeyProcessor
     @key_string = key_string
   end
 
+  # An empty list means the reply is spent. A held seat or a reconnection needs
+  # the current invitation ID, so an old, unnamed reply cannot answer it.
+  def self.unnamed_reply_options(user)
+    return unless user.id && !License.reservations.where(user_id: user.id).exists?
+
+    pending = Organization.attached_orgs(user, true).filter_map do |entry|
+      entry['org'] if entry['type'] == 'user' && entry['pending']
+    end
+    return if user.creator_approval_required? && pending.any? { |org| user.created_by_org?(org) }
+
+    pending
+  end
+
+  def self.sole_pending_org(user)
+    pending = unnamed_reply_options(user)
+    pending.first if pending&.one?
+  end
+
   def call
     return false unless key_string && key_string.is_a?(String) && key_string.length > 0
     action, @key = key_string.split(/-/, 2)
@@ -65,9 +83,16 @@ class SupervisorKeyProcessor
   end
 
   def process_approve_org
-    user.settings['pending'] = false
-    user.update_subscription_organization(user.managing_organization(true).global_id, false, nil, nil)
-    true
+    org = self.class.sole_pending_org(user)
+    unless org
+      # A repeated approval on an already accepted account is a no-op. Never
+      # select a different school or convert a held seat from an unnamed reply.
+      return false if License.reservations.exists?(user_id: user.id)
+      links = Organization.attached_orgs(user).select { |entry| entry['type'] == 'user' }
+      return links.one? && !links.first['pending']
+    end
+    added = org.org_user_link_state(user)&.dig('state', 'added')
+    org.answer_legacy_invitation(user, "legacy:#{added}", true)
   end
 
   def process_approve_supervision
@@ -89,10 +114,14 @@ class SupervisorKeyProcessor
   end
 
   def process_remove_supervisor
-    if @key.match(/^org/)
-      org_id = @key.split(/-/)[1]
-      org_id ||= user.managing_organization && user.managing_organization.global_id
-      user.update_subscription_organization("r#{org_id}") if org_id
+    if @key == 'org' || @key&.start_with?('org-')
+      org_id = @key.delete_prefix('org-') unless @key == 'org'
+      org = org_id ? Organization.find_by_global_id(org_id) : self.class.sole_pending_org(user)
+      return false unless org
+      state = org.org_user_link_state(user)&.fetch('state')
+      return org.answer_legacy_invitation(user, "legacy:#{state['added']}", false) if state && state['pending']
+      return false unless org_id && state
+      org.disconnect_student(user)
     else
       supervisor = User.find_by_path(@key)
       return false unless supervisor && user

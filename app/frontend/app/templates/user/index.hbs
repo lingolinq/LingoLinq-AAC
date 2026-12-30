@@ -203,8 +203,8 @@
           {{t "The organization will also sponsor this account, meaning it will be free as long as the organization remains a sponsor." key="org_sponsored"}}
         {{/if}}
         <br><br>
-        <button class="btn btn-default" {{on "click" (this.ctrlAction "approve_or_reject_org" "user_approve")}}>{{t "Approve %{org}" key="approve_org" org=this.model.pending_org.name}}</button>
-        <button class="btn btn-default" {{on "click" (this.ctrlAction "approve_or_reject_org" "user_reject")}}>{{t "Deny Access" key="deny_access"}}</button>
+        <button class="btn btn-default" {{on "click" (this.ctrlAction "approve_or_reject_org" "user_approve" this.model.pending_org)}}>{{t "Approve %{org}" key="approve_org" org=this.model.pending_org.name}}</button>
+        <button class="btn btn-default" {{on "click" (this.ctrlAction "approve_or_reject_org" "user_reject" this.model.pending_org)}}>{{t "Deny Access" key="deny_access"}}</button>
       </div>
     {{else if this.model.pending_supervision_org}}
       <div class='alert alert-info'>

@@ -16,7 +16,9 @@
               <span class="text-muted">{{t "organization managers (editing allowed)" key="org_managers_editing_allowed"}}</span>
             </td>
             <td style="width: 30px; font-size: 20px; vertical-align: middle;">
-              <a href='#' {{on "click" (this.ctrlAction "remove_supervisor" org.id "org")}} class="glyphicon glyphicon-trash"><span class='text-hide'>delete</span></a>
+              {{#if this.can_disconnect_school}}
+                <a href='#' {{on "click" (this.ctrlAction "remove_supervisor" org.id "org")}} class="glyphicon glyphicon-trash"><span class='text-hide'>delete</span></a>
+              {{/if}}
             </td>
           </tr>
         {{/each}}
@@ -225,9 +227,11 @@
                 <span class="md-modal-shared-user__badge">{{t "organization managers (editing allowed)" key="org_managers_editing_allowed"}}</span>
               </div>
             </div>
-            <button type="button" class="md-modal-shared-user__remove" {{on "click" (this.ctrlAction "remove_supervisor" org.id "org")}} aria-label={{t "Remove" key="remove"}}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            </button>
+            {{#if this.can_disconnect_school}}
+              <button type="button" class="md-modal-shared-user__remove" {{on "click" (this.ctrlAction "remove_supervisor" org.id "org")}} aria-label={{t "Remove" key="remove"}}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            {{/if}}
           </div>
         {{/each}}
         {{#each this.model.managing_supervision_orgs as |org|}}

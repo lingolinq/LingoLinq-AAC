@@ -252,6 +252,7 @@ LingoLinq::Application.routes.draw do
       delete 'devices/:device_id' => 'users#hide_device'
       put 'devices/:device_id' => 'users#rename_device'
       post 'sign_out_other_devices' => 'users#sign_out_other_devices'
+      post 'respond_to_organization' => 'users#respond_to_organization'
       get 'supervisors' => 'users#supervisors'
       get 'supervisees' => 'users#supervisees'
       post 'claim_voice' => 'users#claim_voice'

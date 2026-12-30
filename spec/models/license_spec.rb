@@ -125,8 +125,8 @@ describe License, :type => :model do
       b = Organization.create(:settings => {'total_licenses' => 1})
       a_license = License.create!(organization: a, seat_type: 'student', status: 'active', expires_at: 10.days.from_now)
       License.create!(organization: b, seat_type: 'student', status: 'active', expires_at: 20.days.from_now)
-      a.claim_user(u)
-      b.claim_user(u.reload)
+      a.claim_user(u, 'student', family_approved: true)
+      b.claim_user(u.reload, 'student', family_approved: true)
 
       locked = false
       allow_any_instance_of(User).to receive(:with_lock).and_wrap_original do |orig, &blk|
@@ -151,7 +151,7 @@ describe License, :type => :model do
       district.settings['default_home_boards'] = [{'id' => board.global_id, 'key' => board.key}]
       district.save
       license = License.create!(organization: district, seat_type: 'student', status: 'active')
-      district.claim_user(u)
+      district.claim_user(u, 'student', family_approved: true)
       Worker.process_queues
       expect(User.find(u.id).private_viewable_board_ids).to include(board.global_id)
 
@@ -168,7 +168,7 @@ describe License, :type => :model do
       u = User.create
       district = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: district, seat_type: 'student', status: 'active', expires_at: 30.days.from_now)
-      district.claim_user(u)
+      district.claim_user(u, 'student', family_approved: true)
       Worker.process_queues
       Worker.flush_queues
       License.where(id: license.id).update_all(expires_at: 1.day.ago)
@@ -187,7 +187,7 @@ describe License, :type => :model do
       u = User.create
       only_org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: only_org, seat_type: 'student', status: 'active')
-      only_org.claim_user(u)
+      only_org.claim_user(u, 'student', family_approved: true)
 
       license.reload.release_user!
 
@@ -205,7 +205,7 @@ describe License, :type => :model do
       district = Organization.create(:settings => {'total_licenses' => 1})
       clinic = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: district, seat_type: 'student', status: 'active')
-      district.claim_user(u)
+      district.claim_user(u, 'student', family_approved: true)
       License.create!(organization: clinic, seat_type: 'supervisor', status: 'active', user: u.reload, expires_at: 3.years.from_now)
 
       license.reload.release_user!
@@ -224,7 +224,7 @@ describe License, :type => :model do
       u.save!
       only_org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: only_org, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      only_org.claim_user(u)
+      only_org.claim_user(u, 'student', family_approved: true)
       expect(u.reload.settings['subscription']['seconds_left']).to be_within(2.days.to_i).of(3.years.to_i)
 
       license.reload.release_user!
@@ -247,10 +247,10 @@ describe License, :type => :model do
       second = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: first, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
       License.create!(organization: second, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      first.claim_user(u)
+      first.claim_user(u, 'student', family_approved: true)
       license.reload.release_user!
 
-      second.claim_user(u.reload)
+      second.claim_user(u.reload, 'student', family_approved: true)
 
       expect(u.reload.settings['subscription']['seconds_left']).to be_within(2.days.to_i).of(3.years.to_i)
     end
@@ -262,7 +262,7 @@ describe License, :type => :model do
       u = User.create
       only_org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: only_org, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      only_org.claim_user(u)
+      only_org.claim_user(u, 'student', family_approved: true)
       u.reload
       sub = u.settings['subscription'].merge('seconds_left' => 400.days.to_i)
       sub.delete('seconds_left_source')
@@ -282,7 +282,7 @@ describe License, :type => :model do
       u = User.create
       only_org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: only_org, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      only_org.claim_user(u)
+      only_org.claim_user(u, 'student', family_approved: true)
       u.reload
       sub = u.settings['subscription'].merge('seconds_left' => 300.days.to_i, 'seconds_left_source' => 'org_license')
       u.settings = u.settings.merge('subscription' => sub)
@@ -305,7 +305,7 @@ describe License, :type => :model do
       u.save!
       only_org = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: only_org, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
-      only_org.claim_user(u)
+      only_org.claim_user(u, 'student', family_approved: true)
       banked = u.reload.settings['subscription']['seconds_left']
       expect(banked).to be_within(1.day.to_i).of(10.days.to_i)
 
@@ -326,8 +326,8 @@ describe License, :type => :model do
       second = Organization.create(:settings => {'total_licenses' => 1})
       license = License.create!(organization: first, seat_type: 'student', status: 'active', expires_at: 1.year.from_now)
       License.create!(organization: second, seat_type: 'student', status: 'active', expires_at: 200.days.from_now)
-      first.claim_user(u)
-      second.claim_user(u.reload)
+      first.claim_user(u, 'student', family_approved: true)
+      second.claim_user(u.reload, 'student', family_approved: true)
       banked = u.reload.settings['subscription']['seconds_left']
 
       license.reload.release_user!
@@ -345,8 +345,8 @@ describe License, :type => :model do
                                         status: 'active', expires_at: 30.days.from_now)
       afternoon_license = License.create!(organization: afternoon, seat_type: 'student',
                                           status: 'active', expires_at: 300.days.from_now)
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
 
       # Morning's seat expires and is released while afternoon still holds and pays for one.
       morning_license.reload.release_user!
@@ -379,9 +379,9 @@ describe License, :type => :model do
       a_license = License.create!(organization: a, seat_type: 'student', status: 'active', expires_at: 300.days.from_now)
       b_license = License.create!(organization: b, seat_type: 'student', status: 'active', expires_at: 20.days.from_now)
       c_license = License.create!(organization: c, seat_type: 'student', status: 'active', expires_at: 10.days.from_now)
-      a.claim_user(u)
-      b.claim_user(u.reload)
-      c.claim_user(u.reload)
+      a.claim_user(u, 'student', family_approved: true)
+      b.claim_user(u.reload, 'student', family_approved: true)
+      c.claim_user(u.reload, 'student', family_approved: true)
       expect(u.reload.managing_organization_id).to eq(c.id)
 
       b_license.reload.release_user!
@@ -407,8 +407,8 @@ describe License, :type => :model do
                                         status: 'active', expires_at: 30.days.from_now)
       afternoon_license = License.create!(organization: afternoon, seat_type: 'student',
                                           status: 'active', expires_at: 300.days.from_now)
-      morning.claim_user(u)
-      afternoon.claim_user(u.reload)
+      morning.claim_user(u, 'student', family_approved: true)
+      afternoon.claim_user(u.reload, 'student', family_approved: true)
       expect(u.reload.managing_organization_id).to eq(afternoon.id)
 
       # Release the seat the column currently names.

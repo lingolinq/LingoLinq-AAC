@@ -483,7 +483,7 @@ module Flusher
       flush_record(invite)
     end
     License.where(user_id: user.id).each do |lic|
-      lic.update!(user_id: nil, granted_at: nil)
+      lic.detach_for_erasure!
       flush_versions(lic.id, 'License')
     end
   end

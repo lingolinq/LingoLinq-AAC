@@ -94,20 +94,15 @@ export default Controller.extend({
         subscribe(result, subscription.get('subscription_custom_amount'));
       });
     },
-    approve_or_reject_org: function(approve) {
+    approve_or_reject_org: function(approve, displayed) {
       var user = this.get('model');
-      var type = this.get('edit_permission') ? 'add_edit' : 'add';
       var _this = this;
-      if(approve) {
-        user.set('supervisor_key', "approve-org");
-      } else {
-        user.set('supervisor_key', "remove_supervisor-org");
-      }
-      user.save().then(function(user) {
-        var sub = Subscription.create({user: user});
+      return user.respondToOrganization(approve, displayed).then(function(account) {
+        if (!account || _this.isDestroying || _this.isDestroyed) { return; }
+        var sub = Subscription.create({user: account});
         sub.reset();
         _this.set('subscription', sub);
-      }, function() { });
+      });
     },
     reset: function() {
       this.get('subscription').reset();
