@@ -363,8 +363,8 @@
           {{#if this.image_search.previews}}
             <button type="button" class='btn btn-default' {{on "click" (this.ctrlAction "clear_image_preview")}}>{{t "Back to List" key="back_to_list"}}</button>
             {{#if this.model.image.permissions.edit}}
-              <div class="btn-group" role="group" aria-label="extra" style='width: 30px; margin-right: 5px;'>
-                <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+              <div class="btn-group" style='width: 30px; margin-right: 5px;'>
+                <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label={{t "more options" key="more_options"}}>
                   <span class="caret"></span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-right">

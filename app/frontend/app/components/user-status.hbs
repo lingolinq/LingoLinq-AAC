@@ -27,7 +27,7 @@
       {{#if this.editing}}
         <form class="form-horizontal" {{on "submit" (this.ctrlAction "nothing")}}>
           <div class="form-group">
-            <label for="status" class="col-sm-3 control-label">{{t "Status" key="status"}}</label>
+            <label id="user_status_label" for="status" class="col-sm-3 control-label">{{t "Status" key="status"}}</label>
             <div class="col-sm-9">
               <span class="dropdown" style="display: inline-block; width: 100%;">
                 <button class='btn btn-default' id='status' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
@@ -37,7 +37,7 @@
                   </span>
                   <span class='caret' style='position: absolute; right: 5px; top: 15px;'></span>
                 </button>
-                <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style='max-height: 180px; overflow: auto; max-width: 100%;'>
+                <ul class="dropdown-menu" role="menu" aria-labelledby="user_status_label" style='max-height: 180px; overflow: auto; max-width: 100%;'>
                   {{#each this.statuses as |option|}}
                     <li role="presentation">
                       <a role="menuitem" class='symbol_target' href="#" tabindex="-1" {{on "click" (this.ctrlAction "choose" option.id)}}>

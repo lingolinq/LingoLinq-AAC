@@ -343,7 +343,7 @@
                   </td>
                   <td>
                     {{#unless goal.template_header}}
-                      <a href="#" {{on "click" (this.ctrlAction "delete_goal" goal)}}><span class='glyphicon glyphicon-trash'></span></a>
+                      <a href="#" aria-label={{t "Delete %{name}" name=goal.summary key="delete_named_item"}} {{on "click" (this.ctrlAction "delete_goal" goal)}}><span class='glyphicon glyphicon-trash'></span></a>
                     {{/unless}}
                   </td>
                 </tr>

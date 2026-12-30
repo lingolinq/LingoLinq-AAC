@@ -1,16 +1,17 @@
 <div class="bound-select {{if this.isOpen "bound-select--open"}} {{if this.short "bound-select--short"}} {{if this._flipped "bound-select--up"}} {{if this.paged "bound-select--paged"}} {{if this.isGrid "bound-select--grid"}} {{this.gridColsClass}} {{this.select_class}}">
   <button
-    id={{this.select_id}}
+    id={{this.triggerId}}
     type="button"
     class="bound-select__trigger"
     aria-haspopup="listbox"
     aria-expanded={{this.isOpen}}
+    aria-label={{this.accessibleName}}
     {{on "click" (this.ctrlAction "toggle")}}
   >
     <span class="bound-select__trigger-text {{if this.showPlaceholder "bound-select__trigger-text--placeholder"}}">{{this.triggerLabel}}</span>
   </button>
   {{#if this.isOpen}}
-    <ul class="bound-select__list" role="listbox" {{on "click" (this.ctrlAction "stopPropagation")}} {{on "keydown" this.onListKeydown}}>
+    <ul class="bound-select__list" role="listbox" aria-label={{if this.ariaLabel this.ariaLabel}} aria-labelledby={{unless this.ariaLabel this.triggerId}} {{on "click" (this.ctrlAction "stopPropagation")}} {{on "keydown" this.onListKeydown}}>
       {{#if this.searchable}}
         <li class="bound-select__search" role="presentation">
           <input type="text" value={{this.searchQuery}} class="bound-select__search-input" placeholder={{this.search_placeholder}} aria-label={{this.search_placeholder}} {{on "keydown" this.onSearchKeydown}} {{on "input" (set-field this "searchQuery")}} />

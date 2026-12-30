@@ -38,7 +38,7 @@
       </div>
 
       <div class="md-modal-field md-quick-assess-stat-field">
-        <label for="correct_tally" class="md-modal-label">{{t "Correct" key="correct"}}</label>
+        <label id="correct_tally_label" for="correct_tally" class="md-modal-label">{{t "Correct" key="correct"}}</label>
         <div class="md-quick-assess-tally-row">
           <div class="md-quick-assess-stepper" role="group" aria-labelledby="correct_tally_label">
             <button type="button" class="md-quick-assess-stepper__btn md-quick-assess-stepper__btn--minus" aria-label={{t "Decrease correct" key="decrease_correct"}} title={{t "oops? subtract one" key="oops_subtract"}} {{on "click" (this.ctrlAction "plus_minus" "minus" "totals.correct")}}>
@@ -54,7 +54,7 @@
       </div>
 
       <div class="md-modal-field md-quick-assess-stat-field">
-        <label for="incorrect_tally" class="md-modal-label">{{t "Incorrect" key="incorrect"}}</label>
+        <label id="incorrect_tally_label" for="incorrect_tally" class="md-modal-label">{{t "Incorrect" key="incorrect"}}</label>
         <div class="md-quick-assess-tally-row">
           <div class="md-quick-assess-stepper md-quick-assess-stepper--danger" role="group" aria-labelledby="incorrect_tally_label">
             <button type="button" class="md-quick-assess-stepper__btn md-quick-assess-stepper__btn--minus" aria-label={{t "Decrease incorrect" key="decrease_incorrect"}} title={{t "oops? subtract one" key="oops_subtract"}} {{on "click" (this.ctrlAction "plus_minus" "minus" "totals.incorrect")}}>
