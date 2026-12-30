@@ -361,3 +361,10 @@ checked those findings and the proposed fixes. Outcome:
   failed in 2 of 7 local runs of that file on the branch, and passed alone, with the new supervisor
   example, and in the other runs. The trends action is not touched by this PR. The cause is not
   confirmed; other sessions on this machine share the test Redis and database. Left as is.
+  Re-checked the same day: `spec_helper.rb` clears every key in the test Redis namespaces before
+  each example, in every spec run that uses the same Redis, from any worktree. The example writes
+  `global/stats/trends` and reads it back a moment later. With a second process clearing those
+  keys on a private Redis, the example failed 3 of 3 times with the same response ("Data is
+  generating"); with none, the file passed 10 of 10 (5 on the shared Redis, 5 on a private one).
+  Another worktree's spec run ended at 20:54:46, inside the window of the two failures. Cause: a
+  concurrent local spec run, not this PR. CI runs each job alone, so it is not exposed.
