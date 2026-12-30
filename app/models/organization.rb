@@ -69,12 +69,12 @@ class Organization < ApplicationRecord
     self.licenses.where(user_id: user.id, status: 'active').exists?
   end
 
-  # An organization seats an account it created, or one whose family has accepted this
-  # organization's link. Anything else goes through the pending invitation (add_user). Read from
+  # Creation covers first placement and renewals until an explicit disconnect. Otherwise
+  # only an accepted link permits seating without an invitation (add_user). Read from
   # the table rather than the links_for cache, like org_user_link_state.
   def claim_without_approval?(user)
     return false unless user
-    return true if user.created_by_org?(self)
+    return true if user.creation_allows_attachment?(self)
     state = org_user_link_state(user)
     !!(state && !state['state']['pending'])
   end
@@ -805,7 +805,7 @@ class Organization < ApplicationRecord
   def add_supervisor(user_key, pending=true, premium=false)
     user = User.find_by_path(user_key)
     raise "invalid user, #{user_key}" unless user
-    if user.settings['authored_organization_id'] && user.settings['authored_organization_id'] == self.global_id && user.created_at > 2.weeks.ago
+    if user.creation_allows_attachment?(self) && user.created_at > 2.weeks.ago
       pending = false
     end
     if premium
@@ -1628,6 +1628,27 @@ class Organization < ApplicationRecord
     user
   end
   
+  # Both a family leaving and a school removing the student end management.
+  # Removing only the link would leave can_manage_user? true for a seated student.
+  def disconnect_student(user)
+    # Follow the claim lock order. Older data can have overlapping seats. Record
+    # the break here, never in release_user!, which also runs on routine expiry.
+    had_seat = User.transaction do
+      account = User.lock.find(user.id)
+      seats = licenses.active.where(user_id: account.id, seat_type: 'student').order(:id).lock.to_a
+      if account.creation_allows_attachment?(self) && (seats.any? || org_user_link_state(account))
+        account.settings['creator_approval_required'] = true
+        account.save!
+      end
+      seats.each(&:release_user!)
+      seats.any?
+    end
+    # The family request saves its own copy again after processing the command.
+    user.reload
+    user.update_subscription_organization("r#{global_id}") unless had_seat
+    had_seat
+  end
+
   def remove_user(user_key, actor: nil, birth_month: nil, birth_year: nil)
     user = User.find_by_path(user_key)
     raise "invalid user, #{user_key}" unless user
@@ -1682,20 +1703,14 @@ class Organization < ApplicationRecord
       )
     end
 
-    # Release formal license if exists
-    license = self.licenses.find_by(user_id: user.id, status: 'active')
-    if license
-      license.release_user!
-    else
-      # Fallback for old system if no formal license record exists yet
-      pending = !!UserLink.links_for(user).detect{|l| l['type'] == 'org_user' && l['record_code'] == Webhook.get_record_code(self) && l['state']['pending'] }
+    unless disconnect_student(user)
+      # Link-only plans send the original removal notice.
       user.schedule(:update_available_boards)
-      user.update_subscription_organization("r#{self.global_id}")
       notify('org_removed', {
         'user_id' => user.global_id,
         'user_type' => 'user',
         'removed_at' => Time.now.iso8601
-      }) unless pending
+      }) unless state && state['pending']
       OrganizationUnit.schedule(:remove_as_member, user_key, 'communicator', self.global_id)
     end
     

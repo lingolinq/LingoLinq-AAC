@@ -6,10 +6,22 @@ class SupervisorKeyProcessor
     @key_string = key_string
   end
 
-  def self.sole_pending_org(user)
+  # An empty list means the reply is spent. A held seat or a reconnection needs
+  # the current invitation ID, so an old, unnamed reply cannot answer it.
+  def self.unnamed_reply_options(user)
     return unless user.id && !License.reservations.where(user_id: user.id).exists?
-    pending = Organization.attached_orgs(user, true).select { |org| org['type'] == 'user' && org['pending'] }
-    pending.first['org'] if pending.one?
+
+    pending = Organization.attached_orgs(user, true).filter_map do |entry|
+      entry['org'] if entry['type'] == 'user' && entry['pending']
+    end
+    return if user.creator_approval_required? && pending.any? { |org| user.created_by_org?(org) }
+
+    pending
+  end
+
+  def self.sole_pending_org(user)
+    pending = unnamed_reply_options(user)
+    pending.first if pending&.one?
   end
 
   def call
@@ -109,7 +121,7 @@ class SupervisorKeyProcessor
       state = org.org_user_link_state(user)&.fetch('state')
       return org.answer_legacy_invitation(user, "legacy:#{state['added']}", false) if state && state['pending']
       return false unless org_id && state
-      user.update_subscription_organization("r#{org_id}")
+      org.disconnect_student(user)
     else
       supervisor = User.find_by_path(@key)
       return false unless supervisor && user

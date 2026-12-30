@@ -206,14 +206,21 @@ class Api::UsersController < ApplicationController
     command, target = user_data['supervisor_key'].to_s.split('-', 2)
     action = command.to_s.split('_').first
     unnamed_response = target == 'org' && (action == 'approve' || command == 'remove_supervisor')
-    if command == 'remove_supervisor' && target&.start_with?('org-')
-      school = Organization.find_by_global_id(target.delete_prefix('org-'))
-      named_decline = school&.org_user_link_state(user)&.dig('state', 'pending')
-    end
-    if unnamed_response || named_decline || action == 'start'
+    named_removal = command == 'remove_supervisor' && target&.start_with?('org-')
+    if unnamed_response || named_removal || action == 'start'
       return unless allowed?(user, 'delete')
-      unless user == @api_user && !@true_user && full_sign_in? && (!unnamed_response || SupervisorKeyProcessor.sole_pending_org(user))
+      unless user == @api_user && !@true_user && full_sign_in?
         return api_error 400, {error: 'invalid organization invitation'}
+      end
+      if unnamed_response
+        # Older tabs and offline copies can send an already-used reply with an unrelated edit.
+        # Only the two exact owner replies are safe to drop when there is nothing to answer.
+        pending = SupervisorKeyProcessor.unnamed_reply_options(user)
+        if pending == [] && %w[approve-org remove_supervisor-org].include?(user_data['supervisor_key'])
+          user_data.delete('supervisor_key')
+        elsif !pending&.one?
+          return api_error 400, {error: 'invalid organization invitation'}
+        end
       end
     end
     if params['reset_token'] && user.valid_reset_token?(params['reset_token'])

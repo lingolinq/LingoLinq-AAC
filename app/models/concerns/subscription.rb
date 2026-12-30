@@ -95,7 +95,7 @@ module Subscription
     link = nil
     if org_id && (!org_id.is_a?(String) || !org_id.match(/^r/))
       new_org = org_id.is_a?(Organization) ? org_id : Organization.find_by_global_id(org_id)
-      if new_org && self.created_by_org?(new_org)
+      if new_org && creation_allows_attachment?(new_org)
         pending = false
       end
       # The link's state once this call is done, worked out before anything is written: an
@@ -178,7 +178,11 @@ module Subscription
         end
       end
 
-      self.settings['pending'] = false if link && !link.data.dig('state', 'pending')
+      if link && !link.data.dig('state', 'pending')
+        self.settings['pending'] = false
+        # The accepted connection can renew normally, including after seat expiry.
+        self.settings['creator_approval_required'] = false if created_by_org?(new_org) && creator_approval_required?
+      end
 
       if !prior_org || prior_org != new_org
         UserMailer.schedule_delivery(:organization_assigned, self.global_id, new_org && new_org.global_id)
@@ -205,6 +209,9 @@ module Subscription
         self.reload
       end
       self.settings['subscription'] ||= {}
+      # Preserve a previously recorded creator departure before another organization
+      # replaces org_detach. The creator is a single, validated organization.
+      self.settings['creator_approval_required'] = true if creator_approval_required? || created_by_org?(org_to_remove)
       self.settings['subscription']['org_detach'] = org_id
       self.clear_existing_subscription(:allow_grace_period => true, removed_org_links: removed_links) if was_sponsored && !self.active_org_sponsorship?
       self.save_with_sync('org_sub_cancel')

@@ -547,10 +547,22 @@ class User < ApplicationRecord
   end
 
   # True when this organization created the account (a validated school-official create stamps
-  # authored_organization_id, see process_params). The creating organization needs no separate
-  # approval from the family to attach or seat it, at any age of the account.
+  # authored_organization_id, see process_params). Authorship survives a disconnect.
   def created_by_org?(org)
     !!org && self.settings['authored_organization_id'].present? && self.settings['authored_organization_id'] == org.global_id
+  end
+
+  # Before explicit disconnects were tracked separately, a link-only removal
+  # recorded the last departing organization here. Expiry alone is not a break.
+  def creator_approval_required?
+    creator = settings['authored_organization_id']
+    creator.present? && settings.fetch('creator_approval_required') do
+      settings.dig('subscription', 'org_detach') == "r#{creator}"
+    end
+  end
+
+  def creation_allows_attachment?(org)
+    created_by_org?(org) && !creator_approval_required?
   end
 
   # Manager-attested birth month/year (same ambiguity rule as register.js):
