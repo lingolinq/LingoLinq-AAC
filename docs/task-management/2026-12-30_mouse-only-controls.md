@@ -14,7 +14,8 @@ account menu button shows when it has focus (WCAG 2.1 AA 2.1.1, 2.4.7). No chang
   Enter and Space on a focused `role="button"` into a click, so those needed only `role="button" tabindex="0"` (and a
   name where the content has none). `<a>` without `href` is the same case.
 - The Features and Download pages scroll inside a box that can't take focus, so arrow keys did nothing. The box is now a
-  named region with `tabindex="0"`. `keyboard-activation.js` skips `role="region"`, or Space would click instead of scroll.
+  named region with `tabindex="0"` (a named group on Features, whose box holds the page's `<main>`, and a main can't sit
+  inside another landmark). `keyboard-activation.js` skips both roles, or Space would click instead of scroll.
 - The account menu button: `#within_ember header ... #identity #identity_button:focus-visible` in `app.scss` sets
   `box-shadow: none !important` with three ids, so it beats the global ring (one id). The ring is now set inside that
   same rule, and inside the dark, midday and Speak Mode versions of it, which are more specific again. Dark headers get
