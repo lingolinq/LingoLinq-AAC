@@ -366,4 +366,56 @@ module('Unit | Utility | home board save retry', function(hooks) {
     assert.strictEqual(server.puts.length, 2, 'the read showed the old language, so the save was sent again');
     assert.strictEqual(saved.get('preferences.home_board.locale'), 'es');
   });
+
+  /* R1 (whole-PR review 12-22; Codex review on PR #1629): the server holds this pick, but memory was meanwhile replaced
+     by the server's unchanged old data (the copy flow's user.reload() in utils/edit_manager.js). A success must leave
+     memory on this pick, or the next save of the user sends the old board back. */
+  test('a 500 after the server saved it, with a reload during the pause: it succeeds, and memory shows this board', async function(assert) {
+    var user = user_with_home(this, OLD);
+    serve(['commit500'], function() { user.set('preferences', { home_board: { id: OLD.id, key: OLD.key } }); });
+    await saveHomeBoard(user, board(NEW), null, { retry_waits: WAITS });
+    assert.true(server.hook_ran, 'the reload happened during the pause');
+    assert.strictEqual(server.puts.length, 1, 'no second PUT');
+    assert.strictEqual(user.get('preferences.home_board.key'), NEW.key, 'memory shows the board the server holds');
+  });
+
+  test('a 500 after the server saved it, with a reload while the last read is out: memory shows this board', async function(assert) {
+    var user = user_with_home(this, OLD);
+    var reloaded = false;
+    serve(['commit500'], null, [function() { reloaded = true; user.set('preferences', { home_board: { id: OLD.id, key: OLD.key } }); }]);
+    await saveHomeBoard(user, board(NEW), null, { retry_waits: WAITS, retry_budget_ms: 0 });
+    assert.true(reloaded, 'the reload happened while the read was out');
+    assert.strictEqual(user.get('preferences.home_board.key'), NEW.key, 'memory shows the board the server holds');
+  });
+
+  /* R1, the same race the other way round: the reload answers after the server stored this pick, so memory already shows
+     it (a copy, not this call's object). That is still this pick, not a newer one: the call succeeds. */
+  test('a 500 after the server saved it, with a reload that shows it: it succeeds', async function(assert) {
+    var user = user_with_home(this, OLD);
+    serve(['commit500'], function() { user.set('preferences', { home_board: { id: NEW.id, key: NEW.key } }); });
+    var saved = await saveHomeBoard(user, board(NEW), null, { retry_waits: WAITS });
+    assert.true(server.hook_ran, 'the reload happened during the pause');
+    assert.strictEqual(server.puts.length, 1, 'no second PUT');
+    assert.strictEqual(saved.get('preferences.home_board.key'), NEW.key);
+  });
+
+  /* R3: no retry starts once the time budget is spent, even when it was not spent before the pause. */
+  test('the budget runs out during the pause: no retry, and the screen shows what the server has', async function(assert) {
+    var user = user_with_home(this, OLD);
+    serve([503, 'ok']);
+    var err = await failure_of(saveHomeBoard(user, board(NEW), null, { retry_waits: [500, 500], retry_budget_ms: 300 }));
+    assert.ok(err, 'it fails');
+    assert.strictEqual(server.puts.length, 1, 'no save started after the budget');
+    assert.strictEqual(server.gets.length, 1, 'and no further read: the pause read is used');
+    assert.strictEqual(user.get('preferences.home_board.key'), OLD.key);
+  });
+
+  test('the budget runs out during the pause and the read fails: no retry, and the earlier board is put back', async function(assert) {
+    var user = user_with_home(this, OLD);
+    serve([503, 'ok'], null, [500]);
+    var err = await failure_of(saveHomeBoard(user, board(NEW), null, { retry_waits: [500, 500], retry_budget_ms: 300 }));
+    assert.ok(err, 'it fails');
+    assert.strictEqual(server.puts.length, 1, 'no save started after the budget');
+    assert.deepEqual(user.get('preferences.home_board'), OLD);
+  });
 });

@@ -92,18 +92,21 @@ export function saveHomeBoard(user, board, locale, options) {
   function holds_ours(stored) {
     return same_board(stored, expected) && (!prefs.locale || stored.locale === prefs.locale) && (!prefs.level || stored.level === prefs.level);
   }
-  /* Still this call's pick in memory, or the board it started from (a reload of unchanged server data, as the copy
-     flow's user.reload() in utils/edit_manager.js does). Anything else is a newer pick: leave it alone. */
+  /* Still this call's pick in memory, or what a reload puts there (the copy flow's user.reload() in
+     utils/edit_manager.js): the board it started from while the save is not stored, or this pick once it is. Anything
+     else is a newer pick: leave it alone. A newer pick of the earlier board itself looks like the first kind of reload,
+     and is not caught (docs/task-management/2026-12-19_home-board-save-retry.md, R2). */
   function still_ours() {
     var current = user.get('preferences.home_board') || null;
-    return current === prefs || (!current && !before) || same_board(current, before);
+    return current === prefs || (!current && !before) || same_board(current, before) || holds_ours(current);
   }
   function put_back() {
     if(!owner_gone(user) && user.get('preferences.home_board') === prefs) { user.set('preferences.home_board', before); }
   }
-  // Memory shows the board the server holds, unless a newer pick has been made meanwhile.
+  /* Memory shows the board the server holds, unless a newer pick has been made meanwhile. On a success too: a reload
+     can have put the earlier board back in memory, and the next save of the user would send it to the server. */
   function settle(found) {
-    if(found.state === 'ours' || owner_gone(user) || !still_ours()) { return; }
+    if(owner_gone(user) || !still_ours()) { return; }
     user.set('preferences.home_board', found.board);
   }
   /* The read failed. After an error answer the server most likely stored nothing, so the earlier board goes back; after
@@ -126,9 +129,11 @@ export function saveHomeBoard(user, board, locale, options) {
   /* Before every retry save: not after the record is torn down (a sign-out unloads the store, services/session.js,
      and the save would go to /users/self, which after the next sign-in is someone else), not over a newer pick, and
      not offline, where a save is queued for the next sync and reported as done (services/persistence.js#updateRecord). */
-  function retry(err, tries) {
+  function retry(err, tries, found) {
     if(owner_gone(user) || !still_ours()) { return RSVP.reject(err); }
     if(!is_online()) { put_back(); return RSVP.reject(err); }
+    // No save starts once the budget is spent. The read just made shows what the server has; without one, see unknown().
+    if((Date.now() - started) >= budget) { if(!found) { return unknown(err); } settle(found); return RSVP.reject(err); }
     return attempt().then(null, function(e) { return after_failure(e, tries + 1); });
   }
   function after_failure(err, tries) {
@@ -139,9 +144,9 @@ export function saveHomeBoard(user, board, locale, options) {
       if(owner_gone(user) || !still_ours()) { return RSVP.reject(err); }
       if(!is_online()) { put_back(); return RSVP.reject(err); }
       return server_state().then(function(found) {
-        if(found.state === 'ours') { return user; }
+        if(found.state === 'ours') { settle(found); return user; }
         if(found.state === 'other') { settle(found); return RSVP.reject(err); }
-        return retry(err, tries);
+        return retry(err, tries, found);
       }, function() {
         return retry(err, tries);
       });
@@ -151,7 +156,7 @@ export function saveHomeBoard(user, board, locale, options) {
 }
 
 /* A home board save that fails while online (a 5xx, or a 429 when no server instance is free) is tried again: up to
- * two more times, pausing 1 s then 3 s, and not once 20 s have passed (a single try can take 36 s: a 20 s client
+ * two more times, pausing 1 s then 3 s, and no save starts once 20 s have passed (a single try can take 36 s: a 20 s client
  * timeout, utils/extras.js's one resend, then Rack::Timeout's 16 s). Before each retry the server is read (one try,
  * 8 s at most), so a save that the server stored before failing is not sent twice, and a board picked elsewhere is not
  * overwritten. No answer at all is not retried here: utils/extras.js already resends it once, and a second layer would

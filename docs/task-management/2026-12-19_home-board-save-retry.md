@@ -414,3 +414,89 @@ Findings are being re-checked by a reviewer told to disprove them; anything REFU
   writing; nothing else on the reject path reads it.
 - Setup note: this worktree's `node_modules` was a link to a worktree that has since been removed; replaced with an
   APFS clone of another worktree's install with the same lockfile (`package-lock.json` hash matched).
+
+## 2026-12-22: whole-PR local adversary review (PR #1629, head 35da51ba9)
+
+`/adversary-review-local` on `origin/develop...HEAD`, two slices (the retry in `utils/home_board.js`; F8 in
+`utils/edit_manager.js` plus the merge). Local substitute only: the canonical `/review-pr` and `/adversary-review`
+did not run. Each finding re-checked against the code by the orchestrating session.
+
+| # | Severity (mine) | Finding | Label | Action |
+|---|---|---|---|---|
+| R1 | Medium | On a read that finds 'ours' (pause path and `give_up`), the call resolves without setting memory; `settle` returns early on 'ours'. If memory was replaced by unchanged server data meanwhile (the copy flow's `user.reload()` 100 ms after the job ends, `utils/edit_manager.js` progress handler, while the PUT is still in flight), the caller reports success with memory on the OLD board, and the next save of the user sends OLD back. | Code path CONFIRMED (`home_board.js` settle / after_failure / give_up); that a reload during an in-flight save replaces `preferences` is PLAUSIBLE | Fix: on 'ours', set memory to the server's board when `still_ours()` |
+| R2 | Low-Medium | A newer pick on the same device that is the earlier board (a mis-tap undone during the 1 s or 3 s pause) passes `still_ours()` (`same_board(current, before)`), so the retry overwrites it with the failed pick. | CONFIRMED in code; occurrence PLAUSIBLE | Fix for the same device: each call records itself as the user's latest home board save, and a call that is no longer the latest stops. Another device setting OLD back is indistinguishable from a save that never landed: record as a limit |
+| R3 | Low | The 20 s budget is checked before the pause only, so a retry can start after 20 s (worst case about 73 s against about 36 s on develop). The module comment overstates the limit. | CONFIRMED (`after_failure`) | Fix: check the budget again in `retry()` before the save |
+| R4 | Low | After a no-answer failure memory keeps the failed pick by design; the next call then takes it as `before`. | CONFIRMED in code | Record; narrow |
+| R5 | Low | `board-copy.js` checks cancel only before calling `saveHomeBoard`; the retry window widens that. | PRE-EXISTING, widened | Record |
+| O1 | Low | Org no-answer: if the server did copy, the restored old board is sent on the next save; a running job can still switch to the copy later. No board deleted; not worse than develop. | CONFIRMED (`user.rb:4343`, `:4500`) | Accept as the recorded trade-off |
+| O2 | Low | The org "copy level" test stubs the nested set it relies on, so it cannot catch a change in object identity. Ember's nested set mutates in place, so the code is right. | CONFIRMED | Record |
+
+No Critical or High finding. Merge checked: `git diff 648f2acb5 35da51ba9 -- edit_manager.js home_board.js` is empty;
+`develop`'s `utils/persistence.js` changes do not touch `ajax`; `edit_manager.js` is 3130 lines on branch and develop.
+
+### 2026-12-29: proposal for R1 to R3 (Codex connector review on 12-22 raised R1 and R3 independently, both P2)
+
+Facts (re-read at 2c983062b; the 12-22 develop merge did not touch persistence, extras, home_board or edit_manager):
+- (a) Where memory is read after the call: callers read `user.get('preferences.home_board')` only through the next
+  `user.save()` (the whole `preferences` raw attr is serialized), CONFIRMED by the 12-22 caller sweep (assign-vocal-flair-home,
+  board-copy, edit_manager ~2755, tours/start_talking, trial-bar). `settle` returns early on 'ours'
+  (`home_board.js` settle), and the pause path's 'ours' branch returns `user` without settling: CONFIRMED.
+- (b) Shapes memory can hold at an 'ours' read: `prefs` (untouched), unchanged server data (`same_board(before)`,
+  a reload; the test "a reload during the pause" models it), nothing (no earlier board), or a newer pick (fails
+  `still_ours`). Only the first is right as it stands.
+- (c) The copy flow's reload: `edit_manager.js` progress handler runs `user.reload()` 100 ms after the job finishes,
+  and `done_callback` (which calls saveHomeBoard) runs in the same tick: CONFIRMED (read 12-22). That the reload's
+  answer replaces `preferences` while the PUT is in flight: ASSUMED (Ember Data in-flight handling of an attr that the
+  nested set did not dirty). The R1 fix does not depend on it: it only acts when memory is not `prefs`.
+
+R1 (resolve leaves memory on the old board). Candidates:
+- A: on 'ours', set memory to the server's board when `still_ours()` and memory is not `prefs` (settle, minus its
+  'ours' early return, guarded by `!== prefs`); used in both places that resolve on 'ours'.
+- B: on 'ours', always set memory to the server's board. Rejected: replaces an untouched `prefs` for no gain.
+Mutation: restore the 'ours' early return in settle; the two new tests must fail.
+
+R2 (a newer pick of the earlier board, on the same device, is overwritten). Candidates:
+- A: each call records itself as the user's latest home board save (module WeakMap keyed by the record); `still_ours`
+  also requires this call to be the latest. A reload is not a call, so "a reload during the pause" keeps passing.
+- B: tell reload from re-pick by object identity (memory `=== before`). Rejected: a reload replaces the object, so it
+  would stop the retry the reload test protects.
+- Not covered by either: a pick of the earlier board on ANOTHER device, or a language-only change there. The server
+  then holds the earlier board, which a read cannot tell apart from a save that never landed. Recorded limit.
+Mutation: drop the latest-call check; the new test must fail.
+
+R3 (a retry can start after the budget). Candidates:
+- A: check the budget again in `retry()` before the save. When it is spent, use the read just made rather than read
+  again: settle to the server's board and reject; if that read failed, `unknown(err)`. No second write, no third read.
+- B: check it and call `give_up` (one more read, up to 8 s). Rejected: lengthens the very wait the finding is about.
+Mutation: remove the new check; the new test must fail.
+
+Risks: R2's latest-call rule makes an earlier call reject as soon as a newer one starts, even for the same board; its
+caller shows its failure message while the newer call carries on (develop rejected that call too). Open question:
+none of the six callers compares `preferences.home_board` by identity after the call (to be re-checked by the review).
+
+### 2026-12-29: proposal review, applied and verified
+
+Independent review of the findings and the proposal (refute-first). Each point re-checked here.
+- R1: real, likelihood Low. CONFIRMED: Ember Data 5.3 `Model.reload` has no in-flight check, and the cache upsert
+  replaces `remoteAttrs` (`node_modules/@ember-data/json-api/dist/index.js` ~3011); a nested set never dirties
+  `preferences`. Fix applied as option B, since no caller compares memory by identity after the call: `settle` now
+  writes on 'ours' as well, and the pause path settles before resolving. The review's narrowing point is moot with B
+  (the `!== prefs` guard was not added). Review addition applied: `still_ours` also accepts `holds_ours(current)`, a
+  reload that answered after the commit and already shows this pick (it rejected before).
+- R2: real, likelihood Very Low. NOT FIXED, recorded as a limit. Eight places write the home board into memory
+  directly (`grep set('preferences.home_board'`: set-as-home component and controller, application.js, edit_manager,
+  board-selection-tool, external-device component and modal); only the saveHomeBoard callers would be seen by the
+  proposed latest-call rule, and those run behind busy states where the re-pick cannot happen. Covering the class
+  means touching seven files for a Very Low case. Its red test (written this session, never committed) was withdrawn
+  with the fix.
+- R3: real, likelihood Low. Fix A applied: `retry()` checks the budget before the save and, when spent, settles to the
+  pause read and rejects, or `unknown(err)` if that read failed. No third read. Module comment corrected.
+- Recorded, not fixed (review Q5): on the plain success path, a copy-flow reload that reads before the PUT commits but
+  answers after its 200 puts the old board back in memory. Same code on develop; the fix belongs in the copy flow
+  (reload after its home board save settles). PLAUSIBLE, Low.
+
+Verified: red on the unchanged code, 5 of 31 fail for the predicted reasons (two leave memory on OLD; the
+reload-shows-it case rejects; two retry past the budget). Green 31/31. Mutations, each restored and `cmp`-checked:
+settle skips 'ours' -> 2 fail; no `holds_ours` in still_ours -> 1; no budget check in retry -> 2. Related filter
+(`/home|board|edit manager|trial|start talking|vocal flair|persistence|user/i`): 3469 tests, 3448 pass, 17 skip,
+4 todo, 0 fail. `lint:js:ci`: new=0.
