@@ -5039,25 +5039,37 @@ body.ll-layout-focused {
   // Subtabs sit on the PAGE GROUND, not on the strip, so these fills are opaque per the
   // invariant above — a translucent white here would read as the light ground today and
   // invert the moment the ground is darkened.
+  // GLASS OVER THE OPAQUE FILLS (2026-12-29, requested: glassmorphism, less bubbly; the shape,
+  // rim, gloss and shadow come from `.ch-subtab` in _classic-home.scss). The wash is a translucent
+  // gradient LAYERED OVER each opaque fill, so the button stays opaque, as the invariant above
+  // requires, while it takes the glass tint.
   .ch-subtab {
-    background: $ch-focused-subtab;
-    // A DARK hairline, not the white one. White defined these pills while they were charcoal;
-    // on the light fill it is invisible, and the pill needs an edge to separate from the page
-    // ground behind it.
-    border-color: rgba($la-navy, 0.16);
+    background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.16) 0%, rgba($brand-verdigris, 0.12) 100%), $ch-focused-subtab;
+    // A DARK edge, not the white one. White defined these pills while they were charcoal; on the
+    // light fill it is invisible, and the button needs an edge to separate from the page ground.
+    // Slate at 0.9, as the base rule (was navy at 0.16, too faint to read as an edge).
+    border-color: rgba($brand-slate-blue, 0.9);
     color: $la-navy;
   }
 
   .ch-subtab:hover {
-    background: $ch-focused-subtab-hover;
+    background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.20) 0%, rgba($brand-verdigris, 0.16) 100%), $ch-focused-subtab-hover;
     // Ink stays dark through hover — only the fill steps down a shade.
     color: $la-navy;
   }
 
+  // The selected one keeps its SOLID blue: the white label is about 4.6:1 on it, so even a 10%
+  // white sheen would take it under 4.5. The glass here is the lit top edge and a deeper shadow.
+  // The base rule's gloss (`::before`) is turned off for the same reason.
   .ch-subtab.is-active {
     background: $ch-focused-subtab-active;
     border-color: rgba(255, 255, 255, 0.55);
+    box-shadow:
+      0 4px 12px rgba($focus-shadow-ink, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
     color: $focus-on-dark;
+
+    &::before { display: none; }
   }
 
   // (The <=550px replacement for the strip took a recolouring here while it was a native

@@ -153,3 +153,18 @@ dropdown?" and "change the header label to just DASHBOARD on the dropdown".
 - Divider width, final (2026-12-29): full width of the open menu panel (`left/right: -12px`),
   as dropdown menus do (iOS menus, shadcn/Radix menu separator); aligned-with-content is the
   list pattern. Requested after comparing the two.
+
+## Basic Boards tab: glass filter buttons (2026-12-29)
+
+Request: "give these buttons glassmorphism and make them look less bubbly" (the Suggested / Mine /
+Community / Recent `.ch-subtab` buttons, every width).
+
+- `_classic-home.scss` `.ch-subtab`, edited in place: 12px corners instead of full pills; the
+  phone menu section buttons' glass (denim-to-verdigris wash, 0.75px slate rim at 0.9, lit inner top
+  edge, `ch-gloss` over the top half, soft shadow, backdrop blur). Hover and selected are deeper
+  washes; selected keeps a denim edge.
+- `_focused-view.scss`: the same wash LAYERED OVER Focused's opaque fills, keeping that file's
+  rule that these sit opaque on the page ground. The selected button keeps its solid #4E77B0
+  (white label 4.58:1; any white sheen would drop it under 4.5), with a lit edge and deeper shadow,
+  and no gloss. Edge was navy 0.16, now slate 0.9.
+- Checked in WebKit at 440 in Gentle and Focused: all four 44px tall, no page errors.

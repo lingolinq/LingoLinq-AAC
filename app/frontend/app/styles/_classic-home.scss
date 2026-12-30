@@ -2159,29 +2159,47 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
   gap: 5px;
 }
 
+// GLASS, AND LESS BUBBLY (2026-12-29, requested: "give these buttons glassmorphism and make them
+// look less bubbly"). Were full pills (`border-radius: 999px`) on a flat white. Now 12px corners
+// and the same glass as the phone menu's section buttons (`.ch-rail__sections .ch-row`): a light
+// denim-to-verdigris wash, a slate rim (0.75px at 0.9, 4.31:1 against a near-white ground), a lit
+// inner top edge, a gloss over the top half and a soft shadow. Focused lays the same wash over its
+// own opaque fills (_focused-view.scss).
 .ch-subtab {
   // Same 44px floor as `.ch-tab` above — 6px padding plus a 1px border computed to ~34px.
   // `inline-flex` + centring so the taller box does not leave the label top-aligned.
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid rgba($la-navy, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
+  padding: 6px 14px;
+  border: 0.75px solid rgba($brand-slate-blue, 0.9);
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%), rgba(255, 255, 255, 0.8);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+  box-shadow:
+    0 3px 10px rgba($brand-blue-black, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   color: var(--md-muted, $la-navy);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+
+  &::before { @include ch-gloss(0.55); }
 }
 
-.ch-subtab:hover { background: #fff; color: $la-navy; }
+.ch-subtab:hover {
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.24) 0%, rgba($brand-verdigris, 0.18) 100%), #fff;
+  color: $la-navy;
+}
 
 .ch-subtab.is-active {
-  background: linear-gradient(160deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-dusty-denim, 0.10) 100%);
-  border-color: rgba($brand-dusty-denim, 0.45);
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.34) 0%, rgba($brand-verdigris, 0.28) 100%), #fff;
+  border-color: rgba($brand-dusty-denim-aa, 0.72);
   color: $la-navy;
 }
 
