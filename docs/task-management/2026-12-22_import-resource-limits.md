@@ -358,6 +358,6 @@ checked those findings and the proposed fixes. Outcome:
   after the record is made; no charge on the url branch; checking the supervisee's key. Each turns
   its own example red.
 - An unrelated example, `logs_controller_spec.rb` "trends should return additional data for admins",
-  failed in 2 of 6 local runs of that file on the branch, and passed alone, with the new supervisor
+  failed in 2 of 7 local runs of that file on the branch, and passed alone, with the new supervisor
   example, and in the other runs. The trends action is not touched by this PR. The cause is not
   confirmed; other sessions on this machine share the test Redis and database. Left as is.
