@@ -125,20 +125,22 @@ QUnit.module('Unit | Controller | user/recordings edit and delete', function(hoo
     assert.strictEqual(loads, 0);
   });
 
-  QUnit.test('a list that is still loading does not bring a deleted recording back', async function(assert) {
-    const load = RSVP.defer(), deleted = recording('a'), kept = recording('b');
-    let partial;
-    Utils.all_pages = function(type, opts, show) { partial = show; return load.promise; };
+  QUnit.test('a delete while the list is still loading loads it again from the start', async function(assert) {
+    const list_loads = [], deleted = recording('a'), kept = recording('b');
+    Utils.all_pages = function(type, opts, show) {
+      const load = RSVP.defer();
+      load.show = show;
+      list_loads.push(load);
+      return load.promise;
+    };
     controller.load_recordings();
-    partial([deleted]);
+    list_loads[0].show([deleted]);
     controller.send('delete_sound', deleted);
-    deleted.set('isDeleted', true);
     await settle('resolve', { deleted: true });
-    partial([deleted, kept]);
-    assert.deepEqual(controller.get('recordings').map((r) => r.get('name')), ['b']);
-    load.resolve([deleted, kept]);
-    await load.promise;
-    assert.deepEqual(controller.get('recordings').map((r) => r.get('name')), ['b']);
+    assert.strictEqual(list_loads.length, 2);
+    list_loads[1].show([kept]);
+    list_loads[0].show([deleted, kept]);
+    assert.deepEqual(controller.get('recordings'), [kept], 'pages of the first load no longer count');
   });
 
   QUnit.test('closing either dialog without finishing changes nothing and raises no error', async function(assert) {

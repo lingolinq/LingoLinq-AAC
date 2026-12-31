@@ -21,20 +21,25 @@ export default Controller.extend({
     var load = {};
     _this.latest_load = load;
     var show = function(recordings) {
-      if(_this.latest_load !== load) { return; }
-      // A page of the list can arrive after one of its recordings was deleted.
-      if(Array.isArray(recordings)) { recordings = recordings.filter(function(r) { return !r.isDeleted; }); }
-      _this.set('recordings', recordings);
+      if(_this.latest_load === load) { _this.set('recordings', recordings); }
     };
     show({loading: true});
-    Utils.all_pages('sound', {user_id: this.get('model.id')}, show).then(show, function(err) {
+    Utils.all_pages('sound', {user_id: this.get('model.id')}, show).then(function(recordings) {
+      load.finished = true;
+      show(recordings);
+    }, function(err) {
+      load.finished = true;
       show({error: true});
     });
   },
   remove_recording: function(sound) {
     var recordings = this.get('recordings');
-    if(!Array.isArray(recordings)) { return; }
-    this.set('recordings', recordings.filter(function(r) { return r !== sound; }));
+    if(this.latest_load && !this.latest_load.finished) {
+      // Pages are asked for by position, so the ones still to come would each skip a recording.
+      this.load_recordings();
+    } else if(Array.isArray(recordings)) {
+      this.set('recordings', recordings.filter(function(r) { return r !== sound; }));
+    }
     // The button that opened the dialog goes with its row, so the keyboard focus would be lost.
     window.requestAnimationFrame(function() {
       var title = document.querySelector('.md-recordings__title');

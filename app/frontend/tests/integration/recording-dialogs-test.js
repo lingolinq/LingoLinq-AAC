@@ -1,11 +1,14 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, rerender, settled, click, fillIn } from '@ember/test-helpers';
+import { render, rerender, settled, click, fillIn, waitUntil } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { setOwner } from '@ember/application';
+import Component, { setComponentTemplate } from '@ember/component';
 import RSVP from 'rsvp';
 import * as QUnit from 'qunit';
 import RESTAdapter from '@ember-data/adapter/rest';
 import modalUtil from 'frontend/utils/modal';
+import RecordingsController from 'frontend/controllers/user/recordings';
+import template from 'frontend/templates/user/recordings';
 import { persistenceTarget } from 'frontend/tests/helpers/service-stub';
 
 /* Edit and Delete on User Recordings (controllers/user/recordings.js) opened `edit-sound` and `confirm-delete-sound`,
@@ -65,9 +68,9 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
   const failure = (status) => ({ fakeXHR: { status: status }, message: 'error', result: 'failed' });
 
   /* While a request is out, settled() waits for it (Ember Data's own waiter), and so does click(). These send the event
-   * directly and wait for the page to be drawn. The pause is for the backdrop, which closes on a timer. */
+   * directly, let timers that are already due run (the backdrop closes on one), and wait for the page to be drawn. */
   const drawn = async function() {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await rerender();
   };
   const press = async function(selector) { document.querySelector(selector).click(); await drawn(); };
@@ -85,15 +88,15 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
   Object.keys(DIALOGS).forEach(function(name) {
     const dialog = DIALOGS[name];
 
-    QUnit.test(name + ' is drawn, and Cancel and X close it', async function(assert) {
-      for (const closer of ['.md-modal-btn--cancel', '.la-modal-close']) {
+    ['.md-modal-btn--cancel', '.la-modal-close'].forEach(function(closer) {
+      QUnit.test(name + ' is drawn, and ' + closer + ' closes it', async function(assert) {
         await this.show(name);
         assert.dom('.md-modal-title').hasText(dialog.title);
         await click(closer);
         assert.dom('.modal').doesNotExist();
         assert.notOk(modalUtil.is_open(), 'no dialog is counted as open');
-      }
-      assert.strictEqual(requests.length, 0, 'nothing was sent');
+        assert.strictEqual(requests.length, 0, 'nothing was sent');
+      });
     });
 
     QUnit.test(name + ' cannot be closed while it is working', async function(assert) {
@@ -224,5 +227,22 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     await answer('reject', failure(404));
     assert.dom('.modal').doesNotExist();
     assert.deepEqual(outcomes, [{ deleted: true }]);
+  });
+
+  QUnit.test('the keyboard focus moves to the page title when the deleted row takes its button away', async function(assert) {
+    const page = Component.extend({
+      app_state: { currentUser: {} },
+      model: { user_name: 'tester', permissions: { supervise: true, edit: true } },
+      recordings: [this.sound],
+      filtered_recordings: [this.sound],
+      ctrlAction: function() { return function() { }; }
+    });
+    this.owner.register('component:recordings-subject', setComponentTemplate(template, page));
+    await render(hbs`<RecordingsSubject />`);
+    const controller = RecordingsController.create({ recordings: [this.sound] });
+    controller.remove_recording(this.sound);
+    await waitUntil(() => document.activeElement && document.activeElement.classList.contains('md-recordings__title'));
+    assert.dom('.md-recordings__title').isFocused();
+    controller.destroy();
   });
 });

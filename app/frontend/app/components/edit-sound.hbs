@@ -14,7 +14,7 @@
       </div>
       <div class="md-modal-field">
         <div class="md-modal-label" aria-hidden="true">{{t "Sound" key="sound"}}</div>
-        <audio src={{this.model.sound.url}} controls="true" aria-label={{t "Sound" key="sound"}}></audio>
+        <audio src={{this.model.sound.url}} controls="true" style="max-width: 100%;" aria-label={{t "Sound" key="sound"}}></audio>
       </div>
       <div class="md-modal-field">
         <label for="edit-sound-transcription" class="md-modal-label">{{t "Transcription" key="transcription"}}</label>
@@ -26,7 +26,7 @@
         <p class="md-modal-status md-modal-status--error" role="alert">{{t "There was an unexpected error while updating the recording" key="error_updating_sound"}}</p>
       {{/if}}
     </div>
-    <div class="modal-footer md-modal-footer">
+    <div class="modal-footer md-modal-footer md-modal-footer--wrap">
       <button type="submit" class="btn md-modal-btn md-modal-btn--primary" disabled={{this.status.saving}}>
         {{#if this.status.saving}}
           {{t "Updating Recording..." key="updating_sound"}}

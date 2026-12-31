@@ -26,7 +26,7 @@
       <p class="md-modal-status md-modal-status--error" role="alert">{{t "There was an error trying to delete the recording" key="error_deleting_sound"}}</p>
     {{/if}}
   </div>
-  <div class="modal-footer md-modal-footer">
+  <div class="modal-footer md-modal-footer md-modal-footer--wrap">
     <button type="button" class="btn md-modal-btn md-modal-btn--danger" {{on "click" (this.ctrlAction "delete_sound")}} disabled={{this.status.deleting}}>
       {{#if this.status.deleting}}
         {{t "Deleting Recording" key="deleting_sound"}}
