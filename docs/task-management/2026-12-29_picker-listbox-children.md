@@ -218,6 +218,10 @@ no live region for an emptied search.
   "no listbox" when none is found) and a header bullet. The review found the same vacuous gap on ModernSelect (its
   no-match test never clears the search): covered by a NEW test, "ModernSelect: clearing a search that found nothing
   brings the listbox back and silences the status", not by editing the existing one.
-- Structure 15/15 (normal and timingStrict), layout 7/7, `controls have names` 34/34. Mutants: a searchable
-  BoundSelect whose listbox never renders fails 2 (one of them, the no-match test, passed before the line); the same
-  for ModernSelect fails 2 (one of them the new test).
+- Structure 15/15 (normal and timingStrict), layout 7/7, `controls have names` 34/34. Mutants (structure tests
+  only): a searchable picker whose listbox never renders fails 2 structure tests in each component. The red-team pass
+  on 8cd79b6fc ran both picker-listbox test files (22 tests). Never renders fails BoundSelect 5 (2 structure, 3
+  layout) and ModernSelect 4 (2 structure, 2 layout). Removing `role="listbox"` from a searchable list fails 2
+  structure tests in each; without the "no listbox" line, BoundSelect fails 0 and ModernSelect 1. Without the line,
+  both BoundSelect tests passed on the never-renders mutant, not one as written earlier. In ModernSelect only the new
+  clearing test did: the searchable test's name check fails when no listbox renders.
