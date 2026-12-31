@@ -685,7 +685,7 @@
             <label for="logging_cutoff" class="col-sm-3 control-label">{{t "Logging Cutoff" key='logging_cutoff'}}</label>
             <div class='col-sm-5'>
               <div>
-                <BoundSelect @disabled={{this.cant_change_private_logging}} @select_class="form-control" @select_id="external_links" @content={{this.cutoffsList}} @selection={{this.pending_preferences.logging_cutoff}} @action={{mut this.pending_preferences.logging_cutoff}} />
+                <BoundSelect @disabled={{this.cant_change_private_logging}} @select_class="form-control" @select_id="logging_cutoff" @content={{this.cutoffsList}} @selection={{this.pending_preferences.logging_cutoff}} @action={{mut this.pending_preferences.logging_cutoff}} />
               </div>
               {{#if this.cant_change_private_logging}}
                 <div class='text-muted'>{{t "Only the user can adjust this setting." key='user_only'}}</div>
@@ -1308,7 +1308,7 @@
             <div>
               <p class="form-control-static" style="margin-top: 0; margin-bottom: 8px; font-size: 1.05rem;">{{t "Pick an action from the list, or type a board path (username/boardkey)." key="sidebar_manual_add_help"}}</p>
               <div style="margin-bottom: 10px;">
-                <BoundSelect @select_class="form-control" @select_id="sidebar_action_picker" @content={{this.sidebar_action_picker_options}} @prompt={{t "Choose an action..." key="sidebar_action_picker_prompt"}} @action={{this.ctrlAction "pick_sidebar_action_code"}} />
+                <BoundSelect @ariaLabel={{t "Sidebar action" key="sidebar_action_picker_label"}} @select_class="form-control" @select_id="sidebar_action_picker" @content={{this.sidebar_action_picker_options}} @prompt={{t "Choose an action..." key="sidebar_action_picker_prompt"}} @action={{this.ctrlAction "pick_sidebar_action_code"}} />
               </div>
               <span style='display: inline-block; width: calc(100% - 65px);'>
                 <input type="text" value={{this.new_sidebar_board}} class="form-control" placeholder={{t "add board key or action code" key="sidebar_add_placeholder"}} aria-label={{t "add board key or action code" key="sidebar_add_placeholder"}} {{on "input" (set-field this "new_sidebar_board")}} />
@@ -1732,7 +1732,7 @@
         <div class="form-group">
           <label for="dwell_type" class="col-sm-3 control-label">{{t "Dwell Type" key='dwell_type'}}</label>
           <div class="col-sm-3">
-            <BoundSelect @select_class="form-control" @select_id="scanning_mode" @content={{this.dwellList}} @selection={{this.pending_preferences.device.dwell_type}} @action={{mut this.pending_preferences.device.dwell_type}} />
+            <BoundSelect @select_class="form-control" @select_id="dwell_type" @content={{this.dwellList}} @selection={{this.pending_preferences.device.dwell_type}} @action={{mut this.pending_preferences.device.dwell_type}} />
           </div>
           <div class="col-sm-2">
             <button type="button" class='btn btn-default' {{on "click" (this.ctrlAction "test_dwell")}} style='width: 100%;'>
@@ -1847,7 +1847,7 @@
           </div>
         {{/if}}
         <div class="form-group">
-          <label for="dwell_type" class="col-sm-3 control-label">{{t "Dwell Selection" key='dwell_selection'}}</label>
+          <label for="dwell_selection" class="col-sm-3 control-label">{{t "Dwell Selection" key='dwell_selection'}}</label>
           <div class="col-sm-3">
             <BoundSelect @select_class="form-control" @select_id="dwell_selection" @content={{this.dwellSelectList}} @selection={{this.pending_preferences.device.dwell_selection}} @action={{mut this.pending_preferences.device.dwell_selection}} />
           </div>
@@ -1924,7 +1924,7 @@
           <div class="form-group">
             <label for="dwell_targeting" class="col-sm-3 control-label">{{t "Dwell Targeting Style" key='dwell_targeting'}}</label>
             <div class="col-sm-5">
-              <BoundSelect @select_class="form-control" @select_id="scanning_mode" @content={{this.targetingList}} @selection={{this.pending_preferences.device.dwell_targeting}} @action={{mut this.pending_preferences.device.dwell_targeting}} />
+              <BoundSelect @select_class="form-control" @select_id="dwell_targeting" @content={{this.targetingList}} @selection={{this.pending_preferences.device.dwell_targeting}} @action={{mut this.pending_preferences.device.dwell_targeting}} />
             </div>
           </div>
           <div class="form-group">
@@ -1956,9 +1956,9 @@
   {{#unless this.advanced}}
     {{#if this.user_voice_list}}
       <div class="form-group">
-        <label for="voice_pitch" class="col-sm-3 col-xs-12 control-label">{{t "Voice" key='voiceURI'}}</label>
+        <label for="voice_uri_basic" class="col-sm-3 col-xs-12 control-label">{{t "Voice" key='voiceURI'}}</label>
         <div class="col-sm-3 col-xs-7">
-          <BoundSelect @select_class="form-control" @select_id="voiceURI" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.voice.voice_uri}} @action={{mut this.pending_preferences.device.voice.voice_uri}} />
+          <BoundSelect @select_class="form-control" @select_id="voice_uri_basic" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.voice.voice_uri}} @action={{mut this.pending_preferences.device.voice.voice_uri}} />
         </div>
         <div class="col-sm-2 col-xs-5">
           {{#if this.premium_voices_supported}}
@@ -2088,7 +2088,7 @@
         {{#if this.user_voice_list}}
           <div class="form-group">
             <div class="col-sm-3 col-xs-7 col-sm-offset-3">
-              <BoundSelect @select_class="form-control" @select_id="alternate_voice_uri" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.alternate_voice.voice_uri}} @action={{mut this.pending_preferences.device.alternate_voice.voice_uri}} />
+              <BoundSelect @ariaLabel={{t "Secondary Voice" key="secondary_voice"}} @select_class="form-control" @select_id="alternate_voice_uri" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.alternate_voice.voice_uri}} @action={{mut this.pending_preferences.device.alternate_voice.voice_uri}} />
             </div>
           </div>
         {{/if}}
