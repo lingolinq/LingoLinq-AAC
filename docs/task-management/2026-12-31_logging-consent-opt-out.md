@@ -30,7 +30,7 @@ Three more, found in review (each has a test that failed first):
 4. After a failed save the record keeps the choice, so going back to the value at load was skipped and the account was saved as on.
    The page now remembers what it wrote, for simple on/off, number and text preferences, including the ones stored per device.
    Leaving by a link after a failed save now saves again, even if the page is back to its values at load. Before, the record kept
-   sharing on and the next save of that account sent it. Cancel after a failed save takes the values back off the record.
+   sharing on and the next save of that account sent it. Cancel after a failed save takes those values back off the record.
 5. Going from one person's Preferences (logging off) to another's (logging on) opened the dialog by itself and reset their sharing,
    which leaving the page then saved. The dialog now opens only for a change made on the page.
 
@@ -44,6 +44,11 @@ record at once instead of on close; closing still applies the final choices and 
 
 - Turning logging off again before saving hides the sharing boxes but keeps their values. What should happen to sharing when logging
   is off is a product decision.
+- Cancel after a failed save does not put back lists and objects (home board, sidebar, substitutions, voice settings), so for example
+  a cleared home board can still be sent by the next save. Same as before this PR.
+- Cancel pressed while Save is still running, when that save then fails, puts nothing back. Same as before this PR.
+- In the dialog opened from setup or statistics, a slow first save can overwrite the location box. Same as before this PR.
+- Chinese `logging_3` still calls the page 首选项 or 偏好设置, and 首選項 in zh_TW ("Preferences"), as the English does. For #1525.
 - Research details typed in a first dialog are kept if the dialog is opened again and left blank.
 - German, French and possibly Russian `logging_2` use words for "registered" where English says "opted in". For #1525.
 

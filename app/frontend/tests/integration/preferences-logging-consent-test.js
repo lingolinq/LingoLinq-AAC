@@ -200,6 +200,15 @@ module('Integration | Preferences logging consent', function(hooks) {
     assert.false(this.sent.allow_log_reports);
   });
 
+  // An account with a logging PIN can match its load copy again here, so only the failed save says there is more to send.
+  test('leaving after a failed save sends the opt-out even if the page is back to its values at load', async function(assert) {
+    var t = await failThenUntick(this);
+    t.controller.set('original_preferences', JSON.parse(JSON.stringify(t.controller.get('pending_preferences'))));
+    leaveByLink(this, t.controller);
+    assert.ok(this.sent, 'leaving saves');
+    assert.false(this.sent.allow_log_reports);
+  });
+
   test('leaving by a link with nothing changed does not save', async function(assert) {
     var t = await openPage(this, STORED_OFF, false);
     // The page fills in some device defaults as it opens; count those as loaded.
