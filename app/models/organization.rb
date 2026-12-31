@@ -1656,6 +1656,12 @@ class Organization < ApplicationRecord
     # The family request saves its own copy again after processing the command.
     user.reload
     user.update_subscription_organization("r#{global_id}") unless had_seat
+    # The classrooms gave staff their access, so they end with the connection. Not queued: once
+    # the school link is gone the family cannot send the disconnect again. Each room backs its
+    # own supervision cleanup (OrganizationUnit#record_member_removal).
+    ActiveRecord.after_all_transactions_commit do
+      OrganizationUnit.remove_as_member(user.global_id, 'communicator', global_id)
+    end
     had_seat
   end
 
@@ -1721,7 +1727,6 @@ class Organization < ApplicationRecord
         'user_type' => 'user',
         'removed_at' => Time.now.iso8601
       }) unless state && state['pending']
-      OrganizationUnit.schedule(:remove_as_member, user_key, 'communicator', self.global_id)
     end
     
     self.remove_extras_from_user(user.user_name)
