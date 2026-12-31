@@ -270,9 +270,11 @@ module UpstreamDownstream
       Board.find_all_by_global_id(batch).each do |board|
         visited_ids << board.global_id
         if board != self.global_id
-          rev = (board.settings['full_set_revision'] || 'na').split(/s/)[0]
-          board.settings['full_set_revision'] = rev + 's' + (self.settings['full_set_revision'] || self.id.to_s)
-          board.save_subtly
+          board.with_lock do
+            rev = (board.settings['full_set_revision'] || 'na').split(/s/)[0]
+            board.settings['full_set_revision'] = rev + 's' + (self.settings['full_set_revision'] || self.id.to_s)
+            board.save_subtly
+          end
         end
         up_ids = board.settings['immediately_upstream_board_ids'] || []
         up_ids.each do |up_id|
@@ -375,11 +377,13 @@ module UpstreamDownstream
 
   def schedule_track(visited_ids)
     if !visited_ids.blank?
-      self.settings ||= {}
-      self.settings['tracked_visited_ids'] ||= []
-      self.settings['tracked_visited_ids'] += visited_ids || []
-      self.settings['tracked_visited_ids'].uniq!
-      self.save_subtly
+      self.with_lock do
+        self.settings ||= {}
+        self.settings['tracked_visited_ids'] ||= []
+        self.settings['tracked_visited_ids'] += visited_ids || []
+        self.settings['tracked_visited_ids'].uniq!
+        self.save_subtly
+      end
     end
     long_wait = self.settings['last_tracked'] && self.settings['last_tracked'] > 24.hours.ago.to_i
     existing = RemoteAction.find_by(path: self.global_id, action: 'track_downstream_with_visited')
@@ -390,9 +394,12 @@ module UpstreamDownstream
 
   def track_downstream_with_visited
     board = self
-    visited_ids = board.settings['tracked_visited_ids'] || []
-    board.settings.delete('tracked_visited_ids')
-    board.save_subtly
+    visited_ids = nil
+    board.with_lock do
+      visited_ids = board.settings['tracked_visited_ids'] || []
+      board.settings.delete('tracked_visited_ids')
+      board.save_subtly
+    end
     board.track_downstream_boards!(visited_ids)
   end
   

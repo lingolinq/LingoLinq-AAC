@@ -80,12 +80,7 @@ module Processable
         self.settings[key] = value
       end
       self.settings = {}.merge(self.settings)
-      self.assert_current_record!(key == 'job_stash')
-      if save_method
-        self.send(save_method)
-      else
-        self.save
-      end
+      self.save_current_record!(save_method, key == 'job_stash')
     rescue ActiveRecord::StaleObjectError
       stash = JobStash.create
       stash.data = {'key' => key, 'value' => value, 'save_method' => save_method}
@@ -95,6 +90,13 @@ module Processable
     end
   end
   
+  # Saves only if the row hasn't changed since this copy was loaded. Board overrides it to hold
+  # the row lock across both steps.
+  def save_current_record!(save_method=nil, flexible=false)
+    self.assert_current_record!(flexible)
+    save_method ? self.send(save_method) : self.save
+  end
+
   def assert_current_record!(flexible=false)
 #    ApplicationRecord.using(:master) do
       diff = flexible ? 10 : 0
