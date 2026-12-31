@@ -4,6 +4,7 @@ import LingoLinq from '../app';
 import speecher from '../utils/speecher';
 import persistence from '../utils/persistence';
 import Utils from '../utils/misc';
+import save_once from '../utils/save_once';
 import { computed } from '@ember/object';
 
 LingoLinq.Unit = BaseModel.extend({
@@ -31,25 +32,8 @@ LingoLinq.Unit = BaseModel.extend({
     var member = (this.get(user_type + 's') || []).find(function(user) { return user && user.id == user_id; });
     return member && member.user_name;
   },
-  /* Sends one add or removal with the room and then forgets it, saved or refused. Left on the record, the next save
-     of the room (a new name, a goal) would send it again. The push clears the saved copy too, which
-     rollbackAttributes (Cancel in Edit Room) goes back to. */
   save_member_change: function(action) {
-    var _this = this;
-    var forget = function() {
-      _this.set('management_action', null);
-      _this.store.push({data: {id: _this.get('id'), type: 'unit', attributes: {management_action: null}}});
-    };
-    // Offline, a save of a room resolves as done but no sync ever sends it, so refuse instead.
-    if(!persistence.get('online')) { return persistence.offline_reject(); }
-    this.set('management_action', action);
-    return this.save().then(function(res) {
-      forget();
-      return res;
-    }, function(err) {
-      forget();
-      throw err;
-    });
+    return save_once(this, {management_action: action});
   },
   load_data: function(force) {
     if(!force && this.get('weekly_stats') && !this.get('weekly_stats.error')) {

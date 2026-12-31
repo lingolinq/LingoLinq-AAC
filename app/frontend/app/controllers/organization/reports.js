@@ -2,6 +2,7 @@ import Controller from '@ember/controller';
 import i18n from '../../utils/i18n';
 import persistence from '../../utils/persistence';
 import modal from '../../utils/modal';
+import save_once from '../../utils/save_once';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import { set as emberSet } from '@ember/object';
@@ -366,7 +367,6 @@ export default Controller.extend({
         model.set('offboarding_under_16', null);
       };
       var doRemove = function(offboarding) {
-        model.set('management_action', action + '-' + user_name);
         if(action === 'remove_user' && offboarding) {
           model.set('offboarding_parent_email', offboarding.parent_email || null);
           model.set('offboarding_birth_month', offboarding.birth_month ? parseInt(offboarding.birth_month, 10) : null);
@@ -376,7 +376,7 @@ export default Controller.extend({
         } else {
           clearOffboarding();
         }
-        model.save().then(function() {
+        save_once(model, {management_action: action + '-' + user_name}).then(function() {
           clearOffboarding();
           modal.success(i18n.t('user_removed', "The user %{user_name} was successfully removed.", {user_name: user.user_name}));
           _this.get_report();

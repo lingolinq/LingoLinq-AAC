@@ -52,5 +52,19 @@ Reached only once the buttons work, so handled here:
   would have been lost in silence, so `save_member_change` now refuses and the person sees the error.
 - A note saved on the device with no connection would have replaced the Rooms list with an error; `refresh` does nothing offline.
 - The refused-removal tests now also check that the person is told. Tests: 21.
-- Left for a follow-up: the organization record keeps its `management_action` after a save too (`people.js`, `reports.js`,
-  `organizations.js`), so a later save of Settings can send it again.
+
+## The same fault on organizations, folded in (Traci, 2026-12-31)
+Traci asked whether anything the PR left out belonged in it, after an adversarial review for necessity. One item did.
+- **Fault (reproduced by a red test).** People, Reports and Organizations set `management_action` on the organization
+  record and save it. Nothing cleared it and the server never returns it, so the next save of that record sent it again.
+  Settings saves the same record. One person can hit it: a mistyped name is refused on People, then Settings cannot be
+  saved until the page is reloaded. Premium symbols that were added do the same.
+- **Fix.** The send-once code moved from `models/unit.js` to `utils/save_once.js` and is used at all three places. It
+  also clears `assignment_action` (the home board for a new person) and refuses when offline: `organization` is not a
+  stored type either, so an offline add looked saved and was never sent.
+- **Alternative rejected:** clearing at each call site. That is three copies of a rule that needs both the set and the push.
+- **Tests:** `tests/integration/organization-member-change-test.js`, 8, all red before the fix. 7 single breakages were
+  each caught.
+- **Left out after the same review:** the Add Users names (a named group is accepted practice), a test for `@refresh` on the
+  supervisor tables (no control reaches it), and focus after a removal (an annoyance on every organization page, so it
+  belongs in one change for all of them).
