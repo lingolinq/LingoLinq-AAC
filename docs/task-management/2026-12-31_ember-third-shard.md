@@ -1,7 +1,7 @@
 # CI: third Ember shard, RSpec guards once, fresh RSpec timings
 
-Branch `traci/perf/ember-third-shard` (develop 67f2262e7). Status: built and tested locally, not yet run on CI. The time saved
-is an estimate until it does: slowest job about 9 min (was about 12), PR total about 11 (was about 14.7).
+Branch `traci/perf/ember-third-shard` (develop 67f2262e7). PR #1727. First CI run: 10.3 min in total, slowest job 9.8
+(the medians before were about 14.7 and 12.1). One run, so not yet a median.
 
 The sections from "Why" to "Verification plan" are the original proposal. What changed is in the next two sections.
 
@@ -120,11 +120,26 @@ rspec-shard-1 6.1. In run 52890017341 main ran 4,425 tests in 704 s and pool 2,3
 - Red first: the guard check and two of the three new filter tests failed before the change. The third (an undefined half is
   refused) already passed, so it is a guard and not red-first evidence.
 
+## Whole suite in one process, before merge
+
+Traci asked for the full run before merging, to show any leak the shards hide. `ember test --query timingStrict=1`, no `pool`, as
+`ember-full-serial` runs it, on this branch merged with develop 23e8a4f16. 4 tests failed. Neither cause comes from this PR: in both,
+the leaking test and its victim were already in different shards with the two-shard split, so PRs to develop could not show them and
+the next PR to staging would have.
+
+- `index session resume: a resumed page that redirects (Basic)`: `RegisterController` ("waits for a start code's home board copy...")
+  left `ll_pending_beta_welcome` in sessionStorage, and `routes/index.js` `afterModel` then goes to the welcome page once. CONFIRMED:
+  the same two modules fail the same way on a build of untouched develop 348d14ee1. Fix: that module now clears the marker after each test.
+- `word suggestions while the word list is slow`, 3 tests: `User auto_sync` set `capabilities.installed_app = true` and never put it
+  back, so the word list was asked for from the app's bundled copy first. CONFIRMED: the requested URL was `ngrams.arpa.json`, and the
+  stretch from `Integration | Component | Private transfer` to `User` followed by this module reproduced all three. Fix: `stub`, which is restored.
+
+With the fixes, both stretches pass. No assertion changed.
+
 ## Left
 
-- CI has not run this. Wanted before merge: about five clean runs on one draft PR commit, no timing failure re-run away, and
-  per-module times compared with the baseline.
-- The dual review (`/review-pr` and `/adversary-review`), because the PR changes CI config.
+- CI on the final commit: about five clean runs, no failure re-run away. The first run, on 9166f6a97 before these two fixes, was green in
+  10.3 min: main 9.8, rspec-shard-1 8.6, pool-b 8.1, pool-a 6.9.
 
 ## Review of the diff (2026-12-31, at 43b575106)
 
