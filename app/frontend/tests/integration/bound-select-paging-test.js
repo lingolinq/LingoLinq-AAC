@@ -56,8 +56,8 @@ QUnit.module('Integration | Component | bound-select paging', function(hooks) {
     var prev = document.querySelector('.bound-select__pager--prev .bound-select__pager-btn');
     var next = document.querySelector('.bound-select__pager--next .bound-select__pager-btn');
     assert.ok(prev && next, 'both controls render');
-    assert.strictEqual(prev.closest('li').getAttribute('role'), 'presentation', 'prev row is presentational');
-    assert.strictEqual(next.closest('li').getAttribute('role'), 'presentation', 'next row is presentational');
+    assert.strictEqual(prev.closest('[role="listbox"]'), null, 'prev control is outside the listbox, so it is not heard as an option (#1684)');
+    assert.strictEqual(next.closest('[role="listbox"]'), null, 'next control is outside the listbox');
   });
 
   QUnit.test('THE CONTRACT: the next page starts one after the previous page ended', async function(assert) {

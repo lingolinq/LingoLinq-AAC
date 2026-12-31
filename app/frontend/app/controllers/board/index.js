@@ -258,9 +258,9 @@ export default Controller.extend(prefClasses, {
     this.incrementProperty('_edit_session');
   }),
   saveButtonChanges: function() {
-    var _this = this;
+    var _this = this; if(this.get('board_saving')) { return; } // a Save already with the server: start_basic_save, end of this file
     // A picture or sound still uploading: wait for it, then come back here. The identity check
-    // runs before this method's own toggle_mode('edit') below.
+    // runs while still in edit mode, before start_basic_save sets board_saving.
     if(save_after_media({
       owner: this,
       identity: function() {
@@ -270,7 +270,7 @@ export default Controller.extend(prefClasses, {
       failed: function() {
         modal.error(i18n.t('save_waiting_failed', "A picture or recording did not upload, so the board was not saved."));
       }
-    })) { return; }
+    })) { return; } start_basic_save(this); }, _save_button_changes: function() { var _this = this; // called only by start_basic_save
     var orderedButtons = this.get('ordered_buttons') || [];
 
     var state = editManager.process_for_saving();
@@ -352,10 +352,10 @@ export default Controller.extend(prefClasses, {
     this.processButtons();
 
     if(this.appState.get('currentBoardState.id') && this.stashes.get('copy_on_save') == this.appState.get('currentBoardState.id')) {
-      this.appState.controller.send('tweakBoard', {update_locale: update_locale});
+      this.set('board_saving', false); this.appState.controller.send('tweakBoard', {update_locale: update_locale});
       return;
     }
-    this.appState.toggle_mode('edit');
+    // Edit mode is left only once the server has the board: finish_basic_save in the save's then below.
 
     var board = this.get('model');
     var needs_refresh = board.get('update_visibility_downstream');
@@ -381,7 +381,7 @@ export default Controller.extend(prefClasses, {
       return RSVP.resolve();
     }).then(function() {
       return board.save();
-    }).then(function(brd) {
+    }).then(function(brd) { finish_basic_save(_this, true);
       var fromServer = brd.get('image_urls') || {};
       var merged = Object.assign({}, fromServer, imageUrlsBeforeSave);
       brd.set('image_urls', merged);
@@ -399,7 +399,7 @@ export default Controller.extend(prefClasses, {
       if(brd.get('protected_material') && brd.get('visibility') != 'private') {
         modal.notice(i18n.t('remember_fallbacks', "This board has premium content, any users who access it without premium access will see free alternatives instead."), true, false, {timeout: 5000});
       }
-    }, function(err) {
+    }, function(err) { finish_basic_save(_this, false);
       console.error(err);
       modal.error(i18n.t('board_save_failed', "Failed to save board"));
     });
@@ -1300,7 +1300,7 @@ export default Controller.extend(prefClasses, {
   display_class: computed(
     'stashes.all_buttons_enabled',
     'stashes.current_mode',
-    'paint_mode',
+    'paint_mode', 'board_saving',
     'appState.edit_mode',
     'border_style',
     'text_style',
@@ -1317,7 +1317,7 @@ export default Controller.extend(prefClasses, {
     'high_contrast_class',
     'symbol_background_class',
     function() {
-      var res = "board advanced_selection ";
+      var res = "board advanced_selection "; if(this.get('board_saving')) { res = res + "md-board-detail-grid--hidden "; } // as Modern while saving: hides the grid and takes its keyboard-reachable buttons out of the tab order (start_basic_save)
       if(this.appState.get('edit_mode')) {
         res = res + "edit ";
       }
@@ -1864,3 +1864,29 @@ function _drop_cached_copies(saved) {
 }
 import boardDetailCache from '../../utils/board_detail_cache';
 import { clear_if_server_answered } from '../../utils/old_copy_gate';
+
+/* A Basic-page Save, from the press until the server answers (saveButtonChanges above). The person stays in edit mode
+   behind the saving overlay (templates/board/index.hbs). board_saving is set before _save_button_changes runs
+   editManager.process_for_saving, so a second Save cannot serialize again, and it is cleared on every way out: a throw,
+   the copy-on-save branch, and finish_basic_save. Defined at the end of the file so the line numbers above, which
+   .eslint-todo anchors, do not move. */
+function start_basic_save(controller) {
+  controller.set('board_saving', true);
+  try {
+    controller._save_button_changes();
+  } catch(e) {
+    controller.set('board_saving', false);
+    throw e;
+  }
+}
+
+/* The server answered. Leave edit mode only once it has the board, as Modern does (controllers/user/board-detail.js
+   finish()). toggle_mode is a toggle (services/app-state.js toggle_mode), so only while still in edit mode. On a refusal
+   the person stays in edit mode with the edit on screen and can Save again or Cancel; routes/user/board-alt/index.js
+   willTransition keeps them on the board meanwhile. */
+function finish_basic_save(controller, saved) {
+  controller.set('board_saving', false);
+  if(saved && controller.appState.get('edit_mode')) {
+    controller.appState.toggle_mode('edit');
+  }
+}
