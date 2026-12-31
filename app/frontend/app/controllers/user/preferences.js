@@ -1242,8 +1242,10 @@ export default Controller.extend({
         } else if(key == 'device') {
           for(var dkey in pending[key]) {
             if(['string', 'boolean', 'number'].indexOf(typeof(pending[key][dkey])) != -1) {
-              if(pending[key][dkey] != orig[key][dkey]) {
-                user.set('preferences.device.' + dkey, pending[key][dkey]);
+              var device_key = 'device.' + dkey;
+              if(pending[key][dkey] != orig[key][dkey] || (device_key in written && pending[key][dkey] != written[device_key])) {
+                written[device_key] = pending[key][dkey];
+                user.set('preferences.' + device_key, pending[key][dkey]);
                 // The person changed "Keep me logged in on this private device": stamp the explicit choice
                 // (utils/trust_choice.js). The control is shown only on your own account; the server drops the
                 // value from anyone else's save.
@@ -1292,6 +1294,10 @@ export default Controller.extend({
           _this.router.transitionTo('user', user.get('user_name'));
         }
       }, function() {
+        // The record still holds what was sent. Leaving now saves again (routes/user/preferences.js), even if the page
+        // is back to its values at load, and cancelSave takes the values off the record.
+        _this._save_failed_on = pending;
+        _this.set('skip_save_on_transition', false);
         _this.set('status', {error: true});
       });
     },
@@ -1365,6 +1371,13 @@ export default Controller.extend({
       this.set('advanced', false);
       var user = this.get('model');
       user.rollbackAttributes();
+      if(this._save_failed_on && this._save_failed_on === this.get('pending_preferences')) {
+        for(var key in this._written) {
+          user.set('preferences.' + key, this.get('original_preferences.' + key));
+          // The trust answer's time stamp goes with it (utils/trust_choice.js).
+          if(key === 'device.long_token') { user.set('preferences.device.long_token_chosen_at', undefined); }
+        }
+      }
       this.set('skip_save_on_transition', true);
       this.router.transitionTo('user', user.get('user_name'));
     },

@@ -28,7 +28,9 @@ Three more, found in review (each has a test that failed first):
 
 3. Unticking only Share left the hidden public data set choice saved as on. It now goes off with Share, on the page and in the dialog.
 4. After a failed save the record keeps the choice, so going back to the value at load was skipped and the account was saved as on.
-   The page now remembers what it wrote. This covers simple on/off, number and text preferences, but not the ones stored per device.
+   The page now remembers what it wrote, for simple on/off, number and text preferences, including the ones stored per device.
+   Leaving by a link after a failed save now saves again, even if the page is back to its values at load. Before, the record kept
+   sharing on and the next save of that account sent it. Cancel after a failed save takes the values back off the record.
 5. Going from one person's Preferences (logging off) to another's (logging on) opened the dialog by itself and reset their sharing,
    which leaving the page then saved. The dialog now opens only for a change made on the page.
 
@@ -42,8 +44,6 @@ record at once instead of on close; closing still applies the final choices and 
 
 - Turning logging off again before saving hides the sharing boxes but keeps their values. What should happen to sharing when logging
   is off is a product decision.
-- After a failed save: per-device settings (for example "Keep me logged in on this private device") still save the undone value;
-  leaving by a link instead of Save does not send a choice undone since the failure; and Cancel leaves the choice on the in-memory record.
 - Research details typed in a first dialog are kept if the dialog is opened again and left blank.
 - German, French and possibly Russian `logging_2` use words for "registered" where English says "opted in". For #1525.
 
@@ -52,4 +52,7 @@ record at once instead of on close; closing still applies the final choices and 
 - `zh` said people who opted **out** are kept longer; English and the code say opted **in**. `zh` and `zh_TW` also left out "opt out".
 - Closing tags were written `</ b>`, which a browser reads as a comment, so the bold ran on. Six texts in `zh`, one in `zh_TW`.
   Only `logging_1` and `logging_2` are used in the app today. `spec/lib/locale_separator_spec.rb` now checks for it.
+- The opt-out sentence named a page the menu calls something else. It now says "settings page" (设置页面 / 設定頁面), as in English.
+- Irish `logging_1` had a second `<b>` where the bold should start, so its bold ran on too. The first one is removed, and the spec
+  now also checks that every `<b>` is closed.
 - No native speaker has read the new wording.

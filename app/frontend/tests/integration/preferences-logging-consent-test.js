@@ -13,6 +13,9 @@ module('Integration | Preferences logging consent', function(hooks) {
   setupRenderingTest(hooks);
 
   hooks.beforeEach(function() {
+    // Eye tracking unavailable, so setup() does not start its 15-second wait for it.
+    this.prior_load_failed = window.weblinger_load_failed;
+    window.weblinger_load_failed = true;
     modalUtil.last_template = null;
     modalUtil._component_based_template = null;
     modalUtil.last_promise = null;
@@ -22,6 +25,8 @@ module('Integration | Preferences logging consent', function(hooks) {
     modalUtil.setup(this.owner.lookup('route:application'));
   });
   hooks.afterEach(function() {
+    window.weblinger_load_failed = this.prior_load_failed;
+    this.owner.lookup('controller:user/preferences').teardownWeblingerListeners();
     modalUtil.last_promise = null;
     modalUtil.reset();
   });
@@ -39,12 +44,11 @@ module('Integration | Preferences logging consent', function(hooks) {
         return context.save_result || new Promise(function() {});
       }
     });
+    model.rollbackAttributes = function() { };
     context.sent = null;
-    controller.setProperties({
-      model: model,
-      original_preferences: JSON.parse(JSON.stringify(stored)),
-      pending_preferences: JSON.parse(JSON.stringify(stored))
-    });
+    controller.teardownWeblingerListeners();
+    controller.set('model', model);
+    controller.setup();
     context.set('page', controller);
     // The same boxes as templates/user/preferences.hbs, on the same page as the dialog.
     await render(hbs`
@@ -118,7 +122,7 @@ module('Integration | Preferences logging consent', function(hooks) {
   test('the dialog does not change the account before the page is saved', async function(assert) {
     var t = await openPage(this, STORED_OFF);
     await tickEverythingAndClose();
-    assert.false(t.model.get('preferences.allow_log_reports'), 'leaving without saving keeps the stored choice');
+    assert.false(t.model.get('preferences.allow_log_reports'), 'the choice is on the page only');
     assert.false(t.model.get('preferences.allow_log_publishing'));
     assert.false(t.model.get('preferences.geo_logging'));
   });
@@ -162,6 +166,77 @@ module('Integration | Preferences logging consent', function(hooks) {
     assert.strictEqual(document.querySelector('[role="dialog"]'), null, 'nobody turned logging on');
     assert.dom('#page-share').isChecked();
     assert.true(t.controller.get('pending_preferences.allow_log_publishing'));
+  });
+
+  test('the dialog still opens on the second page visited', async function(assert) {
+    await openPage(this, STORED_OFF, false);
+    await openPage(this, STORED_OFF);
+    assert.ok(document.querySelector('[role="dialog"]'));
+  });
+
+  // Ticks Share, fails the save, and unticks Share again.
+  async function failThenUntick(context) {
+    var t = await openPage(context, Object.assign({ logging: true }, STORED_OFF), false);
+    await click('#page-share');
+    context.save_result = Promise.reject({ error: 'offline' });
+    t.controller.send('savePreferences');
+    await settled();
+    if(!context.sent.allow_log_reports) { throw new Error('the failed save did not send the choice'); }
+    await click('#page-share');
+    context.save_result = null;
+    context.sent = null;
+    return t;
+  }
+  function leaveByLink(context, controller) {
+    var route = context.owner.lookup('route:user/preferences');
+    route.set('controller', controller);
+    route.actions.willTransition.call(route, {});
+  }
+
+  test('leaving by a link after a failed save sends the opt-out', async function(assert) {
+    var t = await failThenUntick(this);
+    leaveByLink(this, t.controller);
+    assert.ok(this.sent, 'leaving saves');
+    assert.false(this.sent.allow_log_reports);
+  });
+
+  test('leaving by a link with nothing changed does not save', async function(assert) {
+    var t = await openPage(this, STORED_OFF, false);
+    // The page fills in some device defaults as it opens; count those as loaded.
+    t.controller.set('original_preferences', JSON.parse(JSON.stringify(t.controller.get('pending_preferences'))));
+    leaveByLink(this, t.controller);
+    assert.strictEqual(this.sent, null);
+  });
+
+  test('Cancel after a failed save takes the choices back off the account', async function(assert) {
+    var t = await openPage(this, Object.assign({ logging: true }, STORED_OFF), false);
+    await click('#page-share');
+    t.controller.set('pending_preferences.device.long_token', true);
+    this.save_result = Promise.reject({ error: 'offline' });
+    t.controller.send('savePreferences');
+    await settled();
+    assert.true(t.model.get('preferences.allow_log_reports'), 'the failed save left it on the record');
+    t.controller.set('router', { transitionTo: function() { } });
+    t.controller.send('cancelSave');
+    assert.false(t.model.get('preferences.allow_log_reports'));
+    assert.notOk(t.model.get('preferences.device.long_token'));
+    assert.notOk(t.model.get('preferences.device.long_token_chosen_at'), 'no trust answer is left to send');
+  });
+
+  test('a device setting undone after a failed save is saved as undone', async function(assert) {
+    var t = await openPage(this, { device: { voice: {}, long_token: false, scanning: false } }, false);
+    t.controller.set('pending_preferences.device.long_token', true);
+    t.controller.set('pending_preferences.device.scanning', true);
+    this.save_result = Promise.reject({ error: 'offline' });
+    t.controller.send('savePreferences');
+    await settled();
+    assert.true(this.sent.device.long_token);
+    t.controller.set('pending_preferences.device.long_token', false);
+    t.controller.set('pending_preferences.device.scanning', false);
+    this.save_result = null;
+    t.controller.send('savePreferences');
+    assert.false(this.sent.device.long_token);
+    assert.false(this.sent.device.scanning);
   });
 
   test('closing with Escape keeps the choices ticked in the dialog', async function(assert) {
