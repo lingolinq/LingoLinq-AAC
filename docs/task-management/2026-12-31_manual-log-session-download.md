@@ -90,9 +90,24 @@ Alternatives considered:
         check runs on staging after promotion.
 - [ ] release check on staging after promotion
 
+## Folded in: non-English characters (Traci, 2026-12-31)
+
+A second adversarial pass reviewed the two findings and their fixes:
+- `LingoLinq.Log.generate_obf` has two callers, `app/frontend/app/models/log.js:297` and
+  `app/frontend/app/controllers/user/logs.js:250`. Both call it in the dialog's success handler, so a
+  `btoa` throw is not caught: the dialog closes, no message shows, and the typed words are lost.
+- Fix: `generate_obf` returns `new Blob([JSON.stringify(json)], {type: 'text/plain'})`. A Blob
+  encodes strings as UTF-8 (MDN Blob constructor, checked 2026-12-31). `upload_for_processing`
+  re-reads the file and rewraps it to the signed `text/plain` type, and nothing reads the old Blob's
+  shape.
+- A server-side Latin-1 conversion was rejected: no native app has shipped, and the native shell
+  copies the Ember build at build time.
+- Red test `app/frontend/tests/unit/models/log-generate-obf-test.js`: "café" failed with
+  `The encoded data was not valid`, "it’s" failed in `btoa`. Two cases, because a fix that only stops
+  the throw would still pass a throw-only test.
+- Rollback gap (Low): no worker-side gate. The PR body says this depends on #1645 and is never a
+  hotfix candidate for main.
+
 ## Follow-ups (not in this PR)
 
-- Manual Log Session fails on any character above U+007F: above U+00FF `btoa` throws (curly
-  apostrophes, non-Latin text); U+0080 to U+00FF (é, ñ, ü) upload as Latin-1 and the save raises.
-  Encode as UTF-8 before upload (`app/frontend/app/models/log.js` `generate_obf`).
 - Imported OBL events have no `type`, so button stats skip them (`Exporter.process_obl`).
