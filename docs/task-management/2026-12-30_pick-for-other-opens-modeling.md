@@ -108,3 +108,34 @@ stopped, the 1002 keys under the namespace removed, local session files and the 
 1. **Lifecycle risk, by reading:** if the user lookup inside `set_speak_mode_user` fails, it shows an error and the
    supervisor stays on the picker. The copy needs a connection and the communicator record is already in the store,
    so this is unlikely.
+
+## Local adversary review (/adversary-review-local, 2026-12-30, at 488aa511b)
+
+The local substitute, not the canonical `/review-pr` or `/adversary-review`. Two read-only reviewers (landing slice;
+app-state slice); each finding checked here.
+
+1. **Medium, CONFIRMED: the landing leaves Speak Mode's root without an id.** `board_picker_landing.js:42` passes only
+   the key, so `set_speak_mode_user` builds `force_board_state: {key}` (`app-state.js:2403`) and `toggle_mode` stores
+   `root_board_state = {key}`. Find a Button reads `root_board_state.id` first and otherwise
+   `currentUser.preferences.home_board.id` (`components/find-button.js:272-273`); while modeling, `currentUser` is the
+   supervisor, so it walks the supervisor's home board, not the communicator's. Home is not dimmed on the home
+   board (`controllers/application.js:2175`). Same pattern already exists for caseload's eval-avoid `forceKey`.
+   Introduced by this branch. Fix pending Traci's decision.
+2. **Medium (UX), CONFIRMED by trace: two reminders in a row.** `home_in_speak_mode` does not pass on that it showed
+   a reminder to its `toggle_mode` call (`app-state.js:2029`), so an expired user entering as themselves, or a
+   modeling-only supervisor modeling an expired communicator, sees `premium-required` twice, then Speak Mode opens.
+   develop: once, then nothing. Upstream had the double prompt (48a055d55^, utils/app_state.js:1199-1210). Not a loop.
+   Possible fix: pass `reminded: true` only when this call actually showed one (not the caller's `reminded`, which
+   `set_speak_mode_user` sets from `!jump_home` and would suppress a modeling-only supervisor's own reminder).
+3. **Low, PLAUSIBLE: the picker is live briefly before the landing.** The click-test trail shows about 0.3 s between
+   the preview closing (12.9 s) and the loading overlay (13.2 s); a second pick in that window would start a second
+   copy. Not reproduced.
+4. **Low, PLAUSIBLE: trial bar's Use for another user ends in Speak Mode after a long copy** even if the supervisor
+   moved on meanwhile; before, it sent them to the boards list (also a navigation away). Not traced further.
+5. **Low: test 1 of 'Speak Mode after the upgrade reminder' stubs `toggle_mode`**, so it cannot see finding 2's second
+   reminder. Correct for what it tests.
+6. **Nit, not acted on:** `aiden_parker` in new test data follows the existing fixtures (8 uses in
+   `board-picker-landing-test.js` on develop).
+
+Checked clean: communicator id in all three callers; Basic unchanged; the edited tests are not weaker (exact
+`deepEqual`, Basic controls added); stubs restored; no lint-row shift; no new user-facing strings.
