@@ -75,6 +75,36 @@ describe Organization, 'classrooms after a student leaves the school' do
     end
   end
 
+  it 'takes the student out of every classroom, including two that share a teacher, before any job runs' do
+    enroll(false)
+    second_room = OrganizationUnit.create!(organization: school)
+    second_room.add_supervisor(teacher.user_name, true)
+    second_room.add_communicator(student.user_name)
+    run_jobs
+    account = User.find(student.id)
+    SupervisorKeyProcessor.new(account, "remove_supervisor-org-#{school.global_id}").call
+    expect([in_room?(room), in_room?(second_room)]).to eq([false, false])
+    run_jobs
+    expect(supervises?(teacher)).to eq(false)
+  end
+
+  it 'keeps an older family-added supporter who staffs a classroom the student was never in' do
+    enroll(false)
+    therapist = User.create!
+    school.add_supervisor(therapist.user_name, false)
+    OrganizationUnit.create!(organization: school).add_supervisor(therapist.user_name, true)
+    User.link_supervisor_to_user(therapist, User.find(student.id), nil, true)
+    run_jobs
+    # links made before 2026-10-14 (#1117) have no recorded origin
+    link = UserLink.generate(User.find(student.id), therapist, 'supervisor')
+    link.data.delete('origin')
+    link.save!
+    family_leaves
+    expect(in_room?).to eq(false)
+    expect(supervises?(teacher)).to eq(false)
+    expect(supervises?(therapist)).to eq(true)
+  end
+
   it 'leaves the classrooms alone when a seat simply expires' do
     enroll(true)
     school.licenses.update_all(expires_at: 1.day.ago)

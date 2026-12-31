@@ -168,8 +168,12 @@ class OrganizationUnit < ApplicationRecord
   
   def self.remove_as_member(user_name, member_type, organization_id)
     org = Organization.find_by_global_id(organization_id)
+    user = User.find_by_path(user_name)
     # TODO: sharding
     OrganizationUnit.where(:organization_id => org.id).each do |unit|
+      # A room the member was never in must not touch their supervision: unlinking for it would
+      # delete a direct link older than recorded origins (User.unlink_supervisor_from_user).
+      next unless user && unit.room_member?(user, "org_unit_#{member_type}")
       if member_type == 'supervisor'
         unit.remove_supervisor(user_name)
       elsif member_type == 'communicator'

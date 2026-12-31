@@ -27,9 +27,16 @@ student, and seat expiry leaving the rooms alone.
 
 ## Proposal
 
-**A (chosen).** `disconnect_student` schedules `OrganizationUnit.remove_as_member(user.global_id,
-'communicator', global_id)` after its transaction, for both seat states. `remove_user` drops its own call.
-One place covers every explicit disconnect, and expiry is not touched.
+**A (chosen, changed by the review).** `disconnect_student` takes the student out of the school's rooms
+itself, right after its transaction and for both seat states. `remove_user` drops its own queued call. One
+place covers both explicit disconnects, and expiry is not touched. The review added two conditions:
+
+1. **Not queued.** The first draft queued `remove_as_member`. If that job were lost, the student would stay
+   in the rooms, and the family could not try again, because the school link is already gone. Each room's
+   supervision cleanup keeps its own fallback row (`record_member_removal`).
+2. **Only rooms the member is in.** `remove_as_member` visited every room in the school. For a link made
+   before origins were recorded (#1117), a visit from a room the student was never in deleted a supporter
+   the family had added directly. The same check now applies when a staff member leaves a school.
 
 **B (rejected).** Add the call to the family path and to `remove_user`'s seat branch separately. Same
 effect, three call sites, and the next caller can forget it, which is how this gap arose.
@@ -37,12 +44,11 @@ effect, three call sites, and the next caller can forget it, which is how this g
 **C (rejected).** Make `link_room_pair` also require an accepted school link. It would stop new links but
 leave the existing ones and the student in the room.
 
-**Mutation that must fail the test:** remove the call from `disconnect_student`; or make it conditional on
-no seat.
+**Mutations that fail the tests (run):** without the `disconnect_student` change, 7 of 9 examples fail;
+without the room check, the older-supporter example fails. With both, 9 pass.
 
 **Risks and open questions**
 
-- The cleanup is queued, as today for link-only removals, so access ends when the job runs.
 - Students who left a school before this ships stay in its rooms. Needs a read-only count first.
 
 ## Not in this change
@@ -50,3 +56,4 @@ no seat.
 - Seat expiry. Today it also removes the school link and starts the hand-back to the family, which is not
   what Scot decided. Separate proposal.
 - #1703 (guardian disconnect) and #1704 (offline supervision changes).
+- Smaller points from the proposal review that were already there. They are kept in a private note for Scot.
