@@ -719,7 +719,7 @@ var persistence = EmberObject.extend({
           record.changed = !!record.raw.changed;
 
 
-          var store_promise = lingoLinqExtras.storage.store(store, record, key).then(function() {
+          var store_promise = (store == 'user' ? store_user_row(record, function(row) { return lingoLinqExtras.storage.store(store, row, key); }) : lingoLinqExtras.storage.store(store, record, key)).then(function() { // an unsent supervision change stays on the row (#1704)
             if(store == 'user' && key == 'self') {
               return store_method.call(_this, 'settings', {id: record.id}, 'selfUserId').then(function() {
                 return RSVP.resolve(record.raw);
@@ -3551,7 +3551,7 @@ var persistence = EmberObject.extend({
               });
             });
             update_promises.push(promise);
-          } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
+          } else if(item.store == 'user' && has_command(item.data.raw)) { update_promises.push(replay_supervisor_commands(item.data.raw, function(id) { return persistence.queue_sync_action('find_changed_record', sync_id, function() { return LingoLinq.store.findRecord('user', id); }); }, replay_save_options)); } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
             var find_record = null;
             var object = item.data.raw[item.store] || item.data.raw;
             var object_id = object.id;
@@ -4512,7 +4512,7 @@ persistence.DSExtend = {
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
         record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record); supersede_queued(persistence.eventual_store, type.modelName, record);
-        keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }).then(function() {
+        var keep = function() { return keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }); }; (type.modelName === 'user' ? in_turn(keep) : keep()).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});
@@ -4633,7 +4633,7 @@ export function isUtilOnlineCheckRunning() {
 export default persistenceProxy;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from './board_revocation';
-import { keep_queued_keys, replay_save_options, store_updated_record } from './preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from './preference_save'; import { has_command, in_turn, store_user_row, replay_supervisor_commands } from './queued_supervisor_command';
 import offlineSyncSeeds from './offline_sync_seeds';
 import { queue_eventual_store, supersede_queued } from './eventual_store_queue'; import { keep_opened_board } from './sync_board_wait';
 import { is_permanent_upload_url } from './permanent_upload';
