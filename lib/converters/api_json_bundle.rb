@@ -514,19 +514,25 @@ module Converters::ApiJsonBundle
     ordered = [root] + boards.reject { |b| b == root }
 
     ordered.each do |board|
-      board.settings['copy_id'] = root.global_id
-      board.save
+      board.with_current_copy do
+        board.settings['copy_id'] = root.global_id
+        board.save
+      end
     end
 
     root.reload
-    root.instance_variable_set(:@buttons_changed, 'import')
-    root.instance_variable_set(:@brand_new, true)
-    root.generate_stats
-    root.save!
+    root.with_current_copy do
+      root.instance_variable_set(:@buttons_changed, 'import')
+      root.instance_variable_set(:@brand_new, true)
+      root.generate_stats
+      root.save!
+    end
 
     ordered[1..].each do |board|
-      board.generate_stats
-      board.save_without_post_processing
+      board.with_current_copy do
+        board.generate_stats
+        board.save_without_post_processing
+      end
     end
 
     ordered
