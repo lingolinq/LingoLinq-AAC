@@ -74,3 +74,32 @@ Verdict: sound with changes. Each finding was checked in the code before it was 
   meant nothing. Test setup corrected and both runs repeated.
 - Browser, fixed build: 9 of 10 scenarios right. The 404 one failed: the adapter rejects with `{fakeXHR: {status}}`, not
   Ember Data's `errors[0].status`, which the test had invented. Component and test now use the real shape.
+
+## Adversarial review of the code (at 521c8afcf)
+
+Verdict: ready to open, nothing to fix before merge. Checked and acted on:
+
+- Main button cut off at 360px in French and German: both footers now wrap; the audio player no longer widens the dialog at
+  320px. Measured in a browser with both languages' labels at 320 and 360px.
+- Deleting while a list of several pages is still loading hid a different recording (pages are asked for by position). The
+  list now starts again in that case, which also replaced the `isDeleted` filter first written for it.
+- Focus after a delete had no test. Added. The fixed 50 ms wait in the dialog tests is gone.
+- Clearing a transcription looks saved but the server keeps the old text: follow-up, below.
+
+## Final results
+
+- 25 new tests pass; existing: controls-have-names 34, recordings load 5, transcription status 4.
+- On the old code, all 18 dialog tests and all 4 controller tests written by then failed.
+- Broken on purpose, one guard at a time: escape during a save, undo order (both dialogs), offline refusal (both), double
+  activation (both), late success, focus move. Each was caught by its test.
+- Browser, production build, stubbed server: 12 scenarios right on the fix; none of the first 10 got a dialog on the old build.
+- Not run: a real server (dev check after merge), a screen reader, and the installed apps.
+
+## Follow-ups (not in this PR)
+
+- An emptied transcription is ignored by the server (`button_sound.rb:348`).
+- `enable-ai-features` and `confirm-home-board-copy` pass a boolean to `@uncloseable`, so Escape closes them mid-save.
+  `enable-ai-features` also skips its undo when it is already gone.
+- A deletion made offline may be dropped at the next sync (`services/persistence.js`, `sync_changed`); read, not run.
+- Three new English strings to translate (issue #1525).
+- Other dialogs opened without a registration: see the handoff list in the PR body.
