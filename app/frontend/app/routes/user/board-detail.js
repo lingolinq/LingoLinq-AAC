@@ -569,7 +569,7 @@ export default Route.extend({
 
     // Board-detail operates as speak mode — activate it if not already active
     if(_this.stashes.get('current_mode') !== 'speak') {
-      controller.set('_was_not_speak_mode', true);
+      controller.set('_was_not_speak_mode', true); _this.appState.set('speak_opened_by_board_page', true);
       _this.stashes.persist('current_mode', 'speak');
     }
 
@@ -621,7 +621,7 @@ export default Route.extend({
       // Restore previous mode if we activated speak mode on entry
       if(controller.get('_was_not_speak_mode')) {
         controller.set('_was_not_speak_mode', false);
-        this.stashes.persist('current_mode', 'default');
+        if(this.appState.get('speak_opened_by_board_page') !== false) { this.stashes.persist('current_mode', 'default'); } // not when someone has since been picked to speak as (services/app-state.js home_in_speak_mode)
       }
       // Not `_board_nav`: a slow board shows the loading page, which exits this route mid-navigation.
       controller.set('served_from_device', false); controller.set('served_stale', false);

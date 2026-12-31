@@ -2129,8 +2129,8 @@ describe('app_state', function() {
       waitsFor(function() { return level == 3 && app_state.did_set_current_user; });
       runs(function() {
         expect(app_state.get('currentUser.id')).toEqual(null);
-        level = 4;
-        stashes.set('current_mode', 'speak');
+        expect(app_state.get('speakModeUser')).toEqual(null); app_state.set('speakModeUser', EmberObject.create({id: '123'})); // leaving Speak Mode ends "Speak as", so the person is picked again
+        level = 4; stashes.set('current_mode', 'speak');
       });
 
       waitsFor(function() { return level == 4 && app_state.get('currentUser.id') == '123'; });
