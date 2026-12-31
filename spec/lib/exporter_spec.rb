@@ -861,6 +861,51 @@ describe Exporter do
       expect(res).to eq([u.global_id, d.global_id])
     end
 
+    it "should sign an uploads-bucket URL before retrieving it" do
+      u = User.create
+      d = Device.create(user: u)
+      raw = "https://lingolinq-test-uploads.s3.amazonaws.com/imports/logs/#{u.global_id}/upload-abc.txt"
+      signed = "#{raw}?X-Amz-Signature=test"
+      # The shape LingoLinq.Log.generate_obf builds for Manual Log Session (app/frontend/app/models/log.js)
+      obl = {
+        format: 'open-board-log-0.1', source: 'user-entry', locale: 'en',
+        sessions: [{
+          id: 'session1', type: 'log',
+          started: '2026-12-30T10:00:00.000Z', ended: '2026-12-30T10:00:10.000Z',
+          events: [
+            {id: 'e1', type: 'button', label: 'hello', spoken: true, timestamp: '2026-12-30T10:00:00.000Z'},
+            {id: 'e2', type: 'button', label: 'world', spoken: true, timestamp: '2026-12-30T10:00:05.000Z'}
+          ]
+        }]
+      }.to_json
+      expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(SafeHttp).to receive(:get).with(signed, timeout: 10).and_return(double('response', success?: true, code: 200, body: obl))
+      expect {
+        @res = Exporter.process_log(raw, 'unspecified', u.global_id, u.global_id, d.global_id)
+      }.to change(LogSession, :count).by(1)
+      log = LogSession.last
+      expect(@res).to eq([log.global_id])
+      expect(log.user_id).to eq(u.id)
+      expect(log.data['events'].map{|e| e['button']['label'] }).to eq(['hello', 'world'])
+    end
+
+    ['unspecified', 'obl', 'lam'].each do |log_type|
+      it "should raise a download error and import nothing when retrieving a #{log_type} URL fails" do
+        u = User.create
+        d = Device.create(user: u)
+        raw = "https://lingolinq-test-uploads.s3.amazonaws.com/imports/logs/#{u.global_id}/upload-abc.txt"
+        expect(Uploader).to receive(:signed_internal_url).with(raw).and_return("#{raw}?X-Amz-Signature=test")
+        expect(SafeHttp).to receive(:get).and_return(double('response', success?: false, code: 403, body: '<Error><Code>AccessDenied</Code></Error>'))
+        expect(Exporter).not_to receive(:process_obl)
+        expect(Stats).not_to receive(:process_lam)
+        log_count = LogSession.count
+        stash_count = JobStash.count
+        expect { Exporter.process_log(raw, log_type, u.global_id, u.global_id, d.global_id) }.to raise_error(RuntimeError, 'failed to download log file (403)')
+        expect(LogSession.count).to eq(log_count)
+        expect(JobStash.count).to eq(stash_count)
+      end
+    end
+
     it "should discern the type if possible" do
       u = User.create
       d = Device.create(user: u)

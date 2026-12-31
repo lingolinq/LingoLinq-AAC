@@ -20,10 +20,10 @@ unexpected error importing the specified logs", and nothing is stored.
 
 ## Fact sheet
 
-(a) Where the value is read.
-- CONFIRMED `lib/exporter.rb:540-542`: `process_log` fetches `data` with `SafeHttp.get(data, timeout: 10).body`,
+(a) Where the value is read (develop 348d14ee1).
+- CONFIRMED `lib/exporter.rb:540-541`: `process_log` fetches `data` with `SafeHttp.get(data, timeout: 10).body`,
   unsigned and without a status check. The 403 body (S3 XML) becomes `data`.
-- CONFIRMED `lib/exporter.rb:549-553`: for `'unspecified'`, `JSON.parse` of the XML fails, so
+- CONFIRMED `lib/exporter.rb:549-552`, raise at `:570`: for `'unspecified'`, `JSON.parse` of the XML fails, so
   `type = 'obl'` does not run, and `type ||= 'lam'` never assigns because `'unspecified'` is truthy. The
   `else` branch raises `unrecognized type unspecified`. The error message is a symptom; the cause is the
   unsigned fetch.
@@ -33,8 +33,8 @@ unexpected error importing the specified logs", and nothing is stored.
   `upload_for_processing`). This is the only live writer; `manual_log` always takes this route.
 - Inline content (`params['content']`): no fetch; unaffected.
 - Any other `http` URL is refused before scheduling by `valid_import_upload_url?` in
-  `app/controllers/api/logs_controller.rb` (from #1645), which accepts only
-  `imports/logs/<user>/upload-*.{obl,json,txt,...}` under the uploads bucket.
+  `app/controllers/api/logs_controller.rb:250` (from #1645), which accepts only
+  `imports/logs/<user>/upload-*.txt` in the uploads bucket (`lib/uploader.rb:1050-1059`).
 - After the fetch: a success body (the uploaded file), or an error status (403 today; 404 if the object is
   missing; 5xx).
 
