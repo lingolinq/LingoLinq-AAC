@@ -48,6 +48,23 @@ function put_commands(row, commands, made_by) {
   if (made_by) { row.supervisor_command_by = made_by; }
 }
 
+// Whether the choice `newer` takes the place of `older`, which is still waiting: another answer to the same
+// school's staff invitation, the same person added again, or a person removed whose adding was waiting. An add
+// never replaces a waiting removal: the server's add does not take editing away, so dropping the removal could
+// leave more access than was asked for. `row.supervisors` turns the name an add uses into the id a removal uses.
+function replaces(newer, older, row) {
+  var school = /^(?:approve|remove)_supervision-(.+)$/;
+  var add = /^add(?:_[a-z_]+)?-(.+)$/;
+  var target = function(pattern, command) { return ((pattern.exec(command) || [])[1] || '').toLowerCase(); };
+  if (target(school, newer)) { return target(school, newer) === target(school, older); }
+  var added = target(add, older);
+  if (!added) { return false; }
+  if (target(add, newer)) { return target(add, newer) === added; }
+  return ((row && row.supervisors) || []).some(function(person) {
+    return newer === 'remove_supervisor-' + person.id && (person.user_name || '').toLowerCase() === added;
+  });
+}
+
 function is_queued(row) { return !!(row && row.changed && row.supervisor_command_queued && row.supervisor_key); }
 
 // The row of a user by its storage id (storage.find_all, the id index), NOT through persistence.find or
@@ -72,6 +89,7 @@ export function queue_command(raw, previous) {
   var me = signed_in_id();
   if (is_queued(previous) && same_person(raw, previous)) {
     var commands = commands_of(previous);
+    if (made_now) { commands = commands.filter(function(older) { return !replaces(made_now, older, previous); }); }
     if (made_now && commands[commands.length - 1] !== made_now) { commands.push(made_now); }
     put_commands(raw, commands, previous.supervisor_command_by || (made_now && me));
   } else if (made_now) {
@@ -119,17 +137,20 @@ function with_listed(fresh, waiting, keys) {
 
 // The server answered `command`: take it off the row. `delivered_at` is the `persisted` stamp of the row a
 // successful save sent; if the row is still that one, its other edits were sent too. A refusal passes none.
-export function settle_command(id, person, command, delivered_at) {
-  return in_turn(function() { return take_command_off(id, person, command, delivered_at); });
+// `newest`: the person made this choice just now and the server took it, so waiting ones it replaces go too.
+export function settle_command(id, person, command, delivered_at, newest) {
+  return in_turn(function() { return take_command_off(id, person, command, delivered_at, newest); });
 }
 
-function take_command_off(id, person, command, delivered_at) {
+function take_command_off(id, person, command, delivered_at, newest) {
   return waiting_user(id).then(function(res) {
     var row = res.existing;
     var commands = row ? commands_of(row) : [];
+    var waiting = commands.length;
     var at = commands.indexOf(command);
-    if (at === -1 || !row.changed || !same_person(row, person)) { return; }
-    commands.splice(at, 1);
+    if (at !== -1) { commands.splice(at, 1); }
+    if (newest) { commands = commands.filter(function(older) { return !replaces(command, older, row); }); }
+    if (commands.length === waiting || !row.changed || !same_person(row, person)) { return; }
     var delivered = !!delivered_at && res.persisted === delivered_at;
     var nothing_else = Array.isArray(row.preference_keys) && row.preference_keys.length === 0;
     var raw = Object.assign({}, row);
@@ -142,6 +163,15 @@ function take_command_off(id, person, command, delivered_at) {
     }
     return storage().store('user', { id: raw.id, key: raw.key, raw: raw, changed: !!raw.changed });
   });
+}
+
+// The account just accepted this school's invitation: leaving it, asked for while offline, must not be sent
+// after. The row can be keyed 'self', so both ids are looked at. A failed read does not undo the approval.
+export function approved_school(person_id, record_id, school_id) {
+  var ids = record_id && record_id !== person_id ? [person_id, record_id] : [person_id];
+  return RSVP.all(ids.map(function(id) {
+    return settle_command(id, { id: person_id }, 'remove_supervisor-org-' + school_id);
+  })).then(null, function() { });
 }
 
 // Rows from before `supervisor_command_by` was recorded: only the account itself sends them.

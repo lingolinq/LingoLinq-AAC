@@ -4683,7 +4683,7 @@ persistence.DSExtend = {
       } else {
         var record = _this.convert_model_to_json(store, type.modelName, obj);
         record[type.modelName].changed = true;
-        in_turn(function() { return keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }); }).then(function() {
+        var keep = function() { return keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }); }; (type.modelName === 'user' ? in_turn(keep) : keep()).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});

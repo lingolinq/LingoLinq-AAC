@@ -1343,6 +1343,7 @@ LingoLinq.User = BaseModel.extend({
       if (!result || !result.success) {
         throw new Error('organization response rejected');
       }
+      if (approve) { await approved_school(id, this.get('id'), offer.id); }
       await this.reload();
       reload_live_user_if_other_record(this, this.appState);
       modal.success(i18n.t('org_response_saved', "Your response was saved."));
@@ -1499,3 +1500,4 @@ LingoLinq.User.devices = [
 export default LingoLinq.User;
 import backend_user_id, { reload_live_user_if_other_record } from '../utils/backend_user_id';
 import { usable_symbol_library } from '../utils/symbol-access';
+import { approved_school } from '../utils/queued_supervisor_command';

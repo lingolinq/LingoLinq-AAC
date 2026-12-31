@@ -68,9 +68,11 @@ export function store_updated_record(persistence, modelName, snapshot, response)
   if (modelName !== 'user' || !options.supervisor_key) { return persistence.store(modelName, response); }
   var person = response.user || response;
   if (options.supervisor_reply && person.supervisor_key_refused) { options.supervisor_reply.refused = true; }
+  // a choice made now, not one a sync is sending (replay_supervisor_commands passes supervisor_reply)
+  var newest = !options.supervisor_reply && !person.supervisor_key_refused;
   var ids = [snapshot.id, person.id].filter(function(id, idx, all) { return id && all.indexOf(id) === idx; });
   return RSVP.all(ids.map(function(id) {
-    return settle_command(id, person, options.supervisor_key, options.queued_supervisor_at);
+    return settle_command(id, person, options.supervisor_key, options.queued_supervisor_at, newest);
   })).then(null, function() { }).then(function() { return persistence.store(modelName, response); });
 }
 

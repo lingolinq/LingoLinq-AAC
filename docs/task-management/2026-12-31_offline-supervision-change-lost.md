@@ -62,5 +62,30 @@ dashboard call it. Differences from the proposal:
 ## Left as it is
 
 - A supervision change refused while online says nothing in the app, as before. The new reply field makes that possible.
-- Other account edits made offline outside the listed preferences can still be replaced by the refresh at the start of
-  a sync. This is about supervision changes only.
+- Any preference changed offline can still be replaced by the refresh at the start of a sync, listed or not, unless a
+  refresh had already come between it and a waiting supervision change. This is about supervision changes only.
+- A person removed offline and added again online ends up removed, and can be added again (see below).
+
+## Review of PR #1726 (2026-12-31)
+
+A senior-dev review and a red-team review ran separately; a third reviewer then challenged their findings and the
+proposed fixes before any code changed.
+
+- **An older waiting choice was sent after a newer one, and won.** An invitation rejected offline and accepted online
+  was then rejected by the next sync. The same happened with both answers offline, with a pending school removed
+  offline and then approved, and with editing given offline and taken back online. On develop the online answer replaced
+  the row, so for accounts stored under their real id this branch had made it worse. Fixed: `replaces` in
+  `utils/queued_supervisor_command.js`, and `approved_school` from `respondToOrganization`.
+- The first proposal also let an online add cancel a waiting removal. Rejected: the server's add never takes editing
+  away, so that could leave more access than the person asked for.
+- **A stuck account save held up every offline save, boards included.** `in_turn` is now used for accounts only. A time
+  limit on it was rejected: a slow device write past the limit brings back the repeat `in_turn` prevents.
+- Follow-ups, not fixed: a start code with a user limit whose answer was lost says "did not go through" although it
+  did; a bare 403 from the firewall counts as a refusal; a row records one maker, which matters once devices are shared.
+- A preference changed offline while a supervision change waits, then changed again online, goes back to the offline
+  value at the next sync. Rare, and changing it again corrects it. Follow-up.
+
+Tests after the fixes: 23 in `user-queued-command-test.js`, ten of them new; six failed before the fix and four guard it.
+Eight deliberate breaks of the fix were each caught. Browser check repeated on a production build with made-up accounts:
+the earlier checks, and an invitation rejected offline then accepted (online, and offline). Only the acceptance was sent
+and the server had the person in the school.

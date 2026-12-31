@@ -46,6 +46,7 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
 
     this.puts = [];
     this.answer = () => null;
+    this.account_has = {};
     $.realAjax = options => {
       let path = options.url.replace(/\?.*$/, '');
       if (options.type === 'PUT') {
@@ -65,7 +66,7 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
         }
       }
       let id = /users\/self$/.test(path) ? this.signed_in : path.split('/').pop();
-      return RSVP.resolve({ user: { id, user_name: 'u' + id, name: 'From the server', preferences: { word_suggestions: true } } });
+      return RSVP.resolve({ user: Object.assign({ id, user_name: 'u' + id, name: 'From the server', preferences: { word_suggestions: true } }, this.account_has) });
     };
     await this.clear();
     this.online(true);
@@ -113,6 +114,10 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
       user.set('supervisor_key', command);
       await user.save();
       this.online(true);
+    };
+    this.online_command = async function(user, command) {
+      user.set('supervisor_key', command);
+      await user.save();
     };
     this.waiting = async function() {
       return (await this.persistence.find_changed()).filter(item => item.store === 'user')
@@ -272,5 +277,140 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
     await save_listed_preferences(user, ['word_suggestions']);
     assert.deepEqual(this.sent(), [null]);
     assert.deepEqual(await this.waiting(), [LEAVE_SCHOOL]);
+  });
+
+  // The person's newest choice wins. Each checks what was SENT: "nothing is waiting" is also true when the old
+  // choice was sent last.
+  const REJECT = 'remove_supervision-1_23';
+  const ACCEPT = 'approve_supervision-1_23';
+
+  test('a school invitation rejected offline, then accepted online, stays accepted', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, REJECT);
+    await this.refresh(user);
+    await this.online_command(user, ACCEPT);
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [ACCEPT]);
+  });
+
+  test('a school invitation rejected then accepted, both offline, is only accepted', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, REJECT);
+    await this.offline_command(user, ACCEPT);
+    await this.refresh(user);
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [ACCEPT]);
+  });
+
+  test('a supporter added offline with editing, then online without it, does not get editing', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, 'add_edit-Bob');
+    await this.refresh(user);
+    await this.online_command(user, 'add-bob');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), ['add-bob']);
+  });
+
+  test('a supporter given editing offline, then removed online, is not added back', async function(assert) {
+    this.account_has = { supervisors: [{ id: '1_55', user_name: 'bob' }] };
+    let user = this.account(ME);
+    await this.offline_command(user, 'add_edit-Bob');
+    await this.refresh(user);
+    await this.online_command(user, 'remove_supervisor-1_55');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), ['remove_supervisor-1_55']);
+  });
+
+  test('a school removed offline, whose invitation is then approved online, is not removed', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await this.refresh(user);
+    user.set('organizations', [{ id: '1_23', name: 'Example School', type: 'user', pending: true, invitation_id: 'i1' }]);
+    let ajax = user.persistence.ajax;
+    let success = modal.success;
+    modal.success = () => {};
+    user.persistence.ajax = function(url) {
+      return /respond_to_organization$/.test(url) ? RSVP.resolve({ success: true }) : ajax.apply(this, arguments);
+    };
+    let approved;
+    try {
+      approved = await user.respondToOrganization(true);
+    } finally {
+      user.persistence.ajax = ajax;
+      modal.success = success;
+    }
+    assert.ok(approved, 'the approval was saved');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), []);
+  });
+
+  test('a removal waiting for a supporter is still sent after that person is added online', async function(assert) {
+    // adding never takes editing away, so dropping the removal could leave more access than was asked for
+    this.account_has = { supervisors: [{ id: '1_55', user_name: 'bob' }] };
+    let user = this.account(ME);
+    await this.offline_command(user, 'remove_supervisor-1_55');
+    await this.refresh(user);
+    await this.online_command(user, 'add-bob');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), ['add-bob', 'remove_supervisor-1_55']);
+  });
+
+  test('a supporter removed then added, both offline, is sent in that order', async function(assert) {
+    this.account_has = { supervisors: [{ id: '1_55', user_name: 'bob' }] };
+    let user = this.account(ME);
+    await this.refresh(user);
+    await this.offline_command(user, 'remove_supervisor-1_55');
+    await this.offline_command(user, 'add-bob');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), ['remove_supervisor-1_55', 'add-bob']);
+  });
+
+  test('an answer to one school leaves another school\'s answer waiting', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, 'remove_supervision-1_99');
+    await this.refresh(user);
+    await this.online_command(user, ACCEPT);
+    assert.deepEqual(await this.waiting(), ['remove_supervision-1_99']);
+  });
+
+  test('a newer choice the server refuses does not drop the one waiting', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, REJECT);
+    await this.refresh(user);
+    this.answer = () => ({ user: { supervisor_key_refused: true } });
+    await this.online_command(user, ACCEPT);
+    assert.deepEqual(await this.waiting(), [REJECT]);
+  });
+
+  test('a stuck account save does not hold up a board saved offline', async function(assert) {
+    let user = this.account(ME);
+    let board = LingoLinq.store.push({ data: { id: '1_500', type: 'board', attributes: { key: 'example/board', name: 'Example' } } });
+    let find_all = this.storage.find_all;
+    let release;
+    let stuck = new Promise(resolve => { release = resolve; });
+    let reached = false;
+    this.storage.find_all = function(store) {
+      if (store !== 'user') { return find_all.apply(this, arguments); }
+      reached = true;
+      return stuck.then(() => find_all.apply(this, arguments));
+    };
+    this.online(false);
+    user.set('supervisor_key', LEAVE_SCHOOL);
+    let account_save = user.save();
+    let result;
+    try {
+      result = await Promise.race([
+        board.save().then(() => 'saved'),
+        new Promise(resolve => setTimeout(() => resolve('held up'), 3000))
+      ]);
+    } finally {
+      release();
+      this.storage.find_all = find_all;
+      await account_save;
+      this.online(true);
+      await RSVP.resolve(this.storage.remove('board', '1_500')).catch(() => {});
+    }
+    assert.ok(reached, 'the account save is the one that is stuck');
+    assert.strictEqual(result, 'saved');
   });
 });

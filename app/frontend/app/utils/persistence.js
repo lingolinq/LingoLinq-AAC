@@ -4512,7 +4512,7 @@ persistence.DSExtend = {
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
         record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record); supersede_queued(persistence.eventual_store, type.modelName, record);
-        in_turn(function() { return keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }); }).then(function() {
+        var keep = function() { return keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }); }; (type.modelName === 'user' ? in_turn(keep) : keep()).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});
