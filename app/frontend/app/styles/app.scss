@@ -59661,7 +59661,10 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   // EACH ICON HIDES ONLY WHILE ITS WORD SHOWS. The width stages below (950, 850, 768) turn some of
   // these buttons icon-only, and those stay exactly as they are; hiding both would leave a blank
   // button. So every icon rule pairs this query with the width its own word survives to, and Exit
-  // Boards keeps its icon at every size. Height alone, so tablets, laptops and upright phones never match.
+  // Boards keeps its icon at every size. Height alone, so any window under 500px tall matches: a phone
+  // held sideways, a small tablet held sideways in a browser, a desktop window that is zoomed or has
+  // its devtools docked. No button that shows its word loses it. An upright phone can match too, but it is
+  // narrower than every word stage, so only Set as Home changes there, and it keeps its word.
   $basic-short-screen: '(max-height: 500px)';
 
   // Speak Mode button: Blue Grey with speaker icon

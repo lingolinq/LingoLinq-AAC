@@ -79,3 +79,16 @@ red-team pass. No Critical or High. Each finding was checked before acting:
   template omits the span); a label of only spaces is not `:empty`; `:has()` style-recalc cost on
   large boards is unmeasured. The header's own faint drop shadow stays under the transparent corners
   (PLAUSIBLE, cosmetic).
+
+## Second red-team round (2026-12-30, local substitute)
+
+Local `/adversary-review-local` at head `aaf4823ac`. The canonical `/adversary-review` did not run here. No Critical, High or Medium. Both `aaf4823ac` fixes re-checked and hold; every icon rule wins its cascade and pairs with its word's width stage. Verified by hand:
+
+- CONFIRMED, Low: the comment at app.scss:59664 says laptops never match `(max-height: 500px)`, but a short or zoomed desktop window does (each button keeps its word, so the result is acceptable). Fix the comment.
+- CONFIRMED, process note: `#within_ember.board-alt-view > header` (app.scss:1294) is a scoped new rule over `header.new_index`; the shared rule cannot be edited without changing every page's header.
+- PRE-EXISTING (not worsened): icon-only header buttons at 950/850/768px and narrower (Edit Board, Share, Speak Mode) have no accessible name. Worth its own fix.
+
+### Fix for the second round (red-teamed first, 2026-12-30)
+
+- The `$basic-short-screen` comment now says what matches: a sideways phone, a small tablet held sideways in a browser, a zoomed or devtools-docked desktop window, and an upright phone, where only Set as Home changes and keeps its word. No code change: a width or orientation guard would also drop the sideways phones this is for.
+- Refuted: the header's `#eee` bottom line being visible before. Measured on the Basic board at 1280x800 and 956x440: the header's bottom border is 0px wide there and `#inner_header` covers the header box exactly (0 to 95px).
