@@ -168,4 +168,9 @@ describe "board jobs that overlap an edit" do
     expect(stored.buttons[0]['sound_id']).to eq(nil)
     expect(ButtonSound.find_by_global_id(stored.buttons[1]['sound_id']).settings['name']).to eq('more')
   end
+
+  it "keeps an edit that is saving when the generated sounds are added" do
+    during_an_edit(board) { board.add_suggested_sounds!('1' => ['old', '1_1'], '2' => ['more', '1_2']) }
+    expect(expect_edit_kept.buttons.map { |b| b['sound_id'] }).to eq([nil, '1_2'])
+  end
 end

@@ -47,8 +47,11 @@ key in SQL (the column is encrypted).
 ## Checks
 
 - `spec/models/concerns/board_stale_save_spec.rb`: a second connection holds the row lock and commits
-  an edit while each job runs. Every example but one failed on develop's code; the exception checks
-  that the lock lasts through the save. Twelve mutations, each removing one part of the fix, all fail.
+  an edit while each job runs; one sound example edits between speech calls instead. All 11 fail on
+  develop's code (the last because its method is new) and pass here. Thirteen mutations, each
+  removing one part of the fix, are all caught.
+- The first version of that spec left `board_locales` rows behind and broke two controller specs run
+  after it. It now leaves every table's row count unchanged.
 - Six workers, 539 imports: 0 wiped, 0 failed, 0 saves from an old copy. Before the fix, 288 imports
   made 159 such saves.
 
