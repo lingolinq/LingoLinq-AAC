@@ -276,6 +276,14 @@ describe "board jobs that overlap an edit" do
     expect(expect_edit_kept.settings['copy_id']).to eq(root.global_id)
   end
 
+  it "holds each imported board's row lock while its stats are counted and saved" do
+    boards = [Board.create(user: board.user), board]
+    locked = []
+    allow_any_instance_of(Board).to receive(:generate_stats) { |b| locked << [b.id, locked_elsewhere?(b.id)] }
+    Converters::ApiJsonBundle.finalize_imported_boards(boards)
+    expect(locked.uniq).to match_array(boards.map { |b| [b.id, true] })
+  end
+
   it "keeps an edit to a board from a board file made before the import finishes" do
     root = Board.create(user: board.user)
     allow(Converters::Utils).to receive(:remote_to_boards).and_return([root, board])
