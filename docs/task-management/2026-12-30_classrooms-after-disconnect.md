@@ -52,8 +52,8 @@ job no longer found the student, and the student's job no longer found the teach
 now also reads the student's own supervision links. Red first (1 of 11 failed), then 11 pass. Two examples
 were added: that one, and a staff member leaving a school. The room check also protects the second.
 
-A supporter link made before origins were recorded (2026-10-14) that lists only the student's own room is
-still removed with the room, because nothing shows whether the family or the room made it.
+A supporter link made before origins were recorded (2026-10-14) that lists only rooms the student is taken
+out of is still removed with them. This cleanup does not check who made such a link.
 
 **Risks and open questions**
 
