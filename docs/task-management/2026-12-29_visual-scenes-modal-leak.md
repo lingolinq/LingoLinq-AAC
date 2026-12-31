@@ -67,6 +67,7 @@ The full-order survey showed two more tests leaving a utils/modal dialog flag se
 pool=exclude, cleared only by the batch-recording module's own reset). Fixing callers one by one
 leaves the next one open, so the class is closed in the harness:
 
+- (Superseded 2026-12-31: the reset alone hid leaks; see "Leaks fixed at the source" below.)
 - `tests/helpers/modal-leftovers.js` registers a global `afterEach` and `beforeEach` that clear the
   fields utils/modal reads to decide a dialog is open or pending (`last_template`,
   `_component_based_template`, `last_promise`, `last_any_template`, `resume_scanning`), touching only
@@ -241,3 +242,38 @@ ship, 0 Critical/High/Medium/Low. All five round-2 corrections verified true at 
 changes in hundreds of tests, not most; the round-1 `route` line now points to its correction; the #1686 note names
 both hooks. Not changed: the `leakcheck=off` self-test logs (vs-self2.log, vs-self3.log, 2/2) do not record their
 query string, so the log records the result but cannot prove the mode from the file alone.
+
+## Leaks fixed at the source (2026-12-31)
+
+Traci's call: a reset that quietly cleans up after a broken test hides the leak instead of removing it.
+My earlier "two other tests" was also wrong: the merged-head logs named 22 tests (4 in pool=include, 18
+in pool=exclude; CI's job logs the same). Classified by what `close()` is meant to leave:
+
+| Tests | Fields left | Verdict |
+|---|---|---|
+| boardGrabber "transition to the first board on successful import" (1) | `last_template` | Real leak: the test sets it itself, and its stand-in transitioner never closes it (the app closes it on transition, app-state.js `global_transition`) |
+| focus-words Article 50 gate speak-mode supporter test (1) | `_component_based_template` | Real leak: a setter trap showed the real `utils/modal.open` re-opening focus-words (components/focus-words.js:326) after the test's `modal.open` stub was restored; the test stopped waiting at the disclosure |
+| Visual Scenes launch (2) | `last_promise`, `last_any_template`, `resume_scanning` | Not a leak: closed through the service, which clears both open fields and settles the promise; the app leaves the same after every service close |
+| modal unit tests (11), Board import status (4), translate dialog (3) | `last_any_template` and/or `resume_scanning` | Not a leak: `close()` never clears `last_any_template` by design (the `opening` action reads it); `resume_scanning` clears in a deferred step after close |
+
+Change:
+- `tests/helpers/leak-check.js` check 4: fails a test that leaves `last_template` or
+  `_component_based_template` set (what `is_open()` reads), and in `beforeEach` fails the next test
+  when late work opened one between tests. Not timing-dependent, so it fails in every run.
+- `tests/helpers/modal-leftovers.js`: afterEach reset only, silent, running after the check. Its
+  beforeEach is gone: it would have cleared a late-work dialog before the check could see it.
+- The two leaking tests fixed: boardGrabber stubs `last_template` (put back by `restoreStubs`);
+  focus-words waits for the re-open and asserts it.
+
+Verification (merged with develop at 023378e29):
+- Red first: the new leak-check self-test failed before the check existed (11/12). With the check, the
+  two leaking tests failed naming their field (focus-words 28/29, boardGrabber 19/20).
+- After the fixes: focus-words 29/29, boardGrabber 20/20, leak check 12/12, modal leftovers 2/2.
+- Full shards with `timingStrict=1`: include 2357 / 2345 pass / 7 skip / 5 todo / 0 fail; exclude
+  4561 / 4531 / 30 skip / 0 fail; 2357 + 4561 = 6918 registered. No other test leaves a dialog open.
+- `lint:js:ci`: new=0.
+- Mutation: reset import moved below the leak check fails the reset self-test ("registered before the
+  leak check, so it runs after it"); restored and byte-compared.
+
+Considered, not changed: a settled `last_promise` left after a service close is app behaviour, not
+test residue (services/modal.js `_clearOpenedThroughUtils` clears only `_component_based_template`).

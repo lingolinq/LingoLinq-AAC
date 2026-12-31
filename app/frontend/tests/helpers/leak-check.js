@@ -1,7 +1,7 @@
 /*
  * Leak check: catches a test that leaves something behind for later tests, or that runs against
  * something an earlier test left behind. A leaked value makes later results depend on test ORDER:
- * the "passes alone, fails in the suite" (or the reverse) class of flake. Three checks, run by
+ * the "passes alone, fails in the suite" (or the reverse) class of flake. Four checks, run by
  * global QUnit hooks after each test's own cleanup and its owner's teardown:
  *
  *  1. Destroyed services in use. Each app instance writes its services into globals
@@ -17,6 +17,12 @@
  *     before it, unless it is the inherited method itself (restoreStubs deletes an own property the
  *     stub created, so the inherited method shows through again).
  *  3. DOM left under <body>, outside the testing containers.
+ *  4. A dialog left open on utils/modal: `last_template` or `_component_based_template`, the two fields
+ *     `modal.is_open()` reads (app/utils/modal.js). A later test that checks `is_open()`, or opens
+ *     something that refuses while a dialog is open (app-state.js open_visual_scene), then fails for
+ *     this test's dialog: the 2026-12-29 Visual Scenes failure. `last_any_template`, `resume_scanning`
+ *     and a settled `last_promise` are what a correct close leaves behind, so they are not checked;
+ *     tests/helpers/modal-leftovers.js resets every dialog field after this check has run.
  *
  * Mode, from the `leakcheck` query param (`ember test --query leakcheck=report`): `fail` (default)
  * fails the test; `report` only logs `[LEAK-CHECK]` lines, for surveying; `off` disables it.
@@ -312,6 +318,12 @@ function checkBody() {
   });
 }
 
+const DIALOG_OPEN_FIELDS = ['last_template', '_component_based_template'];
+function checkDialog(when) {
+  const open = DIALOG_OPEN_FIELDS.filter((f) => modal[f]).map((f) => `${f}=${modal[f]}`);
+  if (open.length) { record(`a dialog was left open on utils/modal (${open.join(', ')})${when || ''}: close it before the test ends`); }
+}
+
 function flush(assert) {
   const list = findings;
   findings = [];
@@ -371,12 +383,15 @@ export const leakCheckTesting = {
   missingFunctions,
   checkFunctions,
   snapshotBody() { bodyBefore = new Set(Array.prototype.slice.call(document.body.children)); },
-  checkBody
+  checkBody,
+  checkDialog
 };
 
 if (MODE !== 'off') {
   QUnit.hooks.beforeEach(function(assert) {
     if (pendingForNextTest.length) { findings = findings.concat(pendingForNextTest.map((m) => `${m} (between tests, charged to the next test)`)); pendingForNextTest = []; }
+    // Opened after the previous test's check ran, so by its late work; charged to this test, as above.
+    checkDialog(' after the previous test ended (its late work; charged to this test)');
     flush(assert);
     before = snapshotFunctions();
     bodyBefore = new Set(Array.prototype.slice.call(document.body.children));
@@ -387,6 +402,7 @@ if (MODE !== 'off') {
   QUnit.hooks.afterEach(function(assert) {
     checkFunctions();
     checkBody();
+    checkDialog();
     surveyFields();
     flush(assert);
     watchDestroyed();

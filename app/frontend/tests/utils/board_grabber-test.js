@@ -367,7 +367,9 @@ describe('boardGrabber', function() {
           result: [{key: 'bob'}]
         });
       });
-      modal.last_template = 'importing-boards';
+      // Stubbed, not assigned, so it is put back after the test: the real app closes this dialog when the page
+      // transitions (app-state.js global_transition), and the transitioner here is a stand-in that never does.
+      stub(modal, 'last_template', 'importing-boards');
       boardGrabber.transitioner = {
         transitionTo: function(route, id) {
           made_it = true;

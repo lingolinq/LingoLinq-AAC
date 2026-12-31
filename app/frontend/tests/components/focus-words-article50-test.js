@@ -492,9 +492,13 @@ describe('focus-words Article 50 gate', function() {
 
       component.send('generate_focus_words_with_ai');
 
-      waitsFor(function() { return opened.length > 0; });
+      // Wait for the whole flow: after the acknowledgement the component re-opens focus-words with the draft
+      // (components/focus-words.js _presentArticle50Gate). Stopping at the disclosure let that re-open land after the
+      // modal.open stub was restored, through the real utils/modal, leaving the dialog open for later tests.
+      waitsFor(function() { return opened.length > 1; });
       runs(function() {
         expect(opened[0].template).toEqual('ai-disclosure');
+        expect(opened[1].template).toEqual('modals/focus-words');
         // No request may be dispatched before the supporter acknowledges.
         expect(ajaxCalls.indexOf('/api/v1/focus/generate_words')).toEqual(-1);
         // And the acknowledgement lands on the supporter, never the communicator.
