@@ -335,3 +335,43 @@ Full frontend suite on `ac2d07be5` (Mac awake, AC power, `caffeinate -dims`): 64
 launches" (a `hasText` lookup found no element). Run alone on the same head it passed twice (2 of 2). No full-suite
 baseline was run at `cead1061d`, so this is not claimed as either a regression or a flake; the change cannot reach
 that module except while a Basic save is pending, which no test there sets.
+
+## Follow-ups after merge: need reviewed (2026-12-30)
+
+#1627 merged to develop as `348d14ee1`. Four follow-ups were proposed from the reviews. Traci asked for an adversarial
+review of whether each is needed before any issue is opened. A fresh reviewer tried to refute each at `348d14ee1`;
+its load-bearing claims were checked here. Result: none needs an issue. Two are recorded below; two are dropped.
+
+1. **Modern: Rows/Columns steppers and Board Actions during a save. Record only (Low, pre-existing).** While a Modern
+   save is out (`board_saving` set at `controllers/user/board-detail.js:6293`, cleared in `finish()` at `:6335`),
+   `edit_mode` stays on, the overlay blocks only the pointer, and neither the steppers
+   (`templates/user/board-detail.hbs:3018-3028`, shown only while the Board Layout section is open, `:3002`) nor
+   `modify_size` (`board-detail.js:10189`) nor `other_board_actions` (`:8503-8505`, the Board Actions panel starts
+   collapsed, `:361`) checks it. On success `_build_from_raw` rebuilds from the server copy, so a grid change made
+   during the save is dropped. Not caused by #1627, which changed only the overlay markup on that page. Reaching it
+   takes deliberate keyboard steps onto blurred controls; the saved board is intact and one click redoes it. If it is
+   ever fixed, the Classic pattern (`basic_save_pending` in `controllers/application.js`) is the model.
+2. **Classic: a refused save while editing in a non-default language. Record only (Low, pre-existing).** Reached by
+   entering Edit on a board that has the person's label language (`services/app-state.js:1779-1797`) or through
+   Current Language in Edit Name & Details. The localized branch (`controllers/board/index.js:288-347`) writes each
+   button's `translations` array, puts the source label back, and sets `model.buttons` (`:349-352`); nothing rolls this
+   back on a refusal. The edit-mode redraw reads the board-level `model.translations` hash (`models/board.js:546-570`),
+   so the editor shows the old labels. Two corrections to the earlier description: it is wider, since the first
+   attempt writes a target-language entry for every button, so on a retry any new target-language label on any button
+   is kept at the first attempt's value (`emberSet(btn_trans, 'label', btn_trans.label || btn.label)`, `:314`); and it
+   is milder, since a retry with no new typing saves what the person meant. The same path ran on develop before
+   #1627 (Edit, then Save again). No board save from real use was refused in 60 days of server logs (lines 15-17
+   above); those logs would not show a client-side timeout on a request the server completed.
+3. **A test for the two non-request exits that clear `board_saving`. Dropped.** The copy-on-save branch
+   (`controllers/board/index.js:354-356`) is unreachable: the only setter is `services/app-state.js:1800-1801`, used
+   only when `toggle_mode` gets `{copy_on_save: true}`, and no caller on develop passes it (checked by grep for the
+   option and for direct assignment). The caller was removed in `9aa0007c0` (#625, 2026-07-17). Modern's twin branch
+   (`board-detail.js:6266`) is dead for the same reason, and the comment at `board-detail.js:9573` ("It is set when
+   edit mode is entered on a board the user does not own") is stale. The throw catch in `start_basic_save` is six
+   lines; a break would strand the overlay, which shows at once in manual use. Write that test if `start_basic_save`
+   is edited.
+4. **Ask Scot about an overlay that stays up when a request never answers. Dropped.** The PUT has a 20 s timeout
+   (`utils/extras.js:186-191`) and is retried once after a timeout (`:361-364`), so about 40 s, then the save is refused
+   with an error and the person stays in edit mode to retry or Cancel. The steps before and after it read and write
+   the device database only. Modern is the same in kind and longer (its follow-up GET adds up to about 48 s). It is
+   bounded and recoverable, so there is no decision to ask for.
