@@ -257,7 +257,8 @@ export default Controller.extend({
       var log_type = 'unspecified';
       var user_id = _this.get('model.id');
       LingoLinq.Log.import(file, log_type, user_id).then(function(logs) {
-        if(logs.length == 1) {
+        // changing page closes any dialog, so not while the person has one open
+        if(logs.length == 1 && !modal.is_open()) {
           _this.router.transitionTo('user.log', _this.get('model.user_name'), logs[0]);
         } else {
           _this.send('refresh');
