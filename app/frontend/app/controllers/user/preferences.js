@@ -986,16 +986,16 @@ export default Controller.extend({
     return buildSidebarActionPickerOptions();
   }),
   logging_changed: observer('pending_preferences.logging', function() {
-    if(this.get('pending_preferences.logging')) {
-      if(this.get('logging_set') === false) {
-        // The dialog writes its choices onto the preferences it is given (components/enable-logging.js).
-        // Give it this page's unsaved copy, not the account record. savePreferences writes only what
-        // differs from the copy at load, so a choice already on the record could not be undone here:
-        // ticked in the dialog and unticked on the page, it stayed on. The record would also keep the
-        // choice after Cancel.
-        modal.open('enable-logging', {save: false, user: {preferences: this.get('pending_preferences')}});
-      }
+    var pending = this.get('pending_preferences');
+    // setup() makes a new copy for each person, so this is a change made on the page, not another page being opened.
+    var same_page = this._logging_set_on === pending;
+    if(same_page && this.get('logging_set') === false && this.get('pending_preferences.logging')) {
+      // The dialog edits this page's unsaved copy, not the account record: savePreferences skips what matches the copy
+      // at load, so a choice put on the record could not be undone here.
+      // Escape rejects the promise; there is nothing to do then.
+      modal.open('enable-logging', {save: false, user: {preferences: pending}}).then(null, function() { });
     }
+    this._logging_set_on = pending;
     this.set('logging_set', this.get('pending_preferences.logging'));
   }),
   buttons_stretched: computed('pending_preferences.stretch_buttons', function() {
@@ -1222,6 +1222,17 @@ export default Controller.extend({
       var user = this.get('model');
       var pending = this.get('pending_preferences');
       var orig = this.get('original_preferences');
+      // The public data set choice is hidden while sharing is off, so it goes off with it.
+      if(!pending.allow_log_reports && pending.allow_log_publishing) {
+        this.set('pending_preferences.allow_log_publishing', false);
+      }
+      // What this page already put on the record. After a failed save the record keeps it, so going back to the value
+      // at load is a change too.
+      if(this._written_from !== pending) {
+        this._written_from = pending;
+        this._written = {};
+      }
+      var written = this._written;
       // check for values that have actually changed since page load
       for(var key in pending) {
         if(pending[key] == null) {
@@ -1253,7 +1264,8 @@ export default Controller.extend({
             val = val === true || val === 'true';
             origVal = origVal === true || origVal === 'true';
           }
-          if(val != origVal) {
+          if(val != origVal || (key in written && val != written[key])) {
+            written[key] = val;
             user.set('preferences.' + key, val);
           }
         } else if(!(key === 'home_board' && same_board_ref(pending[key], orig[key]))) {

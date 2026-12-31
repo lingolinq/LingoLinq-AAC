@@ -158,9 +158,10 @@ export default Component.extend({
 
   // Runs on each change as well as on close: close runs while the page is being redrawn, too late to change a value the
   // page underneath shows (user/preferences shows both). By then these are already set, so nothing changes.
+  // The publishing box is hidden while sharing is off, so it counts as off.
   _applyChoices() {
     this.set('model.user.preferences.allow_log_reports', !!this.get('research'));
-    this.set('model.user.preferences.allow_log_publishing', !!this.get('publishing'));
+    this.set('model.user.preferences.allow_log_publishing', !!(this.get('research') && this.get('publishing')));
   },
 
   _primaryResearchUseValue() {

@@ -26,7 +26,8 @@ module('Integration | Preferences logging consent', function(hooks) {
     modalUtil.reset();
   });
 
-  async function openPage(context, prefs) {
+  // turnOn: tick logging, which opens the dialog.
+  async function openPage(context, prefs, turnOn = true) {
     var controller = context.owner.lookup('controller:user/preferences');
     var stored = Object.assign({ device: { voice: {} }, progress: {}, logging: false, geo_logging: false }, prefs);
     var model = EmberObject.create({
@@ -35,15 +36,14 @@ module('Integration | Preferences logging consent', function(hooks) {
       // Left pending: the assertions are about what the save sends, not what follows it.
       save: function() {
         context.sent = JSON.parse(JSON.stringify(this.get('preferences')));
-        return new Promise(function() {});
+        return context.save_result || new Promise(function() {});
       }
     });
     context.sent = null;
     controller.setProperties({
       model: model,
       original_preferences: JSON.parse(JSON.stringify(stored)),
-      pending_preferences: JSON.parse(JSON.stringify(stored)),
-      logging_set: false
+      pending_preferences: JSON.parse(JSON.stringify(stored))
     });
     context.set('page', controller);
     // The same boxes as templates/user/preferences.hbs, on the same page as the dialog.
@@ -57,8 +57,10 @@ module('Integration | Preferences logging consent', function(hooks) {
       <input type="checkbox" id="page-geo" aria-label="Location" checked={{this.page.pending_preferences.geo_logging}}
         {{on "change" (set-field this.page "pending_preferences.geo_logging" "checkbox")}} />
       <ModalContainer />`);
-    controller.set('pending_preferences.logging', true);
-    await settled();
+    if(turnOn) {
+      controller.set('pending_preferences.logging', true);
+      await settled();
+    }
     return { controller: controller, model: model };
   }
 
@@ -128,5 +130,65 @@ module('Integration | Preferences logging consent', function(hooks) {
     await click('#page-share');
     t.controller.send('savePreferences', true);
     assert.true(this.sent.allow_log_reports);
+  });
+
+  test('unticking only Share also saves the hidden public data set choice as off', async function(assert) {
+    var t = await openPage(this, STORED_OFF);
+    await tickEverythingAndClose();
+    await click('#page-share');
+    t.controller.send('savePreferences', true);
+    assert.false(this.sent.allow_log_reports);
+    assert.false(this.sent.allow_log_publishing);
+  });
+
+  test('unticking Share after a failed save saves the opt-out', async function(assert) {
+    var t = await openPage(this, STORED_OFF);
+    await tickEverythingAndClose();
+    this.save_result = Promise.reject({ error: 'offline' });
+    t.controller.send('savePreferences', true);
+    assert.true(this.sent.allow_log_reports, 'the first save sends the choice');
+    await settled();
+    assert.true(t.controller.get('status.error'), 'and fails');
+    await click('#page-share');
+    this.save_result = null;
+    t.controller.send('savePreferences', true);
+    assert.false(this.sent.allow_log_reports, 'the second save sends the opt-out');
+    assert.false(this.sent.allow_log_publishing);
+  });
+
+  test("opening another person's page does not open the dialog or reset their sharing", async function(assert) {
+    await openPage(this, STORED_OFF, false);
+    var t = await openPage(this, { logging: true, allow_log_reports: true, allow_log_publishing: true }, false);
+    assert.strictEqual(document.querySelector('[role="dialog"]'), null, 'nobody turned logging on');
+    assert.dom('#page-share').isChecked();
+    assert.true(t.controller.get('pending_preferences.allow_log_publishing'));
+  });
+
+  test('closing with Escape keeps the choices ticked in the dialog', async function(assert) {
+    var t = await openPage(this, STORED_OFF);
+    await click(dialogBoxes()[0]);
+    modalUtil.close(false); // what Escape calls: it rejects the dialog's promise
+    await settled();
+    assert.dom('#page-share').isChecked();
+    t.controller.send('savePreferences', true);
+    assert.true(this.sent.allow_log_reports);
+  });
+
+  test('opened from another page, the dialog saves the account once with the final choices', async function(assert) {
+    var sent = [];
+    var user = EmberObject.create({
+      preferences: { geo_logging: false },
+      save: function() { sent.push(JSON.parse(JSON.stringify(this.get('preferences')))); return Promise.resolve(this); }
+    });
+    await render(hbs`<ModalContainer />`);
+    modalUtil.open('enable-logging', { save: true, user: user });
+    await settled();
+    await click(dialogBoxes()[0]);
+    await click(dialogBoxes()[1]);
+    await click(dialogBoxes()[0]);
+    await closeDialog();
+    assert.strictEqual(sent.length, 1);
+    assert.false(sent[0].allow_log_reports);
+    assert.false(sent[0].allow_log_publishing, 'public data set is off when sharing is off');
   });
 });

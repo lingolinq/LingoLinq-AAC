@@ -24,10 +24,27 @@ Save sent it as **on**. Unticking it on the page did not help. Reproduced in
 2. The dialog records Share and public data set as each box changes, not only as it closes. Closing happens during a redraw, and
    Ember refuses to change a value the page has already drawn. The first version of the fix failed the new test for this reason.
 
-Rejected: comparing with the record's current value in `savePreferences`. It leaves the page showing the wrong state and leaves the
-Cancel leak. Also rejected: copying after a delay, which depends on redraw timing.
+Three more, found in review (each has a test that failed first):
 
-The dialog's other two callers (sign-up setup and the statistics page) pass the account record and `save: true`. They work as before.
+3. Unticking only Share left the hidden public data set choice saved as on. It now goes off with Share, on the page and in the dialog.
+4. After a failed save the record keeps the choice, so going back to the value at load was skipped and the account was saved as on.
+   The page now remembers what it wrote. This applies to every simple on/off, number or text preference.
+5. Going from one person's Preferences (logging off) to another's (logging on) opened the dialog by itself and reset their sharing,
+   which leaving the page then saved. The dialog now opens only for a change made on the page.
+
+Rejected: comparing with the record's current value in `savePreferences`. It leaves the page showing the wrong state and leaves the
+Cancel leak, and a stale page could undo a choice made on another device. Also rejected: copying after a delay, which depends on redraw timing.
+
+The dialog's other two callers (sign-up setup and the statistics page) pass the account record and `save: true`. A tick now reaches the
+record at once instead of on close; closing still applies the final choices and saves once.
+
+## Not fixed
+
+- Turning logging off again before saving hides the sharing boxes but keeps their values. What should happen to sharing when logging
+  is off is a product decision.
+- Cancel after a failed save leaves the choice on the in-memory record.
+- Research details typed in a first dialog are kept if the dialog is opened again and left blank.
+- German, French and possibly Russian `logging_2` use words for "registered" where English says "opted in". For #1525.
 
 ## Chinese text
 
