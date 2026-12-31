@@ -128,9 +128,12 @@
        account rail (account-rail.js `pillNavSlot`), which appends its rows at the bottom under
        their own heading while this dropdown is the one on screen, so there is one menu, not two.
        The heading below names THIS menu's section; it shows only once the account section has
-       joined (the `:has()` rule in app.scss), so a list with one section carries no heading. --}}
+       joined (the `:has()` rule in app.scss), so a list with one section carries no heading. It is
+       read as an ordinary list item, once (review 2026-12-30): the main options are its list's own
+       items, with no group of their own to name. The account heading is the one hidden, because its
+       group takes its name from it (account-rail.hbs). --}}
   <ul class="md-pillnav-dropdown__list" {{register-element this.offerAccountSlot}}>
-    <li class="md-pillnav-dropdown__heading md-pillnav-dropdown__heading--main" aria-hidden="true">{{t "Main menu" key="main_menu"}}</li>
+    <li class="md-pillnav-dropdown__heading md-pillnav-dropdown__heading--main">{{t "Main menu" key="main_menu"}}</li>
     <li><LinkTo @route="user.home" @model={{@userName}} class="md-pillnav-dropdown__option {{if (is-equal this.activeKey "home") "is-active"}}">{{t "Dashboard" key="dashboard"}}</LinkTo></li>
     {{#if this.appState.currentUser.supporter_role}}
       <li><LinkTo @route="caseload" class="md-pillnav-dropdown__option {{if (is-equal this.activeKey "caseload") "is-active"}}">{{t "Caseload" key="caseload_pill"}}</LinkTo></li>

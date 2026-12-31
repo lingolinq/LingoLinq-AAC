@@ -177,8 +177,14 @@ for (const { layout, userName } of USERS) {
         if (width > 900) {
           expect(orgTitle, 'org title level with the Organizations title').toBe(directoryTitle);
         } else {
+          // The rail is still the org page's menu (the org tabs, not the top menu, sit in the
+          // navbar there, so nothing takes its rows). Checked on its own because the org tabs'
+          // dropdown also matches `lowestMenuBottom`, which would measure from it if the rail were
+          // gone; and coming from /organizations, this is what shows the rows were handed back.
+          await expect(page.locator('#acct_rail_nav'), 'account rail on an org page').toBeVisible({ timeout: 30_000 });
           await expectCloseUnderRail(page, '.md-shell--org .md-hero__title', 'org title');
           await open(page, `${orgPath}/rooms`);
+          await expect(page.locator('#acct_rail_nav'), 'account rail on the Rooms page').toBeVisible({ timeout: 30_000 });
           await expectCloseUnderRail(page, '.md-shell--org .md-workspace :is(.md-compact-head--rooms, .md-hero__title, h1, h2)', 'Rooms page heading');
           await open(page, '/organizations');
           await expectCloseUnderRail(page, '.md-shell--org-directory .md-hero__title', 'Organizations title');

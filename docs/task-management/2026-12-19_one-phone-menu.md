@@ -186,7 +186,7 @@ Fixed:
   `aria-current="page"` (`activeRow` is 'home' across the home section) beside the menu's own lit
   option. In the phone menu the row is never marked; it is only the way home.
 - "Account menu" was read twice (an exposed list item and the group's label) while "Main menu" was
-  hidden. Both headings are now `aria-hidden`; the group still takes its name from the heading.
+  hidden. The account heading is now `aria-hidden`; its group still takes its name from it. (At first both headings were hidden, which left "Main menu" unread; corrected 2026-12-30, see the second red-team round.)
 - `.ch-subtab`'s gloss painted over the bare-text label. `isolation: isolate` plus `z-index: -1`
   puts it behind the text.
 - The Gentle selected filter differed from the rest by tint alone (about 1.2:1): it now has the
@@ -218,3 +218,23 @@ Not changed:
   All six height cases pass on this branch. The other nine menu-positions failures (Goals,
   Recordings and Stats content positions; the org member cases) fail identically on develop's
   baseline (the short-screens server, develop plus board-only CSS): 9 failed, 8 passed there.
+
+## Second red-team round (2026-12-30, local substitute)
+
+Local `/adversary-review-local`, four reviewers (Modern half, Basic half, the fix commits, and #1701) at head `1ac0c983d`. The canonical `/adversary-review` did not run here. No Critical, High or Medium. Every earlier fix was re-checked and holds. Verified by hand:
+
+- CONFIRMED, Low (test coverage): on an org page at 640px the menu-positions helper is satisfied by the org tabs' own dropdown, which also carries `md-pillnav-dropdown--primary` (controllers/organization.js:363). The old check required `#acct_rail_nav` there, so a missing rail on org pages at 640px would no longer fail. Suggested fix: assert `#acct_rail_nav` visible on the org page in the `width <= 900` branch.
+- CONFIRMED, Low (a11y): the "Main menu" heading is `aria-hidden`, and the main options are in no named group (user-pill-nav.hbs:133), so that name reaches no screen reader. The earlier fix removed the double reading of "Account menu" but did not give the main options a name. Suggested fix: a `role="group" aria-labelledby` wrapper like the account rows.
+- CONFIRMED, Low (coverage): no workflow under `.github/workflows/` runs Playwright, so focus return after a section choice and the section rows' `is-active` / `aria-current` are checked only by hand-run e2e. The deleted SectionMenu QUnit test covered the old equivalent in CI.
+- CONFIRMED, Low (coverage): register-element-test's replacement case copies the take-back rule instead of calling `offerAccountSlot`.
+- PLAUSIBLE, Low (cosmetic): with four sections and "Updates (12)", the 330px 2x2 threshold (measured with bare "Updates") may give a 3+1 wrap at 360-414px. No clipping.
+- PLAUSIBLE, Low: rotating a phone across 640px with focus on an account row drops focus to the page.
+- PLAUSIBLE, Low (cosmetic): the bold selected filter label is slightly wider.
+- CONFIRMED, minor: the Basic section rows sit inside the rail labelled "Your account".
+
+### Fixes for the second round (findings and fixes red-teamed first, 2026-12-30)
+
+- menu-positions: on an org page and its Rooms page at 900px and below, `#acct_rail_nav` must be visible before the gap is measured (the org tabs, not the top menu, sit in the navbar there, so the rail keeps its rows). Coming from /organizations, this also checks the rows were handed back. Ran: 11 passed, 6 failed, all six the Goals/Recordings/Stats cases that fail on develop too.
+- "Main menu" heading: `aria-hidden` removed (the reviewer's option, in place of a group wrapper). It is `display: none` unless the account section has joined, and nothing takes its name from it, so it is read once. A group wrapper would have needed a nested list.
+- New `tests/integration/classic-view-section-focus-test.js`: the real `selectSection` inside the real dropdown; focus returns to the trigger, and is not moved to a hidden one. Falsified: with `trigger.focus()` removed, the first test fails ("focus is on the trigger, not the page"). A first draft swapped out the app-state service and broke a document-level touch handler; it now uses the real service, as the dropdown's own test does. QUnit, wider filter: 111 of 111. `lint:js:ci`: the same 31 findings as before, none in these files.
+- Not fixed, recorded: the section rows' `is-active` / `aria-current` stay covered only by e2e; the 3+1 wrap with "Updates (12)", focus on rotation across 640px, and the bold filter width stay PLAUSIBLE.
