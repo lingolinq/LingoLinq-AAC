@@ -53,6 +53,14 @@ module('Unit | Utility | board_picker_landing', function() {
     assert.strictEqual(speak.length, 1, 'CONTROL: Basic does not enter modeling');
   });
 
+  // With the new board's id, Speak Mode's root keeps it (components/find-button.js reads root_board_state.id).
+  test('picking for a communicator in Modern hands over the new board id with its key', function(assert) {
+    var speak = [];
+    var s = { set_speak_mode_user: function() { speak.push(Array.prototype.slice.call(arguments)); } };
+    after_pick_for_other(router(), 'aiden_parker/core-60', 'aiden_parker', viewer('modern'), null, { app_state: s, user_id: '1_7', board_id: '1_60' });
+    assert.deepEqual(speak, [['1_7', true, true, { id: '1_60', key: 'aiden_parker/core-60' }]], 'the board as {id, key}');
+  });
+
   test('a Basic try records the board and the user it would be for, readable only on that board', function(assert) {
     var s = appState();
     var aiden = EmberObject.create({ id: '1_7', user_name: 'aiden_parker' });

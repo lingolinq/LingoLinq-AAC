@@ -1953,7 +1953,7 @@ export default Service.extend({
     var supervisor_limited = speak_mode_user && speak_mode_user.get('supporter_role') && speak_mode_user.get('modeling_only') && !this.session.get('modeling_session');
     if(speak_mode_user && !opts.reminded && (communicator_limited || supervisor_limited)) {
       return modal.open('premium-required', {user_name: speak_mode_user.get('user_name'), user: speak_mode_user, reason: (communicator_limited ? 'communicator_limited' : 'supervisor_limited'), remind_to_upgrade: true, limited_supervisor: (!communicator_limited && supervisor_limited), action: 'app_speak_mode'}).then(() => { // arrow: the follow-up is this service's own home_in_speak_mode (2026-12-30)
-        opts.reminded = true;
+        opts.reminded = true; opts.reminder_shown = true; // told to toggle_mode below, so the reminder shows once per entry (2026-12-30)
         this.home_in_speak_mode(opts);
       });
     }
@@ -2026,7 +2026,7 @@ export default Service.extend({
       console.warn('[APP-STATE] Cannot transition to board route: router and controller not available');
     }
     // NOTE: text-direction is updated on board load, so it's ok that it's not known here
-    this.toggle_mode('speak', {force: true, override_state: preferred});
+    this.toggle_mode('speak', {force: true, override_state: preferred, reminded: !!opts.reminder_shown});
     this.set('referenced_board', preferred);
     if(speak_mode_user && speak_mode_user == this.get('sessionUser') && speak_mode_user.get('communicator_in_supporter_view')) {
       // Supporter devices for communicators should start in modeling mode
@@ -2353,7 +2353,7 @@ export default Service.extend({
       } else {
         var opts = {};
         if(board_key) {
-          opts.force_board_state = {key: board_key};
+          opts.force_board_state = (typeof board_key === 'object') ? board_key : {key: board_key}; // a board state {id, key}, or a key
         }
         this.home_in_speak_mode(opts);
       }
@@ -2400,7 +2400,7 @@ export default Service.extend({
               reminded: !jump_home,
               remember_level: !jump_home,
               fallback_board_state: user_state || _this.get('sessionUser.preferences.home_board'),
-              force_board_state: {key: board_key}
+              force_board_state: (typeof board_key === 'object') ? board_key : {key: board_key} // a board state {id, key} keeps its id as the root (2026-12-30)
             });
           } else if(jump_home || (user_state && current && user_state.id == current.id)) {
             _this.home_in_speak_mode({

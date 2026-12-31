@@ -32,14 +32,15 @@ export function open_picked_board(router, key, viewUser, appState) {
    entry as the caseload's Model button (controllers/caseload.js#_enterSpeakModeForSuperviseeId): the supervisor
    sees the board as the communicator will, and taps are logged as modeling, not as the communicator's speech.
    The new key is passed so the landing never depends on whether the communicator's cached record already
-   carries it (services/app-state.js#set_speak_mode_user, `board_key`). `model` is { app_state, user_id } with
+   carries it (services/app-state.js#set_speak_mode_user, `board_key`). `model` is { app_state, user_id, board_id } with
    the communicator's backend id; a separate argument from `appState` because the trial bar deliberately passes
    no `appState` (components/trial-bar.js: clearing the mode there could drop edits). Without `model` the
    landing is their boards list, as it was before. */
 export function after_pick_for_other(router, key, userName, viewUser, appState, model) {
   if(is_classic(viewUser)) { basic_normal_mode(appState); return router.transitionTo('board', key); }
   if(model && model.app_state && model.user_id && key) {
-    return model.app_state.set_speak_mode_user(model.user_id, true, true, key);
+    // With the board's id too, Speak Mode's root keeps it: Find a Button reads root_board_state.id (components/find-button.js).
+    return model.app_state.set_speak_mode_user(model.user_id, true, true, model.board_id ? { id: model.board_id, key: key } : key);
   }
   return router.transitionTo('user.boards', userName);
 }

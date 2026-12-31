@@ -108,7 +108,7 @@ module('Unit | Utility | home board message and sync', function(hooks) {
     app.set('setup_user', null);
     app.set('currentUser', current);
     var overlay = owner.factoryFor('component:board-preview-overlay').create();
-    var board = EmberObject.create({ key: KEY });
+    var board = EmberObject.create({ id: '1_77', key: KEY });
     overlay._finishPickForHome(board, null, snapshot, { transitionTo: function() { moves.push(Array.prototype.slice.call(arguments)); } });
     return new RSVP.Promise(function(resolve) { RSVP.resolve().then(function() { RSVP.resolve().then(resolve); }); }).then(function() {
       var tour = app.get('board_detail_tour_pending_speak');
@@ -155,7 +155,7 @@ module('Unit | Utility | home board message and sync', function(hooks) {
     assert.deepEqual(result.syncs, [], 'no sync of your own boards');
     // KAN-68 (2026-12-30): Modern opens their new home board, modeling for them, instead of their boards list.
     assert.deepEqual(result.moves, [], 'no boards-list navigation');
-    assert.deepEqual(result.modeling, [['1_9', true, true, KEY]], 'their new home board, modeling for them');
+    assert.deepEqual(result.modeling, [['1_9', true, true, { id: '1_77', key: KEY }]], 'their new home board, modeling for them, with its id');
     assert.deepEqual(result.shown, ["Great! This is now the user's home board!"], 'the other-person message');
     assert.strictEqual(result.tour, null, 'no speak tour handed off');
   });

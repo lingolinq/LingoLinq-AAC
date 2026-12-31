@@ -161,7 +161,7 @@ module('Unit | Component | trial-bar', function(hooks) {
     await m.component.use();
     // KAN-68 (2026-12-30): Modern opens their new home board, modeling for them, instead of their boards list.
     assert.deepEqual(m.calls.transitions, [], 'Modern: no boards-list navigation');
-    assert.deepEqual(m.calls.modeling, [['1_7', true, true, 'aiden_parker/core-60']], 'Modern: their new home board, modeling for them');
+    assert.deepEqual(m.calls.modeling, [['1_7', true, true, { id: '1_99', key: 'aiden_parker/core-60' }]], 'Modern: their new home board, modeling for them, with its id');
     assert.strictEqual(t.calls.modeling, undefined, 'CONTROL: Basic does not enter modeling');
   });
 

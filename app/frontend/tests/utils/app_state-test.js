@@ -3511,6 +3511,60 @@ describe('app_state', function() {
         expect(opened).toEqual(['premium-required']);
       });
     });
+
+    /* One reminder per entry (2026-12-30): home_in_speak_mode showed its reminder, then its toggle_mode call
+       showed the same one again, because it was not told one had been shown. Not stubbing toggle_mode. */
+    it("should show the upgrade reminder once when an expired user goes home in Speak Mode", function() {
+      stubSpeakModeEntry();
+      stubBoardTransition();
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      primeSpeakModeUser({ membership_type: 'free', preferences: { home_board: { id: '1_2', key: 'me/home' } } });
+      stashes.persist('current_mode', 'default');
+      app_state.home_in_speak_mode();
+      waitsFor(function() { return stashes.get('current_mode') == 'speak'; });
+      runs(function() {
+        expect(opened).toEqual(['premium-required']);
+        expect(app_state._testBoardTransitionKey).toEqual('me/home');
+      });
+    });
+  });
+
+  /* The picker's landing for a communicator (KAN-68, utils/board_picker_landing.js) passes the new home board as
+     {id, key} (2026-12-30): with the key alone, Speak Mode's root had no id, and Find a Button
+     (components/find-button.js:272-273) then searched the supervisor's own home board while modeling. */
+  describe('modeling onto a given board', function() {
+    it("should keep the given board's id as Speak Mode's root when modeling", function() {
+      stubSpeakModeEntry();
+      stubBoardTransition();
+      stub(app_state, 'speak_mode_handlers', function() { });
+      app_state.set('speakModeUser', null);
+      app_state.set('referenced_speak_mode_user', null);
+      stashes.persist('current_mode', 'default');
+      stashes.persist('root_board_state', null);
+      app_state.set('currentBoardState', null);
+      primeSessionUser();
+      queryLog.defineFixture({
+        method: 'GET',
+        type: 'user',
+        response: RSVP.resolve({user: withSpeakModeProgress({
+          id: '2346',
+          user_name: 'test_student',
+          preferences: { home_board: {id: '222', key: 'home/two'} }
+        })}),
+        id: '2346'
+      });
+      stub(modal, 'open', function() { return RSVP.resolve(); });
+      app_state.set_speak_mode_user('2346', true, true, {id: '333', key: 'test_student/new-home'});
+      waitsFor(function() { return app_state._testBoardTransitionKey; });
+      runs(function() {
+        expect(app_state._testBoardTransitionKey).toEqual('test_student/new-home');
+        expect(stashes.get('root_board_state.id')).toEqual('333');
+        expect(stashes.get('root_board_state.key')).toEqual('test_student/new-home');
+        expect(app_state.get('speakModeUser')).toEqual(null);
+        expect(app_state.get('referenced_speak_mode_user.id')).toEqual('2346');
+      });
+    });
   });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).

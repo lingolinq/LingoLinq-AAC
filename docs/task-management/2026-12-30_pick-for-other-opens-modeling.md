@@ -139,3 +139,22 @@ app-state slice); each finding checked here.
 
 Checked clean: communicator id in all three callers; Basic unchanged; the edited tests are not weaker (exact
 `deepEqual`, Basic controls added); stubs restored; no lint-row shift; no new user-facing strings.
+
+## Review findings 1 and 2 fixed (Traci approved, 2026-12-31)
+
+1. **Root without an id.** `set_speak_mode_user`'s `board_key` may now be a board state `{id, key}` as well as a key
+   (`services/app-state.js:2356`, `:2403`); the landing passes `{ id: model.board_id, key }` when the caller has the
+   board's id (`utils/board_picker_landing.js`), and all three callers pass it (the overlay's `homeBoard`, the
+   picker's `home`, the trial bar's `home`). Red test: "should keep the given board's id as Speak Mode's root when
+   modeling" (before: the whole object became the route key); util test "hands over the new board id with its key".
+2. **Two reminders.** `home_in_speak_mode` marks `opts.reminder_shown` when its own reminder closed (`:1956`) and
+   passes `reminded: !!opts.reminder_shown` to its `toggle_mode` call (`:2029`); the caller's `reminded` is not
+   forwarded, so a modeling-only supervisor still gets their own reminder when the communicator's did not show.
+   One reminder per entry: a modeling-only supervisor modeling an expired communicator now sees the communicator's
+   reminder only. Red test: "should show the upgrade reminder once when an expired user goes home in Speak Mode"
+   (before: two `premium-required` opens).
+
+Every app-state edit stays on its own line (baseline rows at 2040 and 2085). Falsified by putting the pre-fix
+`app-state.js` and util back in a mutant build: all three new checks failed; restored. app_state module 195 tests,
+194 pass, 1 skip; slice (speak, model, premium, caseload, picker, trial bar, home board, find button) 862 tests,
+0 fail; `lint:js:ci` new=0. Findings 3 and 4 (PLAUSIBLE, low) stay recorded, not fixed.

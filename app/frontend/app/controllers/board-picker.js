@@ -208,7 +208,7 @@ export default Controller.extend({
     if (userName && homeKey) {
       /* By view (2026-09-30), as the overlay's "Pick this Board" does: Modern opens their new home
          board modeling for them (KAN-68), Basic their new home board (utils/board_picker_landing.js). */
-      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'), _this.appState, { app_state: _this.appState, user_id: backend_user_id(user) });
+      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'), _this.appState, { app_state: _this.appState, user_id: backend_user_id(user), board_id: home.get('id') });
     } else if (userName) {
       _this.get('router').transitionTo('user.boards', userName);
     } else {
