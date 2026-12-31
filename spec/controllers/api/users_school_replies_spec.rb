@@ -166,4 +166,35 @@ describe Api::UsersController, type: :controller do
     expect(seat.user_id).to eq(@user.id)
     expect(school.can_manage_user?(@user.reload)).to eq(true)
   end
+
+  describe 'telling the app that a supervision change was not applied' do
+    def send_key(key)
+      put :update, params: {id: @user.global_id, user: {supervisor_key: key}}
+      expect(response).to be_successful
+      JSON.parse(response.body)['user']['supervisor_key_refused']
+    end
+
+    it 'says so when the change could not be made' do
+      expect(send_key('add_edit-no_such_person')).to eq(true)
+      expect(send_key("approve_supervision-#{school.global_id}")).to eq(true)
+    end
+
+    it 'says so when the change failed with an error' do
+      expect(send_key('remove_supervision-9_999999')).to eq(true)
+    end
+
+    it 'says nothing when the change was made, or is sent again after it was' do
+      connect_creator
+      2.times { expect(send_key("remove_supervisor-org-#{school.global_id}")).to eq(nil) }
+      supporter = User.create!
+      User.link_supervisor_to_user(supporter, @user.reload)
+      2.times { expect(send_key("remove_supervisor-#{supporter.global_id}")).to eq(nil) }
+      expect(send_key('remove_supervisor-no_such_person')).to eq(nil)
+    end
+
+    it 'says nothing on an ordinary save' do
+      put :update, params: {id: @user.global_id, user: {preferences: {word_suggestions: true}}}
+      expect(JSON.parse(response.body)['user']).not_to have_key('supervisor_key_refused')
+    end
+  end
 end

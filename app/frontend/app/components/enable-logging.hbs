@@ -26,7 +26,7 @@
 
     <div class="md-modal-field">
       <label class="md-modal-checkbox-label">
-        <input type="checkbox" checked={{this.research}} class="md-modal-checkbox" {{on "change" (set-field this "research" "checkbox")}} />
+        <input type="checkbox" checked={{this.research}} class="md-modal-checkbox" {{on "change" (this.choose "research")}} />
         <span>{{t "Share anonymized usage data with researchers and in community summary reports" key="allow_research"}}</span>
       </label>
     </div>
@@ -62,7 +62,7 @@
 
       <div class="md-modal-field">
         <label class="md-modal-checkbox-label">
-          <input type="checkbox" checked={{this.publishing}} class="md-modal-checkbox" {{on "change" (set-field this "publishing" "checkbox")}} />
+          <input type="checkbox" checked={{this.publishing}} class="md-modal-checkbox" {{on "change" (this.choose "publishing")}} />
           <span>{{t "Allow anonymized logs to be included in public data sets for automated research and analysis" key="allow_publishing"}}</span>
         </label>
       </div>

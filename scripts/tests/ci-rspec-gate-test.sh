@@ -37,6 +37,33 @@ done
 # An empty or unknown mode never passes.
 for m in '' Full shard none; do expect fail success "$m" success success; done
 
+# The repository guards run once per CI run: in shard 1 when the suite is sharded, and in the full run. Read from
+# ci.yml as YAML (Ruby's standard library, present on the runner): each guard command is in exactly one step of
+# rspec-shard, with exactly this condition, before RSpec, and nothing lets a failing guard pass.
+wiring=$(ruby -ryaml -e '
+  job = YAML.load_file(".github/workflows/ci.yml").fetch("jobs").fetch("rspec-shard")
+  steps = job.fetch("steps")
+  problems = []
+  problems << "job continue-on-error" if job.key?("continue-on-error")
+  first_rspec = steps.index { |s| s["run"].to_s.include?("bundle exec rspec") }
+  want = "${{ matrix.shard == \x27full\x27 || matrix.shard == 1 }}"
+  ["bash -n scripts/ai-endpoint-guard.sh && bash -n scripts/tests/ai-endpoint-guard-test.sh",
+   "bash scripts/ai-endpoint-guard.sh", "scripts/tests/ai-endpoint-guard-test.sh",
+   "scripts/tests/agent-hook-guards-test.sh"].each do |command|
+    found = steps.each_index.select { |i| steps[i]["run"].to_s.strip == command }
+    next problems << "#{found.length} steps run #{command}" unless found.length == 1
+    step = steps[found.first]
+    problems << "#{command}: if is #{step["if"].inspect}" unless step["if"] == want
+    problems << "#{command}: continue-on-error" if step.key?("continue-on-error")
+    problems << "#{command}: runs after RSpec" unless first_rspec && found.first < first_rspec
+  end
+  print problems.empty? ? "ok" : problems.join("; ")
+')
+if [ "$wiring" != "ok" ]; then
+  echo "FAIL: the repository guards in ci.yml: $wiring"
+  fails=$((fails + 1))
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails ci-rspec-gate case(s) failed"
   exit 1

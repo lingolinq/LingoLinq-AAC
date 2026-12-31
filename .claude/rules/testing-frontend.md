@@ -274,7 +274,7 @@ loading the test page in a browser, where the load error is visible.
 - **Order matters for isolation bugs.** A leak only shows when the right tests run in sequence:
   separate local batches (unit / integration / acceptance) can pass while the full run fails. To
   verify isolation work, reproduce the shards exactly (they are CI's required Ember run):
-  `npx ember test --query "pool=include&timingStrict=1"` / `pool=exclude` (the shards are
+  `npx ember test --query "pool=a&timingStrict=1"` / `pool=b` / `pool=exclude` (the shards are
   timing-strict; without it a timing finding is only logged). A leak-related change is not verified
   until a full-order run is green.
 - A red run is not a regression until the run COMPLETED and you compared it with a baseline
@@ -310,8 +310,8 @@ loading the test page in a browser, where the load error is visible.
 `secret-detection`, `codex-review-tests` and `data-bearing-paths/<base>` (posted by
 `.github/workflows/data-bearing-paths.yml`) are required on develop (and on staging and main);
 `security-scan` also gates main. `build-and-test` is a gate job: it passes only when
-`lint-and-build` (template + JS lint gates and the Ember build), both Ember shards
-(`ember-shard-main`, `ember-shard-pool`: the suite split in two, run timing-strict) and
+`lint-and-build` (template + JS lint gates and the Ember build), the Ember shards
+(`ember-shard-main`, `ember-shard-pool-a`, `ember-shard-pool-b`: the suite split in three, run timing-strict) and
 `ember-shard-coverage` (every registered test ran exactly once) passed, or when `ember-shard-scope`
 classified the PR as docs, audit, or root instruction files only (`CLAUDE.md`, `AGENTS.md`,
 `GEMINI.md`, `.github/copilot-instructions.md`). The shard checks are not required by name: a

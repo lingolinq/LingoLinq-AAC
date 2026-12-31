@@ -30,7 +30,11 @@ instead of "Usage reports for sam". No new translations are needed.
   `new-user.hbs` and `add-supervisor.hbs` would not: `user_name` and `password` are already translated.
 - Irish and Japanese use one word for the visible "Reports" label and another in its spoken name; Arabic and Haitian Creole use the same
   word in a different form. A voice command may miss the button. A translation fix, for #1525.
-- The zh `logging_2` consent wording says "opted out" where English says "opted in". Waiting for a decision.
+- The zh `logging_2` consent wording said "opted out" where English says "opted in". Traci approved the correction on 2026-12-31;
+  fixed on `traci/fix/zh-opted-in-wording`. "Opted in" is what the code does: `inactivity_deletion_exempt?`
+  (`app/models/concerns/subscription.rb`) keeps accounts with `allow_log_reports` on for up to 36 months. Others are due after 12, or after 4 weeks once a free trial has expired.
+- The same text in zh and zh_TW left out "opt out": zh said "you can choose here or on the preferences page", zh_TW had no verb. Both now say it (选择退出 / 選擇退出).
+  No native speaker has read the new wording.
 
 ## Adversarial review (2026-12-30)
 

@@ -833,7 +833,7 @@ describe('User', function() {
   describe('auto_sync', function() {
     it('should set the right values', function() {
       var u = LingoLinq.store.createRecord('user');
-      capabilities.installed_app = true;
+      stub(capabilities, 'installed_app', true); // stub, so the real value is put back for later tests
       expect(u.get('auto_sync')).toEqual(true);
       capabilities.installed_app = false;
       expect(u.get('auto_sync')).toEqual(true);

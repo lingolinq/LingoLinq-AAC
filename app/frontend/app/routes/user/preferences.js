@@ -29,7 +29,9 @@ export default Route.extend({
       if(!this.get('controller.skip_save_on_transition')) {
         var orig_prefs = JSON.stringify(this.get('controller.original_preferences') || {});
         var new_prefs = JSON.stringify(this.get('controller.pending_preferences') || {});
-        if(orig_prefs != new_prefs) {
+        var pending = this.get('controller.pending_preferences');
+        var save_failed = !!pending && this.controller._save_failed_on === pending;
+        if(orig_prefs != new_prefs || save_failed) {
           this.controller.send('savePreferences', true);
         }
       }

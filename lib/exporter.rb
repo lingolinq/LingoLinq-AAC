@@ -538,7 +538,13 @@ More information about the file formats being used is available at https://www.o
   def self.process_log(data, type, user_id, author_id, device_id)
     sessions = nil
     if data.match(/^http/)
-      data = SafeHttp.get(data, timeout: 10).body
+      # The uploads bucket refuses unsigned reads, so sign the URL as board import does
+      # (lib/converters/utils.rb remote_to_boards). Only the person's own log upload reaches
+      # here: app/controllers/api/logs_controller.rb#import checks the URL first.
+      fetch_url = Uploader.signed_internal_url(data).presence || data
+      response = SafeHttp.get(fetch_url, timeout: 10)
+      raise "failed to download log file (#{response.code})" unless response.success?
+      data = response.body
     end
     user = User.find_by_path(user_id)
     raise "invalid user" unless user
