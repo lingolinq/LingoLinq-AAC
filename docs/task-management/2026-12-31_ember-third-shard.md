@@ -134,7 +134,7 @@ the next PR to staging would have.
   back, so the word list was asked for from the app's bundled copy first. CONFIRMED: the requested URL was `ngrams.arpa.json`, and the
   stretch from `Integration | Component | Private transfer` to `User` followed by this module reproduced all three. Fix: `stub`, which is restored.
 
-With the fixes, both stretches pass. No assertion changed.
+With the fixes, both stretches pass, and so does the whole suite in one process: 6,856 tests, 0 failed, 20 min. No assertion changed.
 
 ## Left
 
