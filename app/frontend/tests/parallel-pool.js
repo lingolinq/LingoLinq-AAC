@@ -1,20 +1,26 @@
 /*
- * Ember test modules that run in the parallel `ember-shard-pool` CI job (.github/workflows/ci.yml).
- * One QUnit module name per entry, exactly as it prints before ": " in a test name.
+ * Ember test modules that run outside `ember-shard-main`, in the CI jobs `ember-shard-pool-a` (poolA) and
+ * `ember-shard-pool-b` (poolB) (.github/workflows/ci.yml, ember-shard).
+ * One QUnit module name per entry, exactly as it prints before ": " in a test name. A nested module is its
+ * own entry ("outer > inner"): listing the outer one does not move it.
  *
- * OPT-IN: a module is listed only after it has passed in the pool job WITHOUT the rest of the
+ * OPT-IN: a module is listed only after it has passed in its pool job WITHOUT the rest of the
  * suite running before it. Every module NOT listed (including every new module) runs in
  * `ember-shard-main`, in the original order, so a test that depends on an earlier test stays
  * safe there. If a listed module fails only in the pool, remove it from this list rather than
  * retrying. A renamed module silently drops out of the pool into main, which is the safe side.
  *
- * Seeded 2026-10-06 from PR #1110's first shadow run (279 listed then, 329 after the 2026-12-18 additions below): the 288 modules whose tests all passed in
+ * Within a job, modules run in the full suite's order, not in the order listed here. poolA is every module the
+ * single pool ran before persistence-sync, so each still has all the pool modules it had before it. Moving a
+ * module between the lists changes what runs before it: prove it as a new entry.
+ *
+ * Seeded 2026-10-06 from PR #1110's first shadow run: the 288 modules whose tests all passed in
  * shard A (`/^[bhinpu]/i`) without the other modules before them. Not listed (order-dependent
  * there): Button, pictureGrabber, persistence, Unit | Route | terms-agree gate (index + bento),
  * Unit | Service | app-state effective view, Unit | Service | app-state modelling ends with
  * speak mode. Selection: tests/helpers/parallel-pool-filter.js.
  */
-export default [
+export const poolA = [
   "Unit | Controller | board/index word prediction locale",
   "Unit | Controller | copying-board",
   "Unit | Controller | user/board-detail display-prefs dirty check",
@@ -288,10 +294,6 @@ export default [
   "boardHierarchy",
   "boundClasses",
   "i18n",
-  "persistence-sync",
-  "progress_tracker",
-  "Unit | Route | user/board-detail scanning re-arm after grid build",
-  "utterance",
   // Added 2026-12-18 to balance the shards (main had ~750 s of tests, pool ~233 s): main-shard Unit and
   // Integration modules with the most test time. Both shards passed locally, timing-strict, after the move.
   "Unit | Component | board-actions batch recording",
@@ -345,3 +347,31 @@ export default [
   "Unit | Service | persistence sync startup",
   "Integration | Component | grid-size-preview",
 ];
+
+export const poolB = [
+  "persistence-sync",
+  "progress_tracker",
+  "Unit | Route | user/board-detail scanning re-arm after grid build",
+  "utterance",
+  // Added 2026-12-31 with the third shard (docs/task-management/2026-12-31_ember-third-shard.md): the slowest
+  // main-shard modules whose time is their own, and the Acceptance modules except smoke.
+  "Integration | batch-recording attaches a board recording",
+  "Integration | Component | Board import status",
+  "Unit | Utility | board wait",
+  "Integration | Component | sidebar-button-settings times",
+  "Integration | Component | Import choices",
+  "Unit | Utility | board stall transport",
+  "Integration | what a screen reader is told",
+  "Integration | controls have names",
+  "Acceptance | board-detail empty state",
+  "Acceptance | board lock",
+  "Acceptance | lesson expired link (UX-06 runtime finding)",
+  "Acceptance | lesson expired link route/controller contract",
+  "Acceptance | lesson expired link route/controller contract > server-side token-validity short-circuit (Codex review High finding)",
+  "Acceptance | Contact page Clear",
+  "Acceptance | Speak Mode sidebar and language links act on their item",
+  "Acceptance | board-detail global header",
+  "Acceptance | Speak Mode sidebar has no Light/Dark items",
+];
+
+export default [...poolA, ...poolB];

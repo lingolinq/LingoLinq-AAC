@@ -18,6 +18,12 @@ describe('RegisterController', 'controller:register', function() {
     testOwner = this.owner;
   });
 
+  // A finished sign-up leaves this marker for the home page (routes/index.js). Left set, the next test to open the
+  // home page is sent to the beta welcome page instead.
+  afterEach(function() {
+    sessionStorage.removeItem('ll_pending_beta_welcome');
+  });
+
   it("should exist", function() {
     expect(this).not.toEqual(null);
     expect(this).not.toEqual(window);

@@ -500,6 +500,13 @@ describe('focus-words Article 50 gate', function() {
         // And the acknowledgement lands on the supporter, never the communicator.
         expect(supporter.get('article_50_disclosure_shown')).toEqual(true);
       });
+      // The acknowledged gate re-opens focus-words. Wait for it while modal.open is still stubbed: ending the test
+      // first let the REAL modal.open run after the stubs were restored, and its flag (modal._component_based_template)
+      // made modal.is_open() true for every later test.
+      waitsFor(function() { return opened.length > 1; });
+      runs(function() {
+        expect(opened[1].template).toEqual('modals/focus-words');
+      });
     });
 
     it('refreshes the authenticated supporter after a stale-client 403, not the communicator', function() {
