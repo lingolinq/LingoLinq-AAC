@@ -68,7 +68,8 @@ Traci asked whether anything the PR left out belonged in it, after an adversaria
 - **Review of the finished code:** nothing wrong in the app. Two points, both fixed: the new import moved six known lint
   findings in `reports.js` down a line, which the lint gate counts as new (the import now sits with the ones at the end of
   the file); and Settings saved while an add was still on its way sent the add too, so the values are now cleared as soon
-  as the save has taken its copy. That made the clear after a refusal needless, and it was removed.
+  as the save has taken its copy. That made the clear after a refusal needless except in one rare
+  order (a room save still pending and then accepted, an add refused, then Cancel in Edit Room), so it was removed.
 - **Left out after the same review:** the Add Users names (a named group is accepted practice), a test for `@refresh` on the
   supervisor tables (no control reaches it), and focus after a removal (an annoyance on every organization page, so it
   belongs in one change for all of them).
