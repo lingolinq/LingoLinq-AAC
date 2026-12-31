@@ -97,3 +97,15 @@ I verified each finding before acting on it:
   - Skipping the reload after a caught failure turns 3 red: communicator, Add Start Code, and users#create. The supporter spec stays green, so it does not pin the reload; the other three do.
 - **Suites:** the organization, users, session, organizations-controller and supervisor-key specs: 1333 examples, 1 failure, 3 pending.
   - The one failure, `session_controller_spec.rb:80`, renders a page that needs `app/assets/stylesheets/vendor.css`. That is a gitignored frontend build output this fresh worktree does not have (`.gitignore:34`). It is environmental and unrelated to the diff, which touches only `organization.rb` and specs.
+
+## Dual review of #1715 on `b38d29747`
+
+Preflight `review-preflight.sh pr 1715` exited 0 (`REVIEWED=PR lingolinq/LingoLinq-AAC#1715 at b38d29747e07af93f7b5a579f6167a51d4817888`).
+
+- **`/review-pr`: Approve with follow-ups, nothing that blocks.** Its findings, each verified:
+  - **The re-raise branch had no test: CONFIRMED, added.** The new spec "passes the failure on when the account is not attached" stubs the organization as not attached. It fails when the `raise unless` line is removed.
+  - **The supporter spec did not pin the reload: CONFIRMED, fixed.** The supporter now starts `pending` and the spec asserts `pending == false` on a fresh find. It fails with the reload skipped.
+  - **A wider catch could save half-done extras bookkeeping: FALSE for this diff.** `add_extras_to_user` saves the organization's `activated_extras` before `purchase_extras` runs (`organization.rb:1582-1587`). A later failure was already counted before this change; the later save writes the same value.
+  - **Nobody is told premium symbols were not granted:** already listed as not covered.
+- **`/adversary-review`: ship, nothing that blocks.** Its one follow-up is the same supporter-reload gap, now fixed. Its checks of the callers, the home board copy, consent and audit found nothing.
+- **Run after the additions:** organization, users controller and supervisor-key specs, 883 examples, 0 failures, 2 pending.

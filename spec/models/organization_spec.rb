@@ -4447,6 +4447,8 @@ describe Organization, :type => :model do
           code = Organization.activation_code(o, {'user_type' => 'supporter', 'premium' => true, 'premium_symbols' => true,
             'locale' => 'fr', 'limit' => 1})
           u = User.create
+          u.settings['pending'] = true
+          u.save
           res = nil
           expect { res = Organization.parse_activation_code(code, u) }.not_to raise_error
           expect(res).to be_a(Hash)
@@ -4454,9 +4456,26 @@ describe Organization, :type => :model do
           expect(o.supervisor?(u)).to eq(true)
           u = User.find(u.id)
           expect(u.settings['possibly_premium_supporter']).to eq(true)
+          # add_supervisor clears 'pending' through its own copy of the user.
+          expect(u.settings['pending']).to eq(false)
           expect(u.settings['preferences']['role']).to eq('supporter')
           expect(u.settings['preferences']['locale']).to eq('fr')
           expect(Organization.parse_activation_code(code)[:disabled]).to eq(true)
+        end
+
+        # A failure on an account the organization did not attach (add_supervisor reschedules
+        # itself on a stale record and makes no link) is passed on as before, so callers keep
+        # treating it as not applied.
+        it "passes the failure on when the account is not attached" do
+          o = Organization.create
+          o.settings['total_licenses'] = 2
+          o.save
+          code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true})
+          u = User.create
+          allow_any_instance_of(Organization).to receive(:add_extras_to_user).and_raise("user not attached to org")
+          allow_any_instance_of(Organization).to receive(:user?).and_return(false)
+          allow_any_instance_of(Organization).to receive(:supervisor?).and_return(false)
+          expect { Organization.parse_activation_code(code, u) }.to raise_error("user not attached to org")
         end
 
         # Add Start Code after signup goes through supervisor_key 'start-<code>'
