@@ -5,11 +5,14 @@ require 'spec_helper'
 describe "board jobs that overlap an edit" do
   self.use_transactional_tests = false
 
-  SCOPED_TABLES = [Board, BoardButtonSound, BoardContent, BoardDownstreamButtonSet, ButtonSound, JobStash, PaperTrail::Version, RemoteAction, User, UserLink].freeze
-
   # Nothing rolls back here, so remove only the rows the example added.
+  let(:written_tables) do
+    [Board, BoardButtonSound, BoardContent, BoardDownstreamButtonSet, BoardLocale, ButtonSound, JobStash,
+     PaperTrail::Version, RemoteAction, User, UserLink]
+  end
+
   before(:each) do
-    @last_ids = SCOPED_TABLES.map { |table| [table, table.maximum(:id) || 0] }
+    @last_ids = written_tables.map { |table| [table, table.maximum(:id) || 0] }
   end
 
   after(:each) do
