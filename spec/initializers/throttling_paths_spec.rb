@@ -61,6 +61,27 @@ describe Throttling do
       expect(protected?('/api/v1/start_code?code=11111&v=abcde')).to eq(true)
     end
 
+    # Rails accepts any format ending on the sign-up route and still saves the account.
+    it 'protects sign-up whatever format ending the path carries' do
+      %w[.json .xml .foo .x-y .a~b .%78 .a%2Db .x;y].each do |ending|
+        expect(protected?("/api/v1/users#{ending}")).to eq(true), "expected users#{ending} to be protected"
+      end
+    end
+
+    it 'protects rename and replace_board for every form of the user in the path' do
+      %w[1_2 test_student test-student 1%5F2].each do |id|
+        expect(protected?("/api/v1/users/#{id}/rename")).to eq(true), "expected #{id}/rename to be protected"
+        expect(protected?("/api/v1/users/#{id}/replace_board")).to eq(true), "expected #{id}/replace_board to be protected"
+      end
+      expect(protected?('/api/v1/users/test-student/board_tags/rename')).to eq(false)
+    end
+
+    it 'protects the board import path that the routes file defines' do
+      expect(Rails.application.routes.recognize_path('/api/v1/boards/imports', method: :post)).to include(action: 'import')
+      expect(protected?('/api/v1/boards/imports')).to eq(true)
+      expect(protected?('/api/v1/boards/imports.json')).to eq(true)
+    end
+
     # Regression guard for the anchored 'api/v1/users' entry: protecting the
     # collection must NOT broaden the throttle to every per-user member route.
     it 'does not over-throttle ordinary per-user member endpoints' do
