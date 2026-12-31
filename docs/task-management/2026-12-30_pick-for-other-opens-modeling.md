@@ -55,9 +55,33 @@ Test data note: a home board without an `id` would make `home_in_speak_mode:1960
 undefined == undefined) swap the forced key for the stored home board; real home boards carry an id, so the test's
 does too. app_state module: 192 tests, 191 pass, 1 skip, 0 fail; with the fix reverted only the new test fails.
 
-**Same defect, not fixed (out of scope):** `services/app-state.js:1817`, `toggle_mode`'s reminder follow-up calls
-`this.toggle_mode(mode, opts)` from a plain `function` too, so entering Speak Mode through `toggle_mode` for an
-expired communicator or a limited supervisor stops after the reminder. Reported to Traci.
+## The same defect in toggle_mode (Traci approved after an adversarial review, 2026-12-30)
+
+`services/app-state.js:1817`: `toggle_mode`'s reminder follow-up called `this.toggle_mode(mode, opts)` from a plain
+`function`, so Speak Mode never turned on after the reminder for an expired user or a modeling-only supervisor. That
+includes modeling for a communicator (every `set_speak_mode_user(..., keep_as_self=true)` caller: the caseload Model
+button, remote modeling, the dashboard, and this branch's picker landing), where `home_in_speak_mode` has already
+changed the route, so the board showed with Speak Mode off.
+
+Adversarial review (an independent reviewer, then each key claim checked here):
+- `premium-required` cannot be dismissed by Escape or the backdrop (`@uncloseable`); its X and Okay buttons call
+  `modal.close(true)` (`components/premium-required.js:50`), which resolves (`utils/modal.js:396-405`). So every close
+  takes the broken path. CONFIRMED.
+- Intent: upstream (869c59c2f, 2016) called the module's `app_state.toggle_mode` / `app_state.home_in_speak_mode`;
+  the service migration 48a055d55 changed both to `this.` (blame on 1817-1819). The comment above calls it "a
+  closeable notice". CONFIRMED.
+- Re-running is safe: the first pass returns before `current_mode` is persisted; `opts.reminded` prevents a loop;
+  the level logic is idempotent on the re-run. No existing test encodes the broken behaviour.
+- Recorded, not fixed (separate behaviour change): an expired user entering through `home_in_speak_mode` as
+  themselves gets two reminders in a row, because `home_in_speak_mode` does not pass `reminded` on to its
+  `toggle_mode` call (`app-state.js:2029`). It is upstream behaviour (869c59c2f:330, :352). Before this fix the
+  second close left Speak Mode off; now Speak Mode opens.
+
+Fix: the one line becomes an arrow function (no line-count change). Red test: "should enter Speak Mode through
+toggle_mode after the upgrade reminder for an expired user" (does not stub `toggle_mode`); before the fix it fails with
+"Cannot read properties of undefined (reading 'toggle_mode')". app_state module 193 tests, 192 pass, 1 skip; a slice
+of speak, model, premium, caseload, picker, trial bar and home board modules: 837 tests, 0 fail. A full local suite
+was not run because another session's `ember test` was running (contention truncates runs); CI runs it.
 
 ## Local click-test (2026-12-30, branch at 4fb915afb)
 

@@ -3470,8 +3470,8 @@ describe('app_state', function() {
     });
   });
 
-  // Below the baselined lint rows (.eslint-todo is line-anchored), so it sits apart from the other home_in_speak_mode tests.
-  describe('home_in_speak_mode after the upgrade reminder', function() {
+  // Below the baselined lint rows (.eslint-todo is line-anchored), so it sits apart from the other home_in_speak_mode and toggle_mode tests.
+  describe('Speak Mode after the upgrade reminder', function() {
     /* An expired communicator gets the upgrade reminder, then Speak Mode opens once it closes (2026-12-30). The
        follow-up call used a plain function's `this`, which is undefined, so nothing opened: the caseload's Model
        button and a home board picked for a communicator (utils/board_picker_landing.js) both stopped there. */
@@ -3487,6 +3487,27 @@ describe('app_state', function() {
       waitsFor(function() { return app_state._testBoardTransitionKey; });
       runs(function() {
         expect(app_state._testBoardTransitionKey).toEqual('aiden_parker/new-home');
+        expect(opened).toEqual(['premium-required']);
+      });
+    });
+
+    /* The same defect in toggle_mode (2026-12-30): entering Speak Mode as an expired user (or a modeling-only
+       supervisor, also when modeling for a communicator) showed the reminder, then the follow-up used a plain
+       function's `this` and Speak Mode never turned on. Upstream called the module's `app_state` (869c59c2f); the
+       service migration (48a055d55) made it `this`. Not stubbing toggle_mode: the re-run is what is under test. */
+    it("should enter Speak Mode through toggle_mode after the upgrade reminder for an expired user", function() {
+      stubSpeakModeEntry();
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      primeSpeakModeUser({ membership_type: 'free' });
+      expect(app_state.get('currentUser.expired')).toEqual(true);
+      app_state.set('currentBoardState', { key: 'alfalfa', id: '1_1' });
+      stashes.persist('current_mode', 'default');
+      app_state.toggle_mode('speak');
+      expect(opened).toEqual(['premium-required']);
+      waitsFor(function() { return stashes.get('current_mode') == 'speak'; });
+      runs(function() {
+        expect(stashes.get('current_mode')).toEqual('speak');
         expect(opened).toEqual(['premium-required']);
       });
     });
