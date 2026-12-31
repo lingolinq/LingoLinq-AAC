@@ -98,8 +98,8 @@ A second adversarial pass reviewed the two findings and their fixes:
   `btoa` throw is not caught: the dialog closes, no message shows, and the typed words are lost.
 - Fix: `generate_obf` returns `new Blob([JSON.stringify(json)], {type: 'text/plain'})`. A Blob
   encodes strings as UTF-8 (MDN Blob constructor, checked 2026-12-31). `upload_for_processing`
-  re-reads the file and rewraps it to the signed `text/plain` type, and nothing reads the old Blob's
-  shape.
+  re-reads the file as a data URL and rebuilds it with the same bytes and the signed `text/plain`
+  type (checked in Chrome by the review), and nothing reads the old Blob's shape.
 - A server-side Latin-1 conversion was rejected: no native app has shipped, and the native shell
   copies the Ember build at build time.
 - Red test `app/frontend/tests/unit/models/log-generate-obf-test.js`: "café" failed with

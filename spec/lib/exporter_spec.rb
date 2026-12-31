@@ -873,20 +873,22 @@ describe Exporter do
           id: 'session1', type: 'log',
           started: '2026-12-30T10:00:00.000Z', ended: '2026-12-30T10:00:10.000Z',
           events: [
-            {id: 'e1', type: 'button', label: 'hello', spoken: true, timestamp: '2026-12-30T10:00:00.000Z'},
-            {id: 'e2', type: 'button', label: 'world', spoken: true, timestamp: '2026-12-30T10:00:05.000Z'}
+            {id: 'e1', type: 'button', label: 'café', spoken: true, timestamp: '2026-12-30T10:00:00.000Z'},
+            {id: 'e2', type: 'button', label: 'it’s', spoken: true, timestamp: '2026-12-30T10:00:05.000Z'}
           ]
         }]
       }.to_json
       expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
-      expect(SafeHttp).to receive(:get).with(signed, timeout: 10).and_return(double('response', success?: true, code: 200, body: obl))
+      expect(SafeHttp).to receive(:get).with(signed, timeout: 10).and_return(double('response', success?: true, code: 200, body: obl.b)) # raw bytes, as the HTTP client returns them
       expect {
         @res = Exporter.process_log(raw, 'unspecified', u.global_id, u.global_id, d.global_id)
       }.to change(LogSession, :count).by(1)
       log = LogSession.last
       expect(@res).to eq([log.global_id])
       expect(log.user_id).to eq(u.id)
-      expect(log.data['events'].map{|e| e['button']['label'] }).to eq(['hello', 'world'])
+      labels = log.reload.data['events'].map{|e| e['button']['label'] }
+      expect(labels).to eq(['café', 'it’s'])
+      expect(labels.all?(&:valid_encoding?)).to eq(true)
     end
 
     ['unspecified', 'obl', 'lam'].each do |log_type|
