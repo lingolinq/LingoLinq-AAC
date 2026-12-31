@@ -18,6 +18,8 @@ instead of "Usage reports for sam". No new translations are needed.
 - After merging develop on 2026-12-30: existing tests matching "login" (102) and "caseload" (61) pass. Template lint passes on the whole frontend.
 - Sign-in page and the Google account-link step, production build, 19 languages, Playwright's iPhone 15, iPhone SE (320px) and
   Pixel 7 profiles: every hint fits. The longest (Polish, 135px) has 196px on the 320px phone.
+- Sign-in page on an Android 15 emulator (Chrome 124, 412px wide) in German, Russian, French, Polish, Uzbek and English: hints
+  translated and fit; the longest needs 134px of 289px.
 - `i18n.t` escapes the name it inserts, and the attribute escapes it again. That is safe here: `clean_path`
   (`app/models/concerns/processable.rb`) allows only letters, digits, `_` and `-` in a user name.
 
