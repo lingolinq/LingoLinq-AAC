@@ -10,7 +10,7 @@ Each follow-up was challenged first, and run in a real browser on a production b
 |---|---|---|
 | 1 | A finished zip import closes whatever dialog is open. A recording being made, or made and not saved, is lost | Fix |
 | 2 | After a failed upload, choosing the same file (or a corrected one with the same name) does nothing | Fix, only together with 4 |
-| 3 | Moving to another person while a long list loads leaves the first person's recordings on the second person's page. It does not correct itself, the page never names the person, and Edit and Delete act on the wrong person's recordings. The viewer may already see both people | Fix: rare, but small and lasting |
+| 3 | Moving to another person while a long list loads leaves the first person's recordings on the second person's page. It does not correct itself, and the page never names the person. The viewer may already see both people | Fix: rare, but small and lasting |
 | 4 | A connection lost for about 10 to 17 seconds during an import is reported as a failure, though the server may finish it. Trying again then doubles the recordings | Fix |
 | 5 | With two imports running, the first one's end can close the second one's dialog | Dropped: extremely unlikely, only a confusing message |
 
@@ -36,11 +36,17 @@ Each follow-up was challenged first, and run in a real browser on a production b
 - 4: set `trackingImport`. A new "lost contact" message was rejected: ten minutes offline is not worth a new translated
   string.
 
-Seen and left out: "Download All Recordings" on the same page has never had a handler. That is a missing feature.
+Seen and left out, each needing its own work:
+- "Download All Recordings" on the same page has never had a handler. That is a missing feature.
+- Edit and Delete on the same page do nothing: `edit-sound` and `confirm-delete-sound` have no branch in
+  `components/modal-container.hbs`, so their dialogs never show. (The need review said they act on the wrong person's
+  recordings; the code review showed they do nothing.)
+- "Import Session(s)" on the User Logs page does nothing when a file is chosen: `content-grabbers.js` needs
+  `log_controller`, which nothing sets.
 
 ## Result (2026-12-30)
 
-- Before the fixes 8 of the 10 new tests failed; the other 2 guard behaviour that must stay. After: 172 frontend tests
+- Before the fixes 8 of the first 10 new tests failed; the other 2 guard behaviour that must stay. After: 172 frontend tests
   (sound grabber, content grabbers, batch recording, recordings) pass. No existing test was changed.
 - Real browser, production builds before and after, server stubbed:
   - Import finishes while Record Message is open: a recording in progress and an unsaved one were both lost; now both stay.
@@ -50,3 +56,17 @@ Seen and left out: "Download All Recordings" on the same page has never had a ha
   - Connection lost for 30 seconds during an import: "Upload failed"; now waited out and reported as imported. (8 and 14
     seconds recovered before the fix too.)
 - Not run: a real import on dev with a dropped connection.
+
+## Code review (adversary, 2026-12-30, head a8645fb79): ship with changes
+
+The four fixes held against 13 deliberate breaks and a browser run of the old and new builds. Taken:
+- The new page tests waited on timers left by other tests, so they depended on run order. They now wait only on their own
+  loads, in plain QUnit, with one more test (the current list's own error is shown).
+- A finished log import made the same mistake as fix 1 (`models/log.js`) and could close a note being typed. Same root
+  cause, so it is fixed here, with a test. The dialog's name there is `modals/importing-logs`.
+- The false statement about Edit and Delete above.
+
+A refused progress check now takes about 33 seconds to be reported, up from about 12. Accepted. A failed job is still
+reported at the next check.
+
+Final run: 175 frontend tests pass (the set above plus the log import), also in the shuffled orders that failed before.
