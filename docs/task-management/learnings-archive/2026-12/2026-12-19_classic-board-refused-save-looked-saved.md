@@ -26,5 +26,9 @@
 - **A long local run that "freezes" at random tests: check sleep first.** `pmset -g log` showed clamshell sleep at
   the moment the first run froze; later runs only advanced during short maintenance wakes, and a sleeping Mac reads
   as low load. Keep the lid open and use `caffeinate -dims`.
+- **Review a follow-up's need before filing it.** Four follow-ups came out of this PR's reviews; an adversarial
+  check of each found two pre-existing Lows to record, one test for a branch that is dead code (its only setter's
+  caller was removed in July), and one question with nothing to decide. Grep for a guarded branch's setter before
+  asking for a test of it.
 
 See [classic board save failure](../../2026-12-13_classic-board-save-failure.md).

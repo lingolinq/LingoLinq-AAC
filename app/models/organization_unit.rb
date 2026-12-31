@@ -159,6 +159,9 @@ class OrganizationUnit < ApplicationRecord
     org = self.organization
     return false unless user && org
     UserLink.remove(user, self, 'org_unit_communicator')
+    # the room's staff may hold a saved permission answer for the student's copies of room goals
+    # (UserGoal#unit_accessible?), keyed on the goal's updated_at
+    UserGoal.where(user_id: user.id).update_all(updated_at: Time.now)
     assert_list('communicators', user.global_id)
     record_member_removal(user, 'communicator')
     schedule(:assert_supervision, {user_id: user.global_id, remove_communicator: user_name})

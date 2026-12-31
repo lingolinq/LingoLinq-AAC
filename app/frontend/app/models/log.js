@@ -350,7 +350,7 @@ LingoLinq.Log.import = function(file, log_type, user_id) {
     var progress = contentGrabbers.upload_for_processing(file, '/api/v1/logs/import', {type: log_type, user_id: user_id}, progressor);
 
     progress.then(function(logs) {
-      modal.close('importing-logs');
+      if(modal.is_open('modals/importing-logs')) { modal.close(); } // it may be closed, and another dialog open
       resolve(logs);
     }, function(err) { 
       reject(err);

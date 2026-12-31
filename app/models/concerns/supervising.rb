@@ -236,6 +236,7 @@ module Supervising
           org_unit_ids -= [organization_unit_id]
           link = UserLink.generate(user, supervisor, 'supervisor')
           link.data['state']['organization_unit_ids'] = org_unit_ids
+          drop_room_edit(link, supervisor)
           link.save!
           do_unlink = false
         else
@@ -366,6 +367,35 @@ module Supervising
       prior_unit_ids.compact.empty? ? 'direct' : nil
     end
 
+    # Whether edit permission was ever given directly, kept in the link's data beside 'origin':
+    # true once it was, false while only rooms gave it. Absent means unknown: a link that already
+    # had edit before this was recorded, unless rooms alone made it (origin 'room'). nil means
+    # unknown for good (strip_rooms_from_supervision_locked). 'Directly'
+    # is anything but a room: the family, an approved consent, or a start code.
+    def record_direct_edit(link, type, organization_unit_id)
+      if type == 'edit' && !organization_unit_id
+        link.data['direct_edit'] = true
+      elsif !link.data.key?('direct_edit') && (!link.data['state']['edit_permission'] || link.data['origin'] == 'room')
+        link.data['direct_edit'] = false
+      end
+    end
+
+    # Takes edit permission off a link that stays after a room came off it, when only rooms gave
+    # it and none of the rooms still listed does. Unknown keeps it (owner decision: keep rather
+    # than remove what a family may have given). A listed room that no longer exists still counts:
+    # its own cleanup takes it off the link and decides then (a room deleted before that cleanup
+    # existed stays listed, and keeps the edit). The caller saves the link.
+    def drop_room_edit(link, supervisor)
+      state = link.data['state']
+      return unless state['edit_permission']
+      return unless link.data['direct_edit'] == false || (!link.data.key?('direct_edit') && link.data['origin'] == 'room')
+      room_ids = state['organization_unit_ids'].uniq
+      rooms = OrganizationUnit.find_all_by_global_id(room_ids)
+      return if rooms.length < room_ids.length || rooms.any?{|room| room.supervisor?(supervisor, true) }
+      state.delete('edit_permission')
+      schedule_board_cache_refresh(supervisor, true)
+    end
+
     # Takes the rooms of a destroyed organization off a supervision link (Organization.clean_up_destroyed).
     # The link is removed only when it is known to exist because of rooms alone (origin 'room')
     # and no other room still lists it; a direct link, or one of unknown origin, is kept without
@@ -470,7 +500,13 @@ module Supervising
         link.data['state']['organization_unit_ids'] = remaining
         # judged room-made here but kept for other rooms: recorded, so that a later district's
         # deletion (whose membership may postdate the link) still removes it
-        link.data['origin'] = 'room' if room_made && link.data['origin'].nil?
+        if room_made && link.data['origin'].nil?
+          link.data['origin'] = 'room'
+          # judged from dates, which does not show who gave edit: edit it already has is recorded as
+          # unknown (nil), so it is kept. With no edit there is nothing to protect.
+          link.data['direct_edit'] = nil if link.data['state']['edit_permission'] && !link.data.key?('direct_edit')
+        end
+        drop_room_edit(link, supervisor)
         link.save!
       end
       true
@@ -507,6 +543,8 @@ module Supervising
         org_unit_ids += UserLink.links_for(user, true).select{|l| l['type'] == 'supervisor' && l['record_code'] == Webhook.get_record_code(supervisor) }.map{|l| l['state'] && l['state']['organization_unit_ids'] }.compact.flatten
 
         link = UserLink.generate(user, supervisor, 'supervisor')
+        # reads the link as it was, so before the origin and the edit flag are set
+        record_direct_edit(link, type, organization_unit_id)
         link.data['origin'] = supervision_link_origin(link, org_unit_ids, organization_unit_id)
         link.data['state']['edit_permission'] = true if type == 'edit'
         link.data['state']['modeling_only'] = true if type == 'modeling_only'
