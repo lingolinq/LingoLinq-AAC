@@ -172,8 +172,7 @@ export default Controller.extend({
       }
       if(!user_name) { return; }
       action = action + "-" + user_name;
-      unit.set('management_action', action);
-      unit.save().then(function() {
+      unit.save_member_change(action).then(function() {
         unit.set('communicator_user_name', null);
         unit.set('supervisor_user_name', null);
       }, function() {
@@ -181,13 +180,14 @@ export default Controller.extend({
       });
     },
     refresh: function() {
+      if(!persistence.get('online')) { return; } // a reload would replace the activity with an error
       this.get('model').load_data(true);
     },
     delete_unit_user: function(unit, user_type, user_id, decision) {
       if(!decision) {
         var _this = this;
-        modal.open('modals/confirm-org-action', {action: 'remove_unit_user', unit_user_name: user_id}).then(function(res) {
-          if(res.confirmed) {
+        modal.open('modals/confirm-org-action', {action: 'remove_unit_user', unit_user_name: user_id, unit_member_name: unit.member_name(user_type, user_id), unit_name: unit.get('name')}).then(function(res) {
+          if(res && res.confirmed) {
             _this.send('delete_unit_user', unit, user_type, user_id, true);
           }
         });
@@ -195,8 +195,7 @@ export default Controller.extend({
       }
       var unit = this.get('model');
       var action = 'remove_' + user_type + '-' + user_id;
-      unit.set('management_action', action);
-      unit.save().then(function() {
+      unit.save_member_change(action).then(function() {
       }, function() {
         modal.error(i18n.t('error_removing_user', "There was an unexpected error while trying to remove the user"));
       });

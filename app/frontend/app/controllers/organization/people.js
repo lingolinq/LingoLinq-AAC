@@ -3,6 +3,7 @@ import { inject as service } from '@ember/service';
 import { later as runLater } from '@ember/runloop';
 import persistence from '../../utils/persistence';
 import modal from '../../utils/modal';
+import save_once from '../../utils/save_once';
 import i18n from '../../utils/i18n';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
@@ -264,7 +265,6 @@ export default Controller.extend({
         }
       }
       if(!user_name) { return; }
-      model.set('management_action', action + '-' + user_name);
       if(action === 'remove_user' && offboarding) {
         model.set('offboarding_parent_email', offboarding.parent_email || null);
         model.set('offboarding_birth_month', offboarding.birth_month ? parseInt(offboarding.birth_month, 10) : null);
@@ -278,10 +278,10 @@ export default Controller.extend({
         model.set('offboarding_under_13', null);
         model.set('offboarding_under_16', null);
       }
-      if(home_board) {
-        model.set('assignment_action', 'copy_board:' + home_board + ':' + (symbol_library || 'original'));
-      }
-      model.save().then(function() {
+      save_once(model, {
+        management_action: action + '-' + user_name,
+        assignment_action: home_board ? 'copy_board:' + home_board + ':' + (symbol_library || 'original') : null
+      }).then(function() {
         model.set('offboarding_parent_email', null);
         model.set('offboarding_birth_month', null);
         model.set('offboarding_birth_year', null);

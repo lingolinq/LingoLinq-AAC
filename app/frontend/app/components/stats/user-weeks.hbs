@@ -107,7 +107,7 @@
           {{#if this.deletable}}
             <a href="#" {{on "click" (this.ctrlAction "delete_action" user.id)}}>
               <span class='glyphicon glyphicon-remove'></span>
-              <span class='sr-only'>{{t "Remove User" key="remove_user"}}</span>
+              <span class='sr-only'>{{t "Remove %{word}" key="remove_label_chip" word=user.user_name}}</span>
             </a>
           {{/if}}
         </td>

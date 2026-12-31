@@ -4,6 +4,7 @@ import { computed, observer } from '@ember/object';
 import { set as emberSet, get as emberGet } from '@ember/object';
 import Utils from '../utils/misc';
 import modal from '../utils/modal';
+import save_once from '../utils/save_once';
 import i18n from '../utils/i18n';
 import { is_classic } from '../utils/view_style';
 
@@ -187,10 +188,8 @@ export default Controller.extend({
         org.set('org_access', true);
         org.set('premium', true);
         org.save().then(function() {
-          if(user_name) {
-            org.set('management_action', 'add_manager-' + user_name);
-          }
-          org.save().then(function() {
+          var added = user_name ? save_once(org, {management_action: 'add_manager-' + user_name}) : org.save();
+          added.then(function() {
             _this.set('org_org_name', '');
             _this.set('org_user_name', '');
             _this.set('org_jurisdiction', '');
