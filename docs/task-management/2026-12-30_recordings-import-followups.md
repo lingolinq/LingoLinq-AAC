@@ -38,9 +38,10 @@ Each follow-up was challenged first, and run in a real browser on a production b
 
 Seen and left out, each needing its own work:
 - "Download All Recordings" on the same page has never had a handler. That is a missing feature.
-- Edit and Delete on the same page do nothing: `edit-sound` and `confirm-delete-sound` have no branch in
-  `components/modal-container.hbs`, so their dialogs never show. (The need review said they act on the wrong person's
-  recordings; the code review showed they do nothing.)
+- Edit and Delete on the same page show nothing: `edit-sound` and `confirm-delete-sound` have no branch in
+  `components/modal-container.hbs`. The app still counts the dialog as open, and Escape does not clear it, until the
+  person leaves the page. That can keep switch scanning from restarting (from reading, not run). (The need review said they act on the wrong person's
+  recordings; the code review showed they never open.)
 - "Import Session(s)" on the User Logs page does nothing when a file is chosen: `content-grabbers.js` needs
   `log_controller`, which nothing sets.
 
@@ -70,3 +71,14 @@ A refused progress check now takes about 33 seconds to be reported, up from abou
 reported at the next check.
 
 Final run: 175 frontend tests pass (the set above plus the log import), also in the shuffled orders that failed before.
+
+## Second code review (adversary, 2026-12-30, head 3b962df2d): ship with changes, and senior-dev pass: approve with comments
+
+- The log import fix did not save the note on the User Logs page: a manual log makes one log, so that page then opened it,
+  and every route change closes the open dialog (`services/app-state.js:749`). `controllers/user/logs.js` now stays on the
+  page while a dialog is open, refreshes the list and says the import finished, as board import does. The other caller
+  (`Log.manual_log`) does not change page and needed nothing more.
+- Senior-dev points checked: `save_sound_for_page` runs only for the page's own upload, so a failed Record Message cannot
+  clear the file choice.
+
+After this: 189 frontend tests pass (the set above plus the User Logs page), and the browser run that lost the note now keeps it.
