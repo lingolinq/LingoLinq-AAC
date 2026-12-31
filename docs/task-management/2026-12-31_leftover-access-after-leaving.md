@@ -96,11 +96,27 @@ A red-team review of 73ffe5931 found no Critical or High. Each finding was check
 
 | Finding | Outcome |
 |---|---|
-| On an older link with no record of its source, deleting one classroom marked the link room-made, so removing the next classroom took a family's edit away | Fixed: `strip_rooms_from_supervision_locked` records `direct_edit: nil` (unknown for good), which keeps edit |
+| On an older link with no record of its source, deleting one classroom marked the link room-made, so removing the next classroom took a family's edit away | Fixed: `strip_rooms_from_supervision_locked` records `direct_edit: nil` (unknown for good) when the link already has edit, which keeps it |
 | No test failed when the board access refresh was removed from `drop_room_edit` | Test added. It settles the queued jobs first, because a refresh left over from the setup hid the missing one |
 | Staff removed from a classroom and added back as view-only before the queued job runs keep edit | Already there (`organization_unit.rb:362`). Follow-up draft in the PR |
 | Staff who left can still edit the classroom's own goal if they created it | Already there. Follow-up draft in the PR |
 | If this is rolled back and shipped again, an edit grant a family gave in between can be lost | Stated in the PR's rollback line |
 | Dropping edit permission writes no audit record | Follow-up draft in the PR |
 
-After these changes the spec has 22 examples. Removing the board refresh now fails one of them.
+After these changes the spec had 22 examples. Removing the board refresh fails one of them.
+
+## Second PR review (2026-12-31)
+
+A senior-dev pass and a second red-team review read 13e27ee8b. Another reviewer then challenged both the findings and the
+fixes before anything was changed. No Critical or High.
+
+| Finding | Outcome |
+|---|---|
+| The `nil` mark was also written on links with no edit, so edit a classroom gave later never ended | Fixed: written only when the link has edit. Tested in both orders |
+| Leaving the school took the classrooms off first, so ending the free plan was refused as stale and other devices were not told | Fixed: the plan ends first, then the classrooms, then the school link |
+| Older links the running code already marked as classroom-made, from dates, can lose a family's edit when one of several classrooms is left | No code. Count them in production before the release, and act only if there are any |
+| A staff member who leaves by themselves now also removes an older link of unknown source when its last classroom goes. This already happened when the student left or the school removed them | No code. Stated in the PR and included in the same count |
+| Goals staff tied to a classroom before this ships stay open to it | No code. Included in the same count |
+| A classroom deleted before the cleanup existed stays listed and keeps edit | Comment corrected. A production count found none |
+
+The spec now has 25 examples.

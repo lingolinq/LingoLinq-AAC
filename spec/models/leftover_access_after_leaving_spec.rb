@@ -227,10 +227,34 @@ describe 'access left behind when someone leaves a classroom or a school' do
       fresh_room.destroy
       run_jobs
       expect(may?(teacher, 'edit')).to eq(true)
+      # joining one more classroom must not turn unknown into "only classrooms gave it"
+      enroll(teacher_edits: false, classroom: OrganizationUnit.create!(organization: school))
       fresh_room(other_room).remove_communicator(student.user_name)
       run_jobs
       expect(may?(teacher, 'supervise')).to eq(true)
       expect(may?(teacher, 'edit')).to eq(true)
+    end
+
+    # after: nothing is recorded yet when the first classroom goes. before: it is already recorded as
+    # the classroom's, and must stay so.
+    ['after', 'before'].each do |order|
+      it "ends when a classroom gave it #{order} another one was deleted, on a view-only link with no source" do
+        enroll(teacher_edits: false)
+        enroll(teacher_edits: false, classroom: OrganizationUnit.create!(organization: school))
+        link = UserLink.generate(User.find(student.id), teacher, 'supervisor')
+        link.data = link.data.slice('type', 'state')
+        link.save!
+        edit_room = OrganizationUnit.create!(organization: school)
+        enroll(classroom: edit_room) if order == 'before'
+        fresh_room.destroy
+        run_jobs
+        enroll(classroom: edit_room) if order == 'after'
+        expect(may?(teacher, 'edit')).to eq(true)
+        fresh_room(edit_room).remove_communicator(student.user_name)
+        run_jobs
+        expect(may?(teacher, 'supervise')).to eq(true)
+        expect(may?(teacher, 'edit')).to eq(false)
+      end
     end
 
     it "ends on the student's private boards too" do
@@ -271,6 +295,17 @@ describe 'access left behind when someone leaves a classroom or a school' do
       expect(at_once).to eq(false)
       expect(fresh_room.allows?(User.find(teacher.id), 'view')).to eq(false)
       expect(may?(teacher, 'supervise')).to eq(false)
+    end
+
+    it "ends the school's free plan and tells their other devices" do
+      User.where(id: teacher.id).update_all(expires_at: 6.months.ago)
+      enroll
+      staff = User.find(teacher.id)
+      expect(staff.billing_state).to eq(:org_supporter)
+      stamp = staff.sync_stamp
+      staff.process({'supervisor_key' => "remove_supervision-#{school.global_id}"}, {'updater' => staff})
+      expect(User.find(teacher.id).settings['subscription']['subscription_id']).to eq(nil)
+      expect(User.find(teacher.id).sync_stamp).not_to eq(stamp)
     end
 
     it 'can leave again when taking them out of a classroom fails' do

@@ -884,9 +884,6 @@ class Organization < ApplicationRecord
   end
   
   def reject_supervisor(user)
-    # Before the school link goes, and not queued: if a room fails, the staff member is still
-    # listed here and can leave again.
-    OrganizationUnit.remove_as_member(user.global_id, 'supervisor', global_id)
     # If subscription_id == free_auto_adjusted:#{self.global_id} then remove premium status
     if user.billing_state == :org_supporter && (user.settings['subscription'] || {})['subscription_id'] == "free_auto_adjusted:#{self.global_id}"
       user.update_subscription({
@@ -894,6 +891,10 @@ class Organization < ApplicationRecord
         'subscription_id' => "free_auto_adjusted:#{self.global_id}"
       })
     end
+    # Before the school link goes, and not queued: if a room fails, the staff member is still
+    # listed here and can leave again. After the plan ends: leaving a room updates the user's row,
+    # and update_subscription refuses a copy older than the row.
+    OrganizationUnit.remove_as_member(user.global_id, 'supervisor', global_id)
     UserLink.remove(user, self, 'org_supervisor')
     self.schedule(:org_assertions, user.global_id, 'supervisor')
     User.schedule_board_cache_refresh(user, true)

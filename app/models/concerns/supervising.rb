@@ -382,8 +382,9 @@ module Supervising
 
     # Takes edit permission off a link that stays after a room came off it, when only rooms gave
     # it and none of the rooms still listed does. Unknown keeps it (owner decision: keep rather
-    # than remove what a family may have given). A listed room that no longer exists still counts,
-    # because its own cleanup takes it off the link and decides then. The caller saves the link.
+    # than remove what a family may have given). A listed room that no longer exists still counts:
+    # its own cleanup takes it off the link and decides then (a room deleted before that cleanup
+    # existed stays listed, and keeps the edit). The caller saves the link.
     def drop_room_edit(link, supervisor)
       state = link.data['state']
       return unless state['edit_permission']
@@ -501,8 +502,9 @@ module Supervising
         # deletion (whose membership may postdate the link) still removes it
         if room_made && link.data['origin'].nil?
           link.data['origin'] = 'room'
-          # judged from dates, which does not show who gave edit: recorded as unknown (nil), so it is kept
-          link.data['direct_edit'] = nil unless link.data.key?('direct_edit')
+          # judged from dates, which does not show who gave edit: edit it already has is recorded as
+          # unknown (nil), so it is kept. With no edit there is nothing to protect.
+          link.data['direct_edit'] = nil if link.data['state']['edit_permission'] && !link.data.key?('direct_edit')
         end
         drop_room_edit(link, supervisor)
         link.save!
