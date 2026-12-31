@@ -59,12 +59,28 @@ does too. app_state module: 192 tests, 191 pass, 1 skip, 0 fail; with the fix re
 `this.toggle_mode(mode, opts)` from a plain `function` too, so entering Speak Mode through `toggle_mode` for an
 expired communicator or a limited supervisor stops after the reminder. Reported to Traci.
 
+## Local click-test (2026-12-30, branch at 4fb915afb)
+
+A separate local stack, so the other sessions' stacks were not touched: Rails on 5195, a Resque worker, Ember on 8195,
+with `REDIS_NAMESPACE_SUFFIX=-development-pickmodel` (`config/initializers/resque.rb:102-115`; the database number in a
+`REDIS_URL` is ignored by `redis_options`, so a namespace is the only isolation). Two fake accounts made by a runner
+(`pmk-sup-*` supporter, `pmk-comm-*` communicator, `@example.com`, supervisor linked with edit).
+
+Supervisor: Caseload, choose board, All Available Boards, Vocal Flair 112, Copy as Home Board:
+- 0 to 8.1 s overlay, then "Setting up your board... Copying the full board set"; 12.9 s "Great! This is now the
+  user's home board!".
+- 16.0 s, one navigation, to `/pmk-comm-*/board-detail/vocal-flair-112` in Speak Mode with the MODELING badge; the
+  first-visit "Welcome to Speak Mode" tip showed (a new account).
+- The server already had the communicator's home board as their own copy (parent `lingolinq/vocal-flair-112`, 96
+  linked boards) at the moment of landing; the supervisor's own home board stayed null; category grouping stayed off.
+- 404s: the existing-copy lookup at 0.0 s and the new copy's button set at 10.5 s, both seen on staging before as benign.
+
+Not exercised live: the expired-communicator reminder (unit-tested), Basic (unchanged), the trial bar and the
+recommended-board path (unit-tested; same util). Cleanup: both accounts flushed (`boards_left` 0), the three processes
+stopped, the 1002 keys under the namespace removed, local session files and the password file deleted.
+
 ## Open
 
-1. **Live check not run yet.** The local servers belong to another session's worktree (`LingoLinq-AAC-one-menu`)
-   and no Resque workers run. Traci approved starting a separate local stack with a fake account; paused before
-   starting it (Rule #0 item 13, two self-inflicted errors in a row: a substitution that matched two sites, and a
-   test move that cut at the wrong brace; both caught and corrected before any run).
-2. **Lifecycle risk, by reading:** if the user lookup inside `set_speak_mode_user` fails, it shows an error and the
+1. **Lifecycle risk, by reading:** if the user lookup inside `set_speak_mode_user` fails, it shows an error and the
    supervisor stays on the picker. The copy needs a connection and the communicator record is already in the store,
    so this is unlikely.
