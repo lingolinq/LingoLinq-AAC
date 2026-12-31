@@ -324,6 +324,11 @@ export default Component.extend({
   /* The open list takes its name from @ariaLabel, or else from the trigger, so the trigger needs an id. */
   triggerId: computed('selectId', function() {
     return this.get('selectId') || (guidFor(this) + '-trigger');
+  }),
+
+  /* The status region speaks only when a search emptied the list; an empty list with no search shows its message. */
+  showNoMatchStatus: computed('searchString', 'filteredContent.length', function() {
+    return !!this.get('searchString') && !this.get('filteredContent.length');
   })
 });
 import { guidFor } from '@ember/object/internals';
