@@ -108,6 +108,13 @@ A second adversarial pass reviewed the two findings and their fixes:
 - Rollback gap (Low): no worker-side gate. The PR body says this depends on #1645 and is never a
   hotfix candidate for main.
 
+- Server spec feeds the UTF-8 labels as raw bytes, as the HTTP client returns them (9f9bdfeae).
+- At 169620c02: exporter, logs controller and import guard specs 178 examples, 0 failures; Ember
+  `--filter "Unit | Model | log"` 4 of 4; eslint 0 errors.
+- Adversarial pass on the UTF-8 fix: ship. Its one Low (server spec) is closed by 9f9bdfeae.
+- Adversarial pass on the PR before opening: push after wording edits (applied). Senior-dev pass on
+  the final head 093f0ecb9: approve, no findings.
+
 ## Follow-ups (not in this PR)
 
 - Imported OBL events have no `type`, so button stats skip them (`Exporter.process_obl`).
