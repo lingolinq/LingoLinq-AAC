@@ -7,8 +7,8 @@ describe "board jobs that overlap an edit" do
 
   # Nothing rolls back here, so remove only the rows the example added.
   let(:written_tables) do
-    [Board, BoardButtonSound, BoardContent, BoardDownstreamButtonSet, BoardLocale, ButtonSound, JobStash,
-     PaperTrail::Version, RemoteAction, User, UserLink]
+    [Board, BoardButtonSound, BoardContent, BoardDownstreamButtonSet, BoardLocale, ButtonImage,
+     ButtonSound, JobStash, LibraryCache, PaperTrail::Version, RemoteAction, User, UserLink]
   end
 
   before(:each) do
@@ -65,6 +65,18 @@ describe "board jobs that overlap an edit" do
     res
   end
 
+  # Whether another connection would have to wait to save the board.
+  def locked_elsewhere?(id)
+    Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        Board.transaction { Board.lock('FOR UPDATE NOWAIT').find(id) }
+        false
+      rescue ActiveRecord::LockWaitTimeout
+        true
+      end
+    end.value
+  end
+
   def expect_edit_kept
     stored = Board.find(board.id)
     expect(stored.buttons.map { |b| b['label'] }).to eq(['new', 'more'])
@@ -114,14 +126,7 @@ describe "board jobs that overlap an edit" do
   it "holds the row lock until update_setting has saved" do
     locked = nil
     allow(board).to receive(:save_without_post_processing).and_wrap_original do |save|
-      locked = Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          Board.transaction { Board.lock('FOR UPDATE NOWAIT').find(board.id) }
-          false
-        rescue ActiveRecord::LockWaitTimeout
-          true
-        end
-      end.value
+      locked = locked_elsewhere?(board.id)
       save.call
     end
     board.update_setting({'image_ids_hash' => 'abc'}, nil, :save_without_post_processing)
@@ -172,5 +177,109 @@ describe "board jobs that overlap an edit" do
   it "keeps an edit that is saving when the generated sounds are added" do
     during_an_edit(board) { board.add_suggested_sounds!('1' => ['old', '1_1'], '2' => ['more', '1_2']) }
     expect(expect_edit_kept.buttons.map { |b| b['sound_id'] }).to eq([nil, '1_2'])
+  end
+
+  it "keeps the edit when update_privacy sets the privacy level" do
+    during_an_edit(board) { board.update_privacy('unlisted', board.user, []) }
+    stored = expect_edit_kept
+    expect([stored.public, stored.settings['unlisted']]).to eq([true, true])
+  end
+
+  it "keeps the edit when translate_set overlaps it, and translates the current buttons" do
+    during_an_edit(board) do
+      board.translate_set({'old' => 'viejo', 'more' => 'más'},
+        {'source' => 'en', 'dest' => 'es', 'allow_fallbacks' => true, 'user_key' => board.user.global_id})
+    end
+    stored = Board.find(board.id)
+    expect(stored.buttons.map { |b| b['label'] }).to eq(['new', 'más'])
+    expect(stored.settings['locale']).to eq('es')
+  end
+
+  it "keeps word forms changed while translate_set runs, and still clears untranslated ones" do
+    board.settings['buttons'].each { |button| button['inflections'] = {'plural' => 'old'} }
+    board.save
+    job = Board.find(board.id)
+    job.settings
+    edited = Board.find(board.id)
+    edited.settings['buttons'][0]['inflections'] = {'plural' => 'new'}
+    edited.save_without_post_processing
+    job.translate_set({}, {'source' => 'en', 'dest' => 'es', 'allow_fallbacks' => true, 'user_key' => board.user.global_id})
+    expect(Board.find(board.id).buttons.map { |b| b.slice('label', 'inflections') }).to eq([{'label' => 'old', 'inflections' => {'plural' => 'new'}}, {}])
+  end
+
+  it "does not hold the row lock while translate_set reports pictures" do
+    board.update_columns(public: true)
+    locked = nil
+    expect(ButtonImage).to receive(:track_images) { locked = locked_elsewhere?(board.id) }
+    Board.find(board.id).translate_set({'old' => 'viejo'}, {'source' => 'en', 'dest' => 'es', 'user_key' => board.user.global_id})
+    expect(locked).to eq(false)
+  end
+
+  it "goes on to the next linked board when one is deleted during the job" do
+    linked = [Board.create(user: board.user), Board.create(user: board.user)]
+    board.settings['buttons'].each_with_index { |button, idx| button['load_board'] = {'id' => linked[idx].global_id, 'key' => linked[idx].key} }
+    board.save
+    allow(Board).to receive(:find_all_by_path).and_wrap_original do |find, ids|
+      find.call(ids).each(&:settings).tap { Board.where(id: linked[0].id).delete_all if ids.include?(linked[0].global_id) }
+    end
+    Board.find(board.id).update_privacy('unlisted', board.user, [])
+    expect(linked[1].reload.settings['unlisted']).to eq(true)
+  end
+
+  describe "swap_images" do
+    let(:pictures) { ['old', 'more', 'chosen', 'swapped'].map { |label| ButtonImage.create(user: board.user, settings: {'label' => label}).global_id } }
+
+    before(:each) do
+      board.settings['buttons'].each_with_index { |button, idx| button['image_id'] = pictures[idx] }
+      board.save
+      Worker.flush_queues
+    end
+
+    def edit_first_button
+      edited = Board.find(board.id)
+      edited.settings['buttons'][0].merge!('label' => 'new', 'image_id' => pictures[2])
+      edited.save_without_post_processing
+    end
+
+    it "keeps an edit made while pictures are looked up, and swaps only pictures that are still there" do
+      expect(Uploader).to receive(:default_images) do
+        edit_first_button
+        {'old' => {'lingolinq_image_id' => pictures[3]}, 'more' => {'lingolinq_image_id' => pictures[3]}}
+      end
+      Board.find(board.id).swap_images('arasaac', board.user, [])
+      stored = expect_edit_kept
+      expect(stored.buttons.map { |b| b['image_id'] }).to eq([pictures[2], pictures[3]])
+      expect(stored.settings['swapped_library']).to eq('arasaac')
+    end
+
+    it "keeps an edit to the first board made while its linked boards are swapped" do
+      board.settings['swapped_library'] = 'arasaac'
+      child = Board.create(user: board.user)
+      child.settings['buttons'] = [{'id' => 1, 'label' => 'missing', 'image_id' => pictures[1]}]
+      child.save
+      board.settings['buttons'][1]['load_board'] = {'id' => child.global_id, 'key' => child.key}
+      board.save
+      library = 'arasaac'.dup
+      library.instance_variable_set('@skip_swapped', true)
+      expect(Uploader).to receive(:default_images) do
+        edit_first_button
+        {'_missing' => ['missing']}
+      end
+      Board.find(board.id).swap_images(library, board.user, [])
+      expect(expect_edit_kept.settings['swap_incomplete']).to eq(true)
+    end
+  end
+
+  it "keeps an edit to an imported board made before the import finishes" do
+    root = Board.create(user: board.user)
+    during_an_edit(board) { Converters::ApiJsonBundle.finalize_imported_boards([root, board]) }
+    expect(expect_edit_kept.settings['copy_id']).to eq(root.global_id)
+  end
+
+  it "keeps an edit to a board from a board file made before the import finishes" do
+    root = Board.create(user: board.user)
+    allow(Converters::Utils).to receive(:remote_to_boards).and_return([root, board])
+    during_an_edit(board) { Board.import(board.user.global_id, 'https://example.com/boards.obz') }
+    expect(expect_edit_kept.settings['copy_id']).to eq(root.global_id)
   end
 end
