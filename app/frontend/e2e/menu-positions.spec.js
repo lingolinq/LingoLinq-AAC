@@ -64,8 +64,23 @@ async function bottomOf(page, selector) {
 // element follows it closely: no higher than its bottom edge, no more than 60px under it (the org
 // header's own 20px padding plus the 40px the home page's header sits under the dropdown).
 // Reported 2026-11-09: "on small screens, the org page header is pushed way down low" (112-216px).
+//
+// THE MENU IS WHICHEVER ONE IS SHOWN (2026-12-29, approved by Traci). At 640px and narrower, on pages
+// that draw the top menu's dropdown, the account rail's rows move into that dropdown and the rail's
+// own `#acct_rail_nav` is not drawn (components/account-rail.hbs, one menu on phones): on the
+// Organizations page, for one. There the dropdown is the menu the page follows. Where both are drawn
+// (an org page, whose top menu is not the one that takes the rows) the rail sits under the dropdown
+// and is still the one. So: the LOWEST of the two on screen, which is the same thing the check always
+// measured, the page under its menu.
+async function lowestMenuBottom(page) {
+  const menus = page.locator('#acct_rail_nav:visible, .md-pillnav-dropdown--primary:visible');
+  await expect(menus.first()).toBeVisible({ timeout: 30_000 });
+  const bottoms = await menus.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().bottom));
+  return Math.round(Math.max(...bottoms));
+}
+
 async function expectCloseUnderRail(page, selector, label) {
-  const railBottom = await bottomOf(page, '#acct_rail_nav');
+  const railBottom = await lowestMenuBottom(page);
   const gap = (await topOf(page, selector)) - railBottom;
   expect(gap, `${label}: not under the menu dropdown`).toBeGreaterThanOrEqual(0);
   expect(gap, `${label}: close under the menu dropdown`).toBeLessThanOrEqual(60);

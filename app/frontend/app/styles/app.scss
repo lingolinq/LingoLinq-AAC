@@ -47296,8 +47296,7 @@ body.ll-layout-focused .ub-boards-page__layout-toggle {
   .md-pillnav {
     margin-top: 24px !important;
   }
-  /* Not the Basic dashboard's section menu (`.ch-tabselect`, 2026-11-10): its spacing is its own. */
-  .md-pillnav-dropdown:where(:not(.ch-tabselect)) {
+  .md-pillnav-dropdown {
     margin-top: 32px !important;
   }
   .md-card--getting-started .md-card__head--getting-started {
@@ -58286,10 +58285,7 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
     padding: 6px 8px !important;
 
   }
-  /* Not the Basic dashboard's section menu (`.ch-tabselect`, 2026-11-10): at <=550px it is the only
-     way between that page's sections (the tab strip is hidden there), so hiding it here left a
-     375px-wide phone with neither. Excluded in `:where()`, so the rule weighs what it did. */
-  .md-pillnav-dropdown:where(:not(.ch-tabselect)) {
+  .md-pillnav-dropdown {
     display: none !important;
   }
 }
@@ -58330,10 +58326,8 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
      and `--user` is what an ORG manager actually lands on at <=460 (equal specificity
      to --org-menu, later in source). Leaving any at 40% gives one user type a
      narrower pill than the others for no reason.
-     NOT THE BASIC DASHBOARD'S SECTION MENU (`.ch-tabselect`, 2026-11-10, red-team review): it wears
-     this class for its look, but keeps its own 75%-wide, flush placement (_classic-home.scss).
-     Excluded in `:where()`, so this rule weighs what it did for every dropdown it still covers. */
-  .md-pillnav-dropdown:not(.md-pillnav-dropdown--org-menu):where(:not(.ch-tabselect)) {
+  */
+  .md-pillnav-dropdown:not(.md-pillnav-dropdown--org-menu) {
     display: block !important;
     width: 52% !important;
     /* 40px, i.e. the original 20px + 2rem (2026-08-16, requested). 1rem is 10px in this
@@ -58433,9 +58427,76 @@ body.ll-view-basic .new-board-mockup-wrap .md-board-detail-symbol-card--empty {
   border-color: rgba($brand-slate-blue, 0.65) !important;
   box-shadow: 0 2px 12px rgba($brand-slate-blue, 0.32) !important;
 }
+/* TALLER, AND IT SCROLLS (2026-12-19). Was a flat 320px with the list's `overflow: hidden`, which
+   fit the five main options alone. At 640px and narrower the account rows join this list (one
+   menu instead of two, components/account-rail.hbs), up to ~17 rows, so the cap follows the
+   screen and anything past it scrolls inside the menu instead of being cut off. */
 .md-pillnav-dropdown--user[open] .md-pillnav-dropdown__list {
-  max-height: 320px !important;
+  max-height: min(70vh, 640px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
   opacity: 1 !important;
+}
+/* SECTION HEADINGS AND THE DIVIDER (2026-12-19, requested: "a stylized divider and header for each
+   section"). Two sections once the account rows have joined: this nav's own pages, then the
+   account menu. A heading is small capitals in the brand slate so it reads as a label, not an
+   option; it is not a link and takes no hover. The MAIN heading shows only when the account
+   section is present, so the list never carries a lone heading over its only section. */
+.md-pillnav-dropdown__heading {
+  list-style: none;
+  padding: 10px 18px 4px;
+  font-size: 14px; // the AAC text floor (2026-10-01)
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: $brand-slate-blue;
+  cursor: default;
+}
+.md-pillnav-dropdown__heading--main {
+  display: none;
+}
+.md-pillnav-dropdown__list:has(.md-pillnav-dropdown__heading--account) .md-pillnav-dropdown__heading--main {
+  display: block;
+}
+/* The divider: a soft gradient rule with a small brand dot at its centre, drawn on the account
+   heading so it always sits between the two sections. */
+.md-pillnav-dropdown__heading--account {
+  position: relative;
+  margin-top: 10px;
+  padding-top: 20px;
+}
+.md-pillnav-dropdown__heading--account::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba($brand-slate-blue, 0) 0%, rgba($brand-slate-blue, 0.45) 50%, rgba($brand-slate-blue, 0) 100%);
+}
+.md-pillnav-dropdown__heading--account::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #367D8E 0%, #536FAE 100%);
+  box-shadow: 0 0 0 3px #fff;
+}
+.md-pillnav-dropdown__section {
+  list-style: none;
+}
+/* The account rows keep their own look (icon chip, active fill) inside the menu; only the spacing
+   is the menu's, so they line up with the options above. */
+.md-pillnav-dropdown__account-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 12px 8px;
 }
 /* LinkTo renders <a>; keep the option row clean. */
 .md-pillnav-dropdown--user .md-pillnav-dropdown__option {

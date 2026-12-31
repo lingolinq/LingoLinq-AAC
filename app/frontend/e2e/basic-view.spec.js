@@ -189,6 +189,37 @@ test.describe('Basic view', () => {
     });
   }
 
+  // One menu on a phone (2026-12-29): the sections lead the Home Page Menu, no second dropdown.
+  test('at 390px wide the home page has one menu, and its sections switch the tab', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBasic(page);
+    await page.goto('/');
+    const trigger = rail(page).locator('.ch-rail__menu-trigger');
+    await expect(trigger).toBeVisible(SLOW);
+    await expect(page.locator('.ch-tabselect')).toHaveCount(0);
+    await expect(page.locator('.ch-tabs')).toBeHidden();
+    await trigger.click();
+    const boards = rail(page).locator('.ch-rail__sections button.ch-row', { hasText: /^\s*Boards\s*$/ });
+    // The open section is marked, whichever one the account lands on (this one lands on Communicators).
+    const openTab = (await page.locator('.ch-tabs [role="tab"][aria-selected="true"]').textContent()).trim();
+    await expect(rail(page).locator('.ch-rail__sections button.ch-row.is-active')).toHaveText(openTab);
+    await boards.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    // Focus back on the trigger, not dropped to the page, once the chosen button is hidden.
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('.ch-tabs [role="tab"][aria-selected="true"]')).toHaveText(/boards/i, SLOW);
+  });
+
+  test('at 800px wide the home page keeps its tab strip, and the menu has no section rows', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await openBasic(page);
+    await page.goto('/');
+    await expect(page.locator('.ch-tabs')).toBeVisible(SLOW);
+    // Present but not shown: toBeHidden alone would also pass where the rows do not exist at all.
+    await expect(rail(page).locator('.ch-rail__sections')).toHaveCount(1);
+    await expect(rail(page).locator('.ch-rail__sections')).toBeHidden();
+  });
+
   for (const [path, tab] of [['/caseload', /communicators/i], [`/${USER}/boards`, /boards/i], [`/${USER}/extras`, /actions/i]]) {
     test(`${path.replace(USER, 'their')} opens the home page's tab`, async ({ page }) => {
       await openBasic(page);

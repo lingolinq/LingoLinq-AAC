@@ -349,6 +349,128 @@ body.ll-view-basic.ll-layout-focused .md-shell--org-directory .md-main--org {
   display: contents;
 }
 
+// THE HOME PAGE'S SECTIONS AT THE TOP OF ITS MENU (2026-12-29, requested: merge the Basic home
+// page's two phone dropdowns). Only the home page renders `.ch-rail__sections`
+// (dashboard/classic-view.hbs), and it shows only at <=550px, where the tab strip is hidden (the
+// <=550px block below). Headings match the Modern merged menu's (`.md-pillnav-dropdown__heading`,
+// app.scss): small capitals in the brand slate, a label rather than an option. The second heading
+// carries the divider, so it always sits between the sections and the rest of the menu.
+.ch-rail__sections {
+  display: none;
+}
+
+.ch-rail__menu-heading {
+  margin: 0;
+  padding: 6px 4px 4px;
+  font-size: 14px; // the AAC text floor (2026-10-01)
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: $brand-slate-blue;
+}
+
+.ch-rail__menu-heading + .ch-rail__list + .ch-rail__menu-heading {
+  position: relative;
+  margin-top: 14px;
+  padding-top: 14px;
+
+  // A FLAT HAIRLINE, the modern menu separator (2026-12-29, chosen after comparing design systems:
+  // Material, Apple's menus and shadcn/Radix all use a plain 1px line in a soft neutral, no
+  // gradient or depth). Brand slate at 0.4, lined up with the section buttons above it (the
+  // heading spans the same width as their row), with even space above and below. It replaced a
+  // sunken, tapered lens built the same day, and before that a line fading at both ends. The
+  // "MENU" label under it already marks the new section, so the line is only a quiet boundary.
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    // FULL WIDTH of the menu panel, through its 12px padding (`.ch-rail__rows.is-open`): dropdown
+    // menus run their separators edge to edge (iOS menus, shadcn/Radix's menu separator); a
+    // separator lined up with the content is the list and settings-page pattern. Was aligned with
+    // the section buttons; switched on request the same day.
+    left: -12px;
+    right: -12px;
+    height: 1px;
+    background: rgba($brand-slate-blue, 0.4); // 0.25 at first; "a little darker" the same day
+  }
+}
+
+// THE SECTIONS IN ONE ROW (2026-12-29, requested: "is it possible to show those all on one row in
+// the dropdown?"). Side by side, sharing the width, the names centred. Two classes, so this beats
+// the <=900px rule that makes every `.ch-rail__list` a 230px-column grid, and `flex-direction`
+// is restated because the base `.ch-rail__list` rule stacks it as a column. `flex-wrap` is the
+// fallback for a screen too narrow for all four names (Communicators is the long one): the row
+// wraps instead of cutting a name off. 44px tall, the WCAG 2.5.5 target.
+.ch-rail__sections {
+  container-type: inline-size;
+}
+
+.ch-rail__sections .ch-rail__list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ch-rail__sections .ch-rail__item {
+  flex: 1 1 auto;
+}
+
+// GLASS, NOT BLANK (2026-12-29, requested: "they need to have more style to them, a visual
+// dimension to them instead of just blank -> make them glassmorphic"). The plain `.ch-row` white
+// read as flat on the menu's near-white panel. A translucent wash of the identity trigger's two
+// hues (denim to verdigris, as `.ch-rail__menu-trigger` above them), a slate rim, a lit
+// top edge and a soft drop shadow. No gloss: `.ch-rail .ch-row::before` is off in the rail
+// (_focused-view.scss, both layouts). No `backdrop-filter` either (review 2026-12-29): over the
+// menu's near-opaque panel it blurred nothing visible, and it costs GPU time on old devices. The
+// ink stays $la-navy, well over 4.5:1 on a wash this light.
+.ch-rail__sections .ch-row {
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px;
+  text-align: center;
+  // THE EDGE CARRIES THE CONTRAST (2026-12-29, requested: the white rim made an inactive section
+  // "lose its integrity ... so the buttons don't look hidden on the page"). A white rim on the
+  // near-white panel left the pill with no visible boundary. The rim is now brand slate, 0.75px
+  // (requested 2026-12-29: "make the outline slate and slightly thinner"; it was a 1px denim), at
+  // 0.9: 4.31:1 against the panel (rgb(250, 251, 253)). WCAG 1.4.11 asks 3:1 of a control's edge
+  // (0.8 would give 3.51); the extra is for the thinner line, which phones draw as 1.5-2 device
+  // pixels. The glass stays in the wash, the lit inner top edge and the gloss.
+  border: 0.75px solid rgba($brand-slate-blue, 0.9);
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%);
+  box-shadow:
+    0 4px 12px rgba($brand-blue-black, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba($brand-dusty-denim, 0.12);
+  color: $la-navy;
+}
+
+// FOUR SECTIONS THAT DO NOT FIT ONE ROW GO TWO BY TWO, rather than three and one with the last
+// stretched across the panel. Only someone with a caseload has four (Communicators); three fit one
+// row at every phone width. 330px is measured: the four names need about 325px of panel in one row.
+// Where `:has()` or container queries are missing (iOS 15 and older), the row simply wraps.
+@container (max-width: 330px) {
+  .ch-rail__list:has(> .ch-rail__item:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+// "You are here": the open section, a verdigris underline like a selected tab (the strip these
+// sections stand in for), and the bolder weight the account and org rails use for their current
+// page (`.ch-rail--account .ch-row.is-active` further down). Was a 4px left edge while the
+// sections were stacked rows.
+// The open one is the same glass more deeply tinted, so it reads as pressed in, with the underline.
+.ch-rail__sections .ch-row.is-active {
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.30) 0%, rgba($brand-verdigris, 0.26) 100%);
+  box-shadow:
+    inset 0 -3px 0 $brand-verdigris,
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 6px rgba($brand-blue-black, 0.08);
+
+  .ch-row__title { font-weight: 700; }
+}
+
 // =============================================================================
 // RAIL COLLAPSE — icons-only mode
 // =============================================================================
@@ -1473,27 +1595,6 @@ button.ch-row--sync:focus-visible {
 // Tab strip
 // -----------------------------------------------------------------------------
 
-// The <=550px tab dropdown (requested 2026-09-03). Hidden by default and swapped in
-// below; `.ch-tabs` is hidden in the same breakpoint, so exactly one of the two is ever
-// visible.
-// SINCE 2026-11-09 IT IS THE APP'S PILL DROPDOWN, not a native <select> (requested: Basic's
-// "select dropdown is not styled with our modern styles"; components/dashboard/classic-view.hbs).
-// `.md-pillnav-dropdown*` styles the trigger and the list, so this class keeps only what is the
-// Basic dashboard's own: when it shows, and its 75% centred width (requested 2026-09-03). The
-// select-only styling that lived here (appearance, a chevron drawn as a background image, height
-// and padding) went with the select.
-// `margin-inline: auto` and not `align-self: center`: the parent (`.ch-panel`) is a flex COLUMN,
-// where `align-items` runs across the inline axis and is already `stretch`.
-.ch-tabselect {
-  display: none;
-  width: 75%;
-  margin-inline: auto;
-  // The anchor for its absolutely-positioned list (`.md-pillnav-dropdown__list`): the shared rule
-  // that makes a pill dropdown `position: relative` skips `--fit`, which the org tabs anchor on
-  // their own wrapper. Without this the open list landed far below, off screen.
-  position: relative;
-}
-
 // TABS OR DROPDOWN BY FIT (2026-10-02): the org strip (templates/organization.hbs) is wrapped in
 // `.ch-tabs-fit`, which modifiers/fit-or-select.js marks `is-squeezed` while the tabs do not fit
 // -- the rail expanded beside them, a narrow window, a longer language -- instead of at a fixed
@@ -1594,8 +1695,6 @@ button.ch-row--sync:focus-visible {
    sits ABOVE the header, outside both, so wearing that class would have styled nothing. They
    are the same gradient, border, radius, padding and lift, so the two read as one family.
 
-   The select does NOT wear `.ch-tabselect`: that class is `display: none` until 550px, where
-   it stands in for the tab strip, so reusing it would hide this control at every normal width.
    Its own look follows the app's modern-select idiom (`appearance: none` plus an inline-SVG
    chevron), the same one `.md-preferences__form select.form-control` uses -- Bootstrap's native
    select chrome is suppressed rather than inherited. */
@@ -1658,9 +1757,8 @@ button.ch-row--sync:focus-visible {
 }
 /* THE DROPDOWN. A <details> rather than a <select>, because the requirement was an on-brand
    OPEN LIST and a native select's popup belongs to the operating system.
-   Its own classes: `.ch-tabselect` and `.md-pillnav-dropdown` are each `display: none` until
-   550px, where they stand in for a tab strip, so reusing either would have hidden this at every
-   normal width -- the same trap twice over. The trigger keeps the modern-select LOOK
+   Its own classes: `.md-pillnav-dropdown` is `display: none` until 550px, where it stands in
+   for a tab strip, so reusing it would have hidden this at every normal width. The trigger keeps the modern-select LOOK
    (white field, hairline border, inline chevron) so it still reads as a select. */
 .ch-org-dropdown {
   position: relative;
@@ -2065,30 +2163,63 @@ body.ll-view-basic .md-hero--org:not(.md-hero--org-rooms) .md-hero__sub--meta {
   gap: 5px;
 }
 
+// GLASS, AND LESS BUBBLY (2026-12-29, requested: "give these buttons glassmorphism and make them
+// look less bubbly"). Were full pills (`border-radius: 999px`) on a flat white. Now 12px corners
+// and the same glass as the phone menu's section buttons (`.ch-rail__sections .ch-row`): a light
+// denim-to-verdigris wash, a slate rim (0.75px at 0.9, 4.31:1 against a near-white ground), a lit
+// inner top edge, a gloss over the top half and a soft shadow. Focused lays the same wash over its
+// own opaque fills (_focused-view.scss). No `backdrop-filter` (review 2026-12-29): over these fills
+// it blurred nothing visible and costs GPU time on old devices.
+// THE GLOSS SITS BEHIND THE LABEL: the label is a bare text node, and an absolutely placed
+// `::before` paints over in-flow text, lightening the top of the letters. `isolation: isolate`
+// gives the button its own stacking context, so `z-index: -1` puts the gloss above the button's
+// background and below its text.
 .ch-subtab {
   // Same 44px floor as `.ch-tab` above — 6px padding plus a 1px border computed to ~34px.
   // `inline-flex` + centring so the taller box does not leave the label top-aligned.
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid rgba($la-navy, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
+  padding: 6px 14px;
+  border: 0.75px solid rgba($brand-slate-blue, 0.9);
+  border-radius: 12px;
+  isolation: isolate;
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-verdigris, 0.14) 100%), rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 3px 10px rgba($brand-blue-black, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   color: var(--md-muted, $la-navy);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+
+  &::before {
+    @include ch-gloss(0.55);
+    z-index: -1;
+  }
 }
 
-.ch-subtab:hover { background: #fff; color: $la-navy; }
-
-.ch-subtab.is-active {
-  background: linear-gradient(160deg, rgba($brand-dusty-denim, 0.18) 0%, rgba($brand-dusty-denim, 0.10) 100%);
-  border-color: rgba($brand-dusty-denim, 0.45);
+.ch-subtab:hover {
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.24) 0%, rgba($brand-verdigris, 0.18) 100%), #fff;
   color: $la-navy;
+}
+
+// The selected filter is marked by more than a deeper tint (review 2026-12-29: with every button now
+// tinted, tint alone set it apart by about 1.2:1): the sections' verdigris underline and a bolder
+// label, as in the phone menu (`.ch-rail__sections .ch-row.is-active`).
+.ch-subtab.is-active {
+  background: linear-gradient(150deg, rgba($brand-dusty-denim, 0.34) 0%, rgba($brand-verdigris, 0.28) 100%), #fff;
+  border-color: rgba($brand-dusty-denim-aa, 0.72);
+  box-shadow:
+    inset 0 -3px 0 $brand-verdigris,
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba($brand-blue-black, 0.08);
+  color: $la-navy;
+  font-weight: 700;
 }
 
 // -----------------------------------------------------------------------------
@@ -2255,6 +2386,9 @@ button.ch-tile:hover .ch-tile__chip {
 // it for mixed-unit math inside `clamp()` (app/frontend/CLAUDE.md).
 // Measured: 26px from 1650px up, ~22.9px at 1280, ~20.7px at 1024, ~19.7px at 900.
 .ch-tile--big .ch-tile__label { font-size: clamp(18px, calc(0.75rem + 0.85vw), 26px); }
+
+// The Modeling Ideas card's short name ("Modeling") shows only where the <=500px block swaps it in.
+.ch-tile__label-short { display: none; }
 
 .ch-tile--big {
   // The gap between the information panel and the action bar, as ONE token: the CTA's
@@ -4248,13 +4382,15 @@ $ch-comm-tile-basis: 104px;
 // have just above 1024px. Re-adding any one of those four links brings the jump back.
 
 // <=550px: four tabs no longer fit on one row even at the 767px block's reduced padding
-// and font size, so the strip is replaced by the dropdown (requested 2026-09-03). The
-// two are mutually exclusive -- never both, never neither.
+// and font size, so the strip is replaced (requested 2026-09-03), since 2026-12-29 by the
+// sections at the top of the Home Page Menu. The two are mutually exclusive -- never both,
+// never neither.
 @media (max-width: 550px) {
   .ch-tabs { display: none; }
-  /* Two classes: the pill dropdown's own base rule (`.md-pillnav-dropdown { display: none }`,
-     app.scss) is emitted after this file, so one class would lose to it on source order. */
-  .md-pillnav-dropdown.ch-tabselect { display: block; }
+  /* The sections lead the Home Page Menu instead (2026-12-29, `.ch-rail__sections` above). Until
+     then this block showed a second dropdown, components/dashboard/section-menu, removed the same
+     day. */
+  .ch-rail__sections { display: block; }
 
   // The callout collapses to one centred column and wraps, and needs a gap under the icon now
   // that it occupies a row rather than a column.
@@ -5138,38 +5274,59 @@ body.ll-view-basic .md-shell--org:not(.md-shell--org-directory) > .md-workspace 
   .ch-grid--extras { grid-template-columns: minmax(0, 1fr); }
 
   .ch-grid:not(.ch-grid--extras) .ch-tile.ch-tile--big {
-    position: relative;
+    // SHORTER, with icon, name and arrow in ONE row (2026-12-29, requested: "the four main buttons
+    // in basic are large, they don't need to be, make the arrows appear on the same row as the
+    // words"). Until then (2026-11-24) the arrow sat alone in the bottom right corner, absolutely
+    // placed under 34px of padding kept clear for it, and the card kept the compact row's
+    // `clamp(91px, 12vh, 125px)` floor. Now the arrow is the compact row's own last item (the
+    // `ch-compact-row` mixin lays `.ch-tile__info` and `.ch-tile__cta` side by side), and the
+    // height is the content's: 44px chip + paddings, about 80px, well clear of the 44px target.
+    min-height: 0;
 
-    align-items: flex-start;
-
-    // Icon then name in one row (2026-11-24, requested), clear of the arrow below. `min-width: 0` lets a
-    // long name wrap beside the icon.
+    // `min-width: 0` lets a long name wrap beside the icon.
     .ch-tile__info {
       gap: 10px;
-      padding: 8px 0 34px;
+      padding: 8px 0;
     }
     .ch-tile__text { min-width: 0; }
     .ch-tile__label { overflow-wrap: anywhere; }
 
-    // The arrow in the bottom right corner.
-    .ch-tile__cta {
-      position: absolute;
-      right: 14px;
-      bottom: 12px;
-      margin: 0;
-      padding: 0;
-    }
+    // The arrow, at the end of the row.
+    .ch-tile__cta { padding: 0 2px 0 6px; }
 
-    // ~132-160px tracks: a smaller icon, so the longest word fits beside it.
-    @media (max-width: 389px) {
+    // ~132-170px tracks: a smaller icon and a tighter arrow, so the longest name ("Modeling",
+    // 65px at 15px) fits beside both. Was `max-width: 389px` while the arrow sat below the name;
+    // with it beside the name (2026-12-29) a 390px phone came up 7px short and broke the word.
+    @media (max-width: 399px) {
       padding: 8px;
       .ch-tile__info { gap: 8px; }
       .ch-tile__chip { width: 36px; height: 36px; border-radius: 11px; }
       .ch-tile__icon { width: 20px; height: 20px; }
+      .ch-tile__cta { padding: 0 0 0 2px; }
+    }
+
+    // UNDER 360px THERE IS NO ROOM FOR THE ARROW (2026-12-29). At 320px a card is 132px: icon,
+    // name and arrow side by side leave 41px for a name, and even "Speak" needs 44. The arrow is
+    // decoration (`.ch-tile__cta` is a span; the whole card is the button), so it goes and the
+    // name keeps one line.
+    @media (max-width: 359px) {
+      .ch-tile__cta { display: none; }
     }
 
     // An odd tile out (Modeling Ideas is conditional) takes the row.
     &:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+}
+
+// "MODELING" IN PLACE OF "MODELING IDEAS" WHERE IT DOES NOT FIT (2026-12-29, requested: "change
+// Modeling Ideas to Modeling on small devices where it doesn't fit with the arrow";
+// classic-view.hbs carries both names). Measured with the arrow beside the name: "Modeling Ideas"
+// needs 107px at 15px and wraps from 320 up to 535px wide; from 540px it fits. 539px, not the
+// 500px card block above, because the 501-539px two-column cards are just as tight.
+@media (max-width: 539px) {
+  .ch-grid:not(.ch-grid--extras) .ch-tile--big {
+    .ch-tile__label-full { display: none; }
+    .ch-tile__label-short { display: inline; }
   }
 }
 

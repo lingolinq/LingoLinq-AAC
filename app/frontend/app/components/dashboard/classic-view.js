@@ -62,10 +62,20 @@ export default AuthenticatedView.extend({
     var self = this;
     // Bound once, so <BoardIcon @onAction> gets a stable function while the assign mode is on.
     this.set('_basicAssignFromTile', function(board) { return self._basicAssign(board); });
-    /* The <=550px section menu's choice (components/dashboard/section-menu): the same action the tab
-       strip sends. */
+    /* A section chosen from the Home Page Menu at <=550px (`.ch-rail__sections`, classic-view.hbs):
+       the same action the tab strip sends. */
     this.selectSection = function(id) {
       self.send('set_index_nav', id);
+      /* FOCUS BACK ON THE MENU'S TRIGGER (review 2026-12-29). ClassicRailDropdown closes on the
+         choice, which hides the chosen button, so focus would fall to <body> and a keyboard or
+         switch user would start again from the top of the page. The section menu this replaced
+         (components/dashboard/section-menu, removed 2026-12-29) did the same. A section is a choice
+         on this page, unlike the rail's other rows, which navigate away. Only while the trigger is
+         shown (900px and below), which is where the sections are. */
+      var trigger = document.querySelector('.ch-page .ch-rail__menu-trigger');
+      if (trigger && trigger.offsetParent && typeof trigger.focus === 'function') {
+        try { trigger.focus(); } catch (e) { /* not focusable */ }
+      }
     };
     this.ctrlAction = function(actionName) {
       var bound = Array.prototype.slice.call(arguments, 1);
@@ -611,7 +621,7 @@ export default AuthenticatedView.extend({
      open communicators section with a drawn tab"): Basic's landing for the Caseload is this tab,
      so anyone who can be sent here must be able to see it. Modeling-only accounts keep their
      earlier exclusion from the strip (the {{#unless}} around it in the template). */
-  /* THE <=550px SECTION MENU'S OPTIONS (components/dashboard/section-menu): the tab strip's sections,
+  /* THE SECTIONS THE HOME PAGE MENU LEADS WITH AT <=550px (`.ch-rail__sections`): the tab strip's sections,
      by the strip's own rules (utils/basic_dashboard_sections.js, which states them and is tested). */
   sectionMenuItems: computed('app_state.currentUser.modeling_only', 'showCommunicatorsTab', 'pending_updates.count', function() {
     return basicDashboardSections({

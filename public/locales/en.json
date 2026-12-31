@@ -2004,6 +2004,7 @@
   "adding_supervisor_failed_explanation": "The user name provided was not valid, or can't be added to this account.",
   "added_to_sidebar": "Added to the user's sidebar!",
   "main_navigation": "Main navigation",
+  "main_menu": "Main menu",
   "board_share_approved": "Board share successfully approved",
   "board_share_rejected": "Board share successfully rejected",
   "eval_for": "Eval for ",
