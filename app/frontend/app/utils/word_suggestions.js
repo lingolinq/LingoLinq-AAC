@@ -238,10 +238,13 @@ var word_suggestions = EmberObject.extend({
      5.9 MB, and waiting left people with no suggestions at all, AI ones included, for as long as it took.
      Until it arrives, lookups answer from the phrases above, the spelling words, the person's boards and AI. */
   load: function() {
-    if(this.ngrams) { return RSVP.resolve(); }
+    if(this.ngrams) {
+      word_suggestions.retry_spelling_words();
+      return RSVP.resolve();
+    }
     return RSVP.all([
       this.load_ngrams(),
-      word_suggestions.load_spelling_words()
+      word_suggestions.spelling_words_within_limit()
     ]).then(function() { return true; });
   },
 
@@ -250,7 +253,8 @@ var word_suggestions = EmberObject.extend({
   ngrams_timeout_ms: 3 * 60 * 1000,
 
   // After a failed download, a lookup at least this much later tries again. The tries are limited so that a
-  // connection that keeps failing does not keep downloading the same file.
+  // connection that keeps failing does not keep downloading the same file. Failures while offline do not count,
+  // and a lookup made offline starts the count again: the next connection may be a better one.
   ngrams_retry_ms: 5 * 60 * 1000,
   ngrams_max_tries: 3,
 
@@ -259,6 +263,10 @@ var word_suggestions = EmberObject.extend({
   load_ngrams: function() {
     var _this = this;
     if(this._ngrams_check) { return this._ngrams_check; }
+    if(word_suggestions.is_offline()) {
+      this._ngrams_failures = 0;
+      this._ngrams_retry_at = 0;
+    }
     var given_up = (this._ngrams_failures || 0) >= this.ngrams_max_tries;
     if(given_up || Date.now() < (this._ngrams_retry_at || 0)) {
       return RSVP.resolve();
@@ -272,6 +280,11 @@ var word_suggestions = EmberObject.extend({
       if(!res || !res.suggestions) { return RSVP.reject({error: 'no word list stored'}); }
       _this.use_ngrams(res.suggestions);
     }).then(null, function() {
+      var bundled = capabilities.installed_app && !_this.local_failed; // may be there with no connection
+      if(word_suggestions.is_offline() && !bundled) {
+        _this._ngrams_check = null; // the next lookup looks again
+        return;
+      }
       _this.download_ngrams(store_key); // not returned: nothing waits for the download
     });
     return this._ngrams_check;
@@ -280,53 +293,20 @@ var word_suggestions = EmberObject.extend({
   // One download in the background, kept on the device when it succeeds.
   download_ngrams: function(store_key) {
     var _this = this;
-    return this.request_ngrams().then(function(list) {
+    var asked_by = word_suggestions.get_app_state();
+    return word_suggestions.request_ngrams().then(function(list) {
       _this.use_ngrams(list);
       var persistenceService = word_suggestions.get_persistence();
       if(persistenceService && typeof persistenceService.store === 'function') {
         persistenceService.store('settings', {suggestions: _this.ngrams}, store_key);
       }
+      word_suggestions.fill_empty_buttons(asked_by);
     }).then(null, function() {
+      _this._ngrams_check = null; // lets a later lookup try again
+      if(word_suggestions.is_offline()) { return; }
       _this._ngrams_failures = (_this._ngrams_failures || 0) + 1;
       _this._ngrams_retry_at = Date.now() + _this.ngrams_retry_ms;
-      _this._ngrams_check = null; // lets a later lookup try again
     });
-  },
-
-  // Resolves with the list: {'': [[word, score], ...], 'good': [[word, score], ...], ...}
-  request_ngrams: function() {
-    var _this = this;
-    var get_json = function(url) {
-      return $.ajax({
-        url: url,
-        type: 'GET',
-        dataType: 'json',
-        timeout: _this.ngrams_timeout_ms,
-        // Marked as the last attempt, so the $.ajax wrapper does not repeat it (it repeats a GET twice).
-        // ngrams_retry_ms spaces out the tries instead.
-        attempt: 3
-      });
-    };
-
-    var file = 'ngrams.arpa.trimmed.' + this.pieces + '.json';
-    var get_remote = function() {
-      // On a developer's machine, use the small file in public/ (the full one may not allow this address).
-      var origin = (typeof window !== 'undefined' && window.location && window.location.origin) || '';
-      if(/localhost|127\.0\.0\.1/.test(origin)) {
-        return get_json('/language/' + file).then(function(res) { return res.suggestions; });
-      }
-      var bucket = config.staticS3Bucket || 'lingolinq-prod-static';
-      return get_json('https://' + bucket + '.s3.amazonaws.com/language/' + file);
-    };
-
-    // An installed app may come with its own copy of the list.
-    if(capabilities.installed_app && !this.local_failed) {
-      return get_json('ngrams.arpa.json').then(null, function() {
-        _this.local_failed = true;
-        return get_remote();
-      });
-    }
-    return get_remote();
   },
 
   // Puts the list to use for the lookups that follow.
@@ -343,6 +323,26 @@ var word_suggestions = EmberObject.extend({
     // lookup run again rather than repeat that answer.
     this.last_scope_key = null;
     word_suggestions._build_spelling_word_index();
+  },
+
+  // True only when the device is known to have no connection. A connection too slow to use still counts as
+  // one, so a download that fails on it counts as a try.
+  is_offline: function() {
+    var service = word_suggestions.get_persistence();
+    return !!(service && typeof service.get === 'function' && service.get('online') === false);
+  },
+
+  /* The list has just arrived. When none of the board's suggestion buttons has a word they look again, as
+     nothing else would do it until the sentence changes. Words already on screen stay where they are. */
+  fill_empty_buttons: function(appState) {
+    if(!appState || owner_gone(appState)) { return; } // nobody left to show them to
+    if(typeof appState.resolve_board_from_controller !== 'function') { return; }
+    var board = appState.resolve_board_from_controller();
+    if(!board || typeof board.get !== 'function') { return; }
+    if(Object.keys(board.get('suggestion_lookups') || {}).length) { return; }
+    // refresh_suggestions skips a sentence it has already looked up, so forget which one that was
+    appState.set('suggestion_id', null);
+    appState.refresh_suggestions();
   },
 
   // The language a lookup answers in. Only English uses the word list.
@@ -988,21 +988,21 @@ word_suggestions._is_spelling_label = function(label) {
 
 word_suggestions.load_spelling_words = function() {
   var _this = word_suggestions;
-  if(_this._spelling_words_request) { // sent once: lookups made at the same time share it
-    return _this._spelling_words_request;
-  }
+  if(_this._spelling_words_request) { return _this._spelling_words_request; } // one request, shared
+  if(Date.now() < (_this._spelling_words_retry_at || 0)) { return RSVP.resolve(); }
   _this._spelling_words_request = $.ajax({
     url: '/language/spelling_core_words.json',
     type: 'GET',
     dataType: 'json'
   }).then(function(data) {
     _this.spelling_words = (data && data.words) || [];
+    _this._spelling_words_retry_at = null;
+    _this.last_scope_key = null; // as in use_ngrams: the last answer may have been given without them
     _this._build_spelling_word_index();
   }, function() {
-    _this.spelling_words = [];
-    _this._build_spelling_word_index();
+    _this._spelling_words_request = null; // a failure is not kept: a later lookup asks again
+    _this._spelling_words_retry_at = Date.now() + _this.spelling_words_retry_ms;
   });
-
   return _this._spelling_words_request;
 };
 
@@ -1821,6 +1821,62 @@ var read_learned_words = function(store) {
 var write_learned_words = function(store, value) {
   var key = learned_words_key(store);
   if(key) { localStorage.setItem(key, value); }
+};
+// Resolves with the list: {'': [[word, score], ...], 'good': [[word, score], ...], ...}
+word_suggestions.request_ngrams = function() {
+  var _this = word_suggestions;
+  var get_json = function(url) {
+    return $.ajax({
+      url: url,
+      type: 'GET',
+      dataType: 'json',
+      timeout: _this.ngrams_timeout_ms,
+      // Marked as the last attempt, so the $.ajax wrapper does not repeat it (it repeats a GET twice).
+      // ngrams_retry_ms spaces out the tries instead.
+      attempt: 3
+    });
+  };
+
+  var file = 'ngrams.arpa.trimmed.' + _this.pieces + '.json';
+  var get_remote = function() {
+    // On a developer's machine, use the small file in public/ (the full one may not allow this address).
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) || '';
+    if(/localhost|127\.0\.0\.1/.test(origin)) {
+      return get_json('/language/' + file).then(function(res) { return res.suggestions; });
+    }
+    var bucket = config.staticS3Bucket || 'lingolinq-prod-static';
+    return get_json('https://' + bucket + '.s3.amazonaws.com/language/' + file);
+  };
+
+  // An installed app may come with its own copy of the list.
+  if(capabilities.installed_app && !_this.local_failed) {
+    return get_json('ngrams.arpa.json').then(null, function() {
+      _this.local_failed = true;
+      return get_remote();
+    });
+  }
+  return get_remote();
+};
+
+// The spelling words are 10 KB. A lookup waits this long for them, counted from when they were asked for, and
+// then answers without them.
+word_suggestions.spelling_words_wait_ms = 300;
+word_suggestions.spelling_words_retry_ms = 30 * 1000;
+word_suggestions.spelling_words_within_limit = function() {
+  var _this = word_suggestions;
+  var request = _this.load_spelling_words();
+  if(_this._spelling_words_waited_for !== request) {
+    _this._spelling_words_waited_for = request;
+    _this._spelling_words_wait = new RSVP.Promise(function(resolve) {
+      var timer = setTimeout(resolve, _this.spelling_words_wait_ms);
+      request.then(function() { clearTimeout(timer); resolve(); });
+    });
+  }
+  return _this._spelling_words_wait;
+};
+// Once the word list is in use nothing waits for the spelling words, but a failed request is still made again.
+word_suggestions.retry_spelling_words = function() {
+  if(word_suggestions._spelling_words_retry_at) { word_suggestions.load_spelling_words(); }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { owner_gone } from './live_service';

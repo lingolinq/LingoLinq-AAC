@@ -5,6 +5,9 @@
 - When a large file only improves an answer, answer without it and let it arrive in the background. When it arrives, drop any
   remembered answer that was made without it (`last_scope_key` in `utils/word_suggestions.js`).
 - Do not store the empty result of a failed download as if it were the data: nothing asks again until a reload.
+- A limit on tries must not count failures made while offline, or reconnecting does not bring the feature back.
+- Clearing a button's label is not clearing the button. Suggestion buttons say what is in the board's `suggestion_lookups`, so
+  a lookup with fewer words than buttons must remove the rest there too.
 - To test a slow connection, use Chrome's network throttling (`Network.emulateNetworkConditions`). Playwright's `route` turns
   off the browser cache, so an interrupted download cannot resume and fails more often than it would for a person.
 

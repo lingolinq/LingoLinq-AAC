@@ -19,11 +19,19 @@ cache and makes the failure more likely. The comparison below does not use it.
 
 ## Fix
 
-- A lookup waits only for the spelling words (10 KB) and a look on the device. It answers from phrases, spelling words, the
+- A lookup waits only for a look on the device and, for 0.3 s at most, the spelling words (10 KB). It answers from phrases, spelling words, the
   person's boards and AI until the list arrives.
 - The list downloads in the background: one attempt of up to 3 minutes. After a failure, a lookup at least 5 minutes later
-  tries again, 3 tries at most per page load. That is no more downloads than before.
-- When the list arrives it is stored and used from the next lookup. The words on screen do not change by themselves.
+  tries again, 3 tries at most per page load. That is no more requests than before, but they can run longer: 9 minutes in
+  all, against 48 s.
+- While the app knows it is offline it does not ask for the list, and failures do not count. A lookup made offline starts
+  the count again, so reconnecting is enough; no reload is needed.
+- Spelling words that failed to load are asked for again after 30 s. Before, the failure was kept as an empty list until
+  reload, and a stalled request could hold every English lookup for up to 48 s.
+- When the list arrives it is stored and used from the next lookup. If none of the board's suggestion buttons has a word they
+  are filled then; words already on screen do not change by themselves.
+- A suggestion button that gets no word forgets its last one (`utils/suggestion_buttons.js`). Its label went blank but
+  pressing it still said the earlier word. Rare before; with the list missing most lookups find few words.
 - Lookups in other languages neither wait for the list nor download it. A board set to show suggestions still starts the
   download when it opens, whatever its language (`utils/edit_manager.js`), as before.
 - The closest-spelling step is skipped when no word is being typed. `models/board.js` passes null then, and with no list the
@@ -40,8 +48,10 @@ cache and makes the failure more likely. The comparison below does not use it.
 
 ## Checked
 
-- `tests/unit/utils/word-suggestions-slow-list-test.js`: 7 tests. Against the old code, 5 of the first 6 failed; the
-  sixth (a list already on the device) passes on both. The seventh (no word in progress) failed until its fix was added.
+- `tests/unit/utils/word-suggestions-slow-list-test.js`: 15 tests. Of the first 7, 5 failed on the old code, one (no word in
+  progress) failed until its fix was added, and one (a list already on the device) passes on both. Of the 8 added after the
+  second review, 6 failed until their fix was added; the other 2 guard behaviour that must not change.
+- `tests/unit/models/board-suggestion-buttons-test.js`: 3 tests. All fail with `forget_suggestions` turned off.
 - Old and new builds side by side in Chromium at 110 KB/s, real S3 file, no request interception:
 
 | | Old | New |
@@ -55,6 +65,6 @@ cache and makes the failure more likely. The comparison below does not use it.
 - **Installed apps never get the list.** Their address contains `localhost`, which the code takes for a developer's machine;
   the packaged app does not include the file, and S3 does not allow their addresses. They now get answers without waiting for
   it. To give them the list, package it with the apps. Read in code and response headers, not checked on a device.
-- **With an empty sentence** there are no suggestions until the first lookup after the list arrives. A board's suggestion
-  buttons therefore start blank on a first visit and fill at the next word; before, they filled when the list landed.
+- **The suggestion bar** does not look again when the list arrives; it uses the list from the next tap or letter.
+- The S3 address has no unit test, because tests run on `localhost`. The browser comparison above covers it.
 - Compressing the file on S3 would cut it to about 2.1 MB. That changes production storage.

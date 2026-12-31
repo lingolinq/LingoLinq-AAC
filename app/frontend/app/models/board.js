@@ -1551,7 +1551,7 @@ LingoLinq.Board = BaseModel.extend({
           seen.add(item);
           return true;
         });
-        (result || []).forEach(function(sugg, idx) {
+        forget_suggestions(_this, suggested_buttons.slice(result.length)); result.forEach(function(sugg, idx) {
           if(suggested_buttons[idx]) {
             var suggestion_button = suggested_buttons[idx];
             if(sugg.word && (_this.appState.get('capitalizing') || _this.appState.get('shift') || _this.appState.get('caps_lock'))) {
@@ -1571,7 +1571,7 @@ LingoLinq.Board = BaseModel.extend({
             };
           }
         });
-      }, function() { });
+      }, function() { forget_suggestions(_this, suggested_buttons); });
     }, function() { });
   },
   _sync_ordered_button_suggestion: function(button, suggestion) {
@@ -2227,3 +2227,4 @@ export default LingoLinq.Board;
 // Imported last so the .eslint-todo rows above keep their lines.
 import { like_message } from '../utils/like_limit';
 import boardDetailCache from '../utils/board_detail_cache'; // last, so the .eslint-todo rows above keep their lines
+import { forget_suggestions } from '../utils/suggestion_buttons'; // last, for the same reason
