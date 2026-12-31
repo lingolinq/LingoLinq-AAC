@@ -4402,6 +4402,83 @@ describe Organization, :type => :model do
         expect(u.settings['preferences']['preferred_symbols']).to eq('twemoji')
       end
 
+      # A sponsored premium-symbols code at an organization with no extras left: add_user (or
+      # add_supervisor) takes the seat, then add_extras_to_user raises "no extras available"
+      # (total_extras defaults to 0). The rest of the code's setup used to be skipped: its usage
+      # counter, supervisors, role and locale (docs/task-management/2026-12-30_start-code-partial-apply.md).
+      # RED before the fix.
+      describe "when the code's premium symbols cannot be granted" do
+        it "still applies the rest of a communicator code" do
+          o = Organization.create
+          o.settings['total_licenses'] = 2
+          o.settings['total_extras'] = 0
+          o.save
+          s = User.create
+          code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true,
+            'locale' => 'es', 'supervisors' => [s.global_id], 'limit' => 1})
+          u = User.create
+          u.settings['pending'] = true
+          u.save
+          res = nil
+          expect { res = Organization.parse_activation_code(code, u) }.not_to raise_error
+          expect(res).to be_a(Hash)
+          expect(res[:disabled]).to eq(false)
+          o.reload
+          expect(o.user?(u)).to eq(true)
+          expect(o.sponsored_user?(u)).to eq(true)
+          u = User.find(u.id)
+          # What add_user wrote through its own copy of the user (update_subscription_organization)
+          # survives the later save of this one.
+          expect(u.settings['subscription']['added_org_id']).to eq(o.global_id)
+          expect(u.settings['pending']).to eq(false)
+          expect(u.settings['preferences']['role']).to eq('communicator')
+          expect(u.settings['preferences']['locale']).to eq('es')
+          expect(u.supervisor_user_ids).to eq([s.global_id])
+          expect((u.settings['activations'] || []).length).to eq(1)
+          # The usage counter is saved, so a code limited to one use is now used up.
+          expect(Organization.parse_activation_code(code)[:disabled]).to eq(true)
+        end
+
+        it "still applies the rest of a supporter code" do
+          o = Organization.create
+          o.settings['total_supervisor_licenses'] = 2
+          o.settings['total_extras'] = 0
+          o.save
+          code = Organization.activation_code(o, {'user_type' => 'supporter', 'premium' => true, 'premium_symbols' => true,
+            'locale' => 'fr', 'limit' => 1})
+          u = User.create
+          res = nil
+          expect { res = Organization.parse_activation_code(code, u) }.not_to raise_error
+          expect(res).to be_a(Hash)
+          o.reload
+          expect(o.supervisor?(u)).to eq(true)
+          u = User.find(u.id)
+          expect(u.settings['possibly_premium_supporter']).to eq(true)
+          expect(u.settings['preferences']['role']).to eq('supporter')
+          expect(u.settings['preferences']['locale']).to eq('fr')
+          expect(Organization.parse_activation_code(code)[:disabled]).to eq(true)
+        end
+
+        # Add Start Code after signup goes through supervisor_key 'start-<code>'
+        # (User#apply_supervisor_key, SupervisorKeyProcessor#process_start), which swallowed the
+        # raise and then saved the stale record over the attach settings.
+        it "still applies the rest of a code entered with Add Start Code" do
+          o = Organization.create
+          o.settings['total_licenses'] = 2
+          o.settings['total_extras'] = 0
+          o.save
+          code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true,
+            'locale' => 'es', 'limit' => 1})
+          u = User.create
+          u.process({'supervisor_key' => "start-#{code}"})
+          expect(o.reload.user?(u)).to eq(true)
+          u = User.find(u.id)
+          expect(u.settings['subscription']['added_org_id']).to eq(o.global_id)
+          expect(u.settings['preferences']['locale']).to eq('es')
+          expect(Organization.parse_activation_code(code)[:disabled]).to eq(true)
+        end
+      end
+
       it "should set beta_program_access from org default when activating a start code" do
         o = Organization.create
         code = Organization.activation_code(o, {})
