@@ -37,3 +37,15 @@ Each follow-up was challenged first, and run in a real browser on a production b
   string.
 
 Seen and left out: "Download All Recordings" on the same page has never had a handler. That is a missing feature.
+
+## Result (2026-12-30)
+
+- Before the fixes 8 of the 10 new tests failed; the other 2 guard behaviour that must stay. After: 172 frontend tests
+  (sound grabber, content grabbers, batch recording, recordings) pass. No existing test was changed.
+- Real browser, production builds before and after, server stubbed:
+  - Import finishes while Record Message is open: a recording in progress and an unsaved one were both lost; now both stay.
+    The import's own dialog still closes.
+  - Same zip chosen again after a failure: nothing happened; now it uploads.
+  - Ann's 300 recordings still loading when Ben's page opens: Ben's page ended with Ann's 300; now it only shows Ben's.
+  - Connection lost for 14 and 30 seconds during an import: reported as failed; now waited out and reported as imported.
+- Not run: a real import on dev with a dropped connection.
