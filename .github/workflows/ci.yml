@@ -164,15 +164,20 @@ jobs:
         run: |
           bundle exec rails db:create db:schema:load
 
+      # The four guard steps below run once per CI run: in shard 1 of a sharded run and in the full run. They read
+      # the checkout, not the database, so the other shards would only repeat them. The `rspec` gate requires every
+      # shard, so a failing guard still fails it. Pinned by scripts/tests/ci-rspec-gate-test.sh.
       # Parse-check the guard BEFORE trusting its verdict. The guard had no `set -e`,
       # so a single broken line (a comment banner that lost its '#') printed to stderr,
       # ran on to the OK block, and exited 0 -- observed live during review. The guard
       # now traps ERR and fails closed, and this step is the belt to that braces: a
       # syntax error is caught before the control is asked for an answer at all.
       - name: Parse-check the AI endpoint guard and its test harness
+        if: ${{ matrix.shard == 'full' || matrix.shard == 1 }}
         run: bash -n scripts/ai-endpoint-guard.sh && bash -n scripts/tests/ai-endpoint-guard-test.sh
 
       - name: AI endpoint guard (runtime AI must route via AWS Bedrock, not api.anthropic.com)
+        if: ${{ matrix.shard == 'full' || matrix.shard == 1 }}
         run: bash scripts/ai-endpoint-guard.sh
 
       # The guard above scans a scope DISCOVERED from the whole repo (minus stated
@@ -182,6 +187,7 @@ jobs:
       # fixtures assert every rule fires, and that reviewer-only scripts, specs and
       # prose comments do not false-positive. Bash-only, offline, no credentials.
       - name: Verify the AI endpoint guard actually fires
+        if: ${{ matrix.shard == 'full' || matrix.shard == 1 }}
         run: scripts/tests/ai-endpoint-guard-test.sh
 
       # The two agent PreToolUse guards (.claude/hooks/audit-readonly-guard.sh for the
@@ -192,6 +198,7 @@ jobs:
       # Every case is a command string fed through the hook's real stdin contract; the
       # harness executes nothing. Ruby is needed (the hooks are Ruby), hence this job.
       - name: Verify the agent PreToolUse guards actually fire
+        if: ${{ matrix.shard == 'full' || matrix.shard == 1 }}
         run: scripts/tests/agent-hook-guards-test.sh
 
       - name: Run RSpec
@@ -384,17 +391,18 @@ jobs:
         run: npx ember build --environment=test --output-path=dist-test
 
   # ---------------------------------------------------------------------------------------
-  # THE EMBER SUITE, as two parallel shards, required through the `build-and-test` gate job.
+  # THE EMBER SUITE, as three parallel shards, required through the `build-and-test` gate job.
   # lint-and-build runs the lint gates and the Ember build only; these jobs run every test. Promoted from shadow mode
   # in #1118 after five consecutive runs on one commit in which both shards passed (each well under
   # 20 minutes), ember-shard-coverage passed and the shards matched the full serial run.
-  # OPT-IN POOL: `pool` runs the modules listed in app/frontend/tests/parallel-pool.js (each
+  # (Two shards then; the pool was split in two on 2026-12-31.)
+  # OPT-IN POOL: `pool-a` and `pool-b` run the modules listed in app/frontend/tests/parallel-pool.js (each
   # proven to pass without the rest of the suite before it); `main` runs everything else in the
   # original order, including every new module. tests/helpers/parallel-pool-filter.js turns
-  # ?pool=include|exclude into exact, complementary QUnit filters (not `--filter`: ember-cli
+  # ?pool=a|b|exclude into exact, complementary QUnit filters (not `--filter`: ember-cli
   # lowercases it and the full list overflows the URL).
-  # Reproduce a shard locally: npx ember test --query "pool=include&timingStrict=1" (or
-  # pool=exclude). The shards run timing-strict (tests/helpers/fetch-probe.js timingStrict), so
+  # Reproduce a shard locally: npx ember test --query "pool=a&timingStrict=1" (or
+  # pool=b, pool=exclude). The shards run timing-strict (tests/helpers/fetch-probe.js timingStrict), so
   # without timingStrict=1 a [queued-fetch] or [late-read] failure is only logged.
   # ---------------------------------------------------------------------------------------
   ember-shard-scope:
@@ -486,8 +494,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: pool
-            query: pool=include&timingStrict=1
+          - shard: pool-a
+            query: pool=a&timingStrict=1
+          - shard: pool-b
+            query: pool=b&timingStrict=1
           - shard: main
             query: pool=exclude&timingStrict=1
     steps:
@@ -583,10 +593,10 @@ jobs:
           fi
           exit "$status"
 
-  # What the shards can prove WITHOUT a full run: each ran exactly what it selected, both saw the
+  # What the shards can prove WITHOUT a full run: each ran exactly what it selected, all saw the
   # same registered total, their selections add up to it, and no test ran in more than one shard.
   # Required through the build-and-test gate, because no job runs the whole suite any more (a shard
-  # only checks itself, so two shards mis-wired to the same half each pass). It runs unless the scope
+  # only checks itself, so two shards mis-wired to the same part each pass). It runs unless the scope
   # job SAID to skip: a failed scope job leaves the output empty, so the shards and this job still
   # run (fail toward running), and the gate passes only if they pass.
   # The shards stay timing-strict: a timing finding from an earlier test can fail an
@@ -615,7 +625,7 @@ jobs:
           # filter=latest: each job's most recent attempt, so after "Re-run failed jobs" a shard that
           # passed earlier and was not re-run is still found.
           jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest" --paginate --jq '.jobs[] | [.id, .name] | @tsv')"
-          for name in ember-shard-pool ember-shard-main; do
+          for name in ember-shard-pool-a ember-shard-pool-b ember-shard-main; do
             id="$(printf '%s\n' "$jobs" | awk -F'\t' -v n="$name" '$2 == n { print $1 }')"
             if [ -z "$id" ]; then
               echo "::error::job ${name} not found in this run"
@@ -628,7 +638,7 @@ jobs:
               sleep 15
             done
           done
-          python3 scripts/ci-shard-compare.py --coverage ember-shard-pool.log ember-shard-main.log
+          python3 scripts/ci-shard-compare.py --coverage ember-shard-pool-a.log ember-shard-pool-b.log ember-shard-main.log
 
   # Full un-sharded Ember suite in one process, for develop -> staging promotions only.
   # The ember-shard jobs split the suite for speed on day-to-day PRs; a shard only proves
@@ -747,7 +757,7 @@ jobs:
           exit "$status"
 
   # THE REQUIRED CHECK `build-and-test`: passes only if lint-and-build passed AND the Ember suite passed
-  # in both shards with coverage, or the scope job said this PR touches no frontend
+  # in every shard with coverage, or the scope job said this PR touches no frontend
   # (docs, audit, or root instruction files only).
   # Branch protection already requires `build-and-test` on develop, staging and main, so the Ember
   # tests are required with no protection change. The shard checks themselves are not required:
