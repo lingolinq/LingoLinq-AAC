@@ -47,5 +47,6 @@ Seen and left out: "Download All Recordings" on the same page has never had a ha
     The import's own dialog still closes.
   - Same zip chosen again after a failure: nothing happened; now it uploads.
   - Ann's 300 recordings still loading when Ben's page opens: Ben's page ended with Ann's 300; now it only shows Ben's.
-  - Connection lost for 14 and 30 seconds during an import: reported as failed; now waited out and reported as imported.
+  - Connection lost for 30 seconds during an import: "Upload failed"; now waited out and reported as imported. (8 and 14
+    seconds recovered before the fix too.)
 - Not run: a real import on dev with a dropped connection.
