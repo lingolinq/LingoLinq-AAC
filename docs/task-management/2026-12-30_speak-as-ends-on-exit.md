@@ -104,7 +104,7 @@ both introduced by that commit):
   error page's Home button had the same gap.
 - Fixed (Low): Home pressed right after a reload, while the person is still loading, missed the stored choice.
 - All three go through `speak_on_as_yourself` (`services/app-state.js`): nothing happens when nobody is picked; otherwise
-  the choice is let go and Home points at your own home board. Five test cases were red before it. Not clicked in a browser.
+  the choice is let go and Home points at your own home board. Five test cases were red before it. Browser results are below.
 - Not fixed (Medium): a connection drop mid-session lands on the supporter's own board even when the communicator's home
   board is on the device.
 - Not fixed (Low): "Go to Home Board" can do nothing, e.g. when its target is the board that just failed.
@@ -129,6 +129,16 @@ both introduced by that commit):
 | Model for, the same | not run | yourself |
 | Speak as, another board fails, "Go to Home Board" | not run | their home board, still the communicator |
 | A board fails to load in the middle of Speak as | not run | choice kept; it ends on going back to the home page |
+
+Second review round, before (the build without `speak_on_as_yourself`) and after (production build of `86c37229d`), 2026-12-31:
+
+| Steps | before | after |
+|---|---|---|
+| Speak as, connection drops, sent to your own board, then Home | their home board, as yourself | your own home board, as yourself |
+| Modeling for yourself with nobody picked, connection drops | modeling turned off | still modeling |
+| Speak as or Model for, their home board fails, "Go to Home Board" | Home still stored as their board | Home stored as your own board |
+
+Home right after a reload, while the person is still loading, was not clicked: unit test only.
 
 The browser runs changed a setting on the shared demo account: the app saves the whole user record right after sign-in,
 so an edit made only in the browser's copy of the user is stored. The view was put back. A check that edits the user in
