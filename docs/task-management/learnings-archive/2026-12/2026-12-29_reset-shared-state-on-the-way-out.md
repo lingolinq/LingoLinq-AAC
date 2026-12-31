@@ -1,6 +1,6 @@
 **Clearing a shared singleton on the way in does not protect the module that runs next.**
-The big-button module reset utils/modal in `beforeEach` only. Its tests open dialogs through
-utils/modal and never close them, so `_component_based_template` stayed set and `modal.is_open()`
+The big-button module reset utils/modal in `beforeEach` only. Three of its tests opened dialogs
+through utils/modal and never closed them, so `_component_based_template` stayed set and `modal.is_open()`
 stayed true. The Visual Scenes launch test, with no reset of its own, was refused by
 `open_visual_scene` only in full-order runs. A module that writes a singleton puts back what it found
 in `afterEach`; the harness now also clears utils/modal dialog state after and before every test.

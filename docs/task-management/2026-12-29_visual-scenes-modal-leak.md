@@ -19,7 +19,7 @@ should exist`). Passes alone. Reproduces with `--filter "Integration"` (442 test
 - The field survey shows the whole life of that value in the run:
   `null -> "modals/big-button"` in "big-button nested open: utils/modal (the path share_via uses)
   reaches the service", and no change after that until the Visual Scenes test.
-- tests/integration/big-button-nested-open-test.js clears utils/modal state in `beforeEach` only;
+- tests/integration/big-button-nested-open-test.js (at 652fbf29c; #1686 later added an `afterEach`) cleared utils/modal state in `beforeEach` only;
   its last three tests open dialogs through utils/modal (the first three call the service directly)
   and never close them, so the last one stays flagged for
   the next module. The Visual Scenes module has no reset of its own, so it is where it shows.
@@ -138,11 +138,11 @@ Each finding and its proposed fix re-checked; changed only for real, reachable e
 
 | Finding | Verdict | Occurrence | Recurrence | Action |
 |---|---|---|---|---|
-| `[stale-dialog]` not in the CI summary | Real gap, not an error: the reset clears the flag every time, so a leaking test can no longer change another test's result; what goes unreported is harmless by construction, and a dialog bug inside one test is still caught by that test's own assertions | occasional (18 tests leave state today) | n/a (class closed) | considered, not changed |
+| `[stale-dialog]` not in the CI summary | Real gap, not an error: the reset clears the flag at every test boundary, so state a test leaves at its end, or that late work sets between tests, can no longer change another test's result (an earlier test's late work landing during a later test is not covered; `modal-leftovers.js` header says so); what goes unreported is harmless by construction, and a dialog bug inside one test is still caught by that test's own assertions | occasional (18 tests leave state today) | n/a (class closed) | considered, not changed |
 | Self-test fails under `leakcheck=off` | Real, reachable false failure in a documented local mode, in this change's own new test | rare (local diagnostics only) | none after fix | fixed: order checks apply only when the leak check registered its hooks |
 | Wrong mechanism / overstated comment / unexplained count | Real (Rule 0.10: false claims in durable artifacts) | n/a | n/a | fixed in this log, `modal-leftovers.js` and the big-button comment |
 | Lessons appended to `learnings-archive/2026-12.md` | Real: breaks the one-file-per-lesson rule in `learnings-archive/README.md` (already at this base) and conflicts on merge | certain | n/a | moved to three files under `learnings-archive/2026-12/` |
-| Reset omits `highlight_controller`, `component`, `route` | Not occurring (full-order survey) | rare | n/a | considered, not changed |
+| Reset omits `highlight_controller`, `component`, `route` | `highlight_controller`/`component`: not occurring (full-order survey). `route`: corrected in round 2, it DOES change in most tests (the jasmine root hook calls `modal.setup` per test, ember_helper.js:711; the survey logged 614 and 1913 `modal.route` changes in the two shards), but clearing it would change `_getService()` and the legacy-path behaviour for later tests, so it stays out of a dialog-state reset | n/a | n/a | considered, not changed |
 | SPA sign-out leaves a dialog flagged | REFUTED by reproduction (below) | none | n/a | none needed |
 
 ## Sign-out with a dialog open: reproduced, refuted (2026-12-29)
@@ -215,3 +215,21 @@ timing-strict shards on the PR will re-run the full suite on the merged head.
 Timing-strict, full order: `pool=include` 2354 tests, 2342 pass, 7 skip, 5 todo, 0 fail;
 `pool=exclude` 4248 tests, 4218 pass, 30 skip, 0 fail. `--filter "modal leftovers"` 2/2;
 `lint:js:ci` new=0. Every `file:line` cited above re-checked at a0080f478.
+
+## Adversary round 2 on PR #1698 (2026-12-30)
+
+Canonical adversary on `REVIEWED=PR lingolinq/LingoLinq-AAC#1698 at ccb90bf12b72fe39201ccc47033cf1167fd613a3`
+(second round on Traci's instruction; round 1 was the pre-merge tree). Verdict: **ship**; 0 fix
+before merge, 0 your call, 0 follow-ups. Verified: hook order with #1686's `afterEach` (its
+`is_open()` assertion runs before the reset, so it is not blinded), no newer develop commit touches
+these files, harness lines byte-identical to round 1, CI green at ccb90bf, Codex connector review
+completed with no findings. Five claim corrections, all checked and applied:
+
+1. `route` reason was false (see the table above, corrected).
+2. The `leakcheck=off` run was done but not recorded: `--filter "modal leftovers" --query leakcheck=off`
+   on the final self-test: 2/2 (the `survey === -1` assertion matched `leakCheckOff`).
+3. The falsification run was at 652fbf29c with this branch's own module change removed, not at
+   a0080f478 with #1686's `afterEach` removed; the PR body now says so.
+4. "Harmless every time" narrowed to state left at a test's end or between tests; "would fail the next
+   module" narrowed to a later test that checks `is_open()` or opens through utils/modal.
+5. Present-tense big-button description (above) and the lesson's "its tests open dialogs" corrected.
