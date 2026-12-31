@@ -1,0 +1,81 @@
+# Manual Log Session import always fails (2026-12-31)
+
+Branch: `traci/fix/manual-log-session-download` (from `develop` 348d14ee1, which includes #1645).
+
+## Problem
+
+Manual Log Session ("Manually Add Session") never saves a session. The person sees "There was an
+unexpected error importing the specified logs", and nothing is stored.
+
+## Evidence
+
+- Staging, 2026-12-31 03:42 and 03:43 UTC (synthetic account): the browser called
+  `LingoLinq.Log.import(generate_obf(...), 'unspecified', ...)`. `POST /api/v1/logs/import` returned 200,
+  the S3 upload returned 200, the progress went to `errored`, and the nonprod worker logged
+  `RuntimeError: unrecognized type unspecified` at `lib/exporter.rb:560` (staging line).
+- An anonymous GET of the uploaded file returned 403: the uploads bucket refuses unsigned reads.
+- Production, 2026-11-28 06:38 UTC: one attempt, the same worker error
+  (`[Progress#perform_action] Error in Exporter.process_log: RuntimeError: unrecognized type unspecified`).
+  Read under a one-hour prod-logs PAM grant; no other attempt in the logs back to June 2026.
+
+## Fact sheet
+
+(a) Where the value is read.
+- CONFIRMED `lib/exporter.rb:540-542`: `process_log` fetches `data` with `SafeHttp.get(data, timeout: 10).body`,
+  unsigned and without a status check. The 403 body (S3 XML) becomes `data`.
+- CONFIRMED `lib/exporter.rb:549-553`: for `'unspecified'`, `JSON.parse` of the XML fails, so
+  `type = 'obl'` does not run, and `type ||= 'lam'` never assigns because `'unspecified'` is truthy. The
+  `else` branch raises `unrecognized type unspecified`. The error message is a symptom; the cause is the
+  unsigned fetch.
+
+(b) All shapes `data` can hold at the fetch.
+- An uploads-bucket URL from the remote-upload flow (`app/frontend/app/services/content-grabbers.js`
+  `upload_for_processing`). This is the only live writer; `manual_log` always takes this route.
+- Inline content (`params['content']`): no fetch; unaffected.
+- Any other `http` URL is refused before scheduling by `valid_import_upload_url?` in
+  `app/controllers/api/logs_controller.rb` (from #1645), which accepts only
+  `imports/logs/<user>/upload-*.{obl,json,txt,...}` under the uploads bucket.
+- After the fetch: a success body (the uploaded file), or an error status (403 today; 404 if the object is
+  missing; 5xx).
+
+(c) Cross-file claims.
+- CONFIRMED `lib/converters/utils.rb:117-119`: board import already signs with
+  `Uploader.signed_internal_url(url).presence || url` and raises on `!response.success?`. Same pattern here.
+- CONFIRMED `lib/uploader.rb:774-797`: `signed_internal_url` returns the URL unchanged for non-bucket
+  URLs and never raises.
+- CONFIRMED: #1645 (a70008c58) is on `develop` and not on `staging` or `main`. Signing a request-supplied
+  URL is only safe behind its URL check, so this fix ships through develop, staging, then main, never as
+  a hotfix.
+
+## Decision
+
+Sign the fetch and raise `failed to download log file (<code>)` when it fails. Leave the
+`type ||= 'lam'` line alone: every live caller sends JSON, and changing it would turn the honest error
+into a false "imported" with nothing saved.
+
+Alternatives considered:
+- Change the frontend to send `content` inline instead of uploading: avoids the fetch, but changes the
+  upload flow, its size limits and the import status card. Larger and riskier.
+- Also fix the type fallback: rejected above.
+
+## Tests (red first)
+
+- Signed fetch: strict expectations on `Uploader.signed_internal_url` and on `SafeHttp.get` with the
+  signed URL; real `process_obl` saves one LogSession for type `'unspecified'`.
+- Failed fetch: for `'unspecified'`, `'obl'` and `'lam'`, a 403 raises exactly
+  `failed to download log file (403)`, no processor is called, and no LogSession or JobStash is written.
+- Mutation that must make them fail: revert to the unsigned, unchecked fetch.
+
+## Status
+
+- [ ] red tests
+- [ ] fix
+- [ ] falsification
+- [ ] reviews (dual: the worker signs a URL from a request)
+- [ ] release check on staging after promotion
+
+## Follow-ups (not in this PR)
+
+- Manual Log Session crashes in `btoa` on characters above U+00FF (curly apostrophes, non-Latin text):
+  `app/frontend/app/models/log.js` `generate_obf`.
+- Imported OBL events have no `type`, so button stats skip them (`Exporter.process_obl`).
