@@ -81,14 +81,21 @@ export function note_device_boards(sync_progress, rows) {
   if(!sync_progress.device_boards) { sync_progress.device_boards = {}; sync_progress.device_boards_read_at = (new Date()).getTime(); }
   (rows || []).forEach(function(row) {
     var raw = row && row.data && row.data.raw ? row.data.raw : row;
-    if(row && row.data && row.data.id) { sync_progress.device_boards[row.data.id] = true; }
-    if(raw && raw.id) { sync_progress.device_boards[raw.id] = true; }
-    if(raw && raw.key) { sync_progress.device_boards[raw.key] = true; }
+    var copy = device_copy_note(raw);
+    if(row && row.data && row.data.id) { sync_progress.device_boards[row.data.id] = copy; }
+    if(raw && raw.id) { sync_progress.device_boards[raw.id] = copy; }
+    if(raw && raw.key) { sync_progress.device_boards[raw.key] = copy; }
   });
 }
 
-// False only when the sync read the device's boards, this one is not among them, and its record was not fetched by the
-// adapter since then. The adapter stamps a record it fetched from the server (`retrieved`, models/base.js) and stores
+// What is noted of a device row: its revision, or true when that says nothing (none stored, or an edit waiting to be
+// sent, which keeps the revision it was made on).
+export function device_copy_note(raw) {
+  return (raw && !raw.changed && raw.current_revision) || true;
+}
+
+// False only when the sync read the device's boards, this one is not among them (or is there in another revision: Modern
+// view can put a newer copy in memory without saving it), and its record was not fetched by the adapter since then. The adapter stamps a record it fetched from the server (`retrieved`, models/base.js) and stores
 // what it fetches (utils/persistence.js findRecord, store_eventually), so a board fetched after the list was read is
 // being stored though the list does not have it. A stamp from before the list was read proves nothing (had that
 // save landed, the row would be listed; a save can fail on a full device and the stamp stays for the session). A
@@ -104,7 +111,10 @@ export function known_on_device(sync_progress, record) {
   if(!known || !record || !record.get) { return true; }
   var fetched_at = record.get('retrieved');
   if(fetched_at && fetched_at >= (sync_progress.device_boards_read_at || 0)) { return true; }
-  return !!(known[record.get('global_id')] || known[record.get('id')] || known[record.get('key')]);
+  var copy = known[record.get('global_id')] || known[record.get('id')] || known[record.get('key')];
+  if(!copy) { return false; }
+  var revision = record.get('current_revision');
+  return copy === true || !revision || copy === revision;
 }
 
 // A board saved late in a sync was downloaded again by the same sync (docs/task-management/

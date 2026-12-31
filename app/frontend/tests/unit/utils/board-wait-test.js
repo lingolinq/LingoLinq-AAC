@@ -9,6 +9,10 @@ import { stubOnPersistence } from 'frontend/tests/helpers/persistence-stub';
 import persistence from 'frontend/utils/persistence';
 import { find_limits, late_deps } from 'frontend/utils/board_download';
 import { sync_request, same_board } from 'frontend/utils/sync_board_wait';
+import { note_device_boards } from 'frontend/utils/sync_board_fallback';
+import { supersede_queued } from 'frontend/utils/eventual_store_queue';
+import { note_server_reply } from 'frontend/utils/sync_transport';
+import { eventual_owners } from 'frontend/utils/sync_write_drain';
 import capabilities from 'frontend/utils/capabilities';
 
 /* THE SYNC WAITS FOR A BOARD THAT IS STILL DOWNLOADING (#1212;
@@ -40,6 +44,7 @@ module('Unit | Utility | board wait', function(hooks) {
     this.service.set('online', true);
     capabilities.ios_app = false;
     find_limits.caller_ms = 40;
+    note_server_reply(true);
     this.rows = {};
     this.requests = [];
     stubOnPersistence('find', function(store, id) {
@@ -62,6 +67,7 @@ module('Unit | Utility | board wait', function(hooks) {
     this.requests.forEach(function(r) { if(r.d.state() === 'pending') { r.d.reject({ status: 0, readyState: 0 }, 'abort', ''); } });
     await settled();
     restoreStubs();
+    note_server_reply(true);
     Object.keys(find_limits).forEach(function(k) { delete find_limits[k]; });
     Object.assign(find_limits, this.prior.limits);
     persistence.force_reload = this.prior.force_reload;
@@ -434,6 +440,207 @@ module('Unit | Utility | board wait', function(hooks) {
     assert.strictEqual((db.eventual_writes || []).length, 1, 'counted as in flight for the sync result (sync_write_drain)');
     assert.strictEqual(await written, 'written', 'and settles when the device write does');
     assert.strictEqual((db.eventual_writes || []).length, 0, 'no longer in flight once written');
+  });
+
+  test('a first download that fails after the person opened the board leaves it open', async function(assert) {
+    var res = lookup(this, '2_001');
+    await until(() => this.requests.length === 1);
+    var opened = this.store.push({ data: { id: '2_001', type: 'board', attributes: payload('2_001', { name: 'OPENED' }).board } });
+    await wait(130);
+    this.requests[0].d.reject({ status: 503, readyState: 4, responseText: '' }, 'error', '');
+    await until(() => res.done);
+    await wait(20);
+    assert.false(opened.isDestroyed, 'the page still has its board');
+    assert.false(opened.isDestroying);
+    assert.strictEqual(opened.get('name'), 'OPENED', 'unchanged');
+    assert.strictEqual(((res.error || {}).fakeXHR || {}).status, 503, 'the sync still sees the failure');
+  });
+
+  test('Cancel during a first download leaves a board the person opened meanwhile open', async function(assert) {
+    var res = lookup(this, '2_002');
+    await until(() => this.requests.length === 1);
+    var opened = this.store.push({ data: { id: '2_002', type: 'board', attributes: payload('2_002', { name: 'OPENED' }).board } });
+    await wait(80);
+    this.service.set('sync_progress.canceled', true);
+    await until(() => res.done);
+    await wait(20);
+    assert.false(opened.isDestroyed, 'the page still has its board');
+    assert.false(opened.isDestroying);
+    assert.strictEqual((res.error || {}).error, 'timeout');
+  });
+
+  test('a person\'s forced reload does not take the answer to a download the sync began earlier', async function(assert) {
+    find_limits.caller_ms = 1000;
+    this.rows['2_003'] = payload('2_003', { name: 'OLD', retrieved: Date.now() - HOUR }).board;
+    var res = lookup(this, '2_003');
+    await until(() => this.requests.length === 1);
+    var record = this.store.peekRecord('board', '2_003');
+    var reloaded = null;
+    record.reload(true).then(function(r) { reloaded = r; }, function(e) { reloaded = e; }); // as after Swap Images
+    await wait(60);
+    assert.strictEqual(this.requests.length, 2, 'asked again');
+    this.requests[0].d.resolve(payload('2_003', { name: 'BEFORE THE CHANGE' }));
+    if(this.requests[1]) { this.requests[1].d.resolve(payload('2_003', { name: 'AFTER THE CHANGE' })); }
+    await until(() => res.done && reloaded);
+    await settled();
+    assert.strictEqual(record.get('name'), 'AFTER THE CHANGE');
+  });
+
+  test('a board current in memory over an older device copy is downloaded, however long ago it was fetched', async function(assert) {
+    var old = payload('2_004', { name: 'OLD ON DEVICE', retrieved: Date.now() - HOUR, current_revision: 'r1' }).board;
+    this.rows['2_004'] = old;
+    note_device_boards(this.service.get('sync_progress'), [{ data: { id: '2_004', raw: old } }]);
+    this.store.push({ data: { id: '2_004', type: 'board', attributes: payload('2_004', { current_revision: 'r2' }).board } }); // Modern view's refresh: no fetch time
+    var done = false;
+    this.service.board_lookup('2_004', {}, { '2_004': 'r2' }, 's1').then(function() { done = true; }, function() { done = true; });
+    await until(() => done || this.requests.length === 1);
+    assert.strictEqual(this.requests.length, 1, 'asked for');
+    if(this.requests[0]) { this.requests[0].d.resolve(payload('2_004', { current_revision: 'r2' })); }
+    await until(() => done);
+  });
+
+  test('a board current in memory and on the device is not downloaded, nor is one with an edit to send', async function(assert) {
+    var same = payload('2_005', { current_revision: 'r2' }).board;
+    var edited = payload('2_006', { current_revision: 'r1', changed: true }).board;
+    note_device_boards(this.service.get('sync_progress'), [{ data: { id: '2_005', raw: same } }, { data: { id: '2_006', raw: edited } }]);
+    this.store.push({ data: { id: '2_005', type: 'board', attributes: payload('2_005', { current_revision: 'r2' }).board } });
+    this.store.push({ data: { id: '2_006', type: 'board', attributes: payload('2_006', { current_revision: 'r2' }).board } });
+    this.rows['2_005'] = same;
+    this.rows['2_006'] = edited;
+    var done = 0;
+    this.service.board_lookup('2_005', {}, { '2_005': 'r2' }, 's1').then(function() { done++; });
+    this.service.board_lookup('2_006', {}, { '2_006': 'r2' }, 's1').then(function() { done++; });
+    await until(() => done === 2 || this.requests.length > 0);
+    assert.strictEqual(this.requests.length, 0);
+    assert.deepEqual(statuses(this), ['cached', 'cached']);
+  });
+
+  // The device read of a board fresh in memory (board_lookup), replaced by `answer`.
+  function device_read(ctx, answer) {
+    var real = ctx.service.time_promise;
+    stub(ctx.service, 'time_promise', function(promise, msg) {
+      if(msg === 'device board row') { promise.then(null, function() { }); return answer(); }
+      return real.apply(ctx.service, arguments);
+    });
+  }
+
+  test('a device read that runs out of time does not make a board count as not saved', async function(assert) {
+    device_read(this, function() { return RSVP.reject({ error: 'promise timed out: device board row' }); });
+    this.store.push({ data: { id: '2_007', type: 'board', attributes: payload('2_007', { retrieved: Date.now() }).board } });
+    var res = lookup(this, '2_007');
+    await until(() => res.done || this.requests.length > 0);
+    assert.strictEqual(this.requests.length, 0, 'not downloaded again');
+    assert.deepEqual(statuses(this), ['downloaded']);
+  });
+
+  test('no download starts when Cancel comes during the device read before it', async function(assert) {
+    var ctx = this;
+    device_read(this, function() { ctx.service.set('sync_progress.canceled', true); return RSVP.reject({ error: 'record not found' }); });
+    this.store.push({ data: { id: '2_008', type: 'board', attributes: payload('2_008', { retrieved: Date.now() }).board } });
+    var res = lookup(this, '2_008');
+    await until(() => res.done || this.requests.length > 0);
+    assert.strictEqual(this.requests.length, 0);
+    assert.strictEqual((res.error || {}).error, 'canceled');
+  });
+
+  test('when the server gives no sign of life, a sync waits only the caller limit', async function(assert) {
+    note_server_reply(false); // a download ended with no reply at all (board-stall-transport-test.js)
+    var res = lookup(this, '2_010');
+    await until(() => this.requests.length === 1);
+    await wait(150);
+    assert.true(res.done, 'answered at the caller limit');
+    assert.strictEqual((res.error || {}).error, 'timeout');
+  });
+
+  test('a reply from the server brings the long wait back for a lookup already waiting', async function(assert) {
+    find_limits.caller_ms = 200;
+    note_server_reply(false);
+    var res = lookup(this, '2_011');
+    await until(() => this.requests.length === 1);
+    note_server_reply(true); // its own headers, or another download's
+    await wait(500);
+    assert.false(res.done, 'still waited for');
+  });
+
+  test('downloads that stall or give up on a slow link do not shorten the wait for the next ones', async function(assert) {
+    assert.expect(8);
+    for(var i = 0; i < 6; i++) {
+      var failed = lookup(this, '2_03' + i);
+      await until(() => this.requests.length === i + 1);
+      await wait(60);
+      assert.false(failed.done, 'download ' + (i + 1) + ' is waited for');
+      this.requests[i].d.reject({ status: 0, readyState: 0 }, 'timeout', '');
+      await until(() => failed.done);
+    }
+    var next = lookup(this, '2_036');
+    await until(() => this.requests.length === 7);
+    await wait(150);
+    assert.false(next.done, 'waited for as long as ever');
+    this.requests[6].d.resolve(payload('2_036'));
+    await until(() => next.done);
+    assert.strictEqual(name_of(next), 'NEW');
+  });
+
+  test('the device copy is not read into a session that began after the request', async function(assert) {
+    find_limits.caller_ms = 1000;
+    capabilities.access_token = 'one';
+    this.rows['2_020'] = payload('2_020', { name: 'OLD', retrieved: Date.now() - HOUR }).board;
+    var res = lookup(this, '2_020');
+    await until(() => this.requests.length === 1);
+    this.store.unloadAll('board'); // as sign-out does
+    capabilities.access_token = 'two';
+    this.requests[0].d.reject({ status: 0, readyState: 0 }, 'error', '');
+    await until(() => res.done);
+    assert.strictEqual((res.error || {}).error, 'session changed');
+  });
+
+  test('an edit saved while an older copy waits to be written is what ends up on the device, with its pictures', async function(assert) {
+    assert.expect(1);
+    var owner = eventual_owners()[0];
+    var prior = owner.eventual_store;
+    try {
+      owner.eventual_store = [['board', { board: payload('2_021', { name: 'OLDER' }).board, images: [{ id: 'i1' }] }, null, true], ['board', { board: payload('2_022').board }, null, true]];
+      var record = this.store.push({ data: { id: '2_021', type: 'board', attributes: payload('2_021', { name: 'OLDER' }).board } });
+      this.service.set('online', false);
+      record.set('name', 'EDITED');
+      await record.save();
+      var queued = owner.eventual_store.map(function(e) { return [e[1].board.name, !!e[1].board.changed, (e[1].images || []).length]; });
+      assert.deepEqual(queued, [['EDITED', true, 1], ['NEW', false, 0]]);
+    } finally {
+      owner.eventual_store = prior;
+    }
+  });
+
+  test('the answer to a save replaces an older copy waiting to be written', async function(assert) {
+    assert.expect(1);
+    var owner = eventual_owners()[0];
+    var prior = owner.eventual_store;
+    try {
+      owner.eventual_store = [['board', { board: payload('2_023', { name: 'OLDER' }).board }, null, true]];
+      var record = this.store.push({ data: { id: '2_023', type: 'board', attributes: payload('2_023', { name: 'OLDER' }).board } });
+      record.set('name', 'SAVED');
+      var saving = record.save();
+      await until(() => this.requests.length === 1);
+      this.requests[0].d.resolve(payload('2_023', { name: 'SAVED' }));
+      await saving;
+      assert.deepEqual(owner.eventual_store.map(function(e) { return e[1].board.name; }), ['SAVED']);
+    } finally {
+      owner.eventual_store = prior;
+    }
+  });
+
+  test('the answer to a save does not replace a newer copy waiting to be written', function(assert) {
+    var newer = { board: payload('2_024', { name: 'NEWER', updated: '2026-12-29T10:09:00Z' }).board };
+    var list = [['board', newer, null, true]];
+    supersede_queued(list, 'board', payload('2_024', { name: 'SAVED' }));
+    assert.strictEqual(list[0][1].board.name, 'NEWER');
+    supersede_queued(list, 'board', payload('2_024', { name: 'EDITED', changed: true }));
+    assert.strictEqual(list[0][1].board.name, 'EDITED', 'an edit made offline is always the newest');
+    var undated = [['board', { board: payload('2_025', { name: 'OLDER', updated: null }).board }, null, true]];
+    supersede_queued(undated, 'board', payload('2_025', { name: 'SAVED' }));
+    assert.strictEqual(undated[0][1].board.name, 'SAVED', 'with no date to compare, the save');
+    supersede_queued(undated, 'board', payload('2_025', { name: 'SAVED AGAIN' }));
+    assert.strictEqual(undated[0][1].board.name, 'SAVED AGAIN', 'with the same date, the save');
   });
 
   test('two boards with no key are not taken for the same board', function(assert) {

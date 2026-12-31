@@ -1,5 +1,6 @@
 import capabilities from './capabilities';
 import { find_limits } from './board_download';
+import { server_replies } from './sync_transport';
 
 // A sync's board request waits while the board is still downloading (#1212;
 // docs/task-management/2026-12-19_sync-stall-timeouts.md, "Design v9").
@@ -21,9 +22,10 @@ export function sync_request(until, stopped) {
   var req = {
     get downloading() { return downloading; },
     set downloading(value) { downloading = value; not_seen = not_seen || value; },
+    failure: null, // see keep_opened_board
     from_device: false,
     kept_edit: false,
-    keep_waiting: function() { return !stopped() && (new Date()).getTime() < until; },
+    keep_waiting: function() { return !stopped() && server_replies() && (new Date()).getTime() < until; }, // no long wait on a connection with nothing behind it (utils/sync_transport.js)
     // For the sync's own step limit (services/persistence.js time_promise), which covers the device reads before and
     // after the download, not the download. True once more after it ends, so the last read gets a full limit too.
     busy: function() {
@@ -40,6 +42,18 @@ export function sync_request(until, stopped) {
 // walk's retries join the download if it is still running.
 export function wait_limit_ms() {
   return capabilities.ios_app ? find_limits.ios_wait_ms : find_limits.board_transport_ms;
+}
+
+// Ember Data unloads a record when its first download fails, even if a page put the board in the store and has it open
+// by then. A sync's first download can fail minutes after it began, so for such a board the adapter answers with
+// nothing new (only the id, which changes no field) and keeps the failure on the request, for board_lookup to report.
+// `request.first`: the board was not in the store when the request was made; other failures do not unload it.
+export function keep_opened_board(store, model_name, id, request, resolve, reject) {
+  return function(err) {
+    if(!(request.first && model_name === 'board' && store.peekRecord('board', id))) { return reject(err); }
+    request.failure = err;
+    resolve({ board: { id: id } });
+  };
 }
 
 // The walk's limit for a whole lookup: the wait, plus the device reads around it, each of which has its own limit.

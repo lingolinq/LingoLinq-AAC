@@ -38,15 +38,21 @@ var downloads = {};
 // failure, so a later request starts afresh. `identity` is the request's token and acting user
 // (utils/request_identity.js): a request under another identity never joins, since the running download carries the
 // credentials it started with (Codex review of #1322, P1). join_download(key, start) is the same with no identity.
-export function join_download(key, identity, start) {
+//
+// `asked_by`: { sync } for a request a sync makes, { forced } for a person's forced reload. A forced reload often follows
+// a change just made (Swap Images, a save), and a sync's download can have begun minutes before it, so it does not join
+// one: it starts its own, which later requests then join. The sync's request still gets the answer it waits for, and
+// keeps the newer copy on the device (device_copy_to_keep).
+export function join_download(key, identity, start, asked_by) {
   if(typeof identity === 'function') { start = identity; identity = ''; }
+  asked_by = asked_by || {};
   var slot = key + '#' + (identity || '');
   var entry = downloads[slot];
-  if(entry) {
+  if(entry && !(asked_by.forced && entry.by_sync)) {
     entry.waiting++;
     return entry.promise;
   }
-  entry = { waiting: 1, key: key };
+  entry = { waiting: 1, key: key, by_sync: !!asked_by.sync };
   var forget = function() { if(downloads[slot] === entry) { delete downloads[slot]; } };
   entry.promise = new RSVP.Promise(function(resolve) { resolve(start()); }).then(function(res) {
     forget();

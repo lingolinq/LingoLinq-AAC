@@ -1,7 +1,7 @@
 # Sync stall timeouts: #1212, sync plan item 1.2 (2026-12-19)
 
-Branch `traci/fix/sync-stall-timeouts`, from `traci/fix/ipad-detection` at 6910839be (PR #1608, not merged), because
-the iOS-app rule reads `capabilities.ios_app` from that PR. Mobile App Readiness, Top 3 item 1 ("Fix sync timeouts").
+Branch `traci/fix/sync-stall-timeouts`. Started from PR #1608's branch, because the iOS-app rule reads
+`capabilities.ios_app` from that PR; #1608 has since merged and the branch now sits on develop. Mobile App Readiness, Top 3 item 1 ("Fix sync timeouts").
 Discipline: `/fix-proposal` (sync and offline is a required area).
 
 ## The problem (from #1212 and its 2026-11-20 comment)
@@ -837,19 +837,6 @@ reviewer, check every finding in the code, and build only after a clean review (
 mutation-checked). Built and kept: the stall clock (`utils/sync_transport.js`, its test), the direct late write,
 the approved `store` stub. To remove when v6 is built: `note_landing`, `landed()`, `board-download-landing-test.js`.
 
-## Local adversary review of PR #1630 (the CLAUDE.md error-rate section; 2026-12-21; checked by me)
-
-- High, CONFIRMED: habit 4 (re-review a reviewed plan after any change) contradicts `/fix-proposal` section 3
-  (`.claude/skills/fix-proposal/SKILL.md:54-58`: outside auth, isolation and billing the PR's review covers it "once per
-  PR, not once per change", Scot 2026-11-15), "Adding process" (`CLAUDE.md:19-20`, no incident named for it) and the
-  Rounds rule (an agent never decides an extra round itself). The re-reviews in this session were Traci's request.
-- Medium, CONFIRMED: habit 3's "nothing unchecked goes into a plan" contradicts the skill's required unresolved
-  questions. Medium, PLAUSIBLE: habit 1's "fresh session" omits the launcher's `--attach` rule for an existing worktree.
-- Low, CONFIRMED: the intro overstates (habits 4 and 6 have no named incident; the cited session's record, this log,
-  is uncommitted; no learnings entry in that PR); habit 6 omits the skill's "commit before destructive verification";
-  the short forms say "every claim" where CLAUDE.md says "every claim you make to the user".
-- PR #1630 is not ready to merge until habit 4 is resolved (Traci's decision).
-
 ## Resume here (2026-12-29; supersedes the 2026-12-21 resume note above)
 
 **State.** The branch was reset onto develop `f3eef48d2`: #1608 and the iPad switch #1696 are merged, so the iOS-app
@@ -1150,3 +1137,46 @@ lint `new=0`; trial merge with develop is clean. Measured again at 0.4 Mbps, des
   not started a sync within 8 s, so the script did; in the 970 s run and in develop's 1,661 s run the app started it.
   The two times are therefore not a like-for-like comparison.
 The case with no folder list was not measured again.
+
+## Review after the rebase (2026-12-30; rebased onto develop c43da3c29; `adversary-local`; each finding checked by me)
+
+Three fresh reviewers read the rebased branch, and two more read the fixes that followed. No Critical. One High, in a fix
+of this round, removed the same day. Each app fix below has a test that failed first and fails again when the fix is undone.
+
+Fixed:
+- **A failed first download could unload an open board (Medium).** Ember Data unloads a record when its first download
+  fails, and a sync's download can now fail minutes after it began, when a person may have the board open. The adapter
+  now answers such a request with the id only, and hands the failure to `board_lookup` (`keep_opened_board`).
+- **A person's forced reload joined the sync's older download (Medium),** so Swap Images could show the old pictures. It
+  now starts its own (`join_download`, `asked_by`).
+- **An older device copy counted as saved (Medium)** when a newer one was in memory only and had no recent fetch time.
+  The list of device boards now holds revisions (`device_copy_note`, `known_on_device`).
+- **A connection with nothing behind it (Medium).** By arithmetic, 57 boards took about 42 minutes to fail, against 8 on
+  develop. After a download reaches the 60 s header limit with no reply at all, lookups wait only the caller limit, and any headers or bytes bring the
+  long wait back (`server_replies`). The first version counted failed lookups; the fourth reviewer showed that it could
+  start on a slow link that works and bring #1212 back (High), so it was replaced. A fifth reviewer found no sequence
+  that leaves the new one stuck on a working link (see the last item under "Recorded").
+- **An older copy waiting in the write queue overwrote a save (Medium, on develop too).** The queue writes one record
+  per 200 ms, so this gap was up to about 15 s, not the "second or less" recorded above. The waiting entry now holds the
+  saved board (`supersede_queued`), unless it is newer than the save's answer.
+- Low: a device read that ran out of time counted as "not saved"; a download could start after Cancel; the device copy
+  could be read into the next person's session; the measurement's job script checked the wrong Redis variable and
+  accepted the ordinary development database.
+
+Recorded, not fixed:
+- A forced reload that lands before the sync's older download is queued for writing, and the older answer can still win
+  if it lands within that gap. Develop gives the old answer in this case every time.
+- Any plain `reload()` counts as forced, so the hover warmer can start one second download during a sync.
+- Swap Images changes a board without moving its date, so a late answer from another request can keep the older copy
+  until the next sync.
+- A board deleted on the device while the sync downloads it comes back.
+- Basic view's quiet update stamps a fetch time without saving, so such a copy can still count as saved.
+- iOS app: a dead connection shows no sign, so its lookups still wait 3 minutes each. Needs a device test.
+- A request still queued in the browser counts as "no reply" after 60 s, so on HTTP/1.1 a lookup can lose one try to the
+  15 s limit on a working link, if its check falls before the next bytes of any board. Its download goes on.
+
+**Final code after the rebase (2026-12-30).** Full suite, two CI halves, timing-strict: 6,753 of 6,753 ran, 0 failures, 37
+skips, 5 `todo`; lint new=0. After it, one test, some assertions and a comment were added; the four affected test files
+pass (68 tests). 0.4 Mbps, desktop Chromium, one run each: empty device 58 of 58, 0 errors, 709 s, 34.9 MB, repeat 9.6 s;
+interrupted and restarted 58 of 58, 0 errors, 695 s, 34.7 MB, 12 timeouts (the script started the sync). The app code was
+the rebased branch; the Rails server and database were those of the earlier measurements.

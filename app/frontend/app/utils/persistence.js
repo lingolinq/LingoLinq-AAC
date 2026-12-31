@@ -4344,7 +4344,7 @@ persistence.DSExtend = {
               if(local_fallback) {
                 if(skip_db) {
                   find_reject(err);
-                } else { if(sync_req && local_data) { persistence.find(type.modelName, id, true).then(null, function() { return null; }).then(function(row) { local_processed(row || local_data); }); return; } // the wait can be minutes: the device's copy as it is now, not as read before a save
+                } else { if(sync_req && local_data) { persistence.find(type.modelName, id, true).then(null, function() { return null; }).then(function(row) { if(identity_now() !== late_started.token) { find_reject({error: 'session changed'}); return; } local_processed(row || local_data); }); return; } // the wait can be minutes: the device's copy as it is now, not as read before a save, and only for the person who asked
                   if(local_data) {
                     return local_processed(local_data)
                   } else {
@@ -4354,7 +4354,7 @@ persistence.DSExtend = {
               } else {
                 return find_reject(err);
               }
-            }; var sync_req = asked_by.sync_board; if(sync_req) { sync_req.downloading = true; }
+            }; var sync_req = asked_by.sync_board; if(sync_req) { sync_req.downloading = true; find_reject = keep_opened_board(store, type.modelName, id, sync_req, find_resolve, find_reject); } // utils/sync_board_wait.js
             runLater(function limit() {
               // TODO: maybe just shorter timeout, check if persistence.offline and error then
               // it looks like these super calls is where it's getting eaten...
@@ -4366,7 +4366,7 @@ persistence.DSExtend = {
             if((persistence.force_reload == full_id || asked_by.sync_reload) && type.modelName == 'board' && local_data && local_data.board && local_data.board.key) {
               id_or_key = local_data.board.key;
             }
-            return (type.modelName == 'board' ? join_download('board_' + id_or_key, late_started.token, function() { late_started.row = copy_mark(local_data && local_data.board); return _this.ajax(_this.buildURL('board', id_or_key, null, 'findRecord'), 'GET', board_transport_options()); }) : _super.call(_this, store, type, id_or_key)).then(function(record) { // a board: one long attempt, joined by a second request (utils/board_download.js)
+            return (type.modelName == 'board' ? join_download('board_' + id_or_key, late_started.token, function() { late_started.row = copy_mark(local_data && local_data.board); return _this.ajax(_this.buildURL('board', id_or_key, null, 'findRecord'), 'GET', board_transport_options()); }, { sync: !!sync_req, forced: !sync_req && persistence.force_reload == full_id }) : _super.call(_this, store, type, id_or_key)).then(function(record) { // a board: one long attempt, joined by a second request (utils/board_download.js)
               // DEBUGGER HERE, when wifi is off this still gets
               // called a couple times, but eats the promise for some reason
               // TODO: maybe check if it's a problem in persistence.ajax
@@ -4497,7 +4497,7 @@ persistence.DSExtend = {
             update_reject(err);
           });
         } else {
-          _this._super(store, type, obj).then(function(record) {
+          _this._super(store, type, obj).then(function(record) { supersede_queued(persistence.eventual_store, type.modelName, record);
             store_updated_record(persistence, type.modelName, obj, record).then(function() {
               update_resolve(record);
             }, function() {
@@ -4511,7 +4511,7 @@ persistence.DSExtend = {
         }  
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
-        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record);
+        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record); supersede_queued(persistence.eventual_store, type.modelName, record);
         keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }).then(function() {
           update_resolve(record);
         }, function() {
@@ -4635,7 +4635,7 @@ export default persistenceProxy;
 import boardRevocation from './board_revocation';
 import { keep_queued_keys, replay_save_options, store_updated_record } from './preference_save';
 import offlineSyncSeeds from './offline_sync_seeds';
-import { queue_eventual_store } from './eventual_store_queue';
+import { queue_eventual_store, supersede_queued } from './eventual_store_queue'; import { keep_opened_board } from './sync_board_wait';
 import { is_permanent_upload_url } from './permanent_upload';
 import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';

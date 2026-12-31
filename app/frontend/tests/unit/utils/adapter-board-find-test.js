@@ -116,7 +116,7 @@ module('Unit | Utility | adapter board find', function(hooks) {
     assert.strictEqual(board_calls.length, 1, 'the board is asked for once: no retry restarts it from zero');
     // #1212 (approved by Traci 2026-12-19): no fixed 60 s total; the overall ceiling, with the no-data clock in the
     // request's xhr factory (utils/sync_transport.js; tests/unit/utils/board-stall-transport-test.js).
-    assert.strictEqual(board_timeout, find_limits.board_transport_ms, 'with the overall ceiling');
+    assert.strictEqual(board_timeout, 600000, 'with the overall ceiling of 10 minutes');
     assert.strictEqual(typeof (board_calls[0] || {}).xhr, 'function', 'and the no-data clock');
   });
 

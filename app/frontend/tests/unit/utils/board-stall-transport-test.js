@@ -6,6 +6,7 @@ import { queryLog } from 'frontend/tests/helpers/ember_helper';
 import { restoreStubs } from 'frontend/tests/helpers/jasmine';
 import { stubOnPersistence } from 'frontend/tests/helpers/persistence-stub';
 import { find_limits } from 'frontend/utils/board_download';
+import { note_server_reply, server_replies } from 'frontend/utils/sync_transport';
 import capabilities from 'frontend/utils/capabilities';
 
 /* A BOARD DOWNLOAD ENDS WHEN DATA STOPS, NOT AT A FIXED TOTAL TIME (#1212, sync plan item 1.2;
@@ -96,6 +97,7 @@ module('Unit | Utility | board stall transport', function(hooks) {
     this.timers.forEach(function(t) { clearInterval(t); clearTimeout(t); });
     FakeXhr.made.forEach(function(x) { if(!x.done) { x.abort(); } });
     window.XMLHttpRequest = this.prior.xhr;
+    note_server_reply(true);
     capabilities.ios_app = this.prior.ios_app;
     await settled();
     restoreStubs();
@@ -148,6 +150,33 @@ module('Unit | Utility | board stall transport', function(hooks) {
     await waitUntil(function() { return xhr.done; }, { timeout: 2500 });
     assert.ok(xhr.aborted_after, 'the request was aborted');
     assert.true(xhr.aborted_after < 1000, 'at the header limit, not the overall ceiling (' + xhr.aborted_after + ' ms)');
+  });
+
+  test('a board stall transport request with no reply at all is noted, and any reply after it clears that', async function(assert) {
+    FakeXhr.on_send = function() {};
+    this.store.findRecord('board', '1_955').catch(function() {});
+    var silent = await board_request();
+    await waitUntil(function() { return silent.done; }, { timeout: 2500 });
+    assert.false(server_replies(), 'nothing came back');
+    FakeXhr.on_send = function(xhr) { if(BOARD_URL.test(xhr.url)) { xhr.headers_arrive(); } };
+    this.store.findRecord('board', '1_956').catch(function() {});
+    await waitUntil(function() { return FakeXhr.made.filter(function(x) { return BOARD_URL.test(x.url || '') && x.sent_at; }).length === 2; }, { timeout: 2000 });
+    assert.true(server_replies(), 'the server is there');
+    var stalled = FakeXhr.made.filter(function(x) { return BOARD_URL.test(x.url || ''); })[1];
+    await waitUntil(function() { return stalled.done; }, { timeout: 2500 });
+    assert.true(server_replies(), 'a download that stalls after a reply does not count as no reply');
+  });
+
+  test('a board stall transport download already past its headers clears that with its next bytes', async function(assert) {
+    find_limits.stall_ms = 2000;
+    FakeXhr.on_send = function(xhr) { if(/1_957/.test(xhr.url)) { xhr.headers_arrive(); } };
+    var made = function(id) { return FakeXhr.made.filter(function(x) { return (x.url || '').indexOf(id) !== -1 && x.sent_at; })[0]; };
+    this.store.findRecord('board', '1_957').catch(function() {});
+    this.store.findRecord('board', '1_958').catch(function() {});
+    await waitUntil(function() { return made('1_958') && made('1_958').done; }, { timeout: 2500 });
+    assert.false(server_replies(), 'the other download got nothing');
+    made('1_957').chunk();
+    assert.true(server_replies());
   });
 
   test('a board stall transport download in the iOS app has only the overall ceiling', async function(assert) {

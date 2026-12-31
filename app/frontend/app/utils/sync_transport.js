@@ -17,6 +17,16 @@
 // Capacitor bridge reports headers the moment it sends, so this clock would measure the wrong thing.
 import capabilities from './capabilities';
 
+// Whether the server gives any sign of life. A connection can be up with nothing behind it (a school's Wi-Fi whose
+// internet is down): every board then waits header_ms on every try, and a sync that used to give up in minutes would
+// take most of an hour. So once a download ends at header_ms with no reply at all, a sync's lookups wait only the caller limit, as
+// before #1212 (utils/sync_board_wait.js keep_waiting), and the first headers or bytes of any board download, in any
+// lookup, bring the long wait back. A download that stalled part way does not count: the server had replied. Never
+// false in the iOS app, where the page sees nothing until a download ends.
+var replies = true;
+export function server_replies() { return replies; }
+export function note_server_reply(replied) { replies = !!replied; }
+
 export function stall_xhr(limits) {
   return function() {
     var xhr = new window.XMLHttpRequest();
@@ -25,13 +35,13 @@ export function stall_xhr(limits) {
     var headers = false;
     var arm = function(ms) {
       clearTimeout(timer);
-      timer = setTimeout(function() { xhr.abort(); }, ms);
+      timer = setTimeout(function() { if(!headers) { note_server_reply(false); } xhr.abort(); }, ms);
     };
     xhr.addEventListener('loadstart', function() { arm(limits.header_ms); });
     xhr.addEventListener('readystatechange', function() {
-      if(xhr.readyState >= 2 && xhr.readyState < 4 && !headers) { headers = true; arm(limits.stall_ms); }
+      if(xhr.readyState >= 2 && xhr.readyState < 4 && !headers) { headers = true; note_server_reply(true); arm(limits.stall_ms); }
     });
-    xhr.addEventListener('progress', function() { headers = true; arm(limits.stall_ms); });
+    xhr.addEventListener('progress', function() { headers = true; note_server_reply(true); arm(limits.stall_ms); });
     xhr.addEventListener('loadend', function() { clearTimeout(timer); });
     return xhr;
   };
