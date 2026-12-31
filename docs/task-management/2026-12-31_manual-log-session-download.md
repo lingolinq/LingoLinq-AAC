@@ -68,14 +68,31 @@ Alternatives considered:
 
 ## Status
 
-- [ ] red tests
-- [ ] fix
-- [ ] falsification
-- [ ] reviews (dual: the worker signs a URL from a request)
+- [x] red tests (cfea6c011): 4 failed on the old code for the right reasons; the `unspecified` case
+      raised the production error `unrecognized type unspecified`.
+- [x] fix (e10b9d116): 4 new tests pass. The existing fake at `spec/lib/exporter_spec.rb:859` had no
+      success status and failed the new check; Traci approved adding `success?: true, code: 200`
+      (rule 14, 2026-12-31).
+- [x] falsification: the red run above is the fix reverted (same tests, code before the fix).
+- [x] specs: exporter, logs controller and import guard specs, 178 examples, 0 failures (local).
+- [x] senior-dev pass on 7b55e1f90: approve. Every `SafeHttp.get` result carries `success?` and `code`
+      (failures are `success?: false, code: 0`, `lib/safe_http.rb:297-305`), so no path reads the body
+      unchecked.
+- [x] adversarial pass on 7b55e1f90: ship with conditions; no Critical or High.
+      - Medium (verified): accented letters (U+0080 to U+00FF) still fail. `btoa` uploads them as
+        single Latin-1 bytes (`é` becomes byte `e9`); `JSON.parse` accepts them, then saving the
+        LogSession raises `JSON::GeneratorError`. An honest error, not a false "imported". Widens the
+        btoa follow-up: encode as UTF-8 before upload.
+      - Low: a web-only rollback of the release would leave this signer behind the old, unchecked
+        endpoint. Needs a rollback plus a crafted request with an unguessable key; not fixed (very
+        unlikely), noted in the PR body: roll the worker back with the web.
+      - Dev keeps failing after merge: dev and staging share one worker on the staging image. The
+        check runs on staging after promotion.
 - [ ] release check on staging after promotion
 
 ## Follow-ups (not in this PR)
 
-- Manual Log Session crashes in `btoa` on characters above U+00FF (curly apostrophes, non-Latin text):
-  `app/frontend/app/models/log.js` `generate_obf`.
+- Manual Log Session fails on any character above U+007F: above U+00FF `btoa` throws (curly
+  apostrophes, non-Latin text); U+0080 to U+00FF (é, ñ, ü) upload as Latin-1 and the save raises.
+  Encode as UTF-8 before upload (`app/frontend/app/models/log.js` `generate_obf`).
 - Imported OBL events have no `type`, so button stats skip them (`Exporter.process_obl`).
