@@ -4,12 +4,26 @@ require 'spec_helper'
 require 'json'
 
 # A translated value is stored as "translation [[ English". The app shows the part before the separator, and
-# splits only where there is whitespace on both sides (app/frontend/app/utils/i18n.js, `t`). A value missing
-# either space shows the brackets and the English text to the user, as two Polish labels did.
+# splits only where there is whitespace on both sides (app/frontend/app/utils/i18n.js, `t`). A value with a
+# missing space or no separator at all shows the English text to the user, as three Polish labels did.
 describe 'locale value separator' do
+  english = JSON.parse(File.read(Rails.root.join('public/locales/en.json')))
+
   Dir[Rails.root.join('public/locales/*.json')].sort.each do |path|
+    next if File.basename(path) == 'en.json'
+
+    values = JSON.parse(File.read(path)).select { |_key, value| value.is_a?(String) && !value.start_with?('*** ') }
+
     it "has a space on both sides of [[ in #{File.basename(path)}" do
-      broken = JSON.parse(File.read(path)).select { |_key, value| value.to_s.match?(/\S\[\[|\[\[\S/) }
+      broken = values.select { |_key, value| value.match?(/\S\[\[|\[\[\S/) }
+      expect(broken.keys).to eq([])
+    end
+
+    it "does not run the English onto the translation in #{File.basename(path)}" do
+      broken = values.select do |key, value|
+        source = english[key].to_s
+        source.include?(' ') && !value.include?('[[') && value != source && value.end_with?(" #{source}")
+      end
       expect(broken.keys).to eq([])
     end
   end
