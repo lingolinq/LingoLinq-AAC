@@ -26,9 +26,12 @@ Line numbers are develop's, before the change.
 | A stale `update_setting` answers `'pending'` and retries in a job; `spec/models/concerns/sharing_spec.rb:997` relies on it | CONFIRMED |
 | `with_lock` works on a Board | FALSE before this change: `Board#reload` took no arguments (`board.rb:2693`), and Rails calls `reload(lock: true)` |
 | `current_library(true)` is never called with unsaved buttons | FALSE: `spec/models/board_spec.rb:6288` does, so it can't use `with_lock`, which reloads |
+| `swap_images`, `translate_set`, `update_privacy`, `finalize_imported_boards` and `Board.import` load a set of boards, then save each one later from the old copy | CONFIRMED by red specs |
+| `updated_at` tells which copy is newer | FALSE: Rails sets it when a save starts, so an edit that waited for the row lock is stored with an older time. Found by the load test, CONFIRMED by red specs |
 
 How often: the sound job needs only one person and one worker, because it runs for seconds after a
-new board is made and the person may be editing it. The others need an edit within milliseconds.
+new board is made and the person may be editing it. So do the jobs that walk a set, most of all
+`swap_images`, which looks pictures up over the network before it saves. The others need an edit within milliseconds.
 
 ## The fix
 
@@ -39,6 +42,14 @@ new board is made and the person may be editing it. The others need an edit with
   skips the board, as it already does for one edited before it got there.
 - **The sound job** makes its sounds first, then adds each, under the lock, to a current button that
   still has the same text and no sound.
+- **Jobs that walk a board set** (`swap_images`, `translate_set`, `update_privacy`) and the two imports
+  use the new `Board#with_current_copy`: lock the row, re-read the board if it was saved since it was
+  loaded, skip it if it was deleted, then change and save it. Slow work stays outside the lock.
+  - `swap_images` looks its pictures up first, then replaces only pictures that are still there.
+  - `translate_set` applies fallbacks (which replace or delete words) only to buttons whose words have
+    not changed since the board was loaded. It also skips a board it already did: re-reading a board
+    linked from two places would otherwise translate its translated words again (bread, pain, douleur).
+- "Saved since" means any difference in `updated_at`, not only a newer time.
 
 Rejected: a Board copy of `User.update_settings_locked` (needs copy-back rules and would lose the
 `generate_stats` values); adding only the old check to `current_library` (the gap stays); writing one
@@ -46,18 +57,22 @@ key in SQL (the column is encrypted).
 
 ## Checks
 
-- `spec/models/concerns/board_stale_save_spec.rb`: a second connection holds the row lock and commits
-  an edit while each job runs; one sound example edits between speech calls instead. All 11 fail on
-  develop's code (the last because its method is new) and pass here. Thirteen mutations, each
-  removing one part of the fix, are all caught.
-- The first version of that spec left `board_locales` rows behind and broke two controller specs run
-  after it. It now leaves every table's row count unchanged.
-- Six workers, 539 imports: 0 wiped, 0 failed, 0 saves from an old copy. Before the fix, 288 imports
-  made 159 such saves.
+- `spec/models/concerns/board_stale_save_spec.rb`: 25 examples. A second connection holds the row lock
+  and commits an edit while each job runs, or the edit lands between the job's steps. Each part of the
+  fix was removed in turn to check that an example fails.
+- Six workers, 539 imports, first part of the fix: 0 wiped, 0 saves from an old copy. Before it, 288
+  imports made 159 such saves.
+- Four workers running swaps, translations and privacy changes on a 12-board set while one person edits
+  it: results are in the PR.
 
-## Still open (same defect, bigger jobs; not in this change)
+## Still open
 
-`swap_images`, `translate_set` and `update_privacy` load linked boards, then save each one later.
-`finalize_imported_boards` (`lib/converters/api_json_bundle.rb`) saves the import's own copies again.
-An edit to a linked board while one of these runs can still be undone, so this change alone does not
-make a second worker safe.
+Whole-board saves this change does not cover, so it alone does not make a second worker safe:
+
+- `rename_deep_links` (`app/models/concerns/renaming.rb`), `slice_locales` (`relinking.rb`),
+  `BoardSetCopier` relinking, `restore_urls` and `cascade_level_to_downstream_boards` (`board.rb`),
+  the `author_ids` cache (`sharing.rb`), `link_clones` and `generate_from` (`board_content.rb`; a copy
+  re-saves the original board).
+- Two swaps to different libraries running at the same time (needs two workers) can leave the first
+  library's pictures with the second library's marker.
+- If someone makes a linked board private while a "make public" job runs, the job still makes it public.

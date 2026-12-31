@@ -1244,9 +1244,16 @@ class Board < ApplicationRecord
   # keeps an edit from landing between the two and being overwritten.
   def save_current_record!(save_method=nil, flexible=false)
     self.class.transaction do
-      self.class.lock.where(id: self.id).pluck(:id)
+      saved_at = self.class.lock.where(id: self.id).pluck(:updated_at)[0]
+      raise ActiveRecord::StaleObjectError if saved_at && self.saved_elsewhere?(saved_at)
       super
     end
+  end
+
+  # updated_at is set when a save starts, so an edit that had to wait can be stored with an older
+  # time than this copy's. Any difference means another save. The database keeps microseconds.
+  def saved_elsewhere?(saved_at)
+    self.updated_at.floor(6) != saved_at.floor(6)
   end
 
   # For a job that loaded this board a while ago: holds the row lock while the block changes and
@@ -1257,7 +1264,7 @@ class Board < ApplicationRecord
     self.class.transaction do
       saved_at = self.class.lock.where(id: self.id).pluck(:updated_at)[0]
       next unless saved_at
-      self.reload if self.updated_at.to_f < saved_at.to_f
+      self.reload if self.saved_elsewhere?(saved_at)
       yield
     end
   end
@@ -3013,6 +3020,8 @@ class Board < ApplicationRecord
     visited_board_ids << self.global_id
     downstreams = self.get_immediately_downstream_board_ids - visited_board_ids
     Board.find_all_by_path(downstreams).each do |brd|
+      # A board linked from two places would have its translated words translated again
+      next if visited_board_ids.include?(brd.global_id)
       brd.translate_set(translations, {
         'source' => source_lang,
         'dest' => dest_lang,

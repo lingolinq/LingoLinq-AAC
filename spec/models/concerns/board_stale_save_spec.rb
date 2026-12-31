@@ -207,6 +207,27 @@ describe "board jobs that overlap an edit" do
     expect(Board.find(board.id).buttons.map { |b| b.slice('label', 'inflections') }).to eq([{'label' => 'old', 'inflections' => {'plural' => 'new'}}, {}])
   end
 
+  [false, true].each do |force|
+    it "translates a board linked from two places once (force_update_default #{force})" do
+      # Each links to the other, so whichever comes first, the other is reached again from the first board.
+      linked = 2.times.map { Board.create(user: board.user) }
+      link = lambda { |id, to| {'id' => id, 'label' => "link #{id}", 'load_board' => {'id' => to.global_id, 'key' => to.key}} }
+      linked.each_with_index do |from, idx|
+        from.settings['buttons'] = [{'id' => 1, 'label' => 'bread'}, {'id' => 2, 'label' => 'pain'}, link.call(3, linked[1 - idx])]
+        from.save
+      end
+      board.settings['buttons'] = [link.call(1, linked[0]), link.call(2, linked[1])]
+      board.save
+      Board.find(board.id).translate_set({'bread' => 'pain', 'pain' => 'douleur'},
+        {'source' => 'en', 'dest' => 'fr', 'force_update_default' => force, 'user_key' => board.user.global_id})
+      linked.each do |b|
+        stored = Board.find(b.id)
+        expect(stored.buttons.first(2).map { |button| button['label'] }).to eq(['pain', 'douleur'])
+        expect(['1', '2'].map { |id| BoardContent.load_content(stored, 'translations')[id]['fr']['label'] }).to eq(['pain', 'douleur'])
+      end
+    end
+  end
+
   it "does not hold the row lock while translate_set reports pictures" do
     board.update_columns(public: true)
     locked = nil
@@ -224,6 +245,29 @@ describe "board jobs that overlap an edit" do
     end
     Board.find(board.id).update_privacy('unlisted', board.user, [])
     expect(linked[1].reload.settings['unlisted']).to eq(true)
+  end
+
+  # updated_at is set when a save starts, so an edit that waited for a job's save lands with an older time.
+  describe "an edit stored with an older time than the job's copy" do
+    let(:job) { Board.find(board.id).tap(&:settings) }
+
+    before(:each) do
+      job
+      edited = Board.find(board.id)
+      edited.settings['buttons'] = buttons('new')
+      edited.save_without_post_processing
+      edited.update_columns(updated_at: job.updated_at - 0.01)
+    end
+
+    it "is kept by with_current_copy" do
+      job.update_privacy('unlisted', board.user, [])
+      expect(expect_edit_kept.settings['unlisted']).to eq(true)
+    end
+
+    it "is kept by save_current_record!" do
+      expect(job.update_setting({'image_ids_hash' => 'abc'}, nil, :save_without_post_processing)).to eq('pending')
+      expect_edit_kept
+    end
   end
 
   describe "swap_images" do
