@@ -198,8 +198,10 @@ no live region for an emptied search.
   - "BoundSelect sign-up year grid": 4 columns, 6px gaps, page buttons 12px below the search row and 8px from the
     cells, popup 320px; the values the plan review measured on develop and head. Mutant: cols-4 listbox rule
     removed fails it ("columns":3).
-  - "a <label for> still names the trigger of each component". Mutant: trigger ids ignoring the given id fails it
-    (and 2 others; before, only 1 test caught it).
+  - "a <label for> still names the trigger of each component". Mutant: trigger ids ignoring the given id fails it.
+    Counts (adversary, by run): BoundSelect's id alone fails 2 (this test and "a plain list ... named by its label");
+    ModernSelect's alone fails 2; both fail 4 (3 structure tests and "ModernSelect keys"). The earlier "only 1 test
+    caught it" was a BoundSelect-only mutant in a built copy; corrected here.
   - "an empty list with no search leaves the status region silent, in both components". Mutant: status speaking for
     any empty list fails it (before, no test caught it).
   - Structure 14/14 and layout 7/7, normal and `timingStrict=1`.
@@ -207,3 +209,7 @@ no live region for an emptied search.
   corrected on the PR: 4 tests pass on current develop.
 - Waiting on Traci: make `problems()` fail when no listbox is found (an assertion "clearing the search brings the
   listbox back" passes vacuously today).
+- Adversary pass on the new test code (e3056fd90): push. Year guard matches `register.hbs:187` and passes on
+  develop; measuring from the search row hides nothing (input-to-button is 21px on develop and head, row-to-button
+  12px; the 9px between is pinned by the searchable guard); no false greens; eslint clean, gate new=0. Not a finding:
+  nothing pins that the grid drops the blank row (`bound-select.js:119`, unchanged), out of scope.
