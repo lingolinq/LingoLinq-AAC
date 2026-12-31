@@ -1558,15 +1558,15 @@ LingoLinq.Board = BaseModel.extend({
               sugg = $.extend({}, sugg);
               sugg.word = utterance.capitalize(sugg.word);
             }
-            _this.update_suggestion_button(suggestion_button, sugg);
+            offer_suggestion(_this, suggestion_button, sugg); _this.update_suggestion_button(suggestion_button, sugg);
             var persistenceForSugg = _this.persistence || (typeof window !== 'undefined' && window.persistence);
             sugg.image_update = function() {
               if(!persistenceForSugg) { return; }
               persistenceForSugg.find_url(sugg.image, 'image').then(function(data_uri) {
                 sugg.data_image = data_uri;
-                _this.update_suggestion_button(suggestion_button, sugg);
+                if(still_offered(_this, suggestion_button, sugg)) { _this.update_suggestion_button(suggestion_button, sugg); }
               }, function() {
-                _this.update_suggestion_button(suggestion_button, sugg);
+                if(still_offered(_this, suggestion_button, sugg)) { _this.update_suggestion_button(suggestion_button, sugg); }
               });
             };
           }
@@ -1670,7 +1670,7 @@ LingoLinq.Board = BaseModel.extend({
             var lbl = suggestion_label_element(btn);
             var img = btn.getElementsByClassName('symbol')[0]
             if(lbl && lbl.tagName != 'INPUT') {
-              if(!lbl.getAttribute('original-text')) {
+              if(lbl.getAttribute('original-text') === null) { // '' is a real label: most suggestion buttons have none
                 lbl.setAttribute('original-text', button.original_label || lbl.innerText);
               }
               lbl.classList.add('tweaked_label');
@@ -2227,4 +2227,4 @@ export default LingoLinq.Board;
 // Imported last so the .eslint-todo rows above keep their lines.
 import { like_message } from '../utils/like_limit';
 import boardDetailCache from '../utils/board_detail_cache'; // last, so the .eslint-todo rows above keep their lines
-import { forget_suggestions } from '../utils/suggestion_buttons'; // last, for the same reason
+import { forget_suggestions, offer_suggestion, still_offered } from '../utils/suggestion_buttons'; // last, for the same reason

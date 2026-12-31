@@ -325,8 +325,8 @@ var word_suggestions = EmberObject.extend({
     word_suggestions._build_spelling_word_index();
   },
 
-  // True only when the device is known to have no connection. A connection too slow to use still counts as
-  // one, so a download that fails on it counts as a try.
+  // Whether the app takes itself to be offline. That includes a short time after a sign-in check got no answer
+  // (services/session.js), until the next check succeeds.
   is_offline: function() {
     var service = word_suggestions.get_persistence();
     return !!(service && typeof service.get === 'function' && service.get('online') === false);
