@@ -1,0 +1,70 @@
+# Picking a home board for a communicator opens it, modeling for them (KAN-68 follow-up)
+
+Branch `traci/feat/pick-for-other-opens-modeling`, from develop at c43da3c29.
+
+## Request
+
+Traci, 2026-12-30: when a supervisor picks a home board for a communicator, open that communicator's new home board
+instead of their boards list, modeling for them (option 1 of the KAN-68 follow-up proposal; option 2, Speak As, was
+not chosen because taps would count as the communicator's own speech).
+
+CoughDrop had no board picker; its Set as Home showed "Great! This is now the user's home board!" and stayed put
+(upstream 55aaa8aab, `application.js:486`). The boards-list landing was LingoLinq's own choice (ed3420526,
+2026-08-06, "no speak-mode handoff when picking for another user"), made because plain speak mode would log the
+supervisor's taps against the wrong person. Modeling answers that concern: the supervisor stays themselves.
+
+## What changed
+
+- `utils/board_picker_landing.js#after_pick_for_other` takes a sixth argument, `model` = `{ app_state, user_id }`.
+  In Modern, with it, the landing is `set_speak_mode_user(user_id, true, true, key)`: the caseload Model button's
+  entry (`controllers/caseload.js#_enterSpeakModeForSuperviseeId`), with the new key passed so a cached communicator
+  record that predates the new home board cannot send the supervisor to the old one. Without it, the boards list as
+  before. Basic is unchanged (board-alt, normal mode).
+- `model` is separate from `appState` because the trial bar deliberately passes no `appState`: in Basic that
+  argument clears the mode, which could drop edits (`components/trial-bar.js`).
+- Callers: `components/board-preview-overlay.js#_finishPickForHome` (Pick this Board / Copy as Home Board),
+  `controllers/board-picker.js#_afterHomeBoardAssigned` (recommended board), `components/trial-bar.js` (Use this
+  board, Modern trial). Each passes the communicator's backend id (`utils/backend_user_id.js`).
+
+## Tests
+
+The old Modern landing was pinned in four places; Traci's request changed that specification, so each Modern
+assertion now states the new landing (a `set_speak_mode_user` stub was added where the stub service lacked it):
+
+- `tests/unit/utils/board-picker-landing-test.js`: new test for the modeling landing, with a Basic control; the
+  existing call without `model` still asserts the boards list.
+- `tests/unit/controllers/board-picker-pick-for-other-test.js`: the Modern case.
+- `tests/unit/components/trial-bar-test.js`: the Modern half of "Use, for a communicator", plus a Basic control.
+- `tests/unit/utils/home-board-message-test.js`: the other-person case; stubs `set_speak_mode_user` on the real
+  service so the unit test fetches no user.
+
+Run: the four modules, 50 tests, all pass (Node 22, filtered against one test build). Falsified: with the modeling
+branch disabled, exactly the four new assertions fail; restored. `npm run lint:js:ci`: new=0.
+
+## Expired communicator fix (Traci approved, 2026-12-30)
+
+`services/app-state.js:1955`: `home_in_speak_mode`'s follow-up after the `premium-required` reminder was a plain
+`function` calling `this.home_in_speak_mode`, so `this` was undefined and Speak Mode never opened for an expired
+communicator (the caseload Model button had the same defect). Now an arrow function; one line, line count unchanged
+because app-state.js has line-anchored `.eslint-todo` rows.
+
+Red test: `tests/utils/app_state-test.js`, describe "home_in_speak_mode after the upgrade reminder", placed at the end
+of the file so the grandfathered lint rows above it do not shift (the first placement moved a `later` row at 3119 and
+the gate failed). Before the fix it fails with "Cannot read properties of undefined (reading 'home_in_speak_mode')".
+Test data note: a home board without an `id` would make `home_in_speak_mode:1960` (`preferred.id == home_board.id`,
+undefined == undefined) swap the forced key for the stored home board; real home boards carry an id, so the test's
+does too. app_state module: 192 tests, 191 pass, 1 skip, 0 fail; with the fix reverted only the new test fails.
+
+**Same defect, not fixed (out of scope):** `services/app-state.js:1817`, `toggle_mode`'s reminder follow-up calls
+`this.toggle_mode(mode, opts)` from a plain `function` too, so entering Speak Mode through `toggle_mode` for an
+expired communicator or a limited supervisor stops after the reminder. Reported to Traci.
+
+## Open
+
+1. **Live check not run yet.** The local servers belong to another session's worktree (`LingoLinq-AAC-one-menu`)
+   and no Resque workers run. Traci approved starting a separate local stack with a fake account; paused before
+   starting it (Rule #0 item 13, two self-inflicted errors in a row: a substitution that matched two sites, and a
+   test move that cut at the wrong brace; both caught and corrected before any run).
+2. **Lifecycle risk, by reading:** if the user lookup inside `set_speak_mode_user` fails, it shows an error and the
+   supervisor stays on the picker. The copy needs a connection and the communicator record is already in the store,
+   so this is unlikely.

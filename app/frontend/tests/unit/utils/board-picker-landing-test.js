@@ -35,7 +35,22 @@ module('Unit | Utility | board_picker_landing', function() {
     assert.deepEqual(basic.calls, [['board', 'aiden_parker/core-60']], 'Basic: the new home board on board-alt');
     var modern = router();
     after_pick_for_other(modern, 'aiden_parker/core-60', 'aiden_parker', viewer('modern'));
-    assert.deepEqual(modern.calls, [['user.boards', 'aiden_parker']], 'Modern: unchanged');
+    assert.deepEqual(modern.calls, [['user.boards', 'aiden_parker']], 'Modern without a communicator to model for: their boards list');
+  });
+
+  /* KAN-68 (2026-12-30): picking for a communicator in Modern opens their new home board in Speak Mode, modeling
+     for them, as the caseload's Model button does (controllers/caseload.js#_enterSpeakModeForSuperviseeId). */
+  test('picking for a communicator in Modern opens their new home board, modeling for them', function(assert) {
+    var speak = [];
+    var s = { set_speak_mode_user: function() { speak.push(Array.prototype.slice.call(arguments)); } };
+    var modern = router();
+    after_pick_for_other(modern, 'aiden_parker/core-60', 'aiden_parker', viewer('modern'), null, { app_state: s, user_id: '1_7' });
+    assert.deepEqual(speak, [['1_7', true, true, 'aiden_parker/core-60']], 'Speak Mode for them, kept as yourself (modeling), on the new key');
+    assert.deepEqual(modern.calls, [], 'no boards-list navigation');
+    var basic = router();
+    after_pick_for_other(basic, 'aiden_parker/core-60', 'aiden_parker', viewer('classic'), null, { app_state: s, user_id: '1_7' });
+    assert.deepEqual(basic.calls, [['board', 'aiden_parker/core-60']], 'CONTROL: Basic still opens the board on board-alt');
+    assert.strictEqual(speak.length, 1, 'CONTROL: Basic does not enter modeling');
   });
 
   test('a Basic try records the board and the user it would be for, readable only on that board', function(assert) {

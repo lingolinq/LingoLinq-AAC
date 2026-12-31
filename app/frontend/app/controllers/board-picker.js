@@ -206,9 +206,9 @@ export default Controller.extend({
     // The new home board, as utils/assign-vocal-flair-home.js hands it to `onSuccess`.
     var homeKey = home && home.get && home.get('key');
     if (userName && homeKey) {
-      /* By view (2026-09-30), as the overlay's "Pick this Board" does: Modern opens their boards
-         list, Basic their new home board (utils/board_picker_landing.js). */
-      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'), _this.appState);
+      /* By view (2026-09-30), as the overlay's "Pick this Board" does: Modern opens their new home
+         board modeling for them (KAN-68), Basic their new home board (utils/board_picker_landing.js). */
+      after_pick_for_other(_this.get('router'), homeKey, userName, _this.appState.get('effective_view_user'), _this.appState, { app_state: _this.appState, user_id: backend_user_id(user) });
     } else if (userName) {
       _this.get('router').transitionTo('user.boards', userName);
     } else {
@@ -280,3 +280,4 @@ export default Controller.extend({
     }
   }
 });
+import backend_user_id from '../utils/backend_user_id'; // the communicator's backend id for modeling (KAN-68)

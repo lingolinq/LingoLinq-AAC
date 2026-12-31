@@ -40,6 +40,7 @@ module('Unit | Component | trial-bar', function(hooks) {
       basic_try_home: o.classic ? (o.marker === undefined ? { key: 'lingolinq/core-60', user_id: forOther ? '1_7' : '1_3', user_name: forOther ? 'aiden_parker' : 'example' } : o.marker) : null,
       board_detail_try_origin: o.classic ? null : { key: 'lingolinq/core-60', from: 'board_picker', user_id: forOther ? '1_7' : '1_3', user_name: forOther ? 'aiden_parker' : 'example' },
       home_in_speak_mode: function(args) { calls.speak.push(args); },
+      set_speak_mode_user: function() { calls.modeling = (calls.modeling || []).concat([Array.prototype.slice.call(arguments)]); },
       // Use is now gated by the speak-mode exit PIN (adversary review 2026-10-14); resolve it
       // immediately. o.pin === false simulates a wrong/cancelled PIN so a test can assert Use bails.
       open_speak_mode_exit_pin: function() { calls.pinPrompts++; return Promise.resolve({ correct_pin: o.pin !== false }); }
@@ -158,7 +159,10 @@ module('Unit | Component | trial-bar', function(hooks) {
     assert.deepEqual(t.calls.transitions, [['board', 'aiden_parker/core-60']], 'Basic: their new home board');
     var m = setup(this, { forOther: true });
     await m.component.use();
-    assert.deepEqual(m.calls.transitions, [['user.boards', 'aiden_parker']], 'Modern: their boards list');
+    // KAN-68 (2026-12-30): Modern opens their new home board, modeling for them, instead of their boards list.
+    assert.deepEqual(m.calls.transitions, [], 'Modern: no boards-list navigation');
+    assert.deepEqual(m.calls.modeling, [['1_7', true, true, 'aiden_parker/core-60']], 'Modern: their new home board, modeling for them');
+    assert.strictEqual(t.calls.modeling, undefined, 'CONTROL: Basic does not enter modeling');
   });
 
   test('a copy that fails after Speak Mode opened says so; the tried board stays the home board', async function(assert) {
