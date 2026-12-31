@@ -1230,6 +1230,15 @@ class Board < ApplicationRecord
     end
   end
   
+  # update_setting saves this copy whole, buttons included. Locking the row before the check
+  # keeps an edit from landing between the two and being overwritten.
+  def save_current_record!(save_method=nil, flexible=false)
+    self.class.transaction do
+      self.class.lock.where(id: self.id).pluck(:id)
+      super
+    end
+  end
+
   def save_without_post_processing
     @skip_post_process = true
     self.save
@@ -2690,7 +2699,7 @@ class Board < ApplicationRecord
     res
   end
 
-  def reload
+  def reload(*args) # with_lock passes lock: true
     @button_images = nil; @button_images_batched = nil
     super
   end
@@ -3023,34 +3032,39 @@ class Board < ApplicationRecord
     else
       return self.settings['common_library'] if self.settings['common_library'] && frd == false
       if frd
-        votes = {}
-        res = 'opensymbols'
-        self.known_button_images.each do |bi|
-          lib = bi.image_library || 'unknown'
-          if OPENSYMBOLS_MEMBER_LIBRARIES.include?(lib)
-            votes[OPENSYMBOLS_LIBRARY] = (votes[OPENSYMBOLS_LIBRARY] || 0) + 1
-          end            
-          if lib != 'unknown'
-            votes[lib] = (votes[lib] || 0) + 1
-          end
-        end
-        sorted = votes.to_a.sort_by{|a, b| b}
-        if sorted[-1]
-          res = sorted[-1][0]
-          if res == 'opensymbols' && sorted[-2]
-            if sorted[-2][1] > (sorted[-1][1] * 3 / 4) && ['arasaac', 'tawasol', 'twemoji', 'mulberry', 'noun-project'].include?(sorted[-2][0])
-              res = sorted[-2][0]
-            end
-          end
-        end
-        self.settings['common_library'] = res
-        self.save_subtly
-        return res
+        return self.with_lock { self.store_common_library }
       elsif !RedisInit.any_queue_pressure?
         self.schedule(:current_library, true)
       end
     end
     'opensymbols'
+  end
+
+  # The board's most used picture library, counted and saved. Call it holding the row lock.
+  def store_common_library
+    votes = {}
+    res = 'opensymbols'
+    self.known_button_images.each do |bi|
+      lib = bi.image_library || 'unknown'
+      if OPENSYMBOLS_MEMBER_LIBRARIES.include?(lib)
+        votes[OPENSYMBOLS_LIBRARY] = (votes[OPENSYMBOLS_LIBRARY] || 0) + 1
+      end
+      if lib != 'unknown'
+        votes[lib] = (votes[lib] || 0) + 1
+      end
+    end
+    sorted = votes.to_a.sort_by{|a, b| b}
+    if sorted[-1]
+      res = sorted[-1][0]
+      if res == 'opensymbols' && sorted[-2]
+        if sorted[-2][1] > (sorted[-1][1] * 3 / 4) && ['arasaac', 'tawasol', 'twemoji', 'mulberry', 'noun-project'].include?(sorted[-2][0])
+          res = sorted[-2][0]
+        end
+      end
+    end
+    self.settings['common_library'] = res
+    self.save_subtly
+    res
   end
 
   # Completeness flag, NOT the copy-idempotency key. swapped_library tells
