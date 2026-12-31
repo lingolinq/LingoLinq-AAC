@@ -47,6 +47,14 @@ leave the existing ones and the student in the room.
 **Mutations that fail the tests (run):** without the `disconnect_student` change, 7 of 9 examples fail;
 without the room check, the older-supporter example fails. With both, 9 pass.
 
+**PR review (#1714).** A teacher taken out of a room just before the disconnect kept access: the teacher's
+job no longer found the student, and the student's job no longer found the teacher. The student's cleanup
+now also reads the student's own supervision links. Red first (1 of 11 failed), then 11 pass. Two examples
+were added: that one, and a staff member leaving a school. The room check also protects the second.
+
+A supporter link made before origins were recorded (2026-10-14) that lists only the student's own room is
+still removed with the room, because nothing shows whether the family or the room made it.
+
 **Risks and open questions**
 
 - Students who left a school before this ships stay in its rooms. Needs a read-only count first.

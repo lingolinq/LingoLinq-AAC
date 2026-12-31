@@ -105,11 +105,34 @@ describe Organization, 'classrooms after a student leaves the school' do
     expect(supervises?(therapist)).to eq(true)
   end
 
+  it 'ends access for a teacher taken out of the classroom just before the disconnect' do
+    enroll(false)
+    OrganizationUnit.find(room.id).remove_supervisor(teacher.user_name)
+    family_leaves
+    expect(supervises?(teacher)).to eq(false)
+  end
+
+  it 'keeps a family-added supporter of a student in another classroom when the school removes that staff member' do
+    enroll(false)
+    User.link_supervisor_to_user(later_teacher, User.find(student.id), nil, true)
+    link = UserLink.generate(User.find(student.id), later_teacher, 'supervisor')
+    link.data.delete('origin')
+    link.save!
+    own_room = OrganizationUnit.create!(organization: school)
+    own_room.add_supervisor(later_teacher.user_name, true)
+    run_jobs
+    school.remove_supervisor(later_teacher.user_name)
+    run_jobs
+    expect(OrganizationUnit.find(own_room.id).supervisor?(User.find(later_teacher.id))).to eq(false)
+    expect(supervises?(later_teacher)).to eq(true)
+  end
+
   it 'leaves the classrooms alone when a seat simply expires' do
     enroll(true)
     school.licenses.update_all(expires_at: 1.day.ago)
-    License.expire_stale_licenses!
+    expect(License.expire_stale_licenses!).to eq(1)
     run_jobs
     expect(in_room?).to eq(true)
+    expect(supervises?(teacher)).to eq(true)
   end
 end

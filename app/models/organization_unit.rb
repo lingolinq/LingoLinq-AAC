@@ -377,7 +377,9 @@ class OrganizationUnit < ApplicationRecord
     elsif opts['remove_communicator']
       self.schedule(:assert_goal)
       unless communicator_ids.include?(ref_user.global_id)
-        supervisors.each do |user|
+        # the student's own links too: staff who left the room just before are no longer listed by it
+        former = OrganizationUnit.removed_member_pairs(ref_user, 'communicator', [self.global_id]).map(&:first)
+        (supervisors + former).uniq.each do |user|
           unlink_room_pair(user, ref_user, ref_user, 'org_unit_communicator')
         end
       end
