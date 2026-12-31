@@ -319,5 +319,11 @@ export default Component.extend({
     if (!label) { return null; }
     var value = this.get('triggerLabel');
     return value ? label + ', ' + value : label;
+  }),
+
+  /* The open list takes its name from @ariaLabel, or else from the trigger, so the trigger needs an id. */
+  triggerId: computed('selectId', function() {
+    return this.get('selectId') || (guidFor(this) + '-trigger');
   })
 });
+import { guidFor } from '@ember/object/internals';

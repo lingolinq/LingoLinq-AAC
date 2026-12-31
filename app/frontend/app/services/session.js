@@ -482,39 +482,6 @@ export default Service.extend({
     });
   },
 
-  wait_for_token: function(popout_id) {
-    var _this = this;
-    return new RSVP.Promise(function(resolve, reject) {
-      var started = (new Date()).getTime();
-      var errors = 0;
-      var check = function() {
-        var now = (new Date()).getTime();
-        if(now - started > (15 * 60 * 1000)) {
-          reject({error: 'timeout'});
-        } else if(errors > 10) {
-          reject({error: 'too many errors'});
-        } else {
-          var data = {
-            popout_id: popout_id
-          }
-          _this.persistence.ajax('/wait/token', {method: 'POST', data: data}).then(function(response) {
-            if(response.error) {
-              setTimeout(check, 500);
-            } else {
-              _this.confirm_authentication(response).then(function() {
-                resolve(response);
-              });    
-            }
-          }, function(err) {
-            errors++;
-            setTimeout(check, 2000);
-          });  
-        }
-      }
-      setTimeout(check, 1000);
-    });
-  },
-
   restore: function(force_check_for_token) {
     if(!this.stashes.get('enabled')) { return {}; }
     var _vb = (window.LingoLinq || {}).verboseDebug;

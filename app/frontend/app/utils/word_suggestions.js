@@ -665,11 +665,11 @@ var word_suggestions = EmberObject.extend({
           var weights = time_of_day_weights[bucket] || {};
 
           var raw = null;
-          try { raw = localStorage.getItem(FREQ_STORAGE_KEY); } catch(e) { raw = null; }
+          try { raw = read_learned_words(FREQ_STORAGE_KEY); } catch(e) { raw = null; }
           var freq_state = load_freq_state(raw, now);
           var entries = freq_state.entries || {};
           var bigram_raw = null;
-          try { bigram_raw = localStorage.getItem(BIGRAM_STORAGE_KEY); } catch(e2) { bigram_raw = null; }
+          try { bigram_raw = read_learned_words(BIGRAM_STORAGE_KEY); } catch(e2) { bigram_raw = null; }
           var bigram_state = load_bigram_state(bigram_raw, now);
           var prefix_key = normalize_prediction_key(last_finished_word);
 
@@ -859,18 +859,18 @@ var word_suggestions = EmberObject.extend({
     locale = locale || 'en';
     var now = now_ms || Date.now();
     try {
-      var raw = localStorage.getItem(FREQ_STORAGE_KEY);
+      var raw = read_learned_words(FREQ_STORAGE_KEY);
       var state = load_freq_state(raw, now);
       var prev = state.entries[key] || { s: 0, t: now };
       var decayed = decayed_freq_score(prev, now);
       state.entries[key] = { s: decayed + 1, t: now };
-      localStorage.setItem(FREQ_STORAGE_KEY, serialize_freq_state(state));
+      write_learned_words(FREQ_STORAGE_KEY, serialize_freq_state(state));
     } catch(e) { }
 
     var prefixKey = normalize_prediction_key(prefix);
     if(prefixKey) {
       try {
-        var bigramRaw = localStorage.getItem(BIGRAM_STORAGE_KEY);
+        var bigramRaw = read_learned_words(BIGRAM_STORAGE_KEY);
         var bigramState = load_bigram_state(bigramRaw, now);
         var entryKey = prefixKey + '->' + key;
         var prevBigram = bigramState.entries[entryKey] || { s: 0, t: now, prefix: prefixKey, word: key };
@@ -881,14 +881,14 @@ var word_suggestions = EmberObject.extend({
           prefix: prefixKey,
           word: key
         };
-        localStorage.setItem(BIGRAM_STORAGE_KEY, serialize_bigram_state(bigramState));
-        word_suggestions.queue_sync({
-          locale: locale,
-          prefix: prefixKey,
-          next_word: key,
-          delta: 1,
-          source: 'selection'
-        });
+        write_learned_words(BIGRAM_STORAGE_KEY, serialize_bigram_state(bigramState));
+        /* What a person teaches the rail stays on this device, in that person's own list
+           (learned_words_key, below). It is not queued for the server: queue_sync entries carry
+           no person, and /api/v1/prediction_entries/sync files a batch under whoever is signed
+           in when it arrives, which while modeling is the supervisor. Saving to an account would
+           need the person on every entry, a server check that the signed-in person may write for
+           them, and their logging preference honored.
+           Log: docs/task-management/2026-12-29_learned-words-per-person.md */
       } catch(e2) { }
     }
 
@@ -1552,9 +1552,9 @@ word_suggestions.load_vocabulary_button_sets = function(appState, stashes, extra
        - nothing in this array can reject in any case: both handlers below are non-throwing and
          return non-thenables.
      The per-promise error handler is load-bearing, not decorative: `load_button_set` returns
-     `RSVP.reject()` for any id matching /^b/ or /^i/ (models/buttonset.js:1261-1263), which a
-     real board KEY beginning with "b" does, and lookup_board_ids pushes keys (:1434). It turns
-     that into a null, which the `!bs || !bs.get` guard below drops.
+     `RSVP.reject()` for a board that exists only in the browser (models/buttonset.js,
+     `is_server_board`) and for a set the server has not built yet. It turns that into a null, which
+     the `!bs || !bs.get` guard below drops.
      `all` also resolves in INPUT order. That matters downstream: candidates are sorted by depth
      alone (:1590) and Array#sort is stable, so array order is the tie-break deciding which of
      two equal-depth symbols the user actually sees. Settlement order would make that vary with
@@ -1799,6 +1799,28 @@ word_suggestions.fetch_user_entries = function(prefix, locale) {
   var done = function() { if(requests[key] === request) { delete requests[key]; } };
   request.then(done, done);
   return request;
+};
+/* Where one person's learned words are kept on this device: the store's name plus the id of the
+   person whose words are being spoken (scope_key_for: the communicator while modeling). Someone is
+   signed in but their id has not resolved yet: null, so nothing is read or written rather than
+   landing in another person's list. Nobody signed in: a list of its own. */
+var learned_words_key = function(store) {
+  var appState = word_suggestions.get_app_state();
+  var person = scope_key_for(appState);
+  if(!person && appState && appState.get && appState.get('referenced_user')) { return null; }
+  return store + ':' + (person || 'signed-out');
+};
+/* Older versions kept one list per store for the whole device, and a queue of picks to upload.
+   Nothing in them says whose words they are, so they are removed, never handed to anyone. */
+var read_learned_words = function(store) {
+  localStorage.removeItem(store);
+  localStorage.removeItem(SYNC_QUEUE_KEY);
+  var key = learned_words_key(store);
+  return key ? localStorage.getItem(key) : null;
+};
+var write_learned_words = function(store, value) {
+  var key = learned_words_key(store);
+  if(key) { localStorage.setItem(key, value); }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { owner_gone } from './live_service';

@@ -94,7 +94,6 @@ LingoLinq::Application.routes.draw do
   post 'api/v1/token/refresh' => 'session#oauth_token_refresh'
   post 'token' => 'session#token'
   delete 'api/v1/token' => 'session#token_logout'
-  post 'wait/token' => 'session#token_wait'
 
   get 'lessons/:lesson_id/:lesson_code/:user_token' => 'boards#lesson'
   
@@ -252,6 +251,7 @@ LingoLinq::Application.routes.draw do
       delete 'devices/:device_id' => 'users#hide_device'
       put 'devices/:device_id' => 'users#rename_device'
       post 'sign_out_other_devices' => 'users#sign_out_other_devices'
+      post 'respond_to_organization' => 'users#respond_to_organization'
       get 'supervisors' => 'users#supervisors'
       get 'supervisees' => 'users#supervisees'
       post 'claim_voice' => 'users#claim_voice'

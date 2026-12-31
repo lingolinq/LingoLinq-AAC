@@ -270,14 +270,13 @@
 // Kept as its own element (not baked into the label string) so it can be moved or
 // dropped without touching a translated sentence.
 //
-// $brand-dusty-denim at full strength on the near-white menu is the same ink the
-// selected tick uses, so the tag reads as part of the menu's own palette rather than a
-// warning colour. Uppercase + letter-spacing matches `.ll-viewswitch__group` above.
+// $brand-dusty-denim-ink keeps the tag in the menu's own blue and measures 5.62:1 or more on
+// the tint, on a plain and on a selected row; $brand-dusty-denim itself measured 3.03:1. Uppercase + letter-spacing matches `.ll-viewswitch__group` above.
 .ll-viewswitch__item-tag {
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba($brand-dusty-denim, 0.13);
-  color: $brand-dusty-denim;
+  color: $brand-dusty-denim-ink;
   font-size: 14px; // 9.5 -> 14px, the AAC text floor (2026-10-01)
   font-weight: 700;
   letter-spacing: 0.06em;

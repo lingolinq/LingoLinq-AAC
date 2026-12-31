@@ -277,10 +277,33 @@ class UserMailer < ActionMailer::Base
     end
   end
   
+  def organization_invitation(user_id, org_id, invitation_id)
+    @user = User.find_by_global_id(user_id)
+    @org = Organization.find_by_global_id(org_id)
+    return unless @user && @org && invitation_id.present?
+    seat = @org.licenses.reservations.unexpired.find_by(user_id: @user.id)
+    return unless seat && seat.reservation_id == invitation_id
+
+    subject = SystemEmailI18n.resolve('user_mailer/organization_invitation', 'organization_invitation_mailer.subject')
+    mail_message(@user, subject)
+  end
+
   def organization_assigned(user_id, org_id)
     @user = User.find_by_global_id(user_id)
     @org = Organization.find_by_global_id(org_id)
-    mail_message(@user, "Organization Sponsorship Added") if @user && @org
+    return unless @user && @org
+
+    # Older school plans use this message for both invitations and completed assignments.
+    # Read the current link because a queued request may already have been declined.
+    state = @org.org_user_link_state(@user)&.fetch('state')
+    @pending_assignment = state && state['pending']
+    subject = if @pending_assignment
+      SystemEmailI18n.resolve('user_mailer/organization_assigned', 'organization_invitation_mailer.support_subject')
+    else
+      "Organization Sponsorship Added"
+    end
+    mail_message(@user, subject)
+    message.perform_deliveries = false unless state
   end
   
   def organization_unassigned(user_id, org_id)

@@ -4,9 +4,9 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
     {{#if this.set_home_board}}
-      <h3>{{t "Set Home Board?" key="set_home_board_question"}}</h3>
+      <h3 id="confirm-org-action-title">{{t "Set Home Board?" key="set_home_board_question"}}</h3>
     {{else}}
-      <h3>{{t "Confirm Remove" key="confirm_remove"}}</h3>
+      <h3 id="confirm-org-action-title">{{t "Confirm Remove" key="confirm_remove"}}</h3>
     {{/if}}
   </div>
   <div class="modal-body md-modal-body">

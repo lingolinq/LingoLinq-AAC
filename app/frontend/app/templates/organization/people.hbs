@@ -159,7 +159,7 @@
                   <span class="md-chip md-chip--soft">{{t "(sponsored)" key="sponsored_paren"}}</span>
                 {{/if}}
               </LinkTo>
-              <button type="button" class="md-org-user-row__remove" {{on "click" (this.ctrlAction "management_action" "remove_user" user.user_name)}} aria-label={{t "Remove" key="remove"}}>
+              <button type="button" class="md-org-user-row__remove" {{on "click" (this.ctrlAction "management_action" (if user.org_pending "remove_user_invitation" "remove_user") user.user_name)}} aria-label={{t "Remove" key="remove"}}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
@@ -205,7 +205,7 @@
                   <span class="md-chip md-chip--soft">{{t "(pending)" key="pending_paren"}}</span>
                 {{/if}}
               </LinkTo>
-              <button type="button" class="md-org-user-row__remove" {{on "click" (this.ctrlAction "management_action" "remove_user" user.user_name)}} aria-label={{t "Remove" key="remove"}}>
+              <button type="button" class="md-org-user-row__remove" {{on "click" (this.ctrlAction "management_action" (if user.org_pending "remove_user_invitation" "remove_user") user.user_name)}} aria-label={{t "Remove" key="remove"}}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>

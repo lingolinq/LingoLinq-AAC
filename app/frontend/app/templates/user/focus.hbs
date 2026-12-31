@@ -6,7 +6,7 @@
   {{/if}}
   {{#if this.focus.user}}
     - 
-    <img src={{this.focus.user.avatar_url_with_fallback}} style='width: 50px;'>
+    <img src={{this.focus.user.avatar_url_with_fallback}} alt="" style='width: 50px;'>
     {{this.focus.user.user_name}}
   {{/if}}
 </h2>
@@ -34,7 +34,7 @@
                       <div style={{sub.print_style}}></div>
                       <div style='position: absolute; top: 0; right: 0; left: 0; bottom: 0;'>
                         {{sub.label}}<br>
-                        <img src={{sub.focus_image}} style='width: 70px; height: 70px;' class='fit_image'>
+                        <img src={{sub.focus_image}} alt="" style='width: 70px; height: 70px;' class='fit_image'>
                       </div>
                     </span>
                     <span class='glyphicon glyphicon-arrow-right' style='vertical-align: middle; margin-left: 5px;'></span>
@@ -43,7 +43,7 @@
                     <div style={{btn.print_style}}></div>
                     <div style='position: absolute; top: 0; right: 0; left: 0; bottom: 0;'>
                       {{btn.label}}<br>
-                      <img src={{btn.focus_image}} style='width: 70px; height: 70px;' class='fit_image'>
+                      <img src={{btn.focus_image}} alt="" style='width: 70px; height: 70px;' class='fit_image'>
                     </div>
                   </span>
                 {{else}}
@@ -51,7 +51,7 @@
                     <div style={{btn.print_style}}></div>
                     <div style='position: absolute; top: 0; right: 0; left: 0; bottom: 0;'>
                       {{btn.label}}<br>
-                      <img src={{btn.focus_image}} style='width: 70px; height: 70px;' class='fit_image'>
+                      <img src={{btn.focus_image}} alt="" style='width: 70px; height: 70px;' class='fit_image'>
                     </div>
                   </span>
                 {{/if}}
@@ -65,7 +65,7 @@
         <p>
           <em>{{t "Plus %{n} more:" n=this.analysis_extras.length key="plus_n_more"}}</em>
           {{#each this.analysis_extras as |btn|}}
-            <span class='analysis_extra' style={{btn.mini_style}} {{on "click" (this.ctrlAction "toggle" btn)}}>
+            <span class='analysis_extra' role="button" tabindex="0" style={{btn.mini_style}} {{on "click" (this.ctrlAction "toggle" btn)}}>
               <div style={{btn.print_style}}></div>
               <div style='position: absolute; top: 0; right: 0; left: 0; bottom: 0;'>
                 {{btn.label}}

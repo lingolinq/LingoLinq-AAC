@@ -4,7 +4,7 @@
     <span class="la-modal-header-label">
       {{t "Focus Words" key="focus_words"}}
       {{#if this.model.user}}
-        <img src={{this.model.user.avatar_url_with_fallback}} style='width: 28px; height: 28px; border-radius: 50%; vertical-align: middle; margin-left: 6px;'>
+        <img src={{this.model.user.avatar_url_with_fallback}} alt="" style='width: 28px; height: 28px; border-radius: 50%; vertical-align: middle; margin-left: 6px;'>
         <span style='font-size: 14px; font-weight: 500; opacity: 0.75;'>{{this.model.user.user_name}}</span>
       {{/if}}
     </span>
@@ -35,17 +35,17 @@
                     {{#each btn.sequence.buttons as |sub|}}
                       <span style={{sub.style}}>
                         {{sub.label}}<br>
-                        <img src={{sub.focus_image}} style='width: 50px; height: 50px;' class='fit_image'>
+                        <img src={{sub.focus_image}} alt="" style='width: 50px; height: 50px;' class='fit_image'>
                       </span>
                     {{/each}}
                     <span style={{btn.style}}>
                       {{btn.label}}<br>
-                      <img src={{btn.focus_image}} style='width: 50px; height: 50px;' class='fit_image'>
+                      <img src={{btn.focus_image}} alt="" style='width: 50px; height: 50px;' class='fit_image'>
                     </span>
                   {{else}}
                     <span style={{btn.style}}>
                       {{btn.label}}<br>
-                      <img src={{btn.focus_image}} style='width: 50px; height: 50px;' class='fit_image'>
+                      <img src={{btn.focus_image}} alt="" style='width: 50px; height: 50px;' class='fit_image'>
                     </span>
                   {{/if}}
                 </div>
@@ -142,7 +142,7 @@
             {{else if this.speech.engine}}
               {{#unless this.search_or_browse}}
                 <button type="button" class="btn btn-default" {{on "click" (this.ctrlAction "record")}}>
-                  <img src={{path "images/microphone.svg"}} style="height: 25px; margin: -5px -5px -5px -10px;" alt="take a picture">
+                  <img src={{path "images/microphone.svg"}} style="height: 25px; margin: -5px -5px -5px -10px;" alt="">
                   {{t "Speech Recognition" key="speech_recognition"}}
                 </button>
               {{/unless}}
@@ -166,7 +166,7 @@
                       <div style='margin-bottom: 5px;'>
                         <span style={{if this.browse.category.saved "display: inline-block; width: calc(100% - 100px);" "display: inline-block; width: 100%;"}}>
                           <button class='btn btn-default list-group-item-warning' {{on "click" (this.ctrlAction "pick_set" item)}} style='width: 100%; text-align: left;'>
-                            <img src={{item.image_url}} {{hide-on-error}} style='width: 50px; height: 50px; margin-right: 5px; float: left;'>
+                            <img src={{item.image_url}} alt="" {{hide-on-error}} style='width: 50px; height: 50px; margin-right: 5px; float: left;'>
                             <span style='font-size: 14px; font-weight: bold; display: block; overflow: hidden;'>
                               {{item.title}}
                               {{#if item.author}}{{t "by" key="by"}} {{item.author}}{{/if}}
@@ -177,7 +177,7 @@
                         </span>
                         {{#if this.browse.category.saved}}
                           <span style='display: inline-block; width: 80px; text-align: right;'>
-                            <button class='btn btn-default' {{on "click" (this.ctrlAction "remove_set" item)}} style='width: 100%; height: 55px;'>
+                            <button class='btn btn-default' aria-label="{{t "Remove" key="remove"}}, {{item.title}}" {{on "click" (this.ctrlAction "remove_set" item)}} style='width: 100%; height: 55px;'>
                               <span class='glyphicon glyphicon-remove'></span>
                             </button>
                           </span>
@@ -207,7 +207,7 @@
               <div class='row'>
                 {{#each this.search.results as |item|}}
                   <button class='btn btn-default list-group-item-success' {{on "click" (this.ctrlAction "pick_set" item)}} style='width: 100%; margin-bottom: 5px; text-align: left;'>
-                    <img src={{item.image_url}} {{hide-on-error}} style='width: 50px; height: 50px; margin-right: 5px; float: left;'>
+                    <img src={{item.image_url}} alt="" {{hide-on-error}} style='width: 50px; height: 50px; margin-right: 5px; float: left;'>
                     <span style='font-size: 14px; font-weight: bold; display: block; overflow: hidden;'>
                       {{item.title}}
                       {{#if item.author}}{{t "by" key="by"}} {{item.author}}{{/if}}

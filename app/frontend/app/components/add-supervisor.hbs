@@ -16,7 +16,9 @@
           <div class="md-add-supervisor__options" role="group" aria-label={{t "user type" key="user_type"}}>
             <button type="button" class="md-btn {{if this.existing_user "md-btn--primary" "md-btn--ghost"}}" {{on "click" (this.ctrlAction "set_user_type" "existing")}}>{{t "Add an Existing User" key="add_existing_user"}}</button>
             <button type="button" class="md-btn {{if this.new_user "md-btn--primary" "md-btn--ghost"}}" {{on "click" (this.ctrlAction "set_user_type" "new")}}>{{t "Add a New User" key="add_new_user"}}</button>
-            <button type="button" class="md-btn {{if this.start_code "md-btn--primary" "md-btn--ghost"}}" {{on "click" (this.ctrlAction "set_user_type" "start_code")}}>{{t "Add Start Code" key="add_start_code"}}</button>
+            {{#if this.can_use_start_code}}
+              <button type="button" class="md-btn {{if this.start_code "md-btn--primary" "md-btn--ghost"}}" {{on "click" (this.ctrlAction "set_user_type" "start_code")}}>{{t "Add Start Code" key="add_start_code"}}</button>
+            {{/if}}
             <button type="button" class="md-btn {{if this.consent_request "md-btn--primary" "md-btn--ghost"}}" {{on "click" (this.ctrlAction "set_user_type" "consent_request")}}>{{t "Request via Email" key="request_via_email"}}</button>
           </div>
         </div>

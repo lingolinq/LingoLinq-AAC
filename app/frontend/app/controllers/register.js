@@ -540,10 +540,6 @@ export default Controller.extend({
       try {
         sessionStorage.setItem('ll_signup_name', (this.get('model.name') || '').trim());
       } catch (e) { /* sessionStorage unavailable */ }
-      if(capabilities.installed_app) {
-        fields.app = 'true';
-        fields.popout_id = (new Date()).getTime() + 'T' + Math.round(Math.random() * 999999);
-      }
       this._submitGoogleRegisterStart(fields, !!capabilities.installed_app);
     },
     saveGoogleSignup: function() {

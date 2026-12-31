@@ -493,4 +493,16 @@ export default Component.extend({
       this.setProperties({ _chosenLabel: null, _chosenId: null });
     }
   },
+
+  /* For a dropdown with no visible <label for>. Same meaning as ModernSelect's @ariaLabel: the trigger is named
+     "<label>, <current choice>" and the open list "<label>". Without it the list is named by its trigger. */
+  ariaLabel: '',
+  accessibleName: computed('ariaLabel', 'triggerLabel', function() {
+    const label = this.get('ariaLabel');
+    return label ? label + ', ' + this.get('triggerLabel') : null;
+  }),
+  triggerId: computed('select_id', function() {
+    return this.get('select_id') || (guidFor(this) + '-trigger');
+  }),
 });
+import { guidFor } from '@ember/object/internals';

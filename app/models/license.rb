@@ -34,14 +34,66 @@ class License < ApplicationRecord
 
   validates :organization_id, presence: true
   validates :seat_type, inclusion: { in: %w[student supervisor] }
-  validates :status, inclusion: { in: %w[active suspended expired] }
+  validates :status, inclusion: { in: %w[active reserved suspended expired] }
 
   scope :active, -> { where(status: 'active') }
   scope :available, -> { where(user_id: nil, status: 'active') }
   scope :expired, -> { where('expires_at < ? AND status = ?', Time.now, 'active') }
+  scope :reservations, -> { where(status: 'reserved', seat_type: 'student') }
+  scope :unexpired, -> { where('expires_at IS NULL OR expires_at > ?', Time.current) }
+
+  def reservation_id
+    metadata['invitation_id'] if status == 'reserved' && metadata.is_a?(Hash)
+  end
+
+  def reserve_for!(account, assignment: nil, extras: false)
+    raise ArgumentError unless status == 'active' && user_id.nil? && seat_type == 'student'
+
+    update!(status: 'reserved', user: account, granted_at: nil, metadata: {
+      'invitation_id' => SecureRandom.uuid, 'previous' => metadata,
+      'assignment' => assignment, 'extras' => extras
+    })
+    account.touch(:sync_stamp)
+  end
+
+  def relinquish_reservation!
+    raise ArgumentError unless status == 'reserved'
+
+    new_status = expires_at && expires_at <= Time.current ? 'expired' : 'active'
+    update!(status: new_status, user_id: nil, granted_at: nil, metadata: metadata&.[]('previous'))
+  end
+
+  # Account erasure must not trigger the billing or offboarding work in release_user!.
+  def detach_for_erasure!
+    return relinquish_reservation! if status == 'reserved'
+
+    update!(user_id: nil, granted_at: nil)
+  end
+
+  def self.invitations_for(account)
+    reservations.unexpired.where(user_id: account.id).includes(:organization).order(:id).filter_map do |seat|
+      org = seat.organization
+      next unless org && seat.reservation_id.present?
+
+      {'id' => org.global_id, 'name' => org.settings['name'], 'sponsored' => true,
+       'pending' => true, 'invitation_id' => seat.reservation_id}
+    end
+  end
 
   def self.expire_stale_licenses!
     count = 0
+    reservations.where('expires_at <= ?', Time.current).find_each do |seat|
+      account = seat.user
+      transaction do
+        account&.lock!
+        seat.lock!
+        next unless seat.status == 'reserved' && seat.expires_at && seat.expires_at <= Time.current
+
+        seat.relinquish_reservation!
+        account&.touch(:sync_stamp)
+        count += 1
+      end
+    end
     self.expired.find_each do |license|
       old_user = license.user
       old_org = license.organization
@@ -141,6 +193,10 @@ class License < ApplicationRecord
 
   def release_user!
     return unless user_id
+    if status == 'reserved'
+      organization.withdraw_reservation(user, invitation_id: reservation_id)
+      return reload
+    end
 
     # Read these BEFORE opening the transaction so the user row can be locked first.
     #

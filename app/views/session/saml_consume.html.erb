@@ -7,12 +7,6 @@
           the authentication process: 
           <pre style='white-space: pre-line; word-break: break-word;'><%= @error %></pre>
           </p>
-        <% elsif @no_parent %>
-          <h2>Authentication Success</h2>
-          <p><b><%= @authenticated_user.user_name %></p>
-          <p>Please return to the application to finish
-            the authentication process.
-          </p>
         <% else %>
           <h2>Authorization Success</h2>
           <p><b><%= @authenticated_user.user_name %></p>

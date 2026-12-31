@@ -38,7 +38,6 @@ Premium features require either **currently_premium** (active subscription/trial
 ### Premium Features (Basic – Trial or Purchase)
 | Feature | Description | Role Restrictions |
 |---------|-------------|-------------------|
-| Speak Mode > 15 min | Extended speak session duration | Communicator only |
 | Adding Supervisors | Add supervisors to account | Communicator can add supervisors directly; supporters can request access to a communicator by username/email (consent required via `supervisor_consent_flow`) |
 | Auto-Jump to Speak Mode | Open speak mode automatically | Communicator only |
 | Editing Boards | Create and edit boards | Communicator or supervisor with edit permission |
@@ -276,7 +275,6 @@ They can:
 - As a communicator, I want text-to-speech output so that others can hear what I’m saying.
 - As a communicator, I want premium voices (when premium) so that my speech sounds more natural.
 - As a communicator, I want to search for buttons across my boards so that I can find words quickly.
-- As a communicator, I want Speak Mode to last longer than 15 minutes (when premium) so that I can communicate throughout the day.
 - As a communicator, I want auto-jump to Speak Mode (when premium) so that the app opens ready for me to communicate.
 
 **Boards**
