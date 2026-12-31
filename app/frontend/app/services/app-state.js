@@ -5534,6 +5534,17 @@ export default Service.extend({
     this._closing_editor = false;
     if(!is_board_page(this.get('current_route')) && this._speak_pick_before === this._speak_pick) { this.release_speak_choice(); }
   },
+  // The Home button on a Modern board page whose board did not load (controllers/user/board-detail.js go_home). The home
+  // board of the person picked, so their session goes on. When that is the board that failed, or they have none, the
+  // choice ends: Home then opens your own board, which must not speak or log as them.
+  home_from_failed_board: function(failed_key) {
+    var user = this.get('speakModeUser') || this.get('referenced_speak_mode_user');
+    if(this.get('currentBoardState') || !user) { return null; }
+    var home = user.get('preferences.home_board');
+    if(home && home.key && home.key !== failed_key) { return home; }
+    this.release_speak_choice();
+    return null;
+  },
   // At start: a reload in the middle of a session goes on with it. A choice saved with neither Speak Mode nor the
   // editor on never became a session, so it is dropped, as is one that ended while the person was loading.
   restore_speak_choice: function() {

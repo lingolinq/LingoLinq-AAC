@@ -68,8 +68,6 @@ two problems above.
 ## Unchanged on purpose
 
 - Reopening the app on a communicator's board after closing the tab mid-session still speaks as them, like a reload.
-- Offline, when the communicator's board is not on the device, the app opens the person's own home board with the choice
-  still active (`utils/board_device_copy.js:102-108`). Follow-up.
 
 ## Tests
 
@@ -85,6 +83,18 @@ now picked again before the second Speak Mode, and the test checks that leaving 
 - Fixed: "is this a board page" uses the shared `is_board_page` (`utils/board_view.js`), and the
   `speak_opened_by_board_page` flag has its own test.
 - Left as is: two tabs open at once share the stored choice, as before.
+
+PR review round (red team on #1720, no Critical or High; each finding checked in the code):
+
+- Fixed: on Modern, "Go to Home Board" on the error page opened the supporter's own board as the communicator, because the
+  error page counts as a board page. It now opens the communicator's home board and the session goes on; when that is the
+  board that failed, or they have none, the choice ends first (`home_from_failed_board`).
+- Fixed: `leave_unsaved_board` sends you to your own home board, also when the connection drops while online. The choice
+  ends there (`utils/board_device_copy.js`). This was listed below as an offline follow-up.
+- Fixed: the editor tests now also leave Speak Mode afterwards, so a `_closing_editor` that is never reset turns them red.
+- Needs #1706: "Okay" and "Close" on the premium pop-up throw before Speak Mode opens, so the choice stays until a page
+  that is not a board.
+- Open question: Back to the caseload ends the choice, and Forward then opens the communicator's board as yourself.
 
 ## Browser check (production build of this branch, served to a test browser on dev, server saves blocked)
 

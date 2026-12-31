@@ -7,6 +7,7 @@ import { utteranceRefreshPending, waitForUtteranceRefresh } from '../../helpers/
 import LingoLinq from 'frontend/app';
 import modal from 'frontend/utils/modal';
 import sync from 'frontend/utils/sync';
+import { leave_unsaved_board } from 'frontend/utils/board_device_copy';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 
 /* "Speak as" and "Model for" last as long as the Speak Mode they were picked for. A choice that outlives it makes the
@@ -86,6 +87,8 @@ module('Unit | Service | app-state whom Speak Mode is for', function(hooks) {
       this.arrive();
       await settled();
       assert.deepEqual(this.held(), as == 'model' ? this.modeling_for : this.speaking_as);
+      this.svc.toggle_mode('speak');
+      assert.deepEqual(this.held(), this.nobody, 'and leaving that session still ends it');
     });
   });
 
@@ -186,6 +189,36 @@ module('Unit | Service | app-state whom Speak Mode is for', function(hooks) {
     stub(this.svc, 'transitionToBoardForCurrentUiStyle', function() { });
     this.svc.home_in_speak_mode({ user: this.slp }); // routes/index.js
     await settled();
+    assert.deepEqual(this.held(), this.nobody);
+  });
+
+  // The error page is on the board's own address, so arriving there keeps the choice (Try Again). Its Home button must not
+  // open the supporter's own board as the communicator.
+  ['speak', 'model'].forEach(function(as) {
+    [['their home board failed: your own home, as yourself', 'home', ['sarah', 'home'], 'nobody'],
+      ['another board failed: their home, the same session', 'food', ['aiden', 'home'], null]].forEach(function(row) {
+      test('Go to Home Board when ' + row[0] + ': ' + as, function(assert) {
+        var moved = [], held = row[3] || (as == 'model' ? 'modeling_for' : 'speaking_as');
+        this.slp.set('preferences', { home_board: { id: '1_8', key: 'sarah/home' } });
+        this.kiddo.set('preferences', { home_board: { id: '1_9', key: 'aiden/home' } });
+        this.choose(as);
+        this.stashes.set('current_mode', 'speak');
+        this.svc.set('currentBoardState', null);
+        var controller = this.owner.lookup('controller:user/board-detail');
+        stub(controller.get('router'), 'transitionTo', function(route, user_name, boardname) { moved.push([user_name, boardname]); });
+        controller.setProperties({ user: this.kiddo, boardname: '', model: { error: true, boardname: row[1] } });
+        controller.send('go_home');
+        assert.deepEqual(moved, [row[2]]);
+        assert.deepEqual(this.held(), this[held]);
+      });
+    });
+  });
+
+  test('sent to your own board because theirs is not on this device: as yourself', async function(assert) {
+    var raw = { id: '1_8', key: 'sarah/home', buttons: [] };
+    this.slp.set('preferences', { home_board: { id: '1_8', key: 'sarah/home' } });
+    this.choose();
+    await leave_unsaved_board({ replaceWith: function() { } }, this.svc, { find: function() { return RSVP.resolve(raw); } }, { peek: function() { return raw; } }, 'aiden/home');
     assert.deepEqual(this.held(), this.nobody);
   });
 });
