@@ -229,7 +229,7 @@
                       <span class="md-caseload__action-lock" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8.75 10.5V7.75a3.25 3.25 0 0 1 6.5 0v2.75" stroke="#2A9D8F" stroke-width="1.8" stroke-linecap="round" fill="none"/><rect x="4.75" y="10.5" width="14.5" height="9.25" rx="2.4" fill="none" stroke="#8A93A3" stroke-width="1.8"/></svg></span>
                     </span>
                   {{else}}
-                  <LinkTo @route="user.stats" @model={{supervisee.user_name}} class="md-caseload__quick-action md-caseload__quick-action--reports" aria-label={{concat (t "Usage reports for" key="usage_reports_for") " " supervisee.user_name}} title={{t "Usage Reports" key="usage_reports"}}>
+                  <LinkTo @route="user.stats" @model={{supervisee.user_name}} class="md-caseload__quick-action md-caseload__quick-action--reports" aria-label={{t "%{un}'s Reports" key="usage_reports_for" un=supervisee.user_name}} title={{t "Usage Reports" key="usage_reports"}}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14" stroke="#46505F"/><line x1="12" y1="20" x2="12" y2="4" stroke="#2A9D8F"/><line x1="18" y1="20" x2="18" y2="10" stroke="#46505F"/></svg><span class="md-caseload__quick-label" aria-hidden="true">{{t "Reports" key="caseload_qa_reports"}}</span>
                   </LinkTo>
                   {{/if}}
