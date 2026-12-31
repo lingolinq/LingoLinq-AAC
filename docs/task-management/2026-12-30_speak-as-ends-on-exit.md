@@ -111,6 +111,9 @@ PR review round (red team on #1720, no Critical or High; each finding checked in
 | Own Modern board, switch to a communicator who uses Basic | normal mode | Speak Mode as them |
 | Speak as one communicator, then another | not run | the second one |
 | Reload in the middle of Speak as | not run | still the communicator |
+| Speak as, their home board fails to open, "Go to Home Board" | communicator (this branch before the review fix) | yourself |
+| Model for, the same | not run | yourself |
+| Speak as, another board fails, "Go to Home Board" | not run | their home board, still the communicator |
 | A board fails to load in the middle of Speak as | not run | choice kept; it ends on going back to the home page |
 
 The browser runs changed a setting on the shared demo account: the app saves the whole user record right after sign-in,
