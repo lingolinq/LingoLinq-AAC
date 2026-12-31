@@ -1,0 +1,208 @@
+import { module, test } from 'qunit';
+import RSVP from 'rsvp';
+import $ from 'jquery';
+import LingoLinq from 'frontend/app';
+import capabilities from 'frontend/utils/capabilities';
+import modal from 'frontend/utils/modal';
+import { setupTest } from '../../helpers';
+import { queryLog } from 'frontend/tests/helpers/ember_helper';
+import { save_listed_preferences } from 'frontend/utils/preference_save';
+
+// #1704. After a normal page load the signed-in account is stored under its real id, not 'self', so the
+// refresh every sync starts with writes the server's copy over the row holding the unsent change.
+module('Unit | Model | supervision change waiting to be sent', function(hooks) {
+  setupTest(hooks);
+
+  const ME = '1_77';
+  const OTHER = '1_88';
+  const LEAVE_SCHOOL = 'remove_supervisor-org-1_23';
+
+  hooks.beforeEach(async function() {
+    this.persistence = this.owner.lookup('service:persistence');
+    this.storage = window.lingoLinqExtras.storage;
+    this.before = {
+      online: this.persistence.get('online'), progress: this.persistence.get('sync_progress'),
+      lookup: queryLog.real_lookup, ajax: $.realAjax, store: LingoLinq.store, token: capabilities.access_token,
+      get_object: this.persistence.stashes.get_object, error: modal.error,
+      testing: Object.getOwnPropertyDescriptor(LingoLinq, 'sync_testing')
+    };
+    queryLog.real_lookup = true;
+    capabilities.access_token = 'local-test-only';
+    LingoLinq.store = this.owner.lookup('service:store');
+    LingoLinq.sync_testing = true;
+    this.persistence.set('sync_progress', { sync_id: 'queued-command' });
+
+    this.signed_in = ME;
+    let test_context = this;
+    let get_object = this.before.get_object;
+    this.persistence.stashes.get_object = function(key) {
+      if (key === 'auth_settings') {
+        return { user_id: test_context.signed_in, user_name: 'u' + test_context.signed_in, access_token: 'local-test-only' };
+      }
+      return get_object.apply(this, arguments);
+    };
+    this.errors = [];
+    modal.error = message => { this.errors.push(message); };
+
+    this.puts = [];
+    this.answer = () => null;
+    $.realAjax = options => {
+      let path = options.url.replace(/\?.*$/, '');
+      if (options.type === 'PUT') {
+        let body = (typeof options.data === 'string' ? JSON.parse(options.data) : options.data).user;
+        this.puts.push({ path, body });
+        let status = this.answer(body);
+        if (status) {
+          let error = { error: 'refused', status };
+          return RSVP.reject({
+            status, responseJSON: error, responseText: JSON.stringify(error),
+            getAllResponseHeaders: () => '', getResponseHeader: () => null
+          });
+        }
+      }
+      let id = /users\/self$/.test(path) ? this.signed_in : path.split('/').pop();
+      return RSVP.resolve({ user: { id, user_name: 'u' + id, name: 'From the server', preferences: { word_suggestions: true } } });
+    };
+    await this.clear();
+    this.online(true);
+  });
+
+  hooks.afterEach(async function() {
+    await this.clear();
+    this.online(this.before.online);
+    this.persistence.set('sync_progress', this.before.progress);
+    this.persistence.stashes.get_object = this.before.get_object;
+    modal.error = this.before.error;
+    $.realAjax = this.before.ajax;
+    queryLog.real_lookup = this.before.lookup;
+    capabilities.access_token = this.before.token;
+    LingoLinq.store = this.before.store;
+    if (this.before.testing) {
+      Object.defineProperty(LingoLinq, 'sync_testing', this.before.testing);
+    } else {
+      delete LingoLinq.sync_testing;
+    }
+  });
+
+  hooks.beforeEach(function() {
+    this.sent = () => this.puts.map(put => put.body.supervisor_key || null);
+  });
+
+  hooks.before(function() {
+    this.clear = async function() {
+      for (let id of [ME, OTHER, 'self']) {
+        await RSVP.resolve(this.storage.remove('user', id)).catch(() => {});
+      }
+    };
+    this.online = function(value) {
+      // do not signal a reconnect and start the log upload timer
+      if (this.persistence.stashes) { this.persistence.stashes._was_online = undefined; }
+      this.persistence.set('online', value);
+    };
+    this.account = function(id) {
+      return LingoLinq.store.push({ data: {
+        id, type: 'user', attributes: { user_name: 'u' + id, name: 'Old name', preferences: { word_suggestions: false } }
+      } });
+    };
+    this.offline_command = async function(user, command) {
+      this.online(false);
+      user.set('supervisor_key', command);
+      await user.save();
+      this.online(true);
+    };
+    this.waiting = async function() {
+      return (await this.persistence.find_changed()).filter(item => item.store === 'user')
+        .map(item => (item.data.raw.user || item.data.raw).supervisor_key || null);
+    };
+    // what a sync or a page load does first; the row is written a moment later
+    this.refresh = async function(user) {
+      await user.reload();
+      for (let tries = 0; tries < 40; tries++) {
+        let rows = await RSVP.resolve(this.storage.find_all('user', [ME]));
+        let row = rows[0] && (rows[0].data || rows[0]);
+        if (row && row.raw && row.raw.name === 'From the server') { return; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    };
+  });
+
+  test('a refresh keeps the change, and the next sync sends it once', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    assert.deepEqual(await this.waiting(), [LEAVE_SCHOOL], 'it is waiting on the device');
+    await this.refresh(user);
+    assert.deepEqual(this.sent(), [], 'the refresh itself sends nothing');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL]);
+    assert.strictEqual(this.puts[0].path, '/api/v1/users/' + ME);
+    assert.strictEqual(this.puts[0].body.name, 'From the server', 'the refreshed values are not written back with old ones');
+    assert.deepEqual(await this.waiting(), [], 'nothing is left waiting');
+    await this.persistence.sync_changed();
+    await user.save();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL, null], 'a second sync and a later save do not repeat it');
+  });
+
+  test('loading the account as self after a page load keeps the change too', async function(assert) {
+    await this.offline_command(this.account(ME), LEAVE_SCHOOL);
+    LingoLinq.store.unloadAll('user');
+    await this.refresh(this.account('self'));
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL]);
+  });
+
+  test('a refused change is dropped with a message, and later saves go through', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await this.refresh(user);
+    this.answer = body => body.supervisor_key ? 400 : null;
+    await this.persistence.sync_changed();
+    assert.strictEqual(this.sent().filter(command => command).length, 1);
+    assert.strictEqual(this.errors.length, 1, 'the person is told it did not go through');
+    await this.persistence.sync_changed();
+    assert.strictEqual(this.sent().filter(command => command).length, 1, 'the next sync does not try again');
+    user.set('preferences', { word_suggestions: false });
+    await save_listed_preferences(user, ['word_suggestions']);
+    let last = this.puts[this.puts.length - 1].body;
+    assert.deepEqual([last.preference_keys, last.supervisor_key], [['word_suggestions'], undefined]);
+  });
+
+  test('a server that is down leaves the change waiting for the next sync', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await this.refresh(user);
+    this.answer = () => 503;
+    await assert.rejects(this.persistence.sync_changed());
+    assert.strictEqual(this.errors.length, 0);
+    this.answer = () => null;
+    await this.refresh(user);
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL, LEAVE_SCHOOL]);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  for (let id of [ME, 'self']) {
+    test('another account on this device never sends it (stored as ' + id + ')', async function(assert) {
+      let user = this.account(id);
+      if (id === 'self') { user.set('_actual_id', ME); }
+      await this.offline_command(user, LEAVE_SCHOOL);
+      LingoLinq.store.unloadAll('user');
+      this.signed_in = OTHER;
+      await this.persistence.sync_changed();
+      assert.deepEqual(this.puts, [], 'nothing is sent while someone else is signed in');
+      LingoLinq.store.unloadAll('user');
+      this.signed_in = ME;
+      await this.persistence.sync_changed();
+      assert.deepEqual(this.sent(), [LEAVE_SCHOOL], 'its own account still sends it');
+    });
+  }
+
+  test('two different changes made offline are both sent, in order', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await this.offline_command(user, 'remove_supervisor-1_55');
+    await this.refresh(user);
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL, 'remove_supervisor-1_55']);
+    assert.deepEqual(await this.waiting(), []);
+  });
+});
