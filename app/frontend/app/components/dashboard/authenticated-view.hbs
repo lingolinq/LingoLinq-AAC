@@ -70,8 +70,8 @@
         <div class="md-pending-notice__body">
           <p id="pending-org-notice" class="md-pending-notice__text" role="status">{{t "%{org} wants to support this user as part of their organization. This addition must be approved before it is complete. If approved, the organization will have access to profile information for this user." key="confirm_pending_org2" org=this.appState.currentUser.pending_org.name}}{{#if this.appState.currentUser.pending_org.sponsored}} {{t "The organization will also sponsor this account, meaning it will be free as long as the organization remains a sponsor." key="org_sponsored"}}{{/if}}</p>
           <div class="md-pending-notice__actions">
-            <button type="button" class="md-btn md-btn--primary" {{on "click" (fn this.onApproveOrRejectOrg "user_approve")}}>{{t "Approve %{org}" key="approve_org" org=this.appState.currentUser.pending_org.name}}</button>
-            <button type="button" class="md-btn md-btn--ghost md-pending-notice__deny" {{on "click" (fn this.onApproveOrRejectOrg "user_reject")}}>{{t "Deny Access" key="deny_access"}}</button>
+            <button type="button" class="md-btn md-btn--primary" {{on "click" (fn this.onApproveOrRejectOrg "user_approve" this.appState.currentUser.pending_org)}}>{{t "Approve %{org}" key="approve_org" org=this.appState.currentUser.pending_org.name}}</button>
+            <button type="button" class="md-btn md-btn--ghost md-pending-notice__deny" {{on "click" (fn this.onApproveOrRejectOrg "user_reject" this.appState.currentUser.pending_org)}}>{{t "Deny Access" key="deny_access"}}</button>
           </div>
         </div>
       </section>
@@ -126,7 +126,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" stroke="#2A9D8F"/><path d="M22 4L12 14.01l-3-3" stroke="#46505F"/></svg>
             </div>
             <div class="md-card__titles">
-              <h3 class="md-card__title">{{t "Getting Started" key="getting_started"}}</h3>
+              <h3 aria-level="2" class="md-card__title">{{t "Getting Started" key="getting_started"}}</h3>
               <div class="md-card__sub">{{t "Finish setting up your account" key="on_your_way"}}</div>
             </div>
           </div>
@@ -162,7 +162,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2A9D8F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
           <div class="md-card__titles">
-            <h3 class="md-card__title">{{t "My Caseload" key="my_caseload"}} <span aria-hidden="true">&rarr;</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "My Caseload" key="my_caseload"}} <span aria-hidden="true">&rarr;</span></h3>
             <div class="md-card__sub">{{t "Manage your communicators" key="view_manage_communicators"}}</div>
           </div>
         </div>
@@ -207,7 +207,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2A9D8F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
           <div class="md-card__titles">
-            <h3 class="md-card__title">{{t "My Caseload" key="my_caseload"}} <span aria-hidden="true">&rarr;</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "My Caseload" key="my_caseload"}} <span aria-hidden="true">&rarr;</span></h3>
             <div class="md-card__sub">{{t "Manage your communicators" key="view_manage_communicators"}}</div>
           </div>
         </div>
@@ -243,7 +243,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2A9D8F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M14 12h.01"/></svg>
             </div>
             <div class="md-card__titles">
-              <h3 class="md-card__title">{{t "Rooms" key="rooms"}} <span class="md-rooms__count">{{this.sortedRooms.length}}</span></h3>
+              <h3 aria-level="2" class="md-card__title">{{t "Rooms" key="rooms"}} <span class="md-rooms__count">{{this.sortedRooms.length}}</span></h3>
               <div class="md-card__sub">{{t "Jump into a room" key="rooms_card_sub"}}</div>
             </div>
           </div>
@@ -281,7 +281,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4C86D8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           </div>
           <div class="md-card__titles">
-            <h3 class="md-card__title">{{t "Communicators Need Attention" key="communicators_need_attention"}} <span class="md-attention__count">{{this.attentionCommunicators.length}}</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "Communicators Need Attention" key="communicators_need_attention"}} <span class="md-attention__count">{{this.attentionCommunicators.length}}</span></h3>
             <div class="md-card__sub"><span class="md-attention__sub-full">{{t "Follow up on these communicators" key="attention_card_sub"}}</span><span class="md-attention__sub-short">{{t "Follow up needed" key="attention_card_sub_short"}}</span></div>
           </div>
           {{!-- The same primary button as "View all rooms", right-aligned in this header (Focused since
@@ -332,7 +332,7 @@
             {{#if this.speakBoardImage}}<img src={{this.speakBoardImage}} class="md-card__icon-board-img {{if this.speakBoardImageIsBrandIcon 'md-card__icon-board-img--brand'}}" alt="">{{else}}<img src={{path "images/speak-circle-light.png"}} class="md-card__icon-circle-img" alt="">{{/if}}
           </div>
           <div class="md-card__titles">
-            <h3 class="md-card__title">{{t "Speak Mode" key="speak_mode"}} <span aria-hidden="true">→</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "Speak Mode" key="speak_mode"}} <span aria-hidden="true">→</span></h3>
             <div class="md-card__sub">{{t "Start communication" key="start_communication"}}</div>
           </div>
         </div>
@@ -472,7 +472,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4C86D8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
             </div>
             <div class="md-card__titles">
-              <h3 class="md-card__title">{{t "My Organizations" key="my_organizations"}} <span class="md-rooms__count">{{this.all_orgs.length}}</span></h3>
+              <h3 aria-level="2" class="md-card__title">{{t "My Organizations" key="my_organizations"}} <span class="md-rooms__count">{{this.all_orgs.length}}</span></h3>
               <div class="md-card__sub">{{t "Manage your organizations" key="manage_your_orgs"}}</div>
             </div>
           </div>
@@ -509,7 +509,7 @@
             <svg class="md-card__icon-glyph" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4C86D8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="4"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/></svg>
           </div>
           <div class="md-card__titles">
-            <h3 class="md-card__title">{{t "My Account" key="my_account"}} <span aria-hidden="true">→</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "My Account" key="my_account"}} <span aria-hidden="true">→</span></h3>
             <div class="md-card__sub">{{t "Manage your account" key="manage_your_account"}}</div>
           </div>
         </div>
@@ -565,7 +565,7 @@
       <article class="md-card md-card--boards" style={{this.cardHideStyle.boards}} aria-label={{t "Boards" key="boards"}}>
         <div class="md-card__head md-card__head--between">
           <div class="md-card__left">
-            <h3 class="md-card__title">{{t "Boards" key="boards"}} <span class="md-card__title-accent--verdigris">{{t "(Page-sets)" key="page_sets_parenthetical"}}</span></h3>
+            <h3 aria-level="2" class="md-card__title">{{t "Boards" key="boards"}} <span class="md-card__title-accent--verdigris">{{t "(Page-sets)" key="page_sets_parenthetical"}}</span></h3>
             <div class="md-card__sub">{{t "Browse and manage your boards" key="manage_your_boards"}}</div>
           </div>
           {{!-- Focused View only (shown via CSS): a "[+] Create" pill linking to
@@ -657,7 +657,7 @@
           <article class="md-card md-card--sup" aria-label={{t "supervisees:" key="supervisees_colon"}}>
             <div class="md-card__head md-card__head--between">
               <div>
-                <h3 class="md-card__title">{{t "supervisees:" key="supervisees_colon"}}</h3>
+                <h3 aria-level="2" class="md-card__title">{{t "supervisees:" key="supervisees_colon"}}</h3>
                 <div class="md-card__sub">{{t "People you support" key="people_you_support"}}</div>
               </div>
             </div>
@@ -706,7 +706,7 @@
           <article class="md-card md-card--sup md-card--manage" aria-label={{t "Manage Supervisors" key="manage_supervisors"}}>
             <div class="md-card__head md-card__head--between">
               <div>
-                <h3 class="md-card__title">{{t "Supervisors for %{username}" key="supervisors_for_username" username=this.appState.currentUser.user_name}}</h3>
+                <h3 aria-level="2" class="md-card__title">{{t "Supervisors for %{username}" key="supervisors_for_username" username=this.appState.currentUser.user_name}}</h3>
                 <div class="md-card__sub">{{t "Add or manage who can support you" key="manage_supervisors_sub"}}</div>
                 {{#unless this.appState.currentUser.supervisors_or_managing_org}}
                   <span class="md-info-badge md-info-badge--below-sub" role="status">
@@ -723,7 +723,7 @@
           {{#if this.appState.currentUser.supervised_units}}
             <article class="md-card md-card--rooms" aria-label={{t "rooms:" key="rooms_colon"}}>
               <div class="md-card__head">
-                <h3 class="md-card__title">{{t "rooms:" key="rooms_colon"}}</h3>
+                <h3 aria-level="2" class="md-card__title">{{t "rooms:" key="rooms_colon"}}</h3>
               </div>
               <ul class="md-rooms-list" role="list">
                 {{#each this.appState.currentUser.supervised_units as |unit|}}
@@ -745,7 +745,7 @@
              Boards card head (title + verdigris accent + sub + gradient divider),
              top-left of the container, adapted for Extras. --}}
         <div class="md-extras-page__focus-head">
-          <h3 class="md-card__title">{{t "Extras" key="extras"}} <span class="md-card__title-accent--verdigris">{{t "(Tools & Resources)" key="extras_focus_accent"}}</span></h3>
+          <h3 aria-level="2" class="md-card__title">{{t "Extras" key="extras"}} <span class="md-card__title-accent--verdigris">{{t "(Tools & Resources)" key="extras_focus_accent"}}</span></h3>
           <div class="md-card__sub">{{t "Browse more tools and resources" key="extras_focus_sub"}}</div>
         </div>
         <div class="md-extras-page__focus-divider md-card--boards__divider" aria-hidden="true"></div>

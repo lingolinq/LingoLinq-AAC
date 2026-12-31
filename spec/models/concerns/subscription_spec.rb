@@ -769,6 +769,7 @@ describe Subscription, :type => :model do
     
     it "should allow adding a a pending user to an org" do
       u = User.create
+      own_expiry = u.expires_at
       o = Organization.create
       expect(UserMailer).to receive(:schedule_delivery).with(:organization_assigned, u.global_id, o.global_id)
       u.update_subscription_organization(o.global_id, true)
@@ -784,7 +785,8 @@ describe Subscription, :type => :model do
           'added' => links[0]['state']['added']
         }
       }])
-      expect(u.expires_at).to eq(nil)
+      # A pending invitation leaves the account's own time alone until the family accepts.
+      expect(u.expires_at).to eq(own_expiry)
       expect(Time.parse(u.settings['subscription']['added_to_organization'])).to be > 5.seconds.ago
       expect(Time.parse(u.settings['subscription']['added_to_organization'])).to be < 5.seconds.from_now
       expect(Worker.scheduled?(User, :perform_action, {'id' => u.id, 'method' => 'subscription_token', 'arguments' => ['token', 'unsubscribe']})).to eq(false)

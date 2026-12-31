@@ -210,6 +210,7 @@ export function resetSyncHarnessFlags() {
   if (typeof LingoLinq !== 'undefined') {
     LingoLinq.all_wait = false;
     LingoLinq.sync_testing_real_boards = false;
+    LingoLinq.sync_testing_threads = null;
   }
   persistence.known_missing = {};
 }

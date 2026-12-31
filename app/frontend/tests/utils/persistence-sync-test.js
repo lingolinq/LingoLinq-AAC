@@ -660,8 +660,8 @@ function primeSyncHarness() {
   stubOnPersistence('sync_logs', function() { return RSVP.resolve(); });
   if (LingoLinq.store) {
     var storeFind = LingoLinq.store.findRecord.bind(LingoLinq.store);
-    stub(LingoLinq.store, 'findRecord', function(type, id) {
-      return storeFind(type, id).then(function(record) {
+    stub(LingoLinq.store, 'findRecord', function(type) {
+      return storeFind.apply(null, arguments).then(function(record) {
         if (type === 'user') {
           ensureUserReload(record);
         }
@@ -7159,6 +7159,84 @@ describe("persistence-sync", function() {
           cancelSyncTailWork();
           persistence.set('sync_progress', null);
           LingoLinq.sync_testing_real_boards = false;
+        });
+      });
+    });
+
+    // Runs the walk with two threads: one looks up the slow board while the other walks a board that links to it.
+    it("does not queue a board again while it is being looked up", function() {
+      db_wait(function() {
+        LingoLinq.sync_testing_threads = 2;
+        var target = persistenceTarget() || persistence;
+        var real = target.board_lookup;
+        var asked = [];
+        stubOnPersistence('board_lookup', function(id) {
+          asked.push(String(id));
+          return real.apply(target, arguments);
+        });
+        var response = { then: function(ok, fail) { // answered once the board that also links to it has been walked
+          return new RSVP.Promise(function(resolve) { setTimeout(function() { resolve(board167); }, 1500); }).then(ok, fail);
+        } };
+        var state = syncWithBoard167(response, 'failing board first');
+        waitsFor(function() { return waitForSyncDoneAndSettled(state.result) && state.tailDone; });
+        runs(function() {
+          LingoLinq.sync_testing_threads = null;
+          expect(asked.indexOf('160') > asked.indexOf('167')).toEqual(true); // the other board was walked meanwhile
+          expect(asked.filter(function(id) { return id === '167'; }).length).toEqual(1);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+          LingoLinq.sync_testing_real_boards = false;
+        });
+      });
+    });
+
+    it("writes nothing into the next sync when a board fails after its own sync ended", function() {
+      db_wait(function() {
+        var fail_now = null;
+        var next_sync = { sync_id: 'the next sync', started_at: Date.now() };
+        var response = { then: function(ok, fail) { return new RSVP.Promise(function(resolve, reject) { fail_now = reject; }).then(ok, fail); } };
+        syncWithBoard167(response);
+        var failed_at = null;
+        waitsFor(function() {
+          if(fail_now && !failed_at) {
+            persistence.set('sync_progress', next_sync);
+            fail_now({ error: 'timeout' });
+            failed_at = Date.now();
+          }
+          return failed_at && Date.now() - failed_at > 300;
+        });
+        runs(function() {
+          expect(next_sync.retried_lookups).toEqual(undefined);
+          cancelSyncTailWork();
+          persistence.set('sync_progress', null);
+          LingoLinq.sync_testing_real_boards = false;
+        });
+      });
+    });
+
+    // The limit is the number of slots: with the only slot taken by another walk, the retry waits (it was one over).
+    it("does not start a retried board when exactly every slot is taken", function() {
+      db_wait(function() {
+        var target = persistenceTarget() || persistence;
+        var response = answers([{ reject: { error: 'timeout' } }, { resolve: board167 }]);
+        var first = response.then;
+        response.then = function(ok, fail) {
+          if(response.calls === 0) { target.active_board_threads = (target.active_board_threads || 0) + 1; } // another walk holds one
+          return first.call(response, ok, fail);
+        };
+        var state = syncWithBoard167(response);
+        var parked_at = null;
+        waitsFor(function() { if(response.calls >= 1 && (persistence.get('sync_progress.parked') || 0) > 0) { parked_at = parked_at || Date.now(); } return parked_at && Date.now() - parked_at > 300; });
+        runs(function() {
+          expect(response.calls).toEqual(1);
+          target.active_board_threads = target.active_board_threads - 1;
+          waitsFor(function() { return waitForSyncDoneAndSettled(state.result) && state.tailDone; });
+          runs(function() {
+            expect(statusFor167().error).toEqual(undefined);
+            cancelSyncTailWork();
+            persistence.set('sync_progress', null);
+            LingoLinq.sync_testing_real_boards = false;
+          });
         });
       });
     });

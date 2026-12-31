@@ -73,23 +73,26 @@
   <div class="md-org-rooms">
     {{#if this.showRoomFilter}}<ListFilter @value={{this.roomFilter}} @label={{t "Filter rooms" key="filter_rooms"}} @placeholder={{t "Filter rooms by name or person" key="filter_rooms_by_name_or_person"}} @onInput={{set-field this "roomFilter"}} @onClear={{this.ctrlActionNoBubble "clearRoomFilter"}} />{{/if}}
     {{#each this.filteredUnits as |unit|}}
-      <div class="md-org-room-card">
+      {{!-- A named group, so a screen reader says which room its controls belong to. --}}
+      <div class="md-org-room-card" role="group" aria-labelledby="room-{{unit.id}}-title">
         <div class="md-org-room-card__header">
           <div class="md-org-room-card__title-row">
-            <LinkTo @route="organization.room" @model={{unit.id}} class="md-org-room-card__title">
-              {{unit.name}}
-            </LinkTo>
-            <LinkTo @route="organization.room" @model={{unit.id}} class="md-org-room-card__details-link">
+            <h3 class="md-org-room-card__heading" id="room-{{unit.id}}-title">
+              <LinkTo @route="organization.room" @model={{unit.id}} class="md-org-room-card__title">
+                {{unit.name}}
+              </LinkTo>
+            </h3>
+            <LinkTo @route="organization.room" @model={{unit.id}} class="md-org-room-card__details-link" id="room-{{unit.id}}-details" aria-labelledby="room-{{unit.id}}-details room-{{unit.id}}-title">
               {{t "(more details)" key="more_details"}}
             </LinkTo>
           </div>
           {{#if this.model.permissions.edit}}
             <div class="md-org-room-card__actions">
-              <button type="button" class="md-org-room-card__action-btn" {{on "click" (this.ctrlAction "add_users" unit)}} title={{t "Add Users" key="add_users"}} aria-label={{t "Add Users" key="add_users"}}>
+              <button type="button" class="md-org-room-card__action-btn" {{on "click" (this.ctrlAction "add_users" unit)}} title={{t "Add Users" key="add_users"}} aria-label={{t "Add Users" key="add_users"}} id="room-{{unit.id}}-add" aria-labelledby="room-{{unit.id}}-add room-{{unit.id}}-title" aria-expanded={{if unit.adding_users "true" "false"}}>
                 <svg class="md-org-room-card__action-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span class="md-org-room-card__action-btn-label">{{t "Add Users" key="add_users"}}</span>
               </button>
-              <button type="button" class="md-org-room-card__action-btn md-org-room-card__action-btn--danger" {{on "click" (this.ctrlAction "delete_unit" unit)}} title={{t "Delete Room" key="delete_room"}} aria-label={{t "Delete Room" key="delete_room"}}>
+              <button type="button" class="md-org-room-card__action-btn md-org-room-card__action-btn--danger" {{on "click" (this.ctrlAction "delete_unit" unit)}} title={{t "Delete Room" key="delete_room"}} aria-label={{t "Delete Room" key="delete_room"}} id="room-{{unit.id}}-delete" aria-labelledby="room-{{unit.id}}-delete room-{{unit.id}}-title">
                 <svg class="md-org-room-card__action-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 <span class="md-org-room-card__action-btn-label">{{t "Delete Room" key="delete_room"}}</span>
               </button>
@@ -103,7 +106,7 @@
               <span class="md-org-room-add-users__label">{{t "Supervisor" key="supervisor"}}</span>
               <div class="md-org-room-add-users__group-body">
                 <div class="md-org-room-add-users__select-wrap">
-                  <BoundSelect @select_class="md-org-report-select md-org-report-select--sm md-org-room-add-users__select" @content={{this.model.supervisor_options}} @selection={{unit.supervisor_user_name}} @action={{mut unit.supervisor_user_name}} />
+                  <BoundSelect @ariaLabel={{t "Supervisor" key="supervisor"}} @select_class="md-org-report-select md-org-report-select--sm md-org-room-add-users__select" @content={{this.model.supervisor_options}} @selection={{unit.supervisor_user_name}} @action={{mut unit.supervisor_user_name}} />
                 </div>
                 <div class="md-org-room-add-users__btn-group">
                   <button type="button" class="md-org-btn md-org-btn--outline md-org-btn--sm" {{on "click" (this.ctrlAction "add_unit_user" unit "edit_supervisor")}}>
@@ -119,7 +122,7 @@
               <span class="md-org-room-add-users__label">{{t "Communicator" key="communicator"}}</span>
               <div class="md-org-room-add-users__group-body">
                 <div class="md-org-room-add-users__select-wrap">
-                  <BoundSelect @select_class="md-org-report-select md-org-report-select--sm md-org-room-add-users__select" @content={{this.model.communicator_options}} @selection={{unit.communicator_user_name}} @action={{mut unit.communicator_user_name}} />
+                  <BoundSelect @ariaLabel={{t "Communicator" key="communicator"}} @select_class="md-org-report-select md-org-report-select--sm md-org-room-add-users__select" @content={{this.model.communicator_options}} @selection={{unit.communicator_user_name}} @action={{mut unit.communicator_user_name}} />
                 </div>
                 <button type="button" class="md-org-btn md-org-btn--outline md-org-btn--sm" {{on "click" (this.ctrlAction "add_unit_user" unit "communicator")}}>
                   {{t "Add Communicator" key="add_communicator"}}
@@ -136,7 +139,7 @@
             <p class="md-org-error">{{t "Error loading activity data" key="error_loading_activity_data"}}</p>
           {{else}}
             <Stats::UserWeeks @unit={{unit}} @user_type="total" @users={{unit.supervisors}} @more_users={{unit.communicators}} @weeks={{unit.supervisor_weeks}} @more_weeks={{unit.user_weeks}} @max_session_count={{this.max_session_count}} />
-            <button type="button" class="md-org-room-toggle" {{on "click" (this.ctrlAction "toggle_details" unit)}}>
+            <button type="button" class="md-org-room-toggle" {{on "click" (this.ctrlAction "toggle_details" unit)}} id="room-{{unit.id}}-report" aria-labelledby="room-{{unit.id}}-report room-{{unit.id}}-title" aria-expanded={{if unit.expanded "true" "false"}}>
               <svg class="md-org-room-toggle__icon {{if unit.expanded 'md-org-room-toggle__icon--open'}}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
               {{#if unit.expanded}}
                 {{t "collapse report" key="collapse_report"}}
@@ -150,11 +153,11 @@
             <div class="md-org-room-detail">
               <div class="md-org-room-detail__section">
                 <h4 class="md-org-room-detail__heading">{{t "Supervisors" key="supervisors"}}</h4>
-                <Stats::UserWeeks @unit={{unit}} @user_type="supervisor" @users={{unit.supervisors}} @weeks={{unit.supervisor_weeks}} @refresh="refresh" @delete_user="delete_unit_user" @deletable={{this.model.permissions.edit}} />
+                <Stats::UserWeeks @unit={{unit}} @user_type="supervisor" @users={{unit.supervisors}} @weeks={{unit.supervisor_weeks}} @refresh={{this.ctrlAction "refresh"}} @delete_user={{this.ctrlAction "delete_unit_user"}} @deletable={{this.model.permissions.edit}} />
               </div>
               <div class="md-org-room-detail__section">
                 <h4 class="md-org-room-detail__heading">{{t "Communicators" key="communicators"}}</h4>
-                <Stats::UserWeeks @unit={{unit}} @user_type="communicator" @org={{this.model}} @users={{unit.communicators}} @weeks={{unit.user_weeks}} @refresh="refresh" @room_goal_id={{unit.goal_id}} @delete_user="delete_unit_user" @deletable={{this.model.permissions.edit}} @max_session_count={{this.max_session_count}} />
+                <Stats::UserWeeks @unit={{unit}} @user_type="communicator" @org={{this.model}} @users={{unit.communicators}} @weeks={{unit.user_weeks}} @refresh={{this.ctrlAction "refresh"}} @room_goal_id={{unit.goal_id}} @delete_user={{this.ctrlAction "delete_unit_user"}} @deletable={{this.model.permissions.edit}} @max_session_count={{this.max_session_count}} />
               </div>
             </div>
           {{else}}

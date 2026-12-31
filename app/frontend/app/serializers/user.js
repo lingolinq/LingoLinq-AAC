@@ -67,6 +67,7 @@ export default ApplicationSerializer.extend({
      * It stays off the network payload (minimisation; the server ignores it) and `serialize`
      * below adds a plain copy only for that local copy (`options.localCopy`). */
     supervisees: { serialize: false },
+    seat_invitations: { serialize: false },
     coppa_parental_consent_pending: { serialize: false },
     school_handoff_ai_blocked: { serialize: false },
     eu_under_16: { serialize: false },
@@ -85,6 +86,12 @@ export default ApplicationSerializer.extend({
     if (options && options.localCopy && snapshot.record && typeof snapshot.record.get === 'function') {
       var supervisees = snapshot.record.get('supervisees');
       if (Array.isArray(supervisees)) { json.supervisees = plain_copy(supervisees, []); }
+    }
+    // Include the command only on the save that requested it (including a queued save).
+    if (snapshot.adapterOptions && snapshot.adapterOptions.supervisor_key) {
+      json.supervisor_key = snapshot.adapterOptions.supervisor_key;
+      // Only the offline copy can carry an unsent command into another edit.
+      if (options && options.localCopy) { json.supervisor_command_queued = true; }
     }
     // The keys a save changed, from `save({adapterOptions: {preference_keys}})` (utils/preference_save.js).
     // Per save: adapterOptions belong to this snapshot only, so the list never reaches a later save.

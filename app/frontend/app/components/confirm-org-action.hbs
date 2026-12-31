@@ -1,19 +1,19 @@
-<ModalDialog @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}}>
+<ModalDialog @action={{this.onClose}} @opening={{this.onOpening}} @closing={{this.onClosing}} @describedBy={{if this.model.unit_user_name "confirm-org-action-text"}}>
   <div class="modal-header md-modal-header">
     <button type="button" class="la-modal-close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
     {{#if this.set_home_board}}
-      <h3>{{t "Set Home Board?" key="set_home_board_question"}}</h3>
+      <h3 id="confirm-org-action-title">{{t "Set Home Board?" key="set_home_board_question"}}</h3>
     {{else}}
-      <h3>{{t "Confirm Remove" key="confirm_remove"}}</h3>
+      <h3 id="confirm-org-action-title">{{t "Confirm Remove" key="confirm_remove"}}</h3>
     {{/if}}
   </div>
   <div class="modal-body md-modal-body">
     <div class="form-horizontal">
       <div class="form-group">
         <div class="col-sm-8 col-sm-offset-2">
-          <p class="form-control-static">
+          <p class="form-control-static" id="confirm-org-action-text">
             {{#if this.set_home_board}}
               {{t "Would you like to set a home board for the user <b>%{user_name}</b>, if they don't already have one set?" user_name=this.model.user_name key="confirm_set_home_board"}}
             {{else if this.model.user_name}}
@@ -25,6 +25,8 @@
               {{/if}}
             {{else if this.model.unit_user_name}}
               {{t "Are you sure you want to remove the user from the room?" user_name=this.model.user_name key="confirm_remove_unit_user"}}
+              <br><b>{{this.model.unit_member_name}}</b>
+              <br>{{t "Room:" key="room_colon"}} <b>{{this.model.unit_name}}</b>
             {{else if this.model.org_name}}
               {{t "Are you sure you want to delete the org <b>%{org_name}</b> permanently? This cannot be undone. If so, please type \"confirmed\" in the box below." org_name=this.model.org_name key="confirm_remove_org"}}
             {{else if this.model.lesson_name}}
@@ -46,7 +48,7 @@
         </div>
         {{#if this.board_will_copy}}
           <div class="form-group">
-            <label for="symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
+            <label for="preferred_symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
             <div class="col-sm-6">
               <BoundSelect @select_class="form-control" @select_id="preferred_symbols" @content={{this.symbols_list}} @selection={{this.preferred_symbols}} @action={{mut this.preferred_symbols}} />
               {{#if this.premium_symbol_library}}
@@ -87,7 +89,7 @@
                   <BoundSelect @select_class="form-control" @select_id="offboarding_birth_month" @content={{this.birthMonths}} @selection={{this.birth_month}} @action={{mut this.birth_month}} />
                 </div>
                 <div class="col-xs-6" style="padding-right: 0;">
-                  <BoundSelect @select_class="form-control" @select_id="offboarding_birth_year" @content={{this.birthYears}} @selection={{this.birth_year}} @action={{mut this.birth_year}} />
+                  <BoundSelect @ariaLabel={{t "Birth year" key="birth_year_label"}} @select_class="form-control" @select_id="offboarding_birth_year" @content={{this.birthYears}} @selection={{this.birth_year}} @action={{mut this.birth_year}} />
                 </div>
               </div>
             </div>

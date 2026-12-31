@@ -9,7 +9,6 @@ These features require a "full-premium" or a currently-premium
 (not-expired) account in order to be available.
 
 ==== Premium Features ====
-- Speak Mode for more than 15-minute duration
 - Adding Supervisors
 - Auto-Jump to Speak Mode
 - Editing Boards

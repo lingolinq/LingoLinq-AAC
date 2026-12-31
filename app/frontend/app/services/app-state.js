@@ -2051,9 +2051,9 @@ export default Service.extend({
         buttonTracker.cancel_keycode = _this.get('currentUser.preferences.device.scanning_cancel_keycode') || 27; // default: Escape
         buttonTracker.left_screen_action = _this.get('currentUser.preferences.device.scanning_left_screen_action');
         buttonTracker.right_screen_action = _this.get('currentUser.preferences.device.scanning_right_screen_action');
-        if(capabilities.system == 'iOS' && !capabilities.installed_app && !buttonTracker.left_screen_action && !buttonTracker.right_screen_action) {
-          modal.warning(i18n.t('keyboard_may_jump', "NOTE: if you don't have a bluetooth switch installed, the keyboard may keep popping up while trying to scan."));
-        }
+        // (No "the keyboard may keep popping up" warning in iOS Safari any more: the scanner's hidden input is a
+        // checkbox, which brings up no keyboard (utils/scanner.js generate_input), and the warning ran on every board
+        // change. Removed 2026-12-29, #1201.)
         if(modal.is_open() && (!modal.highlight_settings || modal.highlight_settings.highlight_type != 'button_search')) {
           modal.close();
         }
@@ -2169,7 +2169,6 @@ export default Service.extend({
     this.set('last_activation', null);
     this.set('sync_utterance', null);
     this.set('depth_actions', null);
-    this.set('speak_mode_started', null);
     this.set('speak_mode_activities_at', null);
     this.set('speak_mode_modeling_ideas', null);
     this.set('last_speak_mode', null);
@@ -3160,7 +3159,6 @@ export default Service.extend({
         if(geo_enabled) {
           this.stashes.geo.poll();
         }
-        this.set('speak_mode_started', (new Date()).getTime());
         this.set('battery_after_speak_mode', false);
 
         // this method is getting called again on every board load, even if already in speak mode. This check
@@ -3669,47 +3667,6 @@ export default Service.extend({
       // Ember's pending-timers assertion in tests).
       runCancel(this._loading_overlay_guard_timer);
       this._loading_overlay_guard_timer = null;
-    }
-  }),
-  auto_exit_speak_mode: observer('speak_mode_started', 'medium_refresh_stamp', function() {
-    var now = (new Date()).getTime();
-    var redirect_option = false;
-    if(this.controller && this.controller.get('board.model.local_only') && this.controller.get('board.model.obf_type') == 'emergency') {
-      return;
-    }
-    // if we're speaking as the current user and they're a limited supervisor, or if
-    // we're speaking/modeling related to a supervisee and they're expired, limit
-    // the session to 15 minutes and notify them of the time limit.
-    if(this.get('speak_mode') && this.get('speak_mode_started')) {
-      var started = this.get('speak_mode_started');
-      var done = false;
-      // If running speak mode for themselves, supervisors need to be working with someone
-      if(this.get('currentUser.id') == this.get('sessionUser.id') && !this.get('referenced_speak_mode_user') && this.get('currentUser.any_limited_supervisor')) {
-        if(started < now - (15 * 60 * 1000)) {
-          redirect_option = 'contact';
-          done = i18n.t('limited_supervisor_timeout', "Speak mode sessions are limited to 15 minutes for supervisors not working with paid communicators. Please consider a communicator or evaluator account if you need longer sessions.");
-        }
-      // If running speak mode for a communicator, check the status of the communicator
-      } else if(this.get('sessionUser.id') != this.get('referenced_speak_mode_user.id') && this.get('referenced_speak_mode_user.expired')) {
-        if(started < now - (15 * 60 * 1000)) {
-          redirect_option = 'contact';
-          done = i18n.t('expired_supervisee_timeout', "Speak mode sessions are limited to 15 minutes when working with communicators that don't have a paid or sponsored account.");
-        }
-      // If running speak mode as a communicator, check if they're expired
-      } else if(this.get('currentUser.expired')) {
-        if(started < now - (15 * 60 * 1000)) {
-          redirect_option = 'subscribe';
-          done = i18n.t('really_expired_communicator_timeout', "This account has expired, and sessions are limited to 15 minutes. If you need help with funding we can help, please contact us!");
-        }
-      }
-
-      if(done) {
-        this.toggle_speak_mode();
-        modal.notice(done, true, true, {redirect: redirect_option});
-        this.set('speak_mode_started', null);
-      }
-    } else {
-      this.set('speak_mode_started', null);
     }
   }),
   check_inbox: observer('referenced_user.id', 'medium_refresh_stamp', function() {

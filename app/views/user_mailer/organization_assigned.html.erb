@@ -1,3 +1,9 @@
+<% if @pending_assignment %>
+<p><%= mailer_t('organization_invitation_mailer.support_request', org_name: @org.settings['name'], username: @user.user_name) %></p>
+<p><%= mailer_t(@org.sponsored_user?(@user) ? 'organization_invitation_mailer.access' : 'organization_invitation_mailer.support_access') %></p>
+<p><%= mailer_t('organization_invitation_mailer.support_decision') %></p>
+<p><a href="<%= JsonApi::Json.absolute_host %>/<%= @user.user_name %>"><%= mailer_t('organization_invitation_mailer.link') %></a></p>
+<% else %>
 The user account <b><%= @user.display_user_name %></b> was just <%= @org.sponsored_user?(@user) ? 'sponsored' : 'added' %> by an organization.
 <% if @org %>
   The organization <b><%= @org.settings['name'] %></b> added you to their list of <%= @org.sponsored_user?(@user) ? 'sponsored' : 'supported' %> users.
@@ -12,8 +18,7 @@ If this organization ever removes sponsorship, we'll immediately let
 you know and there will be a grace period that you can use to find a different sponsoring
 organization or set up a different payment plan.<br/><br/><% end %>
 
-To finalize this process, you will need to approve the organization
-<a href="<%= JsonApi::Json.absolute_host %>/<%= @user.user_name %>">from your account profile</a>.<br/><br/>
+<% end %>
 
 Thanks!<br/>
 <%= email_signature %>

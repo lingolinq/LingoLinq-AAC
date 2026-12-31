@@ -513,11 +513,11 @@
                 </td>
                 <td style="text-align: right;">
                   {{#if event.highlighted}}
-                    <button {{on "click" (this.ctrlAction "highlight" event.id false)}} class='btn btn-warning btn-sm' style='margin: -8px -5px -6px 5px; width: 35px;' >
+                    <button aria-label={{t "Highlight this event" key="highlight_this_event"}} aria-pressed="true" {{on "click" (this.ctrlAction "highlight" event.id false)}} class='btn btn-warning btn-sm' style='margin: -8px -5px -6px 5px; width: 35px;' >
                       <span class='glyphicon glyphicon-star'></span>
                     </button>
                   {{else}}
-                    <button {{on "click" (this.ctrlAction "highlight" event.id true)}} class='btn btn-default btn-sm' style='margin: -8px -5px -6px 5px; width: 35px;' >
+                    <button aria-label={{t "Highlight this event" key="highlight_this_event"}} aria-pressed="false" {{on "click" (this.ctrlAction "highlight" event.id true)}} class='btn btn-default btn-sm' style='margin: -8px -5px -6px 5px; width: 35px;' >
                       <span class='glyphicon glyphicon-star-empty'></span>
                     </button>
                   {{/if}}

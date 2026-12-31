@@ -109,6 +109,9 @@ export default Component.extend({
     }
   ),
   
+  session: service('session'),
+  can_disconnect_school: supervision_owner('model'),
+
   actions: {
     close() {
       this.get('modal').close();
@@ -132,6 +135,7 @@ export default Component.extend({
       var user = this.get('model');
       var code = "remove_supervisor-" + id;
       if(type == 'org') {
+        if (!this.get('can_disconnect_school')) { return; }
         code = "remove_supervisor-org-" + id;
       }
       user.set('supervisor_key', code);
@@ -231,3 +235,5 @@ export default Component.extend({
 },
 
 });
+
+import supervision_owner from '../utils/supervision_owner';

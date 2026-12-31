@@ -4,9 +4,9 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
     {{#if this.model.for_editing}}
-      <h3 class="md-modal-title">{{t "Edit a Copy of this Board" key="edit_a_copy_of_board"}}</h3>
+      <h3 id="copy-board-title" class="md-modal-title">{{t "Edit a Copy of this Board" key="edit_a_copy_of_board"}}</h3>
     {{else}}
-      <h3 class="md-modal-title">{{t "Make a Copy of this Board" key="make_a_copy_of_board"}}</h3>
+      <h3 id="copy-board-title" class="md-modal-title">{{t "Make a Copy of this Board" key="make_a_copy_of_board"}}</h3>
     {{/if}}
   </div>
   <div class="modal-body md-modal-body" style="text-align: left;">

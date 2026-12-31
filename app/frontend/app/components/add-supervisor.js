@@ -7,11 +7,14 @@ import persistence from '../utils/persistence';
 import i18n from '../utils/i18n';
 import app_state from '../utils/app_state';
 import progress_tracker from '../utils/progress_tracker';
+import supervision_owner from '../utils/supervision_owner';
 
 /**
  * Add Supervisor modal (Phase 2).
  */
 export default Component.extend({
+  appState: service('app-state'),
+  session: service('session'),
   modal: service('modal'),
   store: service('store'),
   tagName: '',
@@ -71,6 +74,8 @@ export default Component.extend({
     sup.set('watch_user_name_and_cookies', true);
     this.set('model.supervisor', sup);
   },
+
+  can_use_start_code: supervision_owner('model.user'),
 
   supervisor_sponsorships: computed(
     'model.user.subscription.purchased_supporters',
@@ -147,6 +152,7 @@ export default Component.extend({
     },
     add() {
       const controller = this;
+      if (this.get('start_code') && !this.get('can_use_start_code')) { return; }
       if (!controller.get('supervisor_permission') && !controller.get('start_code')) {
         return;
       }
@@ -166,12 +172,12 @@ export default Component.extend({
       get_user_name.then(function(user_name) {
         const user = controller.get('model.user');
         let type = 'add';
-        if (controller.get('supervisor_permission') === 'edit') {
+        if (controller.get('start_code')) {
+          type = 'start';
+        } else if (controller.get('supervisor_permission') === 'edit') {
           type = 'add_edit';
         } else if (controller.get('supervisor_permission') === 'modeling_only') {
           type = 'add_modeling';
-        } else if (controller.get('start_code')) {
-          type = 'start';
         }
         if (controller.get('premium_supporter') && controller.get('supervisor_sponsorships')) {
           type = type.replace(/^add/, 'add_premium');
@@ -200,7 +206,9 @@ export default Component.extend({
           }
         }, function() {
           controller.set('linking', false);
-          controller.set('error', i18n.t('adding_supervisor_failed_explanation', "The user name provided was not valid, or can't be added to this account."));
+          controller.set('error', type === 'start' ?
+            i18n.t('start_code_failed', "The start code failed to process completely, and may need to be re-tried") :
+            i18n.t('adding_supervisor_failed_explanation', "The user name provided was not valid, or can't be added to this account."));
         });
       }, function(err) {
         controller.set('linking', false);

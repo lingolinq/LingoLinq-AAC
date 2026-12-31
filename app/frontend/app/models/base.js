@@ -29,16 +29,17 @@ function attributeValuesForRecord(record) {
 
 const BaseModel = Model.extend({
   appState: service('app-state'),
-  reload: function(ignore_local) {
+  // `options` go to Ember Data's reload; the sync passes adapterOptions (services/persistence.js board_lookup).
+  reload: function(ignore_local, options) {
     if(ignore_local === false) {
       persistence.force_reload = null;
-    } else {
+    } else if(!(options && options.adapterOptions && options.adapterOptions.sync_reload)) { // the sync asks per request, not through this one shared key
       var modelName = modelNameForRecord(this);
       if(modelName) {
         persistence.force_reload = modelName + "_" + this.get('id');
       }
     }
-    return this._super();
+    return options ? this._super(options) : this._super();
   },
   retrieved: attr('number'),
   fresh: computed('retrieved', 'appState.refresh_stamp', function() {

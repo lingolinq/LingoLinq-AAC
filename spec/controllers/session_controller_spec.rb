@@ -1613,7 +1613,7 @@ describe SessionController, :type => :controller do
         expect(stored['app']).to eq(false)
       end
 
-      it "should include popout_id if defined" do
+      it "should not store a popout_id" do
         o = Organization.create
         o.settings['saml_metadata_url'] = 'https://www.example.com/saml/meta'
         o.save
@@ -1629,7 +1629,6 @@ describe SessionController, :type => :controller do
         expect(config).to eq({
           "device_id" => "my-device",
           "org_id" => o.global_id,
-          'popout_id' => 'baconator',
           'app' => true,
         })
       end
@@ -2109,7 +2108,7 @@ describe SessionController, :type => :controller do
         expect(response.location).to eq("http://test.host/login?auth-#{assigns[:temp_token]}_#{u.user_name}")
       end
 
-      it "should handle requests with popout_id defined" do
+      it "should give a sign-in whose config has a popout_id the normal redirect and store nothing to collect" do
         o = Organization.create
         o.settings['saml_metadata_url'] = 'https://www.example.com/saml/meta'
         o.save
@@ -2141,16 +2140,9 @@ describe SessionController, :type => :controller do
 
         RedisInit.default.setex("saml_watermelon", 1.hour.to_i, {org_id: o.global_id, popout_id: 'a1b2'}.to_json)
         post 'saml_consume', params: {RelayState: 'watermelon', SAMLResponse: "ressy"}
-        expect(response).to_not be_redirect
-        expect(assigns[:authenticated_user]).to eq(u)
-        expect(assigns[:no_parent]).to eq(true)
-        expect(assigns[:saml_data]).to eq({
-          :email => "nunya@example.com",
-          :external_id => "123456",
-          :issuer => "https://www.example.com/saml/meta",
-          :roles => [],
-          :user_name => "myname",          
-        })
+        expect(response).to be_redirect
+        expect(response.location).to eq("http://test.host/login?auth-#{assigns[:temp_token]}_#{u.user_name}")
+        expect(RedisInit.default.get("token_popout_a1b2")).to eq(nil)
         device = u.devices.last
         expect(device.settings['used_for_saml']).to eq(true)
       end
@@ -2710,59 +2702,6 @@ describe SessionController, :type => :controller do
       expect(json['tmp_token']).to_not eq(nil)
       expect(json['tmp_token']).to_not eq(@device.tokens[0])
       expect(RedisInit.default.get("token_tmp_#{json['tmp_token']}")).to eq(@device.tokens[0])
-    end
-  end
-
-  describe "token_wait" do
-    # The examples below count Redis reads exactly. A request on a host that is
-    # not known also reads the custom-domain list (json.rb trusted_origin), so
-    # make the request's host the configured one.
-    around(:each) do |example|
-      prior = ENV['DEFAULT_HOST']
-      ENV['DEFAULT_HOST'] = 'test.host'
-      example.run
-    ensure
-      ENV['DEFAULT_HOST'] = prior
-    end
-
-    it "should require popout_id" do
-      post 'token_wait'
-      assert_error('popout_id required')
-    end
-
-    it "should return not found by default" do
-      post 'token_wait', params: {popout_id: 'bacon'}
-      json = assert_success_json
-      expect(json).to eq({'error' => 'not found'})
-    end
-
-    it "should return found token if found" do
-      u = User.create
-      d = Device.create(user: u)
-      expect(RedisInit.default).to receive(:get).and_return(nil)
-      expect(RedisInit.default).to receive(:get).with("token_popout_bacon").and_return({
-        user_id: u.global_id,
-        device_id: d.global_id
-      }.to_json)
-      expect(JsonApi::Token).to receive(:as_json).with(u, d).and_return({a: 1})
-      post 'token_wait', params: {popout_id: 'bacon'}
-      json = assert_success_json
-      expect(json).to eq({'a' => 1})
-    end
-
-    it "should delete the reference once found" do
-      u = User.create
-      d = Device.create(user: u)
-      expect(RedisInit.default).to receive(:get).and_return(nil)
-      expect(RedisInit.default).to receive(:get).with("token_popout_bacon").and_return({
-        user_id: u.global_id,
-        device_id: d.global_id
-      }.to_json)
-      expect(RedisInit.default).to receive(:del).with("token_popout_bacon")
-      expect(JsonApi::Token).to receive(:as_json).with(u, d).and_return({a: 1})
-      post 'token_wait', params: {popout_id: 'bacon'}
-      json = assert_success_json
-      expect(json).to eq({'a' => 1})
     end
   end
 

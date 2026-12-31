@@ -233,124 +233,124 @@ var helpers = {
 };
 
 var word_suggestions = EmberObject.extend({
+  /* Gets what a lookup needs: the spelling words, and the English word list if this device already has it.
+     When it does not, the list downloads in the background and `load` does NOT wait for it: the file is
+     5.9 MB, and waiting left people with no suggestions at all, AI ones included, for as long as it took.
+     Until it arrives, lookups answer from the phrases above, the spelling words, the person's boards and AI. */
   load: function() {
-    var _this = this;
     if(this.ngrams) {
+      word_suggestions.retry_spelling_words();
       return RSVP.resolve();
-    } else if(capabilities.installed_app && !this.local_failed) {
-      return $.ajax({
-        url: 'ngrams.arpa.json',
-        type: 'GET',
-        dataType: 'json'
-      }).then(function(data) {
-        _this.ngrams = data;
-        return true;
-      }, function() {
-        _this.local_failed = true;
-//         return _this.load();
-        return RSVP.reject();
-      });
-    } else if(this.error) {
-      return RSVP.reject();
-    } else if(this.loading) {
-      this.watchers = this.watchers || [];
-      var defer = RSVP.defer();
-      this.watchers.push(defer);
-      return defer.promise;
-    } else {
-      _this.loading = true;
-      var promises = [];
-      var ngrams = {};
-      var previous = RSVP.resolve();
-      var data_type = "json";
-      // TODO: concurrent downloads can happen just fine as long as you
-      // receive them as text instead of json, and call JSON.parse one
-      // at a time.
-      // Skip remote ngrams in development to avoid CORS/404 console noise (file may not exist on S3)
-      var is_dev = typeof window !== 'undefined' && window.location && /localhost|127\.0\.0\.1/.test(window.location.origin || '');
-      ['trimmed'].forEach(function(idx) {
-        var defer = RSVP.defer();
-        promises.push(defer.promise);
-        previous.then(function() {
-          var store_key = "arpa-." + idx + "." + _this.pieces + ".json";
-          var bucket = config.staticS3Bucket || 'lingolinq-prod-static';
-          var remote_url = 'https://' + bucket + '.s3.amazonaws.com/language/ngrams.arpa.' + idx + '.' + _this.pieces + '.json';
-          var persistenceService = word_suggestions.get_persistence();
-          if(!persistenceService || typeof persistenceService.find !== 'function') {
-            runLater(function() { defer.resolve(); });
-            return;
-          }
-          var find_or_store = persistenceService.find('settings', store_key).then(null, function() {
-            if(is_dev) {
-              // In dev, try loading from local public/ directory first
-              return $.ajax({
-                url: '/language/ngrams.arpa.' + idx + '.' + _this.pieces + '.json',
-                type: 'GET',
-                dataType: data_type
-              }).then(function(res) {
-                if(data_type == 'text') { res = JSON.parse(res.text); }
-                return res;
-              }, function() {
-                return { suggestions: {} };
-              });
-            }
-            return $.ajax({
-              url: remote_url,
-              type: "GET",
-              dataType: data_type
-            }).then(function(res) {
-              if(data_type == 'text') {
-                res = JSON.parse(res.text);
-              }
-              res.storageId = store_key;
-              return persistenceService && typeof persistenceService.store === 'function' ? persistenceService.store('settings', {suggestions: res}, store_key) : res;
-            }, function() {
-              // Remote ngrams file missing (404) or CORS - fail gracefully
-              return { suggestions: {} };
-            });
-          });
-          find_or_store.then(function(res) {
-            if(res && res.suggestions) {
-              for(var k in res.suggestions) {
-                ngrams[k] = ngrams[k] || [];
-                ngrams[k] = ngrams[k].concat(res.suggestions[k]);
-              }
-            }
-            runLater(function() {
-              defer.resolve();
-            });
-          }, function() {
-            defer.reject();
-          });
-        });
-        previous = defer.promise;
-      });
-      var res = RSVP.all(promises).then(function() {
-        _this.loading = false;
-        _this.ngrams = ngrams;
-        _this.ngrams[''] = _this.ngrams[''] || [];
-        if(_this.watchers) {
-          _this.watchers.forEach(function(d) {
-            d.resolve();
-          });
-        }
-        _this.watchers = null;
-        return word_suggestions.load_spelling_words();
-      }, function() {
-        _this.loading = false;
-        _this.error = true;
-        if(_this.watchers) {
-          _this.watchers.forEach(function(d) {
-            d.reject();
-          });
-        }
-        _this.watchers = null;
-        return false;
-      });
-      promises.forEach(function(p) { p.then(null, function() { }); });
-      return res;
     }
+    return RSVP.all([
+      this.load_ngrams(),
+      word_suggestions.spelling_words_within_limit()
+    ]).then(function() { return true; });
   },
+
+  // How long one download may take. $.ajax allows a GET 8 seconds by default (utils/extras.js), which a
+  // slow connection cannot meet for this file.
+  ngrams_timeout_ms: 3 * 60 * 1000,
+
+  // After a failed download, a lookup at least this much later tries again. The tries are limited so that a
+  // connection that keeps failing does not keep downloading the same file. Failures while offline do not count,
+  // and a lookup made offline starts the count again: the next connection may be a better one.
+  ngrams_retry_ms: 5 * 60 * 1000,
+  ngrams_max_tries: 3,
+
+  // Looks for the word list on the device, and starts a download when it is not there. Resolves after the
+  // look on the device, whatever it finds. Lookups made at the same time share it.
+  load_ngrams: function() {
+    var _this = this;
+    if(this._ngrams_check) { return this._ngrams_check; }
+    if(word_suggestions.is_offline()) {
+      this._ngrams_failures = 0;
+      this._ngrams_retry_at = 0;
+    }
+    var given_up = (this._ngrams_failures || 0) >= this.ngrams_max_tries;
+    if(given_up || Date.now() < (this._ngrams_retry_at || 0)) {
+      return RSVP.resolve();
+    }
+    var persistenceService = word_suggestions.get_persistence();
+    if(!persistenceService || typeof persistenceService.find !== 'function') {
+      return RSVP.resolve();
+    }
+    var store_key = 'arpa-.trimmed.' + this.pieces + '.json';
+    this._ngrams_check = persistenceService.find('settings', store_key).then(function(res) {
+      if(!res || !res.suggestions) { return RSVP.reject({error: 'no word list stored'}); }
+      _this.use_ngrams(res.suggestions);
+    }).then(null, function() {
+      var bundled = capabilities.installed_app && !_this.local_failed; // may be there with no connection
+      if(word_suggestions.is_offline() && !bundled) {
+        _this._ngrams_check = null; // the next lookup looks again
+        return;
+      }
+      _this.download_ngrams(store_key); // not returned: nothing waits for the download
+    });
+    return this._ngrams_check;
+  },
+
+  // One download in the background, kept on the device when it succeeds.
+  download_ngrams: function(store_key) {
+    var _this = this;
+    var asked_by = word_suggestions.get_app_state();
+    return word_suggestions.request_ngrams().then(function(list) {
+      _this.use_ngrams(list);
+      var persistenceService = word_suggestions.get_persistence();
+      if(persistenceService && typeof persistenceService.store === 'function') {
+        persistenceService.store('settings', {suggestions: _this.ngrams}, store_key);
+      }
+      word_suggestions.fill_empty_buttons(asked_by);
+    }).then(null, function() {
+      _this._ngrams_check = null; // lets a later lookup try again
+      if(word_suggestions.is_offline()) { return; }
+      _this._ngrams_failures = (_this._ngrams_failures || 0) + 1;
+      _this._ngrams_retry_at = Date.now() + _this.ngrams_retry_ms;
+    });
+  },
+
+  // Puts the list to use for the lookups that follow.
+  use_ngrams: function(list) {
+    var ngrams = {};
+    Object.keys(list || {}).forEach(function(key) {
+      // Skips what is not a word entry: the $.ajax wrapper adds `meta`, and lists stored by earlier
+      // versions also hold `storageId`.
+      if(Array.isArray(list[key])) { ngrams[key] = list[key]; }
+    });
+    ngrams[''] = ngrams[''] || [];
+    this.ngrams = ngrams;
+    // The last lookup may have been answered without the list. Forgetting whose it was makes the same
+    // lookup run again rather than repeat that answer.
+    this.last_scope_key = null;
+    word_suggestions._build_spelling_word_index();
+  },
+
+  // Whether the app takes itself to be offline. That includes a short time after a sign-in check got no answer
+  // (services/session.js), until the next check succeeds.
+  is_offline: function() {
+    var service = word_suggestions.get_persistence();
+    return !!(service && typeof service.get === 'function' && service.get('online') === false);
+  },
+
+  /* The list has just arrived. When none of the board's suggestion buttons has a word they look again, as
+     nothing else would do it until the sentence changes. Words already on screen stay where they are. */
+  fill_empty_buttons: function(appState) {
+    if(!appState || owner_gone(appState)) { return; } // nobody left to show them to
+    if(typeof appState.resolve_board_from_controller !== 'function') { return; }
+    var board = appState.resolve_board_from_controller();
+    if(!board || typeof board.get !== 'function') { return; }
+    if(Object.keys(board.get('suggestion_lookups') || {}).length) { return; }
+    // refresh_suggestions skips a sentence it has already looked up, so forget which one that was
+    appState.set('suggestion_id', null);
+    appState.refresh_suggestions();
+  },
+
+  // The language a lookup answers in. Only English uses the word list.
+  lookup_locale: function(options) {
+    var appState = word_suggestions.get_app_state();
+    return options.locale || (appState && appState.get && appState.get('label_locale')) || 'en';
+  },
+
   filtered_words: {
     "4r5e":1, "5h1t":1, "5hit":1, a55:1, anal:1, anus:1, ar5e:1,
     arrse:1, arse:1, ass:1,"ass-fucker":1,asses:1,assfucker:1,assfukka:1,
@@ -429,10 +429,10 @@ var word_suggestions = EmberObject.extend({
   lookup: function(options) {
 //  find_buttons: function(str, from_board_id, user, include_home_and_sidebar) {
     var _this = this;
-    return this.load().then(function() {
+    return (this.lookup_locale(options).split(/-|_/)[0] === 'en' ? this.load() : RSVP.resolve()).then(function() {
       var appState = word_suggestions.get_app_state();
       var last_shift = appState.get('capitalizing') || appState.get('shift') || appState.get('caps_lock');
-      var locale = options.locale || (appState && appState.get && appState.get('label_locale')) || 'en';
+      var locale = _this.lookup_locale(options); var ngrams = _this.ngrams || {}; // no list yet: see load
       var locale_root = locale.split(/-|_/)[0];
       var use_english_corpus = locale_root === 'en';
       var last_finished_word = options.last_finished_word;
@@ -594,11 +594,11 @@ var word_suggestions = EmberObject.extend({
         }
 
         // find the most common next-words
-        if(use_english_corpus) { find_lookups(_this.ngrams[last_finished_word]); }
+        if(use_english_corpus) { find_lookups(ngrams[last_finished_word]); }
         // if not enough found, add in the most common starting words
-        if(use_english_corpus && result.length < max_results && _this.ngrams[''] && _this.ngrams[''].length) { find_lookups(_this.ngrams['']); }
-        // if still not enough found, find the closest spelling
-        if(use_english_corpus && result.length < max_results) {
+        if(use_english_corpus && result.length < max_results && ngrams['']) { find_lookups(ngrams['']); }
+        // if still not enough found, find the closest spelling of the word being typed (null when there is none)
+        if(use_english_corpus && word_in_progress && result.length < max_results) {
           var edits = [];
           var min = word_in_progress.length / 2;
           var max = word_in_progress.length * 2;
@@ -606,7 +606,7 @@ var word_suggestions = EmberObject.extend({
             min = word_in_progress.length - 5;
             max = word_in_progress.length + 5; 
           }
-          (_this.ngrams[''] || []).forEach(function(str) {
+          (ngrams[''] || []).forEach(function(str) {
             if(str[0] && (str[0].length > min && str[0].length < max)) {
               if(!_this.filtered_words[str[0].toLowerCase()]) {
                 var dist = _this.edit_distance(word_in_progress, str[0]);
@@ -665,11 +665,11 @@ var word_suggestions = EmberObject.extend({
           var weights = time_of_day_weights[bucket] || {};
 
           var raw = null;
-          try { raw = localStorage.getItem(FREQ_STORAGE_KEY); } catch(e) { raw = null; }
+          try { raw = read_learned_words(FREQ_STORAGE_KEY); } catch(e) { raw = null; }
           var freq_state = load_freq_state(raw, now);
           var entries = freq_state.entries || {};
           var bigram_raw = null;
-          try { bigram_raw = localStorage.getItem(BIGRAM_STORAGE_KEY); } catch(e2) { bigram_raw = null; }
+          try { bigram_raw = read_learned_words(BIGRAM_STORAGE_KEY); } catch(e2) { bigram_raw = null; }
           var bigram_state = load_bigram_state(bigram_raw, now);
           var prefix_key = normalize_prediction_key(last_finished_word);
 
@@ -859,18 +859,18 @@ var word_suggestions = EmberObject.extend({
     locale = locale || 'en';
     var now = now_ms || Date.now();
     try {
-      var raw = localStorage.getItem(FREQ_STORAGE_KEY);
+      var raw = read_learned_words(FREQ_STORAGE_KEY);
       var state = load_freq_state(raw, now);
       var prev = state.entries[key] || { s: 0, t: now };
       var decayed = decayed_freq_score(prev, now);
       state.entries[key] = { s: decayed + 1, t: now };
-      localStorage.setItem(FREQ_STORAGE_KEY, serialize_freq_state(state));
+      write_learned_words(FREQ_STORAGE_KEY, serialize_freq_state(state));
     } catch(e) { }
 
     var prefixKey = normalize_prediction_key(prefix);
     if(prefixKey) {
       try {
-        var bigramRaw = localStorage.getItem(BIGRAM_STORAGE_KEY);
+        var bigramRaw = read_learned_words(BIGRAM_STORAGE_KEY);
         var bigramState = load_bigram_state(bigramRaw, now);
         var entryKey = prefixKey + '->' + key;
         var prevBigram = bigramState.entries[entryKey] || { s: 0, t: now, prefix: prefixKey, word: key };
@@ -881,14 +881,14 @@ var word_suggestions = EmberObject.extend({
           prefix: prefixKey,
           word: key
         };
-        localStorage.setItem(BIGRAM_STORAGE_KEY, serialize_bigram_state(bigramState));
-        word_suggestions.queue_sync({
-          locale: locale,
-          prefix: prefixKey,
-          next_word: key,
-          delta: 1,
-          source: 'selection'
-        });
+        write_learned_words(BIGRAM_STORAGE_KEY, serialize_bigram_state(bigramState));
+        /* What a person teaches the rail stays on this device, in that person's own list
+           (learned_words_key, below). It is not queued for the server: queue_sync entries carry
+           no person, and /api/v1/prediction_entries/sync files a batch under whoever is signed
+           in when it arrives, which while modeling is the supervisor. Saving to an account would
+           need the person on every entry, a server check that the signed-in person may write for
+           them, and their logging preference honored.
+           Log: docs/task-management/2026-12-29_learned-words-per-person.md */
       } catch(e2) { }
     }
 
@@ -988,22 +988,22 @@ word_suggestions._is_spelling_label = function(label) {
 
 word_suggestions.load_spelling_words = function() {
   var _this = word_suggestions;
-  if(_this._spelling_words_loaded) {
-    return RSVP.resolve();
-  }
-  return $.ajax({
+  if(_this._spelling_words_request) { return _this._spelling_words_request; } // one request, shared
+  if(Date.now() < (_this._spelling_words_retry_at || 0)) { return RSVP.resolve(); }
+  _this._spelling_words_request = $.ajax({
     url: '/language/spelling_core_words.json',
     type: 'GET',
     dataType: 'json'
   }).then(function(data) {
     _this.spelling_words = (data && data.words) || [];
+    _this._spelling_words_retry_at = null;
+    _this.last_scope_key = null; // as in use_ngrams: the last answer may have been given without them
     _this._build_spelling_word_index();
-    _this._spelling_words_loaded = true;
   }, function() {
-    _this.spelling_words = [];
-    _this._build_spelling_word_index();
-    _this._spelling_words_loaded = true;
+    _this._spelling_words_request = null; // a failure is not kept: a later lookup asks again
+    _this._spelling_words_retry_at = Date.now() + _this.spelling_words_retry_ms;
   });
+  return _this._spelling_words_request;
 };
 
 word_suggestions._build_spelling_word_index = function() {
@@ -1552,9 +1552,9 @@ word_suggestions.load_vocabulary_button_sets = function(appState, stashes, extra
        - nothing in this array can reject in any case: both handlers below are non-throwing and
          return non-thenables.
      The per-promise error handler is load-bearing, not decorative: `load_button_set` returns
-     `RSVP.reject()` for any id matching /^b/ or /^i/ (models/buttonset.js:1261-1263), which a
-     real board KEY beginning with "b" does, and lookup_board_ids pushes keys (:1434). It turns
-     that into a null, which the `!bs || !bs.get` guard below drops.
+     `RSVP.reject()` for a board that exists only in the browser (models/buttonset.js,
+     `is_server_board`) and for a set the server has not built yet. It turns that into a null, which
+     the `!bs || !bs.get` guard below drops.
      `all` also resolves in INPUT order. That matters downstream: candidates are sorted by depth
      alone (:1590) and Array#sort is stable, so array order is the tie-break deciding which of
      two equal-depth symbols the user actually sees. Settlement order would make that vary with
@@ -1799,6 +1799,84 @@ word_suggestions.fetch_user_entries = function(prefix, locale) {
   var done = function() { if(requests[key] === request) { delete requests[key]; } };
   request.then(done, done);
   return request;
+};
+/* Where one person's learned words are kept on this device: the store's name plus the id of the
+   person whose words are being spoken (scope_key_for: the communicator while modeling). Someone is
+   signed in but their id has not resolved yet: null, so nothing is read or written rather than
+   landing in another person's list. Nobody signed in: a list of its own. */
+var learned_words_key = function(store) {
+  var appState = word_suggestions.get_app_state();
+  var person = scope_key_for(appState);
+  if(!person && appState && appState.get && appState.get('referenced_user')) { return null; }
+  return store + ':' + (person || 'signed-out');
+};
+/* Older versions kept one list per store for the whole device, and a queue of picks to upload.
+   Nothing in them says whose words they are, so they are removed, never handed to anyone. */
+var read_learned_words = function(store) {
+  localStorage.removeItem(store);
+  localStorage.removeItem(SYNC_QUEUE_KEY);
+  var key = learned_words_key(store);
+  return key ? localStorage.getItem(key) : null;
+};
+var write_learned_words = function(store, value) {
+  var key = learned_words_key(store);
+  if(key) { localStorage.setItem(key, value); }
+};
+// Resolves with the list: {'': [[word, score], ...], 'good': [[word, score], ...], ...}
+word_suggestions.request_ngrams = function() {
+  var _this = word_suggestions;
+  var get_json = function(url) {
+    return $.ajax({
+      url: url,
+      type: 'GET',
+      dataType: 'json',
+      timeout: _this.ngrams_timeout_ms,
+      // Marked as the last attempt, so the $.ajax wrapper does not repeat it (it repeats a GET twice).
+      // ngrams_retry_ms spaces out the tries instead.
+      attempt: 3
+    });
+  };
+
+  var file = 'ngrams.arpa.trimmed.' + _this.pieces + '.json';
+  var get_remote = function() {
+    // On a developer's machine, use the small file in public/ (the full one may not allow this address).
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) || '';
+    if(/localhost|127\.0\.0\.1/.test(origin)) {
+      return get_json('/language/' + file).then(function(res) { return res.suggestions; });
+    }
+    var bucket = config.staticS3Bucket || 'lingolinq-prod-static';
+    return get_json('https://' + bucket + '.s3.amazonaws.com/language/' + file);
+  };
+
+  // An installed app may come with its own copy of the list.
+  if(capabilities.installed_app && !_this.local_failed) {
+    return get_json('ngrams.arpa.json').then(null, function() {
+      _this.local_failed = true;
+      return get_remote();
+    });
+  }
+  return get_remote();
+};
+
+// The spelling words are 10 KB. A lookup waits this long for them, counted from when they were asked for, and
+// then answers without them.
+word_suggestions.spelling_words_wait_ms = 300;
+word_suggestions.spelling_words_retry_ms = 30 * 1000;
+word_suggestions.spelling_words_within_limit = function() {
+  var _this = word_suggestions;
+  var request = _this.load_spelling_words();
+  if(_this._spelling_words_waited_for !== request) {
+    _this._spelling_words_waited_for = request;
+    _this._spelling_words_wait = new RSVP.Promise(function(resolve) {
+      var timer = setTimeout(resolve, _this.spelling_words_wait_ms);
+      request.then(function() { clearTimeout(timer); resolve(); });
+    });
+  }
+  return _this._spelling_words_wait;
+};
+// Once the word list is in use nothing waits for the spelling words, but a failed request is still made again.
+word_suggestions.retry_spelling_words = function() {
+  if(word_suggestions._spelling_words_retry_at) { word_suggestions.load_spelling_words(); }
 };
 // Placed last so the baselined lint rows above keep their line numbers (.eslint-todo).
 import { owner_gone } from './live_service';

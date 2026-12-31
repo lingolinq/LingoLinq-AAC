@@ -68,7 +68,7 @@
                   <div class="la-gif-modal__col">
                     {{#each col.list as |pic|}}
                       {{#if pic.image_url}}
-                        <a href='#' class="la-gif-modal__pick" {{on "click" (this.ctrlAction "choose" pic)}}>
+                        <a href='#' class="la-gif-modal__pick" aria-label={{pic.pick_label}} {{on "click" (this.ctrlAction "choose" pic)}}>
                           <img src={{pic.image_url}} class='fit_image la-gif-modal__thumb' alt="">
                         </a>
                       {{/if}}

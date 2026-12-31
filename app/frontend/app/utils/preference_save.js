@@ -1,4 +1,5 @@
 import RSVP from 'rsvp';
+import { queue_command, settle_command, waiting_user } from './queued_supervisor_command';
 
 /* SAVE ONE SMALL PREFERENCE CHANGE WITHOUT WRITING BACK THE REST (Scot's review of #1141, 2026-10-15;
    issue #1134). `user.save()` sends the whole record, so a device holding an old copy of the account
@@ -49,29 +50,44 @@ export function queued_preference_keys(existing, keys) {
   return all;
 }
 
-export function replay_save_options(object) {
+export function replay_save_options(object, row) {
   var keys = object && object.preference_keys;
-  return Array.isArray(keys) ? { adapterOptions: { preference_keys: keys.slice() } } : undefined;
+  var options = {};
+  if (Array.isArray(keys)) { options.preference_keys = keys.slice(); }
+  // the stamp marks the row as sent: one with a command, and one keyed 'self', which no answer overwrites
+  if (row && row.persisted && object && (object.supervisor_key || object.id === 'self')) {
+    options.queued_supervisor_at = row.persisted;
+  }
+  return Object.keys(options).length ? { adapterOptions: options } : undefined;
+}
+
+// The server answered an online save. A command it carried is taken off the row it waited on first, then the
+// answer is stored: storing keeps any command still waiting (utils/queued_supervisor_command.js). The row can be
+// keyed 'self' while the server answers with the real account ID, or left there by an earlier page, so both are
+// looked at. A 'self' row a sync sent without a command is marked as sent here too.
+export function store_updated_record(persistence, modelName, snapshot, response) {
+  var options = snapshot.adapterOptions || {};
+  if (modelName !== 'user' || !(options.supervisor_key || options.queued_supervisor_at)) { return persistence.store(modelName, response); }
+  var person = response.user || response;
+  if (options.supervisor_reply && person.supervisor_key_refused) { options.supervisor_reply.refused = true; }
+  // a choice made now, not one a sync is sending (replay_supervisor_commands passes supervisor_reply)
+  var newest = !options.supervisor_reply && !person.supervisor_key_refused;
+  var ids = [snapshot.id, person.id, 'self'].filter(function(id, idx, all) { return id && all.indexOf(id) === idx; });
+  return RSVP.all(ids.map(function(id) {
+    return settle_command(id, person, options.supervisor_key, options.queued_supervisor_at, newest);
+  })).then(null, function() { }).then(function() { return persistence.store(modelName, response); });
 }
 
 // Before an offline save of a user stores its local copy: set the copy's list per
-// queued_preference_keys. The copy already waiting is read by its storage id (storage.find_all, the
-// id index), NOT through persistence.find or storage.find: for the session user that id is 'self';
-// persistence.find redirects 'self' to the real id (settings/selfUserId), and dbman.find looks a
-// non-numeric user key up by user name, so both read a different row (adversary review, 2026-10-22).
-// A lookup that fails keeps the replay whole, as before this change.
+// queued_preference_keys, and keep the supervision commands already waiting (queue_command). A lookup that
+// fails keeps the replay whole, as before this change.
 export function keep_queued_keys(modelName, record) {
   var raw = record && record[modelName];
-  if (modelName !== 'user' || !raw || !Array.isArray(raw.preference_keys)) { return RSVP.resolve(); }
-  var storage = window.lingoLinqExtras && window.lingoLinqExtras.storage;
-  var waiting = (storage && raw.id) ? RSVP.resolve(storage.find_all('user', [raw.id])).then(function(list) {
-    var item = (list || [])[0];
-    var row = item ? (item.data || item) : null;
-    return { existing: row ? (row.raw || row) : null };
-  }, function() {
-    return { failed: true };
-  }) : RSVP.resolve({ failed: true });
-  return waiting.then(function(res) {
+  if (modelName !== 'user' || !raw) { return RSVP.resolve(); }
+  var listed = Array.isArray(raw.preference_keys);
+  return waiting_user(raw.id).then(function(res) {
+    queue_command(raw, res.existing);
+    if (!listed) { return; }
     var keys = res.failed ? null : queued_preference_keys(res.existing, raw.preference_keys);
     if (keys) { raw.preference_keys = keys; } else { delete raw.preference_keys; }
   });

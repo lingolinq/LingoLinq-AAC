@@ -1,23 +1,26 @@
-{{#if this.message}}
-  <div class="flash" style={{this.extraStyles}}>
-    <div class={{this.displayClass}}>
-      <div class='shadow'></div>
-      {{#if this.sticky}}
-        {{#if this.redirectContact}}
-          <div style='float: right; width: 100px; margin: 0 -32px 4px 10px;'>
-            <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 0;' {{on "click" this.confirm}}>{{t "Got It" key="got_it"}}</button>
-            <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 4px 0 0;' {{on "click" this.contact}}>{{t "Contact Us" key="contact_us"}}</button>
-          </div>
+{{!-- Always on the page, so screen readers are already listening when a notice is put in it. --}}
+<div role="status">
+  {{#if this.message}}
+    <div class="flash" style={{this.extraStyles}}>
+      <div class={{this.displayClass}}>
+        <div class='shadow'></div>
+        {{#if this.sticky}}
+          {{#if this.redirectContact}}
+            <div style='float: right; width: 100px; margin: 0 -32px 4px 10px;'>
+              <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 0;' {{on "click" this.confirm}}>{{t "Got It" key="got_it"}}</button>
+              <button type='button' class='btn btn-default' data-dismiss='alert' style='width: 100px; margin: 4px 0 0;' {{on "click" this.contact}}>{{t "Contact Us" key="contact_us"}}</button>
+            </div>
+          {{else}}
+            <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{t "Got It" key="got_it"}}</button>
+          {{/if}}
+        {{else if this.actionText}}
+          <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{this.actionText}}</button>
         {{else}}
-          <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{t "Got It" key="got_it"}}</button>
+          <button type="button" class="close" data-dismiss="alert" {{on "click" this.confirm}} aria-label={{t "Dismiss" key="dismiss"}}>&times;</button>
         {{/if}}
-      {{else if this.actionText}}
-        <button type='button' class='btn btn-default' data-dismiss='alert' {{on "click" this.confirm}}>{{this.actionText}}</button>
-      {{else}}
-        <button type="button" class="close" data-dismiss="alert" {{on "click" this.confirm}} aria-label={{t "Dismiss" key="dismiss"}}>&times;</button>
-      {{/if}}
-      {{this.message}}
-      <div style='clear: right;'></div>
+        {{this.message}}
+        <div style='clear: right;'></div>
+      </div>
     </div>
-  </div>
-{{/if}}
+  {{/if}}
+</div>

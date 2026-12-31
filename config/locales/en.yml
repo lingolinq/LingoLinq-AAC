@@ -44,6 +44,16 @@ en:
     unexpected_heading: "Didn't expect this email?"
     footer: "No worries! If this wasn't you, you can simply ignore this message. The account will stay locked and restricted until a parent approves it, or the request eventually expires."
     offboarding_footer: "If you did not expect this email, you can ignore it. The account is not deleted unless you decline."
+  organization_invitation_mailer:
+    support_subject: "An organization would like to support your account"
+    support_request: "%{org_name} would like to support your account %{username}."
+    support_access: "If you approve, its managers will be able to see your profile and usage reports and help manage your account."
+    support_decision: "Sign in to approve or decline. This invitation alone gives the organization no access to your reports."
+    subject: "An organization would like to sponsor your account"
+    request: "%{org_name} has reserved a seat for your account %{username}."
+    access: "If you approve, the organization will sponsor your account. Its managers will be able to see your profile and usage reports and help manage your account."
+    decision: "Sign in to your account to approve or decline this request. The reservation alone gives the organization no access."
+    link: "Review the invitation"
   school_handoff_mailer:
     subject: "School support has ended for this account"
     greeting: "Hi there!"

@@ -24,7 +24,7 @@
     {{#each this.filtered_users as |supervisee|}}
       <div class="col-md-3 col-sm-4 col-xs-6">
         <button disabled={{supervisee.disabled}} class={{if supervisee.currently_selected "user_select btn btn-info" "user_select btn btn-default"}} {{on "click" (this.ctrlAction "select" supervisee.id)}} style="width: 100%; padding-top: 10px; padding-bottom: 10px; margin-bottom: 20px;">
-          <img src={{supervisee.image}} style="height: 60px; max-width: 100px;"><br>
+          <img src={{supervisee.image}} alt="" style="height: 60px; max-width: 100px;"><br>
           {{!-- break-on-separators marks the underscore/dot as the preferred wrap
                point, so `aiden_parker` splits as "aiden_ / parker" instead of
                mid-word. See helpers/break-on-separators.js. --}}
@@ -55,7 +55,7 @@
           <button type="button" class={{if this.extra_user "btn btn-info dropdown-toggle" "btn btn-default dropdown-toggle"}} data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-describedby={{if (or this.extra_users.loading this.extra_users.error) (concat this.elementId "-status")}} style="width: 100%; padding-top: 10px; padding-bottom: 10px; margin-bottom: 20px;">
             {{#if this.extra_user}}
               {{this.extra_user.user_name}}<br>
-              <img src={{this.extra_user.avatar_url}} style='width: 60px; height: 60px; object-fit: contain;'>
+              <img src={{this.extra_user.avatar_url}} alt="" style='width: 60px; height: 60px; object-fit: contain;'>
             {{else}}
               {{t "Other User" key="other_user"}}
             {{/if}}
@@ -68,7 +68,7 @@
               <li class="user-select-status" id="{{this.elementId}}-status">{{t "Error Loading Users" key="error_loading_users"}}</li>
             {{else}}
               {{#each this.extra_users as |user|}}
-                <li class={{if user.edit_permission "" "disabled"}}><a href='#' {{on "click" (this.ctrlAction "set_extra_user" user)}}><img src={{user.avatar_url}} style='width: 20px; height: 20px; object-fit: contain;'> {{user.user_name}}</a></li>
+                <li class={{if user.edit_permission "" "disabled"}}><a href='#' {{on "click" (this.ctrlAction "set_extra_user" user)}}><img src={{user.avatar_url}} alt="" style='width: 20px; height: 20px; object-fit: contain;'> {{user.user_name}}</a></li>
               {{else}}
                 <li class="dropdown-empty">
                   <span class="dropdown-empty__inner">
@@ -86,7 +86,7 @@
 {{else}}
   {{#if this.for_user_image}}
     <span style="display: inline-block; width: 35px;">
-      <img src={{this.for_user_image}} style="height: 35px; max-width: 35px;">
+      <img src={{this.for_user_image}} alt="" style="height: 35px; max-width: 35px;">
     </span>
   {{/if}}
   <span style="display: inline-block; width: calc(100% - 40px);">

@@ -4,6 +4,7 @@ import { computed } from '@ember/object';
 import contentGrabbers from '../utils/content_grabbers';
 import app_state from '../utils/app_state';
 import stashes from '../utils/_stashes';
+import i18n from '../utils/i18n';
 
 /**
  * GIF Search Modal Component
@@ -12,6 +13,15 @@ import stashes from '../utils/_stashes';
  * for the new service-based modal system.
  */
 // The first GIF in an answer that has a picture to show, or null.
+// What a screen reader says for one result. GIPHY sends no title, but its page address reads
+// ".../gifs/<words>-<id>", so the words come from there. Some results have only the id.
+export function gif_label(gif, number) {
+  const page = ((gif.source_url || '').split(/[?#]/)[0].match(/\/gifs\/([^/]+)\/?$/) || [])[1] || '';
+  const words = page.split('-').slice(0, -1).join(' ');
+  if (words) { return i18n.t('gif_result_named', "GIF: %{words}", { words: words }); }
+  return i18n.t('gif_result_number', "GIF %{number}", { number: number });
+}
+
 export function first_with_picture(list) {
   return (list || []).find(function(img) { return img && img.image_url; }) || null;
 }
@@ -88,7 +98,8 @@ export default Component.extend({
       col1.height = 0;
       col2.height = 1;
       col3.height = 2;
-      res.forEach(function(img) {
+      res.forEach(function(img, idx) {
+        img.pick_label = gif_label(img, idx + 1);
         if (col1.height < col2.height && col1.height < col3.height) {
           col1.push(img);
           col1.height = (col1.height || 0) + img.height;

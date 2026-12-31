@@ -117,8 +117,9 @@
     {{/unless}}
     <span style="display: inline-block;" class="dropdown">
       <a class={{if (persistence-online) "btn btn-default online" "btn btn-default offline"}} id="identity_button" href="#" data-toggle="dropdown">
+        <span class="sr-only">{{t "Account menu" key="account_menu"}}</span>
         <span class="user_holder {{if this.appState.currentUser.avatar_url_is_default 'user_holder--default'}}">
-          <img src={{this.appState.currentUser.avatar_url_with_fallback}} class="user" onerror="button_broken_image(this);">
+          <img src={{this.appState.currentUser.avatar_url_with_fallback}} class="user" alt="" onerror="button_broken_image(this);">
         </span>
         {{#if this.application.session.invalid_token}}
           <span class="label label-danger unread">{{t "!" key="exclaim"}}</span>
@@ -136,19 +137,19 @@
         {{/if}}
         <span class="caret"></span>
       </a>
-      <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style="right: 0; left: auto; text-align: left;">
-        <li class="dropdown-header">{{this.appState.currentUser.display_name}}</li>
-        <li role="presentation">
-          <LinkTo @route="user.account" @model={{this.appState.currentUser.user_name}}>{{t "My Account" key="my_account"}}</LinkTo>
+      <ul class="dropdown-menu" role="menu" aria-labelledby="identity_button" style="right: 0; left: auto; text-align: left;">
+        <li role="none" class="dropdown-header">{{this.appState.currentUser.display_name}}</li>
+        <li role="none">
+          <LinkTo role="menuitem" @route="user.account" @model={{this.appState.currentUser.user_name}}>{{t "My Account" key="my_account"}}</LinkTo>
         </li>
         {{!-- Focused layout moves the navbar Settings gear into the dropdown,
              directly under My Account. --}}
         {{#if (is-equal (or this.appState.currentUser.preferences.dashboard_layout "focused") "focused")}}
-        <li role="presentation">
-          <LinkTo @route="user.preferences" @model={{this.appState.currentUser.user_name}}>{{t "Settings" key="settings"}}</LinkTo>
+        <li role="none">
+          <LinkTo role="menuitem" @route="user.preferences" @model={{this.appState.currentUser.user_name}}>{{t "Settings" key="settings"}}</LinkTo>
         </li>
         {{/if}}
-        <li><LinkTo @route="search" @models={{array "any" "_"}}>{{t "Find Boards" key="find_boards_nav"}}</LinkTo></li>
+        <li role="none"><LinkTo role="menuitem" @route="search" @models={{array "any" "_"}}>{{t "Find Boards" key="find_boards_nav"}}</LinkTo></li>
         {{!-- BASIC VIEW ONLY, directly under Find Boards (requested). The legacy header's
              identity dropdown (templates/application.hbs) has carried this entry all along;
              this navbar never did, so in Basic view the only route to Create Board was the
@@ -157,33 +158,33 @@
              entry: someone who cannot edit should not be offered a create. --}}
         {{#if this.isClassic}}
           {{#if this.appState.currentUser.permissions.delete}}
-            <li><a href="#" {{on "click" this.onNewBoard}}>{{t "Create a New Board" key="create_a_new_board"}}</a></li>
+            <li role="none"><a role="menuitem" href="#" {{on "click" this.onNewBoard}}>{{t "Create a New Board" key="create_a_new_board"}}</a></li>
           {{/if}}
         {{/if}}
-        <li><LinkTo @route="user.boards" @model={{this.appState.currentUser.user_name}}>{{t "My Boards" key="my_boards"}}</LinkTo></li>
-        <li><a href="#" {{on "click" this.onOpenSupport}}>{{t "Help" key="help"}}</a></li>
+        <li role="none"><LinkTo role="menuitem" @route="user.boards" @model={{this.appState.currentUser.user_name}}>{{t "My Boards" key="my_boards"}}</LinkTo></li>
+        <li role="none"><a role="menuitem" href="#" {{on "click" this.onOpenSupport}}>{{t "Help" key="help"}}</a></li>
         {{#if this.application.showBetaFeedbackAdminLink}}
-        <li class="app-navbar__beta-feedback-admin-menu-item"><LinkTo @route="beta-feedback-admin">{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo></li>
+        <li role="none" class="app-navbar__beta-feedback-admin-menu-item"><LinkTo role="menuitem" @route="beta-feedback-admin">{{t "View Beta Feedback" key="beta_feedback_admin_nav"}}</LinkTo></li>
         {{/if}}
         {{#if this.application.showDatabaseExplorerLink}}
-        <li class="app-navbar__database-explorer-menu-item"><LinkTo @route="database">{{t "Database" key="database_explorer_nav"}}</LinkTo></li>
+        <li role="none" class="app-navbar__database-explorer-menu-item"><LinkTo role="menuitem" @route="database">{{t "Database" key="database_explorer_nav"}}</LinkTo></li>
         {{/if}}
         {{#if this.application.showSystemSettingsLink}}
-        <li class="app-navbar__system-settings-menu-item"><LinkTo @route="system-settings.emails">{{t "System Settings" key="system_settings_nav"}}</LinkTo></li>
+        <li role="none" class="app-navbar__system-settings-menu-item"><LinkTo role="menuitem" @route="system-settings.emails">{{t "System Settings" key="system_settings_nav"}}</LinkTo></li>
         {{/if}}
         <li class="divider" role="separator"></li>
-        <li>
-          <a href="#" {{on "click" this.onOpenCompanySidebar}} class="dropdown-menu__company-link">{{t "LingoLinq" key="app_name"}}</a>
+        <li role="none">
+          <a role="menuitem" href="#" {{on "click" this.onOpenCompanySidebar}} class="dropdown-menu__company-link">{{t "LingoLinq" key="app_name"}}</a>
         </li>
-        <li>
-          <a href="#" {{on "click" this.onOpenLanguage}} class="dropdown-menu__language-link">
+        <li role="none">
+          <a role="menuitem" href="#" {{on "click" this.onOpenLanguage}} class="dropdown-menu__language-link">
             {{this.appState.current_locale_string}}
             <img src={{path "images/icon-language-new2.png"}} class="dropdown-menu__language-icon" alt="" aria-hidden="true">
           </a>
         </li>
         <li class="divider ll-theme-picker-divider-top" role="separator" style="display: none;"></li>
-        <li class="dropdown-header ll-theme-picker-dropdown-label" style="display: none;">{{t "Color Tone" key="color_tone"}}</li>
-        <li class="ll-bento-theme-picker-dropdown" style="display: none;">
+        <li role="none" class="dropdown-header ll-theme-picker-dropdown-label" style="display: none;">{{t "Color Tone" key="color_tone"}}</li>
+        <li role="none" class="ll-bento-theme-picker-dropdown" style="display: none;">
           <div class="ll-bento-theme-picker ll-bento-theme-picker--in-dropdown" role="group" aria-label={{t "Choose theme" key="choose_theme"}}>
             <div class="ll-bento-theme-picker__row">
               <div class="ll-bento-theme-picker__options">
@@ -205,9 +206,9 @@
         </li>
         <li class="divider ll-theme-picker-divider-bottom" role="separator" style="display: none;"></li>
         {{#if this.application.isMasquerading}}
-        <li><a href="#" {{on "click" this.onStopMasquerading}}>{{this.application.masqueradeStopLabel}}</a></li>
+        <li role="none"><a role="menuitem" href="#" {{on "click" this.onStopMasquerading}}>{{this.application.masqueradeStopLabel}}</a></li>
         {{/if}}
-        <li><a href="#" {{on "click" this.onInvalidateSession}}>{{t "Sign Out" key="logout"}}</a></li>
+        <li role="none"><a role="menuitem" href="#" {{on "click" this.onInvalidateSession}}>{{t "Sign Out" key="logout"}}</a></li>
       </ul>
     </span>
   </span>

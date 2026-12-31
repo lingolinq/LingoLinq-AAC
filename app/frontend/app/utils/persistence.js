@@ -719,7 +719,7 @@ var persistence = EmberObject.extend({
           record.changed = !!record.raw.changed;
 
 
-          var store_promise = lingoLinqExtras.storage.store(store, record, key).then(function() {
+          var store_promise = (store == 'user' ? store_user_row(record, function(row) { return lingoLinqExtras.storage.store(store, row, key); }) : lingoLinqExtras.storage.store(store, record, key)).then(function() { // an unsent supervision change stays on the row (#1704)
             if(store == 'user' && key == 'self') {
               return store_method.call(_this, 'settings', {id: record.id}, 'selfUserId').then(function() {
                 return RSVP.resolve(record.raw);
@@ -3551,7 +3551,7 @@ var persistence = EmberObject.extend({
               });
             });
             update_promises.push(promise);
-          } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
+          } else if(item.store == 'user' && has_command(item.data.raw)) { update_promises.push(replay_supervisor_commands(item.data.raw, function(id) { return persistence.queue_sync_action('find_changed_record', sync_id, function() { return LingoLinq.store.findRecord('user', id); }); }, replay_save_options)); } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
             var find_record = null;
             var object = item.data.raw[item.store] || item.data.raw;
             var object_id = object.id;
@@ -3576,7 +3576,7 @@ var persistence = EmberObject.extend({
                   return time_promise(record.reload(), "reload changed record", 10000);
                 });
               } else {
-                return record.save(replay_save_options(object));
+                return record.save(replay_save_options(object, item.data));
               }
             });
 
@@ -4243,8 +4243,8 @@ persistence.DSExtend = {
     //    - local: fail instead of trying remote call
     //    - remote: do a .reload unless it's a remote result
   },
-  findRecord: function(store, type, id) {
-    var _this = this;
+  findRecord: function(store, type, id, snapshot) {
+    var _this = this; var asked_by = (snapshot && snapshot.adapterOptions) || {}; // sync_board, sync_reload: a sync's board requests (services/persistence.js board_lookup)
     var _super = this._super;
     return new RSVP.Promise(function(find_resolve, find_reject) {
       var after_data = function(local_data) {
@@ -4260,7 +4260,7 @@ persistence.DSExtend = {
         var p = window.persistence || persistence;
         var isOnline = p && typeof p.get === 'function' ? p.get('online') : false;
         // force_reload should always hit the server, though it can return local data if there's a token error (i.e. session expired)
-        if(persistence.force_reload == full_id && isOnline) { start_with_local = false; } //find.then(null, function() { }); find = RSVP.reject(); }
+        if((persistence.force_reload == full_id || asked_by.sync_reload) && isOnline) { start_with_local = false; } //find.then(null, function() { }); find = RSVP.reject(); }
         // private browsing mode gets really messed up when you try to query local db, so just don't.
         var st = window.stashes || stashes;
         var stashesEnabled = st && typeof st.get === 'function' ? st.get('enabled') : true;
@@ -4270,7 +4270,7 @@ persistence.DSExtend = {
         // is called but there wasn't a result available from the remote system
         var local_processed = function(data) {
           data.meta = data.meta || {};
-          data.meta.local_result = true;
+          data.meta.local_result = true; if(asked_by.sync_board) { asked_by.sync_board.from_device = true; }
           if(data[type.modelName] && data.meta && data.meta.local_result) {
             data[type.modelName].local_result = true;
           }
@@ -4344,7 +4344,7 @@ persistence.DSExtend = {
               if(local_fallback) {
                 if(skip_db) {
                   find_reject(err);
-                } else {
+                } else { if(sync_req && local_data) { persistence.find(type.modelName, id, true).then(null, function() { return null; }).then(function(row) { if(identity_now() !== late_started.token) { find_reject({error: 'session changed'}); return; } local_processed(row || local_data); }); return; } // the wait can be minutes: the device's copy as it is now, not as read before a save, and only for the person who asked
                   if(local_data) {
                     return local_processed(local_data)
                   } else {
@@ -4354,25 +4354,25 @@ persistence.DSExtend = {
               } else {
                 return find_reject(err);
               }
-            };
-            runLater(function() {
+            }; var sync_req = asked_by.sync_board; if(sync_req) { sync_req.downloading = true; find_reject = keep_opened_board(store, type.modelName, id, sync_req, find_resolve, find_reject); } // utils/sync_board_wait.js
+            runLater(function limit() {
               // TODO: maybe just shorter timeout, check if persistence.offline and error then
               // it looks like these super calls is where it's getting eaten...
-              if(error.skip) { return; }
-              error.skip = true;
+              if(error.skip) { return; } if(sync_req && sync_req.keep_waiting()) { setTimeout(limit, find_limits.caller_ms); return; } // a sync waits for a board still downloading (utils/sync_board_wait.js)
+              error.skip = true; if(sync_req) { sync_req.downloading = false; }
               error({error: 'timeout'});
             }, find_limits.caller_ms); // utils/board_download.js
             var id_or_key = id; var identity_now = function() { return request_identity(capabilities, window.LingoLinq && window.LingoLinq.session, lingoLinqExtras.get_stashes()); }; var late_started = { at: (new Date()).getTime(), token: identity_now() }; // the request's token and acting user, for join_download and store_late_board (utils/request_identity.js)
-            if(persistence.force_reload == full_id && type.modelName == 'board' && local_data && local_data.board && local_data.board.key) {
+            if((persistence.force_reload == full_id || asked_by.sync_reload) && type.modelName == 'board' && local_data && local_data.board && local_data.board.key) {
               id_or_key = local_data.board.key;
             }
-            return (type.modelName == 'board' ? join_download('board_' + id_or_key, late_started.token, function() { return _this.ajax(_this.buildURL('board', id_or_key, null, 'findRecord'), 'GET', board_transport_options()); }) : _super.call(_this, store, type, id_or_key)).then(function(record) { // a board: one long attempt, joined by a second request (utils/board_download.js)
+            return (type.modelName == 'board' ? join_download('board_' + id_or_key, late_started.token, function() { late_started.row = copy_mark(local_data && local_data.board); return _this.ajax(_this.buildURL('board', id_or_key, null, 'findRecord'), 'GET', board_transport_options()); }, { sync: !!sync_req, forced: !sync_req && persistence.force_reload == full_id }) : _super.call(_this, store, type, id_or_key)).then(function(record) { // a board: one long attempt, joined by a second request (utils/board_download.js)
               // DEBUGGER HERE, when wifi is off this still gets
               // called a couple times, but eats the promise for some reason
               // TODO: maybe check if it's a problem in persistence.ajax
               if(error.skip) { if(type.modelName == 'board') { store_late_board(record, id, late_started, late_deps(persistence, identity_now)); } return; } // answered already: a board that arrived late is still kept
               error.skip = true; if(type.modelName == 'board' && identity_now() !== late_started.token) { find_reject({error: 'session changed'}); return; } // an answer fetched under another session is not stored or handed on (review of the #1322 fix)
-              // mark the retrieved timestamp for freshness checks
+              if(sync_req) { sync_req.downloading = false; } return (sync_req ? device_copy_to_keep(record, id, late_started, late_deps(persistence, identity_now)) : RSVP.resolve(null)).then(function(newer) { if(sync_req && identity_now() !== late_started.token) { find_reject({error: 'session changed'}); return; } if(newer) { sync_req.kept_edit = !!newer.board.changed; find_resolve(newer); return; } // saved on this device while the sync's answer was downloading: keep that
               if(record[type.modelName]) {
                 delete record[type.modelName].local_result;
                 var now = (new Date()).getTime();
@@ -4394,10 +4394,10 @@ persistence.DSExtend = {
                 // return RSVP.resolve(record);
               }, function() {
                 find_reject({error: "failed to delayed-persist to local db"});
-              });
+              }); });
             }, function(err) {
               if(error.skip) { return; }
-              error.skip = true;
+              error.skip = true; if(sync_req) { sync_req.downloading = false; }
               error(err);
             });
           } else {
@@ -4497,8 +4497,8 @@ persistence.DSExtend = {
             update_reject(err);
           });
         } else {
-          _this._super(store, type, obj).then(function(record) {
-            persistence.store(type.modelName, record).then(function() {
+          _this._super(store, type, obj).then(function(record) { supersede_queued(persistence.eventual_store, type.modelName, record);
+            store_updated_record(persistence, type.modelName, obj, record).then(function() {
               update_resolve(record);
             }, function() {
               // Server succeeded; local cache failed. Resolve anyway so caller does not see false error.
@@ -4511,8 +4511,8 @@ persistence.DSExtend = {
         }  
       } else {
         var record = persistence.convert_model_to_json(store, type.modelName, obj);
-        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record);
-        keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }).then(function() {
+        record[type.modelName].changed = true; offline_row_by_board_id(type.modelName, record); supersede_queued(persistence.eventual_store, type.modelName, record);
+        var keep = function() { return keep_queued_keys(type.modelName, record).then(function() { return persistence.store(type.modelName, record); }); }; (type.modelName === 'user' ? in_turn(keep) : keep()).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});
@@ -4633,13 +4633,13 @@ export function isUtilOnlineCheckRunning() {
 export default persistenceProxy;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from './board_revocation';
-import { keep_queued_keys, replay_save_options } from './preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from './preference_save'; import { has_command, in_turn, store_user_row, replay_supervisor_commands } from './queued_supervisor_command';
 import offlineSyncSeeds from './offline_sync_seeds';
-import { queue_eventual_store } from './eventual_store_queue';
+import { queue_eventual_store, supersede_queued } from './eventual_store_queue'; import { keep_opened_board } from './sync_board_wait';
 import { is_permanent_upload_url } from './permanent_upload';
 import { on_uploads_cdn, is_web_page } from './direct_fetch';
 import { is_stale_item, drop_stale_head } from './url_store_queue';
-import { find_limits, board_transport_options, join_download, late_deps, store_late_board } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
+import { find_limits, board_transport_options, join_download, late_deps, store_late_board, device_copy_to_keep, copy_mark } from './board_download'; import { record_sync_log } from './sync_log_store'; import { note_board_written } from './sync_rollup'; import { request_identity } from './request_identity'; // at the end so no baselined lint row shifts (see .eslint-todo)
 import { token as counters_token, note_failure as counters_note_failure, board_fetched as counters_board_fetched } from './sync_counters'; // item 0.1
 
 /* An offline save of a board loaded by its address (record id '<user>/<key>', numeric id in

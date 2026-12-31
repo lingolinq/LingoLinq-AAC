@@ -310,7 +310,7 @@ const AuthenticatedView = Component.extend({
       self.send.apply(self, [action].concat(args));
     };
     this.onGoTab = function(tab) { send('goTab', tab); };
-    this.onApproveOrRejectOrg = function(decision) { send('approve_or_reject_org', decision); };
+    this.onApproveOrRejectOrg = function(decision, displayed) { send('approve_or_reject_org', decision, displayed); };
     this.onGo = function(dest) { send('go', dest); };
     this.onGoToBoard = function(boardKey) { send('goToBoard', boardKey); };
     this.onExtraAction = function(name) { send('extraAction', name); };
@@ -1254,23 +1254,23 @@ const AuthenticatedView = Component.extend({
   }),
 
   actions: {
-    // Approve / deny a pending org (or supervision) request from the home page
-    // notice — same supervisor_key save the user/index controller uses, run
-    // against the current user.
-    approve_or_reject_org: function(decision) {
-      // Acts ONLY on the session's own currentUser: pending_org /
-      // pending_supervision_org are computeds on that user, so the action can
-      // never target another user's relationship (ownership is enforced by
-      // construction; the server re-authorizes the supervisor_key on save).
+    // An account may have several open invitations. Pass the one displayed
+    // with the decision so a refresh cannot select a different school.
+    // The separate supervision flow still uses a supervisor_key below.
+    approve_or_reject_org: function(decision, displayed) {
       var user = this.get('appState.currentUser');
-      if(!user) { return; }
+      if(!user) {
+        return;
+      }
       // Prevent a double-save race from rapid clicks (Approve/Deny tapped twice).
-      if(user.get('isSaving')) { return; }
+      if(user.get('isSaving')) {
+        return;
+      }
       if(decision === 'user_approve' || decision === 'user_reject') {
-        // Bail if the pending org cleared (e.g. resolved elsewhere) between render
-        // and click, rather than firing a no-op key.
-        if(!user.get('pending_org')) { return; }
-        user.set('supervisor_key', decision === 'user_approve' ? 'approve-org' : 'remove_supervisor-org');
+        return user.respondToOrganization(
+          decision === 'user_approve',
+          displayed
+        );
       } else if(decision === 'supervisor_approve' || decision === 'supervisor_reject') {
         // Same guard for the supervision id: bail rather than build a
         // 'remove_supervision-undefined' key the server would silently reject.
@@ -1284,9 +1284,9 @@ const AuthenticatedView = Component.extend({
       // Don't swallow the result — an org-approval that silently fails would
       // leave the user believing the relationship was approved/denied when it
       // wasn't. Confirm success and surface failure so they can retry.
-      if(user.save) {
+      if(user.save) { var offline = this.get('persistence.online') === false;
         user.save().then(function() {
-          modal.success(i18n.t('org_response_saved', "Your response was saved."));
+          modal.success(offline ? i18n.t('org_response_waiting', "You're offline. Your response will be sent the next time you're online and synced.") : i18n.t('org_response_saved', "Your response was saved."));
         }, function() {
           modal.error(i18n.t('error_saving_org_response', "There was a problem saving your response. Please try again."));
         });

@@ -16,8 +16,8 @@ module Throttling
   # this list, so runtime behavior is unchanged.
   PROTECTED_PATHS = [
     'oauth2/token', '^/token', 'api/v1/forgot_password', 'api/v1/gifts/code_check',
-    'api/v1/boards/.+/imports', 'api/v1/boards/.+/download', 'api/v1/boards/.+/rename',
-    'api/v1/users/\w+/replace_board', 'api/v1/users/\w+/rename', 'auth/lookup', 'saml/tmp_token',
+    'api/v1/boards/imports', 'api/v1/boards/.+/download', 'api/v1/boards/.+/rename',
+    'api/v1/users/[^/]+/replace_board', 'api/v1/users/[^/]+/rename', 'auth/lookup', 'saml/tmp_token',
     'api/v1/purchase_gift', 'api/v1/messages', 'api/v1/beta_feedback_recordings', 'api/v1/logs/code_check',
     # Supervisor/parent consent decisions: brute-forceable consent-token and
     # approval endpoints (LL-ca38d4d99e). Covers the collection consent_response,
@@ -34,7 +34,8 @@ module Throttling
     # creation/auth surfaces that were unthrottled (LL-56f0f19fca). The
     # 'api/v1/users' entry is anchored to the collection (create/index) ONLY so
     # the many per-user member endpoints keep their normal NORMAL_CUTOFF limit.
-    'api/v1/users(\.json)?$',
+    # It allows any format ending, because Rails routes them all to sign-up.
+    'api/v1/users(\.[^/]+)?$',
     'api/v1/users/.+/confirm_registration',
     'api/v1/users/.+/2fa',
     'saml/consume',
