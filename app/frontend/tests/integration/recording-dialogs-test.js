@@ -1,10 +1,10 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
 import { render, settled, click, fillIn, triggerEvent, triggerKeyEvent } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
+import { setOwner } from '@ember/application';
 import RSVP from 'rsvp';
 import * as QUnit from 'qunit';
 import RESTAdapter from '@ember-data/adapter/rest';
-import { NotFoundError, ServerError } from '@ember-data/adapter/error';
 import modalUtil from 'frontend/utils/modal';
 import { persistenceTarget } from 'frontend/tests/helpers/service-stub';
 
@@ -14,7 +14,7 @@ import { persistenceTarget } from 'frontend/tests/helpers/service-stub';
 QUnit.module('Integration | edit and delete a recording', function(hooks) {
   setupRenderingTest(hooks);
 
-  let requests, was_online, outcomes;
+  let requests, was_online, was_route, outcomes;
 
   const reset_modal = function(owner) {
     modalUtil.last_template = null;
@@ -36,6 +36,10 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
       };
     };
     this.owner.register('adapter:sound', RESTAdapter.extend({ updateRecord: request('update'), deleteRecord: request('delete') }));
+    was_route = modalUtil.route;
+    const route = {}; // app-state gives utils/modal a route at boot; it finds the modal service through the route's owner
+    setOwner(route, this.owner);
+    modalUtil.route = route;
     was_online = persistenceTarget().get('online');
     persistenceTarget().set('online', true);
     this.sound = this.owner.lookup('service:store').push({ data: { id: '1_950', type: 'sound', attributes: {
@@ -50,8 +54,12 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
 
   hooks.afterEach(function() {
     persistenceTarget().set('online', was_online);
+    modalUtil.route = was_route;
     reset_modal(this.owner);
   });
+
+  // What a failed request looks like here (utils/extras.js), not Ember Data's own error objects.
+  const failure = (status) => ({ fakeXHR: { status: status }, message: 'error', result: 'failed' });
 
   const answer = async function(how, value) {
     requests[requests.length - 1].deferred[how](value);
@@ -104,7 +112,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     QUnit.test(name + ' shows a failure and can be tried again', async function(assert) {
       await this.show(name);
       await click(dialog.go);
-      await answer('reject', new ServerError([{ status: '500' }]));
+      await answer('reject', failure(500));
       assert.dom('[role="alert"]').includesText('There was an');
       assert.notOk(this.sound.get('isDeleted'), 'the recording is not left marked as deleted');
       assert.notOk(this.sound.get('hasDirtyAttributes'), 'nothing unsaved is left on it');
@@ -122,7 +130,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
       modalUtil.close(); // what leaving the page does (services/app-state.js)
       await settled();
       await this.show('confirm-delete-logs');
-      await answer('reject', new ServerError([{ status: '500' }]));
+      await answer('reject', failure(500));
       assert.notOk(this.sound.get('isDeleted'));
       assert.strictEqual(this.sound.get('name'), 'Good morning');
       assert.ok(modalUtil.is_open('confirm-delete-logs'), 'the other dialog is still open');
@@ -178,7 +186,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     await this.show('edit-sound');
     await fillIn('#edit-sound-name', 'Morning');
     await click('button[type="submit"]');
-    await answer('reject', new ServerError([{ status: '500' }]));
+    await answer('reject', failure(500));
     assert.dom('#edit-sound-name').hasValue('Morning');
     assert.strictEqual(this.sound.get('name'), 'Good morning', 'the list shows what is saved');
     await click('.md-modal-btn--cancel');
@@ -196,7 +204,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     assert.dom('.modal').includesText('Good morning');
     assert.dom('.modal').includesText('will no longer work.');
     await click('.md-modal-btn--danger');
-    await answer('reject', new NotFoundError([{ status: '404' }]));
+    await answer('reject', failure(404));
     assert.dom('.modal').doesNotExist();
     assert.deepEqual(outcomes, [{ deleted: true }]);
   });

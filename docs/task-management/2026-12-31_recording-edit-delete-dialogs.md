@@ -39,7 +39,7 @@ first (Rule #0, item 14).
   button: 0 dialogs in the page, `modal.is_open()` true, `body.modal-open` set. Escape changes none of the three.
 - Harness note: use a production build. The development build fails to load the recordings route under the stub.
 
-## Plan (waiting for Traci: it moves the old templates and edits an existing test)
+## Plan (approved by Traci 2026-12-31, including the test edit and the `.eslint-todo` line)
 
 1. `components/edit-sound.{js,hbs}` and `components/confirm-delete-sound.{js,hbs}`, both registrations, old files removed.
 2. Edit works on a copy of the two fields, written to the recording on save and undone if the save fails.
@@ -50,3 +50,27 @@ first (Rule #0, item 14).
 6. Text: the "no longe work" typo in the template and en.json, and the two placeholders.
 7. `controls-have-names-test.js`: two imports become component names, and the selector also accepts `la-modal-close`.
    `.eslint-todo`: remove the one entry for the deleted controller.
+
+## Adversarial review of the plan (before any code)
+
+Verdict: sound with changes. Each finding was checked in the code before it was accepted.
+
+1. Escape would still close a dialog that is saving: `is_closeable` (`utils/modal.js`) reads the attribute as the string
+   "true", and a boolean writes it empty. Now `{{if saving "true"}}`.
+2. A failed delete whose dialog is gone would leave the recording marked as deleted, so its next save deletes it. Now it is
+   undone first, whether or not the dialog is there.
+3. An offline delete resolves, and the next sync can drop it without telling the server (sync path read, not run). Both
+   dialogs now refuse offline and say why.
+4. Loading the list again emptied it and lost the focus. An edit now loads nothing; a delete takes out its one row and moves
+   the focus to the page title.
+5. Handlers set in `didInsertElement` never reach `ModalDialog`. They are passed from the template.
+6. A delete whose answer is lost is sent twice, and the second gets 404. That now counts as deleted.
+7. Own label for each field, `role="alert"` on errors, one request on double activation, no polling after a delete.
+
+## Results so far
+
+- Controller tests: 4 of 4 fail on the old code.
+- First run of the dialog tests failed on the FIXED code too (the test never gave utils/modal a route), so its red result
+  meant nothing. Test setup corrected and both runs repeated.
+- Browser, fixed build: 9 of 10 scenarios right. The 404 one failed: the adapter rejects with `{fakeXHR: {status}}`, not
+  Ember Data's `errors[0].status`, which the test had invented. Component and test now use the real shape.
