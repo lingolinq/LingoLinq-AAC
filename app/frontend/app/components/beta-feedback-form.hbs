@@ -1,6 +1,6 @@
 <form class="la-contact-form la-support-form md-support-form" {{on "submit" this.onSubmitFeedback}} {{on "paste" this.onScreenshotPaste}} novalidate>
   {{#if this.hasAnyError}}
-    <div class="la-beta-feedback__validation-banner" role="alert" data-test-validation-banner>
+    <div class="la-beta-feedback__validation-banner" role="alert" id={{this.fieldIds.validation}} data-test-validation-banner>
       {{#if this.showEmptyError}}
         {{t "Add a few words, a face or a screenshot before sending." key="beta_feedback_validation_empty"}}
       {{else}}
@@ -11,16 +11,16 @@
   {{#if this.prompt_user}}
     <div class="la-beta-feedback__contact-rows">
       <div class="la-contact-form__row">
-        <label for="beta_name" class="la-contact-form__label">{{t "Name" key="name"}}</label>
-        <input value={{this.name}} class="la-contact-input" id="beta_name" placeholder={{t "Your Name" key="your_name"}} maxlength="255" {{on "input" (set-field this "name")}} />
+        <label for={{this.fieldIds.name}} class="la-contact-form__label">{{t "Name" key="name"}}</label>
+        <input value={{this.name}} class="la-contact-input" id={{this.fieldIds.name}} placeholder={{t "Your Name" key="your_name"}} maxlength="255" {{on "input" (set-field this "name")}} />
       </div>
       <div class="la-contact-form__row">
-        <label for="beta_email" class="la-contact-form__label">{{t "Email" key="email"}}</label>
-        <input value={{this.email}} class="la-contact-input" id="beta_email" type="email" placeholder="you@example.com" maxlength="254" {{on "input" (set-field this "email")}} />
+        <label for={{this.fieldIds.email}} class="la-contact-form__label">{{t "Email" key="email"}}</label>
+        <input value={{this.email}} class="la-contact-input" id={{this.fieldIds.email}} type="email" placeholder="you@example.com" maxlength="254" {{on "input" (set-field this "email")}} />
       </div>
     </div>
   {{/if}}
-  <fieldset class="la-contact-form__row la-beta-feedback__reaction-row" id="beta_reaction">
+  <fieldset class="la-contact-form__row la-beta-feedback__reaction-row" id={{this.fieldIds.reaction}}>
     <legend class="la-contact-form__label">{{t "How did it go?" key="beta_feedback_reaction_label_short"}}</legend>
     <div class="la-beta-feedback__reaction-options">
       {{#each this.reactionOptions as |opt|}}
@@ -55,14 +55,14 @@
     </div>
   </fieldset>
   <div class="la-contact-form__row">
-    <label for="beta_general" class="la-contact-form__label">{{t "What happened?" key="beta_feedback_main_label_short"}}</label>
-    <textarea class="la-contact-input la-contact-input--textarea" id="beta_general" placeholder={{t "What you were trying to do, and what went wrong or worked well." key="beta_feedback_main_placeholder_short"}} rows={{3}} maxlength="20000" value={{this.general_feedback}} readonly={{this.disabled}} {{on "input" (set-field this "general_feedback")}}></textarea>
+    <label for={{this.fieldIds.general}} class="la-contact-form__label">{{t "What happened?" key="beta_feedback_main_label_short"}}</label>
+    <textarea class="la-contact-input la-contact-input--textarea" id={{this.fieldIds.general}} aria-describedby={{if this.showEmptyError this.fieldIds.validation}} placeholder={{t "What you were trying to do, and what went wrong or worked well." key="beta_feedback_main_placeholder_short"}} rows={{3}} maxlength="20000" value={{this.general_feedback}} readonly={{this.disabled}} {{on "input" (set-field this "general_feedback")}}></textarea>
   </div>
   <div class="la-contact-form__row la-beta-feedback__area-row">
-    <label for="beta_feedback_type" class="la-contact-form__label">{{t "Area" key="beta_feedback_area_label_short"}}</label>
+    <label for={{this.fieldIds.type}} class="la-contact-form__label">{{t "Area" key="beta_feedback_area_label_short"}}</label>
     <div class="md-dropdown {{if this.feedbackTypeOpen 'md-dropdown--open'}}">
       <button type="button"
-        id="beta_feedback_type"
+        id={{this.fieldIds.type}}
         class="md-dropdown__trigger"
         aria-haspopup="listbox"
         aria-expanded={{if this.feedbackTypeOpen "true" "false"}}
@@ -71,7 +71,7 @@
         <svg class="md-dropdown__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
       {{#if this.feedbackTypeOpen}}
-        <ul class="md-dropdown__menu" role="listbox" aria-labelledby="beta_feedback_type">
+        <ul class="md-dropdown__menu" role="listbox" aria-labelledby={{this.fieldIds.type}}>
           {{#each this.feedbackTypeOptions as |opt|}}
             <li class="md-dropdown__option {{if (is-equal this.feedback_type opt.id) 'md-dropdown__option--selected'}}"
               role="option"
@@ -99,7 +99,7 @@
     {{on "drop" this.onAttachmentDrop}}
   >
     {{!-- The picker the "Add screenshot" button opens: hidden, and out of the tab order, because the button stands in for it. --}}
-    <input type="file" multiple class="sr-only" id="beta_feedback_attachments" tabindex="-1" aria-hidden="true" aria-label={{t "Add screenshot" key="beta_feedback_add_screenshot"}} accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
+    <input type="file" multiple class="sr-only" id={{this.fieldIds.attachments}} tabindex="-1" aria-hidden="true" aria-label={{t "Add screenshot" key="beta_feedback_add_screenshot"}} accept="image/png,image/jpeg,image/jpg,image/gif,image/webp,video/webm,video/mp4,video/quicktime,video/*" disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "change" this.onAttachmentsChanged}} />
     <div class="la-beta-feedback__attach-buttons">
       <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-add-screenshot disabled={{or this.disabled this.recordingUploading this.isRecording}} {{on "click" this.onChooseAttachment}}>
         <svg class="la-beta-feedback__attach-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>
@@ -107,7 +107,7 @@
       </button>
       {{!-- Not offered while a recording or a clip holds the panel open: it could not close it then. --}}
       {{#if (and this.recordingSupported (not (or this.isRecording this.recordingBlob this.recordingUrl)))}}
-        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-controls="beta_recording_panel" aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>
+        <button type="button" class="la-btn la-btn--ghost la-beta-feedback__attach-btn" data-test-record-screen aria-controls={{this.fieldIds.recordingPanel}} aria-expanded={{if this.showRecordingPanel "true" "false"}} {{on "click" this.onToggleRecordingPanel}}>
           <svg class="la-beta-feedback__attach-icon la-beta-feedback__attach-icon--record" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2.5" y="5" width="14" height="14" rx="3"/><path d="M16.5 10l5-3v10l-5-3"/><circle cx="9.5" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>
           <span>{{t "Record screen" key="beta_feedback_record_screen"}}</span>
         </button>
@@ -133,9 +133,9 @@
   </div>
   {{!-- Shown once "Record screen" is clicked, and whenever there is a recording, a clip or a recording error to show. --}}
   {{#if this.showRecordingPanel}}
-    <div class="la-contact-form__row la-beta-feedback__recording-panel {{if this.errors.recording "la-contact-form__row--error"}}" id="beta_recording_panel" data-test-recording-panel>
+    <div class="la-contact-form__row la-beta-feedback__recording-panel {{if this.errors.recording "la-contact-form__row--error"}}" id={{this.fieldIds.recordingPanel}} data-test-recording-panel>
       <p class="la-contact-form__hint">{{t "Recordings can help us understand beta issues, but they may include personal or sensitive information. If your browser offers audio, choose a browser tab and share tab audio so Speak Mode sound can be heard. You can also allow microphone audio." key="beta_feedback_recording_sensitive_hint_audio"}}</p>
-      <label class="la-beta-feedback__consent" id="beta_recording_consent">
+      <label class="la-beta-feedback__consent" id={{this.fieldIds.recordingConsent}}>
         <input type="checkbox" checked={{this.recordingConsent}} {{on "change" this.onToggleRecordingConsent}} {{on "change" (set-field this "recordingConsent" "checkbox")}} />
         <span>{{t "I am 13 or older, or I am a parent/guardian/authorized adult, and I consent to upload this recording with my beta feedback. I understand it may include personal or sensitive information, including browser audio or microphone audio if I allow it." key="beta_feedback_recording_consent_upload"}}</span>
       </label>
@@ -165,7 +165,7 @@
   <div class="la-contact-form__row la-beta-feedback__meeting-row">
     <label class="la-beta-feedback__meeting-label">
       {{!-- A real checkbox, drawn as a switch (.la-beta-feedback__meeting-checkbox). --}}
-      <input type="checkbox" role="switch" id="beta_request_meeting" checked={{this.requestVirtualMeeting}} aria-checked={{if this.requestVirtualMeeting "true" "false"}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
+      <input type="checkbox" role="switch" id={{this.fieldIds.meeting}} checked={{this.requestVirtualMeeting}} aria-checked={{if this.requestVirtualMeeting "true" "false"}} class="la-beta-feedback__meeting-checkbox" {{on "change" (set-field this "requestVirtualMeeting" "checkbox")}} />
       <span>{{t "I'd like a video call about this" key="beta_feedback_video_call_label"}}</span>
     </label>
   </div>
