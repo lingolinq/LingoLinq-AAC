@@ -16,13 +16,16 @@ export default Controller.extend({
   app_state: alias('appState'),
   load_recordings: function() {
     var _this = this;
-    _this.set('recordings', {loading: true});
-    Utils.all_pages('sound', {user_id: this.get('model.id')}, function(res) {
-      _this.set('recordings', res);
-    }).then(function(res) {
-      _this.set('recordings', res);
-    }, function(err) {
-      _this.set('recordings', {error: true});
+    // The controller outlives the page, so a load for the person who was open before can still be running. Only the
+    // latest load may change the list.
+    var load = {};
+    _this.latest_load = load;
+    var show = function(recordings) {
+      if(_this.latest_load === load) { _this.set('recordings', recordings); }
+    };
+    show({loading: true});
+    Utils.all_pages('sound', {user_id: this.get('model.id')}, show).then(show, function(err) {
+      show({error: true});
     });
   },
   filtered_recordings: computed('recordings', 'search_string', function() {
