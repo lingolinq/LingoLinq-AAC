@@ -16,8 +16,11 @@ The review found no Critical or High, 5 Medium and 2 Low. Adopted:
   each keeps the pool modules it had before it. `poolB` is `persistence-sync`, the three after it, and 17 modules moved from main
   (8 slow Unit/Integration modules, 9 Acceptance modules).
 - **Correction:** "Acceptance modules already run first in main" (Proposal 2) was wrong. Three of them ran at positions 78 to 84.
-- **RSpec timings are averaged over ten CI runs**, not taken from one: the slowest slice goes from 400 s to 349 s on average.
-- A leak between pool A and pool B now shows only in `ember-full-serial` (PRs to staging).
+- **RSpec timings are averaged over ten CI runs**, not taken from one: the slowest slice goes from 400 s to 349 s of
+  specs on average. The guards (63 s in run 52890017341) are extra and now all fall in shard 1, so from the committed averages the
+  shards are about 370 / 335 / 280 s, and shard 1 is the slowest.
+- **What the split stops detecting on PRs to develop:** a leak between pool A and pool B, and a leak in either direction between main
+  and the 17 moved modules, which used to share a process with main. Both now show only in `ember-full-serial` (PRs to staging).
 
 ## An order dependency the move exposed
 
@@ -32,6 +35,9 @@ First local run: `Integration | Visual Scenes launch: sidebar Help speaks litera
 - Main used to hide it: `Integration | batch-recording attaches a board recording`, now in pool B, resets that flag.
 - Fix: the leaking test waits for the re-open while its stub is in place, and checks it. No existing assertion changed. With it,
   the flag is never set at any point up to the Visual Scenes test.
+- PR #1698 (open) had already found this flag in a survey and predicted that a change of module order would expose it. It clears the
+  dialog state around every test, for the whole suite. The two fixes share no file and can both land; whichever merges second needs a
+  CI run on top of the other.
 - Alternative not taken: return batch-recording to main. That keeps the leak and the hidden dependency.
 
 ## Why
@@ -119,3 +125,8 @@ rspec-shard-1 6.1. In run 52890017341 main ran 4,425 tests in 704 s and pool 2,3
 - CI has not run this. Wanted before merge: about five clean runs on one draft PR commit, no timing failure re-run away, and
   per-module times compared with the baseline.
 - The dual review (`/review-pr` and `/adversary-review`), because the PR changes CI config.
+
+## Review of the diff (2026-12-31, at 43b575106)
+
+No Critical or High. One Medium (the detection loss was understated) and two Low (the RSpec figure left out the guards; #1698 was not
+mentioned), all corrected above.
