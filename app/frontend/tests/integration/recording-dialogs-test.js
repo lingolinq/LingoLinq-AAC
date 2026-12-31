@@ -1,5 +1,5 @@
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, settled, click, fillIn, triggerEvent, triggerKeyEvent } from '@ember/test-helpers';
+import { render, rerender, settled, click, fillIn } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { setOwner } from '@ember/application';
 import RSVP from 'rsvp';
@@ -14,7 +14,7 @@ import { persistenceTarget } from 'frontend/tests/helpers/service-stub';
 QUnit.module('Integration | edit and delete a recording', function(hooks) {
   setupRenderingTest(hooks);
 
-  let requests, was_online, was_route, outcomes;
+  let requests, outcomes, online, real_get, modal_state;
 
   const reset_modal = function(owner) {
     modalUtil.last_template = null;
@@ -36,12 +36,15 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
       };
     };
     this.owner.register('adapter:sound', RESTAdapter.extend({ updateRecord: request('update'), deleteRecord: request('delete') }));
-    was_route = modalUtil.route;
-    const route = {}; // app-state gives utils/modal a route at boot; it finds the modal service through the route's owner
+    // app-state sets this up at boot; utils/modal finds the modal service through the route's owner.
+    modal_state = { route: modalUtil.route, settings_for: modalUtil.settings_for, controller_for: modalUtil.controller_for };
+    const route = {};
     setOwner(route, this.owner);
-    modalUtil.route = route;
-    was_online = persistenceTarget().get('online');
-    persistenceTarget().set('online', true);
+    modalUtil.setup(route);
+    // Answered here instead of set on the service, where a change starts the sync timers and settled() waits for them.
+    online = true;
+    real_get = persistenceTarget().get;
+    persistenceTarget().get = function(key) { return key === 'online' ? online : real_get.apply(this, arguments); };
     this.sound = this.owner.lookup('service:store').push({ data: { id: '1_950', type: 'sound', attributes: {
       name: 'Good morning', transcription: 'good morning', url: 'data:audio/wav;base64,', created: '2020-01-01T00:00:00Z'
     } } });
@@ -53,13 +56,21 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
   });
 
   hooks.afterEach(function() {
-    persistenceTarget().set('online', was_online);
-    modalUtil.route = was_route;
+    persistenceTarget().get = real_get;
     reset_modal(this.owner);
+    Object.assign(modalUtil, modal_state);
   });
 
   // What a failed request looks like here (utils/extras.js), not Ember Data's own error objects.
   const failure = (status) => ({ fakeXHR: { status: status }, message: 'error', result: 'failed' });
+
+  /* While a request is out, settled() waits for it (Ember Data's own waiter), and so does click(). These send the event
+   * directly and wait for the page to be drawn. The pause is for the backdrop, which closes on a timer. */
+  const drawn = async function() {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await rerender();
+  };
+  const press = async function(selector) { document.querySelector(selector).click(); await drawn(); };
 
   const answer = async function(how, value) {
     requests[requests.length - 1].deferred[how](value);
@@ -87,14 +98,18 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
 
     QUnit.test(name + ' cannot be closed while it is working', async function(assert) {
       await this.show(name);
-      await click(dialog.go);
+      await press(dialog.go);
       assert.strictEqual(requests.length, 1);
       assert.dom(dialog.go).isDisabled();
-      await triggerKeyEvent('.modal-content', 'keydown', 'Escape');
-      await triggerEvent('.modal', 'mousedown');
-      await triggerEvent('.modal', 'mouseup', { clientX: 2, clientY: 2 });
-      await triggerEvent('.la-modal-close', 'click');
-      assert.dom('.md-modal-title').hasText(dialog.title, 'Escape, the backdrop and X leave it open');
+      const send = (selector, event) => document.querySelector(selector).dispatchEvent(event);
+      send('.modal-content', new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', code: 'Escape', keyCode: 27 }));
+      await drawn();
+      assert.dom('.md-modal-title').hasText(dialog.title, 'Escape leaves it open');
+      send('.modal', new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 2, clientY: 2 }));
+      send('.modal', new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: 2, clientY: 2 }));
+      await drawn();
+      await press('.la-modal-close');
+      assert.dom('.md-modal-title').hasText(dialog.title, 'the backdrop and X leave it open');
       await answer('resolve', null);
       assert.dom('.modal').doesNotExist();
     });
@@ -104,19 +119,19 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
       const go = document.querySelector(dialog.go);
       go.click();
       go.click();
-      await settled();
+      await drawn();
       assert.strictEqual(requests.length, 1);
       await answer('resolve', null);
     });
 
     QUnit.test(name + ' shows a failure and can be tried again', async function(assert) {
       await this.show(name);
-      await click(dialog.go);
+      await press(dialog.go);
       await answer('reject', failure(500));
       assert.dom('[role="alert"]').includesText('There was an');
       assert.notOk(this.sound.get('isDeleted'), 'the recording is not left marked as deleted');
       assert.notOk(this.sound.get('hasDirtyAttributes'), 'nothing unsaved is left on it');
-      await click(dialog.go);
+      await press(dialog.go);
       assert.strictEqual(requests.length, 2);
       assert.dom('[role="alert"]').doesNotExist();
       await answer('resolve', null);
@@ -126,10 +141,11 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     QUnit.test(name + ' undoes a failure that arrives after it is gone, and leaves the next dialog open', async function(assert) {
       await this.show(name);
       if (name === 'edit-sound') { await fillIn('#edit-sound-name', 'Changed'); }
-      await click(dialog.go);
+      await press(dialog.go);
       modalUtil.close(); // what leaving the page does (services/app-state.js)
-      await settled();
-      await this.show('confirm-delete-logs');
+      await drawn();
+      modalUtil.open('confirm-delete-logs', {});
+      await drawn();
       await answer('reject', failure(500));
       assert.notOk(this.sound.get('isDeleted'));
       assert.strictEqual(this.sound.get('name'), 'Good morning');
@@ -138,23 +154,24 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
 
     QUnit.test(name + ' that succeeds after it is gone leaves the next dialog open', async function(assert) {
       await this.show(name);
-      await click(dialog.go);
+      await press(dialog.go);
       modalUtil.close();
-      await settled();
-      await this.show('confirm-delete-logs');
+      await drawn();
+      modalUtil.open('confirm-delete-logs', {});
+      await drawn();
       await answer('resolve', null);
       assert.ok(modalUtil.is_open('confirm-delete-logs'));
     });
 
     QUnit.test(name + ' says it needs a connection and sends nothing offline', async function(assert) {
-      persistenceTarget().set('online', false);
+      online = false;
       await this.show(name);
-      await click(dialog.go);
+      await press(dialog.go);
       assert.dom('[role="alert"]').includesText('Internet connection');
       assert.strictEqual(requests.length, 0);
       assert.notOk(this.sound.get('isDeleted'));
-      persistenceTarget().set('online', true);
-      await click(dialog.go);
+      online = true;
+      await press(dialog.go);
       assert.strictEqual(requests.length, 1, 'works once the connection is back');
       await answer('resolve', null);
     });
@@ -174,7 +191,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     assert.dom('#edit-sound-name').hasValue('Good morning', 'the abandoned text is not offered again');
     await fillIn('#edit-sound-name', 'Morning');
     await fillIn('#edit-sound-transcription', 'morning all');
-    await click('button[type="submit"]');
+    await press('button[type="submit"]');
     assert.strictEqual(requests[0].attributes.name, 'Morning');
     assert.strictEqual(requests[0].attributes.transcription, 'morning all');
     await answer('resolve', null);
@@ -185,7 +202,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
   QUnit.test('a failed save keeps the typed text in the dialog', async function(assert) {
     await this.show('edit-sound');
     await fillIn('#edit-sound-name', 'Morning');
-    await click('button[type="submit"]');
+    await press('button[type="submit"]');
     await answer('reject', failure(500));
     assert.dom('#edit-sound-name').hasValue('Morning');
     assert.strictEqual(this.sound.get('name'), 'Good morning', 'the list shows what is saved');
@@ -203,7 +220,7 @@ QUnit.module('Integration | edit and delete a recording', function(hooks) {
     await this.show('confirm-delete-sound');
     assert.dom('.modal').includesText('Good morning');
     assert.dom('.modal').includesText('will no longer work.');
-    await click('.md-modal-btn--danger');
+    await press('.md-modal-btn--danger');
     await answer('reject', failure(404));
     assert.dom('.modal').doesNotExist();
     assert.deepEqual(outcomes, [{ deleted: true }]);
