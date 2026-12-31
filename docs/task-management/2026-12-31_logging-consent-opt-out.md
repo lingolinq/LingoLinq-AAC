@@ -1,0 +1,37 @@
+# Logging consent: opting out on Preferences, and the Chinese text (PR #1723)
+
+## The bug
+
+On Preferences, turning logging on opens the "Logging is Enabled" dialog, which has its own sharing, public data set and
+location boxes. On the old code, ticking Share there and closing the dialog left the page showing Share **unticked**, while
+Save sent it as **on**. Unticking it on the page did not help. Reproduced in
+`app/frontend/tests/integration/preferences-logging-consent-test.js`, which runs the real dialog, page controller and save code.
+
+## Facts (all CONFIRMED)
+
+- **Read:** Save writes a preference only if the page's copy differs from its copy at load
+  (`app/frontend/app/controllers/user/preferences.js`, `savePreferences`). The server uses `allow_log_reports` for research
+  sharing (`app/models/log_session.rb`, `lib/stats.rb`) and to keep inactive accounts up to 36 months
+  (`app/models/concerns/subscription.rb`, `inactivity_deletion_exempt?`).
+- **Shapes:** true, false, or never set. Two writers on this page: the page's boxes, and the dialog, which wrote to the account record.
+- **Timing:** the page copied the dialog's values when the dialog's promise resolved, but the dialog wrote them later, as it was
+  removed. So the page copied the "off" set when the dialog opened. The record kept "on", and off equals off, so Save skipped it.
+- Cancel had the same leak: the choice was already on the record.
+
+## The fix
+
+1. The page gives the dialog its own unsaved preferences, not the account record. There is one copy, so nothing to sync.
+2. The dialog records Share and public data set as each box changes, not only as it closes. Closing happens during a redraw, and
+   Ember refuses to change a value the page has already drawn. The first version of the fix failed the new test for this reason.
+
+Rejected: comparing with the record's current value in `savePreferences`. It leaves the page showing the wrong state and leaves the
+Cancel leak. Also rejected: copying after a delay, which depends on redraw timing.
+
+The dialog's other two callers (sign-up setup and the statistics page) pass the account record and `save: true`. They work as before.
+
+## Chinese text
+
+- `zh` said people who opted **out** are kept longer; English and the code say opted **in**. `zh` and `zh_TW` also left out "opt out".
+- Closing tags were written `</ b>`, which a browser reads as a comment, so the bold ran on. Six texts in `zh`, one in `zh_TW`.
+  Only `logging_1` and `logging_2` are used in the app today. `spec/lib/locale_separator_spec.rb` now checks for it.
+- No native speaker has read the new wording.

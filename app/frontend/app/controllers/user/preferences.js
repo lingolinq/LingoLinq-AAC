@@ -988,12 +988,12 @@ export default Controller.extend({
   logging_changed: observer('pending_preferences.logging', function() {
     if(this.get('pending_preferences.logging')) {
       if(this.get('logging_set') === false) {
-        var _this = this;
-        modal.open('enable-logging', {save: false, user: this.get('model')}).then(function() {
-          _this.set('pending_preferences.allow_log_reports', _this.get('model.preferences.allow_log_reports'));
-          _this.set('pending_preferences.allow_log_publishing', _this.get('model.preferences.allow_log_publishing'));
-          _this.set('pending_preferences.geo_logging', _this.get('model.preferences.geo_logging'));
-        });
+        // The dialog writes its choices onto the preferences it is given (components/enable-logging.js).
+        // Give it this page's unsaved copy, not the account record. savePreferences writes only what
+        // differs from the copy at load, so a choice already on the record could not be undone here:
+        // ticked in the dialog and unticked on the page, it stayed on. The record would also keep the
+        // choice after Cancel.
+        modal.open('enable-logging', {save: false, user: {preferences: this.get('pending_preferences')}});
       }
     }
     this.set('logging_set', this.get('pending_preferences.logging'));
