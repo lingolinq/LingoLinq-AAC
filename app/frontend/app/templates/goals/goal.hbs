@@ -134,7 +134,7 @@
               <input value={{this.model.goal_duration_number}} type="number" class="form-control" id="duration_advance" placeholder="##" aria-label={{t "Advance duration" key="goal_advance_duration"}} {{on "input" (set-field this "model.goal_duration_number")}} />
             </div>
             <div class='col-sm-2'>
-              <BoundSelect @select_class="form-control" @select_id="duration_advance_at_unit" @content={{this.advance_unit_options}} @selection={{this.model.goal_duration_unit}} @action={{mut this.model.goal_duration_unit}} />
+              <BoundSelect @ariaLabel={{t "Advance duration unit" key="goal_advance_duration_unit"}} @select_class="form-control" @select_id="duration_advance_at_unit" @content={{this.advance_unit_options}} @selection={{this.model.goal_duration_unit}} @action={{mut this.model.goal_duration_unit}} />
             </div>
           {{/if}}
         </div>
