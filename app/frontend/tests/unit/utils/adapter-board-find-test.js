@@ -50,6 +50,10 @@ module('Unit | Utility | adapter board find', function(hooks) {
       ctx.stored.push({ store: store, obj: JSON.parse(JSON.stringify(obj)) });
       return RSVP.resolve(obj);
     });
+    stubOnPersistence('store', function(store, obj) { // a late board answer is written directly (utils/board_download.js late_deps)
+      ctx.stored.push({ store: store, obj: JSON.parse(JSON.stringify(obj)) });
+      return RSVP.resolve(obj);
+    });
   }
 
   function stored_boards(ctx) {
@@ -98,7 +102,7 @@ module('Unit | Utility | adapter board find', function(hooks) {
 
   function record_calls(calls) {
     stub($, 'realAjax', function(options) {
-      calls.push({ url: options.url, timeout: options.timeout });
+      calls.push({ url: options.url, timeout: options.timeout, xhr: options.xhr });
       return timed_out();
     });
   }
@@ -110,7 +114,10 @@ module('Unit | Utility | adapter board find', function(hooks) {
     var board_calls = calls.filter(function(c) { return BOARD_URL.test(c.url); });
     var board_timeout = (board_calls[0] || {}).timeout;
     assert.strictEqual(board_calls.length, 1, 'the board is asked for once: no retry restarts it from zero');
-    assert.strictEqual(board_timeout, 60000, 'with the long limit');
+    // #1212 (approved by Traci 2026-12-19): no fixed 60 s total; the overall ceiling, with the no-data clock in the
+    // request's xhr factory (utils/sync_transport.js; tests/unit/utils/board-stall-transport-test.js).
+    assert.strictEqual(board_timeout, find_limits.board_transport_ms, 'with the overall ceiling');
+    assert.strictEqual(typeof (board_calls[0] || {}).xhr, 'function', 'and the no-data clock');
   });
 
   test('a user is still fetched with the usual limit and retries', async function(assert) {

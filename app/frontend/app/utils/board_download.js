@@ -1,4 +1,6 @@
 import RSVP from 'rsvp';
+import { stall_xhr } from './sync_transport';
+import { track_eventual_write } from './sync_write_drain';
 
 // Board downloads through the Ember Data adapter (utils/persistence.js, DSExtend findRecord).
 // Android sync fix, 2026-11-14: docs/task-management/2026-11-14_android-sync-slow-problems.md ("Final plan").
@@ -8,21 +10,26 @@ import RSVP from 'rsvp';
 // at 15 s, and the answer that then arrived was thrown away. Now:
 // - the caller is still answered by caller_ms, every model as before. A slow board rejects with {error: 'timeout'},
 //   which never falls back to the device copy, so the sync's own rules decide (utils/sync_board_fallback.js). This
-//   limit must stay BELOW board_transport_ms: if the transport failed first, its status-0 failure would take the
-//   device fallback and a refresh would resolve with the OLD copy (review rounds 1 and 2, High);
-// - a board's download is ONE long attempt (board_transport_options) that keeps going after that answer;
+//   limit must stay BELOW header_ms, stall_ms and board_transport_ms: if the transport failed first, its status-0
+//   failure would take the device fallback and a refresh would resolve with the OLD copy (review rounds 1 and 2, High);
+// - a board's download is ONE long attempt (board_transport_options) that keeps going after that answer, ended only
+//   when data stops (no headers within header_ms, or no bytes for stall_ms; utils/sync_transport.js) or at the
+//   overall ceiling board_transport_ms. Until #1212 (2026-12-19) it was cut at 60 s total, which on a slow link cut
+//   off downloads that were still receiving data;
 // - a second request for a board still downloading joins that download (join_download);
 // - an answer that arrives after its caller was answered is stored, unless the device holds something newer
 //   (store_late_board).
 
 // One object, so tests can scale the limits instead of waiting for them.
-export var find_limits = { caller_ms: 15000, board_transport_ms: 60000 };
+// `ios_wait_ms`: utils/sync_board_wait.js (3 min, Traci 2026-12-21).
+export var find_limits = { caller_ms: 15000, header_ms: 60000, stall_ms: 30000, board_transport_ms: 600000, ios_wait_ms: 180000 };
 
 // What RESTAdapter.findRecord sends with no snapshot (node_modules/@ember-data/adapter/dist/rest.js findRecord:
-// `{data: buildQuery(undefined)}`, which is `{}`), plus the limit. `attempt: 3` makes it the only attempt: the
-// $.ajax wrapper retries a GET while attempt <= 2 (utils/extras.js).
+// `{data: buildQuery(undefined)}`, which is `{}`), plus the limits: the ceiling as jQuery's `timeout`, and the no-data
+// clock in the `xhr` factory (utils/sync_transport.js). `attempt: 3` makes it the only attempt: the $.ajax wrapper
+// retries a GET while attempt <= 2 (utils/extras.js).
 export function board_transport_options() {
-  return { data: {}, timeout: find_limits.board_transport_ms, attempt: 3 };
+  return { data: {}, timeout: find_limits.board_transport_ms, attempt: 3, xhr: stall_xhr(find_limits) };
 }
 
 var downloads = {};
@@ -75,7 +82,10 @@ export function waiting_on(key) {
 export function late_deps(db, token) {
   return {
     find: function(id) { return db.find('board', id, true); },
-    store: function(obj) { return db.store_eventually('board', obj); },
+    // Written now, not queued on the 200 ms ticker (store_eventually), so a board tried again finds it on the device
+    // (utils/sync_board_fallback.js stored_this_sync); tracked, so a sync's result still waits for it
+    // (utils/sync_write_drain.js).
+    store: function(obj) { return track_eventual_write(db, db.store('board', obj)); },
     token: token,
     now: function() { return (new Date()).getTime(); }
   };
@@ -89,13 +99,50 @@ function time_of(value) {
   return isNaN(t) ? null : t;
 }
 
-// Store a board answer that arrived after its caller was told "timeout". `started` is {at, token} from when the
+// Which copy of a board a device row holds, to tell later whether it was replaced. '' for no row.
+export function copy_mark(raw) {
+  return raw ? JSON.stringify([raw.current_revision, raw.updated, raw.retrieved]) : '';
+}
+
+// Whether the device's copy must not be replaced by this answer:
+// - it holds an edit not sent yet;
+// - it is newer by the server's `updated` (a save made while this answer was downloading). The date comes first: a fetch
+//   is stamped `retrieved` when it lands, so an older answer that came late carries a later stamp;
+// - the dates do not tell them apart, and it was fetched after this request started (a stamp in the future says nothing:
+//   the device's clock was ahead then).
+function newer_on_device(raw, payload, started, now) {
+  if(raw.changed) { return true; }
+  var ours = time_of(payload.board.updated);
+  var theirs = time_of(raw.updated);
+  if(ours !== null && theirs !== null && ours !== theirs) { return theirs > ours; }
+  return !!(raw.retrieved && raw.retrieved >= started.at && raw.retrieved <= now);
+}
+
+// For an answer a sync waited for (utils/sync_board_wait.js), which can take minutes: resolves with the device's copy
+// when that is the one to keep, or null when the answer is. `started.row` is the copy_mark of the device's row when this
+// download began, or missing when the request joined a download already running; then only the rule above applies.
+// - A copy still the same as before the download gives way, whatever its date: the server's `updated` goes back when a
+//   board is rolled back (lib/json_api/board.rb, secure_serialize.rb rollback_to).
+// - A copy that arrived meanwhile is also kept when it has the same date (a save in the same second).
+export function device_copy_to_keep(payload, id, started, deps) {
+  if(!payload || !payload.board) { return RSVP.resolve(null); }
+  return deps.find(id).then(function(row) {
+    var raw = row && row.board;
+    if(!raw) { return null; }
+    if(!raw.changed && started.row !== undefined) {
+      if(started.row === copy_mark(raw)) { return null; }
+      if(time_of(raw.updated) !== null && time_of(raw.updated) === time_of(payload.board.updated)) { return row; }
+    }
+    return newer_on_device(raw, payload, started, deps.now()) ? row : null;
+  }, function() { return null; });
+}
+
+// Store a board answer that arrived after its caller was told "timeout". `started` is {at, token, row} from when the
 // request was sent, `token` being the request's identity (utils/request_identity.js) and `deps.token()` the identity
 // now. Resolves true when stored. Not stored:
 // - when the session changed since (sign-out, another person signed in, acting as another user);
 // - over a device copy with an offline edit waiting to be sent (`changed`), a revoked mark
-//   (utils/board_revocation.js), a copy fetched after this request started, or a newer copy by the server's
-//   `updated` (a save made after this request);
+//   (utils/board_revocation.js), or a newer copy (newer_on_device above);
 // - twice for one answer (several requests may have waited on one download).
 export function store_late_board(payload, id, started, deps) {
   if(!payload || !payload.board) { return RSVP.resolve(false); }
@@ -106,13 +153,7 @@ export function store_late_board(payload, id, started, deps) {
   if(late_seen) { late_seen.add(payload); }
   return RSVP.resolve().then(function() { return deps.find(id); }).then(function(row) { return row; }, function() { return null; }).then(function(row) {
     var raw = row && row.board;
-    if(raw) {
-      if(raw.changed || raw.revoked) { return false; }
-      if(raw.retrieved && raw.retrieved >= started.at) { return false; }
-      var ours = time_of(payload.board.updated);
-      var theirs = time_of(raw.updated);
-      if(ours !== null && theirs !== null && theirs > ours) { return false; }
-    }
+    if(raw && (raw.revoked || newer_on_device(raw, payload, started, deps.now()))) { return false; }
     if(deps.token() !== started.token) { return false; }
     LATE_DROPPED_KEYS.forEach(function(key) { delete payload[key]; });
     delete payload.board.local_result;

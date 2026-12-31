@@ -46,14 +46,29 @@ export function keep_stored_board(record, err, board_statuses, id, find_row) {
     return RSVP.reject(err);
   }
   return find_row(record).then(function() {
-    record.set('button_set_needs_reload', false); // no second request to a server that just failed
-    for(var idx = (board_statuses || []).length - 1; idx >= 0; idx--) {
-      if(board_statuses[idx].id == id) { board_statuses[idx].status = 'kept'; break; }
-    }
-    return record;
+    return mark_kept(record, board_statuses, id);
   }, function() {
     return RSVP.reject(err);
   });
+}
+
+function mark_kept(record, board_statuses, id) {
+  record.set('button_set_needs_reload', false); // no second request to a server that just failed
+  return status_kept(record, board_statuses, id);
+}
+
+function status_kept(record, board_statuses, id) {
+  for(var idx = (board_statuses || []).length - 1; idx >= 0; idx--) {
+    if(board_statuses[idx].id == id) { board_statuses[idx].status = 'kept'; break; }
+  }
+  return record;
+}
+
+// A reload can also RESOLVE with the device's old copy: the adapter falls back to it on a server error or a dropped
+// connection, and says so on the sync's request (`from_device`, utils/sync_board_wait.js). Recorded as kept too.
+export function check_reloaded(record, board_statuses, id, request) {
+  if(request.kept_edit) { return status_kept(record, board_statuses, id); } // the server answered: its button set is still worth asking for
+  return request.from_device ? mark_kept(record, board_statuses, id) : record;
 }
 
 // Which boards the device database holds, as far as this sync knows. board_lookup answers 'cached' (no download) for a
