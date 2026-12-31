@@ -17,7 +17,7 @@ QUnit.module('Unit | Controller | user/logs import', function(hooks) {
     visited = [];
     lists = [];
     messages = [];
-    stub(modal, 'is_open', function() { return !!open_dialog; });
+    stub(modal, 'is_open', function(name) { return name ? name === open_dialog : !!open_dialog; });
     stub(modal, 'success', function(message) { messages.push(message); });
     controller = this.owner.factoryFor('controller:user/logs').create({
       model: EmberObject.create({ id: '1_10', user_name: 'tester' }),

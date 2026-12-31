@@ -76,9 +76,16 @@ Final run: 175 frontend tests pass (the set above plus the log import), also in 
 
 - The log import fix did not save the note on the User Logs page: a manual log makes one log, so that page then opened it,
   and every route change closes the open dialog (`services/app-state.js:749`). `controllers/user/logs.js` now stays on the
-  page while a dialog is open, refreshes the list and says the import finished, as board import does. The other caller
+  page while a dialog is open, refreshes the list and says the import finished. With nothing open it still opens the log. The other caller
   (`Log.manual_log`) does not change page and needed nothing more.
 - Senior-dev points checked: `save_sound_for_page` runs only for the page's own upload, so a failed Record Message cannot
   clear the file choice.
 
 After this: 189 frontend tests pass (the set above plus the User Logs page), and the browser run that lost the note now keeps it.
+
+## Third review (adversary, 2026-12-31, head 81847a324, the User Logs fix only): ship
+
+- Browser, production build: one imported log with nothing else open still opens that log; with a note open, the page stays
+  and the note is kept.
+- Taken: the new test could not tell "any dialog open" from "the import's own dialog open". It now can, and fails when the
+  guard names one dialog.
