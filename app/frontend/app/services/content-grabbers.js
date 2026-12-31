@@ -2541,7 +2541,7 @@ var soundGrabber = EmberObject.extend({
     if(type == 'sound') {
       // upload the sound and then reload the list if on the recordings page
       var reader = window.cg.read_file(file);
-      var _this = this;
+      var owner = this.recordings_page_owner(); // now, not once the file is read: the page can change
       if(_this.recordings_controller) {
         _this.recordings_controller.set('upload_status', {uploading: true});
       }
@@ -2549,7 +2549,7 @@ var soundGrabber = EmberObject.extend({
         _this.select_sound_preview({
           url: data.target.result,
           name: file.name
-        }).then(function(sound) {
+        }, owner).then(function(sound) {
           if(_this.recordings_controller) {
             _this.recordings_controller.set('upload_status', null);
             _this.recordings_controller.load_recordings();
@@ -2562,10 +2562,10 @@ var soundGrabber = EmberObject.extend({
         });
       });
     } else if(type == 'zip') {
+      if(!this.can_import_recordings()) { return; }
       var progressor = EmberObject.create();
       modal.open('importing-recordings', progressor);
-      // do the hard stuff
-      var progress = window.cg.upload_for_processing(file, '/api/v1/sounds/imports', {}, progressor);
+      var progress = window.cg.upload_for_processing(file, '/api/v1/sounds/imports', this.recordings_import_params(), progressor);
 
       progress.then(function(sounds) {
         if(_this.recordings_controller) {
@@ -2573,7 +2573,7 @@ var soundGrabber = EmberObject.extend({
         }
         modal.close('importing-recordings');
         modal.success(i18n.t('sounds_imported', "Your recordings have been imported or updated!"));
-      }, function() { });
+      }, function() { _this.recordings_import_failed(progressor); });
     } else {
       modal.error(i18n.t('unrecognized_sound_type', "The file you uploaded doesn't appear to be a valid audio or zip file"));
       return;
@@ -2742,9 +2742,12 @@ var soundGrabber = EmberObject.extend({
       mr.stop();
     }
   },
-  select_sound_preview: function(preview) {
+  // `owner` ({user_id}) is passed when the sound belongs to a page's person instead of to whatever the grabber
+  // is attached to (recordings_page_owner).
+  select_sound_preview: function(preview, owner) {
     preview = preview || (this.controller && this.controller.get('sound_preview'));
     if(!preview || !preview.url) { return; }
+    if(owner) { return this.save_sound_for_page(preview, owner); }
     var _this = this;
 
     // A board button's sound (button settings set this.button): the settings can close, or move to
@@ -2768,39 +2771,6 @@ var soundGrabber = EmberObject.extend({
       startController.set('model.pending_sound', true);
     }
     var button_id = boardButton && emberGet(boardButton, 'id');
-    if(preview.url.match(/^data:/)) {
-      preview.content_type = preview.content_type || preview.url.split(/;/)[0].split(/:/)[1];
-    }
-    if(!preview.license || !preview.license.copyright_notice_url) {
-      var preview_license = preview.license || {};
-      var license_url = null;
-      var licenses = LingoLinq.licenseOptions;
-      for(var idx = 0; idx < licenses.length; idx++) {
-        if(licenses[idx].id == preview_license.type) {
-          license_url = licenses[idx].url;
-        }
-      }
-      emberSet(preview_license, 'copyright_notice_url', license_url);
-      emberSet(preview, 'license', preview_license);
-    }
-
-    var sound_load = new RSVP.Promise(function(resolve, reject) {
-      var a = new window.Audio();
-      a.ondurationchange = function() {
-        resolve({
-          duration: a.duration
-        });
-      };
-      a.onerror = function() {
-        if(capabilities.installed_app) {
-          resolve({duration: 1});
-        } else {
-          reject({error: "sound calculation failed"});
-        }
-      };
-      a.src = preview.url;
-    });
-
     // Nested sound[user_id] is not rewritten by Rails replace_helper_params.
     // Never send the literal 'self' (or a blank) — find_by_path treats it as a
     // user_name and 404s. Prefer a real global id; omit to default to @api_user.
@@ -2810,30 +2780,12 @@ var soundGrabber = EmberObject.extend({
       user_id = (current && (current.get('_actual_id') || current.get('id'))) || null;
       if(user_id === 'self') { user_id = null; }
     }
-    var save_sound = sound_load.then(function(data) {
-      var attrs = {
-        content_type: preview.content_type || '',
-        url: preview.url,
-        name: preview.name,
-        duration: data.duration,
-        transcription: preview.transcription,
-        license: preview.license
-      };
-      if(user_id) {
-        attrs.user_id = user_id;
-      }
-      // The language the button will speak, in the same order utils/button.js:731
-      // uses, so transcription listens for it (ButtonSound#process_params stores
-      // it; lib/speech_language.rb maps it).
-      var board = _this.controller && _this.controller.get('board');
-      var locale = board && ((appStateService && appStateService.get('vocalization_locale')) || emberGet(board, 'translations.current_vocalization') || emberGet(board, 'locale'));
-      if(locale) {
-        attrs.locale = locale;
-      }
-      var sound = LingoLinq.store.createRecord('sound', attrs);
-
-      return window.cg.save_record(sound);
-    });
+    // The language the button will speak, in the same order utils/button.js:731
+    // uses, so transcription listens for it (ButtonSound#process_params stores
+    // it; lib/speech_language.rb maps it).
+    var board = this.controller && this.controller.get('board');
+    var locale = board && ((appStateService && appStateService.get('vocalization_locale')) || emberGet(board, 'translations.current_vocalization') || emberGet(board, 'locale'));
+    var save_sound = this.save_sound_record(preview, {user_id: user_id, locale: locale});
 
     return save_sound.then(function(sound) {
       if(boardButton) {
@@ -2875,6 +2827,103 @@ var soundGrabber = EmberObject.extend({
         startController.set('model.pending_sound', false);
       }
     });
+  },
+  /* Creates the sound and uploads it. What it belongs to is passed in: nothing here may read the grabber's
+     controller or button, which stay set after their dialog closes and can be someone else's. */
+  save_sound_record: function(preview, details) {
+    if(preview.url.match(/^data:/)) {
+      preview.content_type = preview.content_type || preview.url.split(/;/)[0].split(/:/)[1];
+    }
+    if(!preview.license || !preview.license.copyright_notice_url) {
+      var preview_license = preview.license || {};
+      var license_url = null;
+      var licenses = LingoLinq.licenseOptions;
+      for(var idx = 0; idx < licenses.length; idx++) {
+        if(licenses[idx].id == preview_license.type) {
+          license_url = licenses[idx].url;
+        }
+      }
+      emberSet(preview_license, 'copyright_notice_url', license_url);
+      emberSet(preview, 'license', preview_license);
+    }
+
+    var sound_load = new RSVP.Promise(function(resolve, reject) {
+      var a = new window.Audio();
+      a.ondurationchange = function() {
+        resolve({
+          duration: a.duration
+        });
+      };
+      a.onerror = function() {
+        if(capabilities.installed_app) {
+          resolve({duration: 1});
+        } else {
+          reject({error: "sound calculation failed"});
+        }
+      };
+      a.src = preview.url;
+    });
+
+    return sound_load.then(function(data) {
+      var attrs = {
+        content_type: preview.content_type || '',
+        url: preview.url,
+        name: preview.name,
+        duration: data.duration,
+        transcription: preview.transcription,
+        license: preview.license
+      };
+      if(details.user_id) {
+        attrs.user_id = details.user_id;
+      }
+      if(details.locale) {
+        attrs.locale = details.locale;
+      }
+      var sound = LingoLinq.store.createRecord('sound', attrs);
+
+      return window.cg.save_record(sound);
+    });
+  },
+  /* Whose recordings page is open, as {user_id}. Only for that page's own upload: recordings_controller is never
+     cleared, so elsewhere this is still the last person whose page was opened. user_id is null when it is the
+     signed-in person's own page and only 'self' is known: the server then uses the signed-in user. */
+  recordings_page_owner: function() {
+    var user = this.recordings_controller && this.recordings_controller.get('model');
+    if(!user) { return null; }
+    var user_id = backend_user_id(user);
+    return {user_id: user_id === 'self' ? null : user_id};
+  },
+  save_sound_for_page: function(preview, owner) {
+    return this.save_sound_record(preview, {user_id: owner.user_id}).then(function(sound) {
+      return {
+        url: sound.get('url'),
+        id: sound.id
+      };
+    }, function(err) {
+      lingoLinqExtras.track_error("upload failed: " + ((err && err.error) || "unexpected error"));
+      media_failure_notice(i18n.t('sound_upload_failed_no_button', "The new sound did not upload, so nothing was changed."));
+    });
+  },
+  // The server refuses this too (Api::SoundsController#import). Said before the import dialog opens, so it never
+  // appears to start.
+  can_import_recordings: function() {
+    var permissions = this.recordings_controller && this.recordings_controller.get('model.permissions');
+    if(!permissions || emberGet(permissions, 'edit')) { return true; }
+    media_failure_notice(i18n.t('recordings_import_needs_edit', "You need permission to edit this person's account to import a zip file for them."));
+    return false;
+  },
+  // No user_id at all, never a blank one, when it is not known: the server refuses a blank.
+  recordings_import_params: function() {
+    var owner = this.recordings_page_owner();
+    return (owner && owner.user_id) ? {user_id: owner.user_id} : {};
+  },
+  recordings_import_failed: function(progressor) {
+    // The person may have closed the import dialog and opened another: only the import's own is closed.
+    var dialog_open = modal.is_open('importing-recordings');
+    // Still open, it already shows that the import ran and failed (importing-recordings.hbs).
+    if(dialog_open && progressor.get('status.errored')) { return; }
+    if(dialog_open) { modal.close(); }
+    media_failure_notice(i18n.t('upload_failed', "Upload failed"));
   },
   save_pending: function() {
     var _this = this;
@@ -3531,3 +3580,6 @@ function sound_failure_text(what, label) {
 }
 
 export default contentGrabbers;
+
+// Last, so the baselined lint rows above keep their line numbers (.eslint-todo).
+import backend_user_id from '../utils/backend_user_id';

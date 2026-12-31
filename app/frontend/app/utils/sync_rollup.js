@@ -1,4 +1,5 @@
 import { last_result, partial_result } from './sync_log_store';
+import { device_copy_note } from './sync_board_fallback';
 
 // Sync results grouped by the boards a person knows (Traci, 2026-11-14; mockups "Sync Status Mockups", the combined
 // design). A sync saves the home board, the sidebar boards, the liked boards and Crisis Vocabulary, and each one's
@@ -191,8 +192,8 @@ export function note_board_written(root, store, obj) {
   var raw = obj[store] || obj;
   note_board_done(sync_progress, raw.id, raw.key);
   if(sync_progress.device_boards) {
-    if(raw.id) { sync_progress.device_boards[raw.id] = true; }
-    if(raw.key) { sync_progress.device_boards[raw.key] = true; }
+    if(raw.id) { sync_progress.device_boards[raw.id] = device_copy_note(raw); }
+    if(raw.key) { sync_progress.device_boards[raw.key] = device_copy_note(raw); }
   }
 }
 

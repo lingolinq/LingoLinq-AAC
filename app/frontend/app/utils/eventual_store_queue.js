@@ -31,4 +31,20 @@ export function queue_eventual_store(list, store, obj, key) {
   list.push([store, obj, key, true]);
 }
 
-export default { queue: queue_eventual_store };
+// A board saved on this device while an older copy of it waits in the queue: the waiting entry now holds the saved board,
+// so the older copy is not written over the save (for a save made offline, that lost it for good: it was no longer
+// marked as waiting to be sent). The entry stays, because it also carries the board's pictures and sounds. An entry that is
+// newer than the save's answer (a fetch that overtook it) is left alone; an offline save is always the newest.
+export function supersede_queued(list, store, obj) {
+  var saved = obj && obj[store];
+  if(store !== 'board' || !saved || !saved.id) { return; }
+  (list || []).forEach(function(entry, idx) {
+    var waiting = entry && entry[0] === store && entry[1] && (entry[1][store] || entry[1]);
+    var newer = waiting && !saved.changed && Date.parse(waiting.updated) > Date.parse(saved.updated);
+    if(waiting && waiting.id === saved.id && !newer) {
+      list[idx] = [store, { board: saved, images: entry[1].images, sounds: entry[1].sounds }, entry[2], entry[3]];
+    }
+  });
+}
+
+export default { queue: queue_eventual_store, supersede: supersede_queued };

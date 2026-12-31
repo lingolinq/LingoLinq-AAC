@@ -81,13 +81,23 @@ def sync_m_supervise(supervisor_name, supervisee_names)
   end
 end
 
+# A folder without its inline pictures is a few KB: a slow-link run on it proves nothing.
+def sync_m_big_check(user)
+  folder = Board.find_by!(key: "#{user.user_name}/sync-m-big-folder-1")
+  bytes = JsonApi::Board.as_json(folder, wrapper: true, permissions: user).to_json.bytesize
+  raise "a folder is only #{bytes} bytes: its pictures are not inline (start from an empty database)" if bytes < 1_000_000
+end
+
 # sync_m_big: noise pictures kept inline (ButtonImage keeps a data URI when nothing is uploaded).
 def sync_m_big
   user = e2e_user('sync_m_big', { 'sidebar_boards' => SYNC_E2E_SIDEBAR })
   home_key = "#{user.user_name}/sync-m-big-home"
-  return { user: user.user_name, home: home_key, boards: 57 } if Board.find_by(key: home_key)
+  if Board.find_by(key: home_key)
+    sync_m_big_check(user) # a database seeded before the check existed can hold small folders
+    return { user: user.user_name, home: home_key, boards: 57 }
+  end
   images = (1..40).map do |n|
-    out = `convert -size 48x48 -seed #{n} xc: +noise Random png:- | base64 -w0`
+    out = `convert -size 48x48 -seed #{n} xc: +noise Random png:- | base64 -w0`.strip # macOS adds a newline, and the server refuses such a picture
     raise 'ImageMagick convert failed' unless $?.success? && out.length > 1000
     bi = ButtonImage.process_new({ 'url' => "data:image/png;base64,#{out}", 'content_type' => 'image/png', 'width' => 48, 'height' => 48 }, { user: user })
     raise 'picture not saved' unless bi && bi.id
@@ -111,6 +121,7 @@ def sync_m_big
   home.process({ 'grid' => { 'rows' => rows, 'columns' => 8, 'order' => order }, 'buttons' => home_buttons }, { user: user })
   user.process_home_board({ 'id' => home.global_id, 'key' => home.key }, {})
   user.save!
+  sync_m_big_check(user)
   { user: user.user_name, home: home.key, boards: 57 }
 end
 

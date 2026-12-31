@@ -1552,9 +1552,9 @@ word_suggestions.load_vocabulary_button_sets = function(appState, stashes, extra
        - nothing in this array can reject in any case: both handlers below are non-throwing and
          return non-thenables.
      The per-promise error handler is load-bearing, not decorative: `load_button_set` returns
-     `RSVP.reject()` for any id matching /^b/ or /^i/ (models/buttonset.js:1261-1263), which a
-     real board KEY beginning with "b" does, and lookup_board_ids pushes keys (:1434). It turns
-     that into a null, which the `!bs || !bs.get` guard below drops.
+     `RSVP.reject()` for a board that exists only in the browser (models/buttonset.js,
+     `is_server_board`) and for a set the server has not built yet. It turns that into a null, which
+     the `!bs || !bs.get` guard below drops.
      `all` also resolves in INPUT order. That matters downstream: candidates are sorted by depth
      alone (:1590) and Array#sort is stable, so array order is the tie-break deciding which of
      two equal-depth symbols the user actually sees. Settlement order would make that vary with
