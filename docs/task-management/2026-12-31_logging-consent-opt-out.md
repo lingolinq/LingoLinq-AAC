@@ -28,7 +28,7 @@ Three more, found in review (each has a test that failed first):
 
 3. Unticking only Share left the hidden public data set choice saved as on. It now goes off with Share, on the page and in the dialog.
 4. After a failed save the record keeps the choice, so going back to the value at load was skipped and the account was saved as on.
-   The page now remembers what it wrote. This applies to every simple on/off, number or text preference.
+   The page now remembers what it wrote. This covers simple on/off, number and text preferences, but not the ones stored per device.
 5. Going from one person's Preferences (logging off) to another's (logging on) opened the dialog by itself and reset their sharing,
    which leaving the page then saved. The dialog now opens only for a change made on the page.
 
@@ -42,7 +42,8 @@ record at once instead of on close; closing still applies the final choices and 
 
 - Turning logging off again before saving hides the sharing boxes but keeps their values. What should happen to sharing when logging
   is off is a product decision.
-- Cancel after a failed save leaves the choice on the in-memory record.
+- After a failed save: per-device settings (for example "Keep me logged in on this private device") still save the undone value;
+  leaving by a link instead of Save does not send a choice undone since the failure; and Cancel leaves the choice on the in-memory record.
 - Research details typed in a first dialog are kept if the dialog is opened again and left blank.
 - German, French and possibly Russian `logging_2` use words for "registered" where English says "opted in". For #1525.
 
