@@ -355,13 +355,11 @@ class Board < ApplicationRecord
       else
         board = Board.find_by_global_id(board_id)
         if board && board.updated_at.to_i < timestamp && (board.public || board.settings['unlisted'])
-          board.generate_stats
-          board.save_without_post_processing
+          board.save_refreshed_stats
         end
         upper = board && board.parent_board
         if upper && upper != board && upper.updated_at.to_i < timestamp && (upper.public || upper.settings['unlisted'])
-          upper.generate_stats
-          upper.save_without_post_processing
+          upper.save_refreshed_stats
         end        
       end
     end
@@ -373,6 +371,14 @@ class Board < ApplicationRecord
     elsif stash
       stash.destroy
     end
+  end
+
+  # Skips a board edited meanwhile, as refresh_stats does for one edited before it got there.
+  def save_refreshed_stats
+    self.generate_stats
+    self.save_current_record!(:save_without_post_processing)
+  rescue ActiveRecord::StaleObjectError
+    false
   end
 
   def generate_stats(frd=false)
@@ -441,7 +447,7 @@ class Board < ApplicationRecord
             self.settings['recent_home_forks'] += 1 if ubc.home        
           end
         end
-        self.save if frd
+        self.save_current_record! if frd
         true
       end
     end
@@ -550,6 +556,8 @@ class Board < ApplicationRecord
     end
     self.home_popularity = 1 if self.public && self.home_popularity <= 0 && (self.buttons || []).length > 0
     true
+  rescue ActiveRecord::StaleObjectError
+    self.schedule_for(:slow, :generate_stats, true) # edited meanwhile, so count again
   end
 
   def search_string_for(locale)
@@ -762,8 +770,10 @@ class Board < ApplicationRecord
       end
     end
     boards.each do |board|
-      board.settings['copy_id'] = boards[0].global_id
-      board.save
+      board.with_current_copy do
+        board.settings['copy_id'] = boards[0].global_id
+        board.save
+      end
     end
 
     if dup_targets.any?
@@ -1230,6 +1240,35 @@ class Board < ApplicationRecord
     end
   end
   
+  # Saves this copy whole, buttons included. Locking the row before the check
+  # keeps an edit from landing between the two and being overwritten.
+  def save_current_record!(save_method=nil, flexible=false)
+    self.class.transaction do
+      saved_at = self.class.lock.where(id: self.id).pluck(:updated_at)[0]
+      raise ActiveRecord::StaleObjectError if saved_at && self.saved_elsewhere?(saved_at)
+      super
+    end
+  end
+
+  # updated_at is set when a save starts, so an edit that had to wait can be stored with an older
+  # time than this copy's. Any difference means another save. The database keeps microseconds.
+  def saved_elsewhere?(saved_at)
+    self.updated_at.floor(6) != saved_at.floor(6)
+  end
+
+  # For a job that loaded this board a while ago: holds the row lock while the block changes and
+  # saves the board, re-reading it first if it was saved since. Skips a board deleted meanwhile.
+  # Keep network calls and other boards outside the block.
+  def with_current_copy
+    return yield if self.new_record?
+    self.class.transaction do
+      saved_at = self.class.lock.where(id: self.id).pluck(:updated_at)[0]
+      next unless saved_at
+      self.reload if self.saved_elsewhere?(saved_at)
+      yield
+    end
+  end
+
   def save_without_post_processing
     @skip_post_process = true
     self.save
@@ -1662,6 +1701,7 @@ class Board < ApplicationRecord
 
     locale = (self.settings['locale'] || 'en').to_s
     author = self.user
+    sounds = {}
 
     suggested_buttons.each do |button|
       next unless button['label']
@@ -1682,14 +1722,27 @@ class Board < ApplicationRecord
         bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
         next unless bs.url.present?
 
-        button['sound_id'] = bs.global_id
-        @buttons_changed = 'suggested_sounds_added'
+        sounds[button['id'].to_s] = [text, bs.global_id]
       rescue => e
         Rails.logger.error "Failed to process suggested sound for '#{text}': #{e.message}"
       end
     end
 
-    save! if @buttons_changed == 'suggested_sounds_added'
+    self.add_suggested_sounds!(sounds) if sounds.any?
+  end
+
+  # Generating sounds takes a while, so the board may have been edited since. Adds each sound to
+  # the current buttons that still say its text and have no sound.
+  def add_suggested_sounds!(sounds)
+    self.with_lock do
+      (self.settings['buttons'] || []).each do |button|
+        text, sound_id = sounds[button['id'].to_s]
+        next if !sound_id || button['sound_id'] || (button['vocalization'].presence || button['label']) != text
+        button['sound_id'] = sound_id
+        @buttons_changed = 'suggested_sounds_added'
+      end
+      self.save! if @buttons_changed == 'suggested_sounds_added'
+    end
   end
 
   def restore_urls
@@ -2280,8 +2333,7 @@ class Board < ApplicationRecord
         self.settings['translations'] = trans 
       end
       if any_changed && do_save
-        self.assert_current_record!
-        self.save 
+        self.save_current_record!
       end
     end
   rescue ActiveRecord::StaleObjectError
@@ -2690,7 +2742,7 @@ class Board < ApplicationRecord
     res
   end
 
-  def reload
+  def reload(*args) # with_lock passes lock: true
     @button_images = nil; @button_images_batched = nil
     super
   end
@@ -2809,131 +2861,136 @@ class Board < ApplicationRecord
     vocalization_lang = dest_lang
     return {done: true, translated: false, reason: 'mismatched user'} if user_local_id != self.user_id
     raise "can't translate for a shallow clone" if @sub_id
-    set_as_default_here = !!set_as_default
-    # Default behavior: a same-locale re-translation skips reapplying
-    # the labels (set_as_default_here = false), preserving any prior
-    # button text. The Re-Translate flow in translation-select.js sets
-    # `force_update_default` to opt out of that short-circuit so the
-    # new translations overwrite the visible labels — that's the only
-    # reason a user clicks Re-Translate.
-    set_as_default_here = false if self.settings['locale'] == label_lang && !force_update_default
     if board_ids.blank? || board_ids.include?(self.global_id)
-      self.settings['translations'] = BoardContent.load_content(self, 'translations') || {}
-      self.settings['translations']['board_name'] ||= {}
-      if self.settings['name'] && self.settings['name'] != "Unnamed Board"
-        self.settings['translations']['board_name'][source_lang] ||= self.settings['name']
-        self.settings['translations']['board_name'][dest_lang] = translations[self.settings['name']] if translations[self.settings['name']]
-      end
-      if self.settings['name'] && translations[self.settings['name']] && set_as_default_here
-        translated_name = translations[self.settings['name']]
-        lang_label = self.class.translation_language_label(dest_lang)
-        if lang_label.present? && !translated_name.to_s.match(/\(\s*#{Regexp.escape(lang_label)}/i)
-          translated_name = "#{translated_name} (#{lang_label})"
+      # Fallbacks replace or remove words, so they skip a button the person changed since this copy loaded
+      word_keys = ['id', 'label', 'vocalization', 'inflections']
+      loaded_words = self.buttons.map { |button| button.slice(*word_keys) }
+      whodunnit = PaperTrail.request.whodunnit
+      PaperTrail.request.whodunnit = user_for_paper_trail.to_s || 'user:unknown'
+      self.with_current_copy do
+        # Default behavior: a same-locale re-translation skips reapplying
+        # the labels (set_as_default_here = false), preserving any prior
+        # button text. The Re-Translate flow in translation-select.js sets
+        # `force_update_default` to opt out of that short-circuit so the
+        # new translations overwrite the visible labels — that's the only
+        # reason a user clicks Re-Translate.
+        set_as_default_here = !!set_as_default && (self.settings['locale'] != label_lang || !!force_update_default)
+        self.settings['translations'] = BoardContent.load_content(self, 'translations') || {}
+        self.settings['translations']['board_name'] ||= {}
+        if self.settings['name'] && self.settings['name'] != "Unnamed Board"
+          self.settings['translations']['board_name'][source_lang] ||= self.settings['name']
+          self.settings['translations']['board_name'][dest_lang] = translations[self.settings['name']] if translations[self.settings['name']]
         end
-        self.settings['name'] = translated_name
-        self.settings['translations']['board_name'][dest_lang] = translated_name
-      end
-      self.settings['locale'] ||= source_lang
-      self.settings['translations']['default'] ||= source_lang
-      self.settings['translations']['current_label'] ||= source_lang
-      self.settings['translations']['current_vocalization'] ||= source_lang
-      if set_as_default_here
-        self.settings['locale'] = label_lang
-        self.settings['translations']['current_label'] = label_lang
-        self.settings['translations']['current_vocalization'] = vocalization_lang
-      end
-      buttons = self.buttons
-      buttons = self.buttons.map do |button|
-        button = button.dup
-        if button['label'] && translations[button['label']]
-          original_label = button['label']
-          original_vocalization = button['vocalization']
-          translated_label = translations[original_label]
-          self.settings['translations'][button['id'].to_s] ||= {}
-          self.settings['translations'][button['id'].to_s][source_lang] ||= {}
-          self.settings['translations'][button['id'].to_s][source_lang]['label'] ||= original_label
-          self.settings['translations'][button['id'].to_s][dest_lang] ||= {}
-          self.settings['translations'][button['id'].to_s][dest_lang]['label'] = translated_label
-          if button['part_of_speech'].present?
-            self.settings['translations'][button['id'].to_s]['source_part_of_speech'] = button['part_of_speech']
+        if self.settings['name'] && translations[self.settings['name']] && set_as_default_here
+          translated_name = translations[self.settings['name']]
+          lang_label = self.class.translation_language_label(dest_lang)
+          if lang_label.present? && !translated_name.to_s.match(/\(\s*#{Regexp.escape(lang_label)}/i)
+            translated_name = "#{translated_name} (#{lang_label})"
           end
-          # Mirror speak text when vocalization is unset or matches the source label
-          # so runtime TTS does not fall back to stale English vocalization.
-          # An ACTION vocalization (':space', '+q', ':shift', ...) is not speak
-          # text — copying the translated label onto it breaks the control.
-          can_mirror_vocalization = original_vocalization.blank? || original_vocalization == original_label
-          can_mirror_vocalization = false if original_vocalization.to_s.match(/^[:+]/)
-          if can_mirror_vocalization
-            self.settings['translations'][button['id'].to_s][dest_lang]['vocalization'] = translated_label
-          end
-          if set_as_default_here
-            button['label'] = translated_label
+          self.settings['name'] = translated_name
+          self.settings['translations']['board_name'][dest_lang] = translated_name
+        end
+        self.settings['locale'] ||= source_lang
+        self.settings['translations']['default'] ||= source_lang
+        self.settings['translations']['current_label'] ||= source_lang
+        self.settings['translations']['current_vocalization'] ||= source_lang
+        if set_as_default_here
+          self.settings['locale'] = label_lang
+          self.settings['translations']['current_label'] = label_lang
+          self.settings['translations']['current_vocalization'] = vocalization_lang
+        end
+        buttons = self.buttons
+        buttons = self.buttons.map do |button|
+          button = button.dup
+          fall_back = allow_fallbacks && set_as_default_here && loaded_words.include?(button.slice(*word_keys))
+          if button['label'] && translations[button['label']]
+            original_label = button['label']
+            original_vocalization = button['vocalization']
+            translated_label = translations[original_label]
+            self.settings['translations'][button['id'].to_s] ||= {}
+            self.settings['translations'][button['id'].to_s][source_lang] ||= {}
+            self.settings['translations'][button['id'].to_s][source_lang]['label'] ||= original_label
+            self.settings['translations'][button['id'].to_s][dest_lang] ||= {}
+            self.settings['translations'][button['id'].to_s][dest_lang]['label'] = translated_label
+            if button['part_of_speech'].present?
+              self.settings['translations'][button['id'].to_s]['source_part_of_speech'] = button['part_of_speech']
+            end
+            # Mirror speak text when vocalization is unset or matches the source label
+            # so runtime TTS does not fall back to stale English vocalization.
+            # An ACTION vocalization (':space', '+q', ':shift', ...) is not speak
+            # text — copying the translated label onto it breaks the control.
+            can_mirror_vocalization = original_vocalization.blank? || original_vocalization == original_label
+            can_mirror_vocalization = false if original_vocalization.to_s.match(/^[:+]/)
             if can_mirror_vocalization
-              button['vocalization'] = translated_label
+              self.settings['translations'][button['id'].to_s][dest_lang]['vocalization'] = translated_label
+            end
+            if set_as_default_here
+              button['label'] = translated_label
+              if can_mirror_vocalization
+                button['vocalization'] = translated_label
+              end
+            end
+            @buttons_changed = 'translated'
+          elsif fall_back
+            fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['label']
+            if fallback
+              button['label'] = fallback 
+              @buttons_changed = 'translated'
+            elsif button['label']
+              button.delete('label')
+              @buttons_changed = 'translated'
             end
           end
-          @buttons_changed = 'translated'
-        elsif allow_fallbacks && set_as_default_here
-          fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['label']
-          if fallback
-            button['label'] = fallback 
-            @buttons_changed = 'translated'
-          elsif button['label']
-            button.delete('label')
-            @buttons_changed = 'translated'
-          end
-        end
-        # A vocalization beginning ':' or '+' is an ACTION, not a word — ':suggestion' marks a
-        # word-prediction slot, '+q' appends a letter, ':shift'/':space' do what they say. It
-        # has no translation in any language, so it is neither translated nor (the damaging
-        # half) DELETED when no translation is found. Without this guard, translating a set
-        # with fallbacks on stripped every keyboard key and prediction slot from every board
-        # in it, permanently and with no error.
-        dest_vocalization = translations[button['vocalization']]
-        dest_vocalization ||= translations[button['vocalization'].to_s.strip] if button['vocalization']
-        if button['vocalization'].to_s.match(/^[:+]/)
-          # leave it exactly as authored
-        elsif button['vocalization'] && dest_vocalization
-          self.settings['translations'][button['id'].to_s] ||= {}
-          self.settings['translations'][button['id'].to_s][source_lang] ||= {}
-          self.settings['translations'][button['id'].to_s][source_lang]['vocalization'] ||= button['vocalization']
-          self.settings['translations'][button['id'].to_s][dest_lang] ||= {}
-          self.settings['translations'][button['id'].to_s][dest_lang]['vocalization'] = dest_vocalization
-          button['vocalization'] = dest_vocalization if set_as_default_here
-          @buttons_changed = 'translated'
-        elsif allow_fallbacks && set_as_default_here
-          fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['vocalization']
-          if fallback
-            button['vocalization'] = fallback
-            @buttons_changed = 'translated'
-          elsif button['vocalization']
-            # Keep authored speak text when the dest hash has no vocalization.
-            # Fallbacks used to delete it (jokes: label translated, joke sentence
-            # wiped). Action tokens are already guarded above. translate_set
-            # applies a hash; it does not call Google.
+          # A vocalization beginning ':' or '+' is an ACTION, not a word — ':suggestion' marks a
+          # word-prediction slot, '+q' appends a letter, ':shift'/':space' do what they say. It
+          # has no translation in any language, so it is neither translated nor (the damaging
+          # half) DELETED when no translation is found. Without this guard, translating a set
+          # with fallbacks on stripped every keyboard key and prediction slot from every board
+          # in it, permanently and with no error.
+          dest_vocalization = translations[button['vocalization']]
+          dest_vocalization ||= translations[button['vocalization'].to_s.strip] if button['vocalization']
+          if button['vocalization'].to_s.match(/^[:+]/)
+            # leave it exactly as authored
+          elsif button['vocalization'] && dest_vocalization
             self.settings['translations'][button['id'].to_s] ||= {}
             self.settings['translations'][button['id'].to_s][source_lang] ||= {}
             self.settings['translations'][button['id'].to_s][source_lang]['vocalization'] ||= button['vocalization']
-          end
-        end
-        if allow_fallbacks && set_as_default_here
-          fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['inflections']
-          if fallback
-            button['inflections'] = fallback 
+            self.settings['translations'][button['id'].to_s][dest_lang] ||= {}
+            self.settings['translations'][button['id'].to_s][dest_lang]['vocalization'] = dest_vocalization
+            button['vocalization'] = dest_vocalization if set_as_default_here
             @buttons_changed = 'translated'
-          elsif button['inflections']
-            button.delete('inflections')
-            @buttons_changed = 'translated'
+          elsif fall_back
+            fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['vocalization']
+            if fallback
+              button['vocalization'] = fallback
+              @buttons_changed = 'translated'
+            elsif button['vocalization']
+              # Keep authored speak text when the dest hash has no vocalization.
+              # Fallbacks used to delete it (jokes: label translated, joke sentence
+              # wiped). Action tokens are already guarded above. translate_set
+              # applies a hash; it does not call Google.
+              self.settings['translations'][button['id'].to_s] ||= {}
+              self.settings['translations'][button['id'].to_s][source_lang] ||= {}
+              self.settings['translations'][button['id'].to_s][source_lang]['vocalization'] ||= button['vocalization']
+            end
           end
+          if fall_back
+            fallback = ((self.settings['translations'][button['id'].to_s] || {})[dest_lang] || {})['inflections']
+            if fallback
+              button['inflections'] = fallback 
+              @buttons_changed = 'translated'
+            elsif button['inflections']
+              button.delete('inflections')
+              @buttons_changed = 'translated'
+            end
+          end
+          button
         end
-        button
+        if @buttons_changed
+          self.settings['buttons'] = buttons
+        end
+        self.save
       end
-      if @buttons_changed
-        self.settings['buttons'] = buttons
-      end
-      whodunnit = PaperTrail.request.whodunnit
-      PaperTrail.request.whodunnit = user_for_paper_trail.to_s || 'user:unknown'
-      self.save
       PaperTrail.request.whodunnit = whodunnit
       if self.public
         # When a board is translated, pass the new strings
@@ -2963,6 +3020,8 @@ class Board < ApplicationRecord
     visited_board_ids << self.global_id
     downstreams = self.get_immediately_downstream_board_ids - visited_board_ids
     Board.find_all_by_path(downstreams).each do |brd|
+      # A board linked from two places would have its translated words translated again
+      next if visited_board_ids.include?(brd.global_id)
       brd.translate_set(translations, {
         'source' => source_lang,
         'dest' => dest_lang,
@@ -2997,12 +3056,14 @@ class Board < ApplicationRecord
       updated_board_ids << self.global_id
       whodunnit = PaperTrail.request.whodunnit
       PaperTrail.request.whodunnit = "user:#{author.global_id}.board.update_privacy"
-      update_board.public = (privacy_level == 'public'|| privacy_level == 'unlisted')
-      update_board.settings['unlisted'] = (privacy_level == 'unlisted')
-      update_board.instance_variable_set('@map_later', true)
-      # generate_defaults describes the level this save leaves, never the raw privacy_level param
-      update_board.instance_variable_set('@describe_batch_privacy', true)
-      update_board.save 
+      update_board.with_current_copy do
+        update_board.public = (privacy_level == 'public'|| privacy_level == 'unlisted')
+        update_board.settings['unlisted'] = (privacy_level == 'unlisted')
+        update_board.instance_variable_set('@map_later', true)
+        # generate_defaults describes the level this save leaves, never the raw privacy_level param
+        update_board.instance_variable_set('@describe_batch_privacy', true)
+        update_board.save
+      end
       PaperTrail.request.whodunnit = whodunnit
     else
       return {done: true, updated: false, reason: 'board not in list'}
@@ -3044,7 +3105,11 @@ class Board < ApplicationRecord
           end
         end
         self.settings['common_library'] = res
-        self.save_subtly
+        begin
+          self.save_current_record!(:save_subtly)
+        rescue ActiveRecord::StaleObjectError
+          self.schedule(:current_library, true) # the buttons may have changed, so count again
+        end
         return res
       elsif !RedisInit.any_queue_pressure?
         self.schedule(:current_library, true)
@@ -3118,6 +3183,7 @@ class Board < ApplicationRecord
       updated_board_ids << swap_board_id
       already_in_library = false
       unresolved = false
+      swapped = {} # [button id, picture it had] => new picture
       # Copy consumers read swapped_library, not current_library (user.rb:3607,
       # 3631, 3639). A vote that already matches the target used to skip this
       # loop, so neither marker writer ran and the next copy minted a second
@@ -3160,8 +3226,8 @@ class Board < ApplicationRecord
         end
         # puts " mapping buttons"
         # TODO: for images that have the correct library in library_alternates, don't look them up, just use that
-        buttons = swap_board.buttons.map do |button|
-          next button if swap_skips_button?(button)
+        swap_board.buttons.each do |button|
+          next if swap_skips_button?(button)
           old_bi = bis_by_id[button['image_id']]
           if swap_keeps_existing_image?(old_bi)
             # JSON bundle / migration import, or a lingolinq-usercontent upload
@@ -3182,7 +3248,7 @@ class Board < ApplicationRecord
             end
             new_bi = ButtonImage.find_by_global_id(image_data['lingolinq_image_id']) if image_data && image_data['lingolinq_image_id']
             if new_bi
-              button['image_id'] = new_bi.global_id
+              swapped[[button['id'].to_s, button['image_id']]] = new_bi.global_id
               new_bi.assert_fallback(old_bi)
               @buttons_changed = 'swapped images'
             elsif image_data
@@ -3190,7 +3256,7 @@ class Board < ApplicationRecord
               image_data['button_label'] = button['label']
               new_bi = ButtonImage.process_new(image_data, {user: author})
               new_bi.assert_fallback(old_bi)
-              button['image_id'] = new_bi.global_id
+              swapped[[button['id'].to_s, button['image_id']]] = new_bi.global_id
               @buttons_changed = 'swapped images'
             else
               # Nothing resolved for this button. A Hydra 429/timeout lands on
@@ -3205,32 +3271,39 @@ class Board < ApplicationRecord
               library.instance_variable_set('@had_unresolved', true)
             end
           end
-          button
         end
         # puts " saving"
       end
       whodunnit = PaperTrail.request.whodunnit
       PaperTrail.request.whodunnit = "user:#{author.global_id}.board.swap_images"
-      if @buttons_changed
-        swap_board.settings['buttons'] = buttons
-        swap_board.settings['swapped_library'] = library
-        swap_board.assign_swap_incomplete!(unresolved)
-        @map_later = true
-        swap_board.save
-      elsif already_in_library
-        # No-op because eligible buttons were already in the target library (the
-        # OPENSYMBOLS_MEMBER_LIBRARIES skip above). Always record swapped_library:
-        # that field is the copy-idempotency key, not a completeness flag.
-        # swap_incomplete (set when unresolved) is what lets a later
-        # copy_to_home_board re-run swap_images on THIS board. save_subtly because
-        # no button content changed: this must not read as an edit or trigger a
-        # buttonset / image reprocess.
-        library_changed = swap_board.settings['swapped_library'] != library
-        incomplete_changed = !!swap_board.settings['swap_incomplete'] != unresolved
-        if library_changed || incomplete_changed
+      swap_board.with_current_copy do
+        if @buttons_changed
+          # The lookups take a while, so a button keeps a picture the person chose meanwhile
+          buttons = swap_board.buttons
+          buttons.each do |button|
+            new_id = swapped[[button['id'].to_s, button['image_id']]]
+            button['image_id'] = new_id if new_id
+          end
+          swap_board.settings['buttons'] = buttons
           swap_board.settings['swapped_library'] = library
           swap_board.assign_swap_incomplete!(unresolved)
-          swap_board.save_subtly
+          @map_later = true
+          swap_board.save
+        elsif already_in_library
+          # No-op because eligible buttons were already in the target library (the
+          # OPENSYMBOLS_MEMBER_LIBRARIES skip above). Always record swapped_library:
+          # that field is the copy-idempotency key, not a completeness flag.
+          # swap_incomplete (set when unresolved) is what lets a later
+          # copy_to_home_board re-run swap_images on THIS board. save_subtly because
+          # no button content changed: this must not read as an edit or trigger a
+          # buttonset / image reprocess.
+          library_changed = swap_board.settings['swapped_library'] != library
+          incomplete_changed = !!swap_board.settings['swap_incomplete'] != unresolved
+          if library_changed || incomplete_changed
+            swap_board.settings['swapped_library'] = library
+            swap_board.assign_swap_incomplete!(unresolved)
+            swap_board.save_subtly
+          end
         end
       end
       PaperTrail.request.whodunnit = whodunnit
@@ -3260,9 +3333,11 @@ class Board < ApplicationRecord
       # call save_subtly, and a raise inside that window used to leave
       # PaperTrail disabled for the rest of the process.
       tree_incomplete = !!library.instance_variable_get('@had_unresolved')
-      if swap_board.settings['swapped_library'] == library && (!!swap_board.settings['swap_incomplete'] != tree_incomplete)
-        swap_board.assign_swap_incomplete!(tree_incomplete)
-        swap_board.save_subtly
+      swap_board.with_current_copy do
+        if swap_board.settings['swapped_library'] == library && (!!swap_board.settings['swap_incomplete'] != tree_incomplete)
+          swap_board.assign_swap_incomplete!(tree_incomplete)
+          swap_board.save_subtly
+        end
       end
     end
     {done: true, id: swap_board.global_id, library: library, board_ids: board_ids, visited: visited_board_ids.uniq, updated: updated_board_ids.uniq}

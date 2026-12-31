@@ -329,8 +329,8 @@ export default Component.extend({
         if(_this.get('room_goal_id')) {
           goal_id = _this.get('room_goal_id');
         }
-        modal.open('record-note', {note_type: 'text', user: user, goal_id: goal_id}).then(function() {
-          if (_this.refresh) {
+        modal.open('record-note', {note_type: 'text', user: user, goal_id: goal_id}).then(function(saved) {
+          if (saved && _this.refresh) {
             _this.refresh();
           }
         });

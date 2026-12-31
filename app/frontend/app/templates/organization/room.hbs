@@ -79,7 +79,7 @@
               </span>
             {{/if}}
             {{#if this.model.permissions.delete}}
-              <button class='btn btn-default' {{on "click" (this.ctrlAction "add_users")}}>{{t "Add Users" key="add_users"}}</button>
+              <button class='btn btn-default' {{on "click" (this.ctrlAction "add_users")}} aria-expanded={{if this.model.adding_users "true" "false"}}>{{t "Add Users" key="add_users"}}</button>
             {{/if}}
             <button class='btn btn-default' {{on "click" (this.ctrlAction "edit_unit")}}>{{t "Edit Room" key="edit_room"}}</button>
           {{/if}}
@@ -280,14 +280,14 @@
   {{/if}}
   <h3>{{t "Supervisors" key="supervisors"}}</h3>
   {{#if this.model.supervisors}}
-    <Stats::UserWeeks @unit={{this.model}} @user_type="supervisor" @users={{this.model.supervisors}} @weeks={{this.model.supervisor_weeks}} @delete_user="delete_unit_user" @user_profile="supervisor_profile" @refresh="refresh" @deletable={{this.model.permissions.edit}} @profiles={{this.model.org_profile}} @show_profiles={{this.model.org_supervisor_profile}} @lesson={{this.model.lesson}} />
+    <Stats::UserWeeks @unit={{this.model}} @user_type="supervisor" @users={{this.model.supervisors}} @weeks={{this.model.supervisor_weeks}} @delete_user={{this.ctrlAction "delete_unit_user"}} @user_profile={{this.ctrlAction "supervisor_profile"}} @refresh={{this.ctrlAction "refresh"}} @deletable={{this.model.permissions.edit}} @profiles={{this.model.org_profile}} @show_profiles={{this.model.org_supervisor_profile}} @lesson={{this.model.lesson}} />
   {{else}}
     <p style="margin-bottom: 30px;">{{t "None found" key="none_found"}}</p>
   {{/if}}
 
   <h3>{{t "Communicators" key="communicators"}}</h3>
   {{#if this.model.communicators}}
-    <Stats::UserWeeks @unit={{this.model}} @user_type="communicator" @org={{this.organization}} @users={{this.model.communicators}} @weeks={{this.model.user_weeks}} @room_goal_id={{this.model.goal_id}} @delete_user="delete_unit_user" @user_profile="communicator_profile" @user_status="communicator_status" @refresh_id={{this.refresh_id}} @refresh="refresh" @deletable={{this.model.permissions.edit}} @max_session_count={{this.model.max_session_count}} @profiles={{this.model.org_profile}} @show_profiles={{this.model.org_communicator_profile}} @lesson={{this.model.lesson}} />
+    <Stats::UserWeeks @unit={{this.model}} @user_type="communicator" @org={{this.organization}} @users={{this.model.communicators}} @weeks={{this.model.user_weeks}} @room_goal_id={{this.model.goal_id}} @delete_user={{this.ctrlAction "delete_unit_user"}} @user_profile={{this.ctrlAction "communicator_profile"}} @user_status={{this.ctrlAction "communicator_status"}} @refresh_id={{this.refresh_id}} @refresh={{this.ctrlAction "refresh"}} @deletable={{this.model.permissions.edit}} @max_session_count={{this.model.max_session_count}} @profiles={{this.model.org_profile}} @show_profiles={{this.model.org_communicator_profile}} @lesson={{this.model.lesson}} />
   {{else}}
     <p style="margin-bottom: 30px;">{{t "None found" key="none_found"}}</p>
   {{/if}}

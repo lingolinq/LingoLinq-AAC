@@ -4,6 +4,7 @@ import LingoLinq from '../app';
 import speecher from '../utils/speecher';
 import persistence from '../utils/persistence';
 import Utils from '../utils/misc';
+import save_once from '../utils/save_once';
 import { computed } from '@ember/object';
 
 LingoLinq.Unit = BaseModel.extend({
@@ -27,6 +28,13 @@ LingoLinq.Unit = BaseModel.extend({
   communicator_count: computed('communicators', function() {
     return (this.get('communicators') || []).length;
   }),
+  member_name: function(user_type, user_id) {
+    var member = (this.get(user_type + 's') || []).find(function(user) { return user && user.id == user_id; });
+    return member && member.user_name;
+  },
+  save_member_change: function(action) {
+    return save_once(this, {management_action: action});
+  },
   load_data: function(force) {
     if(!force && this.get('weekly_stats') && !this.get('weekly_stats.error')) {
       return;

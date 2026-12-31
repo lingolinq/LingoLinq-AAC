@@ -2331,6 +2331,8 @@
   "premium": "Premium",
   "crisis_vocabulary": "Crisis Vocabulary",
   "org_response_saved": "Your response was saved.",
+  "org_response_waiting": "You're offline. Your response will be sent the next time you're online and synced.",
+  "offline_supervision_change_refused": "A change to your supporters or schools that you made while offline did not go through. Please check your settings and try again.",
   "error_saving_org_response": "There was a problem saving your response. Please try again.",
   "select_user_to_review_lessons": "Select User to Review Trainings",
   "select_user_for_eval": "Select User for Evaluation",
