@@ -58,6 +58,29 @@ QUnit.module('Integration | Component | picker listbox layout and keys', functio
     }, { columns: 3, col_gap: 6, row_gap: 6, below_prev: 8, above_next: 8 });
   });
 
+  /* The sign-up year picker (`templates/register.hbs`): searchable, paged, a 4-column grid, with a blank placeholder row
+   * that the grid drops. A fixed-width wrapper, because the popup is `max(100%, 320px)` of its container. */
+  QUnit.test('BoundSelect sign-up year grid: 4 columns, 6px gaps, and the same distances from the search box and page buttons', async function(assert) {
+    var years = [{ id: '', name: 'Year' }];
+    for (var y = 2026; y > 1900; y--) { years.push({ id: String(y), name: String(y) }); }
+    this.set('content', years);
+    await render(hbs`<div style="width: 300px; position: relative;"><BoundSelect @select_id="ll_year4" @ariaLabel="Birth year" @content={{this.content}} @selection="" @searchable={{true}} @paged={{true}} @grid={{true}} @gridColumns={{4}} /></div>`);
+    await click('.bound-select__trigger');
+    var cells = options('.bound-select__option').map(function(c) { return c.getBoundingClientRect(); });
+    var search = box('.bound-select__search'), prev = box('.bound-select__pager--prev .bound-select__pager-btn'), next = box('.bound-select__pager--next .bound-select__pager-btn');
+    var last = cells[cells.length - 1];
+    var got = {
+      columns: new Set(cells.map(function(c) { return Math.round(c.left); })).size,
+      col_gap: px(cells[1].left - cells[0].right),
+      row_gap: px(cells[4].top - cells[0].bottom),
+      prev_below_search: px(prev.top - search.bottom),
+      below_prev: px(cells[0].top - prev.bottom),
+      above_next: px(next.top - last.bottom),
+      popup_width: px(box('.bound-select__list').width),
+    };
+    assert.deepEqual(got, { columns: 4, col_gap: 6, row_gap: 6, prev_below_search: 12, below_prev: 8, above_next: 8, popup_width: 320 }, JSON.stringify(got));
+  });
+
   QUnit.test('ModernSelect searchable: options start at the popup padding, below the search row', async function(assert) {
     this.set('content', CONTENT);
     await render(hbs`<ModernSelect @selectId="ll_ms" @ariaLabel="Organization" @content={{this.content}} @selection="en" @searchable={{true}} @searchPlaceholder="Search" />`);

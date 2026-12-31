@@ -149,6 +149,27 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     assert.strictEqual(document.getElementById('ms_nodesc').getAttribute('aria-describedby'), null);
   });
 
+  /* A label that names a picker must still reach its trigger (a trigger id that ignored @select_id would cut every
+   * `<label for>` loose while the list kept a name from the trigger's text). */
+  QUnit.test('a <label for> still names the trigger of each component', async function(assert) {
+    this.set('content', CONTENT);
+    await render(hbs`<label for="ls_lab">Dwell Type</label><BoundSelect @select_id="ls_lab" @content={{this.content}} @selection="en" /><label for="ms_lab">Login Role</label><ModernSelect @selectId="ms_lab" @content={{this.content}} @selection="en" />`);
+    var bound = document.querySelector('.bound-select__trigger'), modern = document.querySelector('.modern-select__trigger');
+    assert.deepEqual([bound.id, bound.labels.length, nameOf(bound)], ['ls_lab', 1, 'Dwell Type']);
+    assert.deepEqual([modern.id, modern.labels.length, nameOf(modern)], ['ms_lab', 1, 'Login Role']);
+  });
+
+  /* The status region speaks only for a search that found nothing, never for a list that is simply empty. */
+  QUnit.test('an empty list with no search leaves the status region silent, in both components', async function(assert) {
+    this.set('content', []);
+    await render(hbs`<BoundSelect @select_id="ls_quiet" @ariaLabel="Supervisor" @content={{this.content}} @selection="" @searchable={{true}} @search_placeholder="Search" />`);
+    await click('.bound-select__trigger');
+    assert.strictEqual(status_text('.bound-select'), '', 'BoundSelect');
+    await render(hbs`<ModernSelect @selectId="ms_quiet" @ariaLabel="Board" @content={{this.content}} @selection="" @searchable={{true}} @searchPlaceholder="Search" />`);
+    await click('.modern-select__trigger');
+    assert.strictEqual(status_text('.modern-select'), '', 'ModernSelect');
+  });
+
   QUnit.test('ModernSelect: a searchable list keeps the search box outside the listbox', async function(assert) {
     this.set('content', CONTENT);
     await render(hbs`<ModernSelect @selectId="ms_search" @ariaLabel="Organization" @content={{this.content}} @selection="en" @searchable={{true}} @searchPlaceholder="Search" />`);

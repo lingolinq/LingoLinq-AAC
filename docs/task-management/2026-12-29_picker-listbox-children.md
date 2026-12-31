@@ -185,3 +185,25 @@ no live region for an emptied search.
   (still "Language", "Skin tone", "Organization"), and `@aria_label` -> `@ariaLabel`. Structure 12/12 (normal and
   `timingStrict=1`), `BoundSelect` 14/14, `controls have names` 34/34; mutant with the list's naming attributes
   removed fails 5 structure tests.
+
+## PR #1713 reviews (2026-12-30) and the plan for their findings
+- Senior-dev pass (d5a778ea4): Approve with comments, no Critical/High. Its two Mediums do not hold: BoundSelect is
+  `tagName: 'span'` (`bound-select.js:19`) so `elementId` is per-instance; no element has id `account` or `group` in
+  `button-settings.hbs`, so the retargeted labels unlabel nothing.
+- Adversary pass (d5a778ea4): ship, all Low. Merge onto #1707 / #1709 verified; Chromium names and axe clean.
+- An adversarial review of the fix plan (Traci asked for one) changed it: the status test covers both components;
+  the year-grid guard copies the real call site (searchable, paged, 4 columns, blank row, fixed 300px wrapper); the
+  label gap is closed by a NEW test rather than editing existing ones.
+- New tests (no existing test changed):
+  - "BoundSelect sign-up year grid": 4 columns, 6px gaps, page buttons 12px below the search row and 8px from the
+    cells, popup 320px; the values the plan review measured on develop and head. Mutant: cols-4 listbox rule
+    removed fails it ("columns":3).
+  - "a <label for> still names the trigger of each component". Mutant: trigger ids ignoring the given id fails it
+    (and 2 others; before, only 1 test caught it).
+  - "an empty list with no search leaves the status region silent, in both components". Mutant: status speaking for
+    any empty list fails it (before, no test caught it).
+  - Structure 14/14 and layout 7/7, normal and `timingStrict=1`.
+- Lesson file fixed (`@aria_label` -> `@ariaLabel`), 41ddd39a3. The red-team comment's "tests 1, 6 and 11" was
+  corrected on the PR: 4 tests pass on current develop.
+- Waiting on Traci: make `problems()` fail when no listbox is found (an assertion "clearing the search brings the
+  listbox back" passes vacuously today).
