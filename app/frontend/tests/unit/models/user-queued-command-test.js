@@ -51,9 +51,13 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
       if (options.type === 'PUT') {
         let body = (typeof options.data === 'string' ? JSON.parse(options.data) : options.data).user;
         this.puts.push({ path, body });
-        let status = this.answer(body);
+        let answer = this.answer(body);
+        // the installed app's answers are all 200, with the real status inside
+        if (answer && answer.inside) { return RSVP.resolve({ error: 'refused', status: answer.inside }); }
+        if (answer && answer.user) { return RSVP.resolve({ user: Object.assign({ id: ME, user_name: 'u' + ME, preferences: {} }, answer.user) }); }
+        let status = answer && (answer.status || answer);
         if (status) {
-          let error = { error: 'refused', status };
+          let error = { error: 'refused', status, invalid_token: answer.invalid_token };
           return RSVP.reject({
             status, responseJSON: error, responseText: JSON.stringify(error),
             getAllResponseHeaders: () => '', getResponseHeader: () => null
@@ -204,5 +208,69 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
     await this.persistence.sync_changed();
     assert.deepEqual(this.sent(), [LEAVE_SCHOOL, 'remove_supervisor-1_55']);
     assert.deepEqual(await this.waiting(), []);
+  });
+
+  test('a sign-in that ended is not a refusal: the change waits', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    this.answer = () => ({ status: 400, invalid_token: true });
+    let session = this.owner.lookup('service:session');
+    let logout = session.force_logout;
+    session.force_logout = () => {};
+    try {
+      await assert.rejects(this.persistence.sync_changed());
+    } finally {
+      session.force_logout = logout;
+    }
+    assert.deepEqual(this.errors, []);
+    assert.deepEqual(await this.waiting(), [LEAVE_SCHOOL]);
+  });
+
+  for (let [name, answer] of [['inside a successful save', { user: { supervisor_key_refused: true } }], ['the way the installed app gets it', { inside: 400 }]]) {
+    test('a refusal ' + name + ' is told and not repeated', async function(assert) {
+      let user = this.account(ME);
+      await this.offline_command(user, LEAVE_SCHOOL);
+      await this.refresh(user);
+      this.answer = body => body.supervisor_key ? answer : null;
+      await this.persistence.sync_changed();
+      await this.persistence.sync_changed();
+      assert.deepEqual(this.sent(), [LEAVE_SCHOOL]);
+      assert.strictEqual(this.errors.length, 1);
+    });
+  }
+
+  test('a preference changed offline along with it is sent, and nothing else is', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await this.refresh(user);
+    this.online(false);
+    user.set('preferences', { word_suggestions: false, skin: 'dark' });
+    await save_listed_preferences(user, ['skin']);
+    this.online(true);
+    await this.refresh(user);
+    await this.persistence.sync_changed();
+    assert.strictEqual(this.puts.length, 1);
+    assert.deepEqual([this.puts[0].body.supervisor_key, this.puts[0].body.preference_keys, this.puts[0].body.preferences],
+      [LEAVE_SCHOOL, ['skin'], { skin: 'dark' }]);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  test('a change saved by an older version is sent only by the account itself', async function(assert) {
+    await this.storage.store('user', { id: ME, key: 'u' + ME, changed: true,
+      raw: { id: ME, user_name: 'u' + ME, key: 'u' + ME, preferences: {}, changed: true, supervisor_key: LEAVE_SCHOOL, supervisor_command_queued: true } });
+    this.signed_in = OTHER;
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.puts, []);
+    this.signed_in = ME;
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent(), [LEAVE_SCHOOL]);
+  });
+
+  test('an online save does not lose a change that is still waiting', async function(assert) {
+    let user = this.account(ME);
+    await this.offline_command(user, LEAVE_SCHOOL);
+    await save_listed_preferences(user, ['word_suggestions']);
+    assert.deepEqual(this.sent(), [null]);
+    assert.deepEqual(await this.waiting(), [LEAVE_SCHOOL]);
   });
 });

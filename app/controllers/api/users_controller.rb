@@ -267,6 +267,8 @@ class Api::UsersController < ApplicationController
       user.apply_supervisor_key(school_reply) if school_reply
       start_code_progress = user.instance_variable_get('@start_code_progress')
       json = JsonApi::User.as_json(user, :wrapper => true, :permissions => @api_user, :device => user_device)
+      # The rest of the update was saved, but not the supervision change it carried (#1704).
+      json['user']['supervisor_key_refused'] = true if user.instance_variable_get('@supervisor_key_refused')
       if start_code_progress
         json['user']['start_progress'] = JsonApi::Progress.as_json(start_code_progress)
       end

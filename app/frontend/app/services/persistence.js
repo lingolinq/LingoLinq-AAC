@@ -731,7 +731,7 @@ var persistence = Service.extend({
           record.changed = !!record.raw.changed;
 
 
-          var store_promise = lingoLinqExtras.storage.store(store, record, key).then(function() {
+          var store_promise = (store == 'user' ? store_user_row(record, function(row) { return lingoLinqExtras.storage.store(store, row, key); }) : lingoLinqExtras.storage.store(store, record, key)).then(function() { // an unsent supervision change stays on the row (#1704)
             if(store == 'user' && key == 'self') {
               return store_method.call(_this, 'settings', {id: record.id}, 'selfUserId').then(function() {
                 return RSVP.resolve(record.raw);
@@ -3529,7 +3529,7 @@ var persistence = Service.extend({
               });
             });
             update_promises.push(promise);
-          } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
+          } else if(item.store == 'user' && has_command(item.data.raw)) { update_promises.push(replay_supervisor_commands(item.data.raw, function(id) { return _this.queue_sync_action('find_changed_record', sync_id, function() { return LingoLinq.store.findRecord('user', id); }); }, replay_save_options)); } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
             var find_record = null;
             var object = item.data.raw[item.store] || item.data.raw;
             var object_id = object.id;
@@ -4683,7 +4683,7 @@ persistence.DSExtend = {
       } else {
         var record = _this.convert_model_to_json(store, type.modelName, obj);
         record[type.modelName].changed = true;
-        keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }).then(function() {
+        in_turn(function() { return keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }); }).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});
@@ -4977,7 +4977,7 @@ persistence.reopen({
 export default persistence;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../utils/board_revocation';
-import { keep_queued_keys, replay_save_options, store_updated_record } from '../utils/preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from '../utils/preference_save'; import { has_command, in_turn, store_user_row, replay_supervisor_commands } from '../utils/queued_supervisor_command';
 import { note_failed_write, failed_write_count, end_sync_if_storage_failed, writes_failed_since } from '../utils/storage_failures';
 import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';

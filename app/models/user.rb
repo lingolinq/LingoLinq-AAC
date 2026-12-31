@@ -2911,12 +2911,26 @@ class User < ApplicationRecord
 
   # A stale key must not prevent unrelated edits. School responses use this
   # same handling after the controller has saved the rest of the update.
+  # @supervisor_key_refused tells the caller, since the save still succeeds (Api::UsersController#update).
   def apply_supervisor_key(key)
+    @supervisor_key_refused = false
     unless process_supervisor_key(key)
+      @supervisor_key_refused = !supervisor_removal_already_done?(key)
       Rails.logger.warn("Supervisor key processing failed for user #{global_id} (key invalid, or references a deleted/ineligible user)")
     end
   rescue StandardError => e
+    @supervisor_key_refused = true
     Rails.logger.error("Error processing supervisor_key for user #{global_id}: #{e.message}")
+  end
+
+  # Removing a connection that no longer exists is what the person asked for, not a refusal: a change
+  # sent twice because the first answer was lost ends here.
+  def supervisor_removal_already_done?(key)
+    command, target = key.to_s.split('-', 2)
+    return false unless ['remove_supervisor', 'remove_supervisee'].include?(command)
+    return true unless target.to_s.start_with?('org-')
+    org = Organization.find_by_global_id(target.delete_prefix('org-'))
+    !(org && org.org_user_link_state(self))
   end
 
   def process_params(params, non_user_params)

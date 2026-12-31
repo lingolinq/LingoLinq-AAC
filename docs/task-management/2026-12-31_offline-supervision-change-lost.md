@@ -33,12 +33,34 @@ old path as well, and existing tests describe the row format.
 **C (rejected).** Do not store a fetched account while a change waits. The replay would then write the whole old copy
 back over newer values, the problem #1141 fixed.
 
-## Open question
+## What was built (2026-12-30)
 
-- Refusals the server answers with 200. Proposed: add a field to the reply saying the change was not applied, so
-  the replay can treat it as refused. Check first that no harmless repeat reports a failure.
+`utils/queued_supervisor_command.js` holds the waiting changes; both persistence files, `preference_save.js` and the
+dashboard call it. Differences from the proposal:
 
-## Tests
+- **A second way to lose the "sent once" rule.** A sync refreshes the account in the background while it sends the
+  change. A refresh that read the row before the answer came, and wrote it after, put the sent change back. Reads and
+  writes of an account row now take turns (`in_turn`).
+- **An ended sign-in also answers 400.** It carries `invalid_token` and is not a refusal, so the change keeps waiting.
+- **The installed app gets refusals as 200** with the real status inside, so that status is read too.
+- **Refusals the server answered with 200.** The reply now carries `supervisor_key_refused`. Repeating a removal that
+  already happened is not a refusal: that is what a resend after a lost answer looks like.
+- The refusal message stays 10 seconds. The default 3 seconds ended while the sync was still running.
+- Changes stored by older versions have no maker recorded. Only the account itself sends those.
 
-`app/frontend/tests/unit/models/user-queued-command-test.js`, written before the fix. Still to do: a full
-`sync('self')` and page reload in a browser with made-up accounts.
+## Verification (2026-12-30)
+
+- `user-queued-command-test.js`: 13 pass. 12 deliberate breaks (9 app, 3 server) each fail at least one test.
+- Real browser, real sync, private local server, made-up accounts:
+  - Leaving a school and removing a supporter offline both waited, survived a page reload, and were sent once, in order.
+    Two more syncs and a reload sent nothing. The server showed both connections ended.
+  - Accepting an invitation that had been withdrawn was refused once, the person was told, and it was not sent again.
+  - After signing out and into another account on the same device, the second account sent nothing. Signing out had
+    already cleared the device's rows, so the rule that only the maker sends is proven by the unit tests, not here.
+- Not checked: the installed iOS and Android apps.
+
+## Left as it is
+
+- A supervision change refused while online says nothing in the app, as before. The new reply field makes that possible.
+- Other account edits made offline outside the listed preferences can still be replaced by the refresh at the start of
+  a sync. This is about supervision changes only.
