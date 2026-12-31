@@ -597,8 +597,8 @@ var word_suggestions = EmberObject.extend({
         if(use_english_corpus) { find_lookups(ngrams[last_finished_word]); }
         // if not enough found, add in the most common starting words
         if(use_english_corpus && result.length < max_results && ngrams['']) { find_lookups(ngrams['']); }
-        // if still not enough found, find the closest spelling
-        if(use_english_corpus && result.length < max_results) {
+        // if still not enough found, find the closest spelling of the word being typed (null when there is none)
+        if(use_english_corpus && word_in_progress && result.length < max_results) {
           var edits = [];
           var min = word_in_progress.length / 2;
           var max = word_in_progress.length * 2;

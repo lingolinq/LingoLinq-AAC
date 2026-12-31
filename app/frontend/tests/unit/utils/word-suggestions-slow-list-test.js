@@ -62,6 +62,12 @@ module('Unit | Utility | word suggestions while the word list is slow', function
     assert.strictEqual(this.list_requests.length, 1, 'the lookups share one download');
   });
 
+  // models/board.js asks this way for the suggestion buttons on a board when no word is being typed.
+  test('a lookup with no word in progress answers while the list is still downloading', async function(assert) {
+    assert.deepEqual(await words_for({ last_finished_word: 'good', word_in_progress: null }),
+      ['morning', 'night', 'job', 'idea']);
+  });
+
   test('a lookup in another language neither waits for the list nor downloads it', async function(assert) {
     assert.deepEqual(await words_for({ last_finished_word: 'hola', locale: 'es' }), []);
     assert.strictEqual(this.list_requests.length, 0);
@@ -79,7 +85,13 @@ module('Unit | Utility | word suggestions while the word list is slow', function
     this.list_requests[0].defer.resolve({ suggestions: { '': [['police', -1]] }, meta: {} });
     await pause(20);
     assert.deepEqual(await words_for({ word_in_progress: 'pol' }), ['police']);
-    assert.strictEqual(Object.keys(this.stored).length, 1, 'the list is kept on the device');
+
+    // The next page load: nothing in memory, only what was stored.
+    word_suggestions.ngrams = undefined;
+    word_suggestions._ngrams_check = undefined;
+    word_suggestions._spelling_word_index = undefined;
+    assert.deepEqual(await words_for({ word_in_progress: 'pol' }), ['police'], 'from the stored list');
+    assert.strictEqual(this.list_requests.length, 1, 'not downloaded again');
   });
 
   test('a list kept on the device is used by the first lookup, with no download', async function(assert) {
