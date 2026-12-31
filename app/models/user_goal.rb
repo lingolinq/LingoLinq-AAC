@@ -54,7 +54,11 @@ class UserGoal < ApplicationRecord
   def unit_accessible?(user, allow_edit=false)
     return false unless self.settings['organization_unit_id']
     unit = OrganizationUnit.find_by_global_id(self.settings['organization_unit_id'])
-    return !!(unit && unit.allows?(user, allow_edit ? 'edit' : 'view_stats'))
+    return false unless unit
+    # A student's copy of a room goal ('uneditable', set by OrganizationUnit#assert_goal) keeps the
+    # room's id after the student leaves, so the room's staff reach it only while they are in it.
+    return false if self.settings['uneditable'] && !unit.communicator?(self.user)
+    unit.allows?(user, allow_edit ? 'edit' : 'view_stats')
   end
   
   def active_during(start_at, end_at)
@@ -434,7 +438,10 @@ class UserGoal < ApplicationRecord
     self.settings['badge_name']  = params['badge_name'] if params['badge_name']
     if params['unit_id'].present? && self.settings['unit_id'] != params['unit_id']
       unit = OrganizationUnit.find_by_global_id(params['unit_id'])
-      if unit && unit.allows?(non_user_params[:author], 'edit')
+      # The room's own goal belongs to the staff member who adds it to the room. Someone else's goal
+      # is never added: the room's staff would keep access to it after that person leaves.
+      addable = self.settings['organization_unit_id'] == params['unit_id'] || self.user == non_user_params[:author]
+      if unit && addable && unit.allows?(non_user_params[:author], 'edit')
         self.template = true
         self.settings['organization_unit_id'] = params['unit_id']
       end
