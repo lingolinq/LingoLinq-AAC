@@ -39,6 +39,17 @@ describe Api::ButtonSetsController, :type => :controller do
       expect(json['buttonset']['id']).to eq(b.global_id)
       expect(json['buttonset']['key']).to eq(b.key)
     end
+
+    # #1641: "i..." marked an integration's id; a board key starts with its owner's user name.
+    it "should return the set by board key when the user name starts with i" do
+      u = User.create(:user_name => 'isaac')
+      b = Board.create(:user => u, :public => true)
+      expect(b.key).to match(/\Aisaac\//)
+      BoardDownstreamButtonSet.update_for(b.global_id)
+      get :show, params: {:id => b.key}
+      expect(response).to be_successful
+      expect(JSON.parse(response.body)['buttonset']['key']).to eq(b.key)
+    end
   end
   
   describe "index" do
@@ -157,6 +168,26 @@ describe Api::ButtonSetsController, :type => :controller do
       expect(p.settings['class']).to eq('BoardDownstreamButtonSet')
       expect(p.settings['method']).to eq('generate_for')
       expect(p.settings['arguments']).to eq([b.global_id, @user.global_id])
+    end
+
+    # #1641: the app loads sidebar boards by key and asks for a copy's set before its queued build has run.
+    it "should build a new copy's missing set when asked by board key" do
+      token_user
+      source = Board.create(user: User.create, public: true)
+      source.process({'buttons' => [{'id' => 1, 'label' => 'yes'}]}, {user: source.user})
+      copy = source.copy_for(@user)
+      expect(copy.board_downstream_button_set).to eq(nil)
+      get :show, params: {:id => copy.key}
+      assert_not_found(copy.key)
+
+      post :generate, params: {'id' => copy.key}
+      json = assert_success_json
+      Progress.perform_action(Progress.find_by_global_id(json['progress']['id']).id)
+
+      get :show, params: {:id => copy.key}
+      expect(response).to be_successful
+      expect(JSON.parse(response.body)['buttonset']['key']).to eq(copy.key)
+      expect(copy.reload.board_downstream_button_set.buttons.map{|b| b['label'] }).to eq(['yes'])
     end
 
     it "should return a progress response if exists but no valid url for the given user" do
