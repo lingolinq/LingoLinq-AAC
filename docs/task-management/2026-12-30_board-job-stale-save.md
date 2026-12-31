@@ -60,10 +60,10 @@ key in SQL (the column is encrypted).
 - `spec/models/concerns/board_stale_save_spec.rb`: 25 examples. A second connection holds the row lock
   and commits an edit while each job runs, or the edit lands between the job's steps. Each part of the
   fix was removed in turn to check that an example fails.
-- Six workers, 539 imports, first part of the fix: 0 wiped, 0 saves from an old copy. Before it, 288
-  imports made 159 such saves.
-- Four workers running swaps, translations and privacy changes on a 12-board set while one person edits
-  it: results are in the PR.
+- Four workers running swaps, translations and privacy changes on 12 linked boards while a script edits
+  them, picture lookups stubbed: the code before this part lost 53 of 348 edits; now 0 of 1,041.
+- Six workers, 309 imports on the final code: 0 wiped, 0 failed. Before the fix, 288 imports made 159
+  saves from an old copy.
 
 ## Still open
 
