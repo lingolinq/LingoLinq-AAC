@@ -89,3 +89,18 @@ already had edit when a room was added) stays absent, which keeps edit just the 
   `rake extras:assert_js`.
 - 13 mutations, each fails a test. One (room-made link with no record) first survived because joining the second
   classroom filled in the record; the test now removes the record after both classrooms are joined.
+
+## PR review (#1718, 2026-12-30) and what changed
+
+A red-team review of 73ffe5931 found no Critical or High. Each finding was checked in the code.
+
+| Finding | Outcome |
+|---|---|
+| On an older link with no record of its source, deleting one classroom marked the link room-made, so removing the next classroom took a family's edit away | Fixed: `strip_rooms_from_supervision_locked` records `direct_edit: nil` (unknown for good), which keeps edit |
+| No test failed when the board access refresh was removed from `drop_room_edit` | Test added. It settles the queued jobs first, because a refresh left over from the setup hid the missing one |
+| Staff removed from a classroom and added back as view-only before the queued job runs keep edit | Already there (`organization_unit.rb:362`). Follow-up draft in the PR |
+| Staff who left can still edit the classroom's own goal if they created it | Already there. Follow-up draft in the PR |
+| If this is rolled back and shipped again, an edit grant a family gave in between can be lost | Stated in the PR's rollback line |
+| Dropping edit permission writes no audit record | Follow-up draft in the PR |
+
+After these changes the spec has 22 examples. Removing the board refresh now fails one of them.

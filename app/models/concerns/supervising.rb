@@ -369,7 +369,8 @@ module Supervising
 
     # Whether edit permission was ever given directly, kept in the link's data beside 'origin':
     # true once it was, false while only rooms gave it. Absent means unknown: a link that already
-    # had edit before this was recorded, unless rooms alone made it (origin 'room'). 'Directly'
+    # had edit before this was recorded, unless rooms alone made it (origin 'room'). nil means
+    # unknown for good (strip_rooms_from_supervision_locked). 'Directly'
     # is anything but a room: the family, an approved consent, or a start code.
     def record_direct_edit(link, type, organization_unit_id)
       if type == 'edit' && !organization_unit_id
@@ -498,7 +499,11 @@ module Supervising
         link.data['state']['organization_unit_ids'] = remaining
         # judged room-made here but kept for other rooms: recorded, so that a later district's
         # deletion (whose membership may postdate the link) still removes it
-        link.data['origin'] = 'room' if room_made && link.data['origin'].nil?
+        if room_made && link.data['origin'].nil?
+          link.data['origin'] = 'room'
+          # judged from dates, which does not show who gave edit: recorded as unknown (nil), so it is kept
+          link.data['direct_edit'] = nil unless link.data.key?('direct_edit')
+        end
         drop_room_edit(link, supervisor)
         link.save!
       end

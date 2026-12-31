@@ -215,6 +215,39 @@ describe 'access left behind when someone leaves a classroom or a school' do
       expect(may?(teacher, 'edit')).to eq(true)
     end
 
+    it 'stays when a deleted classroom leaves another one on a link that records no source' do
+      school.add_supervisor(teacher.user_name, false)
+      family_adds('edit')
+      enroll
+      enroll(teacher_edits: false, classroom: (other_room = OrganizationUnit.create!(organization: school)))
+      enroll(teacher_edits: false, classroom: OrganizationUnit.create!(organization: school))
+      link = UserLink.generate(User.find(student.id), teacher, 'supervisor')
+      link.data = link.data.slice('type', 'state')
+      link.save!
+      fresh_room.destroy
+      run_jobs
+      expect(may?(teacher, 'edit')).to eq(true)
+      fresh_room(other_room).remove_communicator(student.user_name)
+      run_jobs
+      expect(may?(teacher, 'supervise')).to eq(true)
+      expect(may?(teacher, 'edit')).to eq(true)
+    end
+
+    it "ends on the student's private boards too" do
+      family_adds('read_only')
+      enroll
+      board = Board.create!(user: User.find(student.id), public: false)
+      # settle first: a refresh still waiting from the setup would hide a missing one
+      run_jobs
+      User.find(teacher.id).update_available_boards
+      RemoteAction.where(path: teacher.global_id).delete_all
+      expect(Board.find(board.id).allows?(User.find(teacher.id), 'edit')).to eq(true)
+      fresh_room.remove_communicator(student.user_name)
+      run_jobs
+      expect(Board.find(board.id).allows?(User.find(teacher.id), 'edit')).to eq(false)
+      expect(Board.find(board.id).allows?(User.find(teacher.id), 'view')).to eq(true)
+    end
+
     it 'stays on an older link that does not record who gave it' do
       family_adds('read_only')
       enroll
