@@ -9,7 +9,7 @@ A supporter picks "Speak as" for a communicator, leaves with "Exit Boards", then
 Speak. They are still speaking as the communicator, and the words are logged under the communicator. Nothing on
 screen says so.
 
-## Facts (develop at b307ff582 merged with #1706 at 9c55ebbc8; lines in `app/frontend/app/services/app-state.js`)
+## Facts (develop at b307ff582; lines in `app/frontend/app/services/app-state.js`)
 
 **(a) Where the choice is READ**
 - CONFIRMED: `set_current_user` (`:2736-2748`) makes `currentUser` the `speakModeUser` whenever Speak Mode is on.
@@ -26,9 +26,10 @@ screen says so.
    (`:2386-2394`); Speak Mode never opened, so the cleanup never runs. "Model for" sticks too.
 3. CONFIRMED (dev clicks): the page is reloaded while that pop-up is up. The stored ids are restored at start
    (`:564-575`) whatever the mode is.
-4. CONFIRMED by reading, noted before in `2026-12-13_basic-try-normal-mode.md` F3: a session cut off by a closed tab
-   leaves `current_mode` 'speak'. The restore puts the person back, then the home page calls `clear_mode` (`:1628`),
-   which ends the mode but not the choice.
+4. CONFIRMED by reading: a session cut off by a closed tab leaves `current_mode` 'speak', and the restore puts the person
+   back. Home then ends the mode (`clear_mode`, `:1628`) but not the choice; other start pages end neither.
+   (`2026-12-13_basic-try-normal-mode.md` F3.)
+5. CONFIRMED (proposal review, then in the browser): the chosen person's board never opens (error, or Back while it loads).
 
 **(c) Claims about other files**
 - CONFIRMED: leaving is MEANT to end "Speak as": `tests/unit/services/app-state-modeling-exit-test.js`, `"speak as" is
@@ -36,43 +37,57 @@ screen says so.
 - CONFIRMED: `tests/utils/app_state-test.js` `set_current_user - should update user based on observed attributes`
   turns Speak Mode off and on and expects the same person back. It contradicts the test above. It fails with fix 1;
   changing it is approved (quote above).
-- CONFIRMED: editing a board is not leaving. The cleanup skips mode 'edit', and the edit route puts 'speak' back
-  (`routes/user/board-detail/edit.js:159`).
+- CORRECTED by the proposal review: editing a board is not MEANT to be leaving, but closing the editor passes through
+  'default' (`global_transition` -> `toggle_edit_mode` -> `toggle_mode('edit')`), so the exit cleanup runs before
+  `routes/user/board-detail/edit.js:159` puts 'speak' back. On dev, "Model for" is already lost this way.
 
 ## Candidate fixes
 
-**A (chosen). End the choice where the session ends or is given up**, through one method, `release_speak_choice`
-(clears `speakModeUser`, `referenced_speak_mode_user`, `modeling_for_self` and the two stored ids):
-1. the exit cleanup calls it, still skipped for 'edit';
-2. `after_speak_reminder` (added by #1706) calls it when the pop-up ends with anything but `true`, only if Speak Mode is
-   off and the person chosen is still the one the pop-up was about;
-3. `setup_controller`, before the restore: if the saved mode is neither 'speak' nor 'edit', forget the stored ids;
-4. `clear_mode` calls it, and the restore drops its answer if the stored id changed while it was loading.
+**Chosen: end the choice with its session, and number the picks** (from the proposal review). All in `app-state.js`:
+1. The exit cleanup lets go of everyone (`release_speak_choice`), except while the editor is closing back to a board
+   (`_closing_editor`, set when the page change starts).
+2. When a page change ends on a page that is not a board, whoever was picked before it started is let go
+   (`speak_page_change_done`). A pick made since then has a new marker and is kept, even for the same person.
+3. At start the stored choice comes back only into Speak Mode or the editor (`restore_speak_choice`), and not if it ended
+   while the person was loading.
+4. Speak Mode opened for yourself at sign-in lets go of everyone (`speak_mode_asked_for`).
+5. Asking for Speak Mode from a Modern board now keeps it on when that page is left (`speak_opened_by_board_page`).
+   Without this, switching to someone whose board opens in Basic would end their session on the way. It also fixes their
+   board opening in normal mode.
 
-**B. Store the choice only once Speak Mode opens.** Cleaner on paper, but entry reads it (`toggle_mode`,
-`toggle_speak_mode`, `home_in_speak_mode`), so it would mean passing the person through all of them. Rejected: much
-larger change to core communication.
+**First proposal, replaced:** let go when the premium pop-up ends without `true`, in `clear_mode` and in the exit cleanup.
+The review showed it ended "Speak as" on closing the editor, on switching to a Basic communicator, and on a double tap.
+The first two were reproduced in the browser. It also needed #1706.
 
-**C. One line: clear `speakModeUser` in the exit cleanup.** Simplest. Fixes cause 1 only. Rejected as incomplete.
+**Only clearing `speakModeUser` in the exit cleanup.** Simplest. Rejected: fixes the normal exit only, and has the first
+two problems above.
 
-**D. Clear on every finished page change with Speak Mode off.** Rejected: a slow page can finish after the person has
-picked someone, and would undo the pick.
+**Store the choice only once Speak Mode opens.** Rejected: entry itself reads it (`toggle_mode`, `toggle_speak_mode`,
+`home_in_speak_mode`), so it is a much larger change to core communication.
 
-## Risks
+## Unchanged on purpose
 
-- `speak_mode` is also false whenever `currentBoardState` is empty (`:3491-3493`). If that happened briefly while switching from
-  one communicator to another, the cleanup would now drop the new choice. Today it already drops the other three
-  values. To check in the browser, in both views.
-- A supporter who relied on leaving and coming back as the same communicator must pick again. That is what the
-  existing test and "Model for" already do.
+- Reopening the app on a communicator's board after closing the tab mid-session still speaks as them, like a reload.
+- Offline, when the communicator's board is not on the device, the app opens the person's own home board with the choice
+  still active (`utils/board_device_copy.js:102-108`). Follow-up.
 
-## Open questions
+## Tests
 
-- Does anything read `speakModeUser` on purpose after Speak Mode is off? None found by grep.
-- Depends on `after_speak_reminder`, so #1706 has to merge first.
+`tests/unit/services/app-state-speak-choice-test.js` and `tests/unit/routes/board-detail-speak-entry-test.js`, red before
+the fix. Each of nine breaks of the fix turned at least one test red. `app_state-test.js` `set_current_user`: the person is
+now picked again before the second Speak Mode, and the test checks that leaving ended the first pick.
 
-## Tests (written before the fix)
+## Browser check (production build of this branch, served to a test browser on dev, server saves blocked)
 
-`tests/unit/services/app-state-speak-choice-test.js`: exit then own board; edit round trip keeps the choice; link out of
-the pop-up; Okay keeps it; a newer pick is not undone; start-up in 'default', 'speak' and 'edit'; `clear_mode`.
-Mutations that must turn it red: each of the four parts removed, one at a time.
+| Steps | dev | fixed |
+|---|---|---|
+| Speak as, Exit Boards, own board or Speak | communicator | yourself |
+| Same in Basic view | communicator | yourself |
+| Speak as or Model for, premium pop-up left by its link, own board | communicator | yourself |
+| Same, page reloaded while the pop-up is up | communicator | yourself |
+| Speak as, their board fails to open, own board | not run | yourself |
+| Speak as, open and close the board editor | communicator | communicator |
+| Model for, open and close the board editor | not run (Speak as: target lost) | still modeling |
+| Own Modern board, switch to a communicator who uses Basic | normal mode | Speak Mode as them |
+| Speak as one communicator, then another | not run | the second one |
+| Reload in the middle of Speak as | not run | still the communicator |
