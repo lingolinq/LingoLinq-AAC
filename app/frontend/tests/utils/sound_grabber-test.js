@@ -16,6 +16,8 @@ import app_state from '../../utils/app_state';
 import modal from '../../utils/modal';
 import LingoLinq from '../../app';
 import Utils from '../../utils/misc';
+import persistence from '../../utils/persistence';
+import progress_tracker from '../../utils/progress_tracker';
 import EmberObject from '@ember/object';
 import { has_live_media, cancel_pending_media, when_media_settled, reset_pending_media } from '../../utils/pending_media';
 
@@ -947,6 +949,109 @@ describe('soundGrabber', function() {
       runs(function() {
         expect(closed).toEqual(0);
         expect(messages).toEqual([]);
+      });
+    });
+  });
+
+  describe('how an upload on the recordings page ends', function() {
+    var zip = {type: 'application/zip', name: 'something.zip'};
+    var input, closed, messages, open_dialog, upload;
+
+    beforeEach(function() {
+      closed = 0;
+      messages = [];
+      open_dialog = 'importing-recordings';
+      upload = RSVP.defer();
+      // stands in for the page's file input: a script can only blank a real one, so its value could not be checked
+      input = document.createElement('input');
+      input.id = 'recording_upload';
+      input.value = 'something.zip';
+      document.body.appendChild(input);
+      soundGrabber.recordings_controller = EmberObject.create({
+        model: EmberObject.create({id: '1_10', permissions: {supervise: true, edit: true}}),
+        load_recordings: function() { }
+      });
+      stub(modal, 'open', function() { });
+      stub(modal, 'is_open', function(name) { return name ? name == open_dialog : !!open_dialog; });
+      stub(modal, 'close', function() { closed++; });
+      stub(modal, 'error', function(m) { messages.push(m); });
+      stub(modal, 'success', function(m) { messages.push(m); });
+    });
+
+    afterEach(function() {
+      input.remove();
+      soundGrabber.recordings_controller = null;
+    });
+
+    it('should leave another dialog open when an import that was closed finishes', function() {
+      stub(contentGrabbers, 'upload_for_processing', function() { return upload.promise; });
+      soundGrabber.recording_selected(zip);
+      open_dialog = 'batch-recording';
+      upload.resolve([]);
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(messages).toEqual(['Your recordings have been imported or updated!']);
+        expect(closed).toEqual(0);
+      });
+    });
+
+    it('should close the import\'s own dialog when it finishes', function() {
+      stub(contentGrabbers, 'upload_for_processing', function() { return upload.promise; });
+      soundGrabber.recording_selected(zip);
+      upload.resolve([]);
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(closed).toEqual(1);
+      });
+    });
+
+    it('should let the same zip be chosen again only once its import has failed', function() {
+      stub(contentGrabbers, 'upload_for_processing', function() { return upload.promise; });
+      soundGrabber.recording_selected(zip);
+      expect(input.value).toEqual('something.zip');
+      upload.reject({error: 'upload failed'});
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(messages).toEqual(['Upload failed']);
+        expect(input.value).toEqual('');
+      });
+    });
+
+    it('should let a corrected zip be chosen while the dialog still shows the failure', function() {
+      stub(contentGrabbers, 'upload_for_processing', function(file, url, opts, progressor) {
+        progressor.set('status', {errored: true});
+        return RSVP.reject({error: 'processing failed'});
+      });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return input.value === ''; });
+      runs(function() {
+        expect(messages).toEqual([]);
+        expect(closed).toEqual(0);
+      });
+    });
+
+    it('should let the same audio file be chosen again when its upload fails', function() {
+      stub(contentGrabbers, 'read_file', function() { return RSVP.resolve({target: {result: wav_data_uri}}); });
+      stub(LingoLinq.store, 'createRecord', function(type, attrs) { return EmberObject.create(attrs); });
+      stub(contentGrabbers, 'save_record', function() { return RSVP.reject({error: 'test failure'}); });
+      soundGrabber.recording_selected({type: 'audio/wav', name: 'hello.wav'});
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(messages).toEqual(['The new sound did not upload, so nothing was changed.']);
+        expect(input.value).toEqual('');
+      });
+    });
+
+    it('should wait out a lost connection, as a board import does, before calling the import failed', function() {
+      var options = null;
+      stub(contentGrabbers, 'read_file', function() { return RSVP.resolve({target: {result: 'data:application/zip;base64,'}}); });
+      stub(persistence, 'ajax', function() { return RSVP.resolve({remote_upload: {}}); });
+      stub(contentGrabbers, 'upload_to_remote', function() { return RSVP.resolve({progress: {status_url: '/api/v1/progress/1'}}); });
+      stub(progress_tracker, 'track', function(progress, callback, opts) { options = opts || {}; return 1; });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return options; });
+      runs(function() {
+        expect(options.give_up_after).toEqual(10 * 60 * 1000);
       });
     });
   });

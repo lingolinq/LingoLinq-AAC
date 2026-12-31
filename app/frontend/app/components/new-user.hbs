@@ -63,7 +63,7 @@
           </div>
           {{#if this.board_will_copy}}
             <div class="form-group">
-              <label for="symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
+              <label for="preferred_symbols" class="col-sm-4 control-label">{{t "Preferred Symbols" key="preferred_symbols"}}</label>
               <div class="col-sm-6">
                 <BoundSelect @select_class="form-control" @select_id="preferred_symbols" @content={{this.symbols_list}} @selection={{this.model.user.preferences.preferred_symbols}} @action={{mut this.model.user.preferences.preferred_symbols}} />
                 {{#if this.premium_symbol_library}}

@@ -1275,7 +1275,7 @@ const ApplicationController = Controller.extend({
       }
     },
     editBoardDetails: function() {
-      if(!this.appState.get('edit_mode')) { return; }
+      if(!this.appState.get('edit_mode') || basic_save_pending(this)) { return; }
       modal.open('edit-board-details', {board: this.get('board.model')});
     },
     toggle_sticky_board: function() {
@@ -1411,7 +1411,7 @@ const ApplicationController = Controller.extend({
       this.get('board').saveButtonChanges();
     },
     resetBoard: function() {
-      if(!this || !this.get) { return; }
+      if(!this || !this.get || basic_save_pending(this)) { return; }
       this.toggleMode('edit');
       var board = this.get('board');
       if(!board) { return; }
@@ -1424,12 +1424,12 @@ const ApplicationController = Controller.extend({
       }
     },
     undoEdit: function() {
-      editManager.undo();
+      if(!basic_save_pending(this)) { editManager.undo(); }
     },
     redoEdit: function() {
-      editManager.redo();
+      if(!basic_save_pending(this)) { editManager.redo(); }
     },
-    modifyGrid: function(action, type, location) {
+    modifyGrid: function(action, type, location) { if(basic_save_pending(this)) { return; }
       if(location == 'top' || location == 'left') {
         location = 0;
       } else {
@@ -1533,7 +1533,7 @@ const ApplicationController = Controller.extend({
       editManager.process_for_displaying();    
     },
     openButtonStash: function() {
-      if(!this.appState.get('edit_mode')) { return; }
+      if(!this.appState.get('edit_mode') || basic_save_pending(this)) { return; }
       editManager.clear_paint_mode();
       modal.open('button-stash');
     },
@@ -1837,7 +1837,7 @@ const ApplicationController = Controller.extend({
         if(content) { content.scrollTop = 0; }
       }, 100);
     },
-    suggestions: function() {
+    suggestions: function() { if(basic_save_pending(this)) { return; }
       modal.open('button-suggestions', {board: this.get('board.model'), user: this.appState.get('currentUser')});
     },
     setup_go: function(direction) {
@@ -2660,3 +2660,12 @@ ApplicationController.reopen({
 });
 
 export default ApplicationController;
+
+// A Basic-page Save is with the server (controllers/board/index.js start_basic_save sets board_saving). The toolbar
+// actions that change the board in edit mode wait for it: resetBoard, undoEdit, redoEdit, editBoardDetails,
+// modifyGrid (Grid +/-), openButtonStash and suggestions (Ideas). The saving overlay stops only the pointer; the
+// keyboard still reaches these controls, and a change made during the save was dropped when it landed. Defined at
+// the end of the file so the line numbers above, which .eslint-todo anchors, do not move.
+function basic_save_pending(controller) {
+  return !!controller.get('board.board_saving');
+}

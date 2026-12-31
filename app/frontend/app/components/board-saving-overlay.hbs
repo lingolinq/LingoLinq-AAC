@@ -1,0 +1,10 @@
+{{!-- The full-screen "Saving Changes..." state shown while a board save is with the server. One copy for both board
+     pages: Modern (templates/user/board-detail.hbs, while `board_saving`) and Basic (templates/board/index.hbs, while
+     `board_saving` on controllers/board/index.js). `position: fixed` at z-index 9999 (styles/app.scss
+     .md-board-detail-loading--overlay), so it takes the pointer for the length of the save. --}}
+<div class="md-board-detail-loading md-board-detail-loading--overlay" role="status" aria-live="polite">
+  <div class="md-board-detail-loading__card">
+    <div class="md-board-detail-loading__spinner"></div>
+    <span class="md-board-detail-loading__text">{{t "Saving Changes..." key="board_detail_saving_changes"}}</span>
+  </div>
+</div>
