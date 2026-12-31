@@ -144,6 +144,9 @@ module('Unit | Controller | board Save leaves edit mode only after the server co
     answer({ board: { id: '1_20', key: 'example/apples', name: 'Apples', image_urls: {} } });
     await waitUntil(function() { return calls.displayed > 0 || calls.errors.length > 0; }, {timeout: 3000}).catch(function() {});
     await settled();
+    assert.strictEqual(calls.puts, 1, 'the save reached the server');
+    assert.deepEqual(calls.errors, [], 'and succeeded');
+    assert.strictEqual(calls.displayed, 1, 'the success path ran');
     assert.strictEqual(calls.toggles, 0, 'toggle_mode was not called, so edit mode stays closed');
     assert.false(controller.get('appState.edit_mode'));
     controller.destroy();

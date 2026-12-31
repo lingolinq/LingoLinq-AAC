@@ -297,3 +297,41 @@ all seven actions. In JS, not `disabled=`, which Bootstrap menu links ignore. Re
 and its control case passes on both. Falsified one guard at a time: removing each makes the test fail with only that
 action's call. `lint:js:ci` new=0. Follow-up, not in this PR: Modern's Rows and Columns steppers
 (`templates/user/board-detail.hbs` Board Layout) and its Board Actions dialog during a save.
+
+## Canonical reviews (2026-12-30)
+
+PII preflight `REVIEWED=PR lingolinq/LingoLinq-AAC#1627 at ac2d07be552f2abe98ef77787095dd96819bb68e`, exit 0. Both
+passes ran as Claude Code subagents following `~/ai-company-brain/commands/review-pr.md` and
+`agents/adversary.md` (Codex CLI is not installed on this Mac). This PR is in the dual-review tier (core
+communication: boards, since 2026-12-21).
+
+`/review-pr` (senior-dev): Approve with follow-ups, no Critical or High. Its open questions, checked here:
+- Another early `return` in `_save_button_changes` leaving `board_saving` set: REFUTED. The only one is copy-on-save
+  (`controllers/board/index.js:356`), cleared at `:355`; the others are inside `find` callbacks.
+- A retry after a refusal re-runs the localized rewrite on a rewritten model: PRE-EXISTING. Develop also sets
+  `model.buttons` before the request (`:349`) and does not roll back on a refusal; Edit then Save re-ran it there.
+- Undo or Redo shortcuts bypassing the guard: REFUTED. The only direct `editManager.undo`/`redo` callers are Modern's
+  (`controllers/user/board-detail.js:9514`, `:9518`).
+- Another control leaving edit mode during a save: REFUTED (the red team confirmed: the header and board bar are
+  inside `{{#unless this.app_state.edit_mode}}`, `templates/application.hbs:320`, `:353`; the sidebar is Speak Mode
+  only; `willTransition` aborts navigation in edit mode).
+- Low, follow-up: no test for the copy-on-save clear or the throw clear; focus not returned to Save after a refusal
+  (already listed). Your call: an overlay that never ends if a request never settles (bounded by the 20 s timeout and
+  one retry, about 40 s, per the red team; Modern has the same).
+
+`/adversary-review`: Ship with follow-ups, no Critical or High. Two Low:
+- A refused save made in a non-default board language shows the old labels in the editor (the localized branch
+  writes each button's `translations`, while the edit-mode redraw reads the board-level `model.translations`,
+  `models/board.js` `translated_buttons`), and a different second label can be dropped (`btn_trans.label ||
+  btn.label`). The in-place rewrite is on develop; staying in edit mode makes the retry likelier. Follow-up.
+- The test "a save that lands after edit mode was already closed" never proved the save landed (both waits swallow a
+  timeout). FIXED: it now asserts one PUT, no error and one `process_for_displaying` before the toggle check; with
+  `&& controller.appState.get('edit_mode')` removed from `finish_basic_save` it fails, and it passes with it.
+- Disposition change it proposed: `board_layout_mode` navigation during a save is unreachable today (its only setter
+  is commented out, `components/board-actions.js:197-206`). Kept as a note, not closed.
+
+Full frontend suite on `ac2d07be5` (Mac awake, AC power, `caffeinate -dims`): 6476 tests, 6433 pass, 37 skip, 1 fail:
+"Integration | Visual Scenes launch: sidebar Help speaks literally and flags independently gate sidebar and board
+launches" (a `hasText` lookup found no element). Run alone on the same head it passed twice (2 of 2). No full-suite
+baseline was run at `cead1061d`, so this is not claimed as either a regression or a flake; the change cannot reach
+that module except while a Basic save is pending, which no test there sets.
