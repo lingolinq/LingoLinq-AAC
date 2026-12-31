@@ -27,5 +27,11 @@ describe 'locale value separator' do
       end
       expect(broken.keys).to eq([])
     end
+
+    # A browser reads "</ b>" as a comment, so the bold or colour it should end runs on to the end of the text.
+    it "has no space inside a closing tag in #{File.basename(path)}" do
+      broken = values.select { |_key, value| value.match?(%r{</\s}) }
+      expect(broken.keys).to eq([])
+    end
   end
 end

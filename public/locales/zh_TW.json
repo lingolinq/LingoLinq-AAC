@@ -378,7 +378,7 @@
   "see_how": "看看人們如何使用 [[ see how people are using",
   "right_now": "現在 [[ right now",
   "for_families": "對於家庭 [[ For Families",
-  "try_app": "自己嘗試<span style ='font-weight：200;'> _ TR2A _ </ span> [[ Try <span style='font-weight: 200;'>%app_name_upper%</span> for yourself",
+  "try_app": "自己嘗試<span style ='font-weight：200;'> _ TR2A _ </span> [[ Try <span style='font-weight: 200;'>%app_name_upper%</span> for yourself",
   "sign_up_for_free": "準備看更多嗎？立即註冊以開始使用！ [[ Ready to see more? Sign up now to get started!",
   "allow_cookies": "將使用情況數據發送到%app_name%進行分析，錯誤跟踪和功能改進 [[ Send usage data to %app_name% for analytics, error tracking and feature improvements",
   "sign_up": "註冊 [[ Sign Up",
