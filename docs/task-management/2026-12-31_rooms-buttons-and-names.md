@@ -27,3 +27,22 @@ Reached only once the buttons work, so handled here:
 - `refresh` ran after a cancelled note too, which reloads every room on the list page.
 - `management_action` stays on the record after a save, so the next save of that room (a rename, a goal) sends the add
   or removal again. A removed person could be put back by someone else's open tab.
+
+## What was done
+- Both page templates pass `{{this.ctrlAction "..."}}` at all 11 places.
+- `models/unit.js`: `member_name` (for the question) and `save_member_change` (sends one add or removal, then clears it on
+  the record and in its saved copy, saved or refused). Both controllers use them.
+- The question names the person and the room and is tied to the dialog with `@describedBy`. No new translation keys
+  (`room_colon` and `remove_label_chip` exist).
+- Cards: `role="group"` named by an h3; Add Users, Delete Room, details and the report toggle carry the room's name;
+  `aria-expanded` on the toggles (Add Users on the room page too). A visually hidden "Rooms" h2 in the default layout.
+
+## Checks
+- `tests/integration/rooms-buttons-test.js`: 17 tests, all red before the fix, each for the reason it targets. 18 single
+  breakages (each reachable argument, both Cancel guards, the note guard, each part of the save, the description, the h2)
+  were each caught by the test written for them.
+- Not reachable by a click, so not covered: `@refresh` on the two supervisor tables (the note button is for communicators).
+- Header size, title position and click area measured the same before and after in 4 layouts at 1200px and 375px. The
+  h3 first cut the title's click area from 24px to 19px; `display: block` on the title restored it.
+- The ESLint gate reports 24 "new" findings in a worktree whose `node_modules` links to another checkout: `no-orphaned-action`
+  reads the `app/` next to the plugin's real folder. With this worktree's own plugin none of the 24 appear.
