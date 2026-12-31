@@ -27,6 +27,28 @@ LingoLinq.Unit = BaseModel.extend({
   communicator_count: computed('communicators', function() {
     return (this.get('communicators') || []).length;
   }),
+  member_name: function(user_type, user_id) {
+    var member = (this.get(user_type + 's') || []).find(function(user) { return user && user.id == user_id; });
+    return member && member.user_name;
+  },
+  /* Sends one add or removal with the room and then forgets it, saved or refused. Left on the record, the next save
+     of the room (a new name, a goal) would send it again. The push clears the saved copy too, which
+     rollbackAttributes (Cancel in Edit Room) goes back to. */
+  save_member_change: function(action) {
+    var _this = this;
+    var forget = function() {
+      _this.set('management_action', null);
+      _this.store.push({data: {id: _this.get('id'), type: 'unit', attributes: {management_action: null}}});
+    };
+    this.set('management_action', action);
+    return this.save().then(function(res) {
+      forget();
+      return res;
+    }, function(err) {
+      forget();
+      throw err;
+    });
+  },
   load_data: function(force) {
     if(!force && this.get('weekly_stats') && !this.get('weekly_stats.error')) {
       return;
