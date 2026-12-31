@@ -74,15 +74,25 @@ two problems above.
 ## Tests
 
 `tests/unit/services/app-state-speak-choice-test.js` and `tests/unit/routes/board-detail-speak-entry-test.js`, red before
-the fix. Each of nine breaks of the fix turned at least one test red. `app_state-test.js` `set_current_user`: the person is
+the fix. Each of twelve breaks of the fix turned at least one test red. `app_state-test.js` `set_current_user`: the person is
 now picked again before the second Speak Mode, and the test checks that leaving ended the first pick.
+
+## Code review round (adversary review of the fix, no Critical or High)
+
+- Fixed: a board that fails to load in the middle of a session ended the choice. It is kept while the mode is still
+  Speak Mode (`speak_page_change_done`).
+- Fixed: people following the session are told it ended before the choice is let go (after `sync.end_follows()`).
+- Fixed: "is this a board page" uses the shared `is_board_page` (`utils/board_view.js`), and the
+  `speak_opened_by_board_page` flag has its own test.
+- Left as is: two tabs open at once share the stored choice, as before.
 
 ## Browser check (production build of this branch, served to a test browser on dev, server saves blocked)
 
 | Steps | dev | fixed |
 |---|---|---|
 | Speak as, Exit Boards, own board or Speak | communicator | yourself |
-| Same in Basic view | communicator | yourself |
+| Model for, Exit Boards, own board | not run | yourself |
+| Speak as in Basic view, Exit Boards | communicator | yourself |
 | Speak as or Model for, premium pop-up left by its link, own board | communicator | yourself |
 | Same, page reloaded while the pop-up is up | communicator | yourself |
 | Speak as, their board fails to open, own board | not run | yourself |
@@ -91,3 +101,8 @@ now picked again before the second Speak Mode, and the test checks that leaving 
 | Own Modern board, switch to a communicator who uses Basic | normal mode | Speak Mode as them |
 | Speak as one communicator, then another | not run | the second one |
 | Reload in the middle of Speak as | not run | still the communicator |
+| A board fails to load in the middle of Speak as | not run | choice kept; it ends on going back to the home page |
+
+The browser runs changed a setting on the shared demo account: the app saves the whole user record right after sign-in,
+so an edit made only in the browser's copy of the user is stored. The view was put back. A check that edits the user in
+the browser must refuse user saves before sign-in, not after.
