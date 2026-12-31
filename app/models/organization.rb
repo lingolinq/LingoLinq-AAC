@@ -884,6 +884,9 @@ class Organization < ApplicationRecord
   end
   
   def reject_supervisor(user)
+    # Before the school link goes, and not queued: if a room fails, the staff member is still
+    # listed here and can leave again.
+    OrganizationUnit.remove_as_member(user.global_id, 'supervisor', global_id)
     # If subscription_id == free_auto_adjusted:#{self.global_id} then remove premium status
     if user.billing_state == :org_supporter && (user.settings['subscription'] || {})['subscription_id'] == "free_auto_adjusted:#{self.global_id}"
       user.update_subscription({

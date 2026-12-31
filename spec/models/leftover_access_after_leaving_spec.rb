@@ -77,6 +77,36 @@ describe 'access left behind when someone leaves a classroom or a school' do
       expect(goal_access(copy, manager)).to eq([])
     end
 
+    it 'closes a running copy at once, without waiting for the saved permission answer to expire' do
+      copy = copy_for(student)
+      # over a week old and ending within three months: leaving the room does not conclude it
+      UserGoal.where(id: copy.id).update_all(created_at: 2.weeks.ago, advance_at: 1.month.from_now, updated_at: 1.hour.ago)
+      expect(goal_access(copy, manager)).to eq(['view', 'comment', 'edit'])
+      family_leaves
+      expect(UserGoal.find(copy.id).active).to eq(true)
+      expect(goal_access(copy, manager)).to eq([])
+    end
+
+    it "does not let staff attach a student's own goal to the classroom" do
+      goal = UserGoal.process_new({'summary' => 'Own goal'}, {user: student, author: student})
+      goal.process({'summary' => 'Own goal', 'unit_id' => room.global_id}, {author: User.find(teacher.id)})
+      expect(UserGoal.find(goal.id).settings['organization_unit_id']).to eq(nil)
+      expect(UserGoal.find(goal.id).template).not_to eq(true)
+      family_leaves
+      expect(goal_access(goal, teacher)).to eq([])
+      expect(goal_access(goal, manager)).to eq([])
+    end
+
+    it "still lets another teacher edit the classroom's own goal" do
+      other_teacher = User.create!
+      school.add_supervisor(other_teacher.user_name, false)
+      fresh_room.add_supervisor(other_teacher.user_name, true)
+      run_jobs
+      root = UserGoal.find(@root.id)
+      expect(root.process({'summary' => 'Changed', 'unit_id' => room.global_id}, {author: User.find(other_teacher.id)})).to be_truthy
+      expect(UserGoal.find(@root.id).settings.slice('summary', 'organization_unit_id')).to eq({'summary' => 'Changed', 'organization_unit_id' => room.global_id})
+    end
+
     it "keeps the classroom's own goal and a remaining student's copy open" do
       family_leaves
       expect(goal_access(@root, manager)).to eq(['view', 'comment', 'edit'])
@@ -136,6 +166,31 @@ describe 'access left behind when someone leaves a classroom or a school' do
       expect(may?(teacher, 'edit')).to eq(false)
     end
 
+    def forget_edit_record
+      link = UserLink.generate(User.find(student.id), teacher, 'supervisor')
+      link.data = link.data.slice('type', 'state', 'origin')
+      link.save!
+    end
+
+    it 'ends on a link classrooms alone made before the edit record existed' do
+      enroll
+      forget_edit_record
+      enroll(teacher_edits: false, classroom: OrganizationUnit.create!(organization: school))
+      fresh_room.remove_communicator(student.user_name)
+      run_jobs
+      expect(may?(teacher, 'supervise')).to eq(true)
+      expect(may?(teacher, 'edit')).to eq(false)
+    end
+
+    it 'ends on such a link after the family added the supporter as view-only' do
+      enroll
+      forget_edit_record
+      family_adds('read_only')
+      family_leaves
+      expect(may?(teacher, 'supervise')).to eq(true)
+      expect(may?(teacher, 'edit')).to eq(false)
+    end
+
     it 'stays while another classroom still gives it' do
       family_adds('read_only')
       enroll
@@ -163,9 +218,7 @@ describe 'access left behind when someone leaves a classroom or a school' do
     it 'stays on an older link that does not record who gave it' do
       family_adds('read_only')
       enroll
-      link = UserLink.generate(User.find(student.id), teacher, 'supervisor')
-      link.data = link.data.slice('type', 'state', 'origin')
-      link.save!
+      forget_edit_record
       family_leaves
       expect(may?(teacher, 'edit')).to eq(true)
     end
@@ -184,6 +237,17 @@ describe 'access left behind when someone leaves a classroom or a school' do
       staff_leaves(before_jobs: -> { at_once = fresh_room.supervisor?(User.find(teacher.id)) })
       expect(at_once).to eq(false)
       expect(fresh_room.allows?(User.find(teacher.id), 'view')).to eq(false)
+      expect(may?(teacher, 'supervise')).to eq(false)
+    end
+
+    it 'can leave again when taking them out of a classroom fails' do
+      enroll
+      allow_any_instance_of(OrganizationUnit).to receive(:remove_supervisor).and_raise('room failure')
+      User.find(teacher.id).process({'supervisor_key' => "remove_supervision-#{school.global_id}"}, {'updater' => User.find(teacher.id)})
+      expect(Organization.find(school.id).supervisor?(User.find(teacher.id))).to eq(true)
+      allow_any_instance_of(OrganizationUnit).to receive(:remove_supervisor).and_call_original
+      staff_leaves
+      expect(Organization.find(school.id).supervisor?(User.find(teacher.id))).to eq(false)
       expect(may?(teacher, 'supervise')).to eq(false)
     end
 
