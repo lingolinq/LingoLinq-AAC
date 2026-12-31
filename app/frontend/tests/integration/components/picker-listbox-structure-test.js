@@ -10,6 +10,7 @@ import * as QUnit from 'qunit';
  * checks the same rules on the DOM:
  *   - no interactive element inside a listbox unless it is, or is inside, an option;
  *   - every child of a listbox (looking through role="presentation"/"none") is an option or a group;
+ *   - a test that expects a listbox finds one (so a list that never renders cannot pass with nothing to check);
  *   - a listbox has at least one option, and a name: its aria-label, or what its aria-labelledby points at (the
  *     trigger, which a `<label for>` names; #1707 / #1709 chose that mechanism).
  * When a search empties the list there is no listbox at all: the popup shows the message, and a polite status region
@@ -42,6 +43,7 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
   function problems() {
     var out = [];
     var boxes = Array.from(document.querySelectorAll('[role="listbox"]'));
+    if (!boxes.length) { out.push('no listbox'); }
     boxes.forEach(function(box) {
       box.querySelectorAll(INTERACTIVE).forEach(function(el) {
         if (el.getAttribute('role') !== 'option' && !el.closest('[role="option"]')) { out.push('interactive ' + el.tagName.toLowerCase() + '.' + el.className); }
@@ -185,6 +187,17 @@ QUnit.module('Integration | Component | picker listbox structure', function(hook
     await click('.modern-select__trigger');
     assert.deepEqual(problems(), []);
     assert.strictEqual(document.querySelectorAll('.modern-select [role="listbox"] .modern-select__group-label[role="option"]').length, 2);
+  });
+
+  QUnit.test('ModernSelect: clearing a search that found nothing brings the listbox back and silences the status', async function(assert) {
+    this.set('content', CONTENT);
+    await render(hbs`<ModernSelect @selectId="ms_clear" @ariaLabel="Organization" @content={{this.content}} @selection="en" @searchable={{true}} @searchPlaceholder="Search" />`);
+    await click('.modern-select__trigger');
+    await fillIn('.modern-select__search-input', 'zzzz');
+    assert.strictEqual(document.querySelectorAll('.modern-select [role="listbox"]').length, 0, 'no listbox while nothing matches');
+    await fillIn('.modern-select__search-input', '');
+    assert.deepEqual(problems(), [], 'clearing the search brings the listbox back');
+    assert.strictEqual(status_text('.modern-select'), '', 'and empties the status region');
   });
 
   QUnit.test('ModernSelect: a search that finds nothing shows the message, no listbox, and says it', async function(assert) {

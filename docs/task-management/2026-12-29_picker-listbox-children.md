@@ -213,3 +213,11 @@ no live region for an emptied search.
   develop; measuring from the search row hides nothing (input-to-button is 21px on develop and head, row-to-button
   12px; the 9px between is pinned by the searchable guard); no false greens; eslint clean, gate new=0. Not a finding:
   nothing pins that the grid drops the blank row (`bound-select.js:119`, unchanged), out of scope.
+- Traci approved (2026-12-30) changing `problems()`, after an adversarial review of the proposal (apply as proposed:
+  all 7 calls run with a listbox on screen; 14/14 normal and timingStrict with the line). Added one line (report
+  "no listbox" when none is found) and a header bullet. The review found the same vacuous gap on ModernSelect (its
+  no-match test never clears the search): covered by a NEW test, "ModernSelect: clearing a search that found nothing
+  brings the listbox back and silences the status", not by editing the existing one.
+- Structure 15/15 (normal and timingStrict), layout 7/7, `controls have names` 34/34. Mutants: a searchable
+  BoundSelect whose listbox never renders fails 2 (one of them, the no-match test, passed before the line); the same
+  for ModernSelect fails 2 (one of them the new test).
