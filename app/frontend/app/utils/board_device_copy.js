@@ -105,8 +105,8 @@ export function leave_unsaved_board(router, appState, persistence, board_cache, 
   var check = (home && home !== failed_key) ? device_has_board(persistence, board_cache, home) : RSVP.resolve(false);
   return check.then(function(saved) {
     var parts = saved ? home.split('/') : null;
-    // Your own board, so nobody else is spoken for there ("Speak as", services/app-state.js release_speak_choice).
-    if(saved && appState.release_speak_choice) { appState.release_speak_choice(); }
+    // Your own board, so nobody else is spoken for there ("Speak as", services/app-state.js).
+    if(saved && appState.speak_on_as_yourself) { appState.speak_on_as_yourself(); }
     var moving = saved ? router.replaceWith(board_view_route(user), parts[0], parts.slice(1).join('/')) : router.replaceWith('offline_boards');
     // After arriving: on a cold start messages are not ready yet, and a message must never stop the move.
     RSVP.resolve(moving).then(function() {

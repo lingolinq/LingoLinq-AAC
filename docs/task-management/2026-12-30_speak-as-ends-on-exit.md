@@ -96,6 +96,20 @@ PR review round (red team on #1720, no Critical or High; each finding checked in
   that is not a board.
 - Open question: Back to the caseload ends the choice, and Forward then opens the communicator's board as yourself.
 
+Second review round (a separate reviewer on `b632e3d35` only, no Critical or High; findings 1 and 2 confirmed in the code,
+both introduced by that commit):
+
+- Fixed (Medium): being sent to your own saved board cleared `modeling_for_self` even when nobody was picked.
+- Fixed (Medium): `root_board_state` still held the communicator's home, so Home opened their board as the supporter. The
+  error page's Home button had the same gap.
+- Fixed (Low): Home pressed right after a reload, while the person is still loading, missed the stored choice.
+- All three go through `speak_on_as_yourself` (`services/app-state.js`): nothing happens when nobody is picked; otherwise
+  the choice is let go and Home points at your own home board. Five test cases were red before it. Not clicked in a browser.
+- Not fixed (Medium): a connection drop mid-session lands on the supporter's own board even when the communicator's home
+  board is on the device.
+- Not fixed (Low): "Go to Home Board" can do nothing, e.g. when its target is the board that just failed.
+- Not fixed (Low): no test for `go_home` with a live `currentBoardState`, or for a picked person with no home board.
+
 ## Browser check (production build of this branch, served to a test browser on dev, server saves blocked)
 
 | Steps | dev | fixed |

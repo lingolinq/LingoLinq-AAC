@@ -59,6 +59,8 @@ module('Unit | Service | app-state whom Speak Mode is for', function(hooks) {
     this.svc.set('currentBoardState', null);
     this.stashes.persist('speak_mode_user_id', null);
     this.stashes.persist('referenced_speak_mode_user_id', null);
+    this.stashes.persist('root_board_state', null);
+    this.stashes.persist('temporary_root_board_state', null);
     this.stashes.set('current_mode', this.savedMode);
     restoreStubs();
   });
@@ -204,21 +206,57 @@ module('Unit | Service | app-state whom Speak Mode is for', function(hooks) {
         this.choose(as);
         this.stashes.set('current_mode', 'speak');
         this.svc.set('currentBoardState', null);
+        this.stashes.persist('root_board_state', { id: '1_9', key: 'aiden/home' }); // toggle_mode, when they were picked
         var controller = this.owner.lookup('controller:user/board-detail');
         stub(controller.get('router'), 'transitionTo', function(route, user_name, boardname) { moved.push([user_name, boardname]); });
         controller.setProperties({ user: this.kiddo, boardname: '', model: { error: true, boardname: row[1] } });
         controller.send('go_home');
         assert.deepEqual(moved, [row[2]]);
         assert.deepEqual(this.held(), this[held]);
+        assert.strictEqual(this.stashes.get('root_board_state.key'), row[2].join('/'), 'where Home goes from now on');
       });
     });
   });
 
-  test('sent to your own board because theirs is not on this device: as yourself', async function(assert) {
-    var raw = { id: '1_8', key: 'sarah/home', buttons: [] };
-    this.slp.set('preferences', { home_board: { id: '1_8', key: 'sarah/home' } });
+  test('Go to Home Board while the person is still loading after a reload: as yourself', async function(assert) {
+    var loading = RSVP.defer();
+    stub(LingoLinq.store, 'findRecord', function() { return loading.promise; });
     this.choose();
-    await leave_unsaved_board({ replaceWith: function() { } }, this.svc, { find: function() { return RSVP.resolve(raw); } }, { peek: function() { return raw; } }, 'aiden/home');
+    this.svc.set('speakModeUser', null);
+    this.svc.set('referenced_speak_mode_user', null);
+    this.stashes.set('current_mode', 'speak');
+    this.svc.restore_speak_choice();
+    assert.strictEqual(this.svc.home_from_failed_board('aiden/home'), null);
+    loading.resolve(this.kiddo);
+    await settled();
     assert.deepEqual(this.held(), this.nobody);
+  });
+
+  function sent_home(t) {
+    var raw = { id: '1_8', key: 'sarah/home', buttons: [] }, moved = [];
+    t.slp.set('preferences', { home_board: { id: '1_8', key: 'sarah/home' } });
+    return leave_unsaved_board({ replaceWith: function(route, user_name, boardname) { moved.push([user_name, boardname]); } }, t.svc,
+      { find: function() { return RSVP.resolve(raw); } }, { peek: function() { return raw; } }, 'aiden/home').then(function() { return moved; });
+  }
+
+  test('sent to your own board because theirs is not on this device: as yourself', async function(assert) {
+    this.speak();
+    this.stashes.persist('root_board_state', { id: '1_9', key: 'aiden/home' });
+    this.stashes.persist('temporary_root_board_state', { id: '1_7', key: 'aiden/food' });
+    assert.deepEqual(await sent_home(this), [['sarah', 'home']]);
+    assert.deepEqual(this.held(), this.nobody);
+    assert.strictEqual(this.stashes.get('root_board_state.key'), 'sarah/home', 'Home does not open their board as you');
+    assert.notOk(this.stashes.get('temporary_root_board_state'));
+  });
+
+  test('sent to your own board with nobody picked: modeling for yourself goes on', async function(assert) {
+    this.stashes.set('current_mode', 'speak');
+    this.svc.set('currentBoardState', { id: '1_7', key: 'sarah/food' });
+    this.svc.set('modeling_for_self', true);
+    this.stashes.persist('root_board_state', { id: '1_6', key: 'sarah/school' });
+    await sent_home(this);
+    assert.true(this.svc.get('modeling_for_self'));
+    assert.strictEqual(this.stashes.get('root_board_state.key'), 'sarah/school');
+    this.svc.set('modeling_for_self', null);
   });
 });

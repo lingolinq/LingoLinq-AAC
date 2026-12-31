@@ -5538,12 +5538,23 @@ export default Service.extend({
   // board of the person picked, so their session goes on. When that is the board that failed, or they have none, the
   // choice ends: Home then opens your own board, which must not speak or log as them.
   home_from_failed_board: function(failed_key) {
+    if(this.get('currentBoardState')) { return null; }
     var user = this.get('speakModeUser') || this.get('referenced_speak_mode_user');
-    if(this.get('currentBoardState') || !user) { return null; }
-    var home = user.get('preferences.home_board');
+    var home = user && user.get('preferences.home_board');
     if(home && home.key && home.key !== failed_key) { return home; }
-    this.release_speak_choice();
+    this.speak_on_as_yourself();
     return null;
+  },
+  // Speak Mode stays on but moves to your own home board. Whoever was picked is let go, and Home (root_board_state, stored
+  // when they were picked: toggle_mode) stops opening their board. With nobody picked nothing changes, `modeling_for_self`
+  // included. The stored ids count too: after a reload the person may still be loading (restore_speak_choice).
+  speak_on_as_yourself: function() {
+    var picked = this.get('speakModeUser') || this.get('referenced_speak_mode_user') ||
+      this.stashes.get('speak_mode_user_id') || this.stashes.get('referenced_speak_mode_user_id');
+    if(!picked) { return; }
+    this.release_speak_choice();
+    this.stashes.persist('root_board_state', this.get('sessionUser.preferences.home_board') || null);
+    this.stashes.persist('temporary_root_board_state', null);
   },
   // At start: a reload in the middle of a session goes on with it. A choice saved with neither Speak Mode nor the
   // editor on never became a session, so it is dropped, as is one that ended while the person was loading.
