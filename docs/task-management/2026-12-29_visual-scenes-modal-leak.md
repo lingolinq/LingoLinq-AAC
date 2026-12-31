@@ -19,7 +19,7 @@ should exist`). Passes alone. Reproduces with `--filter "Integration"` (442 test
 - The field survey shows the whole life of that value in the run:
   `null -> "modals/big-button"` in "big-button nested open: utils/modal (the path share_via uses)
   reaches the service", and no change after that until the Visual Scenes test.
-- tests/integration/big-button-nested-open-test.js (at 652fbf29c; #1686 later added an `afterEach`) cleared utils/modal state in `beforeEach` only;
+- tests/integration/big-button-nested-open-test.js (at 652fbf29c; #1686 later added a `beforeEach` that saves state and an `afterEach` that restores it) cleared utils/modal state in `beforeEach` only;
   its last three tests open dialogs through utils/modal (the first three call the service directly)
   and never close them, so the last one stays flagged for
   the next module. The Visual Scenes module has no reset of its own, so it is where it shows.
@@ -114,7 +114,7 @@ re-checked by hand.
 - **Low, CONFIRMED: big-button comment overstates.** Only tests 4 to 6 open through utils/modal; 1 to 3
   call the service directly. The 442 vs 441 gap is 1 `todo` (`# todo 1`), not unexplained.
 - **Low, PLAUSIBLE, not occurring: reset fields omit `highlight_controller`, `component`, `route`.** The
-  full-order survey shows no test leaving `highlight_controller` set; recorded, not fixed.
+  full-order survey shows no test leaving `highlight_controller` set; recorded, not fixed. (The `route` part of this finding was wrong; see the round-2 row on route below.)
 - **Low, CONFIRMED harmless: the module afterEach puts back whatever the module found**, including an
   earlier module's leak; never worse than the module not running.
 - **Outside this branch, PLAUSIBLE, product: SPA sign-out may leave a dialog flagged.**
@@ -142,7 +142,7 @@ Each finding and its proposed fix re-checked; changed only for real, reachable e
 | Self-test fails under `leakcheck=off` | Real, reachable false failure in a documented local mode, in this change's own new test | rare (local diagnostics only) | none after fix | fixed: order checks apply only when the leak check registered its hooks |
 | Wrong mechanism / overstated comment / unexplained count | Real (Rule 0.10: false claims in durable artifacts) | n/a | n/a | fixed in this log, `modal-leftovers.js` and the big-button comment |
 | Lessons appended to `learnings-archive/2026-12.md` | Real: breaks the one-file-per-lesson rule in `learnings-archive/README.md` (already at this base) and conflicts on merge | certain | n/a | moved to three files under `learnings-archive/2026-12/` |
-| Reset omits `highlight_controller`, `component`, `route` | `highlight_controller`/`component`: not occurring (full-order survey). `route`: corrected in round 2, it DOES change in most tests (the jasmine root hook calls `modal.setup` per test, ember_helper.js:711; the survey logged 614 and 1913 `modal.route` changes in the two shards), but clearing it would change `_getService()` and the legacy-path behaviour for later tests, so it stays out of a dialog-state reset | n/a | n/a | considered, not changed |
+| Reset omits `highlight_controller`, `component`, `route` | `highlight_controller`/`component`: not occurring (full-order survey). `route`: corrected in round 2, it DOES change in hundreds of tests (the jasmine root hook calls `modal.setup` for each jasmine-style test outside the modal modules, ember_helper.js:711; the survey logged route changes in 614 of 2350 and roughly 1,900 of 4195 tests in the two shards, a quarter and under half), but clearing it would change `_getService()` and the legacy-path behaviour for later tests, so it stays out of a dialog-state reset | n/a | n/a | considered, not changed |
 | SPA sign-out leaves a dialog flagged | REFUTED by reproduction (below) | none | n/a | none needed |
 
 ## Sign-out with a dialog open: reproduced, refuted (2026-12-29)
@@ -233,3 +233,11 @@ completed with no findings. Five claim corrections, all checked and applied:
 4. "Harmless every time" narrowed to state left at a test's end or between tests; "would fail the next
    module" narrowed to a later test that checks `is_open()` or opens through utils/modal.
 5. Present-tense big-button description (above) and the lesson's "its tests open dialogs" corrected.
+
+## Adversary round 3 on the corrections (2026-12-30)
+
+Canonical adversary pass, `REVIEWED=PR lingolinq/LingoLinq-AAC#1698 at d8c4a28bc2ef44377bf11af2025d35effe0e4590`:
+ship, 0 Critical/High/Medium/Low. All five round-2 corrections verified true at HEAD. Claim nits fixed here: route
+changes in hundreds of tests, not most; the round-1 `route` line now points to its correction; the #1686 note names
+both hooks. Not changed: the `leakcheck=off` self-test logs (vs-self2.log, vs-self3.log, 2/2) do not record their
+query string, so the log records the result but cannot prove the mode from the file alone.
