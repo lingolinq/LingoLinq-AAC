@@ -1,0 +1,39 @@
+{{!-- @uncloseable has to be the string "true": utils/modal.js is_closeable reads the attribute, and a boolean writes it empty. --}}
+<ModalDialog @action={{this.ctrlAction "close"}} @uncloseable={{if this.status.deleting "true"}}>
+  <div class="modal-header md-modal-header">
+    <button type="button" class="la-modal-close" {{on "click" (this.ctrlAction "close")}} aria-label={{t "Close" key="close"}}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <h3 class="md-modal-title">{{t "Remove this Sound" key="delete_this_sound"}}</h3>
+  </div>
+  <div class="modal-body md-modal-body">
+    <p class="md-modal-message">
+      {{t "Are you sure you want to delete this recording? Any buttons using it will no longer work." key="confirm_delete_recording"}}
+    </p>
+    <p class="md-modal-message">
+      <strong>{{this.model.sound.name}}</strong> {{t "created" key="created_lower"}} {{date this.model.sound.created "short_day"}}
+    </p>
+    <p class="md-modal-hint">
+      {{#if this.model.sound.transcription}}
+        {{this.model.sound.transcription}}
+      {{else}}
+        {{t "no transcription" key="no_transcription"}}
+      {{/if}}
+    </p>
+    {{#if this.status.offline}}
+      <p class="md-modal-status md-modal-status--error" role="alert">{{t "This needs an Internet connection. Connect and try again." key="recording_change_offline"}}</p>
+    {{else if this.status.error}}
+      <p class="md-modal-status md-modal-status--error" role="alert">{{t "There was an error trying to delete the recording" key="error_deleting_sound"}}</p>
+    {{/if}}
+  </div>
+  <div class="modal-footer md-modal-footer">
+    <button type="button" class="btn md-modal-btn md-modal-btn--danger" {{on "click" (this.ctrlAction "delete_sound")}} disabled={{this.status.deleting}}>
+      {{#if this.status.deleting}}
+        {{t "Deleting Recording" key="deleting_sound"}}
+      {{else}}
+        {{t "Delete Recording" key="delete_sound"}}
+      {{/if}}
+    </button>
+    <button type="button" class="btn md-modal-btn md-modal-btn--cancel" {{on "click" (this.ctrlAction "close")}} disabled={{this.status.deleting}}>{{t "Cancel" key="cancel"}}</button>
+  </div>
+</ModalDialog>

@@ -417,7 +417,6 @@ app/controllers/demo/speak.js|ember/no-runloop|107|7|2|513c0395fe72
 app/controllers/demo/speak.js|ember/no-runloop|254|17|2|513c0395fe72
 app/controllers/demo/speak.js|ember/no-runloop|257|38|2|5addc2170315
 app/controllers/download-board.js|ember/require-computed-property-dependencies|107|19|1|856fe6c29010
-app/controllers/edit-sound.js|lingolinq/no-orphaned-action|39|5|1|ed88fd1ba175
 app/controllers/enable-logging.js|lingolinq/no-orphaned-action|90|5|1|c6eeef9eb804
 app/controllers/gift_purchase.js|ember/no-runloop|26|5|2|5addc2170315
 app/controllers/gift_purchase.js|ember/no-runloop|36|9|2|5addc2170315

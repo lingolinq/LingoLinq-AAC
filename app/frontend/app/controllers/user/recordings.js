@@ -21,11 +21,24 @@ export default Controller.extend({
     var load = {};
     _this.latest_load = load;
     var show = function(recordings) {
-      if(_this.latest_load === load) { _this.set('recordings', recordings); }
+      if(_this.latest_load !== load) { return; }
+      // A page of the list can arrive after one of its recordings was deleted.
+      if(Array.isArray(recordings)) { recordings = recordings.filter(function(r) { return !r.isDeleted; }); }
+      _this.set('recordings', recordings);
     };
     show({loading: true});
     Utils.all_pages('sound', {user_id: this.get('model.id')}, show).then(show, function(err) {
       show({error: true});
+    });
+  },
+  remove_recording: function(sound) {
+    var recordings = this.get('recordings');
+    if(!Array.isArray(recordings)) { return; }
+    this.set('recordings', recordings.filter(function(r) { return r !== sound; }));
+    // The button that opened the dialog goes with its row, so the keyboard focus would be lost.
+    window.requestAnimationFrame(function() {
+      var title = document.querySelector('.md-recordings__title');
+      if(title && (!document.activeElement || document.activeElement === document.body)) { title.focus({preventScroll: true}); }
     });
   },
   filtered_recordings: computed('recordings', 'search_string', function() {
@@ -68,20 +81,14 @@ export default Controller.extend({
       contentGrabbers.soundGrabber.play_audio(sound);
     },
     edit_sound: function(sound) {
-      var _this = this;
-      modal.open('edit-sound', {sound: sound}).then(function(res) {
-        if(res && res.updated) {
-          _this.load_recordings();
-        }
-      });
+      // Nothing to load again: the row shows this same recording. Cancel rejects.
+      modal.open('edit-sound', {sound: sound}).then(null, function() { });
     },
     delete_sound: function(sound) {
       var _this = this;
       modal.open('confirm-delete-sound', {sound: sound}).then(function(res) {
-        if(res && res.deleted) {
-          _this.load_recordings();
-        }
-      });
+        if(res && res.deleted) { _this.remove_recording(sound); }
+      }, function() { });
     },
     record_sound: function() {
       var _this = this;
