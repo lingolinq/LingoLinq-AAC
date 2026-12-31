@@ -52,7 +52,7 @@ import { htmlSafe } from '@ember/template';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import sync from '../utils/sync';
-import config from '../config/environment';
+import config from '../config/environment'; import { is_board_page } from '../utils/board_view';
 
 // tracks:
 // current mode (edit mode, speak mode, default)
@@ -3304,13 +3304,13 @@ export default Service.extend({
           this.set('followers', null);
           this.set('focus_words', null);
           this.set('sync_utterance', null);
-          // Whom Speak Mode was for ends with it. Not when the editor is closing back to a board: that passes
-          // through normal mode on the way to the same session (global_transition's toggle_edit_mode, then
-          // routes/user/board-detail/edit.js resetController turns Speak Mode back on).
-          if(!this._closing_editor) { this.release_speak_choice(); }
 
           sync.end_follows();
           sync.current_pairing = null;
+          // Whom Speak Mode was for ends with it (after end_follows, which tells that person's followers). Not when the editor is
+          // closing back to a board: it passes through normal mode, then board-detail/edit.js turns Speak Mode back on. Not when
+          // only the board is gone (one that failed to load): Back returns to the same session.
+          if(!this._closing_editor && this.stashes.get('current_mode') !== 'speak') { this.release_speak_choice(); }
           this.stashes.persist('temporary_root_board_state', null);
           this.stashes.persist('sticky_board', false);
           this.stashes.persist('all_buttons_enabled', null);
@@ -5643,6 +5643,3 @@ function visible_sidebar_boards(entries, flags) {
   return entries.filter(entry => !entry.sidebar_button_type ||
     (flags?.sidebar_buttons && (entry.sidebar_button_type !== 'scene' || flags.visual_scenes)));
 }
-
-// The board pages of both views (and the plain `board` route Basic goes through), the editor included.
-function is_board_page(route) { return /^(board|user\.board-(detail|alt))(\.|$)/.test(route || ''); }

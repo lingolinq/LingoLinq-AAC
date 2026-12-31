@@ -6,6 +6,7 @@ import { setupTest } from '../../helpers';
 import { utteranceRefreshPending, waitForUtteranceRefresh } from '../../helpers/utterance-refresh';
 import LingoLinq from 'frontend/app';
 import modal from 'frontend/utils/modal';
+import sync from 'frontend/utils/sync';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 
 /* "Speak as" and "Model for" last as long as the Speak Mode they were picked for. A choice that outlives it makes the
@@ -86,6 +87,25 @@ module('Unit | Service | app-state whom Speak Mode is for', function(hooks) {
       await settled();
       assert.deepEqual(this.held(), as == 'model' ? this.modeling_for : this.speaking_as);
     });
+  });
+
+  test('a board that fails to load in the middle of a session does not end it', function(assert) {
+    this.speak();
+    this.svc.set('currentBoardState', null); // routes/application.js error action
+    assert.deepEqual(this.held(), this.speaking_as);
+    this.svc.set('currentBoardState', { id: '1_9', key: 'aiden/home' }); // Back
+    assert.strictEqual(this.svc.get('currentUser.id'), '1_2', 'still speaking as the communicator');
+  });
+
+  test('leaving ends the follows of the person spoken for, not your own', function(assert) {
+    var svc = this.svc, rooms = [];
+    stub(sync, 'end_follows', function() { rooms.push(svc.get('referenced_user.id') || svc.get('currentUser.id')); });
+    this.speak();
+    var before = svc.get('referenced_user.id');
+    svc.toggle_mode('speak');
+    assert.strictEqual(before, '1_2');
+    assert.ok(rooms.length > 0);
+    assert.strictEqual(rooms[0], '1_2', 'their followers are told first');
   });
 
   test('leaving the board editor for another page ends the session', async function(assert) {

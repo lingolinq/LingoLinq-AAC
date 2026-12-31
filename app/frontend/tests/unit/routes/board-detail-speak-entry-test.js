@@ -20,9 +20,9 @@ module('Unit | Route | user/board-detail leaves a chosen Speak Mode on', functio
     this.savedMode = this.stashes.get('current_mode');
     ['flash', 'warning', 'notice', 'error', 'success', 'close'].forEach(function(kind) { stub(modal, kind, function() { }); });
     stub(this.svc, 'transitionToBoardForCurrentUiStyle', function() { });
-    this.controller.set('_was_not_speak_mode', true); // the page turned Speak Mode on
-    this.svc.set('speak_opened_by_board_page', true);
-    this.stashes.set('current_mode', 'speak');
+    this.svc.set('speak_opened_by_board_page', false); // an earlier Speak Mode was asked for
+    this.stashes.set('current_mode', 'default');
+    this.route._turn_speak_mode_on(this.controller);
     this.svc.set('currentBoardState', { id: '1_8', key: 'sarah/home' });
     this.leave = function(name) { this.route.resetController(this.controller, true, { to: { name: name }, targetName: name }); };
   });
