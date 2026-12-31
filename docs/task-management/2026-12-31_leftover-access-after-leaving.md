@@ -30,7 +30,8 @@ access that should have ended. The 6 that pass are access that must stay.
 (`settings['uneditable']`) also needs `unit.communicator?(self.user)`. The classroom's own goal is unchanged.
 - Rejected: clearing the classroom id in `retire_goal_for`. It runs in a queued job, only for the room's current
   goal, so copies of earlier goals and students who already left would stay open. It also loses the goal's history.
-- Known limit: a permission answer is cached for up to 30 minutes per goal and viewer, as for every record.
+- A permission answer is cached for up to 30 minutes per goal and viewer, keyed on the goal's `updated_at`, and leaving
+  does not touch a goal that keeps running. `remove_communicator` now touches the student's goals, so access ends at once.
 
 **2. Edit: record whether the edit permission was given directly.** New key `data['direct_edit']` on the link
 (outside `state`, like `origin`): `true`, `false`, or absent for unknown.
@@ -59,3 +60,32 @@ places; stop recording `false`; ignore the remaining rooms; drop the `reject_sup
   will not. Only what a classroom gave is taken back.
 - `reject_supervisor` also handles declining an invitation. `add_supervisor` accepts invited staff into a room
   (`Organization#supervisor?` does not check `pending`), so declining takes them out too.
+
+
+## Proposal review (2026-12-30) and what was built
+
+An adversary review of the proposal found no Critical or High and asked for changes. Each finding was checked in the code.
+
+| Finding | Outcome |
+|---|---|
+| Room-made links from before `direct_edit` existed kept the room's edit | Fixed: absent plus `origin: 'room'` is treated as room-only |
+| `supervising_spec.rb:287` uses rooms with no row and expects edit to stay | Spec unchanged: a listed room whose row is gone still counts, and its own cleanup decides |
+| Staff could put a classroom id on a student's own goal through the API | Fixed: a goal is added to a room only by its owner; saving a goal already in the room is unchanged |
+| A failure halfway through leaving the school left the classrooms with no way to retry | Fixed: the classrooms go first, then the school link (this replaces "after the commit" in proposal 3) |
+| Saved permission answers outlived the student's leaving | Fixed, see proposal 1 |
+| `direct_edit` says "not a room", not "the family": a school start code that lists supervisors (`organization.rb`, `parse_activation_code`) makes a direct link, and staff with classroom edit can add themselves directly (`users_controller.rb#update`) | Already there before this change. Question for Scot, with the consent-approval one |
+| Staff who left before this ships are still in their classrooms | Needs a production count, then a decision |
+| A template goal's text can be copied by id (`user_goal.rb`, `template_id`) with no access check | Follow-up issue draft, in the PR |
+| The request's own later save could restore an old board list if the queued jobs finish first | Not changed: needs very unlikely timing |
+
+As built, `direct_edit` is `true` only from a direct edit grant. The proposal's other way to `true` (a direct link that
+already had edit when a room was added) stays absent, which keeps edit just the same.
+
+## Verification (2026-12-30)
+
+- New spec: 20 examples, 13 failing before the fix, all passing after it.
+- Related specs (every spec file that touches classrooms, supervision, goals or school links): 5,329 examples pass.
+  Nine page-rendering examples first failed in the test copy because `vendor.js` had not been generated; they pass after
+  `rake extras:assert_js`.
+- 13 mutations, each fails a test. One (room-made link with no record) first survived because joining the second
+  classroom filled in the record; the test now removes the record after both classrooms are joined.

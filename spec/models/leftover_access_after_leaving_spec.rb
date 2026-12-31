@@ -174,8 +174,8 @@ describe 'access left behind when someone leaves a classroom or a school' do
 
     it 'ends on a link classrooms alone made before the edit record existed' do
       enroll
-      forget_edit_record
       enroll(teacher_edits: false, classroom: OrganizationUnit.create!(organization: school))
+      forget_edit_record
       fresh_room.remove_communicator(student.user_name)
       run_jobs
       expect(may?(teacher, 'supervise')).to eq(true)
