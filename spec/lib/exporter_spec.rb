@@ -856,9 +856,56 @@ describe Exporter do
       u = User.create
       d = Device.create(user: u)
       expect(Exporter).to receive(:process_obl).with('asdf', u, u, d).and_return([u, d])
-      expect(SafeHttp).to receive(:get).with('http://www.example.com/file.obl', timeout: 10).and_return(OpenStruct.new(body: 'asdf'))
+      expect(SafeHttp).to receive(:get).with('http://www.example.com/file.obl', timeout: 10).and_return(OpenStruct.new(body: 'asdf', success?: true, code: 200))
       res = Exporter.process_log('http://www.example.com/file.obl', 'obl', u.global_id, u.global_id, d.global_id)
       expect(res).to eq([u.global_id, d.global_id])
+    end
+
+    it "should sign an uploads-bucket URL before retrieving it" do
+      u = User.create
+      d = Device.create(user: u)
+      raw = "https://lingolinq-test-uploads.s3.amazonaws.com/imports/logs/#{u.global_id}/upload-abc.txt"
+      signed = "#{raw}?X-Amz-Signature=test"
+      # The shape LingoLinq.Log.generate_obf builds for Manual Log Session (app/frontend/app/models/log.js)
+      obl = {
+        format: 'open-board-log-0.1', source: 'user-entry', locale: 'en',
+        sessions: [{
+          id: 'session1', type: 'log',
+          started: '2026-12-30T10:00:00.000Z', ended: '2026-12-30T10:00:10.000Z',
+          events: [
+            {id: 'e1', type: 'button', label: 'café', spoken: true, timestamp: '2026-12-30T10:00:00.000Z'},
+            {id: 'e2', type: 'button', label: 'it’s', spoken: true, timestamp: '2026-12-30T10:00:05.000Z'}
+          ]
+        }]
+      }.to_json
+      expect(Uploader).to receive(:signed_internal_url).with(raw).and_return(signed)
+      expect(SafeHttp).to receive(:get).with(signed, timeout: 10).and_return(double('response', success?: true, code: 200, body: obl.b)) # raw bytes, as the HTTP client returns them
+      expect {
+        @res = Exporter.process_log(raw, 'unspecified', u.global_id, u.global_id, d.global_id)
+      }.to change(LogSession, :count).by(1)
+      log = LogSession.last
+      expect(@res).to eq([log.global_id])
+      expect(log.user_id).to eq(u.id)
+      labels = log.reload.data['events'].map{|e| e['button']['label'] }
+      expect(labels).to eq(['café', 'it’s'])
+      expect(labels.all?(&:valid_encoding?)).to eq(true)
+    end
+
+    ['unspecified', 'obl', 'lam'].each do |log_type|
+      it "should raise a download error and import nothing when retrieving a #{log_type} URL fails" do
+        u = User.create
+        d = Device.create(user: u)
+        raw = "https://lingolinq-test-uploads.s3.amazonaws.com/imports/logs/#{u.global_id}/upload-abc.txt"
+        expect(Uploader).to receive(:signed_internal_url).with(raw).and_return("#{raw}?X-Amz-Signature=test")
+        expect(SafeHttp).to receive(:get).and_return(double('response', success?: false, code: 403, body: '<Error><Code>AccessDenied</Code></Error>'))
+        expect(Exporter).not_to receive(:process_obl)
+        expect(Stats).not_to receive(:process_lam)
+        log_count = LogSession.count
+        stash_count = JobStash.count
+        expect { Exporter.process_log(raw, log_type, u.global_id, u.global_id, d.global_id) }.to raise_error(RuntimeError, 'failed to download log file (403)')
+        expect(LogSession.count).to eq(log_count)
+        expect(JobStash.count).to eq(stash_count)
+      end
     end
 
     it "should discern the type if possible" do
