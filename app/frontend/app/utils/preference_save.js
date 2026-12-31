@@ -54,7 +54,8 @@ export function replay_save_options(object, row) {
   var keys = object && object.preference_keys;
   var options = {};
   if (Array.isArray(keys)) { options.preference_keys = keys.slice(); }
-  if (row && row.persisted && object && object.supervisor_key) {
+  // the stamp marks the row as sent: one with a command, and one keyed 'self', which no answer overwrites
+  if (row && row.persisted && object && (object.supervisor_key || object.id === 'self')) {
     options.queued_supervisor_at = row.persisted;
   }
   return Object.keys(options).length ? { adapterOptions: options } : undefined;
@@ -62,15 +63,16 @@ export function replay_save_options(object, row) {
 
 // The server answered an online save. A command it carried is taken off the row it waited on first, then the
 // answer is stored: storing keeps any command still waiting (utils/queued_supervisor_command.js). The row can be
-// keyed 'self' while the server answers with the real account ID, so both are looked at.
+// keyed 'self' while the server answers with the real account ID, or left there by an earlier page, so both are
+// looked at. A 'self' row a sync sent without a command is marked as sent here too.
 export function store_updated_record(persistence, modelName, snapshot, response) {
   var options = snapshot.adapterOptions || {};
-  if (modelName !== 'user' || !options.supervisor_key) { return persistence.store(modelName, response); }
+  if (modelName !== 'user' || !(options.supervisor_key || options.queued_supervisor_at)) { return persistence.store(modelName, response); }
   var person = response.user || response;
   if (options.supervisor_reply && person.supervisor_key_refused) { options.supervisor_reply.refused = true; }
   // a choice made now, not one a sync is sending (replay_supervisor_commands passes supervisor_reply)
   var newest = !options.supervisor_reply && !person.supervisor_key_refused;
-  var ids = [snapshot.id, person.id].filter(function(id, idx, all) { return id && all.indexOf(id) === idx; });
+  var ids = [snapshot.id, person.id, 'self'].filter(function(id, idx, all) { return id && all.indexOf(id) === idx; });
   return RSVP.all(ids.map(function(id) {
     return settle_command(id, person, options.supervisor_key, options.queued_supervisor_at, newest);
   })).then(null, function() { }).then(function() { return persistence.store(modelName, response); });

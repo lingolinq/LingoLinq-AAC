@@ -150,8 +150,9 @@ function take_command_off(id, person, command, delivered_at, newest) {
     var at = commands.indexOf(command);
     if (at !== -1) { commands.splice(at, 1); }
     if (newest) { commands = commands.filter(function(older) { return !replaces(command, older, row); }); }
-    if (commands.length === waiting || !row.changed || !same_person(row, person)) { return; }
     var delivered = !!delivered_at && res.persisted === delivered_at;
+    if (!row || !row.changed || !same_person(row, person)) { return; }
+    if (commands.length === waiting && (waiting || !delivered)) { return; } // nothing taken off, nothing sent
     var nothing_else = Array.isArray(row.preference_keys) && row.preference_keys.length === 0;
     var raw = Object.assign({}, row);
     put_commands(raw, commands, row.supervisor_command_by);
@@ -166,10 +167,9 @@ function take_command_off(id, person, command, delivered_at, newest) {
 }
 
 // The account just accepted this school's invitation: leaving it, asked for while offline, must not be sent
-// after. The row can be keyed 'self', so both ids are looked at. A failed read does not undo the approval.
-export function approved_school(person_id, record_id, school_id) {
-  var ids = record_id && record_id !== person_id ? [person_id, record_id] : [person_id];
-  return RSVP.all(ids.map(function(id) {
+// after. The row can be keyed 'self', so both are looked at. A failed read does not undo the approval.
+export function approved_school(person_id, school_id) {
+  return RSVP.all([person_id, 'self'].map(function(id) {
     return settle_command(id, { id: person_id }, 'remove_supervisor-org-' + school_id);
   })).then(null, function() { });
 }

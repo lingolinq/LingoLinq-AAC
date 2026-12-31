@@ -98,6 +98,11 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
       for (let id of [ME, OTHER, 'self']) {
         await RSVP.resolve(this.storage.remove('user', id)).catch(() => {});
       }
+      // remove() looks a user up by name, so it cannot find the row keyed 'self': leave it with nothing to send
+      let rows = await RSVP.resolve(this.storage.find_all('user', ['self']));
+      if (rows.length) {
+        await this.storage.store('user', { id: 'self', key: 'cleared-self', changed: false, raw: { id: 'self', user_name: 'cleared-self' } });
+      }
     };
     this.online = function(value) {
       // do not signal a reconnect and start the log upload timer
@@ -109,6 +114,13 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
         id, type: 'user', attributes: { user_name: 'u' + id, name: 'Old name', preferences: { word_suggestions: false } }
       } });
     };
+    // the session record as a board copy leaves it (app-state refresh_session_user): its row is keyed 'self'
+    this.self_account = function() {
+      return LingoLinq.store.push({ data: {
+        id: 'self', type: 'user', attributes: { _actual_id: ME, user_name: 'u' + ME, name: 'Old name', preferences: { word_suggestions: false } }
+      } });
+    };
+    this.sent_with_names = function() { return this.puts.map(put => [put.body.supervisor_key || null, put.body.name]); };
     this.offline_command = async function(user, command) {
       this.online(false);
       user.set('supervisor_key', command);
@@ -118,6 +130,20 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
     this.online_command = async function(user, command) {
       user.set('supervisor_key', command);
       await user.save();
+    };
+    this.approve_school = async function(user) {
+      let ajax = user.persistence.ajax;
+      let success = modal.success;
+      modal.success = () => {};
+      user.persistence.ajax = function(url) {
+        return /respond_to_organization$/.test(url) ? RSVP.resolve({ success: true }) : ajax.apply(this, arguments);
+      };
+      try {
+        return await user.respondToOrganization(true);
+      } finally {
+        user.persistence.ajax = ajax;
+        modal.success = success;
+      }
     };
     this.waiting = async function() {
       return (await this.persistence.find_changed()).filter(item => item.store === 'user')
@@ -326,19 +352,7 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
     await this.offline_command(user, LEAVE_SCHOOL);
     await this.refresh(user);
     user.set('organizations', [{ id: '1_23', name: 'Example School', type: 'user', pending: true, invitation_id: 'i1' }]);
-    let ajax = user.persistence.ajax;
-    let success = modal.success;
-    modal.success = () => {};
-    user.persistence.ajax = function(url) {
-      return /respond_to_organization$/.test(url) ? RSVP.resolve({ success: true }) : ajax.apply(this, arguments);
-    };
-    let approved;
-    try {
-      approved = await user.respondToOrganization(true);
-    } finally {
-      user.persistence.ajax = ajax;
-      modal.success = success;
-    }
+    let approved = await this.approve_school(user);
     assert.ok(approved, 'the approval was saved');
     await this.persistence.sync_changed();
     assert.deepEqual(this.sent(), []);
@@ -412,5 +426,94 @@ module('Unit | Model | supervision change waiting to be sent', function(hooks) {
     }
     assert.ok(reached, 'the account save is the one that is stuck');
     assert.strictEqual(result, 'saved');
+  });
+
+  // Rows keyed 'self'. The server's answer is stored under the real id, so nothing else marks these as sent: each
+  // counts every request over several syncs.
+  test("an offline edit in a 'self' row is sent once, not on every sync", async function(assert) {
+    let user = this.self_account();
+    this.online(false);
+    user.set('name', 'New name');
+    await user.save();
+    this.online(true);
+    for (let i = 0; i < 3; i++) { await this.persistence.sync_changed(); }
+    assert.deepEqual(this.sent_with_names(), [[null, 'New name']]);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  test("a replaced choice in a 'self' row leaves its other edits to be sent once", async function(assert) {
+    let user = this.self_account();
+    user.set('name', 'New name');
+    await this.offline_command(user, REJECT);
+    await this.online_command(user, ACCEPT);
+    this.puts = [];
+    for (let i = 0; i < 3; i++) { await this.persistence.sync_changed(); }
+    assert.deepEqual(this.sent_with_names(), [[null, 'New name']]);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  test("a refused choice in a 'self' row leaves its other edits to be sent once", async function(assert) {
+    let user = this.self_account();
+    user.set('name', 'New name');
+    await this.offline_command(user, REJECT);
+    this.answer = body => body.supervisor_key ? 400 : null;
+    for (let i = 0; i < 4; i++) { await this.persistence.sync_changed(); }
+    assert.deepEqual(this.sent_with_names(), [[REJECT, 'New name'], [null, 'New name']]);
+    assert.strictEqual(this.errors.length, 1);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  test("a choice waiting in a 'self' row is replaced by one made from the real-id record", async function(assert) {
+    await this.offline_command(this.self_account(), REJECT);
+    LingoLinq.store.unloadAll('user');
+    await this.online_command(this.account(ME), ACCEPT);
+    await this.persistence.sync_changed();
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent().filter(Boolean), [ACCEPT]);
+  });
+
+  test("approving a school from the real-id record drops leaving it from a 'self' row", async function(assert) {
+    await this.offline_command(this.self_account(), LEAVE_SCHOOL);
+    LingoLinq.store.unloadAll('user');
+    let user = this.account(ME);
+    user.set('organizations', [{ id: '1_23', name: 'Example School', type: 'user', pending: true, invitation_id: 'i1' }]);
+    assert.ok(await this.approve_school(user), 'the approval was saved');
+    await this.persistence.sync_changed();
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent().filter(Boolean), []);
+  });
+
+  test("an edit made while a 'self' row is being sent stays waiting", async function(assert) {
+    let user = this.self_account();
+    this.online(false);
+    user.set('name', 'New name');
+    await user.save();
+    this.online(true);
+    let send = $.realAjax;
+    let storage = this.storage;
+    let edited = false;
+    $.realAjax = async function(options) {
+      if (options.type === 'PUT' && !edited) {
+        edited = true;
+        await new Promise(resolve => setTimeout(resolve, 20)); // a later `persisted` stamp
+        await storage.store('user', { id: 'self', key: 'u' + ME, changed: true,
+          raw: { id: 'self', _actual_id: ME, user_name: 'u' + ME, name: 'Newer name', preferences: {}, changed: true } });
+      }
+      return send(options);
+    };
+    await this.persistence.sync_changed();
+    assert.ok(edited);
+    assert.strictEqual((await this.waiting()).length, 1, 'the newer edit is still waiting');
+    await this.persistence.sync_changed();
+    assert.deepEqual(this.sent_with_names().map(put => put[1]), ['New name', 'Newer name']);
+    assert.deepEqual(await this.waiting(), []);
+  });
+
+  test("another account's 'self' row is not touched", async function(assert) {
+    let row = { id: 'self', _actual_id: OTHER, user_name: 'u' + OTHER, preferences: {}, changed: true,
+      supervisor_key: REJECT, supervisor_command_queued: true, supervisor_command_by: OTHER };
+    await this.storage.store('user', { id: 'self', key: 'u' + OTHER, changed: true, raw: row });
+    await this.online_command(this.account(ME), ACCEPT);
+    assert.deepEqual(await this.waiting(), [REJECT]);
   });
 });

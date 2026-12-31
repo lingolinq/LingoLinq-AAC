@@ -1343,7 +1343,7 @@ LingoLinq.User = BaseModel.extend({
       if (!result || !result.success) {
         throw new Error('organization response rejected');
       }
-      if (approve) { await approved_school(id, this.get('id'), offer.id); }
+      if (approve) { await approved_school(id, offer.id); }
       await this.reload();
       reload_live_user_if_other_record(this, this.appState);
       modal.success(i18n.t('org_response_saved', "Your response was saved."));

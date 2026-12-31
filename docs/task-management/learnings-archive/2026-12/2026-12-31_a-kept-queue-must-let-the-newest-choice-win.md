@@ -1,4 +1,4 @@
-## A queue that keeps offline changes must let the newest choice win
+# A queue that keeps offline changes must let the newest choice win
 
 Making a waiting change survive a refresh also makes it survive the person changing their mind: an invitation rejected
 offline and accepted online was rejected again by the next sync (review of PR #1726, #1704). When a change starts to

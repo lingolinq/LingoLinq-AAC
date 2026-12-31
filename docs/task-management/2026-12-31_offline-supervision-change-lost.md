@@ -89,3 +89,19 @@ Tests after the fixes: 23 in `user-queued-command-test.js`, ten of them new; six
 Eight deliberate breaks of the fix were each caught. Browser check repeated on a production build with made-up accounts:
 the earlier checks, and an invitation rejected offline then accepted (online, and offline). Only the acceptance was sent
 and the server had the person in the school.
+
+### Second round, on the fixes above
+
+One reviewer went over the finished code, and another challenged its findings and the candidate fixes before any change.
+
+- **A row keyed `self` was sent again on every sync.** After a board copy the session record is `self`, and an offline
+  save writes a row under that id. The server's answer is stored under the real id, so nothing marked the `self` row as
+  sent. Dropping a replaced or refused choice from it left the rest going out at each sync, over newer settings. On
+  develop any account edit made offline in such a row does this. Fixed with the row's `persisted` stamp, already used
+  for rows with a command (`replay_save_options`, `store_updated_record`, `take_command_off`).
+- Rejected: clearing the row when its last command goes. It may hold edits that were never sent.
+- **A choice waiting under `self` was missed when the newer one was made under the real id.** Both ids are looked at now.
+- Not fixed, very unlikely: editing given offline by an existing supporter's e-mail, then that person removed online.
+
+30 tests in the file now; six of the seven new ones failed before the fix. Six deliberate breaks, each caught. The browser
+check was repeated on the final code and passed.
