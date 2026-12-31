@@ -5,7 +5,7 @@ require 'spec_helper'
 describe "board jobs that overlap an edit" do
   self.use_transactional_tests = false
 
-  SCOPED_TABLES = [Board, BoardContent, BoardDownstreamButtonSet, JobStash, PaperTrail::Version, RemoteAction, User, UserLink].freeze
+  SCOPED_TABLES = [Board, BoardButtonSound, BoardContent, BoardDownstreamButtonSet, ButtonSound, JobStash, PaperTrail::Version, RemoteAction, User, UserLink].freeze
 
   # Nothing rolls back here, so remove only the rows the example added.
   before(:each) do
@@ -68,16 +68,14 @@ describe "board jobs that overlap an edit" do
     stored
   end
 
-  it "keeps the edit when current_library stores the board's library" do
+  it "keeps the edit when current_library stores the library, and counts again in a job" do
+    counted = []
+    allow_any_instance_of(Board).to receive(:known_button_images) { |b| counted << b.buttons[0]['label']; [] }
     during_an_edit(board) { board.current_library(true) }
+    expect_edit_kept
+    Worker.process_queues
     expect(expect_edit_kept.settings['common_library']).to eq('opensymbols')
-  end
-
-  it "counts current_library from the edited buttons" do
-    counted = nil
-    allow(board).to receive(:known_button_images) { counted = board.buttons.map { |b| b['label'] }; [] }
-    during_an_edit(board) { board.current_library(true) }
-    expect(counted).to eq(['new', 'more'])
+    expect(counted).to eq(['old', 'new'])
   end
 
   it "keeps the edit when schedule_track records visited boards" do
@@ -94,8 +92,11 @@ describe "board jobs that overlap an edit" do
     expect(expect_edit_kept.settings).not_to have_key('tracked_visited_ids')
   end
 
-  it "keeps the edit when touch_upstream_revisions marks a board" do
-    during_an_edit(board) { board.touch_upstream_revisions }
+  it "keeps the edit when touch_upstream_revisions marks a board above this one" do
+    below = Board.create(user: board.user)
+    below.settings['immediately_upstream_board_ids'] = [board.global_id]
+    below.save_subtly
+    during_an_edit(board) { below.touch_upstream_revisions }
     expect(expect_edit_kept.settings['full_set_revision']).to match(/s/)
   end
 
@@ -105,5 +106,63 @@ describe "board jobs that overlap an edit" do
     expect_edit_kept
     Worker.process_queues
     expect(expect_edit_kept.settings['image_ids_hash']).to eq('abc')
+  end
+
+  it "holds the row lock until update_setting has saved" do
+    locked = nil
+    allow(board).to receive(:save_without_post_processing).and_wrap_original do |save|
+      locked = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          Board.transaction { Board.lock('FOR UPDATE NOWAIT').find(board.id) }
+          false
+        rescue ActiveRecord::LockWaitTimeout
+          true
+        end
+      end.value
+      save.call
+    end
+    board.update_setting({'image_ids_hash' => 'abc'}, nil, :save_without_post_processing)
+    expect(locked).to eq(true)
+  end
+
+  it "keeps the edit when check_for_parts_of_speech_and_inflections adds word details" do
+    allow(WordData).to receive(:inflection_locations_for).and_return({'old' => {'types' => ['adjective'], 'v' => 1}, 'new' => {'types' => ['adjective'], 'v' => 1}})
+    during_an_edit(board) { board.check_for_parts_of_speech_and_inflections }
+    expect_edit_kept
+    Worker.process_queues
+    expect(expect_edit_kept.buttons[0]['part_of_speech']).to eq('adjective')
+  end
+
+  it "keeps the edit when generate_stats runs as a job, and counts again in a job" do
+    during_an_edit(board) { board.generate_stats(true) }
+    expect_edit_kept
+    expect(Worker.scheduled_for?(:slow, Board, 'perform_action', {'id' => board.id, 'method' => 'generate_stats', 'arguments' => [true]})).to eq(true)
+  end
+
+  it "keeps the edit when refresh_stats updates a public board" do
+    Board.where(id: board.id).update_all(public: true, updated_at: 1.minute.ago)
+    job = Board.find(board.id)
+    allow(Board).to receive(:find_by_global_id).with(job.global_id).and_return(job)
+    during_an_edit(job) { Board.refresh_stats([job.global_id], Time.now.to_i) }
+    expect_edit_kept
+  end
+
+  it "keeps an edit made while sounds are generated, and adds only sounds that still fit" do
+    allow_any_instance_of(ButtonSound).to receive(:upload_to_remote)
+    allow_any_instance_of(ButtonSound).to receive(:url).and_return('https://example.com/sound.mp3')
+    allow(Tts).to receive(:generate_audio) do |text, *|
+      if text == 'more'
+        edited = Board.find(board.id)
+        edited.settings['buttons'] = buttons('new')
+        edited.save_without_post_processing
+      end
+      {body: 'audio', content_type: 'audio/mp3'}
+    end
+
+    board.process_suggested_sounds_async
+
+    stored = expect_edit_kept
+    expect(stored.buttons[0]['sound_id']).to eq(nil)
+    expect(ButtonSound.find_by_global_id(stored.buttons[1]['sound_id']).settings['name']).to eq('more')
   end
 end

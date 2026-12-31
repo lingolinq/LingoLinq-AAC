@@ -355,13 +355,11 @@ class Board < ApplicationRecord
       else
         board = Board.find_by_global_id(board_id)
         if board && board.updated_at.to_i < timestamp && (board.public || board.settings['unlisted'])
-          board.generate_stats
-          board.save_without_post_processing
+          board.save_refreshed_stats
         end
         upper = board && board.parent_board
         if upper && upper != board && upper.updated_at.to_i < timestamp && (upper.public || upper.settings['unlisted'])
-          upper.generate_stats
-          upper.save_without_post_processing
+          upper.save_refreshed_stats
         end        
       end
     end
@@ -373,6 +371,14 @@ class Board < ApplicationRecord
     elsif stash
       stash.destroy
     end
+  end
+
+  # Skips a board edited meanwhile, as refresh_stats does for one edited before it got there.
+  def save_refreshed_stats
+    self.generate_stats
+    self.save_current_record!(:save_without_post_processing)
+  rescue ActiveRecord::StaleObjectError
+    false
   end
 
   def generate_stats(frd=false)
@@ -441,7 +447,7 @@ class Board < ApplicationRecord
             self.settings['recent_home_forks'] += 1 if ubc.home        
           end
         end
-        self.save if frd
+        self.save_current_record! if frd
         true
       end
     end
@@ -550,6 +556,8 @@ class Board < ApplicationRecord
     end
     self.home_popularity = 1 if self.public && self.home_popularity <= 0 && (self.buttons || []).length > 0
     true
+  rescue ActiveRecord::StaleObjectError
+    self.schedule_for(:slow, :generate_stats, true) # edited meanwhile, so count again
   end
 
   def search_string_for(locale)
@@ -1230,7 +1238,7 @@ class Board < ApplicationRecord
     end
   end
   
-  # update_setting saves this copy whole, buttons included. Locking the row before the check
+  # Saves this copy whole, buttons included. Locking the row before the check
   # keeps an edit from landing between the two and being overwritten.
   def save_current_record!(save_method=nil, flexible=false)
     self.class.transaction do
@@ -1671,6 +1679,7 @@ class Board < ApplicationRecord
 
     locale = (self.settings['locale'] || 'en').to_s
     author = self.user
+    sounds = {}
 
     suggested_buttons.each do |button|
       next unless button['label']
@@ -1691,14 +1700,27 @@ class Board < ApplicationRecord
         bs.upload_to_remote(Uploadable::UPLOAD_FROM_STORED_DATA_URI)
         next unless bs.url.present?
 
-        button['sound_id'] = bs.global_id
-        @buttons_changed = 'suggested_sounds_added'
+        sounds[button['id'].to_s] = [text, bs.global_id]
       rescue => e
         Rails.logger.error "Failed to process suggested sound for '#{text}': #{e.message}"
       end
     end
 
-    save! if @buttons_changed == 'suggested_sounds_added'
+    self.add_suggested_sounds!(sounds) if sounds.any?
+  end
+
+  # Generating sounds takes a while, so the board may have been edited since. Adds each sound to
+  # the current buttons that still say its text and have no sound.
+  def add_suggested_sounds!(sounds)
+    self.with_lock do
+      (self.settings['buttons'] || []).each do |button|
+        text, sound_id = sounds[button['id'].to_s]
+        next if !sound_id || button['sound_id'] || (button['vocalization'].presence || button['label']) != text
+        button['sound_id'] = sound_id
+        @buttons_changed = 'suggested_sounds_added'
+      end
+      self.save! if @buttons_changed == 'suggested_sounds_added'
+    end
   end
 
   def restore_urls
@@ -2289,8 +2311,7 @@ class Board < ApplicationRecord
         self.settings['translations'] = trans 
       end
       if any_changed && do_save
-        self.assert_current_record!
-        self.save 
+        self.save_current_record!
       end
     end
   rescue ActiveRecord::StaleObjectError
@@ -3032,39 +3053,38 @@ class Board < ApplicationRecord
     else
       return self.settings['common_library'] if self.settings['common_library'] && frd == false
       if frd
-        return self.with_lock { self.store_common_library }
+        votes = {}
+        res = 'opensymbols'
+        self.known_button_images.each do |bi|
+          lib = bi.image_library || 'unknown'
+          if OPENSYMBOLS_MEMBER_LIBRARIES.include?(lib)
+            votes[OPENSYMBOLS_LIBRARY] = (votes[OPENSYMBOLS_LIBRARY] || 0) + 1
+          end            
+          if lib != 'unknown'
+            votes[lib] = (votes[lib] || 0) + 1
+          end
+        end
+        sorted = votes.to_a.sort_by{|a, b| b}
+        if sorted[-1]
+          res = sorted[-1][0]
+          if res == 'opensymbols' && sorted[-2]
+            if sorted[-2][1] > (sorted[-1][1] * 3 / 4) && ['arasaac', 'tawasol', 'twemoji', 'mulberry', 'noun-project'].include?(sorted[-2][0])
+              res = sorted[-2][0]
+            end
+          end
+        end
+        self.settings['common_library'] = res
+        begin
+          self.save_current_record!(:save_subtly)
+        rescue ActiveRecord::StaleObjectError
+          self.schedule(:current_library, true) # the buttons may have changed, so count again
+        end
+        return res
       elsif !RedisInit.any_queue_pressure?
         self.schedule(:current_library, true)
       end
     end
     'opensymbols'
-  end
-
-  # The board's most used picture library, counted and saved. Call it holding the row lock.
-  def store_common_library
-    votes = {}
-    res = 'opensymbols'
-    self.known_button_images.each do |bi|
-      lib = bi.image_library || 'unknown'
-      if OPENSYMBOLS_MEMBER_LIBRARIES.include?(lib)
-        votes[OPENSYMBOLS_LIBRARY] = (votes[OPENSYMBOLS_LIBRARY] || 0) + 1
-      end
-      if lib != 'unknown'
-        votes[lib] = (votes[lib] || 0) + 1
-      end
-    end
-    sorted = votes.to_a.sort_by{|a, b| b}
-    if sorted[-1]
-      res = sorted[-1][0]
-      if res == 'opensymbols' && sorted[-2]
-        if sorted[-2][1] > (sorted[-1][1] * 3 / 4) && ['arasaac', 'tawasol', 'twemoji', 'mulberry', 'noun-project'].include?(sorted[-2][0])
-          res = sorted[-2][0]
-        end
-      end
-    end
-    self.settings['common_library'] = res
-    self.save_subtly
-    res
   end
 
   # Completeness flag, NOT the copy-idempotency key. swapped_library tells
