@@ -2563,7 +2563,7 @@ var soundGrabber = EmberObject.extend({
       });
     } else if(type == 'zip') {
       if(!this.can_import_recordings()) { return; }
-      var progressor = EmberObject.create();
+      var progressor = EmberObject.create({trackingImport: true}); // waits out a lost connection (upload_for_processing)
       modal.open('importing-recordings', progressor);
       var progress = window.cg.upload_for_processing(file, '/api/v1/sounds/imports', this.recordings_import_params(), progressor);
 
@@ -2571,7 +2571,7 @@ var soundGrabber = EmberObject.extend({
         if(_this.recordings_controller) {
           _this.recordings_controller.load_recordings();
         }
-        modal.close('importing-recordings');
+        if(modal.is_open('importing-recordings')) { modal.close(); } // it may be closed, and another dialog open
         modal.success(i18n.t('sounds_imported', "Your recordings have been imported or updated!"));
       }, function() { _this.recordings_import_failed(progressor); });
     } else {
@@ -2894,12 +2894,14 @@ var soundGrabber = EmberObject.extend({
     return {user_id: user_id === 'self' ? null : user_id};
   },
   save_sound_for_page: function(preview, owner) {
+    var _this = this;
     return this.save_sound_record(preview, {user_id: owner.user_id}).then(function(sound) {
       return {
         url: sound.get('url'),
         id: sound.id
       };
     }, function(err) {
+      _this.clear_recording_upload();
       lingoLinqExtras.track_error("upload failed: " + ((err && err.error) || "unexpected error"));
       media_failure_notice(i18n.t('sound_upload_failed_no_button', "The new sound did not upload, so nothing was changed."));
     });
@@ -2917,7 +2919,14 @@ var soundGrabber = EmberObject.extend({
     var owner = this.recordings_page_owner();
     return (owner && owner.user_id) ? {user_id: owner.user_id} : {};
   },
+  // Only a changed choice reaches the page, so without this the same file, or a corrected one with the same name, could
+  // not be chosen again. Only after a failure: while an import runs, the same zip must not be started twice.
+  clear_recording_upload: function() {
+    var upload = document.getElementById('recording_upload');
+    if(upload) { upload.value = ''; }
+  },
   recordings_import_failed: function(progressor) {
+    this.clear_recording_upload();
     // The person may have closed the import dialog and opened another: only the import's own is closed.
     var dialog_open = modal.is_open('importing-recordings');
     // Still open, it already shows that the import ran and failed (importing-recordings.hbs).
