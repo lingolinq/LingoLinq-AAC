@@ -35,3 +35,18 @@ first (Rule #0, item 14).
 ## Log
 
 - 2026-12-31: no other session, worktree or open PR touches these files. Building the unmodified app for the browser check.
+- 2026-12-31: cause CONFIRMED in Chromium on an unmodified production build with a stubbed server. After a click on either
+  button: 0 dialogs in the page, `modal.is_open()` true, `body.modal-open` set. Escape changes none of the three.
+- Harness note: use a production build. The development build fails to load the recordings route under the stub.
+
+## Plan (waiting for Traci: it moves the old templates and edits an existing test)
+
+1. `components/edit-sound.{js,hbs}` and `components/confirm-delete-sound.{js,hbs}`, both registrations, old files removed.
+2. Edit works on a copy of the two fields, written to the recording on save and undone if the save fails.
+3. Delete is undone if the save fails. Both show their errors and allow another try.
+4. While a save or delete runs, the dialog cannot be closed (as `enable-ai-features` does), and a finish after the dialog
+   is gone never closes another one.
+5. The page handles a cancelled dialog without an unhandled error.
+6. Text: the "no longe work" typo in the template and en.json, and the two placeholders.
+7. `controls-have-names-test.js`: two imports become component names, and the selector also accepts `la-modal-close`.
+   `.eslint-todo`: remove the one entry for the deleted controller.
