@@ -211,3 +211,47 @@ module('Unit | Controller | board grid is hidden while a Save is out', function(
     controller.destroy();
   });
 });
+
+/* Grid +/-, Ideas and the Button Stash sit on the same toolbar, so the keyboard reaches them during a Save too
+ * (templates/application.hbs; the Grid +/- menu opens with the arrow keys). A change made there went into
+ * ordered_buttons after the request was built and was dropped without a word when the save landed
+ * (controllers/board/index.js finish_basic_save, then editManager.process_for_displaying). */
+module('Unit | Controller | application Basic toolbar board changes wait for a Save', function(hooks) {
+  setupTest(hooks);
+
+  var descriptors;
+  function replace(obj, name, fn) {
+    descriptors.push({obj: obj, name: name, desc: Object.getOwnPropertyDescriptor(obj, name)});
+    Object.defineProperty(obj, name, {value: fn, writable: true, configurable: true, enumerable: true});
+  }
+  hooks.beforeEach(function() { descriptors = []; });
+  hooks.afterEach(function() {
+    descriptors.reverse().forEach(function(d) {
+      if(d.desc) { Object.defineProperty(d.obj, d.name, d.desc); } else { delete d.obj[d.name]; }
+    });
+  });
+
+  function run(owner, saving) {
+    var calls = [];
+    replace(editManager, 'modify_size', function(type, action) { calls.push('modify_size ' + type + ' ' + action); });
+    replace(editManager, 'clear_paint_mode', function() { calls.push('clear_paint_mode'); });
+    replace(modal, 'open', function(name) { calls.push('open ' + name); return RSVP.resolve(); });
+    // load_button_set: the controller's update_level_buttons observer (controllers/application.js update_level_buttons) reads it when board is set.
+    var model = { load_button_set: function() { return RSVP.reject(); } };
+    var controller = owner.factoryFor('controller:application').create({appState: EmberObject.create({edit_mode: true})});
+    controller.set('board', EmberObject.create({ board_saving: saving, model: model, processButtons: function() { } }));
+    controller.actions.modifyGrid.call(controller, 'add', 'row', 'bottom');
+    controller.actions.openButtonStash.call(controller);
+    controller.actions.suggestions.call(controller);
+    controller.destroy();
+    return calls;
+  }
+
+  test('while a Save is with the server they do nothing', function(assert) {
+    assert.deepEqual(run(this.owner, true), []);
+  });
+
+  test('otherwise they work as before', function(assert) {
+    assert.deepEqual(run(this.owner, false), ['modify_size row add', 'clear_paint_mode', 'open button-stash', 'open button-suggestions']);
+  });
+});

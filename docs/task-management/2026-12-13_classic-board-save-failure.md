@@ -246,7 +246,7 @@ refute the claim, returned OPTIONAL overall but split it, and each point was che
   during the save is lost silently on success. New with this branch: on develop the page had already left edit mode
   at Save (`toggle_mode` before the request). Modern hides its grid while saving
   (`components/board-detail-grid.hbs:3`, `md-board-detail-grid--hidden`, `styles/app.scss:72926`, display none).
-- Toolbar: NOT NECESSARY. `modifyGrid`, the Button Stash and Ideas (`suggestions`, whose dialog adds a button through
+- Toolbar: NOT NECESSARY (SUPERSEDED 2026-12-30, see "Codex P1: the rest of the toolbar" below). `modifyGrid`, the Button Stash and Ideas (`suggestions`, whose dialog adds a button through
   `editManager.change_button`, `components/button-suggestions.js:324-333`; corrected 2026-12-21 after the review of the
   pushed commits) can lose data; `paint`, `noPaint`, `preview_levels` and `shift_level` change mode or view only. Modern has the same overlay-only
   exposure for its toolbar. Follow-up, not fixed.
@@ -269,3 +269,31 @@ Both commits together and every written claim. No code finding; the commits inte
 documentation, all fixed in a third commit: Ideas missing from the toolbar follow-up (above); the superseded option-C
 sections were not marked; three line references were stale after rebasing; the PR body's test-count wording and the
 "as before" test names; the learnings entry lacked commit 2's lesson.
+
+## Codex P1: the rest of the toolbar (2026-12-30)
+
+The Codex connector's review of `73583baca` rated the toolbar gap P1: Grid +/-, the Button Stash and Ideas stay
+reachable by keyboard while a save is out, and a change made there is dropped when the save lands. Traci asked for an
+adversarial review of the finding first. A fresh reviewer, given the claim and the code, returned REAL, Low; each
+point was checked here at `cead1061d`:
+- Reach: the overlay (`components/board-saving-overlay.hbs`) has no focus handling, the toolbar stays while
+  `edit_mode` holds (`templates/application.hbs:814`), and only Save and Cancel are disabled. Bootstrap's dropdown
+  opens Grid +/- with the arrow keys although its items are `tabindex="-1"`. CONFIRMED.
+- Effect: `modifyGrid` (`controllers/application.js:1432`), `openButtonStash` (`:1535`) and `suggestions` (`:1840`)
+  had no `basic_save_pending` check; on success `finish_basic_save` then `editManager.process_for_displaying`
+  (`controllers/board/index.js:384`, `:395`) rebuild from the saved model, so the change is lost without a message.
+  CONFIRMED. On a refused save it is kept.
+- New with this branch: develop leaves edit mode at `board/index.js:358`, before `board.save()` at `:383`. CONFIRMED.
+- Parity: Modern's Rows and Columns steppers have the same exposure, so the earlier argument held for grid size only;
+  Stash and Ideas are in Modern's Board Actions dialog, not checked. Switch scanning runs only in Speak Mode.
+- Rating: Low (deliberate keyboard steps onto hidden controls, a window of seconds, the saved board intact, one
+  action redoes it). Fixed anyway at Traci's direction (same class as the board buttons; three one-line guards).
+
+Fix: `if(basic_save_pending(this)) { return; }` on the existing first lines of `modifyGrid` and `suggestions`, and
+`|| basic_save_pending(this)` on `openButtonStash`'s existing edit-mode check; the `basic_save_pending` comment lists
+all seven actions. In JS, not `disabled=`, which Bootstrap menu links ignore. Red test first (new module
+"application Basic toolbar board changes wait for a Save"): with `board_saving` it got
+`modify_size row add, clear_paint_mode, open button-stash, open button-suggestions` instead of nothing; green after,
+and its control case passes on both. Falsified one guard at a time: removing each makes the test fail with only that
+action's call. `lint:js:ci` new=0. Follow-up, not in this PR: Modern's Rows and Columns steppers
+(`templates/user/board-detail.hbs` Board Layout) and its Board Actions dialog during a save.

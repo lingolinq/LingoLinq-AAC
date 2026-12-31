@@ -7,7 +7,11 @@
   `edit_mode` before calling it, or it reopens the editor the person already closed.
 - **A full-screen overlay stops the pointer, not the keyboard.** The saving overlay blocks clicks, but the toolbar's
   Cancel, Undo, Redo and Edit Name & Details stay reachable by Tab and Enter, and each changes the record while it is
-  with the server. Guard the actions themselves (`basic_save_pending`), not only the screen.
+  with the server. Guard the actions themselves (`basic_save_pending`), not only the screen. List every control the
+  keyboard can reach during the wait, not only the obvious ones: the first pass guarded four and left Grid +/-, the
+  Button Stash and Ideas open (Grid +/- opens with the arrow keys even though its items are `tabindex="-1"`). The
+  Codex review found them; the "Modern has the same exposure" argument held for the grid only, and parity is not a
+  reason to keep a gap this branch opened.
 - **A page kept in edit mode during a save must take its board out of reach.** Classic board buttons are
   `tabindex="0"` links, and `utils/raw_events.js` acts on Enter and Space even in edit mode, so a button could be
   edited mid-save and the edit lost when the save landed. Hide the grid while saving, as Modern does
