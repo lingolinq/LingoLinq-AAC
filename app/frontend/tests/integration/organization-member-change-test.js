@@ -26,7 +26,9 @@ QUnit.module('Integration | an organization add or removal is sent once', functi
     this.refusal = null;
     const save = (s, type, snapshot) => {
       this.sent.push(snapshot.attributes());
-      return this.refusal ? RSVP.reject(this.refusal) : RSVP.resolve({ organization: { id: snapshot.id || '1_2', name: snapshot.attr('name') } });
+      if (this.refusal) { return RSVP.reject(this.refusal); }
+      const reply = { organization: { id: snapshot.id || '1_2', name: snapshot.attr('name') } };
+      return this.answered ? this.answered.promise.then(() => reply) : RSVP.resolve(reply);
     };
     stub(store.adapterFor('organization'), 'updateRecord', save);
     stub(store.adapterFor('organization'), 'createRecord', save);
@@ -83,6 +85,17 @@ QUnit.module('Integration | an organization add or removal is sent once', functi
     await this.save_settings();
     await this.save_settings();
     assert.deepEqual(this.actions(), ['add_extras-sam', null, null]);
+  });
+
+  QUnit.test('Settings saved while an add is still on its way does not send the add too', async function(assert) {
+    const people = this.page('organization/people');
+    people.set('extras_user_name', 'sam');
+    this.answered = RSVP.defer(); // a slow connection
+    people.send('management_action', 'add_extras');
+    this.page('organization/settings').send('save');
+    this.answered.resolve();
+    await settled();
+    assert.deepEqual(this.actions(), ['add_extras-sam', null]);
   });
 
   QUnit.test('the home board chosen for one person is not kept for the next save', async function(assert) {

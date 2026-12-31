@@ -2,7 +2,6 @@ import Controller from '@ember/controller';
 import i18n from '../../utils/i18n';
 import persistence from '../../utils/persistence';
 import modal from '../../utils/modal';
-import save_once from '../../utils/save_once';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import { set as emberSet } from '@ember/object';
@@ -413,3 +412,4 @@ export default Controller.extend({
 });
 import apiErrorMessage from '../../utils/api_error_message';
 import { csvRow } from '../../utils/csv';
+import save_once from '../../utils/save_once';
