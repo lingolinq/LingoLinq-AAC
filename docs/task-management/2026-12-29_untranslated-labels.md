@@ -5,7 +5,7 @@ Left over from PR #1660. Three small causes, each confirmed in the code.
 | Symptom | Cause | Change |
 |---|---|---|
 | Caseload Reports button is announced with a raw `%{un}` in translated languages | `usage_reports_for` had two English texts. `i18n.t` fills only the placeholders in the template's own English, and `caseload.hbs` had none | Use "%{un}'s Reports" with `un`, as `user/stats.hbs` does |
-| Three Polish labels show the English text too | Two lacked the space before `[[` (`i18n.t` splits on whitespace, `[[`, whitespace); `app_speak_mode` had no `[[` at all | Separator restored; `mowienia` corrected to `mówienia` |
+| Four Polish labels show the English text too | Two lacked the space before `[[` (`i18n.t` splits on whitespace, `[[`, whitespace); `app_speak_mode` and `exclaim` had no `[[` at all | Separator restored; `mowienia` corrected to `mówienia`; `exclaim`, the text of a small alert badge, is "!" instead of "Wykrzyknik !" |
 | Sign-in boxes show English hints | `@placeholder` was a plain string in three places in `login-form.hbs` | Use the existing `username` and `password` keys |
 
 English changes: the hints are now "Username" and "Password" (capitals), and the Reports button is announced as "sam's Reports"
@@ -14,7 +14,7 @@ instead of "Usage reports for sam". No new translations are needed.
 ## Checked
 
 - `tests/integration/translated-labels-test.js`: 4 tests, all fail on a build without the template changes and pass with them.
-- `spec/lib/locale_separator_spec.rb`: checks every locale file for a missing space and for a missing separator; both checks fail for `pl.json` before the change.
+- `spec/lib/locale_separator_spec.rb`: checks every locale file for a missing space and, where the English has more than one word, for a missing separator; both checks fail for `pl.json` before the change.
 - After merging develop on 2026-12-30: existing tests matching "login" (102) and "caseload" (61) pass. Template lint passes on the whole frontend.
 - Sign-in page and the Google account-link step, production build, 19 languages, Playwright's iPhone 15, iPhone SE (320px) and
   Pixel 7 profiles: every hint fits. The longest (Polish, 135px) has 196px on the 320px phone.
@@ -34,4 +34,5 @@ instead of "Usage reports for sam". No new translations are needed.
 
 ## Adversarial review (2026-12-30)
 
-Nothing blocking, three low findings. The third Polish label came from it and is fixed here; the other two are listed above.
+Three passes (one before the push, then a senior-dev and an adversarial pass on the PR), nothing blocking. The third and fourth Polish
+labels came from them and are fixed here. Also noted: Polish `speak_mode_as_user` shows "Tryb mowy (as sam)", a half-finished translation.

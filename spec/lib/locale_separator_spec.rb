@@ -5,7 +5,8 @@ require 'json'
 
 # A translated value is stored as "translation [[ English". The app shows the part before the separator, and
 # splits only where there is whitespace on both sides (app/frontend/app/utils/i18n.js, `t`). A value with a
-# missing space or no separator at all shows the English text to the user, as three Polish labels did.
+# missing space or no separator at all shows the English text to the user, as four Polish labels did.
+# The second check skips one-word English: a name such as "Tawasol" can rightly end a translation.
 describe 'locale value separator' do
   english = JSON.parse(File.read(Rails.root.join('public/locales/en.json')))
 
