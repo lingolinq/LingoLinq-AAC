@@ -3469,6 +3469,28 @@ describe('app_state', function() {
       expect(warned).toEqual(0);
     });
   });
+
+  // Below the baselined lint rows (.eslint-todo is line-anchored), so it sits apart from the other home_in_speak_mode tests.
+  describe('home_in_speak_mode after the upgrade reminder', function() {
+    /* An expired communicator gets the upgrade reminder, then Speak Mode opens once it closes (2026-12-30). The
+       follow-up call used a plain function's `this`, which is undefined, so nothing opened: the caseload's Model
+       button and a home board picked for a communicator (utils/board_picker_landing.js) both stopped there. */
+    it("should open Speak Mode after the upgrade reminder for an expired communicator", function() {
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      stub(app_state, 'toggle_mode', function() { });
+      stubBoardTransition();
+      var expired = EmberObject.create({ id: '1_7', user_name: 'aiden_parker', expired: true, preferences: { home_board: { id: '1_70', key: 'aiden_parker/home' } } });
+      app_state.home_in_speak_mode({ user: expired, force_board_state: { key: 'aiden_parker/new-home' } });
+      expect(opened).toEqual(['premium-required']);
+      expect(app_state._testBoardTransitionKey).toEqual(null);
+      waitsFor(function() { return app_state._testBoardTransitionKey; });
+      runs(function() {
+        expect(app_state._testBoardTransitionKey).toEqual('aiden_parker/new-home');
+        expect(opened).toEqual(['premium-required']);
+      });
+    });
+  });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).
 import teardownButtonTracker from '../../utils/raw_events';
