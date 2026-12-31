@@ -40,6 +40,8 @@ LingoLinq.Unit = BaseModel.extend({
       _this.set('management_action', null);
       _this.store.push({data: {id: _this.get('id'), type: 'unit', attributes: {management_action: null}}});
     };
+    // Offline, a save of a room resolves as done but no sync ever sends it, so refuse instead.
+    if(!persistence.get('online')) { return persistence.offline_reject(); }
     this.set('management_action', action);
     return this.save().then(function(res) {
       forget();

@@ -8,6 +8,7 @@ import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import { standInGlobals } from 'frontend/tests/helpers/stand-in-globals';
 import modal from 'frontend/utils/modal';
+import { primePersistenceService, stubOnPersistence } from 'frontend/tests/helpers/persistence-stub';
 import organization from 'frontend/templates/organization';
 import room from 'frontend/templates/organization/room';
 import rooms from 'frontend/templates/organization/rooms';
@@ -51,7 +52,14 @@ QUnit.module('Integration | the buttons on the Rooms pages', function(hooks) {
     this.opened = [];
     this.answer = undefined;
     stub(modal, 'open', (template, options) => { this.opened.push([template, options]); return RSVP.resolve(this.answer); });
-    stub(modal, 'error', () => {});
+    this.errors = 0;
+    stub(modal, 'error', () => { this.errors++; });
+    primePersistenceService(this.owner);
+    /* Only the reading is faked: really going offline starts the app's reconnect timers. */
+    this.online = true;
+    const service = this.owner.lookup('service:persistence');
+    const real_get = service.get;
+    stubOnPersistence('get', (key) => key === 'online' ? this.online : real_get.call(service, key));
 
     this.draw = async function(page) {
       const controller = this.owner.lookup('controller:organization/' + page);
@@ -140,10 +148,32 @@ QUnit.module('Integration | the buttons on the Rooms pages', function(hooks) {
       this.save_fails = true;
       await this.draw(page);
       await this.remove('sam');
+      assert.strictEqual(this.errors, 1, 'the person is told');
       this.save_fails = false;
       this.unit.set('name', 'Green Room');
       await this.unit.save();
       assert.deepEqual(this.sent.map((action) => action || null), ['remove_communicator-1_3', null]);
+    });
+
+    QUnit.test(page + ': with no connection a removal is refused out loud, not dropped', async function(assert) {
+      this.answer = { confirmed: true };
+      await this.draw(page);
+      this.online = false;
+      await this.remove('sam');
+      assert.deepEqual(this.sent, [], 'the save is not left to a sync that never sends rooms');
+      assert.strictEqual(this.errors, 1, 'the person is told');
+      this.online = true;
+      await this.unit.save();
+      assert.deepEqual(this.sent.map((action) => action || null), [null], 'and it does not go out later');
+    });
+
+    QUnit.test(page + ': a note saved with no connection leaves the page as it is', async function(assert) {
+      this.answer = true;
+      await this.draw(page);
+      this.online = false;
+      await click(this.row('sam').querySelector('button:has(.glyphicon-file)'));
+      assert.strictEqual(this.opened[0][0], 'record-note');
+      assert.strictEqual(this.reloads, 0);
     });
   }
 

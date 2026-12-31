@@ -180,6 +180,7 @@ export default Controller.extend({
       });
     },
     refresh: function() {
+      if(!persistence.get('online')) { return; } // a reload would replace the activity with an error
       this.get('model').load_data(true);
     },
     delete_unit_user: function(unit, user_type, user_id, decision) {

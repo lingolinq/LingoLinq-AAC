@@ -46,3 +46,11 @@ Reached only once the buttons work, so handled here:
   h3 first cut the title's click area from 24px to 19px; `display: block` on the title restored it.
 - The ESLint gate reports 24 "new" findings in a worktree whose `node_modules` links to another checkout: `no-orphaned-action`
   reads the `app/` next to the plugin's real folder. With this worktree's own plugin none of the 24 appear.
+
+## After the review of the finished code (fine to ship; three small findings fixed)
+- With no connection, a save of a room resolves as done, but `unit` is not a stored type and no sync sends it. A removal
+  would have been lost in silence, so `save_member_change` now refuses and the person sees the error.
+- A note saved on the device with no connection would have replaced the Rooms list with an error; `refresh` does nothing offline.
+- The refused-removal tests now also check that the person is told. Tests: 21.
+- Left for a follow-up: the organization record keeps its `management_action` after a save too (`people.js`, `reports.js`,
+  `organizations.js`), so a later save of Settings can send it again.

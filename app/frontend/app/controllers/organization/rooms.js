@@ -165,6 +165,7 @@ export default Controller.extend({
       });
     },
     refresh: function() {
+      if(!persistence.get('online')) { return; } // a reload would replace the page with an error
       this.refresh_units();
     },
     delete_unit_user: function(unit, user_type, user_id, decision) {
