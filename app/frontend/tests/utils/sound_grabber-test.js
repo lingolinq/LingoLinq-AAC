@@ -14,6 +14,7 @@ import contentGrabbers from '../../utils/content_grabbers';
 import editManager from '../../utils/edit_manager';
 import app_state from '../../utils/app_state';
 import modal from '../../utils/modal';
+import LingoLinq from '../../app';
 import Utils from '../../utils/misc';
 import EmberObject from '@ember/object';
 import { has_live_media, cancel_pending_media, when_media_settled, reset_pending_media } from '../../utils/pending_media';
@@ -745,6 +746,207 @@ describe('soundGrabber', function() {
       runs(function() {
         expect(view).toEqual('importing-recordings');
         expect(message).toEqual('Your recordings have been imported or updated!');
+      });
+    });
+  });
+
+  describe('recording_selected on a person\'s recordings page', function() {
+    var wav = {type: 'audio/wav', name: 'hello.wav'};
+    var zip = {type: 'application/zip', name: 'something.zip'};
+    var page, created, reloads, messages;
+    var person = function(id, permissions) {
+      return EmberObject.create({id: id, permissions: permissions || {supervise: true, edit: true}});
+    };
+    // Follows the upload to the attributes of the sound that is created, not just to the next call.
+    var watch_saves = function() {
+      stub(contentGrabbers, 'read_file', function() { return RSVP.resolve({target: {result: wav_data_uri}}); });
+      stub(LingoLinq.store, 'createRecord', function(type, attrs) { return EmberObject.create(attrs); });
+      stub(contentGrabbers, 'save_record', function(sound) {
+        created.push(sound);
+        return RSVP.resolve(EmberObject.create({id: '9', url: 'https://example.com/hello.wav', check_transcription: function() { }}));
+      });
+    };
+
+    beforeEach(function() {
+      created = [];
+      reloads = 0;
+      messages = [];
+      page = EmberObject.create({model: person('1_10'), load_recordings: function() { reloads++; }});
+      soundGrabber.recordings_controller = page;
+      app_state.set('currentUser', EmberObject.create({id: 'self', _actual_id: '1_99'}));
+      stub(modal, 'error', function(m) { messages.push(m); });
+    });
+
+    afterEach(function() {
+      soundGrabber.recordings_controller = null;
+    });
+
+    it('should save an audio file to the person whose page it is', function() {
+      watch_saves();
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return reloads; });
+      runs(function() {
+        expect(created.length).toEqual(1);
+        expect(created[0].get('user_id')).toEqual('1_10');
+        expect(created[0].get('name')).toEqual('hello.wav');
+        expect(created[0].get('license')).not.toEqual(undefined);
+        expect(page.get('upload_status')).toEqual(null);
+      });
+    });
+
+    it('should ignore a recorder left over from someone else\'s page', function() {
+      watch_saves();
+      controller.set('user_id', '1_20');
+      controller.set('board', EmberObject.create({locale: 'es'}));
+      soundGrabber.setup(null, controller);
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return reloads; });
+      runs(function() {
+        expect(created.length).toEqual(1);
+        expect(created[0].get('user_id')).toEqual('1_10');
+        expect(created[0].get('locale')).toEqual(undefined);
+        expect(controller.get('model.sound')).toEqual(undefined);
+        expect(controller.get('model.pending_sound')).toEqual(undefined);
+      });
+    });
+
+    it('should not touch a button whose settings used the grabber last', function() {
+      watch_saves();
+      var changes = 0;
+      stub(editManager, 'change_button', function() { changes++; });
+      var model = EmberObject.create({id: '456', findContentLocally: function() { return RSVP.resolve(true); }});
+      controller.set('model', model);
+      soundGrabber.setup(model, controller);
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return reloads; });
+      runs(function() {
+        expect(created.length).toEqual(1);
+        expect(changes).toEqual(0);
+        expect(model.get('sound')).toEqual(undefined);
+        expect(has_live_media()).toEqual(false);
+      });
+    });
+
+    it('should keep the person whose page it was when the file was picked', function() {
+      watch_saves();
+      var read = RSVP.defer();
+      stub(contentGrabbers, 'read_file', function() { return read.promise; });
+      soundGrabber.recording_selected(wav);
+      page.set('model', person('1_20'));
+      read.resolve({target: {result: wav_data_uri}});
+      waitsFor(function() { return created.length; });
+      runs(function() {
+        expect(created[0].get('user_id')).toEqual('1_10');
+      });
+    });
+
+    it('should save to the signed-in person on their own page', function() {
+      watch_saves();
+      page.set('model', EmberObject.create({id: 'self', _actual_id: '1_99', permissions: {supervise: true, edit: true}}));
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return created.length; });
+      runs(function() {
+        expect(created[0].get('user_id')).toEqual('1_99');
+      });
+    });
+
+    it('should name no one, never "self", when the signed-in person\'s id is not known', function() {
+      watch_saves();
+      controller.set('user_id', '1_20');
+      soundGrabber.setup(null, controller);
+      page.set('model', EmberObject.create({id: 'self', permissions: {supervise: true, edit: true}}));
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return created.length; });
+      runs(function() {
+        expect(created[0].get('user_id')).toEqual(undefined);
+      });
+    });
+
+    it('should let a view-only supporter upload audio to the person', function() {
+      watch_saves();
+      page.set('model', person('1_10', {supervise: true, edit: false}));
+      soundGrabber.recording_selected(wav);
+      waitsFor(function() { return created.length; });
+      runs(function() {
+        expect(created[0].get('user_id')).toEqual('1_10');
+        expect(messages).toEqual([]);
+      });
+    });
+
+    it('should import a zip for the person whose page it is', function() {
+      var params = null;
+      stub(modal, 'open', function() { });
+      stub(modal, 'success', function() { });
+      stub(contentGrabbers, 'upload_for_processing', function(file, url, opts) {
+        params = opts;
+        return RSVP.resolve();
+      });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return reloads; });
+      runs(function() {
+        expect(params).toEqual({user_id: '1_10'});
+      });
+    });
+
+    it('should refuse a zip for someone the supporter cannot edit, without opening the import', function() {
+      page.set('model', person('1_10', {supervise: true, edit: false}));
+      var opened = 0, uploads = 0;
+      stub(modal, 'open', function() { opened++; });
+      stub(contentGrabbers, 'upload_for_processing', function() { uploads++; return RSVP.reject(); });
+      soundGrabber.recording_selected(zip);
+      expect(opened).toEqual(0);
+      expect(uploads).toEqual(0);
+      expect(messages).toEqual(["You need permission to edit this person's account to import a zip file for them."]);
+    });
+
+    it('should close the import and say so when the zip is refused or does not upload', function() {
+      var closed = 0;
+      stub(modal, 'open', function() { });
+      stub(modal, 'is_open', function(name) { return name == 'importing-recordings'; });
+      stub(modal, 'close', function() { closed++; });
+      stub(contentGrabbers, 'upload_for_processing', function() { return RSVP.reject({error: 'upload failed'}); });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(closed).toEqual(1);
+        expect(messages).toEqual(['Upload failed']);
+      });
+    });
+
+    // The person closed the import, so its own failure text is off screen, and may have another dialog open.
+    it('should say a dismissed import failed without closing another dialog', function() {
+      var closed = 0;
+      stub(modal, 'open', function() { });
+      stub(modal, 'is_open', function(name) { return !name || name == 'batch-recording'; });
+      stub(modal, 'close', function() { closed++; });
+      stub(contentGrabbers, 'upload_for_processing', function(file, url, opts, progressor) {
+        progressor.set('status', {errored: true});
+        return RSVP.reject({error: 'processing failed'});
+      });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return messages.length; });
+      runs(function() {
+        expect(closed).toEqual(0);
+        expect(messages).toEqual(['Upload failed']);
+      });
+    });
+
+    it('should leave the import open when it is already showing that the import failed', function() {
+      var closed = 0, handled = false;
+      stub(modal, 'open', function() { });
+      stub(modal, 'is_open', function() { return true; });
+      stub(modal, 'close', function() { closed++; });
+      stub(contentGrabbers, 'upload_for_processing', function(file, url, opts, progressor) {
+        progressor.set('status', {errored: true});
+        var res = RSVP.reject({error: 'processing failed'});
+        res.then(null, function() { setTimeout(function() { handled = true; }, 10); });
+        return res;
+      });
+      soundGrabber.recording_selected(zip);
+      waitsFor(function() { return handled; });
+      runs(function() {
+        expect(closed).toEqual(0);
+        expect(messages).toEqual([]);
       });
     });
   });
