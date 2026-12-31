@@ -5,6 +5,8 @@
 //
 // Setup (a PRIVATE LOCAL lingolinq-e2e* database), as for e2e/sync.spec.js, plus the measurement seed:
 //   1. seed:   bin/rails runner app/frontend/e2e/support/sync-measure.rb   (with the env from its header)
+//      then the queued jobs: bin/rails runner app/frontend/e2e/support/sync-measure-jobs.rb (same env, plus REDIS_URL for
+//      a Redis on a port of its own: seed and server too). They fill in the home boards' folder lists; without them a sync skips its batch request and every stale repeat downloads again.
 //   2. build:  cd app/frontend && npx ember build --environment production && cd ../.. && bin/rake extras:assert_js
 //   3. server: bin/rails s -p 5077   (same database, upload settings blank)
 //   4. run:    cd app/frontend && E2E_BASE_URL=http://localhost:5077 npx playwright test --project=measure-android-chrome
