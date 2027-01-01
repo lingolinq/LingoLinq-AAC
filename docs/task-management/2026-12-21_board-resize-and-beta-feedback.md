@@ -293,3 +293,17 @@ empty-form message is named by the text box's `aria-describedby`.
 The picker test watches the page input's `files`, not its `value`: `triggerEvent` with `files` replaces that input's
 `value` setter with its own and empties `files` when the value is cleared (`@ember/test-helpers` `buildFileEvent`), so a
 spy on the triggered input's `value` never fires.
+
+### Review: /adversary-review-local (local substitute; the canonical passes did not run here)
+
+One read-only reviewer on the branch diff. No Critical, High or Medium, and no regression. Checked by me:
+
+| Finding | Label | Action |
+|---|---|---|
+| A refused send with a recording but no consent scrolls to the consent line but focuses nothing: the target is a `<label>`, and the focus step focuses only inputs (`beta-feedback-form.js` submit) | CONFIRMED, PRE-EXISTING (same on develop; the lookup now reaches the right form) | Recorded |
+| The text box's `aria-describedby` names a `role="alert"` banner, so a screen reader may read the message twice after a refused send | PLAUSIBLE (needs a VoiceOver or NVDA pass) | Recorded; the description still helps when the person returns to the box |
+
+Clean: no hard-coded id or aria reference left in the form, panel or modal; no e2e spec, QA script, Rails view or style
+selects the old ids; all three mount sites covered; `this`/`_this` right at each of the seven picker clears; no
+`aria-describedby` is rendered while the message is hidden; only the import and the four appended tests changed in the
+test file.
