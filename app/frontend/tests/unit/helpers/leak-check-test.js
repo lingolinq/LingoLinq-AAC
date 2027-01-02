@@ -227,4 +227,24 @@ module('Unit | Helper | leak check', function() {
     assert.false(leakCheckTesting.isTimingFinding('modal.close was replaced and not restored (a stub left on a shared singleton)'));
     assert.false(leakCheckTesting.isTimingFinding('<div#x> was left under <body>'));
   });
+
+  test('a dialog left open on utils/modal is recorded; a closed one is not', function(assert) {
+    assert.expect(3);
+    const saved = { last_template: modal.last_template, _component_based_template: modal._component_based_template };
+    try {
+      modal.last_template = 'importing-boards';
+      modal._component_based_template = 'modals/focus-words';
+      leakCheckTesting.checkDialog();
+      const open = leakCheckTesting.take(/left open on utils\/modal/);
+      modal.last_template = null;
+      modal._component_based_template = null;
+      leakCheckTesting.checkDialog();
+      const closed = leakCheckTesting.take(/left open on utils\/modal/);
+      assert.deepEqual(open, ['a dialog was left open on utils/modal (last_template=importing-boards, _component_based_template=modals/focus-words): close it before the test ends'], 'both open fields are named');
+      assert.false(leakCheckTesting.isTimingFinding(open[0]), 'and it fails every run, not only timing-strict ones');
+      assert.deepEqual(closed, [], 'a closed dialog is not a leak');
+    } finally {
+      Object.assign(modal, saved);
+    }
+  });
 });
