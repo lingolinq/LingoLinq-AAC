@@ -5321,6 +5321,8 @@
   "display_style": "প্রদর্শন শৈলী [[ Display Style",
   "open_board_for_printing": "মুদ্রণের জন্য বোর্ড(গুলি) খুলুন [[ Open board(s) for printing",
   "board_download_available": "আপনার কম্পিউটারে বোর্ড(গুলি) ডাউনলোড করুন [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "print_board_generating": "ডাউনলোডের জন্য পিডিএফ তৈরি করা হচ্ছে। এতে প্রায় %{n} মিনিট সময় লাগতে পারে। [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "ডাউনলোডের জন্য ফাইল তৈরি করা হচ্ছে। এতে প্রায় %{n} মিনিট সময় লাগতে পারে। [[ Generating file for download. This could take around %{n} minutes.",
   "download_board_explainer": "বোর্ডগুলো Open Board Format ব্যবহার করে ডাউনলোড করা হয়, যা একটি ওপেন-লাইসেন্সযুক্ত ফরম্যাট এবং LingoLinq-এর মতো সামঞ্জস্যপূর্ণ AAC অ্যাপ ব্যবহার করে এটি ইম্পোর্ট ও এক্সপোর্ট করা যায়। [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

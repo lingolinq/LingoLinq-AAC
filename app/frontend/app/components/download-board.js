@@ -1,10 +1,12 @@
 import Component from '@ember/component';
 import { inject as service } from '@ember/service';
-import { computed } from '@ember/object';
+import { computed, observer } from '@ember/object';
 import { htmlSafe } from '@ember/template';
 import modal from '../utils/modal';
 import i18n from '../utils/i18n';
 import progress_tracker from '../utils/progress_tracker';
+
+const LINK_EXPIRY_MS = 55 * 60 * 1000;
 
 /**
  * Download/Print Board modal (Phase 2).
@@ -14,6 +16,8 @@ export default Component.extend({
   appState: service('app-state'),
   persistence: service('persistence'),
   tagName: '',
+  link_expired: false,
+  last_download_decision: null,
 
   init() {
     this._super(...arguments);
@@ -47,6 +51,11 @@ export default Component.extend({
     this.set('model', options);
     this.set('progress', null);
     this.set('track_id', null);
+    this.set('link_expired', false);
+    this.set('last_download_decision', null);
+    this._linkExpiryTimer = null;
+    this._linkExpiryDeadline = null;
+    this._onDownloadVisibility = null;
     const appState = this.get('appState');
     const pos = appState.get('currentUser.preferences.preferences.device.button_text_position');
     this.set('text_below', pos === 'bottom');
@@ -100,15 +109,87 @@ export default Component.extend({
     return this.get('model.type') !== 'pdf' && !this.get('model.has_links');
   }),
 
+  watch_download_finished: observer('finished', function() {
+    if (this.get('isDestroyed') || this.get('isDestroying')) { return; }
+    if (this.get('finished')) {
+      this.scheduleLinkExpiry();
+    } else {
+      this.clearLinkExpiryTimer();
+      this.set('link_expired', false);
+    }
+  }),
+
+  clearLinkExpiryTimer() {
+    if (this._linkExpiryTimer) {
+      clearTimeout(this._linkExpiryTimer);
+      this._linkExpiryTimer = null;
+    }
+    this._linkExpiryDeadline = null;
+    if (this._onDownloadVisibility) {
+      document.removeEventListener('visibilitychange', this._onDownloadVisibility);
+      this._onDownloadVisibility = null;
+    }
+  },
+
+  expireDownloadLink() {
+    if (this.get('isDestroyed') || this.get('isDestroying')) { return; }
+    this.clearLinkExpiryTimer();
+    this.set('link_expired', true);
+  },
+
+  checkLinkExpiry() {
+    if (!this._linkExpiryDeadline) { return; }
+    if (Date.now() >= this._linkExpiryDeadline) {
+      this.expireDownloadLink();
+    }
+  },
+
+  scheduleLinkExpiry() {
+    const self = this;
+    this.clearLinkExpiryTimer();
+    const finishedAt = this.get('progress.finished_at');
+    const parsed = finishedAt ? Date.parse(finishedAt) : NaN;
+    const readyAt = isNaN(parsed) ? Date.now() : parsed;
+    const remaining = LINK_EXPIRY_MS - (Date.now() - readyAt);
+    if (remaining <= 0) {
+      this.set('link_expired', true);
+      return;
+    }
+    this.set('link_expired', false);
+    this._linkExpiryDeadline = Date.now() + remaining;
+    this._onDownloadVisibility = function() {
+      if (!self || self.isDestroyed || self.isDestroying) { return; }
+      self.checkLinkExpiry();
+    };
+    document.addEventListener('visibilitychange', this._onDownloadVisibility);
+    this._linkExpiryTimer = setTimeout(function() {
+      self._linkExpiryTimer = null;
+      if (!self || self.isDestroyed || self.isDestroying) { return; }
+      self.expireDownloadLink();
+    }, remaining);
+  },
+
+  willDestroy() {
+    this.clearLinkExpiryTimer();
+    this._super(...arguments);
+  },
+
   actions: {
     close() {
+      this.clearLinkExpiryTimer();
       progress_tracker.untrack(this.get('track_id'));
       this.get('modal').close();
     },
     opening() {},
     closing() {},
+    restartDownload() {
+      this.send('startDownload', this.get('last_download_decision'));
+    },
     startDownload(decision) {
       if (decision || (!this.get('model.has_links') && this.get('download_type'))) {
+        this.set('last_download_decision', decision);
+        this.clearLinkExpiryTimer();
+        this.set('link_expired', false);
         let type = this.get('model.type');
         if (decision === 'all' && type === 'obf') { type = 'obz'; }
         let url = '/api/v1/boards/' + this.get('model.id') + '/download?type=' + type + '&include=' + decision;

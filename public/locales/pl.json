@@ -1901,6 +1901,8 @@
   "confirm_open_app": "Ten przycisk jest skonfigurowany do otwierania wymienionej aplikacji. Czy chcesz kontynuować? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Otwórz aplikację [[ Open the App",
   "board_download_available": "Pobierz tablice na swój komputer [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Otwórz tablice do drukowania [[ Open board(s) for printing",
   "percent_complete": "%{pct}% gotowe [[ %{pct}% Complete",
   "download_board_explainer": "Tablice są pobierane w formacie Open Board Format, udostępnianym na otwartej licencji. Można je importować i eksportować za pomocą zgodnych aplikacji AAC, takich jak LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

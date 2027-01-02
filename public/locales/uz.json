@@ -5321,6 +5321,8 @@
   "display_style": "Ko'rsatish uslubi [[ Display Style",
   "open_board_for_printing": "Chop etish uchun doska(lar)ni ochish [[ Open board(s) for printing",
   "board_download_available": "Kompyuteringizga doska(lar)ni yuklab oling [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "print_board_generating": "Yuklab olish uchun PDF yaratilmoqda. Bu taxminan %{n} daqiqa vaqt olishi mumkin. [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "Yuklab olish uchun fayl yaratilmoqda. Bu taxminan %{n} daqiqa vaqt olishi mumkin. [[ Generating file for download. This could take around %{n} minutes.",
   "download_board_explainer": "Doskalar Open Board Format yordamida yuklab olinadi, bu ochiq litsenziyalangan format bo'lib, uni LingoLinq kabi mos AAC ilovalari yordamida import qilish va eksport qilish mumkin. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

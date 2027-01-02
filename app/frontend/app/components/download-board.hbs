@@ -29,13 +29,20 @@
     {{#if (persistence-online)}}
       {{#if this.finished}}
         <div class="md-modal-status md-modal-status--success" role="status">{{this.status_message}}</div>
-        <p class="md-modal-message" style="margin-top: 14px;">
-        {{#if this.pdf_download}}
-          <a target="_blank" href={{this.progress.result.download_url}} rel="noopener" class="md-modal-link">{{t "Open board(s) for printing" key="open_board_for_printing"}}</a>
+        {{#if this.link_expired}}
+          <p class="md-modal-message" style="margin-top: 14px;" role="status">{{t "This link has expired" key="download_link_expired"}}</p>
+          <p class="md-modal-message">
+            <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "restartDownload")}}>{{t "Start download again" key="start_download_again"}}</button>
+          </p>
         {{else}}
-          <a target="_blank" href={{this.progress.result.download_url}} rel="noopener" download class="md-modal-link">{{t "Download board(s) to your computer" key="board_download_available"}}</a>
+          <p class="md-modal-message" style="margin-top: 14px;">
+          {{#if this.pdf_download}}
+            <a target="_blank" href={{this.progress.result.download_url}} rel="noopener" class="md-modal-link">{{t "Open board(s) for printing" key="open_board_for_printing"}}</a>
+          {{else}}
+            <a target="_blank" href={{this.progress.result.download_url}} rel="noopener" download class="md-modal-link">{{t "Download board(s) to your computer" key="board_download_available"}}</a>
+          {{/if}}
+          </p>
         {{/if}}
-        </p>
       {{else}}
         {{#if this.errored}}
           <div class="md-modal-status md-modal-status--error" role="alert">{{this.status_message}}{{#if this.error_detail}}<br><br>{{this.error_detail}}{{/if}}</div>

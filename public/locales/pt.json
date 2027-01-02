@@ -3285,6 +3285,8 @@
   "confirm_open_app": "Este botão está configurado para abrir o aplicativo listado. Você quer continuar? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Abra o aplicativo [[ Open the App",
   "board_download_available": "Baixe a(s) prancha(s) para o seu computador [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Abra a(s) prancha(s) para impressão [[ Open board(s) for printing",
   "download_board_explainer": "As pranchas são baixadas usando o Open Board Format, que é um formato de licença aberta que pode ser importado e exportado usando aplicativos AAC compatíveis, como o LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",
   "confirm_download_board": "Esta prancha contém links para subpranchas. Você gostaria de baixar um arquivo contendo todas as subpranchas disponíveis, ou apenas a prancha atual? [[ This board contains links to sub-boards. Would you like to download a file containing all available sub-boards, or just the current board?",

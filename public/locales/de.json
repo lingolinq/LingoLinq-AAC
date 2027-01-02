@@ -3287,6 +3287,8 @@
   "confirm_open_app": "Diese Schaltfläche ist so konfiguriert, dass sie die aufgelistete App öffnet. Möchtest du fortfahren? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Öffnen Sie die App [[ Open the App",
   "board_download_available": "Laden Sie die Tafel(n) auf Ihren Computer herunter [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Tafel(n) zum Drucken öffnen [[ Open board(s) for printing",
   "download_board_explainer": "Tafeln werden im Open Board Format heruntergeladen, einem offen lizenzierten Format, das mit kompatiblen AAC-Apps wie LingoLinq importiert und exportiert werden kann. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",
   "confirm_download_board": "Diese Tafel enthält Links zu Untertafeln. Möchten Sie eine Datei mit allen verfügbaren Untertafeln herunterladen oder nur die aktuelle Tafel? [[ This board contains links to sub-boards. Would you like to download a file containing all available sub-boards, or just the current board?",

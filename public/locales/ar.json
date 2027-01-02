@@ -3361,6 +3361,8 @@
   "confirm_open_app": "تم تكوين هذا الزر لفتح التطبيق المدرج. هل تريد الاستمرار؟ [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "افتح التطبيق [[ Open the App",
   "board_download_available": "قم بتنزيل اللوحة (اللوحات) على جهاز الكمبيوتر الخاص بك [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "افتح اللوحة (اللوحات) للطباعة [[ Open board(s) for printing",
   "print_board_generating": "إنشاء ملف PDF للتحميل. قد يستغرق هذا حوالي %{n} دقيقة. [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "جارٍ إنشاء ملف للتحميل. قد يستغرق هذا حوالي %{n} دقيقة. [[ Generating file for download. This could take around %{n} minutes.",
