@@ -195,7 +195,7 @@ export default Controller.extend({
           emberSet(u.goal, 'recently_tracked', u.goal.last_tracked > twoWeeksAgo);
         }
         if(u && u.org_status) {
-          emberSet(u, 'org_status_class', 'glyphicon glyphicon-' + u.org_status.state);
+          _this.show_user_status(u);
         }
       });
       if(append && _this.get('results.list')) {
@@ -340,7 +340,7 @@ export default Controller.extend({
           var ref_user = _this.get('results.list').find(function(u) { return u && u.id == user.id;});
           if(ref_user) {
             emberSet(ref_user, 'org_status', res.status);
-            emberSet(ref_user, 'org_status_class', 'glyphicon glyphicon-' + res.status.state);
+            _this.show_user_status(ref_user);
           }
 
         }
@@ -366,7 +366,6 @@ export default Controller.extend({
         model.set('offboarding_under_16', null);
       };
       var doRemove = function(offboarding) {
-        model.set('management_action', action + '-' + user_name);
         if(action === 'remove_user' && offboarding) {
           model.set('offboarding_parent_email', offboarding.parent_email || null);
           model.set('offboarding_birth_month', offboarding.birth_month ? parseInt(offboarding.birth_month, 10) : null);
@@ -376,7 +375,7 @@ export default Controller.extend({
         } else {
           clearOffboarding();
         }
-        model.save().then(function() {
+        save_once(model, {management_action: action + '-' + user_name}).then(function() {
           clearOffboarding();
           modal.success(i18n.t('user_removed', "The user %{user_name} was successfully removed.", {user_name: user.user_name}));
           _this.get_report();
@@ -401,7 +400,16 @@ export default Controller.extend({
       }
       doRemove(null);
     }
+  },
+
+  // The status column shows only an icon, so the button's name carries the status in words.
+  show_user_status: function(user) {
+    var statuses = this.get('model.status_overrides') || LingoLinq.user_statuses || [];
+    var status = statuses.find(function(s) { return s.id == user.org_status.state; });
+    emberSet(user, 'org_status_class', 'glyphicon glyphicon-' + user.org_status.state);
+    emberSet(user, 'org_status_label', status && status.label);
   }
 });
 import apiErrorMessage from '../../utils/api_error_message';
 import { csvRow } from '../../utils/csv';
+import save_once from '../../utils/save_once';

@@ -148,23 +148,23 @@
     </div>
     {{#if (get this "app_state.feature_flags.skin_tones")}}
       <div class="form-group">
-        <label for="preferred_skin" class="col-sm-3 control-label">{{t "Preferred Skin Tone" key='preferred_skin_tone'}}</label>
+        <label id="preferred_skin_label" for="preferred_skin" class="col-sm-3 control-label">{{t "Preferred Skin Tone" key='preferred_skin_tone'}}</label>
         <div class="col-sm-5">
           <span class="dropdown dropup" style="display: inline-block; width: 100%;">
-            <button class='btn btn-default symbol_target small' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
-              <span class='text'>
+            <button type='button' id="preferred_skin" aria-labelledby="preferred_skin_label preferred_skin_value" class='btn btn-default symbol_target small' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
+              <span class='text' id="preferred_skin_value">
                 {{#each this.current_skin.image_urls as |url|}}
-                  <img src={{url}} >
+                  <img src={{url}} alt="" >
                 {{/each}}
                 {{this.current_skin.label}}
               </span>
               <span class='caret' style='position: absolute; right: 5px; top: 15px;'></span>
             </button>
-            <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style='max-height: 225px; overflow: auto;'>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="preferred_skin_label" style='max-height: 225px; overflow: auto;'>
               {{#each this.skin_options as |option|}}
                 <li role="presentation">
                   <a role="menuitem" class='symbol_target' href="#" tabindex="-1" {{on "click" (this.ctrlAction "choose_skin" option.id)}}>
-                    <img src={{option.image_url}} >
+                    <img src={{option.image_url}} alt="" >
                     {{option.label}}
                   </a>
                 </li>
@@ -178,7 +178,7 @@
                   <div class='checkbox big_checkbox'>
                     <label>
                       <input type="checkbox" checked={{option.checked}}  {{on "change" (set-field option "checked" "checkbox")}}/>
-                      <img src={{option.image_url}} style='width: 30px; height: 30px;'>
+                      <img src={{option.image_url}} alt="" style='width: 30px; height: 30px;'>
                       {{option.label}}
                     </label>
                   </div>
@@ -685,7 +685,7 @@
             <label for="logging_cutoff" class="col-sm-3 control-label">{{t "Logging Cutoff" key='logging_cutoff'}}</label>
             <div class='col-sm-5'>
               <div>
-                <BoundSelect @disabled={{this.cant_change_private_logging}} @select_class="form-control" @select_id="external_links" @content={{this.cutoffsList}} @selection={{this.pending_preferences.logging_cutoff}} @action={{mut this.pending_preferences.logging_cutoff}} />
+                <BoundSelect @disabled={{this.cant_change_private_logging}} @select_class="form-control" @select_id="logging_cutoff" @content={{this.cutoffsList}} @selection={{this.pending_preferences.logging_cutoff}} @action={{mut this.pending_preferences.logging_cutoff}} />
               </div>
               {{#if this.cant_change_private_logging}}
                 <div class='text-muted'>{{t "Only the user can adjust this setting." key='user_only'}}</div>
@@ -1257,13 +1257,13 @@
             <ul class="list-group">
               {{#each this.active_sidebar_options as |option|}}
                 <li class="list-group-item" style="height: 60px;">
-                  <img src={{option.image}} style="float: left; height: 40px; max-width: 40px;"  {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
+                  <img src={{option.image}} alt="" style="float: left; height: 40px; max-width: 40px;"  {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
                   <span style="float: right; margin-top: 5px;">
-                    <button type="button" class='btn btn-default btn-sm' title={{t "move up" key='move_up'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "up")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
-                    <button type="button" class='btn btn-default btn-sm' title={{t "move down" key='move_down'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "down")}}style={{if option.bottom 'visibility:hidden;' ''}}><span class='glyphicon glyphicon-arrow-down'></span></button>
-                    <button type="button" class='btn btn-default btn-sm' title={{t "remove" key='remove_lower'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "delete")}}><span class='glyphicon glyphicon-trash'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "move up" key='move_up'}} aria-label="{{t "move up" key='move_up'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "up")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "move down" key='move_down'}} aria-label="{{t "move down" key='move_down'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "down")}}style={{if option.bottom 'visibility:hidden;' ''}}><span class='glyphicon glyphicon-arrow-down'></span></button>
+                    <button type="button" class='btn btn-default btn-sm' title={{t "remove" key='remove_lower'}} aria-label="{{t "remove" key='remove_lower'}}, {{option.name}}" {{on "click" (this.ctrlAction "move_sidebar_button" option "delete")}}><span class='glyphicon glyphicon-trash'></span></button>
                   </span>
-                  <span style="cursor: pointer; margin-top: 10px; display: inline-block; margin-left: 5px;" {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
+                  <span role="button" tabindex="0" style="cursor: pointer; margin-top: 10px; display: inline-block; margin-left: 5px;" {{on "click" (this.ctrlAction "sidebar_button_settings" option)}}>
                     {{#if option.alert}}
                       <span class="glyphicon glyphicon-bullhorn"></span>
                     {{else if option.home_lock}}
@@ -1285,7 +1285,7 @@
               <ul class="list-group">
                 {{#each this.disabled_sidebar_options as |option|}}
                   <li class="list-group-item" style="height: 60px;">
-                    <img src={{option.image}} style="float: left; height: 40px; max-width: 40px;">
+                    <img src={{option.image}} alt="" style="float: left; height: 40px; max-width: 40px;">
                     <span style="float: right; margin-top: 5px;">
                       <button type="button" class='btn btn-default btn-sm' title={{t "restore" key='restore'}} {{on "click" (this.ctrlAction "move_sidebar_button" option "restore")}} style={{if option.top 'visibility: hidden;' ''}}><span class='glyphicon glyphicon-arrow-up'></span></button>
                     </span>
@@ -1308,7 +1308,7 @@
             <div>
               <p class="form-control-static" style="margin-top: 0; margin-bottom: 8px; font-size: 1.05rem;">{{t "Pick an action from the list, or type a board path (username/boardkey)." key="sidebar_manual_add_help"}}</p>
               <div style="margin-bottom: 10px;">
-                <BoundSelect @select_class="form-control" @select_id="sidebar_action_picker" @content={{this.sidebar_action_picker_options}} @prompt={{t "Choose an action..." key="sidebar_action_picker_prompt"}} @action={{this.ctrlAction "pick_sidebar_action_code"}} />
+                <BoundSelect @ariaLabel={{t "Sidebar action" key="sidebar_action_picker_label"}} @select_class="form-control" @select_id="sidebar_action_picker" @content={{this.sidebar_action_picker_options}} @prompt={{t "Choose an action..." key="sidebar_action_picker_prompt"}} @action={{this.ctrlAction "pick_sidebar_action_code"}} />
               </div>
               <span style='display: inline-block; width: calc(100% - 65px);'>
                 <input type="text" value={{this.new_sidebar_board}} class="form-control" placeholder={{t "add board key or action code" key="sidebar_add_placeholder"}} aria-label={{t "add board key or action code" key="sidebar_add_placeholder"}} {{on "input" (set-field this "new_sidebar_board")}} />
@@ -1732,7 +1732,7 @@
         <div class="form-group">
           <label for="dwell_type" class="col-sm-3 control-label">{{t "Dwell Type" key='dwell_type'}}</label>
           <div class="col-sm-3">
-            <BoundSelect @select_class="form-control" @select_id="scanning_mode" @content={{this.dwellList}} @selection={{this.pending_preferences.device.dwell_type}} @action={{mut this.pending_preferences.device.dwell_type}} />
+            <BoundSelect @select_class="form-control" @select_id="dwell_type" @content={{this.dwellList}} @selection={{this.pending_preferences.device.dwell_type}} @action={{mut this.pending_preferences.device.dwell_type}} />
           </div>
           <div class="col-sm-2">
             <button type="button" class='btn btn-default' {{on "click" (this.ctrlAction "test_dwell")}} style='width: 100%;'>
@@ -1847,7 +1847,7 @@
           </div>
         {{/if}}
         <div class="form-group">
-          <label for="dwell_type" class="col-sm-3 control-label">{{t "Dwell Selection" key='dwell_selection'}}</label>
+          <label for="dwell_selection" class="col-sm-3 control-label">{{t "Dwell Selection" key='dwell_selection'}}</label>
           <div class="col-sm-3">
             <BoundSelect @select_class="form-control" @select_id="dwell_selection" @content={{this.dwellSelectList}} @selection={{this.pending_preferences.device.dwell_selection}} @action={{mut this.pending_preferences.device.dwell_selection}} />
           </div>
@@ -1924,7 +1924,7 @@
           <div class="form-group">
             <label for="dwell_targeting" class="col-sm-3 control-label">{{t "Dwell Targeting Style" key='dwell_targeting'}}</label>
             <div class="col-sm-5">
-              <BoundSelect @select_class="form-control" @select_id="scanning_mode" @content={{this.targetingList}} @selection={{this.pending_preferences.device.dwell_targeting}} @action={{mut this.pending_preferences.device.dwell_targeting}} />
+              <BoundSelect @select_class="form-control" @select_id="dwell_targeting" @content={{this.targetingList}} @selection={{this.pending_preferences.device.dwell_targeting}} @action={{mut this.pending_preferences.device.dwell_targeting}} />
             </div>
           </div>
           <div class="form-group">
@@ -1956,9 +1956,9 @@
   {{#unless this.advanced}}
     {{#if this.user_voice_list}}
       <div class="form-group">
-        <label for="voice_pitch" class="col-sm-3 col-xs-12 control-label">{{t "Voice" key='voiceURI'}}</label>
+        <label for="voice_uri_basic" class="col-sm-3 col-xs-12 control-label">{{t "Voice" key='voiceURI'}}</label>
         <div class="col-sm-3 col-xs-7">
-          <BoundSelect @select_class="form-control" @select_id="voiceURI" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.voice.voice_uri}} @action={{mut this.pending_preferences.device.voice.voice_uri}} />
+          <BoundSelect @select_class="form-control" @select_id="voice_uri_basic" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.voice.voice_uri}} @action={{mut this.pending_preferences.device.voice.voice_uri}} />
         </div>
         <div class="col-sm-2 col-xs-5">
           {{#if this.premium_voices_supported}}
@@ -2088,7 +2088,7 @@
         {{#if this.user_voice_list}}
           <div class="form-group">
             <div class="col-sm-3 col-xs-7 col-sm-offset-3">
-              <BoundSelect @select_class="form-control" @select_id="alternate_voice_uri" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.alternate_voice.voice_uri}} @action={{mut this.pending_preferences.device.alternate_voice.voice_uri}} />
+              <BoundSelect @ariaLabel={{t "Secondary Voice" key="secondary_voice"}} @select_class="form-control" @select_id="alternate_voice_uri" @content={{this.user_voice_list}} @selection={{this.pending_preferences.device.alternate_voice.voice_uri}} @action={{mut this.pending_preferences.device.alternate_voice.voice_uri}} />
             </div>
           </div>
         {{/if}}

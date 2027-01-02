@@ -4,7 +4,7 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
     <h3>
-      <img src={{this.model.user.avatar_url}} style='height: 50px;'>
+      <img src={{this.model.user.avatar_url}} alt="" style='height: 50px;'>
       {{t "Progress for %{un}" un=this.model.user.user_name key="progress_for_user"}}
     </h3>
   </div>
@@ -27,7 +27,7 @@
       {{#if this.editing}}
         <form class="form-horizontal" {{on "submit" (this.ctrlAction "nothing")}}>
           <div class="form-group">
-            <label for="status" class="col-sm-3 control-label">{{t "Status" key="status"}}</label>
+            <label id="user_status_label" for="status" class="col-sm-3 control-label">{{t "Status" key="status"}}</label>
             <div class="col-sm-9">
               <span class="dropdown" style="display: inline-block; width: 100%;">
                 <button class='btn btn-default' id='status' data-toggle="dropdown" style='width: 100%; text-align: left; white-space: nowrap; overflow: hidden;'>
@@ -37,7 +37,7 @@
                   </span>
                   <span class='caret' style='position: absolute; right: 5px; top: 15px;'></span>
                 </button>
-                <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" style='max-height: 180px; overflow: auto; max-width: 100%;'>
+                <ul class="dropdown-menu" role="menu" aria-labelledby="user_status_label" style='max-height: 180px; overflow: auto; max-width: 100%;'>
                   {{#each this.statuses as |option|}}
                     <li role="presentation">
                       <a role="menuitem" class='symbol_target' href="#" tabindex="-1" {{on "click" (this.ctrlAction "choose" option.id)}}>

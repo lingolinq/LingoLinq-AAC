@@ -986,16 +986,16 @@ export default Controller.extend({
     return buildSidebarActionPickerOptions();
   }),
   logging_changed: observer('pending_preferences.logging', function() {
-    if(this.get('pending_preferences.logging')) {
-      if(this.get('logging_set') === false) {
-        var _this = this;
-        modal.open('enable-logging', {save: false, user: this.get('model')}).then(function() {
-          _this.set('pending_preferences.allow_log_reports', _this.get('model.preferences.allow_log_reports'));
-          _this.set('pending_preferences.allow_log_publishing', _this.get('model.preferences.allow_log_publishing'));
-          _this.set('pending_preferences.geo_logging', _this.get('model.preferences.geo_logging'));
-        });
-      }
+    var pending = this.get('pending_preferences');
+    // setup() makes a new copy for each person, so this is a change made on the page, not another page being opened.
+    var same_page = this._logging_set_on === pending;
+    if(same_page && this.get('logging_set') === false && this.get('pending_preferences.logging')) {
+      // The dialog edits this page's unsaved copy, not the account record: savePreferences skips what matches the copy
+      // at load, so a choice put on the record could not be undone here.
+      // Escape rejects the promise; there is nothing to do then.
+      modal.open('enable-logging', {save: false, user: {preferences: pending}}).then(null, function() { });
     }
+    this._logging_set_on = pending;
     this.set('logging_set', this.get('pending_preferences.logging'));
   }),
   buttons_stretched: computed('pending_preferences.stretch_buttons', function() {
@@ -1222,6 +1222,17 @@ export default Controller.extend({
       var user = this.get('model');
       var pending = this.get('pending_preferences');
       var orig = this.get('original_preferences');
+      // The public data set choice is hidden while sharing is off, so it goes off with it.
+      if(!pending.allow_log_reports && pending.allow_log_publishing) {
+        this.set('pending_preferences.allow_log_publishing', false);
+      }
+      // What this page already put on the record. After a failed save the record keeps it, so going back to the value
+      // at load is a change too.
+      if(this._written_from !== pending) {
+        this._written_from = pending;
+        this._written = {};
+      }
+      var written = this._written;
       // check for values that have actually changed since page load
       for(var key in pending) {
         if(pending[key] == null) {
@@ -1231,8 +1242,10 @@ export default Controller.extend({
         } else if(key == 'device') {
           for(var dkey in pending[key]) {
             if(['string', 'boolean', 'number'].indexOf(typeof(pending[key][dkey])) != -1) {
-              if(pending[key][dkey] != orig[key][dkey]) {
-                user.set('preferences.device.' + dkey, pending[key][dkey]);
+              var device_key = 'device.' + dkey;
+              if(pending[key][dkey] != orig[key][dkey] || (device_key in written && pending[key][dkey] != written[device_key])) {
+                written[device_key] = pending[key][dkey];
+                user.set('preferences.' + device_key, pending[key][dkey]);
                 // The person changed "Keep me logged in on this private device": stamp the explicit choice
                 // (utils/trust_choice.js). The control is shown only on your own account; the server drops the
                 // value from anyone else's save.
@@ -1253,7 +1266,8 @@ export default Controller.extend({
             val = val === true || val === 'true';
             origVal = origVal === true || origVal === 'true';
           }
-          if(val != origVal) {
+          if(val != origVal || (key in written && val != written[key])) {
+            written[key] = val;
             user.set('preferences.' + key, val);
           }
         } else if(!(key === 'home_board' && same_board_ref(pending[key], orig[key]))) {
@@ -1280,6 +1294,10 @@ export default Controller.extend({
           _this.router.transitionTo('user', user.get('user_name'));
         }
       }, function() {
+        // The record still holds what was sent. Leaving now saves again (routes/user/preferences.js), even if the page
+        // is back to its values at load, and cancelSave takes the values off the record.
+        _this._save_failed_on = pending;
+        _this.set('skip_save_on_transition', false);
         _this.set('status', {error: true});
       });
     },
@@ -1353,6 +1371,13 @@ export default Controller.extend({
       this.set('advanced', false);
       var user = this.get('model');
       user.rollbackAttributes();
+      if(this._save_failed_on && this._save_failed_on === this.get('pending_preferences')) {
+        for(var key in this._written) {
+          user.set('preferences.' + key, this.get('original_preferences.' + key));
+          // The trust answer's time stamp goes with it (utils/trust_choice.js).
+          if(key === 'device.long_token') { user.set('preferences.device.long_token_chosen_at', undefined); }
+        }
+      }
       this.set('skip_save_on_transition', true);
       this.router.transitionTo('user', user.get('user_name'));
     },

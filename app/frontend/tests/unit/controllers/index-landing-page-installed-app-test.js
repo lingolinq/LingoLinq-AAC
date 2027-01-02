@@ -37,9 +37,9 @@ module('Unit | Controller | index landing page in the installed app', function(h
     assert.false(!!controllerWith(this, { full_domain: false }).get('showLandingPage'));
   });
 
-  /* The sign-in fallback carries its own logo only where the navbar shows none: signed out in
-   * the installed app, embedded, or no_linky (components/app-navbar.hbs). Signed in (a saved
-   * sign-in whose account did not load), the navbar's own logo is there. */
+  /* The sign-in fallback carries its own logo only where the navbar shows none, signed out: embedded
+   * or no_linky (components/app-navbar.hbs). The installed app shows none, since the card's heading
+   * names the app. Signed in (a saved sign-in whose account did not load), the navbar's own logo is there. */
   function logoController(context, state, signed_in) {
     context.owner.unregister('service:app-state');
     context.owner.register('service:app-state', Service.extend(Object.assign({ domain_settings: {}, currentUser: null }, state)));
@@ -48,8 +48,10 @@ module('Unit | Controller | index landing page in the installed app', function(h
     return controller;
   }
 
-  test('signed out in the installed app, the sign-in page shows its own logo', function(assert) {
-    assert.true(logoController(this, { installed_app: true }, false).get('showOwnLogo'));
+  test('signed out in the installed app, the sign-in page shows no logo', function(assert) {
+    assert.false(logoController(this, { installed_app: true }, false).get('showOwnLogo'));
+    // The installed app on iOS is also no_linky (services/app-state.js), which alone would show one.
+    assert.false(logoController(this, { installed_app: true, no_linky: true }, false).get('showOwnLogo'));
   });
 
   test('signed out embedded or no_linky, the sign-in page shows its own logo', function(assert) {

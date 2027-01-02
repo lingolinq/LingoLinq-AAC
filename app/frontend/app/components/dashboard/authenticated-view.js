@@ -1284,9 +1284,9 @@ const AuthenticatedView = Component.extend({
       // Don't swallow the result — an org-approval that silently fails would
       // leave the user believing the relationship was approved/denied when it
       // wasn't. Confirm success and surface failure so they can retry.
-      if(user.save) {
+      if(user.save) { var offline = this.get('persistence.online') === false;
         user.save().then(function() {
-          modal.success(i18n.t('org_response_saved', "Your response was saved."));
+          modal.success(offline ? i18n.t('org_response_waiting', "You're offline. Your response will be sent the next time you're online and synced.") : i18n.t('org_response_saved', "Your response was saved."));
         }, function() {
           modal.error(i18n.t('error_saving_org_response', "There was a problem saving your response. Please try again."));
         });

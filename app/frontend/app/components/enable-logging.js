@@ -33,6 +33,7 @@ export default Component.extend({
       };
     };
 
+    this.choose = function(field) { return function(event) { self._choose(field, event.target.checked); }; };
     const modalService = this.get('modal');
     const template = 'enable-logging';
     const options = (modalService && modalService.getSettingsFor && modalService.getSettingsFor(template)) ||
@@ -60,8 +61,7 @@ export default Component.extend({
   },
 
   _runClosing() {
-    this.set('model.user.preferences.allow_log_reports', !!this.get('research'));
-    this.set('model.user.preferences.allow_log_publishing', !!this.get('publishing'));
+    this._applyChoices();
     if (this.get('research')) {
       var primaryUse = this._primaryResearchUseValue();
       if (primaryUse || this.get('research_age') || this.get('research_experience')) {
@@ -149,6 +149,20 @@ export default Component.extend({
       { id: 'use_other', name: i18n.t('other_please_specify', "Other (Please Specify)"), other: true }
     ];
   }),
+
+  // The sharing ('research') and public data set ('publishing') boxes.
+  _choose(field, checked) {
+    this.set(field, checked);
+    this._applyChoices();
+  },
+
+  // Runs on each change as well as on close: close runs while the page is being redrawn, too late to change a value the
+  // page underneath shows (user/preferences shows both). By then these are already set, so nothing changes.
+  // The publishing box is hidden while sharing is off, so it counts as off.
+  _applyChoices() {
+    this.set('model.user.preferences.allow_log_reports', !!this.get('research'));
+    this.set('model.user.preferences.allow_log_publishing', !!(this.get('research') && this.get('publishing')));
+  },
 
   _primaryResearchUseValue() {
     var id = this.get('research_use_selection_id');

@@ -337,9 +337,9 @@ LingoLinq.Log.generate_obf = function(text, date) {
   var end = new Date(timestamp * 1000);
   json.sessions[0].started = start.toISOString();
   json.sessions[0].ended = end.toISOString();
-  var str = btoa(JSON.stringify(json));
-  var file = contentGrabbers.data_uri_to_blob("data:text/plain;base64," + str);
-  return file;
+  // A Blob encodes the string as UTF-8, which the server parses. btoa threw on characters
+  // above U+00FF and sent U+0080 to U+00FF as Latin-1 bytes the server could not save.
+  return new Blob([JSON.stringify(json)], {type: 'text/plain'});
 };
 
 LingoLinq.Log.import = function(file, log_type, user_id) {
@@ -350,7 +350,7 @@ LingoLinq.Log.import = function(file, log_type, user_id) {
     var progress = contentGrabbers.upload_for_processing(file, '/api/v1/logs/import', {type: log_type, user_id: user_id}, progressor);
 
     progress.then(function(logs) {
-      modal.close('importing-logs');
+      if(modal.is_open('modals/importing-logs')) { modal.close(); } // it may be closed, and another dialog open
       resolve(logs);
     }, function(err) { 
       reject(err);

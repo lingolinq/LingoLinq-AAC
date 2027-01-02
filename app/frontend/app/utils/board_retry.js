@@ -108,7 +108,7 @@ export function create_parking(schedule, now) {
 
 // A resumed thread starts again only through the download limit (services/persistence.js add_thread), so several
 // walks' waiting threads cannot resume above it at once (Codex re-review of #1322). `is_full()` says whether the
-// limit is exceeded (the same `>` test as add_thread); `go()` takes the slot and starts.
+// limit is reached (the same test as add_thread); `go()` takes the slot and starts.
 export function when_slot_free(is_full, schedule, go) {
   if(is_full()) {
     schedule(function() { when_slot_free(is_full, schedule, go); }, 1000);

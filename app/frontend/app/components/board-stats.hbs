@@ -65,7 +65,7 @@
     {{else}}
       {{#if (persistence-online)}}
         {{#if this.appState.currentUser}}
-          {{t "Loading..." key="loading"}}
+          <p role="status">{{t "Loading..." key="loading"}}</p>
         {{else}}
           <p class="text-danger">{{t "Must be logged in to see board stats" key="must_be_logged_for_board_state"}}</p>
         {{/if}}

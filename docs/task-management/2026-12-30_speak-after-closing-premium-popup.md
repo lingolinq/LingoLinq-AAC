@@ -55,3 +55,9 @@ a free supporter` in `tests/utils/app_state-test.js`; it goes red when `reminded
 
 Follow-up, Low: if someone's copy of a trial board lands while the pop-up is open, that session's Home stays on
 the original board (`utils/home_copy_follow.js:77-83`).
+
+## Merge with #1720 (2027-01-02)
+
+#1720 ("Speak as" and "Model for" end when Speak Mode ends) went into develop first. Both PRs add methods before
+`open_visual_scene` in `app-state.js`; both sets are kept, with no other change. #1720 covers the wrong-person bug from
+Traci's second review here, including leaving the pop-up by its link.

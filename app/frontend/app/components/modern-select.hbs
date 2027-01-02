@@ -1,26 +1,29 @@
 <div class="modern-select {{if this.isOpen "modern-select--open"}} {{this.class}}">
-  <button
-    id={{this.selectId}}
-    type="button"
-    class="modern-select__trigger"
-    aria-haspopup="listbox"
-    aria-expanded={{this.isOpen}}
-    aria-label={{this.accessibleName}}
-    {{on "click" this.onToggle}}
-  >
-    <span class="modern-select__trigger-text {{unless this.selectedItem 'modern-select__trigger-text--placeholder'}}">{{this.triggerLabel}}</span>
-  </button>
+  {{#let (unique-id) as |valueId|}}
+    <button
+      id={{this.triggerId}}
+      type="button"
+      class="modern-select__trigger"
+      aria-haspopup="listbox"
+      aria-expanded={{this.isOpen}}
+      aria-label={{this.accessibleName}}
+      aria-describedby={{unless this.accessibleName valueId}}
+      {{on "click" this.onToggle}}
+    >
+      <span id={{valueId}} class="modern-select__trigger-text {{unless this.selectedItem 'modern-select__trigger-text--placeholder'}}">{{this.triggerLabel}}</span>
+    </button>
+  {{/let}}
   {{#if this.isOpen}}
-    <ul class="modern-select__list {{if this.searchable "modern-select__list--searchable"}}" role="listbox" {{on "click" this.onStopPropagation}} {{on "keydown" this.onListKeydown}}>
+    {{!-- The popup is `.modern-select__list` (positioned and scrolled; the search row is sticky inside it); the
+         listbox is the inner `ul.modern-select__listbox`, holding only options and group headings (#1684). axe fails
+         a listbox with an input inside, even under role="none", and one with no option, so the search row sits in the
+         popup outside the listbox, and an empty result is a message with no listbox. The status region says it when
+         a search empties the list. --}}
+    <div class="modern-select__list {{if this.searchable "modern-select__list--searchable"}}" {{on "click" this.onStopPropagation}} {{on "keydown" this.onListKeydown}}>
       {{#if this.searchable}}
-        {{!-- Filter row pinned at the top of the open dropdown. The
-             outer <li role="none"> takes the row out of the listbox
-             accessibility tree (so screen readers still announce
-             only `option` children), while letting the row sit
-             inside the absolute-positioned dropdown chrome without
-             restructuring the wrapper. ArrowDown / Enter / Escape in
+        {{!-- Filter row pinned at the top of the open dropdown, outside the listbox. ArrowDown / Enter / Escape in
              the input are handled by search_keydown. --}}
-        <li class="modern-select__search-row" role="none">
+        <div class="modern-select__search-row">
           <span class="modern-select__search-icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="7"/>
@@ -28,49 +31,53 @@
             </svg>
           </span>
           <input type="text" value={{this.searchString}} class="modern-select__search-input" placeholder={{this.searchPlaceholder}} aria-label={{this.searchPlaceholder}} {{on "keydown" this.onSearchKeydown}} {{on "input" (set-field this "searchString")}} />
-        </li>
+        </div>
       {{/if}}
-      {{#each this.filteredContent as |item|}}
-        {{#if item.heading}}
-          {{!-- Group heading (the custom-list equivalent of <optgroup label>).
-               It WAS `role="none"`, which kept it out of the listbox a11y tree
-               entirely — so the grouping was purely visual and a screen-reader
-               user heard Root / Liked / Shared with Me / Private as flat siblings
-               with no group label at all (WCAG 1.3.1).
+      {{#if this.filteredContent.length}}
+        <ul class="modern-select__listbox" role="listbox" aria-label={{if this.ariaLabel this.ariaLabel}} aria-labelledby={{unless this.ariaLabel this.triggerId}}>
+          {{#each this.filteredContent as |item|}}
+            {{#if item.heading}}
+              {{!-- Group heading (the custom-list equivalent of <optgroup label>).
+                   It WAS `role="none"`, which kept it out of the listbox a11y tree
+                   entirely — so the grouping was purely visual and a screen-reader
+                   user heard Root / Liked / Shared with Me / Private as flat siblings
+                   with no group label at all (WCAG 1.3.1).
 
-               `role="option" aria-disabled="true"` gets the label announced in
-               its correct position, ahead of the options it introduces, without
-               touching the data shape. The ideal markup is a nested
-               `<ul role="group" aria-label>`, but the content here is a FLAT
-               list of headings and options, so that would mean restructuring
-               `filteredContent` and every producer that feeds it — a large change
-               to a select used across many modals.
+                   `role="option" aria-disabled="true"` gets the label announced in
+                   its correct position, ahead of the options it introduces, without
+                   touching the data shape. The ideal markup is a nested
+                   `<ul role="group" aria-label>`, but the content here is a FLAT
+                   list of headings and options, so that would mean restructuring
+                   `filteredContent` and every producer that feeds it — a large change
+                   to a select used across many modals.
 
-               Safe because option handling in modern-select.js is entirely
-               CLASS-based (`.modern-select__option` at :182, :183, :246, :285,
-               :290) and this element carries `modern-select__group-label`, so
-               focus landing and ArrowDown/Up still skip it exactly as before; it
-               also still has no tabindex.
+                   Safe because option handling in modern-select.js is entirely
+                   CLASS-based (`.modern-select__option` at :182, :183, :246, :285,
+                   :290) and this element carries `modern-select__group-label`, so
+                   focus landing and ArrowDown/Up still skip it exactly as before; it
+                   also still has no tabindex.
 
-               Known trade-off: AT that announces positional counts will include
-               the heading in "n of m". That is a smaller harm than the grouping
-               being inaudible. --}}
-          <li class="modern-select__group-label" role="option" aria-disabled="true" aria-selected="false">{{item.name}}</li>
-        {{else}}
-          <li
-            class="modern-select__option {{if (is-equal this.selection item.id) "modern-select__option--selected"}}"
-            role="option"
-            tabindex="0"
-            aria-selected={{is-equal this.selection item.id}}
-            {{on "click" (fn this.onChoose item)}}
-            {{on "keydown" (fn this.onOptionKeydown item)}}
-          >
-            {{item.name}}
-          </li>
-        {{/if}}
+                   Known trade-off: AT that announces positional counts will include
+                   the heading in "n of m". That is a smaller harm than the grouping
+                   being inaudible. --}}
+              <li class="modern-select__group-label" role="option" aria-disabled="true" aria-selected="false">{{item.name}}</li>
+            {{else}}
+              <li
+                class="modern-select__option {{if (is-equal this.selection item.id) "modern-select__option--selected"}}"
+                role="option"
+                tabindex="0"
+                aria-selected={{is-equal this.selection item.id}}
+                {{on "click" (fn this.onChoose item)}}
+                {{on "keydown" (fn this.onOptionKeydown item)}}
+              >
+                {{item.name}}
+              </li>
+            {{/if}}
+          {{/each}}
+        </ul>
       {{else}}
-        {{!-- Empty-state row — modern alternative to a blank dropdown. --}}
-        <li class="modern-select__empty" role="presentation">
+        {{!-- Empty-state message — modern alternative to a blank dropdown. --}}
+        <div class="modern-select__empty">
           <span class="modern-select__empty-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"/>
@@ -85,8 +92,9 @@
               {{t "No options available" key="bound_select_no_options"}}
             {{/if}}
           </span>
-        </li>
-      {{/each}}
-    </ul>
+        </div>
+      {{/if}}
+      <span class="sr-only" role="status" aria-live="polite">{{#if this.showNoMatchStatus}}{{t "No matches for your search" key="modern_select_no_matches"}}{{/if}}</span>
+    </div>
   {{/if}}
 </div>

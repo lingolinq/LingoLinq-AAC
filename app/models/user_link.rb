@@ -9,7 +9,10 @@ class UserLink < ApplicationRecord
 #  replicated_model
 
   before_save :generate_defaults
-  after_save :touch_connections
+  # Set by a caller that runs touch_connections itself after the save has committed, so the user's row
+  # is not locked for the length of the save.
+  attr_accessor :touch_after_save
+  after_save :touch_connections, unless: :touch_after_save
   after_destroy :touch_connections
 
   def generate_defaults

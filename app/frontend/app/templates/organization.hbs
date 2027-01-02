@@ -171,6 +171,9 @@
             {{t "Organization" key="organization"}}
           {{/if}}
         </span></h1>
+        {{!-- Focused shows this heading above; here it is only for screen readers, so the room names (level 3) do
+             not skip a level. --}}
+        {{#if this.roomsPageActive}}<h2 class="sr-only">{{t "Rooms" key="rooms"}}</h2>{{/if}}
       {{/unless}}
       {{#unless this.focusedRoomsLabel}}
         <span class="md-hero__divider" aria-hidden="true"></span>

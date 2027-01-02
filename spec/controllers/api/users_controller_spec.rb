@@ -1524,6 +1524,27 @@ describe Api::UsersController, :type => :controller do
       expect(u.reload.settings['ai_consent']).to eq(nil)
     end
 
+    # The premium symbols cannot be granted (no extras), but the rest of the code still applies:
+    # its locale and its usage counter (docs/task-management/2026-12-30_start-code-partial-apply.md).
+    # RED before the fix.
+    it "applies the rest of a start code whose premium symbols cannot be granted" do
+      o = Organization.create
+      o.settings['total_licenses'] = 2
+      o.settings['total_extras'] = 0
+      o.save
+      code = Organization.activation_code(o, {'user_type' => 'communicator', 'premium' => true, 'premium_symbols' => true,
+        'locale' => 'es', 'limit' => 1})
+      post :create, params: {:user => adult_birth_params('name' => 'fred_no_extras', 'start_code' => code)}
+      json = assert_success_json
+      u = User.find_by_path(json['user']['id'])
+      expect(o.reload.user?(u)).to eq(true)
+      u = User.find(u.id)
+      expect(u.settings['preferences']['locale']).to eq('es')
+      # Signup creates the account pending; add_user clears that through its own copy.
+      expect(u.settings['pending']).to eq(false)
+      expect(Organization.parse_activation_code(code)[:disabled]).to eq(true)
+    end
+
     it "should error on disabled start code" do
       o = Organization.create
       code = Organization.activation_code(o, {'user_type' => 'communicator'})

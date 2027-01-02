@@ -677,6 +677,8 @@ module Subscription
 
     # DON'T flush org links
     Flusher.flush_user_content(self.global_id, self.user_name, current_device, true)
+    # The prior person's pictures. In the background: it reads every board to keep the ones others use.
+    Worker.schedule_for(:slow, Flusher, :flush_user_images, self.id, Time.now.to_i)
     # restore the last home board, in case it's a default (can be changed easily)
     if self.settings['last_preferences']['home_board'] && self.settings['last_preferences']['home_board']['key'] && !self.settings['last_preferences']['home_board']['key'].match(/^#{self.user_name}\/}/)
       self.settings['preferences']['home_board'] = self.settings['last_preferences']['home_board']

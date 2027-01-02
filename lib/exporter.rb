@@ -3,6 +3,16 @@ require 'safe_http'
 module Exporter
   LOG_DIVIDER = 'quarter' # quarter, week, doy
   LOG_CUTOFF = 500
+  # How long a finished export is kept. Nothing else refers to the file, so account deletion can't
+  # find it: it has to expire by itself. An emailed link lasts an hour (Uploader::S3_EXPIRATION_TIME).
+  EXPORT_LIFETIME = 7.days
+
+  def self.upload_export(remote_path, local_path, content_type)
+    res = Uploader.remote_upload(remote_path, local_path, content_type)
+    Uploader.remote_remove_after(remote_path, EXPORT_LIFETIME) if res
+    res
+  end
+
   def self.export_logs(user_id, anonymized=false, zipper=nil, cutoff=nil)
     user = User.find_by_global_id(user_id)
     ext = anonymized ? '.obla' : '.obl'
@@ -41,7 +51,7 @@ module Exporter
         end
         export_fn = fn + ".zip"
         ts = Time.now.iso8601[0, 16].sub(/:/, '-')
-        return Uploader.remote_upload("downloads/logs/user/#{ts}/#{user.anonymized_identifier}/#{export_fn}", file.path, 'application/zip')
+        return upload_export("downloads/logs/user/#{ts}/#{user.anonymized_identifier}/#{export_fn}", file.path, 'application/zip')
       ensure
         File.unlink(file.path) if file && File.exist?(file.path)
       end
@@ -63,7 +73,7 @@ module Exporter
         file.write(JSON.pretty_generate(hash))
         file.close
         ts = Time.now.iso8601[0, 16].sub(/:/, '-')
-        upload_res = Uploader.remote_upload("downloads/logs/user/#{ts}/#{user.anonymized_identifier}/#{chunk_fn}", file.path, 'application/obl')
+        upload_res = upload_export("downloads/logs/user/#{ts}/#{user.anonymized_identifier}/#{chunk_fn}", file.path, 'application/obl')
       end
     end
     upload_res
@@ -91,7 +101,7 @@ More information about the file formats being used is available at https://www.o
       export_logs(user.global_id, true, zipper)
       export_boards(user, zipper)
     end
-    Uploader.remote_upload("downloads/users/#{CGI.escape(Time.now.iso8601[0, 16].sub(/:/, '-'))}/#{user.user_name}/lingolinq-export-#{user.user_name}.zip", file.path, "application/zip")
+    upload_export("downloads/users/#{CGI.escape(Time.now.iso8601[0, 16].sub(/:/, '-'))}/#{user.user_name}/lingolinq-export-#{user.user_name}.zip", file.path, "application/zip")
   ensure
     File.unlink(file.path) if file && File.exist?(file.path)
   end
@@ -155,7 +165,7 @@ More information about the file formats being used is available at https://www.o
     file.write(JSON.pretty_generate(hash))
     file.close
     fn = (anonymized ? "aac-log-#{log_session.anonymized_identifier[0, 10]}" : "aac-log-#{log_session.global_id}") + ext
-    Uploader.remote_upload("downloads/logs/log/#{CGI.escape(Time.now.iso8601[0, 16].sub(/:/, '-'))}/#{log_session.anonymized_identifier}/#{fn}", file.path, 'application/obl')
+    upload_export("downloads/logs/log/#{CGI.escape(Time.now.iso8601[0, 16].sub(/:/, '-'))}/#{log_session.anonymized_identifier}/#{fn}", file.path, 'application/obl')
   end
   
   def self.log_json(user, sessions, anonymized=false)
@@ -528,7 +538,13 @@ More information about the file formats being used is available at https://www.o
   def self.process_log(data, type, user_id, author_id, device_id)
     sessions = nil
     if data.match(/^http/)
-      data = SafeHttp.get(data, timeout: 10).body
+      # The uploads bucket refuses unsigned reads, so sign the URL as board import does
+      # (lib/converters/utils.rb remote_to_boards). Only the person's own log upload reaches
+      # here: app/controllers/api/logs_controller.rb#import checks the URL first.
+      fetch_url = Uploader.signed_internal_url(data).presence || data
+      response = SafeHttp.get(fetch_url, timeout: 10)
+      raise "failed to download log file (#{response.code})" unless response.success?
+      data = response.body
     end
     user = User.find_by_path(user_id)
     raise "invalid user" unless user

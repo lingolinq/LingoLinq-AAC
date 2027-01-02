@@ -1,7 +1,9 @@
 /*
- * Chooses which half of the suite a CI shard runs, from `?pool=include` or `?pool=exclude` on
- * the test page URL (`ember test --query pool=include`). Without the parameter it returns null
- * and the run is untouched, so a plain local run executes the whole suite.
+ * Chooses which part of the suite a CI shard runs, from `?pool=` on the test page URL
+ * (`ember test --query pool=a`): `a` and `b` run one half of the pool list each, `exclude` runs
+ * everything not in the list. Those three are the CI shards. `include` runs both halves in one
+ * process; no CI job does. Without the parameter it returns null and the run is untouched, so a
+ * plain local run executes the whole suite.
  *
  * Why not `ember test --filter`: ember-cli lowercases the filter
  * (node_modules/ember-cli/lib/commands/test.js, buildTestPageQueryString) and the full pool as a
@@ -21,7 +23,8 @@ export function poolFilter(moduleNames, exclude) {
   return (exclude ? '!' : '') + pattern;
 }
 
-export function poolSelection(search, moduleNames) {
+// `halves` is { a: [...], b: [...] }, together exactly `moduleNames`.
+export function poolSelection(search, moduleNames, halves = {}) {
   const mode = new URLSearchParams(search || '').get('pool');
   if (mode === 'include') {
     return poolFilter(moduleNames, false);
@@ -29,8 +32,11 @@ export function poolSelection(search, moduleNames) {
   if (mode === 'exclude') {
     return poolFilter(moduleNames, true);
   }
+  if ((mode === 'a' || mode === 'b') && halves[mode]) {
+    return poolFilter(halves[mode], false);
+  }
   if (mode !== null) {
-    throw new Error("Unknown ?pool= value '" + mode + "': expected include or exclude");
+    throw new Error("Unknown ?pool= value '" + mode + "': expected a, b, include or exclude");
   }
   return null;
 }

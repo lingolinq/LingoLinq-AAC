@@ -891,6 +891,10 @@ class Organization < ApplicationRecord
         'subscription_id' => "free_auto_adjusted:#{self.global_id}"
       })
     end
+    # Before the school link goes, and not queued: if a room fails, the staff member is still
+    # listed here and can leave again. After the plan ends: leaving a room updates the user's row,
+    # and update_subscription refuses a copy older than the row.
+    OrganizationUnit.remove_as_member(user.global_id, 'supervisor', global_id)
     UserLink.remove(user, self, 'org_supervisor')
     self.schedule(:org_assertions, user.global_id, 'supervisor')
     User.schedule_board_cache_refresh(user, true)
@@ -1656,6 +1660,12 @@ class Organization < ApplicationRecord
     # The family request saves its own copy again after processing the command.
     user.reload
     user.update_subscription_organization("r#{global_id}") unless had_seat
+    # The classrooms gave staff their access, so they end with the connection. Not queued: once
+    # the school link is gone the family cannot send the disconnect again. Each room backs its
+    # own supervision cleanup (OrganizationUnit#record_member_removal).
+    ActiveRecord.after_all_transactions_commit do
+      OrganizationUnit.remove_as_member(user.global_id, 'communicator', global_id)
+    end
     had_seat
   end
 
@@ -1721,7 +1731,6 @@ class Organization < ApplicationRecord
         'user_type' => 'user',
         'removed_at' => Time.now.iso8601
       }) unless state && state['pending']
-      OrganizationUnit.schedule(:remove_as_member, user_key, 'communicator', self.global_id)
     end
     
     self.remove_extras_from_user(user.user_name)
@@ -2212,10 +2221,10 @@ class Organization < ApplicationRecord
   # - the code stopped working (its limit or expiry), which can happen between the check
   #   at google_start and the account being created after Google;
   # - applying it raised (a premium code with no seats left), after the account exists.
-  #   Logged, not passed on, so signup still finishes. It can raise AFTER attaching the account
-  #   (add_user took a seat, then add_extras_to_user found no extras left): then the account is
-  #   the organization's, so the result says so ({target:, partial: true}) and callers record it
-  #   as attached rather than as a self-signup.
+  #   Logged, not passed on, so signup still finishes. If it raised AFTER attaching the account,
+  #   the account is the organization's, so the result says so ({target:, partial: true}) and
+  #   callers record it as attached rather than as a self-signup. Missing premium symbols (no
+  #   extras left) no longer raise here: apply_code_extras logs that and the code applies in full.
   def self.apply_signup_start_code(code, user)
     res = parse_activation_code(code, user)
     return nil unless res.is_a?(Hash) && !res[:disabled]
@@ -2244,6 +2253,27 @@ class Organization < ApplicationRecord
   rescue StandardError => e
     Rails.logger.error("signup start code attachment not checked for #{user.global_id}: #{e.class}")
     nil
+  end
+
+  # A start code's premium symbols, for the account parse_activation_code has just attached (its
+  # two branches below). Granting them can fail after the seat is taken: add_extras_to_user raises
+  # "no extras available" when the organization has none left, and total_extras defaults to 0.
+  # That no longer stops the rest of the code's setup (its usage counter, supervisors, role,
+  # locale, home board): it is logged and the account keeps its seat without premium symbols. A
+  # failure on an account that is not attached is raised as before.
+  # The reload runs either way: add_user and add_supervisor wrote this account's settings through
+  # their own copy of it (add_user's update_subscription_organization; add_supervisor's
+  # 'pending' and 'possibly_premium_supporter'), and parse_activation_code saves this copy later.
+  def self.apply_code_extras(org, activate_for, overrides)
+    subscription = activate_for.settings['subscription']
+    return unless subscription && !(subscription['extras'] || {})['enabled']
+    begin
+      org.add_extras_to_user(activate_for.user_name) if overrides['premium'] && overrides['premium_symbols']
+    rescue StandardError => e
+      raise unless org.user?(activate_for) || org.supervisor?(activate_for)
+      Rails.logger.error("start code premium symbols not granted for #{activate_for.global_id}: #{e.class}")
+    end
+    activate_for.reload
   end
 
   def self.parse_activation_code(orig_code, activate_for=nil)
@@ -2301,17 +2331,11 @@ class Organization < ApplicationRecord
           if type == 'communicator'
             org_or_user.add_user(activate_for.user_name, false, !!overrides['premium'], false)
             org_or_user.reload
-            if activate_for && activate_for.settings['subscription'] && !(activate_for.settings['subscription']['extras'] || {})['enabled']
-              org_or_user.add_extras_to_user(activate_for.user_name) if overrides['premium'] && overrides['premium_symbols']
-              activate_for.reload
-            end
+            apply_code_extras(org_or_user, activate_for, overrides)
           elsif type == 'supporter'
             org_or_user.add_supervisor(activate_for.user_name, false, !!overrides['premium'])
             org_or_user.reload
-            if activate_for && activate_for.settings['subscription'] && !(activate_for.settings['subscription']['extras'] || {})['enabled']
-              org_or_user.add_extras_to_user(activate_for.user_name) if overrides['premium'] && overrides['premium_symbols']
-              activate_for.reload
-            end
+            apply_code_extras(org_or_user, activate_for, overrides)
           end
           org_or_user.instance_variable_set('@skip_user_available_boards_check', nil)
           (overrides['supervisors'] || []).each do |sup_name|

@@ -176,8 +176,8 @@
           {{t "Feedback" key="feedback"}} <span class="caret"></span>
         </button>
         <ul class="dropdown-menu" role="menu">
-          <li><a href="#" {{on "click" (this.ctrlAction "attempt")}}>{{#if this.current_activity.will_attempt}}<span class='glyphicon glyphicon-ok'></span>{{/if}} {{t "Great Idea!" key="great_idea"}}</a></li>
-          <li><a href="#" {{on "click" (this.ctrlAction "dismiss")}}>{{#if this.current_activity.dismissed}}<span class='glyphicon glyphicon-ok'></span>{{/if}} {{t "Not a Good Fit" key="not_a_good_fit"}}</a></li>
+          <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "attempt")}}>{{#if this.current_activity.will_attempt}}<span class='glyphicon glyphicon-ok'></span>{{/if}} {{t "Great Idea!" key="great_idea"}}</a></li>
+          <li role="none"><a role="menuitem" href="#" {{on "click" (this.ctrlAction "dismiss")}}>{{#if this.current_activity.dismissed}}<span class='glyphicon glyphicon-ok'></span>{{/if}} {{t "Not a Good Fit" key="not_a_good_fit"}}</a></li>
         </ul>
       </div>
       {{/if}}

@@ -83,9 +83,9 @@
                 {{/if}}
               </div>
             {{else}}
-              <div class={{if question.manual_selection "answer_holder with_manual" "answer_holder"}}>
+              <div class={{if question.manual_selection "answer_holder with_manual" "answer_holder"}} role="group" aria-label={{question.label}}>
                 {{#each question.answers as |answer|}}
-                  <div {{on "click" (this.ctrlAction "select" question answer)}} class={{if answer.selected "answer selected" "answer"}}>
+                  <div role="button" tabindex="0" aria-pressed={{if answer.selected "true" "false"}} {{on "click" (this.ctrlAction "select" question answer)}} class={{if answer.selected "answer selected" "answer"}}>
                     {{#if answer.selected}}
                       <div class='bg' style='border-top-color: #cdf;'></div>
                     {{/if}}

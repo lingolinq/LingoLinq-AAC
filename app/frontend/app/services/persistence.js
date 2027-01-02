@@ -25,7 +25,7 @@ import { computed } from '@ember/object';
 var valid_stores = ['user', 'board', 'image', 'sound', 'settings', 'dataCache', 'buttonset'];
 var loaded = (new Date()).getTime() / 1000;
 
-function time_promise(inputPromise, msg, ms) {
+function time_promise(inputPromise, msg, ms, busy) { // busy(): true while a wait with its own limits is under way (utils/sync_board_wait.js)
   ms = ms || 30000;
   var wrapped = new RSVP.Promise(function(resolve, reject) {
     var done = false;
@@ -36,7 +36,7 @@ function time_promise(inputPromise, msg, ms) {
       done = true;
       reject(err);
     });
-    setTimeout(function() {
+    setTimeout(function expire() { if(!done && busy && busy()) { setTimeout(expire, ms); return; }
       if(!done) {
         LingoLinq.track_error("sync promise took too long:" + msg); counters_note_failure(counters_token(window.persistence), 'timeout'); // item 0.1 (utils/sync_counters.js)
         reject({error: 'promise timed out:' + msg});
@@ -731,7 +731,7 @@ var persistence = Service.extend({
           record.changed = !!record.raw.changed;
 
 
-          var store_promise = lingoLinqExtras.storage.store(store, record, key).then(function() {
+          var store_promise = (store == 'user' ? store_user_row(record, function(row) { return lingoLinqExtras.storage.store(store, row, key); }) : lingoLinqExtras.storage.store(store, record, key)).then(function() { // an unsent supervision change stays on the row (#1704)
             if(store == 'user' && key == 'self') {
               return store_method.call(_this, 'settings', {id: record.id}, 'selfUserId').then(function() {
                 return RSVP.resolve(record.raw);
@@ -2760,26 +2760,26 @@ var persistence = Service.extend({
     if(lookups[id] && lookups[id].then) {
       find_board = lookups[id];
     } else {
-      find_board = LingoLinq.store.findRecord('board', lookup_id);
-      find_board = find_board.then(function(record) {
+      var wait_until = (new Date()).getTime() + wait_limit_ms(); var stopped = function() { return !_this.get('sync_progress') || _this.get('sync_progress.canceled') || (sync_id && sync_id !== true && sync_id != _this.get('sync_progress.sync_id')); }; var new_request = function() { return sync_request(wait_until, stopped); }; var find_req = new_request(); find_req.first = !LingoLinq.store.peekRecord('board', lookup_id); find_board = _this.time_promise(LingoLinq.store.findRecord('board', lookup_id, {backgroundReload: false, adapterOptions: {sync_board: find_req}}).then(function(record) { return find_req.failure ? RSVP.reject(find_req.failure) : record; }), 'find board', 30000, find_req.busy); // waits while the board is still downloading (utils/sync_board_wait.js); no background reload: the branches below decide whether to reload
+      var unsaved = false; find_board = find_board.then(function(record) { return (peeked && record.get('fresh')) ? _this.time_promise(_this.find('board', record.get('global_id') || record.get('id')), 'device board row').then(function(row) { unsaved = !row.changed && !!row.current_revision && !!record.get('current_revision') && row.current_revision != record.get('current_revision'); return record; }, function(err) { unsaved = !(err && typeof err.error === 'string' && err.error.indexOf('promise timed out') === 0); return record; }) : record; }).then(function(record) { // unsaved: was in memory already, and the device has no copy, or another revision (utils/old_copy_gate.js write_server_copy, or a failed save); a read that ran out of time says neither
         var cache_mismatch = fresh_board_revisions && fresh_board_revisions[id] && fresh_board_revisions[id] != record.get('current_revision');
-        var fresh = record.get('fresh') && !cache_mismatch;
+        var fresh = record.get('fresh') && !cache_mismatch && !unsaved;
         if(!fresh || key_for_id || partial_load) {
           local_full_set_revision = record.get('full_set_revision');
           // If the board is in the list of already-up-to-date, don't call reload
-          if(record.get('permissions') && record.get('image_urls') && safely_cached_boards[id] && !cache_mismatch) {
+          if(record.get('permissions') && record.get('image_urls') && safely_cached_boards[id] && !cache_mismatch && !unsaved) {
             board_statuses.push({id: id, key: record.get('key'), status: 'cached'});
             return record;
-          } else if(record.get('permissions') && fresh_board_revisions && fresh_board_revisions[id] && fresh_board_revisions[id] == record.get('current_revision') && known_on_device(_this.get('sync_progress'), record)) {
+          } else if(record.get('permissions') && fresh_board_revisions && fresh_board_revisions[id] && fresh_board_revisions[id] == record.get('current_revision') && !unsaved && known_on_device(_this.get('sync_progress'), record)) {
             board_statuses.push({id: id, key: record.get('key'), status: 'cached'}); if(boardRevocation.view_checked(fresh_board_revisions)) { note_answered(_this.get('sync_progress'), record); } // the server's revision list confirmed it (a view-checked board_revisions answer lists only boards the person can view)
             return record;
-          } else if(record.get('permissions') && allow_any_cached && known_on_device(_this.get('sync_progress'), record)) {
+          } else if(record.get('permissions') && allow_any_cached && !unsaved && known_on_device(_this.get('sync_progress'), record)) {
             board_statuses.push({id: id, key: record.get('key'), status: 'cached'});
             return record;
           } else {
-            return (key_for_id ? RSVP.resolve(null) : _this.board_stored_this_sync(id, record, fresh_board_revisions && fresh_board_revisions[id])).then(function(copy) { if(copy) { board_statuses.push({id: id, key: copy.get('key'), status: 'downloaded'}); copy.set('button_set_needs_reload', true); note_answered(_this.get('sync_progress'), copy); return copy; } // a parked board whose late answer this sync stored is not downloaded again (board_stored_this_sync below); a lookup by key reloads as before, and so does a copy the server's revisions list says is old
+            return (key_for_id ? RSVP.resolve(null) : _this.board_stored_this_sync(id, record, fresh_board_revisions && fresh_board_revisions[id])).then(function(copy) { if(stopped()) { return RSVP.reject({error: 'canceled'}); } if(copy) { board_statuses.push({id: id, key: copy.get('key'), status: 'downloaded'}); copy.set('button_set_needs_reload', true); note_answered(_this.get('sync_progress'), copy); return copy; } // a parked board whose late answer this sync stored is not downloaded again (board_stored_this_sync below); a lookup by key reloads as before, and so does a copy the server's revisions list says is old
             board_statuses.push({id: id, key: record.get('key'), status: 're-downloaded'}); record.set('button_set_needs_reload', true);
-            var asked = (new Date()).getTime(); return _this.time_promise(record.reload(), "reload board", BOARD_RELOAD_MS).then(function(rec) { note_answered(_this.get('sync_progress'), rec, asked); return rec; }, function(err) { return keep_stored_board(record, err, board_statuses, id, function(rec) { return _this.device_board_row(rec); }); }); }); // #1212 (utils/sync_board_fallback.js)
+            var asked = (new Date()).getTime(); var req = new_request(); return _this.time_promise(record.reload(true, {adapterOptions: {sync_board: req, sync_reload: true}}), "reload board", BOARD_RELOAD_MS, req.busy).then(function(rec) { note_answered(_this.get('sync_progress'), rec, asked); return check_reloaded(rec, board_statuses, id, req); }, function(err) { return keep_stored_board(record, err, board_statuses, id, function(rec) { return _this.device_board_row(rec); }); }); }); // #1212 (utils/sync_board_fallback.js)
           }
         } else {
           board_statuses.push({id: id, key: record.get('key'), status: 'downloaded'});
@@ -3059,7 +3059,7 @@ var persistence = Service.extend({
         // other boards, the starter copies made at sign-up, or public boards: to have a board on the device, star it.
         var to_visit_boards = offlineSyncSeeds.seeds(user);
         var safely_cached_boards = {};
-        var checked_linked_boards = {}; var unreachable_boards = {}; var parking = create_parking(schedule_sync_board_step); register_parking(_sync.get('sync_progress'), parking); // boards this sync could not get: reported once, not queued again by a board that links to them (#1212); parked ones are tried again later (utils/board_retry.js)
+        var looking_up = []; var checked_linked_boards = {}; var unreachable_boards = {}; var parking = create_parking(schedule_sync_board_step); register_parking(_sync.get('sync_progress'), parking); // boards this sync could not get: reported once, not queued again by a board that links to them (#1212); parked ones are tried again later (utils/board_retry.js)
 
         var visited_boards = [];
         if(!_sync.get('sync_progress.progress_for')) {
@@ -3072,10 +3072,10 @@ var persistence = Service.extend({
           _sync.update_sync_progress();
         }
         var board_load_promises = [];
-        var dead_thread = false;
+        var dead_thread = false; var walk_ended = function() { return !_sync.get('sync_progress') || _sync.get('sync_progress.canceled') || (sync_id !== true && _sync.get('sync_progress.sync_id') !== sync_id); }; // also read by the lookup's failure handler, which must not write into the next sync
         function nextBoard(defer) {
           if(dead_thread) { defer.reject({error: "someone else failed"}); return; }
-          if(!_sync.get('sync_progress') || _sync.get('sync_progress.canceled') || (sync_id !== true && _sync.get('sync_progress.sync_id') !== sync_id)) { // a thread woken after its sync ended must not walk on under the next one
+          if(walk_ended()) { // a thread woken after its sync ended must not walk on under the next one
             defer.resolve();
             return;
           }
@@ -3097,7 +3097,7 @@ var persistence = Service.extend({
 
             // check if there's a local copy that's already been loaded
             
-            var find_board = _sync.time_promise(_sync.board_lookup(id, safely_cached_boards, fresh_revisions, sync_id, allow_any_cached), 'syncing board:' + id);
+            var find_board = _sync.time_promise(_sync.board_lookup(id, safely_cached_boards, fresh_revisions, sync_id, allow_any_cached), 'syncing board:' + id, lookup_limit_ms()); looking_up.push(next); var looked_up = function() { looking_up.splice(looking_up.indexOf(next), 1); }; find_board.then(looked_up, looked_up); // while it is looked up, a board linking to it does not queue it again (already_going_to_visit below)
 
             find_board.then(function(board) {
               local_full_set_revision = board.get('local_full_set_revision');
@@ -3239,7 +3239,7 @@ var persistence = Service.extend({
                 // don't add to the list if already planning to visit (and either
                 // the planned visit doesn't have link_disabled flag or the
                 // two entries match for the link_disabled flag)
-                var already_going_to_visit = to_visit_boards.find(function(b) { return (b.id == board.id || b.key == board.key) && (!board.link_disabled || board.link_disabled == b.link_disabled); });
+                var already_going_to_visit = to_visit_boards.concat(looking_up.filter(function(b) { return same_board(b, board); })).find(function(b) { return (b.id == board.id || b.key == board.key) && (!board.link_disabled || board.link_disabled == b.link_disabled); });
 
                 // if we've already confirmed the sub-board from a different board, you can
                 // skip the check this time
@@ -3361,7 +3361,7 @@ var persistence = Service.extend({
                   nextBoard(defer);
                 }, 75);
               });
-            }, function(err) { var retry = claim_board_retry(_sync.get('sync_progress'), id, err); if(retry) { unreachable_boards[id] = true; if(key) { unreachable_boards[key] = true; } parking.park(next, retry); schedule_sync_board_step(function() { nextBoard(defer); }, 75); return; } // a passing failure: parked, and tried again after a growing wait, up to 3 more times; this thread walks on (utils/board_retry.js)
+            }, function(err) { if(walk_ended()) { nextBoard(defer); return; } var retry = claim_board_retry(_sync.get('sync_progress'), id, err); if(retry) { unreachable_boards[id] = true; if(key) { unreachable_boards[key] = true; } parking.park(next, retry); schedule_sync_board_step(function() { nextBoard(defer); }, 75); return; } // a passing failure: parked, and tried again after a growing wait, up to 3 more times; this thread walks on (utils/board_retry.js)
               var board_unauthorized = (err && err.error == "Not authorized");
               if(next.link_disabled && board_unauthorized) {
                 // TODO: if a link is disabled, can we get away with ignoring an unauthorized board?
@@ -3388,7 +3388,7 @@ var persistence = Service.extend({
             // TODO: mark this defer's promise as waiting (needs to be unmarked at each
             // nextBoard call), then set a longer timeout before calling nextBoard,
             // and only resolve when *all* the promises are waiting.
-            if(!parking.wait(retry_delay, function() { _this.active_board_threads--; }, function(back, kept_slot) { to_visit_boards.unshift.apply(to_visit_boards, back); if(kept_slot) { nextBoard(defer); return; } when_slot_free(function() { return _this.active_board_threads > n_threads; }, schedule_sync_board_step, function() { _this.active_board_threads++; nextBoard(defer); }); })) { defer.resolve(); } // parked boards: one thread waits for them, its slot given back (utils/board_retry.js); otherwise this thread ends
+            if(!parking.wait(retry_delay, function() { _this.active_board_threads--; }, function(back, kept_slot) { to_visit_boards.unshift.apply(to_visit_boards, back); if(kept_slot) { nextBoard(defer); return; } when_slot_free(function() { return _this.active_board_threads >= n_threads; }, schedule_sync_board_step, function() { _this.active_board_threads++; nextBoard(defer); }); })) { defer.resolve(); } // parked boards: one thread waits for them, its slot given back (utils/board_retry.js); otherwise this thread ends
           } else {
             schedule_sync_board_step(function() {
               nextBoard(defer);
@@ -3397,10 +3397,10 @@ var persistence = Service.extend({
         }
         // Threaded lookups with a global limit to prevent
         // people with lots of supervisees from getting bogged down
-        var n_threads = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? 1 : (capabilities.mobile ? 6 : 10);
+        var n_threads = (typeof LingoLinq !== 'undefined' && LingoLinq.sync_testing) ? (LingoLinq.sync_testing_threads || 1) : 6; // the browsers' connections per server; was 10 on desktop. Each thread holds its slot until its board's download ends (utils/sync_board_wait.js)
         var add_thread = function(defer) {
           defer = defer || RSVP.defer();
-          if(_this.active_board_threads > n_threads) {
+          if(_this.active_board_threads >= n_threads) {
             schedule_sync_board_step(function() {
               add_thread(defer);
             }, 1000);
@@ -3529,7 +3529,7 @@ var persistence = Service.extend({
               });
             });
             update_promises.push(promise);
-          } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
+          } else if(item.store == 'user' && has_command(item.data.raw)) { update_promises.push(replay_supervisor_commands(item.data.raw, function(id) { return _this.queue_sync_action('find_changed_record', sync_id, function() { return LingoLinq.store.findRecord('user', id); }); }, replay_save_options)); } else if(item.store == 'board' || item.store == 'image' || item.store == 'sound' || item.store == 'user') {
             var find_record = null;
             var object = item.data.raw[item.store] || item.data.raw;
             var object_id = object.id;
@@ -4683,7 +4683,7 @@ persistence.DSExtend = {
       } else {
         var record = _this.convert_model_to_json(store, type.modelName, obj);
         record[type.modelName].changed = true;
-        keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }).then(function() {
+        var keep = function() { return keep_queued_keys(type.modelName, record).then(function() { return _this.store(type.modelName, record); }); }; (type.modelName === 'user' ? in_turn(keep) : keep()).then(function() {
           update_resolve(record);
         }, function() {
           update_reject({offline: true, error: "not online"});
@@ -4977,14 +4977,14 @@ persistence.reopen({
 export default persistence;
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.
 import boardRevocation from '../utils/board_revocation';
-import { keep_queued_keys, replay_save_options, store_updated_record } from '../utils/preference_save';
+import { keep_queued_keys, replay_save_options, store_updated_record } from '../utils/preference_save'; import { has_command, in_turn, store_user_row, replay_supervisor_commands } from '../utils/queued_supervisor_command';
 import { note_failed_write, failed_write_count, end_sync_if_storage_failed, writes_failed_since } from '../utils/storage_failures';
 import offlineSyncSeeds from '../utils/offline_sync_seeds';
 import { queue_eventual_store } from '../utils/eventual_store_queue';
 import { is_permanent_upload_url } from '../utils/permanent_upload'; import { picture_slots, server_slots, save_or_join, is_server_picture, through_server, url_fingerprint } from '../utils/picture_downloads';
 import { on_uploads_cdn, is_web_page } from '../utils/direct_fetch';
 import { picture_kept_in_database, usable_database_copy, walk_stores_picture } from '../utils/database_picture';
-import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';
+import { sync_request, wait_limit_ms, lookup_limit_ms, same_board } from '../utils/sync_board_wait'; import { BOARD_RELOAD_MS, USER_RELOAD_MS, keep_stored_board, check_reloaded, claim_board_retry, note_device_boards, known_on_device, stored_this_sync, note_answered, answered_refs } from '../utils/sync_board_fallback'; import { create_parking, register_parking, wake_parked, retry_delay, when_slot_free } from '../utils/board_retry'; import { note_board_root, root_for_link, with_errors, confirmed_statuses, live_board_errors, content_error, note_board_written, note_warning } from '../utils/sync_rollup'; import { record_sync_log, restore_sync_log } from '../utils/sync_log_store'; import { restore_board_verdicts } from '../utils/board_verdicts';
 import { usable_copy } from '../utils/board_device_copy';
 import { reason_is_automatic, merge_follow_up } from '../utils/sync_follow_up';
 
@@ -5167,7 +5167,7 @@ persistence.reopen({
   // The device's copy of a board, when it opens offline (utils/board_device_copy.js usable_copy), or a rejection. By
   // global id: a key lookup scans every board row (#1212). Used by board_lookup's reload branch above.
   device_board_row: function(record) {
-    return this.find('board', record.get('global_id') || record.get('id')).then(function(row) {
+    return time_promise(this.find('board', record.get('global_id') || record.get('id')), 'device board row').then(function(row) {
       return usable_copy(row) ? row : RSVP.reject({error: 'no usable copy'});
     });
   },

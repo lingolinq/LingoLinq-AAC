@@ -29,9 +29,13 @@
   </div>
   {{#if this.app_state.login_modal}}
     <div id="login_overlay">
-      <div style="text-align: center; margin-bottom: 30px;">
-        <AppLogo />
-      </div>
+      <div class="login-overlay-wash" aria-hidden="true"></div>
+      {{! No logo in the installed app: the sign-in card's heading names the app. }}
+      {{#unless this.app_state.installed_app}}
+        <div style="text-align: center; margin-bottom: 30px;">
+          <AppLogo />
+        </div>
+      {{/unless}}
       {{#unless this.app_state.no_linky}}
         {{#if this.showLandingPage}}
           <div class="row" style="margin-bottom: 10px;">
