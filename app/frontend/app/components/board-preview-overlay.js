@@ -396,9 +396,9 @@ export default Component.extend({
         modal.success(i18n.t('board_set_as_home', "Great! This is now the user's home board!"), true);
         var userName = setupUser.get('user_name');
         if (userName && routerSvc) {
-          // Modern: their boards list; Basic: their new home board on board-alt (Basic has no
-          // boards list for another user) -- utils/board_picker_landing.js.
-          after_pick_for_other(routerSvc, key, userName, app_state.get('effective_view_user'), app_state);
+          // Modern: their new home board, modeling for them (KAN-68); Basic: their new home board on
+          // board-alt (Basic has no boards list for another user) -- utils/board_picker_landing.js.
+          after_pick_for_other(routerSvc, key, userName, app_state.get('effective_view_user'), app_state, { app_state: app_state, user_id: backend_user_id(setupUser), board_id: homeBoard && homeBoard.get && homeBoard.get('id') });
         } else {
           app_state.return_to_index();
         }

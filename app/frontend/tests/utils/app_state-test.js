@@ -3469,6 +3469,103 @@ describe('app_state', function() {
       expect(warned).toEqual(0);
     });
   });
+
+  // Below the baselined lint rows (.eslint-todo is line-anchored), so it sits apart from the other home_in_speak_mode and toggle_mode tests.
+  describe('Speak Mode after the upgrade reminder', function() {
+    /* An expired communicator gets the upgrade reminder, then Speak Mode opens once it closes (2026-12-30). The
+       follow-up call used a plain function's `this`, which is undefined, so nothing opened: the caseload's Model
+       button and a home board picked for a communicator (utils/board_picker_landing.js) both stopped there. */
+    it("should open Speak Mode after the upgrade reminder for an expired communicator", function() {
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      stub(app_state, 'toggle_mode', function() { });
+      stubBoardTransition();
+      var expired = EmberObject.create({ id: '1_7', user_name: 'aiden_parker', expired: true, preferences: { home_board: { id: '1_70', key: 'aiden_parker/home' } } });
+      app_state.home_in_speak_mode({ user: expired, force_board_state: { key: 'aiden_parker/new-home' } });
+      expect(opened).toEqual(['premium-required']);
+      expect(app_state._testBoardTransitionKey).toEqual(null);
+      waitsFor(function() { return app_state._testBoardTransitionKey; });
+      runs(function() {
+        expect(app_state._testBoardTransitionKey).toEqual('aiden_parker/new-home');
+        expect(opened).toEqual(['premium-required']);
+      });
+    });
+
+    /* The same defect in toggle_mode (2026-12-30): entering Speak Mode as an expired user (or a modeling-only
+       supervisor, also when modeling for a communicator) showed the reminder, then the follow-up used a plain
+       function's `this` and Speak Mode never turned on. Upstream called the module's `app_state` (869c59c2f); the
+       service migration (48a055d55) made it `this`. Not stubbing toggle_mode: the re-run is what is under test. */
+    it("should enter Speak Mode through toggle_mode after the upgrade reminder for an expired user", function() {
+      stubSpeakModeEntry();
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      primeSpeakModeUser({ membership_type: 'free' });
+      expect(app_state.get('currentUser.expired')).toEqual(true);
+      app_state.set('currentBoardState', { key: 'alfalfa', id: '1_1' });
+      stashes.persist('current_mode', 'default');
+      app_state.toggle_mode('speak');
+      expect(opened).toEqual(['premium-required']);
+      waitsFor(function() { return stashes.get('current_mode') == 'speak'; });
+      runs(function() {
+        expect(stashes.get('current_mode')).toEqual('speak');
+        expect(opened).toEqual(['premium-required']);
+      });
+    });
+
+    /* One reminder per entry (2026-12-30): home_in_speak_mode showed its reminder, then its toggle_mode call
+       showed the same one again, because it was not told one had been shown. Not stubbing toggle_mode. */
+    it("should show the upgrade reminder once when an expired user goes home in Speak Mode", function() {
+      stubSpeakModeEntry();
+      stubBoardTransition();
+      var opened = [];
+      stub(modal, 'open', function(type) { opened.push(type); return RSVP.resolve(); });
+      primeSpeakModeUser({ membership_type: 'free', preferences: { home_board: { id: '1_2', key: 'me/home' } } });
+      stashes.persist('current_mode', 'default');
+      app_state.home_in_speak_mode();
+      waitsFor(function() { return stashes.get('current_mode') == 'speak'; });
+      runs(function() {
+        expect(opened).toEqual(['premium-required']);
+        expect(app_state._testBoardTransitionKey).toEqual('me/home');
+      });
+    });
+  });
+
+  /* The picker's landing for a communicator (KAN-68, utils/board_picker_landing.js) passes the new home board as
+     {id, key} (2026-12-30): with the key alone, Speak Mode's root had no id, and Find a Button
+     (components/find-button.js:272-273) then searched the supervisor's own home board while modeling. */
+  describe('modeling onto a given board', function() {
+    it("should keep the given board's id as Speak Mode's root when modeling", function() {
+      stubSpeakModeEntry();
+      stubBoardTransition();
+      stub(app_state, 'speak_mode_handlers', function() { });
+      app_state.set('speakModeUser', null);
+      app_state.set('referenced_speak_mode_user', null);
+      stashes.persist('current_mode', 'default');
+      stashes.persist('root_board_state', null);
+      app_state.set('currentBoardState', null);
+      primeSessionUser();
+      queryLog.defineFixture({
+        method: 'GET',
+        type: 'user',
+        response: RSVP.resolve({user: withSpeakModeProgress({
+          id: '2346',
+          user_name: 'test_student',
+          preferences: { home_board: {id: '222', key: 'home/two'} }
+        })}),
+        id: '2346'
+      });
+      stub(modal, 'open', function() { return RSVP.resolve(); });
+      app_state.set_speak_mode_user('2346', true, true, {id: '333', key: 'test_student/new-home'});
+      waitsFor(function() { return app_state._testBoardTransitionKey; });
+      runs(function() {
+        expect(app_state._testBoardTransitionKey).toEqual('test_student/new-home');
+        expect(stashes.get('root_board_state.id')).toEqual('333');
+        expect(stashes.get('root_board_state.key')).toEqual('test_student/new-home');
+        expect(app_state.get('speakModeUser')).toEqual(null);
+        expect(app_state.get('referenced_speak_mode_user.id')).toEqual('2346');
+      });
+    });
+  });
 });
 // Kept below the baselined lint rows so they do not shift (see .eslint-todo).
 import teardownButtonTracker from '../../utils/raw_events';

@@ -99,6 +99,8 @@ module('Unit | Utility | home board message and sync', function(hooks) {
     stubOnPersistence('sync', function() { syncs.push(Array.prototype.slice.call(arguments)); return RSVP.resolve(); });
     var service = owner.lookup('service:persistence');
     var app = owner.lookup('service:app-state');
+    var modeling = [];
+    stub(app, 'set_speak_mode_user', function() { modeling.push(Array.prototype.slice.call(arguments)); }); // no user fetch in a unit test
     var prior = { online: service.get('online'), auto_sync: service.get('auto_sync'), currentUser: app.get('currentUser'), setup_user: app.get('setup_user'), tour: app.get('board_detail_tour_pending_speak') };
     app.set('board_detail_tour_pending_speak', null);
     service.set('online', true);
@@ -106,7 +108,7 @@ module('Unit | Utility | home board message and sync', function(hooks) {
     app.set('setup_user', null);
     app.set('currentUser', current);
     var overlay = owner.factoryFor('component:board-preview-overlay').create();
-    var board = EmberObject.create({ key: KEY });
+    var board = EmberObject.create({ id: '1_77', key: KEY });
     overlay._finishPickForHome(board, null, snapshot, { transitionTo: function() { moves.push(Array.prototype.slice.call(arguments)); } });
     return new RSVP.Promise(function(resolve) { RSVP.resolve().then(function() { RSVP.resolve().then(resolve); }); }).then(function() {
       var tour = app.get('board_detail_tour_pending_speak');
@@ -115,7 +117,7 @@ module('Unit | Utility | home board message and sync', function(hooks) {
       service.set('auto_sync', prior.auto_sync);
       app.set('currentUser', prior.currentUser);
       app.set('setup_user', prior.setup_user);
-      return { shown: shown, syncs: syncs, moves: moves, tour: tour };
+      return { shown: shown, syncs: syncs, moves: moves, tour: tour, modeling: modeling };
     });
   }
 
@@ -151,7 +153,9 @@ module('Unit | Utility | home board message and sync', function(hooks) {
     var current = EmberObject.create({ id: 'self', global_id: '1_3', user_name: 'example' });
     var result = await pick_with_users(this.owner, snapshot, current);
     assert.deepEqual(result.syncs, [], 'no sync of your own boards');
-    assert.deepEqual(result.moves, [['user.boards', 'sam']], 'their boards list opens');
+    // KAN-68 (2026-12-30): Modern opens their new home board, modeling for them, instead of their boards list.
+    assert.deepEqual(result.moves, [], 'no boards-list navigation');
+    assert.deepEqual(result.modeling, [['1_9', true, true, { id: '1_77', key: KEY }]], 'their new home board, modeling for them, with its id');
     assert.deepEqual(result.shown, ["Great! This is now the user's home board!"], 'the other-person message');
     assert.strictEqual(result.tour, null, 'no speak tour handed off');
   });

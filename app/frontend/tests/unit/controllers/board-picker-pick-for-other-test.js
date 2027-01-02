@@ -29,7 +29,8 @@ module('Unit | Controller | board-picker pick for a communicator', function(hook
     context.owner.register('service:app-state', Service.extend({
       currentUser: me,
       effective_view_user: me,
-      return_to_index: function() { calls.push(['return_to_index']); }
+      return_to_index: function() { calls.push(['return_to_index']); },
+      set_speak_mode_user: function() { calls.push(['set_speak_mode_user'].concat(Array.prototype.slice.call(arguments))); }
     }));
     context.owner.unregister('service:router');
     context.owner.register('service:router', Service.extend({
@@ -49,10 +50,11 @@ module('Unit | Controller | board-picker pick for a communicator', function(hook
     assert.deepEqual(t.calls, [['board', 'aiden_parker/vocal-flair-84']]);
   });
 
-  test('Modern: opens the communicator\'s boards list, as before', function(assert) {
+  // KAN-68 (2026-12-30): Modern opens their new home board, modeling for them, instead of their boards list.
+  test('Modern: opens the communicator\'s new home board, modeling for them', function(assert) {
     var t = setup(this, 'modern');
-    t.controller._afterHomeBoardAssigned(t.communicator, EmberObject.create({ key: 'aiden_parker/vocal-flair-84' }));
-    assert.deepEqual(t.calls, [['user.boards', 'aiden_parker']]);
+    t.controller._afterHomeBoardAssigned(t.communicator, EmberObject.create({ id: '1_84', key: 'aiden_parker/vocal-flair-84' }));
+    assert.deepEqual(t.calls, [['set_speak_mode_user', '1_7', true, true, { id: '1_84', key: 'aiden_parker/vocal-flair-84' }]]);
   });
 
   test('Basic, no board handed back: the boards list (which Basic routes to their account page)', function(assert) {
