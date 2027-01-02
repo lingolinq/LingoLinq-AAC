@@ -7564,7 +7564,7 @@
   "deleting_integration": "Deleting Integration...",
   "delete_integration": "Delete Integration",
   "delete_this_sound": "Remove this Sound",
-  "confirm_delete_recording": "Are you sure you want to delete this recording? Any buttons using it will no longe work.",
+  "confirm_delete_recording": "Are you sure you want to delete this recording? Any buttons using it will no longer work.",
   "error_deleting_sound": "There was an error trying to delete the recording",
   "deleting_sound": "Deleting Recording",
   "delete_sound": "Delete Recording",
@@ -9066,5 +9066,8 @@
   "badge_watchlist_type": "Word type",
   "badge_time_period": "Time period",
   "badge_metric": "Metric",
-  "badge_criteria_type": "Criteria"
+  "badge_criteria_type": "Criteria",
+  "recording_name": "Recording Name",
+  "text_transcription": "text transcription",
+  "recording_change_offline": "This needs an Internet connection. Connect and try again."
 }

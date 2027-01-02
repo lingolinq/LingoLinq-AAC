@@ -40,7 +40,7 @@ LingoLinq.Sound = BaseModel.extend({
     return this.get('name') + " " + this.get('transcription') + " " + this.get('created');
   }),
   check_transcription: function() {
-    if (this.isDestroyed || this.isDestroying) {
+    if (this.isDestroyed || this.isDestroying || this.isDeleted) {
       return false;
     }
     if(this.get('transcription')) {

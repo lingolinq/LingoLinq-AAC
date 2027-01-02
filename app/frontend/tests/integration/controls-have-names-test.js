@@ -7,10 +7,8 @@ import addIntegration from 'frontend/templates/add-integration';
 import addWebhook from 'frontend/templates/add-webhook';
 import confirmDeleteGoal from 'frontend/templates/confirm-delete-goal';
 import confirmDeleteIntegration from 'frontend/templates/confirm-delete-integration';
-import confirmDeleteSound from 'frontend/templates/confirm-delete-sound';
 import confirmDeleteUnit from 'frontend/templates/confirm-delete-unit';
 import confirmDeleteWebhook from 'frontend/templates/confirm-delete-webhook';
-import editSound from 'frontend/templates/edit-sound';
 import integrationDetails from 'frontend/templates/integration-details';
 import newSound from 'frontend/templates/new-sound';
 import partners from 'frontend/templates/partners';
@@ -76,14 +74,14 @@ QUnit.module('Integration | controls have names', function(hooks) {
   const close_buttons = {
     'new-user': 'new-user', 'badge-image': 'badge-image',
     'add-integration': addIntegration, 'add-webhook': addWebhook, 'confirm-delete-goal': confirmDeleteGoal,
-    'confirm-delete-integration': confirmDeleteIntegration, 'confirm-delete-sound': confirmDeleteSound,
-    'confirm-delete-unit': confirmDeleteUnit, 'confirm-delete-webhook': confirmDeleteWebhook, 'edit-sound': editSound,
+    'confirm-delete-integration': confirmDeleteIntegration, 'confirm-delete-sound': 'confirm-delete-sound',
+    'confirm-delete-unit': confirmDeleteUnit, 'confirm-delete-webhook': confirmDeleteWebhook, 'edit-sound': 'edit-sound',
     'integration-details': integrationDetails, 'new-sound': newSound, 'test-webhook': testWebhook,
   };
   Object.keys(close_buttons).forEach(function(name) {
     QUnit.test('the X in ' + name + ' is called Close', async function(assert) {
       await this.draw(close_buttons[name], {});
-      assert.deepEqual(this.names('button.close'), ['Close']);
+      assert.deepEqual(this.names('button.close, button.la-modal-close'), ['Close']);
     });
   });
 
