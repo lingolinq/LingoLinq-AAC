@@ -1537,6 +1537,64 @@ describe Api::OrganizationsController, :type => :controller do
       expect(json['user'].map { |u| u['id'] }).to eq([member.global_id])
     end
 
+    it "should omit communicators with recent logs from not_logged_2" do
+      token_user
+      o = Organization.create
+      o.add_manager(@user.user_name, false)
+      active = User.create
+      inactive = User.create
+      o.add_user(active.user_name, false, false)
+      o.add_user(inactive.user_name, false, false)
+      device = Device.create(:user => active)
+      session = LogSession.create!(:user => active, :author => active, :device => device, :log_type => 'session')
+      expect(session).to be_persisted
+
+      get :admin_reports, params: {:organization_id => o.global_id, :report => 'not_logged_2'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].map { |u| u['id'] }).to eq([inactive.global_id])
+    end
+
+    it "should list a communicator whose last log is older than 2 weeks in not_logged_2" do
+      token_user
+      o = Organization.create
+      o.add_manager(@user.user_name, false)
+      stale = User.create
+      o.add_user(stale.user_name, false, false)
+      device = Device.create(:user => stale)
+      session = LogSession.create!(:user => stale, :author => stale, :device => device, :log_type => 'session')
+      expect(session).to be_persisted
+      # One day outside the 2-week window, away from the boundary the report computes.
+      logged_at = 15.days.ago
+      session.update_columns(:created_at => logged_at, :updated_at => logged_at)
+
+      get :admin_reports, params: {:organization_id => o.global_id, :report => 'not_logged_2'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].map { |u| u['id'] }).to eq([stale.global_id])
+    end
+
+    it "should omit a communicator whose last log is just inside 2 weeks from not_logged_2" do
+      token_user
+      o = Organization.create
+      o.add_manager(@user.user_name, false)
+      recent = User.create
+      inactive = User.create
+      o.add_user(recent.user_name, false, false)
+      o.add_user(inactive.user_name, false, false)
+      device = Device.create(:user => recent)
+      session = LogSession.create!(:user => recent, :author => recent, :device => device, :log_type => 'session')
+      expect(session).to be_persisted
+      # One day inside the 2-week window, away from the boundary the report computes.
+      logged_at = 13.days.ago
+      session.update_columns(:created_at => logged_at, :updated_at => logged_at)
+
+      get :admin_reports, params: {:organization_id => o.global_id, :report => 'not_logged_2'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].map { |u| u['id'] }).to eq([inactive.global_id])
+    end
+
     it "should reject a report parameter that is not a string" do
       token_user
       o = Organization.create(:admin => true)

@@ -552,7 +552,7 @@ class Api::OrganizationsController < ApplicationController
       end
     elsif params['report'].match(/not_logged_/)
       # logins that have generated logs in the last 2 weeks
-      x = params['report'].split(/_/)[1].to_i
+      x = params['report'][/(\d+)\z/, 1].to_i
       sessions = LogSession.where(['created_at > ?', x.weeks.ago])
       approved_user_ids = org.approved_users(false).map(&:id)
       # TODO: sharding
