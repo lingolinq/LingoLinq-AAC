@@ -14,6 +14,7 @@ require 'json'
 #   no_home_board_set on develop says لوحة رئيسية rather than اللوحة الرئيسية,
 #   the home-board term in ar.json and the Arabic glossary. landing_feature_ai_desc
 #   still omits opt-in and the training sentence, and records the older English.
+#   This spec pins those displayed claims as well as the recorded English.
 #
 # HOW THE VALUE IS READ
 #   approve-board-share.hbs:17 passes key="share_warning" to {{t}}.
@@ -47,6 +48,13 @@ module Arabic1525LocaleSpec
     'landing_feature_ai_desc' =>
       "Describe a topic and LingoLinq's opt-in AI builds communication boards automatically — what used to take hours now takes minutes. Your content is never used to train AI models."
   }.freeze
+  OLD_DISPLAY = {
+    'no_home_board_set' =>
+      'لم تختر لوحة رئيسية بعد. يمكنك تعيينها من تفضيلات حسابك.',
+    'landing_feature_ai_desc' =>
+      'صف موضوعًا، وسيقوم LingoLinq بإنشاء لوحات تواصل تلقائيًا. ما كان يستغرق ساعات أصبح يستغرق دقائق.'
+  }.freeze
+  HOME_BOARD_TERM = 'اللوحة الرئيسية'
 end
 
 describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
@@ -94,6 +102,36 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
       it 'has no {{ in the displayed translation' do
         expect(translation).not_to include('{{')
       end
+
+      it 'has a non-empty translation that is not the English source' do
+        expect(translation.to_s.strip).not_to be_empty
+        expect(translation).not_to eq(english[key])
+      end
+    end
+  end
+
+  describe 'no_home_board_set' do
+    let(:translation) { displayed(arabic['no_home_board_set']) }
+
+    it 'is not the develop displayed sentence' do
+      expect(translation).not_to eq(Arabic1525LocaleSpec::OLD_DISPLAY.fetch('no_home_board_set'))
+    end
+
+    it 'uses the home board term اللوحة الرئيسية' do
+      expect(translation).to include(Arabic1525LocaleSpec::HOME_BOARD_TERM)
+    end
+  end
+
+  describe 'landing_feature_ai_desc' do
+    let(:translation) { displayed(arabic['landing_feature_ai_desc']) }
+
+    it 'is not the old translation of the previous English' do
+      expect(translation).not_to eq(Arabic1525LocaleSpec::OLD_DISPLAY.fetch('landing_feature_ai_desc'))
+    end
+
+    it 'states that the AI is enabled by the reader and that content is not used for training' do
+      expect(translation).to include('فعّلت')
+      expect(translation).to include('تدريب')
     end
   end
 
