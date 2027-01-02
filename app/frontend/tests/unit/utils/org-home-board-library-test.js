@@ -124,6 +124,78 @@ module('Unit | Utility | org home board copy carries the symbol library', functi
   });
 });
 
+/* A failed PUT of the org copy request (docs/task-management/2026-12-19_home-board-save-retry.md, F8). The request
+ * `{copy: true, copy_from_org, ...}` stays in memory after a failed save, and nothing strips it before the next one
+ * (serializers/user.js sends preferences whole), so the next ordinary save of the user would ask the server to copy the
+ * org board again and make that copy the home board (app/models/user.rb#process_home_board), long after the person was
+ * told it failed. Memory goes back to the earlier home board instead, as the error says. Not retried: a copy request
+ * is not idempotent (a 500 after the copy was stored would make a second one). */
+function failing_org_member(org_board_key, current_home, error) {
+  var user = fake_org_member(org_board_key, current_home);
+  user.save = function() {
+    this.sent = JSON.parse(JSON.stringify(this.get('preferences.home_board')));
+    return RSVP.reject(error);
+  };
+  return user;
+}
+
+module('Unit | Utility | org home board copy: a failed save', function(hooks) {
+  own_store(hooks);
+  own_tracker(hooks);
+  var OLD_HOME = { id: '1_4', key: 'member/old-home' };
+
+  test('an error answer: it fails, and the earlier home board is back in memory', async function(assert) {
+    var user = failing_org_member('org/core', { id: OLD_HOME.id, key: OLD_HOME.key }, { fakeXHR: { status: 503 } });
+    var result = await settle(editManager.copy_board(fake_board({ id: '1_5', key: 'org/core' }), 'links_copy_as_home', user, false, 'arasaac'));
+    assert.ok(result.error, 'it fails');
+    assert.strictEqual(user.sent.copy_from_org, '1_77', 'the org branch sent the copy request');
+    assert.deepEqual(user.get('preferences.home_board'), OLD_HOME, 'no copy request left for the next save to resend');
+  });
+
+  test('no answer at all: the copy request is not left in memory either', async function(assert) {
+    var user = failing_org_member('org/core', { id: OLD_HOME.id, key: OLD_HOME.key }, { fakeXHR: { status: 0 } });
+    var result = await settle(editManager.copy_board(fake_board({ id: '1_5', key: 'org/core' }), 'links_copy_as_home', user, false, 'arasaac'));
+    assert.ok(result.error, 'it fails');
+    assert.deepEqual(user.get('preferences.home_board'), OLD_HOME);
+  });
+
+  test('no earlier home board: memory goes back to none', async function(assert) {
+    var user = failing_org_member('org/core', null, { fakeXHR: { status: 500 } });
+    var result = await settle(editManager.copy_board(fake_board({ id: '1_5', key: 'org/core' }), 'links_copy_as_home', user, false, 'arasaac'));
+    assert.ok(result.error, 'it fails');
+    assert.notOk(user.get('preferences.home_board'), 'no copy request left');
+  });
+
+  /* With a copy level the real code sets it on the request itself (user.set('preferences.home_board.level', n) on an
+     attr('raw') value), so the request stays the same object and is still recognised when it is put back. */
+  test('with a copy level: the request still goes, and is still put back', async function(assert) {
+    var user = failing_org_member('org/core', { id: OLD_HOME.id, key: OLD_HOME.key }, { fakeXHR: { status: 503 } });
+    var plain_set = user.set;
+    user.set = function(key, value) {
+      if (key === 'preferences.home_board.level') { this.get('preferences.home_board').level = value; return value; }
+      return plain_set.call(this, key, value);
+    };
+    user.set('copy_level', 3);
+    var result = await settle(editManager.copy_board(fake_board({ id: '1_5', key: 'org/core' }), 'links_copy_as_home', user, false, 'arasaac'));
+    assert.ok(result.error, 'it fails');
+    assert.strictEqual(user.sent.level, 3, 'the level travelled with the copy request');
+    assert.deepEqual(user.get('preferences.home_board'), OLD_HOME, 'and the request was put back');
+  });
+
+  test('a newer pick made while the save was out is left alone', async function(assert) {
+    var NEWER = { id: '1_6', key: 'member/newer' };
+    var user = failing_org_member('org/core', { id: OLD_HOME.id, key: OLD_HOME.key }, { fakeXHR: { status: 503 } });
+    user.save = function() {
+      this.sent = JSON.parse(JSON.stringify(this.get('preferences.home_board')));
+      this.set('preferences.home_board', NEWER);
+      return RSVP.reject({ fakeXHR: { status: 503 } });
+    };
+    var result = await settle(editManager.copy_board(fake_board({ id: '1_5', key: 'org/core' }), 'links_copy_as_home', user, false, 'arasaac'));
+    assert.ok(result.error, 'it fails');
+    assert.deepEqual(user.get('preferences.home_board'), NEWER, 'the newer pick stays');
+  });
+});
+
 /* With a library the member deliberately chose, the server makes a FULL copy as a Progress job and
  * answers the PUT with it as `home_board_progress` (the way start codes answer with `start_progress`);
  * the home board preference is written by the job, not by the PUT. The org branch must follow that
