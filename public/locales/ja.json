@@ -3361,6 +3361,8 @@
   "confirm_open_app": "このボタンは、リストされたアプリを開くように構成されています。続けたいですか？ [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "アプリを開く [[ Open the App",
   "board_download_available": "ボードをコンピュータにダウンロードする [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "印刷用にボードを開く [[ Open board(s) for printing",
   "print_board_generating": "ダウンロード用の PDF を生成しています。これには約 %{n} 分かかる場合があります。 [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "ダウンロード用のファイルを生成しています。これには約 %{n} 分かかる場合があります。 [[ Generating file for download. This could take around %{n} minutes.",

@@ -5321,6 +5321,8 @@
   "display_style": "Stil afichaj [[ Display Style",
   "open_board_for_printing": "Ouvri tablo(yo) pou enprime [[ Open board(s) for printing",
   "board_download_available": "Telechaje youn oswa plizyè tablo sou òdinatè w la [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "print_board_generating": "Ap kreye PDF pou telechaje. Sa ka pran anviwon %{n} minit. [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "Ap kreye fichye pou telechaje. Sa ka pran anviwon %{n} minit. [[ Generating file for download. This could take around %{n} minutes.",
   "download_board_explainer": "Tablo yo telechaje nan Open Board Format, ki se yon fòma ki gen lisans ouvè ke ou ka enpòte epi ekspòte lè l sèvi avèk aplikasyon AAC konpatib tankou LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

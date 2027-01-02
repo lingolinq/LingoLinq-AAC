@@ -5321,6 +5321,8 @@
   "display_style": "ڈسپلے اسٹائل [[ Display Style",
   "open_board_for_printing": "پرنٹنگ کے لیے بورڈ کھولیں [[ Open board(s) for printing",
   "board_download_available": "اپنے کمپیوٹر پر بورڈ ڈاؤن لوڈ کریں [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "print_board_generating": "ڈاؤن لوڈ کے لیے پی ڈی ایف تیار کر رہا ہے۔ اس میں لگ بھگ %{n} منٹ لگ سکتے ہیں۔ [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "ڈاؤن لوڈ کے لیے فائل تیار کی جا رہی ہے۔ اس میں لگ بھگ %{n} منٹ لگ سکتے ہیں۔ [[ Generating file for download. This could take around %{n} minutes.",
   "download_board_explainer": "بورڈز کو اوپن بورڈ فارمیٹ کا استعمال کرتے ہوئے ڈاؤن لوڈ کیا جاتا ہے، جو کہ ایک کھلا لائسنس والا فارمیٹ ہے جسے LingoLinq جیسی مطابقت پذیر AAC ایپس کا استعمال کرکے درآمد اور برآمد کیا جا سکتا ہے۔ [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

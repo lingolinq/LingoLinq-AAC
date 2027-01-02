@@ -1901,6 +1901,8 @@
   "confirm_open_app": "此按鈕配置為打開列出的應用程序。你想繼續嗎？ [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "打開應用程序 [[ Open the App",
   "board_download_available": "將溝通板下載到您的電腦 [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "開啟溝通板以列印 [[ Open board(s) for printing",
   "percent_complete": "%{pct}% 完成 [[ %{pct}% Complete",
   "download_board_explainer": "溝通板會以 Open Board Format 下載。這是一種採用開放授權的格式，可透過 LingoLinq 等相容的 AAC 應用程式匯入及匯出。 [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

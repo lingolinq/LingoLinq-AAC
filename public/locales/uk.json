@@ -3285,6 +3285,8 @@
   "confirm_open_app": "Ця кнопка налаштована на відкриття зазначеної програми. Ви хочете продовжити? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Відкрийте додаток [[ Open the App",
   "board_download_available": "Завантажте дошку(и) на свій комп’ютер [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Відкрити дошки для друку [[ Open board(s) for printing",
   "download_board_explainer": "Дошки завантажуються у форматі Open Board Format, який має відкриту ліцензію. Їх можна імпортувати й експортувати за допомогою сумісних застосунків AAC, як-от LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",
   "confirm_download_board": "Ця дошка містить посилання на піддошки. Бажаєте завантажити файл з усіма доступними піддошками чи лише з поточною дошкою? [[ This board contains links to sub-boards. Would you like to download a file containing all available sub-boards, or just the current board?",

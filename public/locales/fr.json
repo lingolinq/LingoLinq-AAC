@@ -3361,6 +3361,8 @@
   "confirm_open_app": "Ce bouton est configuré pour ouvrir l'application répertoriée. Voulez-vous continuer? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Ouvrez l'application [[ Open the App",
   "board_download_available": "Téléchargez un ou des tableaux sur votre ordinateur [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Ouvrir le ou les tableaux à imprimer [[ Open board(s) for printing",
   "print_board_generating": "Génération de PDF à télécharger. Cela peut prendre environ %{n} minutes. [[ Generating PDF for download. This could take around %{n} minutes.",
   "download_board_generating": "Génération d'un fichier à télécharger. Cela peut prendre environ %{n} minutes. [[ Generating file for download. This could take around %{n} minutes.",

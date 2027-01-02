@@ -1886,6 +1886,8 @@
   "confirm_open_app": "Este botón está configurado para abrir la aplicación listada. ¿Quieres continuar? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Abre la aplicación [[ Open the App",
   "board_download_available": "Descarga los tableros a tu computadora [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Abrir uno o más tableros para imprimir [[ Open board(s) for printing",
   "percent_complete": "%{pct}% Completado [[ %{pct}% Complete",
   "download_board_explainer": "Los tableros se descargan en Open Board Format, un formato con licencia abierta que se puede importar y exportar con aplicaciones de CAA compatibles como LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",

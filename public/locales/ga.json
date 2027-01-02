@@ -3287,6 +3287,8 @@
   "confirm_open_app": "Tá an cnaipe seo cumraithe chun an aip liostaithe a oscailt. Ar mhaith leat leanúint ar aghaidh? [[ This button is configured to open the listed app. Do you want to continue?",
   "open_app": "Oscail an aip [[ Open the App",
   "board_download_available": "Íoslódáil bord (nó boird) chuig do ríomhaire [[ Download board(s) to your computer",
+  "download_link_expired": "*** This link has expired",
+  "start_download_again": "*** Start download again",
   "open_board_for_printing": "Oscail bord nó boird le priontáil [[ Open board(s) for printing",
   "download_board_explainer": "Déantar boird a íoslódáil san Open Board Format, formáid a bhfuil ceadúnas oscailte aici agus is féidir a allmhairiú agus a onnmhairiú le haipeanna comhoiriúnacha AAC cosúil le LingoLinq. [[ Boards are downloaded using the Open Board Format, which is an open-licensed format that can be imported and exported using compatible AAC apps like LingoLinq.",
   "confirm_download_board": "Tá naisc le fobhoird sa bhord seo. Ar mhaith leat comhad a íoslódáil ina bhfuil na fobhoird go léir atá ar fáil, nó an bord reatha amháin? [[ This board contains links to sub-boards. Would you like to download a file containing all available sub-boards, or just the current board?",
