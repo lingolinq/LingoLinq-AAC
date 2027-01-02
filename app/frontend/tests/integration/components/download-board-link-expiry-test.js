@@ -42,9 +42,12 @@ module('Integration | Component | download-board link expiry', function(hooks) {
     };
 
     this.originalTrack = progress_tracker.track;
+    this.finishedAt = new Date().toISOString();
+    const finishedAt = this.finishedAt;
     progress_tracker.track = function(progress, callback) {
       callback({
         status: 'finished',
+        finished_at: finishedAt,
         result: { download_url: FAKE_DOWNLOAD_URL }
       });
       return 'fake-track-id';
@@ -61,7 +64,7 @@ module('Integration | Component | download-board link expiry', function(hooks) {
     const originalSetTimeout = this.originalSetTimeout;
     const originalClearTimeout = this.originalClearTimeout;
     window.setTimeout = function(fn, delay) {
-      if (delay === EXPIRY_MS) {
+      if (delay > 60 * 1000 && delay <= EXPIRY_MS) {
         const id = { expiry: true, fn: fn, delay: delay };
         expiryTimers.push(id);
         return id;
@@ -138,6 +141,72 @@ module('Integration | Component | download-board link expiry', function(hooks) {
     assert.strictEqual(this.downloadCalls.length, 2, 'the restart starts the download again');
     assert.notStrictEqual(this.downloadCalls[1].indexOf('include=all'), -1, 'the restart uses the same all-linked-boards choice');
     assert.notStrictEqual(this.downloadCalls[1].indexOf('type=obz'), -1, 'the restart keeps the same archive type');
+  });
+
+  test('restarting a this-board download keeps include=this', async function(assert) {
+    await finishDownload(i18n.t('download_just_this_board_tooltip', 'Download only this board as a single file, without linked sub-boards'));
+
+    assert.notStrictEqual(this.downloadCalls[0].indexOf('include=this'), -1, 'the first request asked for this board only');
+    assert.notStrictEqual(this.downloadCalls[0].indexOf('type=obf'), -1, 'this board only uses the obf file');
+
+    fireExpiryTimers(this.expiryTimers);
+    await settled();
+
+    const restart = Array.from(this.element.querySelectorAll('button')).find(function(button) {
+      return button.textContent.indexOf(i18n.t('start_download_again', 'Start download again')) !== -1;
+    });
+    assert.ok(restart, 'the restart button is shown after the link expires');
+    await click(restart);
+
+    assert.strictEqual(this.downloadCalls.length, 2, 'the restart starts the download again');
+    assert.notStrictEqual(this.downloadCalls[1].indexOf('include=this'), -1, 'the restart uses the same this-board choice');
+    assert.notStrictEqual(this.downloadCalls[1].indexOf('type=obf'), -1, 'the restart keeps the obf file type');
+  });
+
+  test('a PDF print link also expires and restarts with the same choice', async function(assert) {
+    const modal = this.owner.lookup('service:modal');
+    modal.settingsFor['download-board'] = {
+      type: 'pdf',
+      has_links: true,
+      id: FAKE_BOARD_ID
+    };
+
+    await finishDownload(i18n.t('print_just_this_board_tooltip', 'Print only this board, without linked sub-boards'));
+
+    assert.dom('a.md-modal-link').exists('the print link is shown when the file is ready');
+    fireExpiryTimers(this.expiryTimers);
+    await settled();
+
+    assert.dom('a.md-modal-link').doesNotExist('the expired print link is removed');
+    assert.dom().includesText(i18n.t('download_link_expired', 'This link has expired'));
+
+    const restart = Array.from(this.element.querySelectorAll('button')).find(function(button) {
+      return button.textContent.indexOf(i18n.t('start_download_again', 'Start download again')) !== -1;
+    });
+    assert.ok(restart, 'the restart button is shown after the print link expires');
+    await click(restart);
+
+    assert.strictEqual(this.downloadCalls.length, 2, 'the restart starts the print again');
+    assert.notStrictEqual(this.downloadCalls[1].indexOf('include=this'), -1, 'the restart keeps print just this board');
+    assert.notStrictEqual(this.downloadCalls[1].indexOf('type=pdf'), -1, 'the restart keeps the pdf type');
+  });
+
+  test('a link whose finished_at is already older than 55 minutes expires immediately', async function(assert) {
+    const stale = new Date(Date.now() - (EXPIRY_MS + 60 * 1000)).toISOString();
+    progress_tracker.track = function(progress, callback) {
+      callback({
+        status: 'finished',
+        finished_at: stale,
+        result: { download_url: FAKE_DOWNLOAD_URL }
+      });
+      return 'fake-track-id';
+    };
+
+    await finishDownload(i18n.t('download_just_this_board_tooltip', 'Download only this board as a single file, without linked sub-boards'));
+
+    assert.dom('a.md-modal-link').doesNotExist('an already-stale link is not offered');
+    assert.dom().includesText(i18n.t('download_link_expired', 'This link has expired'));
+    assert.strictEqual(this.expiryTimers.length, 0, 'no further expiry timer is needed once the link is already stale');
   });
 
   test('the timer is cleared when the component is destroyed', async function(assert) {

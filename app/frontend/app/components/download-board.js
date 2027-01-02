@@ -54,6 +54,8 @@ export default Component.extend({
     this.set('link_expired', false);
     this.set('last_download_decision', null);
     this._linkExpiryTimer = null;
+    this._linkExpiryDeadline = null;
+    this._onDownloadVisibility = null;
     const appState = this.get('appState');
     const pos = appState.get('currentUser.preferences.preferences.device.button_text_position');
     this.set('text_below', pos === 'bottom');
@@ -122,17 +124,49 @@ export default Component.extend({
       clearTimeout(this._linkExpiryTimer);
       this._linkExpiryTimer = null;
     }
+    this._linkExpiryDeadline = null;
+    if (this._onDownloadVisibility) {
+      document.removeEventListener('visibilitychange', this._onDownloadVisibility);
+      this._onDownloadVisibility = null;
+    }
+  },
+
+  expireDownloadLink() {
+    if (this.get('isDestroyed') || this.get('isDestroying')) { return; }
+    this.clearLinkExpiryTimer();
+    this.set('link_expired', true);
+  },
+
+  checkLinkExpiry() {
+    if (!this._linkExpiryDeadline) { return; }
+    if (Date.now() >= this._linkExpiryDeadline) {
+      this.expireDownloadLink();
+    }
   },
 
   scheduleLinkExpiry() {
     const self = this;
     this.clearLinkExpiryTimer();
+    const finishedAt = this.get('progress.finished_at');
+    const parsed = finishedAt ? Date.parse(finishedAt) : NaN;
+    const readyAt = isNaN(parsed) ? Date.now() : parsed;
+    const remaining = LINK_EXPIRY_MS - (Date.now() - readyAt);
+    if (remaining <= 0) {
+      this.set('link_expired', true);
+      return;
+    }
     this.set('link_expired', false);
+    this._linkExpiryDeadline = Date.now() + remaining;
+    this._onDownloadVisibility = function() {
+      if (!self || self.isDestroyed || self.isDestroying) { return; }
+      self.checkLinkExpiry();
+    };
+    document.addEventListener('visibilitychange', this._onDownloadVisibility);
     this._linkExpiryTimer = setTimeout(function() {
       self._linkExpiryTimer = null;
       if (!self || self.isDestroyed || self.isDestroying) { return; }
-      self.set('link_expired', true);
-    }, LINK_EXPIRY_MS);
+      self.expireDownloadLink();
+    }, remaining);
   },
 
   willDestroy() {

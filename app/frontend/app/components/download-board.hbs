@@ -30,7 +30,7 @@
       {{#if this.finished}}
         <div class="md-modal-status md-modal-status--success" role="status">{{this.status_message}}</div>
         {{#if this.link_expired}}
-          <p class="md-modal-message" style="margin-top: 14px;">{{t "This link has expired" key="download_link_expired"}}</p>
+          <p class="md-modal-message" style="margin-top: 14px;" role="status">{{t "This link has expired" key="download_link_expired"}}</p>
           <p class="md-modal-message">
             <button type="button" class="btn md-modal-btn md-modal-btn--primary" {{on "click" (this.ctrlAction "restartDownload")}}>{{t "Start download again" key="start_download_again"}}</button>
           </p>
