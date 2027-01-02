@@ -7796,7 +7796,7 @@ const BoardDetailController = Controller.extend(prefClasses, {
       // Prefer the active communicator's home (modeling / speak-as), then
       // the signed-in user's — so broken-link recovery and the Home control
       // land on the board the current speak session is for.
-      var home = this.get('app_state.referenced_user.preferences.home_board') ||
+      var home = this._home_from_failed_board() || this.get('app_state.referenced_user.preferences.home_board') ||
         this.get('app_state.currentUser.preferences.home_board');
       if(home && home.key) {
         this.set('app_state.board_detail_nav_history', []);
@@ -10599,6 +10599,11 @@ BoardDetailController.reopen({
     var parts = origin.key.split('/');
     this.get('router').transitionTo('user.board-detail', parts[0], parts.slice(1).join('/'));
     return true;
+  },
+  // Only on the error page, whose model is a plain `{ error, boardname }` (routes/user/board-detail.js).
+  _home_from_failed_board: function() {
+    if(!this.get('model.error')) { return null; }
+    return this.get('app_state').home_from_failed_board(this.get('user.user_name') + '/' + (this.get('model.boardname') || this.get('boardname')));
   }
 });
 

@@ -567,11 +567,11 @@ export default Route.extend({
       model.prefetch_linked_boards();
     }
 
-    // Board-detail operates as speak mode — activate it if not already active
-    if(_this.stashes.get('current_mode') !== 'speak') {
-      controller.set('_was_not_speak_mode', true);
-      _this.stashes.persist('current_mode', 'speak');
-    }
+    // Board-detail operates as speak mode — activate it if not already active.
+    // resetController turns it off again on leaving, unless the person has asked
+    // for Speak Mode since (services/app-state.js speak_mode_asked_for): then it
+    // is theirs, and stays on for the board it was asked for.
+    _this._turn_speak_mode_on(controller);
 
     if(typeof controller._syncInlineSidebarFromPrefs === 'function') {
       controller._syncInlineSidebarFromPrefs();
@@ -621,7 +621,7 @@ export default Route.extend({
       // Restore previous mode if we activated speak mode on entry
       if(controller.get('_was_not_speak_mode')) {
         controller.set('_was_not_speak_mode', false);
-        this.stashes.persist('current_mode', 'default');
+        if(this.appState.get('speak_opened_by_board_page') !== false) { this.stashes.persist('current_mode', 'default'); } // not when someone has since been picked to speak as (services/app-state.js home_in_speak_mode)
       }
       // Not `_board_nav`: a slow board shows the loading page, which exits this route mid-navigation.
       controller.set('served_from_device', false); controller.set('served_stale', false);
@@ -880,6 +880,12 @@ export default Route.extend({
     var on_screen = (key && model.get('key') === key) || (id && model.get('id') === id);
     if(!on_screen) { return; }
     if(err) { this.device_copy_fetch_failed(model.get('key'), err, model.get('id')); } // a refusal is judged as the route judges its own; a revoked board (no err) stays on screen until the next open: /tree's permission lags an unshare, so a reload fetched it again on every check
+  },
+  _turn_speak_mode_on: function(controller) {
+    if(this.stashes.get('current_mode') === 'speak') { return; }
+    controller.set('_was_not_speak_mode', true);
+    this.appState.set('speak_opened_by_board_page', true);
+    this.stashes.persist('current_mode', 'speak');
   }
 });
 // Placed last so the import does not shift the ESLint baseline rows above. Imports are hoisted.

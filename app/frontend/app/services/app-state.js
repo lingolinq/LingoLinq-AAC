@@ -52,7 +52,7 @@ import { htmlSafe } from '@ember/template';
 import { observer } from '@ember/object';
 import { computed } from '@ember/object';
 import sync from '../utils/sync';
-import config from '../config/environment';
+import config from '../config/environment'; import { is_board_page } from '../utils/board_view';
 
 // tracks:
 // current mode (edit mode, speak mode, default)
@@ -561,17 +561,17 @@ export default Service.extend({
               console.error('[APP-STATE] find_user: error in valid_user.then() callback', e, e.stack);
             }
 
-            if(LingoLinq.appState.stashes.get('speak_mode_user_id') || LingoLinq.appState.stashes.get('referenced_speak_mode_user_id')) {
-              var ref_id = LingoLinq.appState.stashes.get('speak_mode_user_id') || LingoLinq.appState.stashes.get('referenced_speak_mode_user_id');
-              LingoLinq.store.findRecord('user', ref_id).then(function(user) {
-                if(LingoLinq.appState.stashes.get('speak_mode_user_id')) {
-                  LingoLinq.appState.set('speakModeUser', user);
-                }
-                LingoLinq.appState.set('referenced_speak_mode_user', user);
-              }, function() {
-                console.error('failed trying to speak as ' + ref_id);
-              });
-            }
+            // Whom Speak Mode is for, after the app starts again.
+            // A choice ("Speak as", "Model for") lasts as long as the Speak Mode it was made for:
+            // - a reload in the middle of a session, or in the board editor, goes on with it (here);
+            // - leaving Speak Mode ends it (speak_mode_handlers), but closing the editor back to a
+            //   board does not (_closing_editor);
+            // - one whose Speak Mode never opened ends on the next page that is not a board
+            //   (speak_page_change_done);
+            // - Speak Mode opened for yourself at sign-in ends it (speak_mode_asked_for);
+            // - a newer pick replaces it (set_speak_mode_user).
+            // A choice that outlives its session makes the person's own boards speak and log as someone else.
+            LingoLinq.appState.restore_speak_choice();
           }, function(err) {
             console.error('[APP-STATE] find_user: valid_user promise rejected', err);
           });
@@ -705,7 +705,7 @@ export default Service.extend({
        Skipping the whole function is the same treatment `aborted` already gets one line up,
        and for the same reason: this is not a navigation. */
     if((transition.to_route || '').match(/_(loading|error)$/)) { return; }
-    var route = this.get('route');
+    this.speak_page_change_started(transition.to_route); var route = this.get('route');
     var from_url = null;
     if(route && typeof route.get === 'function') {
       try {
@@ -785,7 +785,7 @@ export default Service.extend({
   },
   finish_global_transition: function() {
     var _this = this;
-    this.set('already_homed', true);
+    this.set('already_homed', true); this.speak_page_change_done();
     // Recorded on the next tick, inside runNext below (2026-10-12): see record_session_location.
     runNext(function() {
       _this.record_session_location(); var target = _this.get('current_route');
@@ -1928,7 +1928,7 @@ export default Service.extend({
     // user, not for supervisees (see set_speak_mode_user)
     this.stashes.persist('label_locale', null);
     this.stashes.persist('vocalization_locale', null);
-    opts = opts || {};
+    opts = opts || {}; this.speak_mode_asked_for(opts.user);
     var speak_mode_user = opts.user || this.get('currentUser');
     // TODO: if preferred matches user's home board, pass the user's level instead of the board's default level
     if(!opts.remember_level) {
@@ -2334,7 +2334,7 @@ export default Service.extend({
     }, function(err) { });
   },
   set_speak_mode_user: function(board_user_id, jump_home, keep_as_self, board_key) {
-    var session_user_id = this.get('sessionUser.id');
+    var session_user_id = this.get('sessionUser.id'); this._speak_pick = {}; // a new pick, told apart from earlier ones even for the same person
     // If switching to the communicator's home,
     // or if not already on a board (i.e. starting a new
     // speak mode session) then clear the
@@ -2382,7 +2382,7 @@ export default Service.extend({
           } else {
             return RSVP.reject();
           }
-        }).then(function(u) {
+        }).then(function(u) { _this._speak_pick = {}; // stored now, so a page change that started while the person was loading does not undo it
           if(keep_as_self) {
             _this.set('speakModeUser', null);
             _this.stashes.persist('speak_mode_user_id', null);
@@ -3304,17 +3304,17 @@ export default Service.extend({
           this.set('followers', null);
           this.set('focus_words', null);
           this.set('sync_utterance', null);
-          this.set('modeling_for_self', null);
 
           sync.end_follows();
           sync.current_pairing = null;
+          // Whom Speak Mode was for ends with it (after end_follows, which tells that person's followers). Not when the editor is
+          // closing back to a board: it passes through normal mode, then board-detail/edit.js turns Speak Mode back on. Not when
+          // only the board is gone (one that failed to load): Back returns to the same session.
+          if(!this._closing_editor && this.stashes.get('current_mode') !== 'speak') { this.release_speak_choice(); }
           this.stashes.persist('temporary_root_board_state', null);
           this.stashes.persist('sticky_board', false);
-          this.stashes.persist('speak_mode_user_id', null);
           this.stashes.persist('all_buttons_enabled', null);
           this.set('manual_modeling', false);
-          this.set('referenced_speak_mode_user', null);
-          this.stashes.persist('referenced_speak_mode_user_id', null);
           if(LingoLinq.Board) {
             LingoLinq.Board.clear_fast_html();
           }
@@ -5510,6 +5510,67 @@ export default Service.extend({
     this._activityOpener = null;
     if(modal.is_open('activity-viewer')) { modal.close(); }
   }),
+  // Whom Speak Mode is for ("Speak as", "Model for") is forgotten: the next Speak Mode is your own.
+  release_speak_choice: function() {
+    this.set('speakModeUser', null);
+    this.set('referenced_speak_mode_user', null);
+    this.set('modeling_for_self', null);
+    this.stashes.persist('speak_mode_user_id', null);
+    this.stashes.persist('referenced_speak_mode_user_id', null);
+  },
+  // Asked for by the person or at sign-in, not turned on by the Modern board page, so leaving that page does not turn it
+  // off (routes/user/board-detail.js resetController). For yourself (sign-in, routes/index.js), nobody else is spoken for.
+  speak_mode_asked_for: function(user) {
+    this.set('speak_opened_by_board_page', false);
+    if(user && same_person(user, this.get('sessionUser'), this.get('sessionUser'))) { this.release_speak_choice(); }
+  },
+  speak_page_change_started: function(to_route) {
+    this._speak_pick_before = this._speak_pick;
+    this._closing_editor = !!this.get('edit_mode') && is_board_page(to_route);
+  },
+  // On a page that is not a board, Speak Mode has ended or never opened (the premium pop-up left by its link, a board that
+  // did not load), so whoever was picked is let go. A pick made since the page change started is kept.
+  speak_page_change_done: function() {
+    this._closing_editor = false;
+    if(!is_board_page(this.get('current_route')) && this._speak_pick_before === this._speak_pick) { this.release_speak_choice(); }
+  },
+  // The Home button on a Modern board page whose board did not load (controllers/user/board-detail.js go_home). The home
+  // board of the person picked, so their session goes on. When that is the board that failed, or they have none, the
+  // choice ends: Home then opens your own board, which must not speak or log as them.
+  home_from_failed_board: function(failed_key) {
+    if(this.get('currentBoardState')) { return null; }
+    var user = this.get('speakModeUser') || this.get('referenced_speak_mode_user');
+    var home = user && user.get('preferences.home_board');
+    if(home && home.key && home.key !== failed_key) { return home; }
+    this.speak_on_as_yourself();
+    return null;
+  },
+  // Speak Mode stays on but moves to your own home board. Whoever was picked is let go, and Home (root_board_state, stored
+  // when they were picked: toggle_mode) stops opening their board. With nobody picked nothing changes, `modeling_for_self`
+  // included. The stored ids count too: after a reload the person may still be loading (restore_speak_choice).
+  speak_on_as_yourself: function() {
+    var picked = this.get('speakModeUser') || this.get('referenced_speak_mode_user') ||
+      this.stashes.get('speak_mode_user_id') || this.stashes.get('referenced_speak_mode_user_id');
+    if(!picked) { return; }
+    this.release_speak_choice();
+    this.stashes.persist('root_board_state', this.get('sessionUser.preferences.home_board') || null);
+    this.stashes.persist('temporary_root_board_state', null);
+  },
+  // At start: a reload in the middle of a session goes on with it. A choice saved with neither Speak Mode nor the
+  // editor on never became a session, so it is dropped, as is one that ended while the person was loading.
+  restore_speak_choice: function() {
+    var stored = () => this.stashes.get('speak_mode_user_id') || this.stashes.get('referenced_speak_mode_user_id');
+    var id = stored();
+    if(!id) { return; }
+    if(['speak', 'edit'].indexOf(this.stashes.get('current_mode')) == -1) { this.release_speak_choice(); return; }
+    LingoLinq.store.findRecord('user', id).then((user) => {
+      if(stored() !== id) { return; }
+      if(this.stashes.get('speak_mode_user_id')) { this.set('speakModeUser', user); }
+      this.set('referenced_speak_mode_user', user);
+    }, function() {
+      console.error('failed trying to speak as ' + id);
+    });
+  },
   open_visual_scene: function(id, resuming) {
     if(!this.get('speak_mode') || !this.get('feature_flags.visual_scenes') || modal.is_open()) {
       return false;
