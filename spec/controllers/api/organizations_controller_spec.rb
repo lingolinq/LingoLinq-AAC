@@ -1537,6 +1537,24 @@ describe Api::OrganizationsController, :type => :controller do
       expect(json['user'].map { |u| u['id'] }).to eq([member.global_id])
     end
 
+    it "should omit communicators with recent logs from not_logged_2" do
+      token_user
+      o = Organization.create
+      o.add_manager(@user.user_name, false)
+      active = User.create
+      inactive = User.create
+      o.add_user(active.user_name, false, false)
+      o.add_user(inactive.user_name, false, false)
+      device = Device.create(:user => active)
+      session = LogSession.create!(:user => active, :author => active, :device => device, :log_type => 'session')
+      expect(session).to be_persisted
+
+      get :admin_reports, params: {:organization_id => o.global_id, :report => 'not_logged_2'}
+      expect(response).to be_successful
+      json = JSON.parse(response.body)
+      expect(json['user'].map { |u| u['id'] }).to eq([inactive.global_id])
+    end
+
     it "should reject a report parameter that is not a string" do
       token_user
       o = Organization.create(:admin => true)
