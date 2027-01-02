@@ -1005,9 +1005,9 @@ var evaluation = {
       res.access_method = evaluation.i18n.t('axis_scanning', "Axis Scanning");
     } else if(assessment.access_method == 'dwell') {
       res.access_method = evaluation.i18n.t('dwell', "Dwell/Eye Gaze");
-    } else if(assessment.access_meethod == 'arrow_dwell') {
+    } else if(assessment.access_method == 'arrow_dwell') {
       res.access_method = evaluation.i18n.t('arrow_dwell', "Cursor-Guided Dwell");
-    } else if(assessment.access_meethod == 'head') {
+    } else if(assessment.access_method == 'head') {
       res.access_method = evaluation.i18n.t('head_tracking', "Head Tracking");
     }
     // `res.access_method` above is the LOCALIZED label for display, which
@@ -1051,7 +1051,7 @@ var evaluation = {
       res.access_settings.push({key: evaluation.i18n.t('scan-keys', "scan-keys"), val: assessment.scanning_keys.join(',').replace(/,+$/, '')});
     } else if(assessment.access_method == 'dwell' || assessment.access_method == 'arrow_dwell' || assessment.access_method == 'head') {
       res.access_settings.push({key: evaluation.i18n.t('dwell-type', "dwell-type"), val: assessment.dwell_type});
-      if(assessment.access_method == 'arrow-dwell') {
+      if(assessment.access_method == 'arrow_dwell') {
         res.access_settings.push({key: evaluation.i18n.t('dwell-speed', "dwell-speed"), val: assessment.dwell_arrow_speed});
       }
       res.access_settings.push({key: evaluation.i18n.t('dwell-select', "dwell-select"), val: assessment.dwell_selection});
