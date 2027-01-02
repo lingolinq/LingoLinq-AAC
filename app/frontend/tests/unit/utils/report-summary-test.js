@@ -99,7 +99,7 @@ module('Unit | Utility | report summary', function() {
       var later = idx >= 14;
       return {total_sessions: 1, total_utterances: later ? 12 : 10, total_words: later ? 24 : 20, words_per_utterance: 2};
     });
-    var res = analyze(stats(days, totalsFor(days)));
+    var res = in2026(function() { return analyze(stats(days, totalsFor(days))); });
 
     assert.equal(res.comparisonPeriodLabel, 'Jun 1 – Jun 14', 'earlier half named by its dates');
     assert.equal(
@@ -329,3 +329,13 @@ module('Unit | Utility | report summary', function() {
     assert.deepEqual(tail, [7, 7, 7, 7], 'all remaining buckets are equal width');
   });
 });
+
+// Runs `callback` with today inside 2026, the year of the dates above. A day outside the current
+// year is shown with its year (utils/template_helpers.js, 'tiny_day'), so its wording depends on today.
+function in2026(callback) {
+  var RealDate = window.Date;
+  window.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [2026, 6, 1])); }
+  };
+  try { return callback(); } finally { window.Date = RealDate; }
+}
