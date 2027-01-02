@@ -628,6 +628,11 @@ export default Component.extend({
         _this.set('ai_generating', false);
         _this.set('words', (res && res.words) || '');
         _this.set('ai_focus_word_set_id', res && res.library_id);
+        // Generated words replace any picked set, so the saved-set usage ping
+        // keyed on focus_id (set_focus_words, :734-735) must not fire. existing
+        // stays: reuse_or_existing still drives the Word List Name field
+        // (focus-words.hbs:121).
+        _this.set('focus_id', null);
         if (res && res.title && !(_this.get('title') || '').trim()) {
           _this.set('title', res.title);
         }
