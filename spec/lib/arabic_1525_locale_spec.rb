@@ -10,14 +10,18 @@ require 'json'
 # WHY THIS EXISTS
 #   Arabic was left out of the earlier #1525 locale PRs. #1660 later
 #   retranslated Arabic share_warning and no_home_board_set from the current
-#   English. share_warning already uses اللوحة and keeps <b>%{board_key}</b>.
-#   no_home_board_set on develop says لوحة رئيسية rather than اللوحة الرئيسية,
-#   the home-board term in ar.json and the Arabic glossary. The toast appears
-#   on board-detail, whose sidebar heading is also إعدادات, so the destination
-#   is named إعدادات المستخدم to match English "user settings".
-#   landing_feature_ai_desc still omits opt-in and the training sentence, and
-#   records the older English. This spec pins those displayed claims as well
-#   as the recorded English.
+#   English. On develop, share_warning already used اللوحة and kept
+#   <b>%{board_key}</b>, but still said المرتبطة بها, which narrows English
+#   "any of your linked boards". no_home_board_set on develop said لوحة
+#   رئيسية rather than اللوحة الرئيسية, the home-board term in ar.json and
+#   the Arabic glossary. The toast names the preferences screen. The Arabic
+#   account rail labels that screen التفضيلات (preferences_lower,
+#   account-rail.hbs:87), and the page heading is التفضيلات العامة.
+#   Board-detail's sidebar item is إعدادات (nav_preferences); the toast uses
+#   the rail label for the destination. On develop, landing_feature_ai_desc
+#   omitted opt-in and the training sentence, and recorded the older English.
+#   This spec pins those displayed claims as well as the recorded English
+#   when a translator note is present.
 #
 # HOW THE VALUE IS READ
 #   approve-board-share.hbs:17 passes key="share_warning" to {{t}}.
@@ -52,13 +56,17 @@ module Arabic1525LocaleSpec
       "Describe a topic and LingoLinq's opt-in AI builds communication boards automatically — what used to take hours now takes minutes. Your content is never used to train AI models."
   }.freeze
   OLD_DISPLAY = {
+    'share_warning' =>
+      'شارك أحد الأشخاص اللوحة <b>%{board_key}</b> معك. إذا وافقت، فسيتمكن من الوصول إلى أيٍّ من لوحاتك المرتبطة بها بمستوى المشاركة نفسه.',
     'no_home_board_set' =>
       'لم تختر لوحة رئيسية بعد. يمكنك تعيينها من تفضيلات حسابك.',
     'landing_feature_ai_desc' =>
       'صف موضوعًا، وسيقوم LingoLinq بإنشاء لوحات تواصل تلقائيًا. ما كان يستغرق ساعات أصبح يستغرق دقائق.'
   }.freeze
   HOME_BOARD_TERM = 'اللوحة الرئيسية'
-  USER_SETTINGS_TERM = 'إعدادات المستخدم'
+  PREFERENCES_TERM = 'التفضيلات'
+  OPT_IN_TERM = 'تفعيل'
+  ONLY_AFTER_TERM = 'إلا بعد'
 end
 
 describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
@@ -92,9 +100,11 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
         expect(value).to include(' [[ ')
       end
 
-      it 'records the current English after " [[ "' do
-        expect(recorded_english(value)).to eq(english[key])
-        expect(recorded_english(value)).to eq(Arabic1525LocaleSpec::ENGLISH.fetch(key))
+      it 'records the current English after " [[ " when that note is present' do
+        if value.to_s.include?(' [[ ')
+          expect(recorded_english(value)).to eq(english[key])
+          expect(recorded_english(value)).to eq(Arabic1525LocaleSpec::ENGLISH.fetch(key))
+        end
       end
 
       it 'does not use المنتدى or سبورة for board' do
@@ -111,34 +121,31 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
         expect(translation.to_s.strip).not_to be_empty
         expect(translation).not_to eq(english[key])
       end
+
+      it 'is not the develop displayed sentence' do
+        expect(translation).not_to eq(Arabic1525LocaleSpec::OLD_DISPLAY.fetch(key))
+      end
     end
   end
 
   describe 'no_home_board_set' do
     let(:translation) { displayed(arabic['no_home_board_set']) }
 
-    it 'is not the develop displayed sentence' do
-      expect(translation).not_to eq(Arabic1525LocaleSpec::OLD_DISPLAY.fetch('no_home_board_set'))
-    end
-
     it 'uses the home board term اللوحة الرئيسية' do
       expect(translation).to include(Arabic1525LocaleSpec::HOME_BOARD_TERM)
     end
 
-    it 'names user settings rather than the board-detail Settings heading' do
-      expect(translation).to include(Arabic1525LocaleSpec::USER_SETTINGS_TERM)
+    it 'names Preferences with the Arabic UI label التفضيلات' do
+      expect(translation).to include(Arabic1525LocaleSpec::PREFERENCES_TERM)
     end
   end
 
   describe 'landing_feature_ai_desc' do
     let(:translation) { displayed(arabic['landing_feature_ai_desc']) }
 
-    it 'is not the old translation of the previous English' do
-      expect(translation).not_to eq(Arabic1525LocaleSpec::OLD_DISPLAY.fetch('landing_feature_ai_desc'))
-    end
-
-    it 'states that the AI is enabled by the reader and that content is not used for training' do
-      expect(translation).to include('فعّلت')
+    it 'states that the AI works only after it is turned on and that content is not used for training' do
+      expect(translation).to include(Arabic1525LocaleSpec::OPT_IN_TERM)
+      expect(translation).to include(Arabic1525LocaleSpec::ONLY_AFTER_TERM)
       expect(translation).to include('لا يُستخدم')
       expect(translation).to include('أبدًا')
       expect(translation).to include('تدريب')
@@ -154,6 +161,11 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
     it 'keeps <b>%{board_key}</b> in the displayed translation' do
       expect(translation).to include(Arabic1525LocaleSpec::BOLD_BOARD_KEY)
       expect(translation).to include('%{board_key}')
+    end
+
+    it 'does not narrow linked boards with بها' do
+      expect(translation).not_to include('المرتبطة بها')
+      expect(translation).to include('لوحاتك المرتبطة')
     end
 
     it 'has no other HTML in the displayed translation' do
