@@ -1336,7 +1336,7 @@
   "external_aac": "AAC خارجي [[ External AAC",
   "average_size_colon": "متوسط الحجم: [[ avg size:",
   "including_board_name": "بما في ذلك<br/>%{bn} [[ including<br/>%{bn}",
-  "no_home_board_set": "لم تحدد اللوحة الرئيسية بعد. يمكنك تعيين واحدة في الإعدادات. [[ You haven't selected a home board yet. You can set one in your user settings.",
+  "no_home_board_set": "لم تحدد اللوحة الرئيسية بعد. يمكنك تعيين واحدة في إعدادات المستخدم. [[ You haven't selected a home board yet. You can set one in your user settings.",
   "latest_profile": "أحدث ملف تواصل: [[ Latest Communication Profile:",
   "manual_log_session": "تسجيل جلسة يدويًا [[ Manual Log Session",
   "current_home_board_cap": "اللوحة الرئيسية الحالية [[ Current home board",

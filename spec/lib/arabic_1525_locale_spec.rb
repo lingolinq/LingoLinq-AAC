@@ -12,9 +12,12 @@ require 'json'
 #   retranslated Arabic share_warning and no_home_board_set from the current
 #   English. share_warning already uses اللوحة and keeps <b>%{board_key}</b>.
 #   no_home_board_set on develop says لوحة رئيسية rather than اللوحة الرئيسية,
-#   the home-board term in ar.json and the Arabic glossary. landing_feature_ai_desc
-#   still omits opt-in and the training sentence, and records the older English.
-#   This spec pins those displayed claims as well as the recorded English.
+#   the home-board term in ar.json and the Arabic glossary. The toast appears
+#   on board-detail, whose sidebar heading is also إعدادات, so the destination
+#   is named إعدادات المستخدم to match English "user settings".
+#   landing_feature_ai_desc still omits opt-in and the training sentence, and
+#   records the older English. This spec pins those displayed claims as well
+#   as the recorded English.
 #
 # HOW THE VALUE IS READ
 #   approve-board-share.hbs:17 passes key="share_warning" to {{t}}.
@@ -55,6 +58,7 @@ module Arabic1525LocaleSpec
       'صف موضوعًا، وسيقوم LingoLinq بإنشاء لوحات تواصل تلقائيًا. ما كان يستغرق ساعات أصبح يستغرق دقائق.'
   }.freeze
   HOME_BOARD_TERM = 'اللوحة الرئيسية'
+  USER_SETTINGS_TERM = 'إعدادات المستخدم'
 end
 
 describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
@@ -120,6 +124,10 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
     it 'uses the home board term اللوحة الرئيسية' do
       expect(translation).to include(Arabic1525LocaleSpec::HOME_BOARD_TERM)
     end
+
+    it 'names user settings rather than the board-detail Settings heading' do
+      expect(translation).to include(Arabic1525LocaleSpec::USER_SETTINGS_TERM)
+    end
   end
 
   describe 'landing_feature_ai_desc' do
@@ -131,7 +139,11 @@ describe 'Arabic locale strings for issue 1525 items 1, 2 and 4' do
 
     it 'states that the AI is enabled by the reader and that content is not used for training' do
       expect(translation).to include('فعّلت')
+      expect(translation).to include('لا يُستخدم')
+      expect(translation).to include('أبدًا')
       expect(translation).to include('تدريب')
+      expect(translation).to include('ساعات')
+      expect(translation).to include('دقائق')
     end
   end
 
