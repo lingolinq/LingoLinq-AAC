@@ -49,11 +49,12 @@ export default Controller.extend({
     return domainSettings && domainSettings.full_domain;
   }),
 
-  // The sign-in fallback shows its own logo only where the navbar shows none: signed out in the installed
-  // app, embedded, or no_linky (components/app-navbar.hbs, which reads the same isSessionAuthenticated).
+  // The sign-in fallback shows its own logo only where the navbar shows none: signed out, embedded or no_linky
+  // (components/app-navbar.hbs, which reads the same isSessionAuthenticated). Never in the installed app, whose
+  // sign-in card heading names the app; checked first because the iOS app is also no_linky (services/app-state.js).
   showOwnLogo: computed('applicationController.isSessionAuthenticated', 'appState.{installed_app,embedded,no_linky}', function() {
-    if (this.get('applicationController.isSessionAuthenticated')) { return false; }
-    return !!(this.get('appState.installed_app') || this.get('appState.embedded') || this.get('appState.no_linky'));
+    if (this.get('applicationController.isSessionAuthenticated') || this.get('appState.installed_app')) { return false; }
+    return !!(this.get('appState.embedded') || this.get('appState.no_linky'));
   }),
 
   logoUrl: computed('appState.domain_settings.logo_url', 'appState.domain_settings', 'appState', function() {
