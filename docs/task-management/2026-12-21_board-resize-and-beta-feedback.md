@@ -109,8 +109,8 @@ Critical or High. Each finding checked by me:
 | R2 | Resize test 3 does not catch removal of the new cancel in `willDestroyElement` (`active_tracking` already guards the redraw) | CONFIRMED | Recorded; the cancel also ends the test waiter |
 | B3 | The empty-form message comes back if text is typed and deleted after a refused send | CONFIRMED, minor | Recorded |
 | B5 | A screenshot still being read when Send is clicked counts as no feedback | PLAUSIBLE (reads take milliseconds; on develop the same race sent the feedback without the image) | Recorded |
-| B2 | Form text survives a sign-out without a reload on the persistent drawer | PRE-EXISTING (all fields, on develop) | Recorded, not this PR |
-| S3 | The face buttons' focus ring is faint | PRE-EXISTING | Recorded, not this PR |
+| B2 | Form text survives a sign-out without a reload on the persistent drawer | ~~PRE-EXISTING (all fields, on develop)~~ Corrected 2026-12-31: not reachable. See "Follow-ups checked and fixed" below | Recorded, not this PR |
+| S3 | The face buttons' focus ring is faint | ~~PRE-EXISTING~~ Corrected 2026-12-31: not faint. See "Follow-ups checked and fixed" below | Recorded, not this PR |
 
 Runs after the fixes (timing-strict): beta feedback 43/43, beta-feedback 2/2, button listener resize 3/3, modal close
 12/12; `lint:js:ci` new=0; template lint clean; sass compiles.
@@ -243,3 +243,67 @@ before too).
   removed afterwards.
 - Still open after the merge: manual step 3 in the PR on staging (record, stop, watch the board), the only
   real-browser check of the shudder fix; and the Low follow-ups listed under "Not done" in Part 3.
+
+## Follow-ups checked and fixed (2026-12-31)
+
+Each follow-up above was checked against develop `d1f70b885`: is it still there, who hits it, how likely it is, and the
+harm. No commit after `19fcce610` touches the beta feedback files or `button-listener.js`. Two corrections, then the fixes.
+
+### Corrections
+
+- **B2 is not reachable.** Sign-out reloads the page by default (`auth_spa_transition` is available but not enabled,
+  `lib/feature_flags.rb`). With that flag on, `clear_user_state` sets `sessionUser` and `currentUser` to null
+  (`services/app-state.js`), and the drawer sits inside `{{#if (or this.app_state.currentUser this.app_state.sessionUser)}}`
+  (`templates/application.hbs`), so the form is destroyed. The recording, clip and consent live in the
+  `beta-feedback-recording` service, which is reset at sign-out. The next person on a shared device starts with a new form.
+- **S3 is not faint.** The local teal ring loses to `#within_ember *:focus-visible:not(...)` in `styles/app.scss`
+  (`!important`, higher specificity), which draws a 3px navy ring. The drawer and the page are inside `#within_ember`.
+
+### Fixed (branch `traci/fix/beta-feedback-page-form-ids`)
+
+- **Two forms shared every id** (the round-2 follow-up, as a class). On `/beta-feedback` a signed-in person has the hidden
+  drawer's form, mounted first, and the page's form, with the same nine ids. So the "What happened?" and "Area" labels named
+  the drawer's fields, the empty-form focus went to the drawer's text box (inert, so focus stayed on Send), and every clear of
+  the file picker cleared the drawer's (re-picking the same file after Remove, a send or a refused file did nothing). Each
+  id now comes from `fieldIds` in `components/beta-feedback-form.js`, with the suffix the mount site passes
+  (`@idSuffix="drawer"` in `templates/application.hbs`, `"modal"` in `components/beta-feedback-modal.hbs`); the page passes
+  none and keeps today's ids, so every existing test and selector is unchanged. The seven picker clears go through
+  `_attachmentsInput()`.
+- **The empty-form message is tied to the text box:** `aria-describedby` points at the message while it shows. Not
+  `aria-invalid`, because a face or a screenshot also clears the message, so the text box alone is not what is wrong.
+- **`aria-checked` kept** on the native checkbox drawn as a switch: `ember-template-lint`'s
+  `require-mandatory-role-attributes` requires it with `role="switch"`, and one property drives both it and `checked`.
+- **Five unused locale keys removed** from all 19 locale files: `beta_feedback_eyebrow`, `beta_feedback_checklist_aria`,
+  `beta_feedback_checklist_what`, `beta_feedback_checklist_felt`, `beta_feedback_checklist_attach`. No code uses them.
+
+### Kept as they are
+
+- R1 (a long drag redraws when it stops): this is the shudder fix. B3 (the empty-form message comes back after typing and
+  deleting): the message is right. Dropped.
+- R2 (resize test 3 does not catch removal of the cancel) and B5 (a screenshot still being read when Send is clicked):
+  recorded. B5's window is milliseconds and the same race was on develop before #1637.
+
+### Tests
+
+Four new tests in `tests/integration/components/beta-feedback-form-send-test.js`, written first and red on develop for the
+reason each tests: no id is used twice and every label, `aria-controls` and `aria-labelledby` stays inside its own form;
+an empty send on the page form focuses that form's text box; a refused file clears only the page form's picker; the
+empty-form message is named by the text box's `aria-describedby`.
+
+The picker test watches the page input's `files`, not its `value`: `triggerEvent` with `files` replaces that input's
+`value` setter with its own and empties `files` when the value is cleared (`@ember/test-helpers` `buildFileEvent`), so a
+spy on the triggered input's `value` never fires.
+
+### Review: /adversary-review-local (local substitute; the canonical passes did not run here)
+
+One read-only reviewer on the branch diff. No Critical, High or Medium, and no regression. Checked by me:
+
+| Finding | Label | Action |
+|---|---|---|
+| A refused send with a recording but no consent scrolls to the consent line but focuses nothing: the target is a `<label>`, and the focus step focuses only inputs (`beta-feedback-form.js` submit) | CONFIRMED, PRE-EXISTING (same on develop; the lookup now reaches the right form) | Recorded |
+| The text box's `aria-describedby` names a `role="alert"` banner, so a screen reader may read the message twice after a refused send | PLAUSIBLE (needs a VoiceOver or NVDA pass) | Recorded; the description still helps when the person returns to the box |
+
+Clean: no hard-coded id or aria reference left in the form, panel or modal; no e2e spec, QA script, Rails view or style
+selects the old ids; all three mount sites covered; `this`/`_this` right at each of the seven picker clears; no
+`aria-describedby` is rendered while the message is hidden; only the import and the four appended tests changed in the
+test file.

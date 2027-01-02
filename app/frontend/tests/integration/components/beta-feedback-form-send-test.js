@@ -2,7 +2,7 @@ import { module, test } from 'qunit';
 import Service from '@ember/service';
 import RSVP from 'rsvp';
 import { setupRenderingTest } from 'frontend/tests/helpers';
-import { render, click, fillIn, settled, waitUntil } from '@ember/test-helpers';
+import { render, click, fillIn, settled, waitUntil, triggerEvent } from '@ember/test-helpers';
 import { hbs } from 'ember-cli-htmlbars';
 import { stub, restoreStubs } from 'frontend/tests/helpers/jasmine';
 import modal from 'frontend/utils/modal';
@@ -341,5 +341,53 @@ module('Integration | Component | beta feedback form sending', function(hooks) {
     assert.deepEqual(this.sent, [], 'nothing was sent or uploaded');
     assert.dom('[data-test-validation-banner]').hasText(i18n.t('beta_feedback_validation_banner', "Please review the highlighted fields below and fix any issues before sending."));
     assert.dom('#beta_recording_consent').exists('the consent checkbox is shown');
+  });
+
+  // On /beta-feedback the drawer's form (hidden, mounted with @idSuffix="drawer" in templates/application.hbs) comes
+  // before the page's form, which passes no suffix (templates/beta-feedback.hbs). Each form must reach only its own fields.
+  var twoForms = hbs`<div id="drawer"><BetaFeedbackForm @isDrawer={{true}} @idSuffix="drawer" /></div><div id="page"><BetaFeedbackForm /></div>`;
+
+  test('with the drawer form also rendered, no id is used twice and every label names a field of its own form', async function(assert) {
+    await render(twoForms);
+    var ids = Array.prototype.map.call(this.element.querySelectorAll('[id]'), function(el) { return el.id; });
+    assert.deepEqual(ids.filter(function(id, i) { return ids.indexOf(id) !== i; }), [], 'no id is used twice');
+    var strays = [];
+    ['drawer', 'page'].forEach(function(name) {
+      var form = document.getElementById(name);
+      form.querySelectorAll('label[for], [aria-controls], [aria-labelledby]').forEach(function(el) {
+        var target = el.getAttribute('for') || el.getAttribute('aria-controls') || el.getAttribute('aria-labelledby');
+        var found = document.getElementById(target);
+        // aria-controls may name the recording panel before it is opened; a label's field is always there.
+        if (found ? !form.contains(found) : !el.hasAttribute('aria-controls')) { strays.push(name + ': ' + target); }
+      });
+    });
+    assert.deepEqual(strays, [], 'every label and aria reference names a field of its own form');
+    assert.dom('#page textarea').hasAttribute('id', 'beta_general', 'the page keeps its ids');
+  });
+
+  test('an empty send on the page form focuses the page form\'s text box', async function(assert) {
+    await render(twoForms);
+    await click('#page [data-test-send-button]');
+    assert.strictEqual(document.activeElement, this.element.querySelector('#page textarea'), 'the page form\'s text box has focus');
+  });
+
+  test('a refused file clears the picker of its own form', async function(assert) {
+    await render(twoForms);
+    var drawerWrites = 0;
+    var drawerInput = document.querySelector('#drawer input[type=file]');
+    Object.defineProperty(drawerInput, 'value', { configurable: true, get: function() { return ''; }, set: function() { drawerWrites++; } });
+    // triggerEvent gives the page's input the files, and empties them again when its value is cleared (@ember/test-helpers buildFileEvent).
+    await triggerEvent('#page input[type=file]', 'change', { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] });
+    assert.strictEqual(document.querySelector('#page input[type=file]').files.length, 0, 'the page form\'s picker was cleared');
+    assert.strictEqual(drawerWrites, 0, 'the drawer form\'s picker was not touched');
+  });
+
+  test('the empty-form message is tied to the text box', async function(assert) {
+    await render(hbs`<BetaFeedbackForm />`);
+    assert.dom('#beta_general').doesNotHaveAttribute('aria-describedby', 'not before a send');
+    await click(sendButton(this.element));
+    var banner = this.element.querySelector('[data-test-validation-banner]');
+    assert.dom('#beta_general').hasAttribute('aria-describedby', banner.id, 'the text box points at the message');
+    assert.true(!!banner.id, 'the message has an id');
   });
 });

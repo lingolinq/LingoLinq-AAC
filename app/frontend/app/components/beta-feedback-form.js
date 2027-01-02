@@ -365,7 +365,7 @@ export default Component.extend({
   applyScreenshotFile(file) {
     if (!file || !file.type || file.type.indexOf('image/') !== 0) {
       modal.error(i18n.t('beta_feedback_screenshot_invalid_type', "Please use a PNG, JPG, GIF, or WebP image."));
-      const invalidInput = document.getElementById('beta_feedback_attachments');
+      const invalidInput = this._attachmentsInput();
       if (invalidInput) {
         invalidInput.value = '';
       }
@@ -374,7 +374,7 @@ export default Component.extend({
     const max = 1.5 * 1024 * 1024;
     if (file.size > max) {
       modal.error(i18n.t('beta_feedback_screenshot_too_large', "Please choose an image about 1.5 MB or smaller."));
-      const largeInput = document.getElementById('beta_feedback_attachments');
+      const largeInput = this._attachmentsInput();
       if (largeInput) {
         largeInput.value = '';
       }
@@ -388,7 +388,7 @@ export default Component.extend({
       });
     };
     reader.readAsDataURL(file);
-    const fileInput = document.getElementById('beta_feedback_attachments');
+    const fileInput = this._attachmentsInput();
     if (fileInput) {
       fileInput.value = '';
     }
@@ -423,7 +423,7 @@ export default Component.extend({
     if (!handled) {
       modal.error(i18n.t('beta_feedback_attachment_invalid_type', "Please attach an image or video file."));
     }
-    const fileInput = document.getElementById('beta_feedback_attachments');
+    const fileInput = this._attachmentsInput();
     if (fileInput) {
       fileInput.value = '';
     }
@@ -517,7 +517,7 @@ export default Component.extend({
       this.set('reaction', id);
     },
     chooseAttachment(event) { // "Add screenshot" opens the hidden file picker (beta-feedback-form.hbs)
-      const form = event && event.currentTarget && event.currentTarget.closest('form'); // this form's own input: the hidden drawer form can share its id (/beta-feedback)
+      const form = event && event.currentTarget && event.currentTarget.closest('form'); // this form's own input: the hidden drawer's form is also in the page on /beta-feedback
       const input = form && form.querySelector('input[type=file]'); if (input) { input.click(); }
     },
     toggleRecordingConsent(event) {
@@ -551,7 +551,7 @@ export default Component.extend({
     },
     clearRecording() {
       this.get('recording').clear();
-      const el = document.getElementById('beta_feedback_attachments');
+      const el = this._attachmentsInput();
       if (el) {
         el.value = '';
       }
@@ -612,7 +612,7 @@ export default Component.extend({
     },
     clearScreenshot() {
       this.setProperties({ screenshotData: null, screenshotDragActive: false });
-      const el = document.getElementById('beta_feedback_attachments');
+      const el = this._attachmentsInput();
       if (el) {
         el.value = '';
       }
@@ -633,10 +633,10 @@ export default Component.extend({
 
       // No field is required, but a form with no feedback at all is not sent (a name and email alone are not feedback).
       if (!this.get('hasAnyFeedback')) {
-        mark('empty', 'beta_general');
+        mark('empty', this.get('fieldIds.general'));
       }
       if ((this.get('recordingBlob') || this.get('isRecording')) && !this.get('recordingConsent')) {
-        mark('recording', 'beta_recording_consent');
+        mark('recording', this.get('fieldIds.recordingConsent'));
       }
 
       if (this.get('hasAnyError')) {
@@ -717,7 +717,7 @@ export default Component.extend({
           recordingMimeType: '',
           recordingError: ''
         });
-        const el = document.getElementById('beta_feedback_attachments');
+        const el = _this._attachmentsInput();
         if (el) {
           el.value = '';
         }
@@ -818,6 +818,26 @@ export default Component.extend({
   willDestroy() {
     this._super(...arguments);
     this._stopSentTimer();
+  },
+
+  // Every id in this form. Two forms can be rendered at once: the drawer's, hidden, is in the page on every page with a
+  // header, /beta-feedback included (templates/application.hbs), so each place that mounts one passes its own
+  // @idSuffix ("drawer", "modal") and the page passes none. Labels, aria references and lookups all use these.
+  fieldIds: computed('idSuffix', function() {
+    var suffix = this.get('idSuffix') ? '_' + this.get('idSuffix') : '';
+    var base = {
+      name: 'beta_name', email: 'beta_email', reaction: 'beta_reaction', general: 'beta_general',
+      type: 'beta_feedback_type', attachments: 'beta_feedback_attachments', validation: 'beta_feedback_validation',
+      recordingPanel: 'beta_recording_panel', recordingConsent: 'beta_recording_consent', meeting: 'beta_request_meeting'
+    };
+    var ids = {};
+    Object.keys(base).forEach(function(key) { ids[key] = base[key] + suffix; });
+    return ids;
+  }),
+
+  // This form's own file picker.
+  _attachmentsInput() {
+    return document.getElementById(this.get('fieldIds.attachments'));
   }
 });
 import { buildWaiter } from '@ember/test-waiters'; // at the end so no baselined lint row shifts (.eslint-todo)
